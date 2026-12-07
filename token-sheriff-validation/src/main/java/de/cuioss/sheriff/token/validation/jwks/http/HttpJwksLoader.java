@@ -41,6 +41,7 @@ import org.jspecify.annotations.Nullable;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -98,12 +99,16 @@ import static de.cuioss.sheriff.token.validation.JWTValidationLogMessages.WARN;
  * keeps the window claimed, so it burns the window; an {@link Error} thrown by the executor's
  * {@code execute} releases the guard too, burns the window and propagates to the caller of the lookup.
  * At most one such fetch runs per window and per
- * loader. The fetched
- * key set is installed through the same commit step as a periodic refresh, and only when it holds the
- * requested key id and the generation is still live; installing it publishes {@code OK} like any other
- * installation. A failed, unchanged or non-matching fetch is discarded: keys, retired key sets, status,
- * endpoint and the time of the last successful load stay unchanged, and the outcome is not counted as a
- * failed refresh cycle, so it neither drives re-discovery nor the staleness bound. One in-flight guard
+ * loader. When the window is claimed, the loader captures a comparison basis — the key ids of the
+ * installed key set and of every retired key set still within the grace period — together with the
+ * identity of the installed key set. The fetched key set is installed through the same commit step as a
+ * periodic refresh exactly when it loaded, adds at least one key id the basis lacks, the installed key
+ * set is still the captured one and the generation is still live; the key id that triggered the fetch
+ * plays no part in that decision (ADR-0032). Installing it publishes {@code OK} like any other
+ * installation. A failed, unchanged or otherwise discarded fetch (no key id, no new key id, or an
+ * installed key set replaced meanwhile) changes nothing: keys, retired key sets, status, endpoint and the
+ * time of the last successful load stay unchanged, and the outcome is not counted as a failed refresh
+ * cycle, so it neither drives re-discovery nor the staleness bound. One in-flight guard
  * serialises the periodic and the unknown-kid fetches; a periodic cycle that finds it held skips its fetch
  * without counting the cycle.
  * <p>
@@ -191,7 +196,10 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
     static final String DISCARD_FETCH_FAILED = "the JWKS fetch failed or returned no content";
     static final String DISCARD_UNCHANGED = "the fetched JWKS is unchanged";
     static final String DISCARD_NO_USABLE_KEY = "the fetched JWKS yields no usable key";
-    static final String DISCARD_KID_ABSENT = "the fetched JWKS does not hold the requested key id";
+    static final String DISCARD_NO_KEY_ID = "the fetched JWKS yields no key id";
+    static final String DISCARD_NO_NEW_KEY_ID =
+            "the fetched JWKS adds no key id the installed and retired key sets lack";
+    static final String DISCARD_INSTALLED_MOVED = "the installed key set was replaced meanwhile";
     static final String DISCARD_PARSE_FAILED = "the fetched JWKS could not be parsed";
 
     /** Upper bound for the length of a failure description rendered into a log line. */
@@ -823,7 +831,10 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
      * grace period. When both miss, a key set is installed and an
      * {@linkplain HttpJwksLoaderConfig#getUnknownKidRefreshWindow() unknown-kid refresh window} is
      * configured, the miss may schedule one background fetch (see the class documentation); the lookup
-     * itself performs no I/O, never waits for that fetch and still returns empty.
+     * itself performs no I/O, never waits for that fetch and still returns empty. That fetch installs a
+     * key set only when it adds a key id the installed and retired-in-grace key sets lack, whether or not
+     * it holds {@code kid} (ADR-0032), so the key id of a forged token can trigger at most one fetch per
+     * window and never decides what is installed.
      */
     @Override
     public Optional<KeyInfo> getKeyInfo(String kid) {
@@ -835,15 +846,9 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
         }
 
         // Check retired keys (grace period for Issue #110)
-        // Skip checking retired keys if grace period is zero
-        if (!config.getKeyRotationGracePeriod().isZero()) {
-            Instant cutoff = Instant.now().minus(config.getKeyRotationGracePeriod());
-            for (RetiredKeySet retired : retiredKeys) {
-                if (retired.retiredAt.isAfter(cutoff)) {
-                    Optional<KeyInfo> key = retired.loader.getKeyInfo(kid);
-                    if (key.isPresent()) return key;
-                }
-            }
+        for (JWKSKeyLoader retired : retiredKeySetsInGrace()) {
+            Optional<KeyInfo> key = retired.getKeyInfo(kid);
+            if (key.isPresent()) return key;
         }
 
         Optional<Duration> window = config.getUnknownKidRefreshWindow();
@@ -854,8 +859,43 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
     }
 
     /**
-     * Claims the unknown-kid refresh window and, when won, hands one fetch for {@code kid} to the
-     * refresh executor, without I/O or waiting on the caller's thread.
+     * Returns the retired key sets still within the key rotation grace period, newest first; empty when
+     * the grace period is zero. {@link #getKeyInfo(String)} consults exactly these sets, and the
+     * unknown-kid comparison basis is built from the same sets, so both apply one cutoff rule.
+     *
+     * @return the retired key sets a lookup still consults
+     */
+    private List<JWKSKeyLoader> retiredKeySetsInGrace() {
+        Duration gracePeriod = config.getKeyRotationGracePeriod();
+        if (gracePeriod.isZero()) {
+            return List.of();
+        }
+        Instant cutoff = Instant.now().minus(gracePeriod);
+        return retiredKeys.stream()
+                .filter(retired -> retired.retiredAt.isAfter(cutoff))
+                .map(RetiredKeySet::loader)
+                .toList();
+    }
+
+    /**
+     * Captures the comparison basis of an unknown-kid fetch: the key ids of the installed key set and of
+     * every retired key set still within the grace period, and the identity of the installed key set.
+     *
+     * @param installed the installed key set at the time the window was claimed
+     * @return the immutable basis the fetched key set is judged against
+     */
+    private UnknownKidBasis captureBasis(JWKSKeyLoader installed) {
+        Set<String> keyIds = new HashSet<>(installed.getKeyIds());
+        for (JWKSKeyLoader retired : retiredKeySetsInGrace()) {
+            keyIds.addAll(retired.getKeyIds());
+        }
+        return new UnknownKidBasis(Set.copyOf(keyIds), installed);
+    }
+
+    /**
+     * Claims the unknown-kid refresh window and, when won, captures the comparison basis and hands one
+     * fetch to the refresh executor, without I/O or waiting on the caller's thread. {@code kid} is only
+     * logged; the fetch is judged against the basis, never against {@code kid} (ADR-0032).
      * <p>
      * The steps run in a fixed order. First a read-only pre-check reads {@link #nextAllowedNanos} and
      * returns, logged at DEBUG, while the window is still claimed (compared overflow-safely with the
@@ -866,8 +906,11 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
      * before the window means a miss while a fetch is already running leaves the window untouched, so a
      * held guard never burns the window. A lost claim means a fetch is already running or another caller
      * owns the window; it is logged at DEBUG only, and a lost window claim releases the guard it had
-     * taken, so a lost claim never leaks a guard. The fetch carries the {@link #epoch} read here, so it
-     * commits nothing once a {@link #close()} moved it on.
+     * taken, so a lost claim never leaks a guard. Once the window is won, the comparison basis is
+     * captured (see {@link #captureBasis(JWKSKeyLoader)}); when no key set is installed any more, the
+     * guard is released, the window stays claimed and nothing is scheduled. The fetch carries the
+     * basis and the {@link #epoch} read here, so it commits nothing once a {@link #close()} moved the
+     * epoch on or the installed key set is no longer the captured one.
      * <p>
      * The guard is released in this method, in a {@code finally} block, for every hand-off outcome other
      * than an accepted task: an executor that rejects the fetch, or fails with any other
@@ -878,7 +921,7 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
      * only in the next window. An accepted task releases the guard when it ends, so a caller-supplied
      * executor must run or reject every task it accepts.
      *
-     * @param kid    the key id that was not found
+     * @param kid    the key id that was not found, used only in the scheduling log line
      * @param window the configured unknown-kid refresh window
      */
     private void scheduleUnknownKidRefresh(String kid, Duration window) {
@@ -906,10 +949,17 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
             return;
         }
         long claimEpoch = epoch.get();
+        JWKSKeyLoader installed = currentKeys.get();
+        if (installed == null) {
+            fetchInFlight.set(false);
+            LOGGER.debug("No key set installed any more, no unknown-kid fetch scheduled");
+            return;
+        }
         boolean accepted = false;
         try {
             try {
-                config.getScheduledExecutorService().execute(() -> fetchForUnknownKid(kid, claimEpoch));
+                UnknownKidBasis basis = captureBasis(installed);
+                config.getScheduledExecutorService().execute(() -> fetchForUnknownKid(basis, claimEpoch));
                 accepted = true;
             } finally {
                 // Every outcome other than an accepted task releases the guard, an Error included, before any
@@ -937,20 +987,24 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
      * the refresh executor while holding the in-flight guard, which it releases when it ends.
      * <p>
      * It re-runs the egress check on the current endpoint's fetch URI, fetches with that endpoint's
-     * adapter and builds a candidate key set. The candidate is committed through the shared commit step,
-     * under {@link #lifecycleLock}, only when it holds {@code kid} and the generation {@code claimEpoch}
-     * is still live. Every other outcome is discarded: an unchanged key set is logged at DEBUG, every
-     * other discard with {@code UNKNOWN_KID_REFRESH_DISCARDED}. In every case keys,
+     * adapter and builds a candidate key set. The candidate is judged against the comparison basis
+     * captured at window claim (ADR-0032): it is discarded when it yields no key id, and when every key
+     * id it yields is already in the basis. The subset test needs no lock, because the commit re-checks
+     * under {@link #lifecycleLock}, as one step immediately before the shared commit step, that the
+     * generation {@code claimEpoch} is still live and that the installed key set is still the captured
+     * one; a basis that went stale meanwhile therefore never decides an installation. Every other
+     * outcome is discarded: an unchanged key set is logged at DEBUG, every other discard with
+     * {@code UNKNOWN_KID_REFRESH_DISCARDED}. In every case keys,
      * retired key sets, the installed JWKS content, the time of the last successful load, status and
      * endpoint stay unchanged, and {@link #recordFailedCycle(long)} is never called, so the outcome
      * counts towards neither re-discovery nor the staleness bound. A parse or state failure is discarded
      * as a failed parse; any other unexpected runtime failure is discarded as a failed fetch, and only its
      * exception type is logged, at debug level.
      *
-     * @param kid        the key id the fetched key set must hold
+     * @param basis      the comparison basis captured when the window was claimed
      * @param claimEpoch the {@link #epoch} read when the window was claimed
      */
-    private void fetchForUnknownKid(String kid, long claimEpoch) {
+    private void fetchForUnknownKid(UnknownKidBasis basis, long claimEpoch) {
         try {
             JwksEndpoint current;
             lifecycleLock.lock();
@@ -988,13 +1042,17 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
                 discardUnknownKidFetch(DISCARD_NO_USABLE_KEY);
                 return;
             }
-            if (candidate.getKeyInfo(kid).isEmpty()) {
-                discardUnknownKidFetch(DISCARD_KID_ABSENT);
+            Set<String> candidateKeyIds = candidate.getKeyIds();
+            if (candidateKeyIds.isEmpty()) {
+                discardUnknownKidFetch(DISCARD_NO_KEY_ID);
                 return;
             }
-            if (!commitKeySetAndPublishOk(fetched, candidate, claimEpoch)) {
-                discardUnknownKidFetch(DISCARD_CLOSED);
+            if (basis.keyIds().containsAll(candidateKeyIds)) {
+                discardUnknownKidFetch(DISCARD_NO_NEW_KEY_ID);
+                return;
             }
+            commitIfInstalledUnchanged(fetched, candidate, basis.installed(), claimEpoch)
+                    .ifPresent(this::discardUnknownKidFetch);
         } catch (IllegalArgumentException | IllegalStateException e) {
             discardUnknownKidFetch(DISCARD_PARSE_FAILED);
             LOGGER.debug("Unknown-kid fetch failed (%s)", e.getClass().getName());
@@ -1087,25 +1145,35 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
     }
 
     /**
-     * Commits a usable candidate key set through the shared commit step and publishes
-     * {@link LoaderStatus#OK}, as one atomic step under {@link #lifecycleLock}, but only while the
-     * generation {@code startEpoch} is still live.
+     * Commits a usable candidate key set of an unknown-kid fetch through the shared commit step and
+     * publishes {@link LoaderStatus#OK}, as one atomic step under {@link #lifecycleLock}, but only while
+     * the generation {@code startEpoch} is still live and the installed key set is still
+     * {@code captured}, the one the comparison basis was taken from (reference equality). Re-checking
+     * both under the lock that every installation holds closes the check-then-act window between the
+     * capture at window claim and this commit (ADR-0032).
      *
      * @param newJwks    the JWKS the candidate was built from
      * @param candidate  the usable key set built by {@link #buildUsableKeySet(Jwks)}
+     * @param captured   the installed key set captured with the comparison basis
      * @param startEpoch the {@link #epoch} the calling work started under
-     * @return {@code true} if the key set was committed and {@code OK} published, {@code false} if a
-     *         {@link #close()} moved the epoch on, in which case nothing was changed
+     * @return empty if the key set was committed and {@code OK} published; otherwise the discard reason,
+     *         {@link #DISCARD_CLOSED} when a {@link #close()} moved the epoch on and
+     *         {@link #DISCARD_INSTALLED_MOVED} when another installation replaced the captured key set,
+     *         in which case nothing was changed
      */
-    private boolean commitKeySetAndPublishOk(Jwks newJwks, JWKSKeyLoader candidate, long startEpoch) {
+    private Optional<String> commitIfInstalledUnchanged(Jwks newJwks, JWKSKeyLoader candidate,
+            JWKSKeyLoader captured, long startEpoch) {
         lifecycleLock.lock();
         try {
             if (!isLive(startEpoch)) {
-                return false;
+                return Optional.of(DISCARD_CLOSED);
+            }
+            if (currentKeys.get() != captured) {
+                return Optional.of(DISCARD_INSTALLED_MOVED);
             }
             commitKeySet(newJwks, candidate);
             publishOk();
-            return true;
+            return Optional.empty();
         } finally {
             lifecycleLock.unlock();
         }
@@ -2042,6 +2110,16 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
      * Private record to hold retired key sets with their retirement timestamp.
      */
     private record RetiredKeySet(JWKSKeyLoader loader, Instant retiredAt) {
+    }
+
+    /**
+     * The comparison basis of an unknown-kid fetch, captured when the window is claimed (ADR-0032).
+     *
+     * @param keyIds    the key ids of the installed key set and of every retired key set still within the
+     *                  grace period, immutable
+     * @param installed the installed key set the basis was taken from, compared by reference at commit
+     */
+    private record UnknownKidBasis(Set<String> keyIds, JWKSKeyLoader installed) {
     }
 
     /**

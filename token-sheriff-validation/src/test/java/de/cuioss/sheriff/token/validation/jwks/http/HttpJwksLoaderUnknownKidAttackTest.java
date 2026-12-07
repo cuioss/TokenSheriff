@@ -47,7 +47,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * Adversarial behaviour of the opt-in unknown-kid refresh of {@link HttpJwksLoader}. The lookup is
  * reachable by any unauthenticated caller presenting a token header, so each case attacks one property
  * and pairs the negative assertion with a positive control: a flood of invented key ids reaches the
- * server at most once per window, a spray cannot displace the installed keys, a failing or hostile
+ * server at most once per window, a spray triggers at most one fetch per window and installs only a key
+ * set that adds a new key id, a failing or hostile
  * response changes nothing and is not counted as a failed refresh cycle, and the lifecycle never lets a
  * fetch of a closed generation install keys or block the caller.
  */
@@ -146,8 +147,8 @@ class HttpJwksLoaderUnknownKidAttackTest {
     }
 
     @Test
-    @DisplayName("A kid spray during a legitimate rotation displaces nothing; the rotation follows one window later")
-    void shouldNotLetSprayDisplaceKeys(URIBuilder uriBuilder) throws Exception {
+    @DisplayName("A kid spray during a legitimate rotation installs the published rotation with its one fetch")
+    void shouldInstallPublishedRotationOnSprayedKid(URIBuilder uriBuilder) throws Exception {
         HttpJwksLoader loader = initializedLoader(configBuilder(uriBuilder).build());
         moduleDispatcher.serve(UnknownKidJwksDispatcher.Mode.ROTATED_KEY);
 
@@ -157,14 +158,10 @@ class HttpJwksLoaderUnknownKidAttackTest {
         drainExecutor();
         int requestsWithinWindow = moduleDispatcher.getRequestCount();
 
-        clock.addAndGet(WINDOW.toNanos());
-        loader.getKeyInfo(ROTATED_KID);
-        drainExecutor();
-
         assertAll(
-                () -> assertFalse(rotatedBeforeExpiry, "the sprayed window is consumed, the rotation waits"),
-                () -> assertEquals(2, requestsWithinWindow, "the legitimate lookup in the window fetched nothing"),
-                () -> assertTrue(loader.getKeyInfo(ROTATED_KID).isPresent(), "served within one window"),
+                () -> assertTrue(rotatedBeforeExpiry, "the sprayed fetch installed the published rotation"),
+                () -> assertEquals(2, requestsWithinWindow,
+                        "the initial load and the one sprayed fetch; the later rotated lookup is a hit"),
                 () -> assertTrue(loader.getKeyInfo(DEFAULT_KID).isPresent(), "the previous set stays in grace"),
                 () -> assertEquals(LoaderStatus.OK, loader.getLoaderStatus()));
         loader.close();
@@ -172,7 +169,8 @@ class HttpJwksLoaderUnknownKidAttackTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = UnknownKidJwksDispatcher.Mode.class, mode = EnumSource.Mode.EXCLUDE,
-            names = {"DEFAULT_KEY", "ROTATED_KEY"})
+            names = {"DEFAULT_KEY", "ROTATED_KEY", "DEFAULT_AND_ROTATED_KEYS", "THIRD_KEY",
+                    "DEFAULT_KEY_CHANGED_MATERIAL", "NO_KEY_ID"})
     @DisplayName("A failing or hostile response changes nothing and is not counted")
     void shouldIgnoreFailingResponse(UnknownKidJwksDispatcher.Mode failure, URIBuilder uriBuilder) throws Exception {
         // A maximum staleness this small degrades the loader on the first counted failed cycle
