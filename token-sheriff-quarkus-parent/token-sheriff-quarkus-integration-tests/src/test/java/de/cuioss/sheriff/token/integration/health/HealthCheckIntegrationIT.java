@@ -18,8 +18,15 @@ package de.cuioss.sheriff.token.integration.health;
 import de.cuioss.sheriff.token.integration.BaseIntegrationTest;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
+
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * REST API tests for health check endpoints against external application.
@@ -51,6 +58,30 @@ class HealthCheckIntegrationIT extends BaseIntegrationTest {
                 .then()
                 .statusCode(200)
                 .body("status", equalTo("UP"));
+    }
+
+    @Test
+    void shouldReportLoadedStateForEveryUpIssuer() {
+        Map<String, Object> data = given()
+                .when()
+                .get("/q/health/ready")
+                .then()
+                .statusCode(200)
+                .extract()
+                .jsonPath()
+                .getMap("checks.find { it.name == 'jwks-endpoints' }.data");
+
+        assertNotNull(data, "the readiness payload must carry the jwks-endpoints check with data");
+        int checkedEndpoints = ((Number) data.get("checkedEndpoints")).intValue();
+        List<Integer> upIssuers = IntStream.range(0, checkedEndpoints)
+                .filter(i -> "UP".equals(data.get("issuer." + i + ".status")))
+                .boxed()
+                .toList();
+        assertFalse(upIssuers.isEmpty(), "at least one configured issuer must be UP, otherwise nothing is checked");
+        for (int i : upIssuers) {
+            assertEquals("LOADED", data.get("issuer." + i + ".loadState"),
+                    "an UP issuer must report issuer." + i + ".loadState=LOADED");
+        }
     }
 
     @Test
