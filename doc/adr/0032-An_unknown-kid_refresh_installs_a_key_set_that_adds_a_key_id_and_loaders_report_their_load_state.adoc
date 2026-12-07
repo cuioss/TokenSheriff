@@ -46,9 +46,9 @@ the decision; it is named only in the `UNKNOWN_KID_REFRESH_SCHEDULED` log line.
 Three discard reasons replace the former kid-absent reason, all logged through
 `UNKNOWN_KID_REFRESH_DISCARDED`:
 
-* `the fetched JWKS yields no key id` — a defensive guard. Over HTTP it is not reached: the key parser
-  drops every JWK without a `kid`, so a JWKS without key ids is discarded earlier as yielding no usable
-  key.
+* `the fetched JWKS yields no key id` — every usable key carries a blank `kid`. A JWK without a `kid`
+  member is dropped by the key parser, so a JWKS whose keys lack the member is discarded earlier as
+  yielding no usable key.
 * `the fetched JWKS adds no key id the installed and retired key sets lack` — the fetched set is fully
   contained in the basis.
 * `the installed key set was replaced meanwhile` — another installation between the claim and the commit

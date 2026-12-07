@@ -224,6 +224,24 @@ class HttpJwksLoaderComparisonBasisTest {
     }
 
     @Test
+    @DisplayName("A key set whose only key carries a blank key id yields no key id and is discarded")
+    void shouldDiscardKeySetWithBlankKeyId(URIBuilder uriBuilder) throws Exception {
+        HttpJwksLoader loader = initializedLoader(configBuilder(uriBuilder).build());
+        moduleDispatcher.serve(UnknownKidJwksDispatcher.Mode.BLANK_KEY_ID);
+
+        assertTrue(loader.getKeyInfo(FORGED_KID).isEmpty());
+        drainExecutor();
+
+        assertAll("a blank kid builds a usable key but adds no key id, so nothing is installed",
+                () -> assertEquals(2, moduleDispatcher.getRequestCount(), "the fetch did reach the server"),
+                () -> assertEquals(Set.of(DEFAULT_KID), loader.getKeyIds()),
+                () -> assertTrue(loader.getKeyInfo(DEFAULT_KID).isPresent()),
+                () -> assertEquals(LoaderStatus.OK, loader.getLoaderStatus()));
+        LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, HttpJwksLoader.DISCARD_NO_KEY_ID);
+        loader.close();
+    }
+
+    @Test
     @DisplayName("An installed key set replaced between claim and commit by the initial load discards the fetch")
     void shouldDiscardFetchWhenInitialLoadReplacesCapturedKeySet(URIBuilder uriBuilder) throws Exception {
         InitializationRaceExecutor raceExecutor = new InitializationRaceExecutor();

@@ -60,12 +60,13 @@ class UnknownKidJwksDispatcher implements ModuleDispatcherElement {
     private static final String KID_LESS_KEY_LABEL = "kid-less-key";
 
     /**
-     * The served response. The first six modes serve a usable key set; the others are failing or hostile
-     * responses.
+     * The served response. The first five modes and {@code BLANK_KEY_ID} serve a usable key set;
+     * {@code NO_KEY_ID} serves a key set whose only key is dropped for its missing {@code kid}, so it yields
+     * no usable key; the others are failing or hostile responses.
      */
     enum Mode {
         DEFAULT_KEY, ROTATED_KEY, DEFAULT_AND_ROTATED_KEYS, THIRD_KEY, DEFAULT_KEY_CHANGED_MATERIAL, NO_KEY_ID,
-        SERVER_ERROR, SLOW, OVERSIZED, MALFORMED, EMPTY_KEY_SET
+        BLANK_KEY_ID, SERVER_ERROR, SLOW, OVERSIZED, MALFORMED, EMPTY_KEY_SET
     }
 
     private final AtomicInteger requestCount = new AtomicInteger();
@@ -118,6 +119,9 @@ class UnknownKidJwksDispatcher implements ModuleDispatcherElement {
             case NO_KEY_ID -> new MockResponse(200, json,
                     InMemoryKeyMaterialHandler.createJwks(InMemoryKeyMaterialHandler.Algorithm.RS384, KID_LESS_KEY_LABEL)
                             .replace("\"kid\":\"" + KID_LESS_KEY_LABEL + "\",", ""));
+            case BLANK_KEY_ID -> new MockResponse(200, json,
+                    InMemoryKeyMaterialHandler.createJwks(InMemoryKeyMaterialHandler.Algorithm.RS384, KID_LESS_KEY_LABEL)
+                            .replace("\"kid\":\"" + KID_LESS_KEY_LABEL + "\"", "\"kid\":\"\""));
             case SERVER_ERROR -> new MockResponse(500, Headers.of(), "");
             case SLOW -> new MockResponse.Builder()
                     .code(200)

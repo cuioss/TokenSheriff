@@ -21,7 +21,6 @@ import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.sheriff.token.quarkus.observability.ObservedValidatorResolver;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.IssuerStatusView;
-import de.cuioss.sheriff.token.validation.jwks.JwksLoadState;
 import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
 import de.cuioss.tools.logging.CuiLogger;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -206,18 +205,23 @@ public class JwksEndpointHealthCheck implements HealthCheck {
         /**
          * Derives the load state of one issuer from its key source's load history and its loader status.
          * Configured and external issuers both pass through this one rule.
+         * <p>
+         * The caller reads {@code everLoaded} BEFORE {@code status}. A successful load records its time before
+         * it publishes {@link LoaderStatus#OK}, so reading the history first can never pair a "loaded" history
+         * with a pre-load status: a probe racing the first load reads either never loaded or {@code OK}, and
+         * never reports {@link #DEGRADED} for an issuer that has not degraded.
          *
-         * @param source the load history of the issuer's key source, {@code null} when the issuer has no
-         *               loader, which reads as never loaded
-         * @param status the loader status read for the issuer
+         * @param everLoaded whether the issuer's key source ever installed a usable key set, read before
+         *                   {@code status}; {@code false} when the issuer has no loader
+         * @param status     the loader status read for the issuer
          * @return {@link #LOADED} when {@code status} is {@link LoaderStatus#OK}, {@link #DEGRADED} when it
-         * is not but {@code source} was ever loaded, {@link #NEVER_LOADED} otherwise
+         * is not but the source was ever loaded, {@link #NEVER_LOADED} otherwise
          */
-        static LoadState of(@Nullable JwksLoadState source, LoaderStatus status) {
+        static LoadState of(boolean everLoaded, LoaderStatus status) {
             if (status == LoaderStatus.OK) {
                 return LOADED;
             }
-            if (source != null && source.isEverLoaded()) {
+            if (everLoaded) {
                 return DEGRADED;
             }
             return NEVER_LOADED;
@@ -250,14 +254,16 @@ public class JwksEndpointHealthCheck implements HealthCheck {
                 if (jwksLoader == null) {
                     LoaderStatus status = LoaderStatus.UNDEFINED;
                     LOGGER.debug("JWKS loader status for issuer %s: %s (loader not initialized)", issuer, status);
-                    return new EndpointResult(issuer, "none", status, LoadState.of(null, status));
+                    return new EndpointResult(issuer, "none", status, LoadState.of(false, status));
                 }
 
+                // The load history is read before the status; see LoadState#of for why the order matters
+                boolean everLoaded = jwksLoader.isEverLoaded();
                 LoaderStatus status = jwksLoader.getLoaderStatus();
                 LOGGER.debug("JWKS loader status for issuer %s: %s", issuer, status);
 
                 return new EndpointResult(issuer, jwksLoader.getJwksType().toString(), status,
-                        LoadState.of(jwksLoader, status));
+                        LoadState.of(everLoaded, status));
             } catch (IllegalStateException | IllegalArgumentException e) {
                 logLoaderCheckFailure(issuer, e);
                 return new EndpointResult(issuer, "none", LoaderStatus.ERROR, null);
@@ -274,9 +280,11 @@ public class JwksEndpointHealthCheck implements HealthCheck {
         static EndpointResult fromIssuerStatus(IssuerStatusView view) {
             String issuer = view.issuerIdentifier();
             try {
+                // The load history is read before the status; see LoadState#of for why the order matters
+                boolean everLoaded = view.isEverLoaded();
                 LoaderStatus status = view.loaderStatus();
                 LOGGER.debug("JWKS loader status for issuer %s: %s", issuer, status);
-                return new EndpointResult(issuer, view.jwksType().toString(), status, LoadState.of(view, status));
+                return new EndpointResult(issuer, view.jwksType().toString(), status, LoadState.of(everLoaded, status));
             } catch (IllegalStateException | IllegalArgumentException e) {
                 logLoaderCheckFailure(issuer, e);
                 return new EndpointResult(issuer, "none", LoaderStatus.ERROR, null);
