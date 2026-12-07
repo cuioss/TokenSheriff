@@ -35,7 +35,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Keeps the requirement ids of every registered prefix sequential and resolvable.
@@ -55,9 +54,6 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * The "Former identifiers" section of a requirements document (from the {@code [#former-identifiers]}
  * anchor to the next level-2 heading) lists ids that no longer exist by design and is excluded from
  * all three checks.
- * <p>
- * A prefix registered as {@link Enforcement#PENDING} is still parsed, but its checks abort through a
- * JUnit assumption, so they are reported as skipped rather than passed.
  * <p>
  * This file never contains a literal requirement id. Every sample id is composed at runtime from a
  * prefix and a number, the same technique {@link DocumentedPackagePatternTest} uses for its ellipsis
@@ -89,24 +85,16 @@ class RequirementIdIntegrityTest {
 
     private static final Map<RequirementPrefix, List<Reference>> SWEPT_REFERENCES = new EnumMap<>(RequirementPrefix.class);
 
-    /** Whether a prefix's checks fail the build or are reported as skipped. */
-    enum Enforcement {
-        ENFORCED,
-        PENDING
-    }
-
     /** The registered requirement-id prefixes, each with its defining document. */
     enum RequirementPrefix {
-        COMMONS("doc/commons/requirements.adoc", Enforcement.ENFORCED),
-        VALIDATION("doc/validation/requirements.adoc", Enforcement.ENFORCED),
-        CLIENT("doc/client/requirements.adoc", Enforcement.PENDING);
+        COMMONS("doc/commons/requirements.adoc"),
+        VALIDATION("doc/validation/requirements.adoc"),
+        CLIENT("doc/client/requirements.adoc");
 
         private final String document;
-        private final Enforcement enforcement;
 
-        RequirementPrefix(String document, Enforcement enforcement) {
+        RequirementPrefix(String document) {
             this.document = document;
-            this.enforcement = enforcement;
         }
     }
 
@@ -200,7 +188,6 @@ class RequirementIdIntegrityTest {
     @DisplayName("Requirement ids run 1..N in document order, sub-ids under their parent")
     void idsRunSequentiallyInDocumentOrder(RequirementPrefix prefix) {
         List<String> violations = findOrderViolations(prefix.name(), OWN_DEFINITIONS.get(prefix));
-        assumeEnforced(prefix);
         assertNoViolations(prefix, "ids must run 1, 2, 3, ... N in document order with no gap or reversal, "
                 + "each sub-id under its parent and numbered 1, 2, ... in order", violations);
     }
@@ -211,7 +198,6 @@ class RequirementIdIntegrityTest {
     void everyReferenceResolves(RequirementPrefix prefix) {
         List<String> violations = findDanglingReferences(prefix.name(), SWEPT_REFERENCES.get(prefix),
                 definedIds(OWN_DEFINITIONS.get(prefix)));
-        assumeEnforced(prefix);
         assertNoViolations(prefix, "every reference must name an id defined in " + prefix.document,
                 violations);
     }
@@ -222,7 +208,6 @@ class RequirementIdIntegrityTest {
     void everyIdIsDefinedOnce(RequirementPrefix prefix) {
         List<String> violations = findDuplicateDefinitions(prefix.name(), prefix.document,
                 SWEPT_DEFINITIONS.get(prefix));
-        assumeEnforced(prefix);
         assertNoViolations(prefix, "every id must be defined exactly once, in " + prefix.document, violations);
     }
 
@@ -274,16 +259,20 @@ class RequirementIdIntegrityTest {
     }
 
     @Test
-    @DisplayName("The order check rejects the pre-renumbering VALIDATION and COMMONS orders")
+    @DisplayName("The order check rejects the pre-renumbering VALIDATION, COMMONS and CLIENT orders")
     void orderPredicateRejectsPreRenumberingOrders() {
         List<Definition> formerValidationOrder =
                 definitions("1", "2", "3", "4", "5", "6", "7", "8", "12", "13", "14", "9", "10");
         List<Definition> formerCommonsOrder = definitions("1", "2", "3", "4", "17", "5", "6", "7", "8", "9",
                 "10", "11", "12", "16", "13", "14", "15");
+        List<Definition> formerClientOrder = definitions("1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+                "11", "12", "13", "14", "23", "24", "25", "27", "29", "15", "16", "17", "18", "19", "20", "28",
+                "30", "21", "22", "26");
 
         List<String> validationViolations = findOrderViolations(RequirementPrefix.VALIDATION.name(),
                 formerValidationOrder);
         List<String> commonsViolations = findOrderViolations(RequirementPrefix.COMMONS.name(), formerCommonsOrder);
+        List<String> clientViolations = findOrderViolations(RequirementPrefix.CLIENT.name(), formerClientOrder);
 
         assertAll("the former orders are not sequential",
                 () -> assertFalse(validationViolations.isEmpty(), "... 8, 12 ... is not sequential"),
@@ -291,7 +280,10 @@ class RequirementIdIntegrityTest {
                         () -> "the first violation is the jump from 8 to 12, got " + validationViolations),
                 () -> assertFalse(commonsViolations.isEmpty(), "... 4, 17 ... is not sequential"),
                 () -> assertTrue(commonsViolations.getFirst().contains(id(RequirementPrefix.COMMONS.name(), "17")),
-                        () -> "the first violation is the jump from 4 to 17, got " + commonsViolations));
+                        () -> "the first violation is the jump from 4 to 17, got " + commonsViolations),
+                () -> assertFalse(clientViolations.isEmpty(), "... 14, 23 ... is not sequential"),
+                () -> assertTrue(clientViolations.getFirst().contains(id(RequirementPrefix.CLIENT.name(), "23")),
+                        () -> "the first violation is the jump from 14 to 23, got " + clientViolations));
     }
 
     @Test
@@ -414,12 +406,6 @@ class RequirementIdIntegrityTest {
                         "ids inside the region are not references"),
                 () -> assertTrue(findOrderViolations(SAMPLE_PREFIX, parsedDefinitions).isEmpty(),
                         "the region does not break the order of the surrounding definitions"));
-    }
-
-    private static void assumeEnforced(RequirementPrefix prefix) {
-        assumeTrue(prefix.enforcement == Enforcement.ENFORCED,
-                () -> prefix + " ids are registered but pending until PLAN-14 renumbers them; "
-                        + "this check is skipped, not passed");
     }
 
     private static void assertNoViolations(RequirementPrefix prefix, String rule, List<String> violations) {
