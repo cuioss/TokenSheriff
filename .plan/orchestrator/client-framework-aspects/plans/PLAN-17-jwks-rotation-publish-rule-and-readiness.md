@@ -113,7 +113,7 @@ its ~1,040-line `RetryingJwksLoader` wrapper.
 ## Dependencies and Sequencing
 
 - Depends on: none
-- Sequencing note: the security item of release 0.9.11; it touches only `token-sheriff-validation` (`jwks/http`, `commons/transport`), so it may run beside PLAN-14. Transferred 2026-12-07 from `consumer-seams-0-9-11` PLAN-01.
+- Sequencing note: the security item of release 0.9.11; it touches only `token-sheriff-validation` (`jwks/http`, `commons/transport`), so it may run beside PLAN-14 (the two declare 4 shared documentation files; the operator accepted that on 2026-12-07). Transferred 2026-12-07 from `consumer-seams-0-9-11` PLAN-01.
 - Overlaps with: PLAN-18 and PLAN-19 only through appends to `doc/developer/test-impl-mapping.adoc`.
 - Adjacent to: PLAN-16 deliverable 1 touches `ADR-0017` and the validation
   architecture docs, not `HttpJwksLoader`; no shared file expected.
