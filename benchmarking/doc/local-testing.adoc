@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 
-How to run the benchmarks locally and view the generated reports in a browser.
+How to run the benchmarks locally and view the generated reports in a browser. All commands in this guide run from the repository root.
 
 == Quick Start
 
@@ -17,13 +17,12 @@ How to run the benchmarks locally and view the generated reports in a browser.
 ./mvnw verify -pl benchmarking/benchmark-integration-wrk -Pbenchmark   # WRK (requires Docker)
 
 # 2. Serve the results (stays in the foreground)
-cd benchmarking/scripts
-./serve-reports.sh library        # or: ./serve-reports.sh wrk
+benchmarking/scripts/serve-reports.sh library   # or: benchmarking/scripts/serve-reports.sh wrk
 ----
 
 Then open http://localhost:8080. For a faster library run, add `-Pbenchmark,quick` or `-Djmh.iterations=1 -Djmh.warmupIterations=1`.
 
-Optional variations of step 2, run from the repository root:
+Optional variations of step 2:
 
 [source,bash]
 ----
@@ -62,5 +61,5 @@ npx http-server -p 8080
 
 === Port Already in Use
 
-* Use another port: `benchmarking/scripts/serve-reports.sh library 8081` (from the repository root)
-* Stop existing servers: `benchmarking/scripts/serve-reports.sh stop` (from the repository root)
+* Use another port: `benchmarking/scripts/serve-reports.sh library 8081`
+* Stop existing servers: `benchmarking/scripts/serve-reports.sh stop`

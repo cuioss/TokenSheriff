@@ -133,7 +133,7 @@ Trend Direction:
   - Down (red):    change < -2%
 ----
 
-EWMA weights recent results heavily while still considering historical context, so a single anomalous run does not flip the trend. The baseline is computed over the archived runs (at most 10, see `HistoricalDataManager`); without history the trend badge reads `No history`.
+The EWMA weights apply only to the archived runs that form the baseline; the current score is used unsmoothed. An anomalous run among the older archived runs therefore moves the baseline only a little (the most recent archived run carries most of the weight), while the current run is compared at face value. The baseline is computed over the archived runs (at most 10, see `HistoricalDataManager`); without history the trend badge reads `No history`.
 
 == Limitations
 
