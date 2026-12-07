@@ -42,7 +42,8 @@ import java.util.concurrent.TimeUnit;
  * <p>
  * This cache stores successfully validated access tokens to avoid redundant validation
  * of the same tokens. It keys entries on the SHA-256 digest of the token to optimize
- * performance while maintaining security through raw token verification on cache hits.
+ * performance; on a hit, {@link CachedToken#verifyToken(String)} guards against hash collisions
+ * by comparing the stored raw token with the presented one.
  * <p>
  * Features:
  * <ul>
@@ -64,10 +65,12 @@ import java.util.concurrent.TimeUnit;
  * verify the signature again, however: a token whose signing key has left the loader's key sets
  * can stay accepted from the cache, while an uncached validation of the same token rejects it,
  * for as long as those other checks pass. The hit ends when the token expires, when it reaches
- * its issuer's maximum token age (the entry is then removed and the hit is rejected), when a
- * DPoP or custom rule rejects it, or when it is evicted.
+ * its issuer's maximum token age (the entry is then removed and the hit is rejected), or when it
+ * is evicted. A DPoP proof or custom validation rule that rejects a hit refuses only that request
+ * and leaves the entry cached.
  * <p>
- * The cache verifies token content on each hit to handle potential hash collisions.
+ * The only hash-collision guard is {@link CachedToken#verifyToken(String)}, which compares the
+ * stored raw token with the presented one on each hit.
  * JWTs self-expire via their exp claim, reducing need for complex eviction strategies.
  *
  * @since 1.0

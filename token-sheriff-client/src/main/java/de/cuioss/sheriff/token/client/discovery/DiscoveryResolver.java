@@ -51,7 +51,7 @@ import java.util.Objects;
  * <p>
  * The commons {@code HttpWellKnownResolver} only surfaces {@code issuer} and {@code jwks_uri},
  * whereas the client flows need the full endpoint set and capability flags; this resolver
- * therefore parses the document directly into the richer {@link ProviderMetadata} record, reusing
+ * therefore parses the document directly into the richer {@link ProviderMetadata} class, reusing
  * the commons {@link ParserConfig} configuration to build its own DSL-JSON instance (secure limits,
  * native-image friendly).
  * <p>
@@ -257,10 +257,10 @@ public class DiscoveryResolver {
      * {@code https}, every endpoint the client models and uses that is present must be {@code https}
      * as well — {@code authorization_endpoint}, {@code token_endpoint}, {@code userinfo_endpoint},
      * {@code jwks_uri}, {@code end_session_endpoint}, {@code revocation_endpoint},
-     * {@code introspection_endpoint} and {@code pushed_authorization_request_endpoint}, the fields
-     * {@link ProviderMetadata} models. An advertised field outside that set (for example
-     * {@code device_authorization_endpoint} or {@code registration_endpoint}) is not read and is not
-     * checked. The check
+     * {@code introspection_endpoint} and {@code pushed_authorization_request_endpoint}, the URL-valued
+     * public fields of the {@link ProviderMetadata} class, as returned by {@link #checkedEndpoints}.
+     * An advertised field outside that set (for example {@code device_authorization_endpoint} or
+     * {@code registration_endpoint}) is not read and is not checked. The check
      * is not relaxed by {@link ClientConfiguration#allowInsecureHttp}, which exists for local setups
      * (an {@code http} issuer, or an {@code https} issuer reached through an {@code http} back-channel
      * origin), not for cleartext endpoints advertised by a TLS issuer. The refusal names
@@ -270,6 +270,23 @@ public class DiscoveryResolver {
         if (!hasHttpsScheme(issuer)) {
             return;
         }
+        checkedEndpoints(metadata).forEach((label, value) -> {
+            if (value != null && !hasHttpsScheme(value)) {
+                throw new TransportException(ClientLogMessages.ERROR.DISCOVERY_FAILED.format(
+                        issuer, "https issuer advertises a non-https " + label));
+            }
+        });
+    }
+
+    /**
+     * Returns the endpoints the https-scheme check covers, keyed by their discovery-document label
+     * in check order. The values are read from the matching public fields of {@code metadata} and
+     * may be {@code null} when the document does not advertise the endpoint.
+     *
+     * @param metadata the parsed discovery document
+     * @return a new insertion-ordered map from endpoint label to advertised URL
+     */
+    static Map<String, String> checkedEndpoints(ProviderMetadata metadata) {
         Map<String, String> endpoints = new LinkedHashMap<>();
         endpoints.put("authorization_endpoint", metadata.authorizationEndpoint);
         endpoints.put("token_endpoint", metadata.tokenEndpoint);
@@ -279,12 +296,7 @@ public class DiscoveryResolver {
         endpoints.put("revocation_endpoint", metadata.revocationEndpoint);
         endpoints.put("introspection_endpoint", metadata.introspectionEndpoint);
         endpoints.put("pushed_authorization_request_endpoint", metadata.pushedAuthorizationRequestEndpoint);
-        endpoints.forEach((label, value) -> {
-            if (value != null && !hasHttpsScheme(value)) {
-                throw new TransportException(ClientLogMessages.ERROR.DISCOVERY_FAILED.format(
-                        issuer, "https issuer advertises a non-https " + label));
-            }
-        });
+        return endpoints;
     }
 
     private static boolean hasHttpsScheme(String url) {

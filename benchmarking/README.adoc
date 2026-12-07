@@ -32,16 +32,14 @@ Module boundaries and code placement are defined in link:doc/Architecture.adoc[A
 # Library micro-benchmarks
 ./mvnw verify -pl benchmarking/benchmark-core -Pbenchmark
 
-# Library micro-benchmarks with JFR instrumentation
-./mvnw verify -pl benchmarking/benchmark-core -Pbenchmark-jfr
-
 # WRK load testing benchmarks (requires Docker, ports 10443 and 1443 free)
 ./mvnw verify -pl benchmarking/benchmark-integration-wrk -Pbenchmark
 
 # View the results at http://localhost:8080
-cd benchmarking/scripts
-./serve-reports.sh library   # or: ./serve-reports.sh wrk
+benchmarking/scripts/serve-reports.sh library   # or: benchmarking/scripts/serve-reports.sh wrk
 ----
+
+All commands run from the repository root. `serve-reports.sh` accepts only `library` and `wrk` as the results to serve. The JFR-instrumented library run (`./mvnw verify -pl benchmarking/benchmark-core -Pbenchmark-jfr`) writes to `benchmarking/benchmark-core/target/benchmark-jfr-results/` and is not served by the script; see link:doc/JFR-Instrumentation.adoc[JFR Instrumentation].
 
 Profiles and parameters are listed in the module READMEs; viewing results locally is described in link:doc/local-testing.adoc[Local Testing Guide]. Java 21+ is required.
 
