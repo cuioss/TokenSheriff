@@ -32,6 +32,8 @@ import java.util.Optional;
  * records the load that reached it. A caller that reads {@link #isEverLoaded()} first and the status second
  * then never sees a recorded load paired with the status that preceded it: a source racing its first load
  * reads either never loaded, or loaded with status {@code OK}, and is never mistaken for a degraded one.
+ * In reverse, an implementation that clears its load history (on close) withdraws {@code OK} BEFORE it
+ * clears the history, so a caller racing the close never reads a cleared history together with {@code OK}.
  *
  * @since 1.0
  * @see JwksLoader

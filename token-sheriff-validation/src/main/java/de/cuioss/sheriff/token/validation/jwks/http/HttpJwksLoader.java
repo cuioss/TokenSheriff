@@ -1367,8 +1367,10 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
         // Use a single timestamp to avoid timing issues (Issue #110)
         Instant now = Instant.now();
 
-        // Retire old keys with grace period
-        JWKSKeyLoader oldLoader = currentKeys.getAndSet(newLoader);
+        // Retire old keys with grace period. The old set is retired BEFORE the new one is published: a
+        // lock-free reader (a lookup, or the unknown-kid basis capture) reads the installed set first and the
+        // retired sets second, so it then finds the old set in one of the two and never misses its key ids.
+        JWKSKeyLoader oldLoader = currentKeys.get();
         if (oldLoader != null && !config.getKeyRotationGracePeriod().isZero()) {
             retiredKeys.addFirst(new RetiredKeySet(oldLoader, now));
 
@@ -1381,6 +1383,7 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
                 retiredKeys.removeLast();
             }
         }
+        currentKeys.set(newLoader);
 
         // Log keys update: the issuer and the key ids of the installed key set, sorted so the message
         // is deterministic. The key ids come from the remote JWKS and are only length-bounded, and the
@@ -1975,6 +1978,8 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
     public void close() {
         lifecycleLock.lock();
         try {
+            // OK is withdrawn before the load history is cleared, as JwksLoadState requires
+            status.set(LoaderStatus.UNDEFINED);
             closed = true;
             epoch.incrementAndGet();
             ScheduledFuture<?> task = refreshTask.get();
@@ -1992,7 +1997,6 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
             consecutiveRefreshFailures.set(0);
             rediscoverySuppressed.set(false);
             initFuture = null;
-            status.set(LoaderStatus.UNDEFINED);
         } finally {
             lifecycleLock.unlock();
         }

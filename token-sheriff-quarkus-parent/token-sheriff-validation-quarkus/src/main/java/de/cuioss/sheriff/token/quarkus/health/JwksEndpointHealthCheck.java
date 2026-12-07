@@ -209,9 +209,11 @@ public class JwksEndpointHealthCheck implements HealthCheck {
          * The caller reads {@code everLoaded} BEFORE {@code status}. Under the ordering contract of
          * {@link de.cuioss.sheriff.token.validation.jwks.JwksLoadState}, a loader publishes
          * {@link LoaderStatus#OK} before it records the load that reached it, so a history read as loaded
-         * implies {@code OK} was already published when the status is read: a probe racing the first load reads either never loaded or {@code OK}, and never reports
-         * {@link #DEGRADED} for an issuer that has not degraded. Either order alone is not enough; the read
-         * order here and the write order in the loader together rule the race out.
+         * implies {@code OK} was already published when the status is read: a probe racing the first load
+         * reads either never loaded or {@code OK}, and never reports {@link #DEGRADED} for an issuer that has
+         * not degraded. A loader that clears its history on close withdraws {@code OK} first, so a probe
+         * racing the close never reports {@link #LOADED} for it either. Either order alone is not enough; the
+         * read order here and the write order in the loader together rule the races out.
          *
          * @param everLoaded whether the issuer's key source ever installed a usable key set, read before
          *                   {@code status}; {@code false} when the issuer has no loader
