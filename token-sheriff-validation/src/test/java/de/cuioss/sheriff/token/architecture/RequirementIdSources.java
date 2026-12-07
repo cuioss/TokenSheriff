@@ -146,7 +146,7 @@ final class RequirementIdSources {
      * @param shorthands the prefix-less shorthand violations
      */
     record FileScan(List<Definition> definitions, List<Reference> references, List<XrefReference> xrefs,
-            List<String> shorthands) {
+    List<String> shorthands) {
     }
 
     /**

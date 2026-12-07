@@ -19,10 +19,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static de.cuioss.sheriff.token.architecture.RequirementIdSources.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -196,7 +197,7 @@ class RequirementIdSourcesTest {
 
         assertAll("the comma items are parsed and checked",
                 () -> assertEquals(List.of(RequirementId.topLevel(1), RequirementId.topLevel(2),
-                        RequirementId.topLevel(4)), references.stream().map(Reference::id).toList(),
+                                RequirementId.topLevel(4)), references.stream().map(Reference::id).toList(),
                         "the item after the range is a reference"),
                 () -> assertTrue(dangling(id(SAMPLE_PREFIX, "1") + "..2,4", defined).isEmpty(),
                         "a defined comma item resolves"),
@@ -265,7 +266,7 @@ class RequirementIdSourcesTest {
                 () -> assertFalse(findUnresolvedXrefs(SAMPLE_PREFIX, leadingZero, documents::get).isEmpty(),
                         "a fragment with a leading zero does not resolve against the anchor without one"),
                 () -> assertTrue(findUnresolvedXrefs(SAMPLE_PREFIX,
-                        xrefs(source, "xref:#" + id(SAMPLE_PREFIX, "1") + "[the rule]"), documents::get).isEmpty(),
+                                xrefs(source, "xref:#" + id(SAMPLE_PREFIX, "1") + "[the rule]"), documents::get).isEmpty(),
                         "the exact spelling resolves"));
     }
 
@@ -303,13 +304,13 @@ class RequirementIdSourcesTest {
                 () -> assertTrue(shorthands(head, "", SEPARATOR + "4 apply").isEmpty(),
                         "a blank line ends the paragraph"),
                 () -> assertTrue(findShorthands(SAMPLE_PREFIX, SAMPLE_DOCUMENT, List.of(head, SEPARATOR + "4 gone"),
-                        new boolean[]{false, true}).isEmpty(),
+                                new boolean[]{false, true}).isEmpty(),
                         "a continuation line inside the former-identifiers section is excluded"));
     }
 
     @Test
     @DisplayName("The repository root resolves from the repository root and from a module directory")
-    void repositoryRootResolvesFromModuleAndRoot(@TempDir Path temporary) throws IOException {
+    void repositoryRootResolvesFromModuleAndRoot(@TempDir Path temporary) throws Exception {
         Path root = temporary.resolve("repository");
         Path module = root.resolve("some-module");
         Files.createDirectories(module);
@@ -326,7 +327,7 @@ class RequirementIdSourcesTest {
 
     @Test
     @DisplayName("Without any directory carrying the markers the root falls back to the start directory")
-    void repositoryRootFallsBackToStart(@TempDir Path temporary) throws IOException {
+    void repositoryRootFallsBackToStart(@TempDir Path temporary) throws Exception {
         Path start = temporary.resolve("unmarked").resolve("module");
         Files.createDirectories(start);
         Files.writeString(start.resolve("pom.xml"), "<project/>");

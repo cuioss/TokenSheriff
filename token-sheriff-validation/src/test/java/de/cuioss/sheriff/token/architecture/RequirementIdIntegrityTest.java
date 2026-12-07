@@ -179,7 +179,7 @@ class RequirementIdIntegrityTest {
 
     @Test
     @DisplayName("A range label in a swept SVG file is collected and checked at both endpoints")
-    void svgRangeLabelChecksBothEndpoints(@TempDir Path temporary) throws IOException {
+    void svgRangeLabelChecksBothEndpoints(@TempDir Path temporary) throws Exception {
         Set<RequirementId> defined = definedIds(definitions("1", "2", "3"));
         Path diagram = temporary.resolve("diagram.svg");
         Files.writeString(diagram, String.join("\n", "<svg>",

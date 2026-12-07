@@ -54,7 +54,7 @@ class EndpointSchemeCoverageTest {
 
     @Test
     @DisplayName("Should check every URL-valued ProviderMetadata field, reading each from its own field")
-    void shouldCheckEveryUrlValuedField() throws IllegalAccessException, IOException {
+    void shouldCheckEveryUrlValuedField() throws Exception {
         Map<String, Field> urlFields = urlValuedFields();
         var metadata = new ProviderMetadata();
         for (Map.Entry<String, Field> entry : urlFields.entrySet()) {
@@ -76,7 +76,7 @@ class EndpointSchemeCoverageTest {
 
     @Test
     @DisplayName("Should report a URL-valued field missing from an incomplete checked set")
-    void shouldReportMissingLabelForIncompleteCheckedSet() throws IllegalAccessException, IOException {
+    void shouldReportMissingLabelForIncompleteCheckedSet() throws Exception {
         Set<String> reflected = urlValuedFields().keySet();
         Set<String> incomplete = new LinkedHashSet<>(reflected);
         String dropped = incomplete.iterator().next();
