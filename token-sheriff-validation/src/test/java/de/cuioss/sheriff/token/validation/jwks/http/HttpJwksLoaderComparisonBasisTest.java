@@ -255,7 +255,8 @@ class HttpJwksLoaderComparisonBasisTest {
     @DisplayName("An installed key set replaced between claim and commit by the initial load discards the fetch")
     void shouldDiscardFetchWhenInitialLoadReplacesCapturedKeySet(URIBuilder uriBuilder) throws Exception {
         InitializationRaceExecutor raceExecutor = new InitializationRaceExecutor();
-        try {
+        // shutdownNow, not close(): close() would wait for a held-back task and hang a failing test
+        try (AutoCloseable stopRaceExecutor = raceExecutor::shutdownNow) {
             HttpJwksLoaderConfig config = configBuilder(uriBuilder, raceExecutor).build();
             HttpJwksLoader loader = new HttpJwksLoader(config, config.getEgressPolicy(), clock::get);
             // The initial fetch has returned the default key set but not installed it yet when the
@@ -293,8 +294,6 @@ class HttpJwksLoaderComparisonBasisTest {
                     () -> assertEquals(4, moduleDispatcher.getRequestCount()),
                     () -> assertEquals(Set.of(THIRD_KID), loader.getKeyIds()));
             loader.close();
-        } finally {
-            raceExecutor.shutdownNow();
         }
     }
 

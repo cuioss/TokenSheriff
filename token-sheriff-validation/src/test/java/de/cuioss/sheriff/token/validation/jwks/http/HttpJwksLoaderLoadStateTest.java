@@ -146,10 +146,11 @@ class HttpJwksLoaderLoadStateTest {
 
     @Test
     @DisplayName("close() clears the load state, and a new initialization loads again")
-    void shouldClearLoadStateOnClose(URIBuilder uriBuilder) {
+    void shouldClearLoadStateOnClose(URIBuilder uriBuilder) throws Exception {
         // A caller-supplied executor survives close(), so the same loader can be initialized again
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
-        try {
+        // shutdownNow, not close(): close() would wait for the loader's delayed tasks
+        try (AutoCloseable stopExecutor = executor::shutdownNow) {
             HttpJwksLoader loader = new HttpJwksLoader(configBuilder(uriBuilder, null)
                     .scheduledExecutorService(executor)
                     .build());
@@ -167,8 +168,6 @@ class HttpJwksLoaderLoadStateTest {
                     () -> assertTrue(loader.isEverLoaded()),
                     () -> assertTrue(loader.getLastSuccessfulLoad().isPresent()));
             loader.close();
-        } finally {
-            executor.shutdownNow();
         }
     }
 
