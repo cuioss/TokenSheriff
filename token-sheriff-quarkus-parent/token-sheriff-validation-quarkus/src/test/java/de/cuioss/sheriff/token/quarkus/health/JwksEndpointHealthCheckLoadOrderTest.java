@@ -36,7 +36,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.easymock.EasyMock.createNiceMock;
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Pins the order in which {@link JwksEndpointHealthCheck} reads an issuer's load history and loader status.
@@ -78,12 +79,12 @@ class JwksEndpointHealthCheckLoadOrderTest {
     void externalIssuerReadsHistoryBeforeStatus() {
         ReadRecordingJwksLoader loader = new ReadRecordingJwksLoader();
         try (TokenValidator external = TokenValidator.builder()
-                .issuerConfig(IssuerConfig.builder()
-                        .issuerIdentifier("external-issuer")
-                        .jwksLoader(loader)
-                        .audienceValidationDisabled(true)
-                        .build())
-                .build()) {
+                     .issuerConfig(IssuerConfig.builder()
+                             .issuerIdentifier("external-issuer")
+                             .jwksLoader(loader)
+                             .audienceValidationDisabled(true)
+                             .build())
+                     .build()) {
             loader.reads().clear();
 
             HealthCheckResponse response = new JwksEndpointHealthCheck(
