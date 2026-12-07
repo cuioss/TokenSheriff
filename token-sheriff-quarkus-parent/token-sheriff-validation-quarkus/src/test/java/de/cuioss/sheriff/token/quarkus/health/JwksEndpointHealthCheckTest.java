@@ -43,9 +43,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.awaitility.Awaitility.await;
-import static org.easymock.EasyMock.createNiceMock;
-import static org.easymock.EasyMock.expect;
-import static org.easymock.EasyMock.replay;
+import static org.easymock.EasyMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -426,8 +424,8 @@ class JwksEndpointHealthCheckTest {
                 () -> assertEquals("READY", data.get("readiness")),
                 () -> assertEquals("COMPLETE", data.get("loading")),
                 () -> assertEquals(Set.of("checkedEndpoints", "readiness", "loading",
-                        "issuer.0.url", "issuer.0.jwksType", "issuer.0.status", "issuer.0.loadState",
-                        "issuer.1.url", "issuer.1.jwksType", "issuer.1.status", "issuer.1.loadState"),
+                                "issuer.0.url", "issuer.0.jwksType", "issuer.0.status", "issuer.0.loadState",
+                                "issuer.1.url", "issuer.1.jwksType", "issuer.1.status", "issuer.1.loadState"),
                         data.keySet(), "loadState is the only key added to the existing payload"));
     }
 

@@ -329,7 +329,8 @@ class HttpJwksLoaderComparisonBasisTest {
             this.firstScheduleAction = action;
         }
 
-        @Nullable Runnable heldTask() {
+        @Nullable
+        Runnable heldTask() {
             return held.get();
         }
 

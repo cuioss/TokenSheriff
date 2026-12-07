@@ -32,7 +32,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -182,7 +181,7 @@ class JWKSKeyLoaderTest {
 
         @Test
         @DisplayName("Should report loaded for file content")
-        void shouldReportLoadedForFileContent(@TempDir Path tempDir) throws IOException {
+        void shouldReportLoadedForFileContent(@TempDir Path tempDir) throws Exception {
             Path jwksFile = tempDir.resolve("jwks.json");
             Files.writeString(jwksFile, jwksContent);
             JWKSKeyLoader loader = JWKSKeyLoader.builder()

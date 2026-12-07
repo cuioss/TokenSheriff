@@ -188,7 +188,7 @@ class JwksEndpointHealthCheckIssuerStatusFailureTest {
                 () -> assertFalse(data.containsKey("issuer.0.loadState"),
                         "a failed status read reports no load state"),
                 () -> assertEquals(Set.of("checkedEndpoints", "readiness", "loading",
-                        "issuer.0.url", "issuer.0.jwksType", "issuer.0.status"), data.keySet(),
+                                "issuer.0.url", "issuer.0.jwksType", "issuer.0.status"), data.keySet(),
                         "the failure payload is otherwise unchanged"),
                 () -> assertEquals("NOT_READY", data.get("readiness")));
         LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, ESCAPED_MESSAGE);
