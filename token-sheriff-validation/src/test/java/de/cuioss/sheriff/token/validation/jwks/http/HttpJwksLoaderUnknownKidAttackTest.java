@@ -30,16 +30,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.net.InetAddress;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -115,22 +117,26 @@ class HttpJwksLoaderUnknownKidAttackTest {
         int kidsPerThread = 50;
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService callers = Executors.newFixedThreadPool(threads);
-        List<Future<?>> lookups = new ArrayList<>();
-        for (int t = 0; t < threads; t++) {
-            int thread = t;
-            lookups.add(callers.submit(() -> {
-                start.await();
-                for (int k = 0; k < kidsPerThread; k++) {
-                    assertTrue(loader.getKeyInfo("invented-" + thread + "-" + k).isEmpty());
-                }
-                return null;
-            }));
+        try {
+            List<Future<?>> lookups = new ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                int thread = t;
+                lookups.add(callers.submit(() -> {
+                    start.await();
+                    for (int k = 0; k < kidsPerThread; k++) {
+                        assertTrue(loader.getKeyInfo("invented-" + thread + "-" + k).isEmpty());
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<?> lookup : lookups) {
+                lookup.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            // A failed lookup throws out of get; the callers must not outlive the test either way
+            callers.shutdownNow();
         }
-        start.countDown();
-        for (Future<?> lookup : lookups) {
-            lookup.get(30, TimeUnit.SECONDS);
-        }
-        callers.shutdownNow();
         drainExecutor();
         int withinWindow = moduleDispatcher.getRequestCount();
 
@@ -167,10 +173,14 @@ class HttpJwksLoaderUnknownKidAttackTest {
         loader.close();
     }
 
+    /** Every served response that yields no key id, derived from the dispatcher's own classification. */
+    static Stream<UnknownKidJwksDispatcher.Mode> responsesYieldingNoKeyId() {
+        return Arrays.stream(UnknownKidJwksDispatcher.Mode.values())
+                .filter(UnknownKidJwksDispatcher.Mode::yieldsNoKeyId);
+    }
+
     @ParameterizedTest(name = "{0}")
-    @EnumSource(value = UnknownKidJwksDispatcher.Mode.class, mode = EnumSource.Mode.EXCLUDE,
-            names = {"DEFAULT_KEY", "ROTATED_KEY", "DEFAULT_AND_ROTATED_KEYS", "THIRD_KEY",
-                    "DEFAULT_KEY_CHANGED_MATERIAL", "NO_KEY_ID"})
+    @MethodSource("responsesYieldingNoKeyId")
     @DisplayName("A failing or hostile response changes nothing and is not counted")
     void shouldIgnoreFailingResponse(UnknownKidJwksDispatcher.Mode failure, URIBuilder uriBuilder) throws Exception {
         // A maximum staleness this small degrades the loader on the first counted failed cycle

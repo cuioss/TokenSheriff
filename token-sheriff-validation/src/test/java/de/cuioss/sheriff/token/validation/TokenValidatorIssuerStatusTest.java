@@ -424,8 +424,9 @@ class TokenValidatorIssuerStatusTest {
         }
 
         void recordLoad(Instant loadedAt) {
-            lastLoad.set(loadedAt);
+            // OK is published before the load is recorded, as JwksLoadState requires
             status.set(LoaderStatus.OK);
+            lastLoad.set(loadedAt);
         }
 
         void degrade() {

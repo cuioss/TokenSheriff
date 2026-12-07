@@ -32,9 +32,10 @@ import java.util.Optional;
  * loader's load history on every call: whether a usable key set was ever installed
  * ({@link #isEverLoaded()}) and when the last successful load happened ({@link #getLastSuccessfulLoad()}),
  * which separates an issuer that is still loading from one that loaded and is now degraded. None of these
- * reads fetches keys or blocks. The view exposes neither the {@link IssuerConfig} nor the loader, nor any
- * URL, host, key id or key material, so no caller can close, refresh or replace a loader through it: the
- * loaders stay owned by the validator, which alone closes them in {@link TokenValidator#close()}.
+ * reads fetches keys or blocks. Apart from the issuer identifier, which may itself be a URL, the view exposes
+ * neither the {@link IssuerConfig} nor the loader, nor the loader's JWKS URL or host, nor any key id or key
+ * material, so no caller can close, refresh or replace a loader through it: the loaders stay owned by the
+ * validator, which alone closes them in {@link TokenValidator#close()}.
  * <p>
  * This class is immutable and thread-safe.
  *

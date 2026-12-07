@@ -66,8 +66,24 @@ class UnknownKidJwksDispatcher implements ModuleDispatcherElement {
      * no usable key; the others are failing or hostile responses.
      */
     enum Mode {
-        DEFAULT_KEY, ROTATED_KEY, DEFAULT_AND_ROTATED_KEYS, THIRD_KEY, DEFAULT_KEY_CHANGED_MATERIAL, NO_KEY_ID,
-        BLANK_KEY_ID, SERVER_ERROR, SLOW, OVERSIZED, MALFORMED, EMPTY_KEY_SET
+        DEFAULT_KEY(false), ROTATED_KEY(false), DEFAULT_AND_ROTATED_KEYS(false), THIRD_KEY(false),
+        DEFAULT_KEY_CHANGED_MATERIAL(false), NO_KEY_ID(true), BLANK_KEY_ID(true), SERVER_ERROR(true), SLOW(true),
+        OVERSIZED(true), MALFORMED(true), EMPTY_KEY_SET(true);
+
+        private final boolean yieldsNoKeyId;
+
+        Mode(boolean yieldsNoKeyId) {
+            this.yieldsNoKeyId = yieldsNoKeyId;
+        }
+
+        /**
+         * Whether the response yields no key id at all, whatever key set is installed: it fails, is hostile,
+         * or yields no usable key or only a key with a blank key id. The unknown-kid refresh can never install
+         * such a response.
+         */
+        boolean yieldsNoKeyId() {
+            return yieldsNoKeyId;
+        }
     }
 
     private final AtomicInteger requestCount = new AtomicInteger();

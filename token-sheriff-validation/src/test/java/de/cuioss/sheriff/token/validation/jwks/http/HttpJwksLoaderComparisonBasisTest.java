@@ -308,22 +308,26 @@ class HttpJwksLoaderComparisonBasisTest {
         int kidsPerThread = 50;
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService callers = Executors.newFixedThreadPool(threads);
-        List<Future<?>> lookups = new ArrayList<>();
-        for (int t = 0; t < threads; t++) {
-            int thread = t;
-            lookups.add(callers.submit(() -> {
-                start.await();
-                for (int k = 0; k < kidsPerThread; k++) {
-                    assertTrue(loader.getKeyInfo("forged-" + thread + "-" + k).isEmpty());
-                }
-                return null;
-            }));
+        try {
+            List<Future<?>> lookups = new ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                int thread = t;
+                lookups.add(callers.submit(() -> {
+                    start.await();
+                    for (int k = 0; k < kidsPerThread; k++) {
+                        assertTrue(loader.getKeyInfo("forged-" + thread + "-" + k).isEmpty());
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<?> lookup : lookups) {
+                lookup.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            // A failed lookup throws out of get; the callers must not outlive the test either way
+            callers.shutdownNow();
         }
-        start.countDown();
-        for (Future<?> lookup : lookups) {
-            lookup.get(30, TimeUnit.SECONDS);
-        }
-        callers.shutdownNow();
         drainExecutor();
 
         assertAll("one fetch per window, and the fetched key set adds no key id",
