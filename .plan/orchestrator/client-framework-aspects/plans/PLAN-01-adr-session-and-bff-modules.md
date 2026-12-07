@@ -135,18 +135,31 @@ repository. They are read-only inputs; never edit them.
 ## Claim Labels
 
 - OBSERVED: the highest ADR is 0031 (`doc/adr/0031-Bearer_extraction_scope_challenge_sanitiser_escape_and_bounded_body_reads_are_public_commons_helpers.adoc`), so the next number is 0032 — read at `doc/adr/` listing, 2026-11-23.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `doc/adr/` ends at 0031 at cedbcc06; the next free number is 0032
 - OBSERVED: ADR-0001 keeps every capability in one multi-module repository and names the conditions for promoting a module to its own repository — read at `doc/adr/0001-Validation_and_Client_Module_Split_with_a_Commons_Base_Layer.adoc` § Decision and § Risks (orchestrator read 2026-11-23).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: ADR-0001 § Decision keeps one multi-module repository; § Risks (line 61) lists the promotion triggers
 - OBSERVED: snapshot deploys were cancelled at the 30-minute cap from 2026-09-04, and none was published after build 47 — read at `.github/project.yml` § `snapshot-deploy-timeout` comment.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `.github/project.yml` lines 14-27: snapshot deploys since 2026-09-04 cancelled at the cap, none published since build 47, timeout now 60
 - OBSERVED: `TokenStore` is documented as the SPI a BFF plugs a persistent, shared store into — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenStore.java` § class Javadoc.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `TokenStore.java` line 26 Javadoc: a BFF that needs a persistent, shared store plugs into this SPI
 - OBSERVED: `doc/client/architecture.adoc` states "We do not build a BFF here" — read at `doc/client/architecture.adoc` § line 22 (leaf report, 2026-11-23).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `doc/client/architecture.adoc` line 22: We do not build a BFF here.
 - OBSERVED: CLIENT-19 requires the engine not to preclude either BFF binding shape and leaves cookies, CSRF and proxying to the application — read at `doc/client/requirements.adoc` § CLIENT-19 (lines 559-570, leaf report).
-- OBSERVED: no Token Sheriff, API Sheriff or Audit Notary document weighs the Quarkus OIDC extension against a BFF of their own; Audit Notary's only mention is about its MCP gateway — read at `Audit-Notary/doc/concepts/local-mcp-gateway.adoc` § line 368 (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `doc/client/requirements.adoc` CLIENT-19 (559-570): must not preclude either binding shape; cookie, CSRF and proxying left to the BFF application
+- OBSERVED: no Token Sheriff, API Sheriff or Audit Notary document weighs the Quarkus OIDC extension against a BFF of their own; Audit Notary's only mention is about its MCP gateway — read at `Audit-Notary/doc/concepts/local-mcp-gateway.adoc` § line 368 (leaf report). RE-SCOPED 2026-12-07: Audit Notary also names the Quarkus OIDC extension in web-app mode at `doc/concepts/authentication-and-identity.adoc:348` and `doc/adr/0004-…adoc:45,89-91`, but only as an open question deferred to Token Sheriff's ADR-0032 (the gateway note is now line 443). Nothing weighs it, so question 1 of ADR-0032 stays this plan's job.
+  - verdict: contradicted | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: yes | evidence: Audit Notary also names Quarkus OIDC web-app mode at `authentication-and-identity.adoc:348` and `adr/0004:45,89-91`, as an open question deferred to ADR-0032; nothing weighs it; claim re-scoped
 - OBSERVED: API Sheriff uses neither `TokenLifecycleManager` nor `TokenStore` — read at `API-Sheriff/api-sheriff/src/main/java` (0 matches, orchestrator grep 2026-11-23).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: no TokenLifecycleManager or TokenStore use under API-Sheriff api-sheriff/src/main/java
 - OBSERVED: the consumers diverge on pending-login lifetime (5 vs 10 min), logout revocation (refresh only vs refresh and access), and session cookie (`Lax` vs `Strict`) — read at `API-Sheriff/.../bff/pending/PendingAuthorizationRecord.java` § `FIXED_TTL` and `Audit-Notary/.../security/LoginTransactions.java` § line 45.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: FIXED_TTL 5 min `PendingAuthorizationRecord:99` vs Audit Notary LoginTransactions LIFETIME 10 min `:41`; SameSite Strict (AN) vs Lax (AS); AN logout revokes refresh and access (`LoginService:315-316`)
 - OBSERVED: API Sheriff serves a curated identity and session view at `oidc.user_info.path`, with an operator allowlist and default view, `401` problem JSON without a session, `no-store`, and native JSON claim types — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/reserved/UserInfoEndpoint.java` § class Javadoc and `ClaimAllowlistFilter.java` (orchestrator read 2026-11-23).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `UserInfoEndpoint` Javadoc: curated view, default view, 401 problem+json, no-store, native JSON claim types; `ClaimAllowlistFilter` in bff/reserved
 - OBSERVED: polling API Sheriff's user-info path does not keep the session alive — read at `API-Sheriff/doc/user/bff-session.adoc` § line 647; the endpoint calls only `SessionBinding.resolve` — read at `UserInfoEndpoint.java` § lines 143, 191.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: API-Sheriff `doc/user/bff-session.adoc` lines 868-872 (was 647): polling the user-info path does not keep the session alive; endpoint calls only `sessionBinding.resolve` (lines 147, 195)
 - OBSERVED: Audit Notary's session view `/api/v1/session` returns name, rights, CSRF token and first-login flag, and sits behind a request gate that renews the session on every call — read at `Audit-Notary/audit-notary/src/main/java/de/cuioss/notary/audit/web/SessionResource.java` § `session` and `web/RequestGate.java` § `session()` (orchestrator read; leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `SessionResource.session` returns name, rights, csrfToken, firstLoginRequired; `RequestGate.session()` line 123 calls `sessions.use()`, renewing via `touched(now)` (`SessionStore:97-109`)
 - HYPOTHESIS: the Quarkus OIDC web-app mode lacks per-source pending-login fairness and a published refresh-disposition rule — confirm/refute at the Quarkus `quarkus-oidc` source for the pinned Quarkus version § `CodeAuthenticationMechanism` (verify-at-outline).
+  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: quarkus-oidc sources are not available locally, so `CodeAuthenticationMechanism` could not be read; settle at outline
 
 ## Expected Surface
 
@@ -158,7 +171,8 @@ repository. They are read-only inputs; never edit them.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14 (documentation baseline: review, consolidation, renumbering; runs first). Otherwise none.
+- Depends on: PLAN-14
+- Sequencing note: PLAN-14 is the documentation baseline (review, consolidation, renumbering) and runs first. Nothing else is required.
 - Overlaps with: none of the staged specs. PLAN-02 to PLAN-04 touch `doc/client/requirements.adoc`, not
   these files.
 - Adjacent to: `doc/client/requirements.adoc` (requirement texts stay with the seam plans), and API

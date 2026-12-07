@@ -44,7 +44,13 @@ Finish `token-sheriff-session` with the two remaining parts of the outline.
 
 SESSION-8 is new design: API Sheriff's step-up is triggered by an upstream challenge and has no pending
 action, and Audit Notary has specified step-up (AUN-AUTH-4, UC-ACC-3) but not built it. Design against
-Audit Notary's specification.
+Audit Notary's specification. Reuse API Sheriff's session semantics, re-grounded 2026-12-07 at `1dcfb3ed`:
+- it first checks whether the live session already satisfies the challenge, and if so no re-drive is owed;
+- otherwise a verified result is MERGED into the live session: same session id, subject re-checked, new
+  `acr` and `auth_time` taken. No new session is minted, and the callback answers a completion page.
+
+SESSION-8 keeps that merge-in-place shape. For the silent-satisfaction check it uses PLAN-02's stored-session
+verification.
 
 ## Deliverables
 
@@ -113,12 +119,19 @@ Audit Notary's specification.
 ## Claim Labels
 
 - OBSERVED: API Sheriff's `SessionBinding` is framework-neutral ("raw Cookie header in, Set-Cookie out") — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/session/SessionBinding.java` § line 67 (leaf report).
-- OBSERVED: API Sheriff's step-up is driven by an upstream 401 `insufficient_user_authentication` challenge and replaces the session as an ordinary login — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/refresh/StepUpCoordinator.java` § lines 57-64 (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `SessionBinding.java` Javadoc l.67-68: framework-agnostic, raw Cookie header in, Set-Cookie out
+- OBSERVED: API Sheriff's step-up is driven by an upstream 401 `insufficient_user_authentication` challenge and replaces the session as an ordinary login — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/refresh/StepUpCoordinator.java` § lines 57-64 (leaf report). RE-SCOPED 2026-12-07: API Sheriff now checks silent satisfaction first and merges a verified step-up into the live session (class Javadoc, lines 50-76 at `1dcfb3ed`); the Objective is updated to match.
+  - verdict: contradicted | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: yes | evidence: `StepUpCoordinator.java` Javadoc l.50-76 at 1dcfb3ed: silent-satisfaction check first, then a verified result is merged into the live session (same id, sub re-checked), not an ordinary login; Objective re-scoped
 - OBSERVED: Audit Notary specifies step-up with same-`sub` binding but has not built it — read at `Audit-Notary/doc/specification/authentication.adoc` § AUN-AUTH-4 and `Audit-Notary/audit-notary/src/main/java/de/cuioss/notary/audit/config/Action.java` § line 33 (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary `authentication.adoc` AUN-AUTH-4 (l.188-205) requires same issuer and sub; `Action.java` l.32-33 APPROVE with step-up; no step-up implementation in src/main
 - OBSERVED: the sealed-cookie mode is 2,253 main lines and 3,725 test lines in API Sheriff's `bff/cookie/` — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/cookie/` § `wc -l` (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `bff/cookie/` main 2273 lines vs 2253 claimed, tests 3814 vs 3725 (within 3%)
 - OBSERVED: API Sheriff's user-info endpoint is framework-agnostic (a raw `Cookie` header and the raw `claims` parameter in, a `UserInfoOutcome` out), resolves the session without recording access, and caps disclosure with an operator allowlist — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/reserved/UserInfoEndpoint.java` § class Javadoc and lines 143, 191 (orchestrator read 2026-11-23).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `UserInfoEndpoint.java` Javadoc l.25-72; `handle` l.143 and `sessionIdentity` l.191 use `sessionBinding.resolve` only; allowlist; 401/403 problem+json; no-store
 - OBSERVED: the operator confirmed this endpoint is the aspect meant, and directed that one implementation be reused by all consumers (2026-11-23).
+  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: operator statement and decision (2026-11-23); not a code claim
 - Verify-first clause: re-ground against the merged ADR-0032 (questions 5, 6 and 11) and the landed PLAN-05 and PLAN-06 before scoping.
+  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause against ADR-0032 and landed PLAN-05/PLAN-06; not a code claim
 
 ## Expected Surface
 
@@ -128,7 +141,8 @@ Audit Notary's specification.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14 (documentation baseline: review, consolidation, renumbering; runs first), PLAN-06, PLAN-02.
+- Depends on: PLAN-14, PLAN-06, PLAN-02
+- Sequencing note: PLAN-14 is the documentation baseline and runs first.
   PLAN-02 also provides two engine primitives (folded there on 2026-12-07 from `consumer-seams-0-9-11-001`
   and `-002`): step-up verification against a stored `acr`/`auth_time`, and a pushed (PAR) step-up
   initiation, `StepUpHandler.initiatePushed`. SESSION-8 uses them and does not re-implement either. Use the

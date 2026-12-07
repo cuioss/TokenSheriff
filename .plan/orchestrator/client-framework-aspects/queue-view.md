@@ -4,9 +4,9 @@
 
 ## START HERE
 
-**Resume anchor**: 2026-12-07: inbox drained (3 consumer-seams-0-9-11 findings folded: PLAN-02 now 6 deliverables incl. stored-session step-up check and StepUpHandler.initiatePushed; PLAN-04 now 7 incl. surviving-token answer, RotationResult scope set, EndSessionFlow state generator). PLAN-14 (renumber CLIENT) is still EMITTED and awaits the operator's launch: /plan-marshall task="implement .plan/orchestrator/client-framework-aspects/plans/PLAN-14-renumber-client-requirements.md"; record launched/running when the operator confirms. On PLAN-14's landing message: /plan-orchestrator analyze, /plan-orchestrator land, then /plan-orchestrator cleanup to re-ground PLAN-01..11 and PLAN-16 (ids and doc paths move) AND rewrite every spec's unreadable Depends-on bullet (Open Defect), then next -> PLAN-16 and PLAN-01/02/11. Residual rule: PLAN-14 never hosts a residual. Open: nothing owed by the operator.
+**Resume anchor**: 2026-12-07: inbox drained, cleanup and condense done (110 verdicts, none blocking; PLAN-12/13/15 archived; narrative in history.md gen 1). PLAN-14 (renumber CLIENT) is EMITTED and awaits the operator's launch: /plan-marshall task="implement .plan/orchestrator/client-framework-aspects/plans/PLAN-14-renumber-client-requirements.md"; record launched/running when the operator confirms. On PLAN-14's landing message: /plan-orchestrator analyze, /plan-orchestrator land, then /plan-orchestrator cleanup (ids move), then next -> PLAN-16 and PLAN-01/02/11. Open: the executor is at 0.1.2133 behind the registry pin 0.1.2252 (restart-check registry_parity indeterminate) - regenerate it via marshall-steward.
 **Phase**: orchestrating
-**Archived**: 0 rows in queue/archive/, 0 files in plans/archive/ and 0 charters in workstreams/archive/
+**Archived**: 3 rows in queue/archive/, 3 files in plans/archive/ and 0 charters in workstreams/archive/
 **Queue** (staged, in order):
 1. PLAN-01 (WS-01)
 2. PLAN-02 (WS-02)
@@ -21,9 +21,6 @@
 11. PLAN-11 (WS-02)
 12. PLAN-14 (WS-05)
 13. PLAN-16 (WS-05)
-- PLAN-12 (WS-05) — plan=plan-12-documentation-review-consolidation — PR 952 — landing=landings/PLAN-12.md — status: shipped
-- PLAN-13 (WS-05) — plan=plan-13-renumber-commons-validation — PR 956 — landing=landings/PLAN-13.md — status: shipped
-- PLAN-15 (WS-05) — plan=plan-15-plan-12-residual-fixes — PR 954 — landing=landings/PLAN-15.md — status: shipped
 
 ## Ordered Queue
 

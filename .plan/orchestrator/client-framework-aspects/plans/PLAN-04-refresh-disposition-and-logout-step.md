@@ -130,21 +130,37 @@ decision (PLAN-01, question 2).
 ## Claim Labels
 
 - OBSERVED: `TokenLifecycleManager` switches on the refusal kind internally, with `case REDEEMED` at line 1006 and `case CREDENTIAL_REJECTED` at line 1020 — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java` § refresh-refusal switch (orchestrator grep 2026-11-23).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `TokenLifecycleManager.handleRefusedExchange`: case REDEEMED line 1006, case CREDENTIAL_REJECTED line 1020
 - OBSERVED: `RefreshFailureClassification.Kind` has `PRE_REDEMPTION`, `SCOPE_REFUSED`, `CREDENTIAL_REJECTED`, `REDEEMED`; `RefreshFlow.classify(Throwable)` is public — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFlow.java` § line 366.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `RefreshFailureClassification.Kind` PRE_REDEMPTION, SCOPE_REFUSED, CREDENTIAL_REJECTED, REDEEMED (94-120); `RefreshFlow.classify` public static at 366
 - OBSERVED: `revokeAndClear` only removes and returns the tokens and does not call the server — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java` § `revokeAndClear` (line ~1295, leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `revokeAndClear` line 1295 only removes from tokenStore and families; no server call
 - OBSERVED: `EndSessionFlow` builds the redirect and revokes nothing — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/logout/EndSessionFlow.java` § `buildLogoutRedirect` (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `EndSessionFlow.buildLogoutRedirect` (112) builds the URL only; Javadoc 49-51 leaves revocation to the caller
 - OBSERVED: API Sheriff's table adds persist-failure and session-terminated rows and revokes the successor or the presented token — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/refresh/TokenRefreshCoordinator.java` § lines 565-585 (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `TokenRefreshCoordinator` Javadoc (~130-165) lists persist-failure and session-terminated rows; revokes liveRefreshToken (516-518, 578); cited 565-585 drifted
 - OBSERVED: API Sheriff latches the first revocation failure at WARN (`ApiSheriff-147`), later ones DEBUG, and revokes only the refresh token — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/logout/RpInitiatedLogout.java` § lines 60-61, 256-266 (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `RpInitiatedLogout` Javadoc 53-77: refresh token only, WARN ApiSheriff-147 latched, DEBUG after; cited 256-266 now ~263
 - HYPOTHESIS: the two tables agree on the four kinds and differ only in the write-outcome rows and in which token is revoked on `REDEEMED` — confirm/refute at `TokenLifecycleManager.java` § `revokeAndClearFailClosed` (~1066-1174) against `TokenRefreshCoordinator.java` § `disposeRefusal` (verify-at-outline).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: both tables cover the four kinds; API Sheriff adds persist-failure, session-terminated, superseded rows, revokes liveRefreshToken on REDEEMED (`disposeRefusal` 742-760), and backs off on PRE_REDEMPTION/SCOPE_REFUSED
 - OBSERVED: `RefreshFlow.classify`'s documented domain reads "exactly two sources: refusals raised inside the refresh exchange, and the refresh-token family refusal" — read at `doc/client/specification/token-handling.adoc:114-115` at `0545cffd` (orchestrator, 2026-11-24).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `token-handling.adoc` 113-115 still reads exactly two sources
 - OBSERVED: the DPoP nonce retry happens only for a DPoP sender constraint, with a non-blank header free of CR/LF/NUL, and never after an `invalid_scope` answer — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:253-265` and `:592-599` at `0545cffd`; ADR-0010 states it without those conditions at `doc/adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc:63-66`.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `TokenEndpointClient` 253-265 and 592-599 carry the retry conditions; ADR-0010 ~64-67 states the retry without them
 - HYPOTHESIS: the refusal-kind table at `token-handling.adoc:118-120` still hardcodes four kinds with no control (the PLAN-15 lane's report, `landings/PLAN-15.md`) — confirm/refute by reading the table against `RefreshFailureClassification.Kind` (verify-at-outline).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `token-handling.adoc` table from line 118 hardcodes exactly the four Kind values
 - OBSERVED: `RotationResult` exposes the granted scope only as the raw `String grantedScope` beside `ScopeDelta` — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/RotationResult.java` § record header (lines 74-78) (orchestrator, `cedbcc06`, 2026-12-07).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `RotationResult.java` 74-78: `String grantedScope, ScopeDelta scopeDelta`
 - OBSERVED: `RefreshRedemption(rotatedRefreshToken, rotationKnown)` offers `presentedTokenBurned()` but no surviving-token answer — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshRedemption.java` § lines 69, 138 (orchestrator, `cedbcc06`, 2026-12-07).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `RefreshRedemption` line 69, `presentedTokenBurned` 138; no surviving-token accessor
 - OBSERVED: `EndSessionFlow.buildLogoutRedirect` requires a caller-supplied non-blank `state`, while `FlowContext` mints login state from its own `SecureRandom` — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/logout/EndSessionFlow.java` § lines 112-116 and `FlowContext.java` § line 55 (orchestrator, `cedbcc06`, 2026-12-07).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `EndSessionFlow.buildLogoutRedirect` 112-116 requires a non-blank state; `FlowContext.java` line 55 SecureRandom
 - OBSERVED (consumer side): API Sheriff consumes `disposition.liveRefreshToken()` and mints its logout state itself — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/refresh/TokenRefreshCoordinator.java` § lines 516, 758 and `bff/logout/RpInitiatedLogout.java` § `newState` (lines 366-370) (API Sheriff `1dcfb3ed`, 2026-12-07).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `TokenRefreshCoordinator` uses `disposition.liveRefreshToken()` (516, 758); `RpInitiatedLogout.newState` 366-370
 - Split guard (2026-12-07): seven deliverables, shipped unsplit by the operator's choice of placement (`epic.md` Decisions). Deliverable 7 is two accessors of a few lines each; deliverable 6 is documentation.
+  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: split-guard note; not a code claim
 - Verify-first clause: the revoked token set at logout is ADR-0032's decision. If PLAN-01 has not landed, stop.
+  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause; ADR-0032 does not exist at cedbcc06
 
 ## Expected Surface
 
@@ -168,7 +184,8 @@ decision (PLAN-01, question 2).
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14 (documentation baseline: review, consolidation, renumbering; runs first), PLAN-01 (logout revocation rule).
+- Depends on: PLAN-14, PLAN-01
+- Sequencing note: PLAN-14 is the documentation baseline and runs first; PLAN-01 (ADR-0032) fixes the logout revocation rule.
 - Overlaps with: PLAN-02 (logout tests directory, step-up-and-logout specification, requirements, test
   mapping) and PLAN-03 (requirements, log messages, test mapping). Run in sequence.
 - Adjacent to: `lifecycle/RevocationClient.java`, which is used unchanged. (`logout/EndSessionFlow.java`

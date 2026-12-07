@@ -134,25 +134,40 @@ changes.
 ## Claim Labels
 
 - OBSERVED: the class Javadoc says "maintaining security through raw token verification on cache hits" and "verifies token content on each hit" — read at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/cache/AccessTokenCache.java:44-45` and `:70` at `0545cffd` (orchestrator re-read, 2026-11-24, `landings/PLAN-15.md` L3-1).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `AccessTokenCache.java` line 45 raw token verification on cache hits; line 70 verifies token content on each hit
 - OBSERVED: `doc/validation/architecture.adoc:36` ends "The window ends when the token expires or is evicted" and `:262` says "`maxPayloadSize` bounds token parts only" — read at those lines at `0545cffd`; `security-settings.adoc:56` says it also bounds string-supplied JWKS (leaf reading, `landings/PLAN-15.md` L3-4; the code side, `JwksParser.validateContentSize` at `JwksParser.java:181-190`, was read by the leaf and not re-read by the orchestrator).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `doc/validation/architecture.adoc:36` and `:262` as cited; `security-settings.adoc:57` says it also bounds string-supplied JWKS (`JwksParser.java:181-190`)
 - OBSERVED: ADR-0017 lines 21-27 run two statements together in one em-dash sentence — read at `doc/adr/0017-A_JWKS_loader_reports_OK_only_with_usable_keys_and_retries_only_transient_discovery_failures.adoc:21-27` at `0545cffd`.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: ADR-0017 lines 21-27 one em-dash-joined sentence
 - OBSERVED: `local-testing.adoc:28-33` gives `benchmarking/scripts/serve-reports.sh stop` — read at `0545cffd`; the Quick Start above it does `cd benchmarking/scripts` (leaf reading, `landings/PLAN-15.md` L2-2).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `benchmarking/doc/local-testing.adoc` line 31 path under a Quick Start that cds into benchmarking/scripts (line 20)
 - OBSERVED: `performance-scoring.adoc:136` says "so a single anomalous run does not flip the trend" — read at `benchmarking/doc/performance-scoring.adoc:136` at `0545cffd`.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `benchmarking/doc/performance-scoring.adoc:136` as cited
 - OBSERVED: `benchmarking/README.adoc:30-43` runs the `benchmark-core`, `benchmark-jfr` and `benchmark-integration-wrk` commands and then gives one "View the results at http://localhost:8080" step with `./serve-reports.sh library   # or: ./serve-reports.sh wrk` — read at `0545cffd` (orchestrator).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `benchmarking/README.adoc` 30-43 shows serve-reports.sh library or wrk for all runs including JFR
 - HYPOTHESIS: `serve-reports.sh` has no JFR target (the PLAN-15 lane's report, finding `-001`) — confirm/refute at `benchmarking/scripts/serve-reports.sh` (verify-at-outline).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `serve-reports.sh` accepts only library and wrk (line 56, case 78-84)
 - OBSERVED: `JfrBenchmarkRunner.createConfiguration()` is declared at `benchmarking/benchmark-core/src/main/java/de/cuioss/sheriff/token/validation/benchmark/JfrBenchmarkRunner.java:57`; `DiscoveryResolver.validateEndpointSchemes` at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/DiscoveryResolver.java:269` — read at `0545cffd` (grep).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `JfrBenchmarkRunner.createConfiguration` line 57; `DiscoveryResolver.validateEndpointSchemes` line 269
 - HYPOTHESIS: the runner overrides the `jmh.*` values with fixed ones and the builder validates the properties first — confirm/refute at `JfrBenchmarkRunner.java:57-73` and `BenchmarkConfiguration.java:67-78` (verify-at-outline).
-- HYPOTHESIS: `validateEndpointSchemes` lists the checked endpoints by hand and `ProviderMetadata` has URL-valued components it does not list — confirm/refute at `DiscoveryResolver.java:269` and `ProviderMetadata.java` (verify-at-outline).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `JfrBenchmarkRunner` 57-73 overrides forks, warmup, measurement, threads after `BenchmarkConfiguration.builder` reads jmh.* (67-78)
+- HYPOTHESIS: `validateEndpointSchemes` lists the checked endpoints by hand and `ProviderMetadata` has URL-valued components it does not list — confirm/refute at `DiscoveryResolver.java:269` and `ProviderMetadata.java` (verify-at-outline). RE-SCOPED 2026-12-07: refuted at `cedbcc06`. The hand-written list (lines 273-280) covers all 8 URL-valued `ProviderMetadata` fields (lines 58-86); `issuer` is checked first. Deliverable 5 therefore adds only the guard against a future field going unlisted; no endpoint is missing today.
+  - verdict: contradicted | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: yes | evidence: `validateEndpointSchemes` 273-280 lists all 8 URL-valued `ProviderMetadata` fields (58-86) plus issuer; nothing unlisted today; deliverable 5 re-scoped to a drift guard
 - OBSERVED: the guard resolves a reference against the prefix's own defined ids only (`findDanglingReferences`,
   `RequirementIdIntegrityTest.java:485-493`); `SCANNED_EXTENSIONS = Set.of(".adoc", ".md", ".java")` at `:69`;
   `resolveRepositoryRoot` ends in `return base` at `:650-656`; the file is 713 lines — all read at `1022071f`
   (orchestrator re-read, 2026-11-25, `landings/PLAN-13.md` L3-1 to L3-3).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `RequirementIdIntegrityTest`: dangling refs 487, SCANNED_EXTENSIONS 69, fall-through 655, 713 lines; unchanged since 1022071f
 - OBSERVED: `doc/commons/requirements.adoc:334` carries "a sub-ID follows its parent" and COMMONS declares no `COMMONS-n.m`
   anchor — read at `1022071f` (orchestrator, `landings/PLAN-13.md` L2-3).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `doc/commons/requirements.adoc` line 334 a sub-ID follows its parent; no COMMONS-n.m anchor
 - HYPOTHESIS: file kinds other than `.adoc`, `.md` and `.java` carry requirement-id citations today — confirm/refute with a
   repository content search at outline (verify-at-outline); PLAN-13's leaf could not run one.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `doc/resources/diagrams/client-test-layers.svg` is the only non-adoc/md/java file citing requirement ids
 - Verify-first clause: if a fix would change a requirement id or behaviour beyond deliverables 4 and 5, or needs a file outside the Expected Surface, stop and report instead of widening the plan; the orchestrator folds it into the plan that fits, or appends it here.
+  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause; not a code claim
 - Not in this plan, deliberately: ADR-0031's deployment check evaluates an interface default method's scopes on their own. `ADR-0031:48` records that limit as ACCEPTED BY THE OPERATOR, so extending the check to the merged set is a reversal of an operator decision, not a residual. It is recorded as a Watch in `epic.md`.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: ADR-0031 line 48 (and 64): an interface default method is checked on its own, accepted by the operator
 
 ## Expected Surface
 
@@ -175,7 +190,8 @@ changes.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14 (the documentation baseline is final and the ids renumbered; runs first).
+- Depends on: PLAN-14
+- Sequencing note: PLAN-14 must have landed first: the documentation baseline is final and the ids are renumbered.
 - Overlaps with: PLAN-13 and PLAN-14 on `doc/` and `benchmarking/doc/` (strictly sequential, hence the dependency); PLAN-14
   also edits `RequirementIdIntegrityTest` (it removes the CLIENT `PENDING` entry), so deliverable 6 starts from PLAN-14's
   version of that file. No staged plan from PLAN-01 to PLAN-11 shares a file with it.

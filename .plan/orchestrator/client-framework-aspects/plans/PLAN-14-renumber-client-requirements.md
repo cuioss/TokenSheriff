@@ -60,7 +60,9 @@ resolvable. The integrity guard PLAN-13 introduced then enforces all three prefi
 ## Claim Labels
 
 - OBSERVED: CLIENT headings appear in the order 1–14, 23, 24, 25, 27, 29, 15–20, 28, 30, 21, 22, 26 — read at `doc/client/requirements.adoc` § requirement headings (orchestrator grep 2026-11-23).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: CLIENT heading order: 1-14, 23, 24, 25, 27, 29, 15-20, 28, 30, 21, 22, 26
 - OBSERVED: `CLIENT-*` ids are referenced in 99 files (641 occurrences) outside `.plan/`, `target/` and `node_modules/` — read at the repository § `grep -rl` (orchestrator 2026-11-23). Recount at outline.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: 99 files carry CLIENT-n ids (643 occurrences vs 641 claimed)
 
 ## Expected Surface
 
@@ -73,7 +75,7 @@ resolvable. The integrity guard PLAN-13 introduced then enforces all three prefi
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-13.
+- Depends on: PLAN-13
 - Overlaps with: PLAN-13 (shared documents and the guard); strictly sequential.
 - Adjacent to: every other spec in this epic. They all wait for this plan, because they add new CLIENT
   ids or cite existing ones.

@@ -108,17 +108,29 @@ Close three small engine gaps that session layers above the engine need.
 ## Claim Labels
 
 - OBSERVED: `StepUpResultVerifier.verify(StepUpChallenge, IdTokenContent)` checks only `acr` and `auth_time`/`max_age` and binds no subject — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpResultVerifier.java` § `verify` (line ~100, leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `StepUpResultVerifier.verify` line 100 checks only acr (~112-130) and auth_time/max_age (~140-150); no subject check
 - OBSERVED: `RefreshResultVerifier` binds a nullable subject with `MessageDigest.isEqual` — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshResultVerifier.java` § `verify` (lines 114-169, leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `RefreshResultVerifier.verify` line 114; `subjectMatches` uses MessageDigest.isEqual (line 169); a null bound subject skips the check
 - OBSERVED: the logout-token validator and a bounded, fail-closed, digest-only `jti` replay guard already exist in token-sheriff-validation; the guard is a package-private `final class` — read at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/logout/LogoutTokenReplayGuard.java` § line 56 (orchestrator ls/grep 2026-11-23).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `LogoutTokenReplayGuard.java` line 56 package-private final class; Javadoc 28-34 bounded, fail-closed, SHA-256 digest only
 - OBSERVED: the validation result exposes issuer, subject, session id and `jti` — read at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/logout/LogoutTokenValidationResult.java` § getters (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `LogoutTokenValidationResult` getIssuer, getSubject, getSessionId, getJwtId at lines 97-118
 - OBSERVED: `ClaimValue` carries an `asList` field, and `AccessTokenContent.getGroups()` exists — read at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/claim/ClaimValue.java` § line 82.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `ClaimValue.java` line 82 `List<String> asList`; `AccessTokenContent.getGroups` line 129
 - HYPOTHESIS: `IdTokenContent` has no groups accessor, and an ID token's `groups` claim may not be mapped to `STRING_LIST` — confirm/refute at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/token/IdTokenContent.java` § class body and the ID-token claim-mapper configuration (verify-at-outline).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `IdTokenContent` has no groups accessor; `ClaimName.GROUPS` maps STRING_LIST by default (`ClaimName.java:162`), so the mapping depends on the issuer claim-mapper config
 - HYPOTHESIS: no logout-token handling exists in `token-sheriff-client` — confirm/refute at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/logout/` § package listing (leaf grep found only `EndSessionFlow`, `PostLogoutRedirectValidator`) (verify-at-outline).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: client/logout holds only EndSessionFlow, PostLogoutRedirectValidator, package-info; no logout-token handling in token-sheriff-client
 - OBSERVED: `StepUpResultVerifier`'s only public verification is `verify(StepUpChallenge, IdTokenContent)` (line 100); it fails closed on an `acr_values` that parses to no value and applies an injectable clock-skew allowance — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpResultVerifier.java` § `verify` (orchestrator, `cedbcc06`, 2026-12-07).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `verify(StepUpChallenge, IdTokenContent)` line 100; fails closed on empty acr_values (113-118); injectable InstantSource and skew (constructor line 81)
 - OBSERVED (consumer side): API Sheriff re-implements the step-up check against a stored session, treating a blank `acr_values` as no constraint and applying no skew — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/quarkus/BffRuntimeProducer.java` § `sessionSatisfiesChallenge` (lines 982-1001, API Sheriff `1dcfb3ed`, 2026-12-07).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `BffRuntimeProducer.sessionSatisfiesChallenge` 982-1001: blank acr_values filtered as no constraint; `isAuthenticatedWithin` applies no skew
 - OBSERVED: `StepUpHandler`'s public surface is two `initiate(...)` overloads and `verifyResult`, with no pushed variant; `AuthorizationCodeFlow.authorizePushed` exists at line 239 — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpHandler.java` § public methods (lines 92, 119, 156) (orchestrator, `cedbcc06`, 2026-12-07).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `StepUpHandler` initiate at 92 and 119, verifyResult at 156; `AuthorizationCodeFlow.authorizePushed` at 239
 - OBSERVED (consumer side): API Sheriff repeats the PAR sequence for step-up and builds the redirect with `URLEncoder` — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/login/ScopedEngineFlows.java` § `stepUp` (lines 236-256) and `pushedRedirect` (lines 335-345) (API Sheriff `1dcfb3ed`, 2026-12-07).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `ScopedEngineFlows.stepUp` line 234 pushes via stepUpParClient (252); `pushedRedirect` 337-341 uses URLEncoder (344)
 - Split guard (2026-12-07): six deliverables, shipped unsplit by the operator's choice of placement. Deliverable 6 is a small addition in the same `flow` package and test directory as deliverable 1, so splitting it off would cost a full lane run for one method; see `epic.md` Decisions.
+  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: split-guard note; not a code claim
 
 ## Expected Surface
 
@@ -136,7 +148,8 @@ Close three small engine gaps that session layers above the engine need.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14 (documentation baseline: review, consolidation, renumbering; runs first). Otherwise none. No ADR question touches these three items.
+- Depends on: PLAN-14
+- Sequencing note: PLAN-14 is the documentation baseline (review, consolidation, renumbering) and runs first. Nothing else is required, and no ADR question touches these items.
 - Overlaps with: PLAN-03 and PLAN-04 on `doc/client/requirements.adoc` and
   `doc/developer/test-impl-mapping.adoc`. PLAN-04 also touches the `logout` package and the
   step-up-and-logout specification. Run in sequence with both.

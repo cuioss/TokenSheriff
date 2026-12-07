@@ -15,6 +15,9 @@ slug: client-framework-aspects
 > `python3 .plan/execute-script.py plan-marshall:plan-orchestrator:orchestrator regenerate-view --slug client-framework-aspects`
 > on the merged tree, and `git add` the result.
 
+> **Condensed 2026-12-07.** The full narrative up to that date is kept verbatim in `history.md`
+> (generation 1). Each digest below cites the range it stands for as `history.md:START-END`.
+
 ## Vision
 
 Two consumers of the confidential-client engine have each built the browser-facing layer of a
@@ -51,28 +54,15 @@ claims did not hold.
 
 ## Queue annotations
 
-- **PLAN-12 → PLAN-13 → PLAN-14 RUN FIRST** (WS-05, documentation baseline; operator decision of
-  2026-11-23). They are staged last only because queue order follows staging order. Every other spec's
-  `Depends on:` line names PLAN-14, so `next` cannot emit any of them earlier.
-  - After PLAN-12 lands, run `cleanup` to re-ground every other spec's `## Expected Surface`, because
-    documentation paths move.
-  - After PLAN-14 lands, run `cleanup` again: the requirement ids the specs cite change. The new ids are
-    appended after the renumbered sets, so "CLIENT-31..36" in these specs becomes "the next free ids".
-  - Scope 2 buys nothing during WS-05: each of the three plans claims `doc/` and they run strictly in
-    sequence.
-  - **PLAN-15 shipped as #954 (2026-11-24, `0545cffd`)**, before PLAN-13: it closed PLAN-12's layer-3 findings and
-    dispositioned the 23 CodeRabbit comments (16 files, no id change; the ADR set is unchanged at 17, next free
-    number 0032). It shares 15 files with PLAN-13 and 10 with PLAN-14, so PLAN-13's spec names it in `Depends on:`,
-    now satisfied. Order: PLAN-13 -> PLAN-14. Residual documentation defects are in Open Defects; they do not gate
-    PLAN-13, which changes ids only.
-  - **PLAN-13 shipped as #956 (2026-11-24, `1022071f`; `landings/PLAN-13.md`).** COMMONS and VALIDATION are monotonic
-    (COMMONS 1..17, VALIDATION 1..13 with 11 now defined), each document ends in a "Former identifiers" table, and
-    `RequirementIdIntegrityTest` guards both prefixes with CLIENT `PENDING`. 33 files. **PLAN-14 is next and runs alone**
-    (`doc/`, the client module, the client Quarkus modules). It removes the CLIENT `PENDING` entry and keeps the guard's
-    absent-versus-zero and range-endpoint tests. Its spec never hosts a residual.
-  - **PLAN-12 shipped as #952 (2026-11-24, `66cecbf4`).** The ADR set is now 17 files (0001, 0003, 0006-0010,
-    0012, 0014, 0015, 0017, 0022, 0024, 0026, 0029-0031; the next free number stays 0032) and four Quarkus guides are
-    gone. Run `cleanup` before emitting PLAN-13 so the staged specs are re-grounded against the new layout.
+- **WS-05 documentation baseline: PLAN-14 is next and runs alone.** PLAN-12 (#952), PLAN-15 (#954) and PLAN-13
+  (#956) have shipped and are archived (`queue/archive/`, `plans/archive/`). PLAN-14 renumbers CLIENT, removes the
+  CLIENT `PENDING` entry from `RequirementIdIntegrityTest` and never hosts a residual. After it lands, run `cleanup`
+  again: the requirement ids the specs cite change, and "CLIENT-31..36" in them becomes "the next free ids".
+  History of the three landings: `history.md:54-75`.
+  - PLAN-14 and the `consumer-seams-0-9-11` epic's staged PLAN-02 and PLAN-03 edit the same client sources
+    (`flow/StepUpChallengeParser.java`, `flow/InsufficientScopeChallengeParser.java`, `dpop/`, `auth/PemKeyPairLoader.java`,
+    `internal/JsonEscaper.java`; `corpus cross-check`, 2026-12-07). Whichever lands second rebases onto the
+    other: a renumbering is mechanical, so PLAN-14 going first is the cheaper order.
 - **Residuals follow the standing rule in Decisions (2026-11-24).** PLAN-03 gained deliverable 5 (the no-shim
   decision points in `retrieval-flow.adoc`) and PLAN-04 gained deliverable 6 (refresh-classification documentation;
   ADR-0010 added to its surface). **PLAN-16** is the container for the validation, benchmarking and client-discovery
@@ -246,6 +236,14 @@ claims did not hold.
   few lines in a package the plan already changes, so splitting would only add lane runs. Surfaces were updated in the
   same act (`corpus surfaces`: PLAN-02 11 entries, PLAN-04 17). Largest staged plan is now PLAN-04, with 7 deliverables.
   Consequence: PLAN-04's two helpers wait behind PLAN-01 (ADR-0032), like the rest of PLAN-04.
+- 2026-12-07 — **Dependency declarations made machine-readable; plan-marshall tool defects routed out (operator).**
+  - The `Depends on:` bullet of every live spec (PLAN-01 to PLAN-11, PLAN-14, PLAN-16) now lists plan ids only. The
+    prose moved to a `Sequencing note:` bullet beside it. `corpus dependencies` reports `parsed` for all 13.
+  - The two plan-marshall defects seen during the drain went to `/home/oliver/git/plan-marshall`'s `lessons-routing`
+    inbox as `client-framework-aspects-017` and `-018`:
+    - `-017`: `corpus append-deliverable` writes its Done-when onto the `**Done when:**` label line.
+    - `-018`: `corpus spec-skills` fails with `No module named 'extension_base'`.
+  - They were landed there by plan-marshall PR #2115 (merge `5ee28955`); this epic no longer tracks them.
 
 ## Consumer hand-off notes
 
@@ -303,73 +301,27 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
 
 ## Open Defects
 
-- **Every spec's `Depends on:` declaration is unreadable to the parser** (found 2026-12-07 during the inbox drain).
-  `corpus dependencies` reports `dependency_status: unreadable` and admission `indeterminate` for all 16 specs, PLAN-01
-  to PLAN-16. The bullets carry prose after the ids, for example `- Depends on: PLAN-14 (documentation baseline: ...)`.
-  `next`'s dependency admission therefore fails closed on every candidate instead of sequencing on the declared ids.
-  Remedy: the planned `cleanup` rewrites each bullet to the machine-read form (the plan ids, with the prose moved to
-  its own bullet), then re-runs `corpus dependencies`. Retire the entry when its `admission_tally` shows no
-  `indeterminate` caused by an unreadable declaration.
-- **Tool defects seen during the 2026-12-07 drain (plan-marshall 0.1.2250, not this epic's code):**
-  - `corpus append-deliverable` wrote its Done-when clause onto the `**Done when:**` heading line, joined with `; `,
-    instead of adding a bullet. Fixed by hand in PLAN-02 and PLAN-04.
-  - `corpus spec-skills` fails with `internal_error: No module named 'extension_base'`, so the emit verdict could not
-    be read. The new deliverables reuse skills already declared in the same specs.
+> ↪ Archived to history.md § "Open Defects" — every entry is settled: each residual is carried by a live
+> staged plan, and the rest are historic figures of shipped plans that no later read can measure.
 
-  Route both to plan-marshall's `lessons-routing` at the next `lessons` sweep.
+No open defect. Digest of the settled entries (`history.md:312-367`):
 
-- **Incomplete landing: `plan-12-documentation-review-consolidation-009.md`** (PLAN-12, 2026-11-24).
-  `inbox landing-check` reported `complete: false`; missing keys: `unresolved_review_threads`,
-  `review_body_findings_total`, `review_body_findings_handled`, `sonar_open_new_issues` (all `unknown`).
-  The landing was reconciled as far as it goes. Re-reads at analysis (`review-gate`: `undecidable_read` on the
-  23-comment CodeRabbit body; Sonar `read_open_issues`: `undecidable`, `head_revision_unavailable`) are
-  `unknown` as well, so the figures stay unmeasured; the Done-when "zero Sonar issues and hotspots" is not
-  evidenced.
-- **PLAN-13 unverified Sonar figure** (2026-11-25): the landing says `sonar_open_new_issues=0`; the re-read returned
-  `undecidable` (`head_revision_unavailable`), so the figure is unverified, not contradicted; the Done-when "zero Sonar issues and
-  hotspots" is not evidenced (same state as PLAN-12). `review_body_findings_handled` is not re-verified (progress file not read).
-- **PLAN-13 residuals** (2026-11-25; `landings/PLAN-13.md`; none fixed inline; retire each when PLAN-16 lands):
-  L3-1 xref targets are not checked against the linked document's anchors (`RequirementIdIntegrityTest.java:485-493`);
-  L3-2 only `.adoc`, `.md`, `.java` are swept (`:69`); L3-3 the `return base` fall-through is untested (`:650-656`) and the class is
-  713 lines against `AGENTS.md` § Test Class Size; L2-3 `doc/commons/requirements.adoc:334`. Destinations: PLAN-16 deliverables 6
-  and 7.
-- **PLAN-12's layer-3 findings are closed by PLAN-15** (shipped as #954, `0545cffd`, 2026-11-24;
-  `landings/PLAN-15.md`): the `AccessTokenCache` Javadoc, ADR-0013's general rule (restored at
-  `retrieval-flow.adoc:154-159`, thinner than the ADR, see below), ADR-0010's `supersedes` line, and the advisory
-  leftovers. The Sonar and review-body numbers of PLAN-12 stay `unknown` (entry above).
-- **PLAN-15 residual documentation defects** (2026-11-24; `landings/PLAN-15.md`; none fixed inline; staged by the
-  operator's direction under the standing residual rule in Decisions; retire each item when its plan lands):
-  - Destinations: L3-1, L3-2, L3-4, L3-5 and L2-2 -> PLAN-16 (deliverables 1-3); L3-3 -> PLAN-04 (deliverable 6);
-    L2-1 -> PLAN-03 (deliverable 5).
-  - L3-1 `AccessTokenCache.java:44-45` and `:70` keep "raw token verification on cache hits" and "verifies token
-    content on each hit", which describe only the hash-collision guard and read as a signature guarantee.
-  - L3-2 `doc/validation/architecture.adoc:36`: "the window ends when the token expires or is evicted" omits maximum
-    token age and DPoP or custom-rule rejection.
-  - L3-3 ADR-0010 `:63-66`: the DPoP nonce retry is stated without its conditions (DPoP sender constraint, non-blank
-    clean header, never after `invalid_scope`; `TokenEndpointClient.java:253-265`, `:592-599`).
-  - L3-4 `doc/validation/architecture.adoc:262` (and the `maxPayloadSize` table row): "bounds token parts only"
-    contradicts `security-settings.adoc:56`.
-  - L3-5 ADR-0017 `:21-27`: one run-on em-dash sentence.
-  - L2-1 `retrieval-flow.adoc:154-159` omits two decision points of the deleted ADR-0013: "source compatibility is
-    not the acceptance test" and "a deprecation window only dates the exposure".
-  - L2-2 `benchmarking/doc/local-testing.adoc:28-33`: the new path sits below a Quick Start that already does
-    `cd benchmarking/scripts`.
-  - Not shown by reading: the Asciidoctor render of the `token-type-validation-rfc-9068` anchor.
-- **PLAN-15 finding `-001`, archived** (declined review comments and code-side follow-ups; the decline was
-  procedural, because the files lie outside PLAN-15's Expected Surface, and each still applies at HEAD).
-  Destinations: `token-handling.adoc` x2 -> PLAN-04 (deliverable 6); `performance-scoring.adoc:136`,
-  `benchmarking/README.adoc:43`, `JfrBenchmarkRunner` and `DiscoveryResolver` -> PLAN-16 (deliverables 3-5); the
-  ADR-0031 item -> Watch below:
-  - `doc/client/specification/token-handling.adoc:114-115` (verifier refusals belong in the documented domain of
-    `RefreshFlow.classify`; line 114 still says "exactly two sources") and `:118-120` (the refusal-kind table
-    hardcodes four kinds with no control against `RefreshFailureClassification.Kind`).
-  - `benchmarking/doc/performance-scoring.adoc:136` (the claim that one anomalous run does not flip the trend).
-  - `benchmarking/README.adoc:43` (`serve-reports.sh library` shown as the way to view `benchmark-jfr` results; the
-    script has no JFR target).
-  - Product-code follow-ups, never hosted by PLAN-13 or PLAN-14: the ADR-0031
-    deployment scope check evaluates a default method's scopes alone, not the merged set; `JfrBenchmarkRunner
-    .createConfiguration()` overrides the `jmh.*` values with fixed ones; `DiscoveryResolver.validateEndpointSchemes`
-    lists the HTTPS-checked endpoints by hand.
+The incomplete PLAN-12 landing (`history.md:315-321`) and the unverified PLAN-13 Sonar figure (`history.md:322-324`)
+record facts of shipped plans that stay `unknown`. Neither Done-when "zero Sonar issues" is evidenced, and no
+re-read can change that now.
+
+Residuals carried by live plans, to be retired when each lands:
+
+| Residual | Carried by | Source |
+|---|---|---|
+| PLAN-13 guard follow-ups | PLAN-16 deliverables 6 and 7 | `history.md:325-329` |
+| PLAN-15 layer-3 and layer-2 documentation defects | PLAN-16 deliverables 1-3, PLAN-04 deliverable 6 (L3-3), PLAN-03 deliverable 5 (L2-1) | `history.md:334-351` |
+| PLAN-15 finding `-001` | PLAN-04 deliverable 6, PLAN-16 deliverables 3-5, the ADR-0031 Watch | `history.md:352-367` |
+
+PLAN-12's layer-3 findings were closed by PLAN-15 (`history.md:330-333`).
+
+The `DiscoveryResolver` item is now a drift guard only: re-grounding at `cedbcc06` found every URL field already
+checked (PLAN-16 claim verdict).
 
 ## Watches
 
@@ -379,6 +331,7 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   `doc/adr/0031-...adoc:48` records this limit as ACCEPTED BY THE OPERATOR, so extending the check reverses an
   accepted decision and is not a residual: it is not staged. Re-open only if the operator reverses the limit;
   then it belongs to a plan for `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/`.
+  [keep: open_item — an armed watch on an operator-accepted limit; it re-opens only if the operator reverses ADR-0031]
 - **pm-mcp-clients / plan-marshall-mcp L-2** (`plan-marshall-documentation/doc/later-improvements.adoc`):
   OAuth for the web adapter, with BFF versus a token-mediating backend still undecided. Two things to
   re-check: the BFF branch would make it a third consumer of Part C, and the daemon side needs
@@ -426,6 +379,7 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
     `_` (Java 22+) is rewritten with named variables.
   - **Trigger to revisit:** NiFi's system requirements list Java 25, or the `apache/nifi` image ships
     JDK 25, or nifi-extensions stops consuming Token Sheriff.
+  [keep: open_item — an armed watch with its own revisit trigger (NiFi on Java 25); PLAN-05 to PLAN-07 only cite it]
 - **Repository split-out triggers** (ADR-0032 question 12). Re-check at every release after the
   session and BFF modules first ship, and at 1.0.
   - Fires when: 3 or more releases changed only session/BFF code; under 20 % of session/BFF PRs touch
@@ -435,3 +389,7 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
 - **Compare-and-set persist** (carried over from `api-sheriff-seams` history item 8): API Sheriff's
   refresh persist checks presence only. SESSION-3 `persist` must decide whether it compares and sets.
   Re-check at PLAN-05 outline.
+
+(Watches carried verbatim from `history.md:368-431`.)
+
+<!-- condensed: history.md -->

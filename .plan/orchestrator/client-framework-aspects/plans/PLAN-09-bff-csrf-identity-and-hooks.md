@@ -89,10 +89,15 @@ filter has no example in either consumer: neither uses `SecurityIdentity`.
 ## Claim Labels
 
 - OBSERVED: API Sheriff's CSRF check is `Origin` in the trusted set, else `Sec-Fetch-Site: same-origin`, with no disable knob; it has no anti-CSRF token — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/csrf/CsrfDefence.java` § lines 41-58 (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `CsrfDefence.java` l.35-58: Origin trusted else Sec-Fetch-Site same-origin; no disable knob (l.40); no anti-CSRF token
 - OBSERVED: Audit Notary's CSRF check is an `X-CSRF-Token` compared with `MessageDigest.isEqual`, plus `Origin`, with no `Sec-Fetch-Site` — read at `Audit-Notary/audit-notary/src/main/java/de/cuioss/notary/audit/web/RequestGate.java` § `csrfValid` (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary `RequestGate.csrfValid` l.112-120: Origin plus `X-CSRF-Token` via MessageDigest.isEqual; no Sec-Fetch-Site
 - OBSERVED: neither consumer sets a Quarkus `SecurityIdentity`; Audit Notary stores the session in the Vert.x `RoutingContext` — read at `Audit-Notary/audit-notary/src/main/java/de/cuioss/notary/audit/web/RequestGate.java` § `SESSION_KEY` (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: no `SecurityIdentity` in API-Sheriff or Audit-Notary main sources; Audit-Notary `RequestGate.SESSION_KEY` l.48 via context.put l.94
 - OBSERVED: Audit Notary's generic return-address rule is: starts with `/`, no `//`, no `\`, at most 512 characters — read at `Audit-Notary/audit-notary/src/main/java/de/cuioss/notary/audit/security/ReturnAddresses.java` § validation method (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `ReturnAddresses.check` l.91-95: empty, over 512, not starting with /, starting with //, or backslash gives / (plus canonical-address patterns)
 - Verify-first clause: re-ground against the merged ADR-0032 (questions 8 and 10) and the landed PLAN-08.
+  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause against ADR-0032 and landed PLAN-08; not a code claim
 
 ## Expected Surface
 
@@ -103,7 +108,8 @@ filter has no example in either consumer: neither uses `SecurityIdentity`.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14 (documentation baseline: review, consolidation, renumbering; runs first), PLAN-08, PLAN-06.
+- Depends on: PLAN-14, PLAN-08, PLAN-06
+- Sequencing note: PLAN-14 is the documentation baseline and runs first.
 - Overlaps with: PLAN-08 and PLAN-10 inside the extension; strictly sequential.
 - Adjacent to: `token-sheriff-session/` (consumed, unchanged).
 
