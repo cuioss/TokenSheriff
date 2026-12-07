@@ -59,10 +59,16 @@ claims did not hold.
   CLIENT `PENDING` entry from `RequirementIdIntegrityTest` and never hosts a residual. After it lands, run `cleanup`
   again: the requirement ids the specs cite change, and "CLIENT-31..36" in them becomes "the next free ids".
   History of the three landings: `history.md:54-75`.
-  - PLAN-14 and the `consumer-seams-0-9-11` epic's staged PLAN-02 and PLAN-03 edit the same client sources
-    (`flow/StepUpChallengeParser.java`, `flow/InsufficientScopeChallengeParser.java`, `dpop/`, `auth/PemKeyPairLoader.java`,
-    `internal/JsonEscaper.java`; `corpus cross-check`, 2026-12-07). Whichever lands second rebases onto the
-    other: a renumbering is mechanical, so PLAN-14 going first is the cheaper order.
+  - PLAN-14 and PLAN-18/PLAN-19 edit the same client sources (`flow/StepUpChallengeParser.java`,
+    `flow/InsufficientScopeChallengeParser.java`, `dpop/`, `auth/PemKeyPairLoader.java`, `internal/JsonEscaper.java`;
+    `corpus cross-check`, 2026-12-07). PLAN-18 and PLAN-19 therefore declare `Depends on: PLAN-14`.
+- **Release 0.9.11 (operator, 2026-12-07).** The next release ships PLAN-14, PLAN-16, PLAN-17, PLAN-18, PLAN-19,
+  PLAN-02 and PLAN-11: none of them waits for ADR-0032. PLAN-17 (JWKS publish rule) is the security item; it
+  shares no file with PLAN-14, so `next` may emit it beside PLAN-14. PLAN-01 (the ADR) may also run in this window,
+  but PLAN-03, PLAN-04 and Parts B and C (PLAN-05 to PLAN-10) wait for it and belong to a later release. Cutting
+  0.9.11 is the operator's act once that set has shipped; afterwards write the hand-off note to API Sheriff's
+  epic `api-sheriff-tokensheriff-dedup` (its WS-02 is parked on this release), naming which gateway copy each of
+  PLAN-17 to PLAN-19 retires.
 - **Residuals follow the standing rule in Decisions (2026-11-24).** PLAN-03 gained deliverable 5 (the no-shim
   decision points in `retrieval-flow.adoc`) and PLAN-04 gained deliverable 6 (refresh-classification documentation;
   ADR-0010 added to its surface). **PLAN-16** is the container for the validation, benchmarking and client-discovery
@@ -244,6 +250,14 @@ claims did not hold.
     - `-017`: `corpus append-deliverable` writes its Done-when onto the `**Done when:**` label line.
     - `-018`: `corpus spec-skills` fails with `No module named 'extension_base'`.
   - They were landed there by plan-marshall PR #2115 (merge `5ee28955`); this epic no longer tracks them.
+- 2026-12-07 — **`consumer-seams-0-9-11` merged into this epic (operator): one orchestrator for release 0.9.11.**
+  Its three staged plans moved here unchanged in substance as PLAN-17 (from its PLAN-01), PLAN-18 (PLAN-02) and
+  PLAN-19 (PLAN-03), in the new workstream WS-06. None had launched. Reasons: PLAN-14 and its PLAN-02/03 edit the
+  same client sources, and a `Depends on:` line cannot name a plan in another epic; two epics with
+  `parallelization_scope` 2 each could put four plans in flight on one repository; and it had already routed its
+  step-up and logout findings here. Its rows are `transferred` and archived, and the epic is closed (frozen in its
+  own `history.md`, not deleted). API Sheriff's ledger (`api-sheriff-tokensheriff-dedup`) was repointed to
+  PLAN-17 to PLAN-19 of this epic in the same change.
 
 ## Consumer hand-off notes
 
@@ -301,10 +315,18 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
 
 ## Open Defects
 
-> ↪ Archived to history.md § "Open Defects" — every entry is settled: each residual is carried by a live
+> ↪ Archived to history.md § "Open Defects" — every archived entry is settled: each residual is carried by a live
 > staged plan, and the rest are historic figures of shipped plans that no later read can measure.
 
-No open defect. Digest of the settled entries (`history.md:312-367`):
+- **Tooling (plan-marshall): `inbox write --target-plan PLAN-NN` refuses a ledger plan id with
+  `invalid_target_plan`** (carried over from `consumer-seams-0-9-11`, decompose 2026-12-06). Its three findings to
+  this epic were written without the flag. Not yet routed to plan-marshall's `lessons-routing` inbox.
+- **PLAN-17 to PLAN-19 `Skills:` lines were filled by hand** (carried over from `consumer-seams-0-9-11`), because
+  `corpus spec-skills` fails (routed as `client-framework-aspects-018`). Re-run it after the next executor
+  regeneration and reconcile.
+  [keep: open_item — PLAN-17 to PLAN-19 are staged; the hand-filled lines are reconciled before each is emitted]
+
+No other open defect. Digest of the settled entries (`history.md:312-367`):
 
 The incomplete PLAN-12 landing (`history.md:315-321`) and the unverified PLAN-13 Sonar figure (`history.md:322-324`)
 record facts of shipped plans that stay `unknown`. Neither Done-when "zero Sonar issues" is evidenced, and no
