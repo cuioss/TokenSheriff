@@ -331,7 +331,7 @@ and xref:specification/observability.adoc[observability] specifications.
 == Former identifiers
 
 The requirement IDs were renumbered so they run sequentially in document order. The table lists every
-ID that changed; a sub-ID follows its parent. COMMONS-1 to COMMONS-4 are unchanged.
+ID that changed. COMMONS-1 to COMMONS-4 are unchanged.
 
 [cols="1,1", options="header"]
 |===

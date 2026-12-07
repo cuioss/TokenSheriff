@@ -31,51 +31,50 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
+import static de.cuioss.sheriff.token.architecture.RequirementIdSources.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Keeps the requirement ids of every registered prefix sequential and resolvable.
  * <p>
  * Each registered prefix owns one requirements document in which its ids are defined by anchor
- * lines of the form {@code [#PREFIX-N]} or {@code [#PREFIX-N.M]}. Three checks guard them:
+ * lines of the form {@code [#PREFIX-N]} or {@code [#PREFIX-N.M]}. Five checks guard them:
  * <ol>
  * <li><b>Monotonic order</b> - in document order the top-level ids run 1, 2, 3, ... N with no gap
  * and no reversal, and every sub-id {@code N.M} sits under its parent {@code N} with {@code M}
  * running 1, 2, ... in order. A sub-id written with an explicit zero sub-number is never valid.</li>
- * <li><b>No dangling reference</b> - every id token found in the repository's documentation and
- * sources resolves to a definition. Both endpoints of a range token (a first id, two periods and a
- * last number) must resolve, and an explicit zero sub-number never resolves.</li>
+ * <li><b>No dangling reference</b> - every id token found in the repository's documentation,
+ * diagrams and sources resolves to a definition. Both endpoints of a range token (a first id, two
+ * periods and a last number) must resolve, and an explicit zero sub-number never resolves.</li>
  * <li><b>No duplicate definition</b> - every id is defined once, and only in its prefix's own
  * requirements document.</li>
+ * <li><b>Resolving xrefs</b> - an {@code xref:} to a requirements document whose fragment names an
+ * id must name an anchor of the document it links to, not merely an id defined somewhere.</li>
+ * <li><b>No prefix-less shorthand</b> - a separator and a number following an id in the same list
+ * (an id, a comma and {@code -NN}) names an id no other check can see, so it is a violation.</li>
  * </ol>
  * The "Former identifiers" section of a requirements document (from the {@code [#former-identifiers]}
  * anchor to the next level-2 heading) lists ids that no longer exist by design and is excluded from
- * all three checks.
+ * every check.
  * <p>
- * This file never contains a literal requirement id. Every sample id is composed at runtime from a
- * prefix and a number, the same technique {@link DocumentedPackagePatternTest} uses for its ellipsis
- * glyph: the repository sweep scans {@code .java} files, so a literal sample would make this test
- * report itself.
+ * The sweep reads AsciiDoc and Markdown documentation, Java sources and SVG diagrams, whose text
+ * labels carry ids and id ranges. Every other file kind is excluded: build descriptors, configuration,
+ * scripts and binary assets carry no requirement ids, and the excluded directories hold build output,
+ * version-control metadata, planning state, dependencies and tool configuration that the repository's
+ * requirements do not govern.
+ * <p>
+ * This file and {@link RequirementIdSources} never contain a literal requirement id. Every sample id
+ * is composed at runtime from a prefix and a number, the same technique
+ * {@link DocumentedPackagePatternTest} uses for its ellipsis glyph: the repository sweep scans
+ * {@code .java} files, so a literal sample would make this test report itself.
  */
 class RequirementIdIntegrityTest {
 
-    private static final Set<String> SCANNED_EXTENSIONS = Set.of(".adoc", ".md", ".java");
+    private static final Set<String> SCANNED_EXTENSIONS = Set.of(".adoc", ".md", ".java", ".svg");
 
     private static final Set<String> EXCLUDED_DIRECTORIES =
             Set.of("target", ".git", ".plan", "node_modules", ".claude", ".github");
-
-    private static final String FORMER_IDENTIFIERS_ANCHOR = "[#former-identifiers]";
-
-    private static final String LEVEL_TWO_HEADING = "== ";
-
-    private static final String SEPARATOR = "-";
-
-    private static final String SAMPLE_PREFIX = RequirementPrefix.COMMONS.name();
-
-    private static final String SAMPLE_DOCUMENT = "sample/requirements.adoc";
 
     private static Path repositoryRoot;
 
@@ -85,68 +84,9 @@ class RequirementIdIntegrityTest {
 
     private static final Map<RequirementPrefix, List<Reference>> SWEPT_REFERENCES = new EnumMap<>(RequirementPrefix.class);
 
-    /** The registered requirement-id prefixes, each with its defining document. */
-    enum RequirementPrefix {
-        COMMONS("doc/commons/requirements.adoc"),
-        VALIDATION("doc/validation/requirements.adoc"),
-        CLIENT("doc/client/requirements.adoc");
+    private static final Map<RequirementPrefix, List<XrefReference>> SWEPT_XREFS = new EnumMap<>(RequirementPrefix.class);
 
-        private final String document;
-
-        RequirementPrefix(String document) {
-            this.document = document;
-        }
-    }
-
-    /**
-     * A requirement id; {@code subNumber} is {@link #NO_SUB_NUMBER} for a top-level id. An explicitly
-     * written zero sub-number is kept as {@code 0}, so it stays distinguishable from the top-level id.
-     *
-     * @param number the top-level number
-     * @param subNumber the sub-id number, or {@link #NO_SUB_NUMBER} when the id has none
-     */
-    record RequirementId(int number, int subNumber) {
-
-        /** The {@code subNumber} of a top-level id, which carries no sub-number at all. */
-        static final int NO_SUB_NUMBER = -1;
-
-        static RequirementId topLevel(int number) {
-            return new RequirementId(number, NO_SUB_NUMBER);
-        }
-
-        boolean isTopLevel() {
-            return subNumber == NO_SUB_NUMBER;
-        }
-
-        boolean hasZeroSubNumber() {
-            return subNumber == 0;
-        }
-
-        String render(String prefix) {
-            return prefix + SEPARATOR + number + (isTopLevel() ? "" : "." + subNumber);
-        }
-    }
-
-    /**
-     * An anchor defining a requirement id.
-     *
-     * @param id the defined id
-     * @param source the repository-relative path of the defining file
-     * @param location {@code path:line} of the anchor
-     * @param text the stripped anchor line
-     */
-    record Definition(RequirementId id, String source, String location, String text) {
-    }
-
-    /**
-     * A token naming a requirement id.
-     *
-     * @param id the referenced id
-     * @param location {@code path:line} of the token
-     * @param text the stripped line carrying the token
-     */
-    record Reference(RequirementId id, String location, String text) {
-    }
+    private static final Map<RequirementPrefix, List<String>> SWEPT_SHORTHANDS = new EnumMap<>(RequirementPrefix.class);
 
     @BeforeAll
     static void sweepRepository() throws IOException {
@@ -156,12 +96,14 @@ class RequirementIdIntegrityTest {
                         + "). Refusing to report success: the sweep never ran, so a passing result here "
                         + "would be vacuous rather than evidence that the requirement ids are intact.");
         for (RequirementPrefix prefix : RequirementPrefix.values()) {
-            assertTrue(Files.isRegularFile(repositoryRoot.resolve(prefix.document)),
-                    "The requirements document of " + prefix + " is missing at " + prefix.document
+            assertTrue(Files.isRegularFile(repositoryRoot.resolve(prefix.document())),
+                    "The requirements document of " + prefix + " is missing at " + prefix.document()
                             + ". Refusing to report success: without it no id of the prefix can be checked.");
             OWN_DEFINITIONS.put(prefix, new ArrayList<>());
             SWEPT_DEFINITIONS.put(prefix, new ArrayList<>());
             SWEPT_REFERENCES.put(prefix, new ArrayList<>());
+            SWEPT_XREFS.put(prefix, new ArrayList<>());
+            SWEPT_SHORTHANDS.put(prefix, new ArrayList<>());
         }
         Files.walkFileTree(repositoryRoot, new SimpleFileVisitor<Path>() {
 
@@ -198,7 +140,7 @@ class RequirementIdIntegrityTest {
     void everyReferenceResolves(RequirementPrefix prefix) {
         List<String> violations = findDanglingReferences(prefix.name(), SWEPT_REFERENCES.get(prefix),
                 definedIds(OWN_DEFINITIONS.get(prefix)));
-        assertNoViolations(prefix, "every reference must name an id defined in " + prefix.document,
+        assertNoViolations(prefix, "every reference must name an id defined in " + prefix.document(),
                 violations);
     }
 
@@ -206,9 +148,29 @@ class RequirementIdIntegrityTest {
     @EnumSource(RequirementPrefix.class)
     @DisplayName("Every requirement id is defined once, in its own requirements document")
     void everyIdIsDefinedOnce(RequirementPrefix prefix) {
-        List<String> violations = findDuplicateDefinitions(prefix.name(), prefix.document,
+        List<String> violations = findDuplicateDefinitions(prefix.name(), prefix.document(),
                 SWEPT_DEFINITIONS.get(prefix));
-        assertNoViolations(prefix, "every id must be defined exactly once, in " + prefix.document, violations);
+        assertNoViolations(prefix, "every id must be defined exactly once, in " + prefix.document(), violations);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(RequirementPrefix.class)
+    @DisplayName("Every xref into a requirements document names an anchor of the linked document")
+    void everyXrefResolvesAgainstItsTarget(RequirementPrefix prefix) {
+        assertFalse(SWEPT_XREFS.values().stream().allMatch(List::isEmpty),
+                "The sweep found no xref into any requirements document. Refusing to report success: the "
+                        + "documentation links its requirements by xref, so an empty sweep means the parser missed them.");
+        List<String> violations = findUnresolvedXrefs(prefix.name(), SWEPT_XREFS.get(prefix),
+                RequirementIdIntegrityTest::readRepositoryDocument);
+        assertNoViolations(prefix, "every xref fragment must be an anchor of the document the xref links to",
+                violations);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(RequirementPrefix.class)
+    @DisplayName("No prefix-less shorthand follows a requirement id")
+    void noPrefixLessShorthand(RequirementPrefix prefix) {
+        assertNoViolations(prefix, "every id in a list must carry its prefix", SWEPT_SHORTHANDS.get(prefix));
     }
 
     @Test
@@ -345,6 +307,61 @@ class RequirementIdIntegrityTest {
     }
 
     @Test
+    @DisplayName("A range label in SVG text is checked at both endpoints")
+    void svgRangeLabelChecksBothEndpoints() {
+        Set<RequirementId> defined = definedIds(definitions("1", "2", "3"));
+        String clean = "<text x=\"450\" y=\"156\" class=\"item-c\">" + id(SAMPLE_PREFIX, "1") + "..3</text>";
+        String danglingEnd = "<text x=\"450\" y=\"156\" class=\"item-c\">" + id(SAMPLE_PREFIX, "1") + "..9</text>";
+
+        assertAll("SVG text labels are references like any other",
+                () -> assertTrue(isScanned(Path.of("doc", "diagram.svg")), "SVG diagrams are swept"),
+                () -> assertTrue(dangling(clean, defined).isEmpty(), "a label range with defined endpoints resolves"),
+                () -> assertFalse(dangling(danglingEnd, defined).isEmpty(), "a label range with an undefined end dangles"));
+    }
+
+    @Test
+    @DisplayName("An xref resolves only against the anchors of the document it links to")
+    void xrefPredicateDiscriminates() {
+        String target = "doc/sample/requirements.adoc";
+        Map<String, List<String>> documents = Map.of(target, List.of(anchor("1"), anchor("2")),
+                "doc/other/requirements.adoc", List.of(anchor("7")));
+        String source = "doc/sample/guide.adoc";
+
+        List<XrefReference> resolving = parseXrefs(SAMPLE_PREFIX, source,
+                List.of("see xref:requirements.adoc#" + id(SAMPLE_PREFIX, "2") + "[the rule]"), new boolean[1]);
+        List<XrefReference> wrongDocument = parseXrefs(SAMPLE_PREFIX, source,
+                List.of("see xref:../other/requirements.adoc#" + id(SAMPLE_PREFIX, "2") + "[the rule]"), new boolean[1]);
+        List<XrefReference> missingDocument = parseXrefs(SAMPLE_PREFIX, source,
+                List.of("see xref:../gone/requirements.adoc#" + id(SAMPLE_PREFIX, "1") + "[gone]"), new boolean[1]);
+
+        assertAll("the xref fragment is looked up in the linked document",
+                () -> assertEquals(target, resolving.getFirst().target(), "the target resolves against the source"),
+                () -> assertTrue(findUnresolvedXrefs(SAMPLE_PREFIX, resolving, documents::get).isEmpty(),
+                        "an anchor of the linked document resolves"),
+                () -> assertFalse(findUnresolvedXrefs(SAMPLE_PREFIX, wrongDocument, documents::get).isEmpty(),
+                        "an id defined elsewhere but not in the linked document is a violation"),
+                () -> assertFalse(findUnresolvedXrefs(SAMPLE_PREFIX, missingDocument, documents::get).isEmpty(),
+                        "an xref to a document that does not exist is a violation"));
+    }
+
+    @Test
+    @DisplayName("A prefix-less shorthand after an id in the same list is reported")
+    void shorthandPredicateDiscriminates() {
+        String shorthand = id(SAMPLE_PREFIX, "3") + ", " + SEPARATOR + "14";
+
+        assertAll("only a separator-led number joined to an id is a shorthand",
+                () -> assertFalse(shorthands(shorthand).isEmpty(), "an id, a comma and -NN is a shorthand"),
+                () -> assertFalse(shorthands(id(SAMPLE_PREFIX, "3") + " and " + SEPARATOR + "4").isEmpty(),
+                        "an id, and, -NN is a shorthand"),
+                () -> assertTrue(shorthands(id(SAMPLE_PREFIX, "3") + ", " + id(SAMPLE_PREFIX, "14")).isEmpty(),
+                        "a fully prefixed list is clean"),
+                () -> assertTrue(shorthands(id(SAMPLE_PREFIX, "3") + " - see below").isEmpty(),
+                        "a dash used as punctuation is not a shorthand"),
+                () -> assertTrue(shorthands(id(SAMPLE_PREFIX, "3") + ", RFC 9700" + SEPARATOR + "2").isEmpty(),
+                        "a separator inside another word is not a shorthand"));
+    }
+
+    @Test
     @DisplayName("The repository root resolves from the repository root and from a module directory")
     void repositoryRootResolvesFromModuleAndRoot(@TempDir Path temporary) throws Exception {
         Path root = temporary.resolve("repository");
@@ -352,13 +369,28 @@ class RequirementIdIntegrityTest {
         Files.createDirectories(module);
         Files.writeString(root.resolve("pom.xml"), "<project/>");
         Files.writeString(module.resolve("pom.xml"), "<project/>");
-        Path document = root.resolve(RequirementPrefix.COMMONS.document);
+        Path document = root.resolve(RequirementPrefix.COMMONS.document());
         Files.createDirectories(document.getParent());
         Files.writeString(document, "= Requirements");
 
         assertAll("the first directory carrying the repository markers is the root",
                 () -> assertEquals(root, resolveRepositoryRoot(root), "invoked from the repository root"),
                 () -> assertEquals(root, resolveRepositoryRoot(module), "invoked from a module directory"));
+    }
+
+    @Test
+    @DisplayName("Without any directory carrying the markers the root falls back to the start directory")
+    void repositoryRootFallsBackToStart(@TempDir Path temporary) throws Exception {
+        Path start = temporary.resolve("unmarked").resolve("module");
+        Files.createDirectories(start);
+        Files.writeString(start.resolve("pom.xml"), "<project/>");
+
+        Path resolved = resolveRepositoryRoot(start.resolve("..").resolve("module"));
+
+        assertAll("the normalized start is returned and the setup check then refuses it",
+                () -> assertEquals(start, resolved, "no ancestor carries a requirements document"),
+                () -> assertFalse(Files.isRegularFile(resolved.resolve(RequirementPrefix.COMMONS.document())),
+                        "the fallback is not mistaken for a repository root"));
     }
 
     @Test
@@ -415,236 +447,8 @@ class RequirementIdIntegrityTest {
                         + String.join(System.lineSeparator(), violations));
     }
 
-    /**
-     * Reports every definition that breaks the 1..N document order of its prefix.
-     *
-     * @param prefix the prefix the definitions belong to
-     * @param definitions the definitions in document order
-     * @return one {@code path:line -> text} entry per violation; empty when the order is sequential
-     */
-    static List<String> findOrderViolations(String prefix, List<Definition> definitions) {
-        List<String> violations = new ArrayList<>();
-        if (definitions.isEmpty()) {
-            violations.add("no " + prefix + " id is defined; an empty document is not a sequential one");
-            return violations;
-        }
-        final int noParent = -1;
-        int expectedNumber = 1;
-        int currentParent = noParent;
-        int expectedSubNumber = 1;
-        for (Definition definition : definitions) {
-            RequirementId id = definition.id();
-            if (id.isTopLevel()) {
-                if (id.number() != expectedNumber) {
-                    violations.add(describe(definition, "expected " + prefix + SEPARATOR + expectedNumber
-                            + " but found " + id.render(prefix)));
-                }
-                currentParent = id.number();
-                expectedNumber = id.number() + 1;
-                expectedSubNumber = 1;
-            } else if (id.hasZeroSubNumber()) {
-                violations.add(describe(definition, "sub-id " + id.render(prefix)
-                        + " has an explicit zero sub-number; sub-ids are numbered from 1"));
-            } else if (id.number() != currentParent) {
-                String enclosing = currentParent == noParent
-                        ? "none, no top-level id precedes it"
-                        : prefix + SEPARATOR + currentParent;
-                violations.add(describe(definition, "sub-id " + id.render(prefix)
-                        + " is not under its parent; the enclosing id is " + enclosing));
-            } else {
-                if (id.subNumber() != expectedSubNumber) {
-                    violations.add(describe(definition, "expected " + prefix + SEPARATOR + currentParent + "."
-                            + expectedSubNumber + " but found " + id.render(prefix)));
-                }
-                expectedSubNumber = id.subNumber() + 1;
-            }
-        }
-        return violations;
-    }
-
-    /**
-     * Reports every reference naming an id that is not defined.
-     *
-     * @param prefix the prefix the references belong to
-     * @param references the references found by the sweep
-     * @param defined the ids defined in the prefix's requirements document
-     * @return one {@code path:line -> text} entry per dangling reference
-     */
-    static List<String> findDanglingReferences(String prefix, List<Reference> references, Set<RequirementId> defined) {
-        List<String> violations = new ArrayList<>();
-        for (Reference reference : references) {
-            if (reference.id().hasZeroSubNumber()) {
-                violations.add(reference.location() + " -> " + reference.id().render(prefix)
-                        + " has an explicit zero sub-number and never names a valid id: " + reference.text());
-            } else if (!defined.contains(reference.id())) {
-                violations.add(reference.location() + " -> " + reference.id().render(prefix) + " is not defined: "
-                        + reference.text());
-            }
-        }
-        return violations;
-    }
-
-    /**
-     * Reports every anchor that defines an id a second time or outside the prefix's own document.
-     *
-     * @param prefix the prefix the definitions belong to
-     * @param ownDocument the repository-relative path of the prefix's requirements document
-     * @param definitions every anchor of the prefix found by the sweep
-     * @return one {@code path:line -> text} entry per violation
-     */
-    static List<String> findDuplicateDefinitions(String prefix, String ownDocument, List<Definition> definitions) {
-        List<String> violations = new ArrayList<>();
-        Map<RequirementId, Definition> firstDefinitions = new HashMap<>();
-        for (Definition definition : definitions) {
-            if (!ownDocument.equals(definition.source())) {
-                violations.add(describe(definition, definition.id().render(prefix)
-                        + " is defined outside its requirements document " + ownDocument));
-                continue;
-            }
-            Definition first = firstDefinitions.putIfAbsent(definition.id(), definition);
-            if (first != null) {
-                violations.add(describe(definition, definition.id().render(prefix)
-                        + " is already defined at " + first.location()));
-            }
-        }
-        return violations;
-    }
-
-    /**
-     * Marks the lines of the former-identifiers section: from the {@code [#former-identifiers]} anchor
-     * through its own level-2 heading up to, but excluding, the next level-2 heading or the end of the file.
-     *
-     * @param lines the lines of a requirements document
-     * @return {@code true} at every index inside the section
-     */
-    static boolean[] formerIdentifiersMask(List<String> lines) {
-        boolean[] excluded = new boolean[lines.size()];
-        boolean inRegion = false;
-        boolean regionHeadingSeen = false;
-        for (int index = 0; index < lines.size(); index++) {
-            String line = lines.get(index).strip();
-            if (FORMER_IDENTIFIERS_ANCHOR.equals(line)) {
-                inRegion = true;
-                regionHeadingSeen = false;
-            } else if (inRegion && line.startsWith(LEVEL_TWO_HEADING)) {
-                if (regionHeadingSeen) {
-                    inRegion = false;
-                } else {
-                    regionHeadingSeen = true;
-                }
-            }
-            excluded[index] = inRegion;
-        }
-        return excluded;
-    }
-
-    /**
-     * Collects the anchors {@code [#PREFIX-N]} and {@code [#PREFIX-N.M]} outside the excluded lines.
-     *
-     * @param prefix the prefix to look for
-     * @param source the repository-relative path of the scanned file
-     * @param lines the lines of the scanned file
-     * @param excluded the lines to skip, one flag per line
-     * @return the definitions in document order
-     */
-    static List<Definition> parseDefinitions(String prefix, String source, List<String> lines, boolean[] excluded) {
-        Pattern anchor = Pattern.compile("\\[#" + prefix + SEPARATOR + "(\\d+)(?:\\.(\\d+))?]");
-        List<Definition> definitions = new ArrayList<>();
-        for (int index = 0; index < lines.size(); index++) {
-            if (excluded[index]) {
-                continue;
-            }
-            Matcher matcher = anchor.matcher(lines.get(index));
-            while (matcher.find()) {
-                definitions.add(new Definition(toId(matcher.group(1), matcher.group(2)), source,
-                        source + ":" + (index + 1),
-                        lines.get(index).strip()));
-            }
-        }
-        return definitions;
-    }
-
-    /**
-     * Collects the id tokens of a prefix outside the excluded lines. A sub-id needs a digit after the
-     * dot, so a sentence-ending period is not a sub-id. A range - a first id, two periods and a last
-     * number, optionally with its own sub-number - yields one reference per endpoint; when the first id
-     * is a sub-id and the last number carries no sub-number, the last number is a sub-number under the
-     * same parent.
-     *
-     * @param prefix the prefix to look for
-     * @param source the repository-relative path of the scanned file
-     * @param lines the lines of the scanned file
-     * @param excluded the lines to skip, one flag per line
-     * @return the references in document order
-     */
-    static List<Reference> parseReferences(String prefix, String source, List<String> lines, boolean[] excluded) {
-        Pattern token = Pattern.compile(
-                "\\b" + prefix + SEPARATOR + "(\\d+)(?:\\.(\\d+))?(?:\\.\\.(\\d+)(?:\\.(\\d+))?)?");
-        List<Reference> references = new ArrayList<>();
-        for (int index = 0; index < lines.size(); index++) {
-            if (excluded[index]) {
-                continue;
-            }
-            String location = source + ":" + (index + 1);
-            String text = lines.get(index).strip();
-            Matcher matcher = token.matcher(lines.get(index));
-            while (matcher.find()) {
-                RequirementId first = toId(matcher.group(1), matcher.group(2));
-                references.add(new Reference(first, location, text));
-                if (matcher.group(3) != null) {
-                    references.add(new Reference(rangeEnd(first, matcher.group(3), matcher.group(4)), location, text));
-                }
-            }
-        }
-        return references;
-    }
-
-    private static RequirementId toId(String number, String subNumber) {
-        return subNumber == null
-                ? RequirementId.topLevel(Integer.parseInt(number))
-                : new RequirementId(Integer.parseInt(number), Integer.parseInt(subNumber));
-    }
-
-    private static RequirementId rangeEnd(RequirementId first, String lastNumber, String lastSubNumber) {
-        if (lastSubNumber != null || first.isTopLevel()) {
-            return toId(lastNumber, lastSubNumber);
-        }
-        return new RequirementId(first.number(), Integer.parseInt(lastNumber));
-    }
-
-    private static Set<RequirementId> definedIds(List<Definition> definitions) {
-        Set<RequirementId> ids = new HashSet<>();
-        definitions.forEach(definition -> ids.add(definition.id()));
-        return ids;
-    }
-
-    private static String describe(Definition definition, String problem) {
-        return definition.location() + " -> " + problem + ": " + definition.text();
-    }
-
-    /**
-     * Resolves the repository root as the first of {@code start} and its ancestors that carries the
-     * repository markers: a {@code pom.xml} and a registered requirements document. Works whether the
-     * test runs from a module directory or from the repository root.
-     *
-     * @param start the directory the search begins at, typically the module base directory
-     * @return the first directory carrying the markers, or the normalized {@code start} when none does;
-     *         the setup assertions then refuse the run
-     */
-    static Path resolveRepositoryRoot(Path start) {
-        Path base = start.toAbsolutePath().normalize();
-        for (Path candidate = base; candidate != null; candidate = candidate.getParent()) {
-            if (carriesRepositoryMarkers(candidate)) {
-                return candidate;
-            }
-        }
-        return base;
-    }
-
-    private static boolean carriesRepositoryMarkers(Path candidate) {
-        return Files.isRegularFile(candidate.resolve("pom.xml"))
-                && Arrays.stream(RequirementPrefix.values())
-                .anyMatch(prefix -> Files.isRegularFile(candidate.resolve(prefix.document)));
+    private static List<String> shorthands(String line) {
+        return findShorthands(SAMPLE_PREFIX, SAMPLE_DOCUMENT, List.of(line), new boolean[1]);
     }
 
     private static boolean isScanned(Path file) {
@@ -652,48 +456,35 @@ class RequirementIdIntegrityTest {
         return SCANNED_EXTENSIONS.stream().anyMatch(name::endsWith);
     }
 
-    private static void collect(Path file) {
-        List<String> lines;
+    private static List<String> readLines(Path file) {
         try {
-            lines = Arrays.asList(new String(Files.readAllBytes(file), StandardCharsets.UTF_8).split("\n", -1));
+            return Arrays.asList(new String(Files.readAllBytes(file), StandardCharsets.UTF_8).split("\n", -1));
         } catch (IOException e) {
             throw new UncheckedIOException("Could not read " + file
                     + " during the requirement-id sweep; skipping it would leave the file unchecked", e);
         }
+    }
+
+    private static List<String> readRepositoryDocument(String relativePath) {
+        Path document = repositoryRoot.resolve(relativePath);
+        return Files.isRegularFile(document) ? readLines(document) : null;
+    }
+
+    private static void collect(Path file) {
+        List<String> lines = readLines(file);
         String source = repositoryRoot.relativize(file).toString().replace('\\', '/');
         boolean isRequirementsDocument = Arrays.stream(RequirementPrefix.values())
-                .anyMatch(prefix -> prefix.document.equals(source));
+                .anyMatch(prefix -> prefix.document().equals(source));
         boolean[] excluded = isRequirementsDocument ? formerIdentifiersMask(lines) : new boolean[lines.size()];
         for (RequirementPrefix prefix : RequirementPrefix.values()) {
             List<Definition> definitions = parseDefinitions(prefix.name(), source, lines, excluded);
             SWEPT_DEFINITIONS.get(prefix).addAll(definitions);
-            if (prefix.document.equals(source)) {
+            if (prefix.document().equals(source)) {
                 OWN_DEFINITIONS.get(prefix).addAll(definitions);
             }
             SWEPT_REFERENCES.get(prefix).addAll(parseReferences(prefix.name(), source, lines, excluded));
+            SWEPT_XREFS.get(prefix).addAll(parseXrefs(prefix.name(), source, lines, excluded));
+            SWEPT_SHORTHANDS.get(prefix).addAll(findShorthands(prefix.name(), source, lines, excluded));
         }
-    }
-
-    private static String id(String prefix, String number) {
-        return prefix + SEPARATOR + number;
-    }
-
-    private static String anchor(String number) {
-        return "[#" + id(SAMPLE_PREFIX, number) + "]";
-    }
-
-    private static Definition definition(String number, String source) {
-        return parseDefinitions(SAMPLE_PREFIX, source, List.of(anchor(number)), new boolean[1]).getFirst();
-    }
-
-    private static List<Definition> definitions(String... numbers) {
-        List<String> lines = Arrays.stream(numbers).map(RequirementIdIntegrityTest::anchor).toList();
-        return parseDefinitions(SAMPLE_PREFIX, SAMPLE_DOCUMENT, lines, new boolean[lines.size()]);
-    }
-
-    private static List<String> dangling(String line, Set<RequirementId> defined) {
-        List<String> lines = List.of(line);
-        return findDanglingReferences(SAMPLE_PREFIX,
-                parseReferences(SAMPLE_PREFIX, SAMPLE_DOCUMENT, lines, new boolean[1]), defined);
     }
 }
