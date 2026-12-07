@@ -23,8 +23,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,10 +47,12 @@ import static org.junit.jupiter.api.Assertions.*;
  * periods and a last number) must resolve, and an explicit zero sub-number never resolves.</li>
  * <li><b>No duplicate definition</b> - every id is defined once, and only in its prefix's own
  * requirements document.</li>
- * <li><b>Resolving xrefs</b> - an {@code xref:} to a requirements document whose fragment names an
- * id must name an anchor of the document it links to, not merely an id defined somewhere.</li>
+ * <li><b>Resolving xrefs</b> - an {@code xref:} to a requirements document, or a local one with the
+ * document omitted, whose fragment names an id must spell an anchor of the document it links to
+ * exactly, not merely name an id defined somewhere.</li>
  * <li><b>No prefix-less shorthand</b> - a separator and a number following an id in the same list
- * (an id, a comma and {@code -NN}) names an id no other check can see, so it is a violation.</li>
+ * (an id, a comma and {@code -NN}), on the same line or wrapped onto the next, names an id no other
+ * check can see, so it is a violation.</li>
  * </ol>
  * The "Former identifiers" section of a requirements document (from the {@code [#former-identifiers]}
  * anchor to the next level-2 heading) lists ids that no longer exist by design and is excluded from
@@ -307,16 +307,43 @@ class RequirementIdIntegrityTest {
     }
 
     @Test
-    @DisplayName("A range label in SVG text is checked at both endpoints")
-    void svgRangeLabelChecksBothEndpoints() {
+    @DisplayName("A range label in a swept SVG file is collected and checked at both endpoints")
+    void svgRangeLabelChecksBothEndpoints(@TempDir Path temporary) throws IOException {
         Set<RequirementId> defined = definedIds(definitions("1", "2", "3"));
-        String clean = "<text x=\"450\" y=\"156\" class=\"item-c\">" + id(SAMPLE_PREFIX, "1") + "..3</text>";
-        String danglingEnd = "<text x=\"450\" y=\"156\" class=\"item-c\">" + id(SAMPLE_PREFIX, "1") + "..9</text>";
+        Path diagram = temporary.resolve("diagram.svg");
+        Files.writeString(diagram, String.join("\n", "<svg>",
+                "  <text x=\"450\" y=\"156\" class=\"item-c\">" + id(SAMPLE_PREFIX, "1") + "..3</text>",
+                "  <text x=\"450\" y=\"212\" class=\"item-c\">" + id(SAMPLE_PREFIX, "2") + "..9</text>", "</svg>"));
 
-        assertAll("SVG text labels are references like any other",
-                () -> assertTrue(isScanned(Path.of("doc", "diagram.svg")), "SVG diagrams are swept"),
-                () -> assertTrue(dangling(clean, defined).isEmpty(), "a label range with defined endpoints resolves"),
-                () -> assertFalse(dangling(danglingEnd, defined).isEmpty(), "a label range with an undefined end dangles"));
+        List<Reference> collected = scanFile("doc/diagram.svg", readLines(diagram))
+                .get(RequirementPrefix.valueOf(SAMPLE_PREFIX)).references();
+        List<String> violations = findDanglingReferences(SAMPLE_PREFIX, collected, defined);
+
+        assertAll("the sweep's per-file collection reads SVG text labels like any other reference",
+                () -> assertTrue(isScanned(diagram), "SVG diagrams are swept"),
+                () -> assertEquals(4, collected.size(), () -> "both ranges yield both endpoints, got " + collected),
+                () -> assertEquals(1, violations.size(), () -> "only the undefined end dangles, got " + violations),
+                () -> assertTrue(violations.getFirst().contains(id(SAMPLE_PREFIX, "9")),
+                        () -> "the dangling end is named, got " + violations));
+    }
+
+    @Test
+    @DisplayName("A bare comma item after a range is a reference of the range's prefix")
+    void commaItemAfterRangeIsReference() {
+        Set<RequirementId> defined = definedIds(definitions("1", "2", "3", "4"));
+        List<Reference> references = parseReferences(SAMPLE_PREFIX, SAMPLE_DOCUMENT,
+                List.of("<text>" + id(SAMPLE_PREFIX, "1") + "..2,4</text>"), new boolean[1]);
+
+        assertAll("the comma items are parsed and checked",
+                () -> assertEquals(List.of(RequirementId.topLevel(1), RequirementId.topLevel(2),
+                        RequirementId.topLevel(4)), references.stream().map(Reference::id).toList(),
+                        "the item after the range is a reference"),
+                () -> assertTrue(dangling(id(SAMPLE_PREFIX, "1") + "..2,4", defined).isEmpty(),
+                        "a defined comma item resolves"),
+                () -> assertFalse(dangling(id(SAMPLE_PREFIX, "1") + "..2,4,14", defined).isEmpty(),
+                        "an undefined comma item dangles"),
+                () -> assertTrue(dangling(id(SAMPLE_PREFIX, "1") + "..2,14px", defined).isEmpty(),
+                        "a number running into a word is no comma item"));
     }
 
     @Test
@@ -345,6 +372,44 @@ class RequirementIdIntegrityTest {
     }
 
     @Test
+    @DisplayName("A local xref with an omitted document resolves against the anchors of its own file")
+    void localXrefResolvesAgainstOwnDocument() {
+        String source = "doc/sample/requirements.adoc";
+        Map<String, List<String>> documents = Map.of(source, List.of(anchor("1"), anchor("2")));
+
+        List<XrefReference> resolving = xrefs(source, "see xref:#" + id(SAMPLE_PREFIX, "2") + "[the rule]");
+        List<XrefReference> undefined = xrefs(source, "see xref:#" + id(SAMPLE_PREFIX, "9") + "[gone]");
+
+        assertAll("an omitted target names the scanned file",
+                () -> assertEquals(source, resolving.getFirst().target(), "the target is the source itself"),
+                () -> assertTrue(findUnresolvedXrefs(SAMPLE_PREFIX, resolving, documents::get).isEmpty(),
+                        "an anchor of the own document resolves"),
+                () -> assertFalse(findUnresolvedXrefs(SAMPLE_PREFIX, undefined, documents::get).isEmpty(),
+                        "a fragment that is no anchor of the own document is a violation"),
+                () -> assertEquals("doc/sample/requirements.adoc",
+                        xrefs("doc/sample/guide.adoc", "xref:requirements.adoc#" + id(SAMPLE_PREFIX, "1") + "[x]")
+                                .getFirst().target(), "an explicit target still resolves against the source"));
+    }
+
+    @Test
+    @DisplayName("An xref fragment resolves only by the exact spelling of the anchor")
+    void xrefFragmentMatchesExactSpelling() {
+        String source = "doc/sample/requirements.adoc";
+        Map<String, List<String>> documents = Map.of(source, List.of(anchor("1")));
+
+        List<XrefReference> leadingZero = xrefs(source, "xref:#" + id(SAMPLE_PREFIX, "01") + "[the rule]");
+
+        assertAll("AsciiDoc links by spelling, not by numeric value",
+                () -> assertEquals(RequirementId.topLevel(1), leadingZero.getFirst().id(),
+                        "the numeric id is the same"),
+                () -> assertFalse(findUnresolvedXrefs(SAMPLE_PREFIX, leadingZero, documents::get).isEmpty(),
+                        "a fragment with a leading zero does not resolve against the anchor without one"),
+                () -> assertTrue(findUnresolvedXrefs(SAMPLE_PREFIX,
+                        xrefs(source, "xref:#" + id(SAMPLE_PREFIX, "1") + "[the rule]"), documents::get).isEmpty(),
+                        "the exact spelling resolves"));
+    }
+
+    @Test
     @DisplayName("A prefix-less shorthand after an id in the same list is reported")
     void shorthandPredicateDiscriminates() {
         String shorthand = id(SAMPLE_PREFIX, "3") + ", " + SEPARATOR + "14";
@@ -362,8 +427,29 @@ class RequirementIdIntegrityTest {
     }
 
     @Test
+    @DisplayName("A prefix-less shorthand wrapped onto the next line of the paragraph is reported")
+    void wrappedShorthandIsReported() {
+        String head = "the rules " + id(SAMPLE_PREFIX, "3") + " and";
+
+        assertAll("a shorthand split by a line break is still a shorthand",
+                () -> assertFalse(shorthands(head, SEPARATOR + "4 apply").isEmpty(),
+                        "an id and its conjunction ending a line, -NN opening the next, is a shorthand"),
+                () -> assertFalse(shorthands(id(SAMPLE_PREFIX, "3") + ",", SEPARATOR + "4").isEmpty(),
+                        "an id and its comma ending a line, -NN opening the next, is a shorthand"),
+                () -> assertEquals(1, shorthands(id(SAMPLE_PREFIX, "3") + ", " + SEPARATOR + "4", "more").size(),
+                        "a one-line shorthand is reported once"),
+                () -> assertTrue(shorthands(head, id(SAMPLE_PREFIX, "4") + " apply").isEmpty(),
+                        "a fully prefixed wrapped list is clean"),
+                () -> assertTrue(shorthands(head, "", SEPARATOR + "4 apply").isEmpty(),
+                        "a blank line ends the paragraph"),
+                () -> assertTrue(findShorthands(SAMPLE_PREFIX, SAMPLE_DOCUMENT, List.of(head, SEPARATOR + "4 gone"),
+                        new boolean[]{false, true}).isEmpty(),
+                        "a continuation line inside the former-identifiers section is excluded"));
+    }
+
+    @Test
     @DisplayName("The repository root resolves from the repository root and from a module directory")
-    void repositoryRootResolvesFromModuleAndRoot(@TempDir Path temporary) throws Exception {
+    void repositoryRootResolvesFromModuleAndRoot(@TempDir Path temporary) throws IOException {
         Path root = temporary.resolve("repository");
         Path module = root.resolve("some-module");
         Files.createDirectories(module);
@@ -380,7 +466,7 @@ class RequirementIdIntegrityTest {
 
     @Test
     @DisplayName("Without any directory carrying the markers the root falls back to the start directory")
-    void repositoryRootFallsBackToStart(@TempDir Path temporary) throws Exception {
+    void repositoryRootFallsBackToStart(@TempDir Path temporary) throws IOException {
         Path start = temporary.resolve("unmarked").resolve("module");
         Files.createDirectories(start);
         Files.writeString(start.resolve("pom.xml"), "<project/>");
@@ -447,22 +533,9 @@ class RequirementIdIntegrityTest {
                         + String.join(System.lineSeparator(), violations));
     }
 
-    private static List<String> shorthands(String line) {
-        return findShorthands(SAMPLE_PREFIX, SAMPLE_DOCUMENT, List.of(line), new boolean[1]);
-    }
-
     private static boolean isScanned(Path file) {
         String name = file.getFileName().toString();
         return SCANNED_EXTENSIONS.stream().anyMatch(name::endsWith);
-    }
-
-    private static List<String> readLines(Path file) {
-        try {
-            return Arrays.asList(new String(Files.readAllBytes(file), StandardCharsets.UTF_8).split("\n", -1));
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not read " + file
-                    + " during the requirement-id sweep; skipping it would leave the file unchecked", e);
-        }
     }
 
     private static List<String> readRepositoryDocument(String relativePath) {
@@ -471,20 +544,15 @@ class RequirementIdIntegrityTest {
     }
 
     private static void collect(Path file) {
-        List<String> lines = readLines(file);
         String source = repositoryRoot.relativize(file).toString().replace('\\', '/');
-        boolean isRequirementsDocument = Arrays.stream(RequirementPrefix.values())
-                .anyMatch(prefix -> prefix.document().equals(source));
-        boolean[] excluded = isRequirementsDocument ? formerIdentifiersMask(lines) : new boolean[lines.size()];
-        for (RequirementPrefix prefix : RequirementPrefix.values()) {
-            List<Definition> definitions = parseDefinitions(prefix.name(), source, lines, excluded);
-            SWEPT_DEFINITIONS.get(prefix).addAll(definitions);
+        scanFile(source, readLines(file)).forEach((prefix, scan) -> {
+            SWEPT_DEFINITIONS.get(prefix).addAll(scan.definitions());
             if (prefix.document().equals(source)) {
-                OWN_DEFINITIONS.get(prefix).addAll(definitions);
+                OWN_DEFINITIONS.get(prefix).addAll(scan.definitions());
             }
-            SWEPT_REFERENCES.get(prefix).addAll(parseReferences(prefix.name(), source, lines, excluded));
-            SWEPT_XREFS.get(prefix).addAll(parseXrefs(prefix.name(), source, lines, excluded));
-            SWEPT_SHORTHANDS.get(prefix).addAll(findShorthands(prefix.name(), source, lines, excluded));
-        }
+            SWEPT_REFERENCES.get(prefix).addAll(scan.references());
+            SWEPT_XREFS.get(prefix).addAll(scan.xrefs());
+            SWEPT_SHORTHANDS.get(prefix).addAll(scan.shorthands());
+        });
     }
 }

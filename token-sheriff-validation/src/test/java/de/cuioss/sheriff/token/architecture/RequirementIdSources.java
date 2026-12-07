@@ -15,6 +15,9 @@
  */
 package de.cuioss.sheriff.token.architecture;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -42,6 +45,14 @@ final class RequirementIdSources {
     static final String SAMPLE_DOCUMENT = "sample/requirements.adoc";
 
     private static final String REQUIREMENTS_DOCUMENT_NAME = "requirements.adoc";
+
+    /**
+     * The abbreviated comma items after a range, as in an SVG label: a comma and a bare number, repeated.
+     * A word character right after the number ends the match, so {@code 14px} is no item.
+     */
+    private static final String COMMA_ITEMS = "(?:,\\d+(?:\\.\\d+)?(?!\\w))*";
+
+    private static final Pattern COMMA_ITEM = Pattern.compile(",(\\d+)(?:\\.(\\d+))?");
 
     private RequirementIdSources() {
     }
@@ -119,10 +130,61 @@ final class RequirementIdSources {
      *
      * @param target the repository-relative, normalized path of the linked document
      * @param id the id the fragment names
+     * @param fragment the fragment exactly as written, which is what AsciiDoc matches against an anchor
      * @param location {@code path:line} of the xref
      * @param text the stripped line carrying the xref
      */
-    record XrefReference(String target, RequirementId id, String location, String text) {
+    record XrefReference(String target, RequirementId id, String fragment, String location, String text) {
+    }
+
+    /**
+     * What the sweep collects from one file for one prefix.
+     *
+     * @param definitions the anchors of the prefix
+     * @param references the id tokens of the prefix
+     * @param xrefs the xrefs whose fragment names an id of the prefix
+     * @param shorthands the prefix-less shorthand violations
+     */
+    record FileScan(List<Definition> definitions, List<Reference> references, List<XrefReference> xrefs,
+            List<String> shorthands) {
+    }
+
+    /**
+     * Collects everything the sweep checks from one file, for every registered prefix. A registered
+     * requirements document has its former-identifiers section excluded; every other file is read whole.
+     *
+     * @param source the repository-relative path of the scanned file
+     * @param lines the lines of the scanned file
+     * @return one scan per registered prefix
+     */
+    static Map<RequirementPrefix, FileScan> scanFile(String source, List<String> lines) {
+        boolean isRequirementsDocument = Arrays.stream(RequirementPrefix.values())
+                .anyMatch(prefix -> prefix.document().equals(source));
+        boolean[] excluded = isRequirementsDocument ? formerIdentifiersMask(lines) : new boolean[lines.size()];
+        Map<RequirementPrefix, FileScan> scans = new EnumMap<>(RequirementPrefix.class);
+        for (RequirementPrefix prefix : RequirementPrefix.values()) {
+            String name = prefix.name();
+            scans.put(prefix, new FileScan(parseDefinitions(name, source, lines, excluded),
+                    parseReferences(name, source, lines, excluded), parseXrefs(name, source, lines, excluded),
+                    findShorthands(name, source, lines, excluded)));
+        }
+        return scans;
+    }
+
+    /**
+     * Reads a swept file as UTF-8 lines.
+     *
+     * @param file the file to read
+     * @return its lines, split at line feeds
+     * @throws UncheckedIOException when the file cannot be read, because skipping it would leave it unchecked
+     */
+    static List<String> readLines(Path file) {
+        try {
+            return Arrays.asList(new String(Files.readAllBytes(file), StandardCharsets.UTF_8).split("\n", -1));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read " + file
+                    + " during the requirement-id sweep; skipping it would leave the file unchecked", e);
+        }
     }
 
     /**
@@ -223,7 +285,9 @@ final class RequirementIdSources {
     /**
      * Reports every xref whose fragment is not an anchor of the document it links to. The linked
      * document's anchors are read the way the prefix's own document is read, with its former-identifiers
-     * section excluded, so the check holds whichever requirements document the xref names.
+     * section excluded, so the check holds whichever requirements document the xref names. The fragment
+     * is compared by its exact spelling, as AsciiDoc links it: a fragment with a leading zero does not
+     * resolve against the anchor without one, although both name the same numeric id.
      *
      * @param prefix the prefix the fragments belong to
      * @param xrefs the xrefs found by the sweep
@@ -233,17 +297,17 @@ final class RequirementIdSources {
     static List<String> findUnresolvedXrefs(String prefix, List<XrefReference> xrefs,
             Function<String, List<String>> documentLines) {
         List<String> violations = new ArrayList<>();
-        Map<String, Set<RequirementId>> anchorsByDocument = new HashMap<>();
+        Map<String, Set<String>> anchorsByDocument = new HashMap<>();
         for (XrefReference xref : xrefs) {
-            String named = xref.location() + " -> " + xref.id().render(prefix);
+            String named = xref.location() + " -> " + xref.fragment();
             List<String> lines = documentLines.apply(xref.target());
             if (lines == null) {
                 violations.add(named + " links to " + xref.target() + ", which does not exist: " + xref.text());
                 continue;
             }
-            Set<RequirementId> anchors = anchorsByDocument.computeIfAbsent(xref.target(),
-                    target -> definedIds(parseDefinitions(prefix, target, lines, formerIdentifiersMask(lines))));
-            if (!anchors.contains(xref.id())) {
+            Set<String> anchors = anchorsByDocument.computeIfAbsent(xref.target(),
+                    target -> anchorSpellings(prefix, lines, formerIdentifiersMask(lines)));
+            if (!anchors.contains(xref.fragment())) {
                 violations.add(named + " is not an anchor of " + xref.target() + ": " + xref.text());
             }
         }
@@ -254,7 +318,8 @@ final class RequirementIdSources {
      * Reports the prefix-less shorthand - a separator and a number written without the prefix - that
      * directly follows an id of the prefix in the same list, joined to it by a comma, a slash, an ampersand,
      * {@code and} or {@code or}. In a chain of shorthands after one id only the first is named, which is
-     * enough to fail the line. A shorthand names an id the other checks cannot see, so it is never valid.
+     * enough to fail the line. A shorthand wrapped onto the next line of the same paragraph is reported
+     * too. A shorthand names an id the other checks cannot see, so it is never valid.
      *
      * @param prefix the prefix to look for
      * @param source the repository-relative path of the scanned file
@@ -263,20 +328,66 @@ final class RequirementIdSources {
      * @return one {@code path:line -> text} entry per shorthand
      */
     static List<String> findShorthands(String prefix, String source, List<String> lines, boolean[] excluded) {
-        Pattern shorthand = Pattern.compile("\\b" + prefix + SEPARATOR + "\\d+(?:\\.\\d+)?(?:\\.\\.\\d+(?:\\.\\d+)?)?"
-                + "\\s*(?:,|/|&|\\band\\b|\\bor\\b)\\s*(" + SEPARATOR + "\\d+(?:\\.\\d+)?)");
+        Pattern shorthand = Pattern.compile("\\b" + prefix + SEPARATOR + "\\d+(?:\\.\\d+)?(?:\\.\\.\\d+(?:\\.\\d+)?"
+                + COMMA_ITEMS + ")?\\s*(?:,|/|&|\\band\\b|\\bor\\b)\\s*(" + SEPARATOR + "\\d+(?:\\.\\d+)?)");
         List<String> violations = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
             if (excluded[index]) {
                 continue;
             }
-            Matcher matcher = shorthand.matcher(lines.get(index));
+            String line = lines.get(index);
+            Matcher matcher = shorthand.matcher(line);
             while (matcher.find()) {
                 violations.add(source + ":" + (index + 1) + " -> prefix-less shorthand " + matcher.group(1)
-                        + " follows a " + prefix + " id; write the full id: " + lines.get(index).strip());
+                        + " follows a " + prefix + " id; write the full id: " + line.strip());
+            }
+            Optional<String> wrapped = findWrappedShorthand(shorthand, lines, excluded, index);
+            if (wrapped.isPresent()) {
+                violations.add(source + ":" + (index + 2) + " -> prefix-less shorthand " + wrapped.get()
+                        + " follows a " + prefix + " id at the end of the previous line; write the full id: "
+                        + line.strip() + " / " + lines.get(index + 1).strip());
             }
         }
         return violations;
+    }
+
+    /**
+     * Finds a shorthand split across a line break: an id and its joining word end the line at
+     * {@code index}, and the separator-led number opens the next line of the same paragraph. A blank next
+     * line ends the paragraph, and an excluded next line belongs to the former-identifiers section.
+     */
+    private static Optional<String> findWrappedShorthand(Pattern shorthand, List<String> lines, boolean[] excluded,
+            int index) {
+        int next = index + 1;
+        if (next >= lines.size() || excluded[next] || lines.get(next).isBlank()) {
+            return Optional.empty();
+        }
+        String head = lines.get(index).stripTrailing();
+        Matcher matcher = shorthand.matcher(head + " " + lines.get(next).strip());
+        while (matcher.find()) {
+            if (matcher.start() < head.length() && matcher.start(1) > head.length()) {
+                return Optional.of(matcher.group(1));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Collects the exact spellings of the anchors {@code [#PREFIX-N]} and {@code [#PREFIX-N.M]} outside
+     * the excluded lines, as an xref fragment must spell them to link.
+     */
+    private static Set<String> anchorSpellings(String prefix, List<String> lines, boolean[] excluded) {
+        Pattern anchor = Pattern.compile("\\[#(" + prefix + SEPARATOR + "\\d+(?:\\.\\d+)?)]");
+        Set<String> spellings = new HashSet<>();
+        for (int index = 0; index < lines.size(); index++) {
+            if (!excluded[index]) {
+                Matcher matcher = anchor.matcher(lines.get(index));
+                while (matcher.find()) {
+                    spellings.add(matcher.group(1));
+                }
+            }
+        }
+        return spellings;
     }
 
     /**
@@ -338,7 +449,8 @@ final class RequirementIdSources {
      * dot, so a sentence-ending period is not a sub-id. A range - a first id, two periods and a last
      * number, optionally with its own sub-number - yields one reference per endpoint; when the first id
      * is a sub-id and the last number carries no sub-number, the last number is a sub-number under the
-     * same parent.
+     * same parent. Abbreviated comma items written right after a range, as an SVG label writes
+     * {@code PREFIX-1..11,14}, are references of the same prefix and read like the range's last number.
      *
      * @param prefix the prefix to look for
      * @param source the repository-relative path of the scanned file
@@ -347,8 +459,8 @@ final class RequirementIdSources {
      * @return the references in document order
      */
     static List<Reference> parseReferences(String prefix, String source, List<String> lines, boolean[] excluded) {
-        Pattern token = Pattern.compile(
-                "\\b" + prefix + SEPARATOR + "(\\d+)(?:\\.(\\d+))?(?:\\.\\.(\\d+)(?:\\.(\\d+))?)?");
+        Pattern token = Pattern.compile("\\b" + prefix + SEPARATOR
+                + "(\\d+)(?:\\.(\\d+))?(?:\\.\\.(\\d+)(?:\\.(\\d+))?(" + COMMA_ITEMS + "))?");
         List<Reference> references = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
             if (excluded[index]) {
@@ -362,6 +474,10 @@ final class RequirementIdSources {
                 references.add(new Reference(first, location, text));
                 if (matcher.group(3) != null) {
                     references.add(new Reference(rangeEnd(first, matcher.group(3), matcher.group(4)), location, text));
+                    Matcher item = COMMA_ITEM.matcher(matcher.group(5));
+                    while (item.find()) {
+                        references.add(new Reference(rangeEnd(first, item.group(1), item.group(2)), location, text));
+                    }
                 }
             }
         }
@@ -369,8 +485,10 @@ final class RequirementIdSources {
     }
 
     /**
-     * Collects the {@code xref:} macros whose target names a requirements document and whose fragment
-     * names an id of the prefix. The target is resolved against the directory of the scanned file.
+     * Collects the {@code xref:} macros whose fragment names an id of the prefix and whose target either
+     * names a requirements document or is omitted. An explicit target is resolved against the directory
+     * of the scanned file; an omitted target ({@code xref:#PREFIX-N[...]}) links within the scanned file
+     * itself, so it resolves to the source.
      *
      * @param prefix the prefix to look for
      * @param source the repository-relative path of the scanned file
@@ -379,8 +497,8 @@ final class RequirementIdSources {
      * @return the xrefs in document order
      */
     static List<XrefReference> parseXrefs(String prefix, String source, List<String> lines, boolean[] excluded) {
-        Pattern xref = Pattern.compile("xref:([^\\[\\s#]*" + Pattern.quote(REQUIREMENTS_DOCUMENT_NAME) + ")#"
-                + prefix + SEPARATOR + "(\\d+)(?:\\.(\\d+))?\\[");
+        Pattern xref = Pattern.compile("xref:((?:[^\\[\\s#]*" + Pattern.quote(REQUIREMENTS_DOCUMENT_NAME) + ")?)#("
+                + prefix + SEPARATOR + "(\\d+)(?:\\.(\\d+))?)\\[");
         Path directory = Optional.ofNullable(Path.of(source).getParent()).orElse(Path.of(""));
         List<XrefReference> xrefs = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
@@ -389,8 +507,10 @@ final class RequirementIdSources {
             }
             Matcher matcher = xref.matcher(lines.get(index));
             while (matcher.find()) {
-                String target = directory.resolve(matcher.group(1)).normalize().toString().replace('\\', '/');
-                xrefs.add(new XrefReference(target, toId(matcher.group(2), matcher.group(3)),
+                String target = matcher.group(1).isEmpty()
+                        ? source
+                        : directory.resolve(matcher.group(1)).normalize().toString().replace('\\', '/');
+                xrefs.add(new XrefReference(target, toId(matcher.group(3), matcher.group(4)), matcher.group(2),
                         source + ":" + (index + 1), lines.get(index).strip()));
             }
         }
@@ -466,5 +586,13 @@ final class RequirementIdSources {
         List<String> lines = List.of(line);
         return findDanglingReferences(SAMPLE_PREFIX,
                 parseReferences(SAMPLE_PREFIX, SAMPLE_DOCUMENT, lines, new boolean[1]), defined);
+    }
+
+    static List<String> shorthands(String... lines) {
+        return findShorthands(SAMPLE_PREFIX, SAMPLE_DOCUMENT, List.of(lines), new boolean[lines.length]);
+    }
+
+    static List<XrefReference> xrefs(String source, String line) {
+        return parseXrefs(SAMPLE_PREFIX, source, List.of(line), new boolean[1]);
     }
 }
