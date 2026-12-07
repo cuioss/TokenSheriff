@@ -8,7 +8,7 @@
 == Overview
 
 _Realizes xref:../requirements.adoc#CLIENT-12[CLIENT-12], xref:../requirements.adoc#CLIENT-13[CLIENT-13]
-and xref:../requirements.adoc#CLIENT-25[CLIENT-25].
+and xref:../requirements.adoc#CLIENT-17[CLIENT-17].
 See xref:../threat-model.adoc[Threat Model], xref:../best-practices.adoc[Best Practices] and
 xref:../architecture.adoc[Architecture]._
 
@@ -81,7 +81,7 @@ scope: `WWW-Authenticate: Bearer error="insufficient_scope"`, optionally naming 
 reads that challenge into an `InsufficientScopeChallenge` record — the `scope` set in first-seen
 order without duplicates (empty when the challenge names none), and the optional `realm` and
 `error_description`, both escaped and length-bounded before they are stored
-(xref:../requirements.adoc#CLIENT-25[CLIENT-25],
+(xref:../requirements.adoc#CLIENT-17[CLIENT-17],
 xref:../threat-model.adoc#T-CHALLENGE-INJECTION[T-CHALLENGE-INJECTION]).
 
 The parser only reports the challenge: acting on it — for example obtaining a token with a wider
@@ -145,14 +145,14 @@ Logout is not complete until the tokens the engine holds are revoked, so a logou
 leave live tokens behind. The engine revokes the access and refresh tokens through its *own*
 `RevocationClient` back-channel call (RFC 7009, on the `cui-http` transport, `COMMONS-8`) and
 clears them from the server-side lifecycle
-(xref:token-handling.adoc[token handling], xref:../requirements.adoc#CLIENT-17[CLIENT-17]).
+(xref:token-handling.adoc[token handling], xref:../requirements.adoc#CLIENT-22[CLIENT-22]).
 
 === Boundary: receivers are the BFF's concern
 
 RP-initiated logout *triggering* (above) and token revocation are the in-scope building
 blocks. *Front-channel / back-channel logout receivers* and the *Session-Management iframe*
 are browser-session concerns owned by the BFF application, not this engine
-(xref:../requirements.adoc#CLIENT-19[CLIENT-19]). A BFF that implements the back-channel logout
+(xref:../requirements.adoc#CLIENT-24[CLIENT-24]). A BFF that implements the back-channel logout
 receiver endpoint validates the received logout token with the `token-sheriff-validation`
 logout-token validator (xref:../../validation/requirements.adoc#VALIDATION-10.4[VALIDATION-10.4]).
 
@@ -164,7 +164,7 @@ The engine makes no end-session HTTP call — it builds the redirect the browser
 end-session dispatcher is involved; the commons `EndSessionDispatcher` is not used by the client
 tests. The tests assert the redirect the engine builds (`id_token_hint`, the exact registered
 `post_logout_redirect_uri`, `state`), and the revocation of held tokens is covered by the
-revocation and lifecycle tests (xref:../requirements.adoc#CLIENT-22[CLIENT-22]). Step-up
+revocation and lifecycle tests (xref:../requirements.adoc#CLIENT-29[CLIENT-29]). Step-up
 is exercised by driving an `insufficient_user_authentication` challenge and asserting the
 re-driven `acr` / `auth_time` verification. The full unit + integration coverage and the
 `CLIENT-N` → threat → test traceability are specified in xref:test-strategy.adoc[Test strategy].

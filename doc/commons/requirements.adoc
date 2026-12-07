@@ -76,7 +76,7 @@ that opts out accepts a narrowed mitigation. It is reachable from two configurat
 xref:../adr/0008-Adopt_the_upstream_cui-http_verifyHostname_knob_rather_than_a_local_trust_manager.adoc[ADR-0008].
 
 *Client back-channel origin.* When the client engine's optional back-channel origin
-(`sheriff.client.back-channel-origin`, xref:../client/requirements.adoc#CLIENT-24[CLIENT-24]) is set,
+(`sheriff.client.back-channel-origin`, xref:../client/requirements.adoc#CLIENT-16[CLIENT-16]) is set,
 the TLS requirements above, hostname matching included, apply to the back-channel host actually
 contacted. The setting relaxes no part of certificate validation and leaves the issuer identity
 unchanged; see xref:specification/transport.adoc#client_back_channel_origin[Transport specification].

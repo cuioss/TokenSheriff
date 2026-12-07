@@ -52,7 +52,7 @@ xref:architecture.adoc[Architecture]):
 | `CLIENT-1`–`CLIENT-30`, grouped by aspect; each sourced and threat-driven.
 
 | xref:architecture.adoc[Architecture]
-| The engine seam, its commons / validation boundaries, the auth-code + PKCE sequence, and the BFF binding shapes it must keep viable — `CLIENT-21` (engine boundary) and `CLIENT-24` (the back-channel origin of the xref:architecture.adoc#_owned_back_channel_http[owned back-channel HTTP], specified in xref:../commons/specification/transport.adoc#client_back_channel_origin[commons transport — client back-channel origin]).
+| The engine seam, its commons / validation boundaries, the auth-code + PKCE sequence, and the BFF binding shapes it must keep viable — `CLIENT-28` (engine boundary) and `CLIENT-16` (the back-channel origin of the xref:architecture.adoc#_owned_back_channel_http[owned back-channel HTTP], specified in xref:../commons/specification/transport.adoc#client_back_channel_origin[commons transport — client back-channel origin]).
 
 | xref:threat-model.adoc[Threat Model]
 | Acquisition / flow and token-lifecycle threats, each with a mitigation, a source and the covering requirement.
@@ -64,19 +64,19 @@ xref:architecture.adoc[Architecture]):
 | Bibliography — standards new to the client, and those reused (cited, not restated) from commons / validation.
 
 | xref:specification/retrieval-flow.adoc[Spec — Retrieval & flow]
-| Auth-code + PKCE flow, grants, client authentication, `state` / `nonce`, mix-up, PAR and the pushed flow path, sender-constraint requests, per-client back-channel trust, the per-call authorization-request options, and the opt-in caching discovery resolver (`CLIENT-1`–`CLIENT-11`, `CLIENT-14`, `CLIENT-23`, `CLIENT-27`, `CLIENT-29`).
+| Auth-code + PKCE flow, grants, client authentication, `state` / `nonce`, mix-up, PAR and the pushed flow path, sender-constraint requests, per-client back-channel trust, the per-call authorization-request options, and the opt-in caching discovery resolver (`CLIENT-1`–`CLIENT-11`, `CLIENT-14`, `CLIENT-15`, `CLIENT-18`, `CLIENT-19`).
 
 | xref:specification/step-up-and-logout.adoc[Spec — Step-up & logout]
 | RFC 9470 step-up authentication and RP-initiated logout (`CLIENT-12`, `CLIENT-13`).
 
 | xref:specification/step-up-and-logout.adoc#_insufficient_scope_challenge[Spec — insufficient_scope challenge]
-| RFC 6750 §3.1 `insufficient_scope` challenge parsing on the shared `WWW-Authenticate` header guard (`CLIENT-25`).
+| RFC 6750 §3.1 `insufficient_scope` challenge parsing on the shared `WWW-Authenticate` header guard (`CLIENT-17`).
 
 | xref:specification/token-handling.adoc[Spec — Token handling]
-| The server-side lifecycle delta — validation, storage, refresh, the published refresh-result verifier, revocation, sender-constraint preservation (`CLIENT-15`–`CLIENT-20`, `CLIENT-28`); the published key-material, configuration and revoke-if-supported seams are specified in xref:requirements.adoc#CLIENT-30[`CLIENT-30`].
+| The server-side lifecycle delta — validation, storage, refresh, the published refresh-result verifier, revocation, sender-constraint preservation (`CLIENT-20`–`CLIENT-25`, `CLIENT-26`); the published key-material, configuration and revoke-if-supported seams are specified in xref:requirements.adoc#CLIENT-27[`CLIENT-27`].
 
 | xref:specification/test-strategy.adoc[Spec — Test strategy]
-| The two-layer verification model (MockWebServer unit + real-Keycloak integration), the adversarial coverage, and the `CLIENT-N` → threat → test traceability matrix, through `CLIENT-30` — including the `RefreshResultVerifier` and `CachingDiscoveryResolver` test classes, and the `JwkPublicMembersTest`, `DpopProofGeneratorJktGoldenTest`, `PemKeyPairLoaderTest`, `PemKeyPairLoaderAdversarialTest`, `BackChannelOriginValidatorTest` and revoke-if-supported (`RevocationClientTest`) cases (`CLIENT-22`, `CLIENT-26`).
+| The two-layer verification model (MockWebServer unit + real-Keycloak integration), the adversarial coverage, and the `CLIENT-N` → threat → test traceability matrix, through `CLIENT-30` — including the `RefreshResultVerifier` and `CachingDiscoveryResolver` test classes, and the `JwkPublicMembersTest`, `DpopProofGeneratorJktGoldenTest`, `PemKeyPairLoaderTest`, `PemKeyPairLoaderAdversarialTest`, `BackChannelOriginValidatorTest` and revoke-if-supported (`RevocationClientTest`) cases (`CLIENT-29`, `CLIENT-30`).
 |===
 
 == See also

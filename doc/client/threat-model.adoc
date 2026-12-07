@@ -81,7 +81,7 @@ The client engine:
   `request_uri`; it refuses, and never falls back to a front-channel request, when the AS
   advertises no PAR endpoint. The plain `authorize` entry points do not push.
 | https://www.rfc-editor.org/rfc/rfc9126[RFC 9126], https://openid.net/specs/fapi-2_0-security-profile.html[FAPI 2.0], https://www.rfc-editor.org/rfc/rfc9700#section-2.1[RFC 9700 §2.1]
-| xref:requirements.adoc#CLIENT-10[CLIENT-10], xref:requirements.adoc#CLIENT-27[CLIENT-27]
+| xref:requirements.adoc#CLIENT-10[CLIENT-10], xref:requirements.adoc#CLIENT-18[CLIENT-18]
 
 | [[T-MIXUP]]T-MIXUP
 | *Mix-up attack (multiple authorization servers).* With more than one AS configured, an
@@ -154,7 +154,7 @@ The client engine:
   more than 64 `scope` tokens, and escapes the `realm` and the `error_description` before storing
   them.
 | https://www.rfc-editor.org/rfc/rfc6750#section-3.1[RFC 6750 §3.1], https://www.rfc-editor.org/rfc/rfc9110#section-11.2[RFC 9110 §11.2], https://www.rfc-editor.org/rfc/rfc9110#section-5.5[RFC 9110 §5.5]
-| xref:requirements.adoc#CLIENT-25[CLIENT-25], xref:requirements.adoc#CLIENT-12[CLIENT-12]
+| xref:requirements.adoc#CLIENT-17[CLIENT-17], xref:requirements.adoc#CLIENT-12[CLIENT-12]
 
 | [[T-LOGOUT]]T-LOGOUT
 | *Logout that leaves tokens live / open-redirect on `post_logout_redirect_uri`.* Logout
@@ -163,7 +163,7 @@ The client engine:
 | Send `id_token_hint`; exact-match the registered `post_logout_redirect_uri`; bind `state`;
   revoke the held tokens as part of logout.
 | https://openid.net/specs/openid-connect-rpinitiated-1_0.html[OIDC RP-Initiated Logout], https://www.rfc-editor.org/rfc/rfc9700#section-4.1[RFC 9700 §4.1]
-| xref:requirements.adoc#CLIENT-13[CLIENT-13], xref:requirements.adoc#CLIENT-17[CLIENT-17]
+| xref:requirements.adoc#CLIENT-13[CLIENT-13], xref:requirements.adoc#CLIENT-22[CLIENT-22]
 
 | [[T-URL-LEAK]]T-URL-LEAK
 | *Tokens / codes exposed in URL query or fragment.* Credentials leak through browser
@@ -175,7 +175,7 @@ The client engine:
   mitigation (for example a redirect endpoint that strips the query before it is logged and sends
   no `Referer`).
 | https://www.rfc-editor.org/rfc/rfc9700#section-4.3[RFC 9700 §4.3]
-| xref:requirements.adoc#CLIENT-1[CLIENT-1], xref:requirements.adoc#CLIENT-14[CLIENT-14], xref:requirements.adoc#CLIENT-27[CLIENT-27]
+| xref:requirements.adoc#CLIENT-1[CLIENT-1], xref:requirements.adoc#CLIENT-14[CLIENT-14], xref:requirements.adoc#CLIENT-18[CLIENT-18]
 
 | [[T-TLS-TOKEN]]T-TLS-TOKEN
 | *Token-endpoint TLS downgrade / MITM.* An on-path attacker downgrades or MITMs a token /
@@ -196,7 +196,7 @@ The client engine:
   is validated against the back-channel host name, not the public issuer name. The back-channel
   origin therefore never widens what a certificate is accepted for.
 | https://www.rfc-editor.org/rfc/rfc9700#section-2.6[RFC 9700 §2.6], xref:../commons/threat-model.adoc#T-TLS[commons T-TLS]
-| xref:requirements.adoc#CLIENT-14[CLIENT-14] (relies on xref:../commons/requirements.adoc#COMMONS-2[COMMONS-2]), xref:requirements.adoc#CLIENT-24[CLIENT-24]
+| xref:requirements.adoc#CLIENT-14[CLIENT-14] (relies on xref:../commons/requirements.adoc#COMMONS-2[COMMONS-2]), xref:requirements.adoc#CLIENT-16[CLIENT-16]
 
 | [[T-SSRF-ADVERTISED]]T-SSRF-ADVERTISED
 | *Back-channel request steered by a hostile discovery document (SSRF / egress).* A hostile or
@@ -230,7 +230,7 @@ The client engine:
   advertised on a foreign origin is contacted unchanged and still faces the controls above. The
   issuer identity, the discovery-document `issuer` check and the token `iss` checks stay intact.
 | https://www.rfc-editor.org/rfc/rfc9700#section-2.6[RFC 9700 §2.6], https://github.com/advisories/GHSA-7vw6-5q2f-7w5r[CVE-2026-1180]
-| xref:architecture.adoc#_owned_back_channel_http[owned back-channel HTTP], xref:requirements.adoc#CLIENT-24[CLIENT-24]
+| xref:architecture.adoc#_owned_back_channel_http[owned back-channel HTTP], xref:requirements.adoc#CLIENT-16[CLIENT-16]
 
 | [[T-DISCOVERY-STALE]]T-DISCOVERY-STALE
 | *Stale or poisoned cached discovery metadata, and refresh floods.* With the opt-in discovery cache
@@ -255,7 +255,7 @@ The client engine:
   endpoint the authorization server has since withdrawn — that window is the deployment's choice,
   and a zero grace period closes it.
 | https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationValidation[OIDC Discovery 1.0 §4.3], https://www.rfc-editor.org/rfc/rfc9700#section-2.6[RFC 9700 §2.6]
-| xref:requirements.adoc#CLIENT-29[CLIENT-29]
+| xref:requirements.adoc#CLIENT-19[CLIENT-19]
 |===
 
 [NOTE]
@@ -300,7 +300,7 @@ cost: the engine does not guess how to read a response that does not follow its 
   `applyRefresh` clears the session but revokes nothing and leaves the successor to the caller;
   sender-constrain where available; protect the at-rest store; minimal storage.
 | https://www.rfc-editor.org/rfc/rfc9700#section-4.14[RFC 9700 §4.14]
-| xref:requirements.adoc#CLIENT-17[CLIENT-17], xref:requirements.adoc#CLIENT-18[CLIENT-18]
+| xref:requirements.adoc#CLIENT-22[CLIENT-22], xref:requirements.adoc#CLIENT-23[CLIENT-23]
 
 | [[T-AUD-CONFUSION]]T-AUD-CONFUSION
 | *Token replay / audience confusion.* A token issued for one audience is accepted where it
@@ -308,7 +308,7 @@ cost: the engine does not guess how to read a response that does not follow its 
 | Validate every retrieved token through the validation pipeline — signature, `iss`, `aud`,
   `exp`, `iat` — before trust or storage; never take identity from an unvalidated token.
 | https://www.rfc-editor.org/rfc/rfc9068[RFC 9068], https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[OIDC Core §3.1.3.7]
-| xref:requirements.adoc#CLIENT-15[CLIENT-15]
+| xref:requirements.adoc#CLIENT-20[CLIENT-20]
 
 | [[T-IDTOKEN-INTEGRITY]]T-IDTOKEN-INTEGRITY
 | *ID-token / userinfo integrity.* Identity is taken from an unvalidated ID token, or from a
@@ -319,7 +319,7 @@ cost: the engine does not guess how to read a response that does not follow its 
   and in a plain-JSON userinfo response, so every `sub` binding compares JSON strings only and a
   numeric `sub` can never equal a string one by its text form.
 | https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[OIDC Core §3.1.3.7], https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse[OIDC Core §5.3.2]
-| xref:requirements.adoc#CLIENT-16[CLIENT-16]
+| xref:requirements.adoc#CLIENT-21[CLIENT-21]
 
 | [[T-CONSTRAINT-LOSS]]T-CONSTRAINT-LOSS
 | *Sender-constraint loss in storage / forwarding.* A DPoP- or mTLS-bound token is stored or
@@ -327,7 +327,7 @@ cost: the engine does not guess how to read a response that does not follow its 
 | Keep the token associated with its proof-key / certificate binding across storage, refresh
   and forwarding; preserve the constraint on refresh; keep storage minimal.
 | https://www.rfc-editor.org/rfc/rfc9449[RFC 9449], https://www.rfc-editor.org/rfc/rfc8705[RFC 8705]
-| xref:requirements.adoc#CLIENT-18[CLIENT-18]
+| xref:requirements.adoc#CLIENT-23[CLIENT-23]
 
 | [[T-REFRESH-IDENTITY]]T-REFRESH-IDENTITY
 | *Substituted principal on refresh.* A refresh exchange returns an access token naming a
@@ -368,7 +368,7 @@ cost: the engine does not guess how to read a response that does not follow its 
   and there is no principal to protect; with a bound subject the gap cannot occur
   (xref:specification/token-handling.adoc#_refresh_result_verifier[refresh-result verifier]).
 | https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse[OIDC Core §12.2]
-| xref:requirements.adoc#CLIENT-15[CLIENT-15], xref:requirements.adoc#CLIENT-17[CLIENT-17], xref:requirements.adoc#CLIENT-28[CLIENT-28]
+| xref:requirements.adoc#CLIENT-20[CLIENT-20], xref:requirements.adoc#CLIENT-22[CLIENT-22], xref:requirements.adoc#CLIENT-26[CLIENT-26]
 
 | [[T-REFRESH-REFUSAL]]T-REFRESH-REFUSAL
 | *Wrong disposition of a refused refresh.* A refused refresh either destroys a working session
@@ -397,7 +397,7 @@ cost: the engine does not guess how to read a response that does not follow its 
   exact shapes; any other code, any `5xx` and an absent, oversize, unparseable or duplicate-member
   body stay a plain `TransportException`, and no body text reaches an exception message unsanitised.
 | https://www.rfc-editor.org/rfc/rfc6749#section-5.2[RFC 6749 §5.2], https://www.rfc-editor.org/rfc/rfc9700#section-4.14[RFC 9700 §4.14]
-| xref:requirements.adoc#CLIENT-17[CLIENT-17]
+| xref:requirements.adoc#CLIENT-22[CLIENT-22]
 
 | [[T-SCOPE-DRIFT]]T-SCOPE-DRIFT
 | *Undetected granted-scope drift.* The authorization server grants a scope set other than the
@@ -409,7 +409,7 @@ cost: the engine does not guess how to read a response that does not follow its 
   register below: a broadened grant is accepted by default and refused only under the opt-in
   `strictScopeReconciliation` posture.
 | https://www.rfc-editor.org/rfc/rfc6749#section-3.3[RFC 6749 §3.3], https://www.rfc-editor.org/rfc/rfc6749#section-5.1[RFC 6749 §5.1]
-| xref:requirements.adoc#CLIENT-17[CLIENT-17]
+| xref:requirements.adoc#CLIENT-22[CLIENT-22]
 |===
 
 [NOTE]
@@ -451,7 +451,7 @@ Both controls above leave a residual exposure, recorded here rather than implied
 Each flow / token threat is exercised by the commons `generators` dispatchers in their
 *adversarial* mode (xref:../commons/specification/transport.adoc#adversarial_dispatchers[commons
 transport spec], `COMMONS-8`), driven by the client unit tests
-(xref:requirements.adoc#CLIENT-22[CLIENT-22]). These adversarial dispatcher cases —
+(xref:requirements.adoc#CLIENT-29[CLIENT-29]). These adversarial dispatcher cases —
 malformed metadata, oversized bodies, forged responses — stay in the unit layer; the
 integration suite covers only threats reproducible against real providers:
 
@@ -487,10 +487,10 @@ integration suite covers only threats reproducible against real providers:
   `T-DISCOVERY`).
 * *Token-trust threats* — forged signatures, `alg` confusion, claim tampering, expiry / replay
   at validation time — belong to the xref:../validation/threat-model.adoc[validation threat
-  model]. The client retrieves tokens; validation decides their trust (`CLIENT-15`).
+  model]. The client retrieves tokens; validation decides their trust (`CLIENT-20`).
 * *Error-detail leakage* at the HTTP edge — the RFC 9457 no-leak control — is the commons
   `T-LEAK` threat (`COMMONS-13`); the client engine only throws typed exceptions
-  (`CLIENT-20`).
+  (`CLIENT-25`).
 * *BFF application concerns* — the browser↔backend session cookie, symmetric-key management,
   backend-API CSRF, request proxying, and front-/back-channel logout *receivers* — are the
-  BFF application's threat surface, not this engine's (`CLIENT-19`).
+  BFF application's threat surface, not this engine's (`CLIENT-24`).

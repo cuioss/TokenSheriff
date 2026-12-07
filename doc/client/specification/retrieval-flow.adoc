@@ -8,7 +8,7 @@
 == Overview
 
 _Realizes xref:../requirements.adoc#CLIENT-1[CLIENT-1]–xref:../requirements.adoc#CLIENT-11[CLIENT-11],
-xref:../requirements.adoc#CLIENT-14[CLIENT-14], xref:../requirements.adoc#CLIENT-23[CLIENT-23], xref:../requirements.adoc#CLIENT-27[CLIENT-27] and xref:../requirements.adoc#CLIENT-29[CLIENT-29]. See xref:../threat-model.adoc[Threat Model],
+xref:../requirements.adoc#CLIENT-14[CLIENT-14], xref:../requirements.adoc#CLIENT-15[CLIENT-15], xref:../requirements.adoc#CLIENT-18[CLIENT-18] and xref:../requirements.adoc#CLIENT-19[CLIENT-19]. See xref:../threat-model.adoc[Threat Model],
 xref:../best-practices.adoc[Best Practices] and xref:../architecture.adoc[Architecture]._
 
 This specification covers the net-new aspect the client capability owns: the
@@ -28,7 +28,7 @@ delegating to a commons transport service. It reuses the `cui-http` transport *p
 (`ClientConfiguration.sslContext`) is applied to the HTTPS back-channel calls and selects trust
 material only — it does not relax the TLS policy. A call to an `http` endpoint (reachable only
 with `allowInsecureHttp`) opens no TLS connection, so the context is not applied and the call has
-no TLS protection (xref:../requirements.adoc#CLIENT-23[CLIENT-23]).
+no TLS protection (xref:../requirements.adoc#CLIENT-15[CLIENT-15]).
 
 == The authorization request
 
@@ -40,14 +40,14 @@ The engine constructs a single authorization request as a confidential client
 | Parameter | Rule
 
 | `response_type` | `code` only — never `token` or a hybrid combination (exclusions).
-| `response_mode` | `form_post` by default, so the response (code, `state`, `iss`) never rides in a URL (xref:../requirements.adoc#CLIENT-14[CLIENT-14]). `query` is an explicit per-call opt-in that places the response in the redirect URL and re-opens xref:../threat-model.adoc#T-URL-LEAK[T-URL-LEAK]; the caller owns the mitigation (xref:../requirements.adoc#CLIENT-27[CLIENT-27]). No other value can be requested.
+| `response_mode` | `form_post` by default, so the response (code, `state`, `iss`) never rides in a URL (xref:../requirements.adoc#CLIENT-14[CLIENT-14]). `query` is an explicit per-call opt-in that places the response in the redirect URL and re-opens xref:../threat-model.adoc#T-URL-LEAK[T-URL-LEAK]; the caller owns the mitigation (xref:../requirements.adoc#CLIENT-18[CLIENT-18]). No other value can be requested.
 | `code_challenge` / `code_challenge_method` | PKCE with `S256`; the AS must advertise `S256` support, or the request is refused (xref:../requirements.adoc#CLIENT-2[CLIENT-2]).
 | `state` | Unguessable, bound to the initiating session; verified on callback (xref:../requirements.adoc#CLIENT-5[CLIENT-5]).
 | `nonce` | For OIDC: fresh, session-bound; verified against the ID token (xref:../requirements.adoc#CLIENT-6[CLIENT-6]).
 | `redirect_uri` | A single pre-registered value, matched by exact string comparison (xref:../requirements.adoc#CLIENT-7[CLIENT-7]).
 | `acr_values` / `max_age` | Optional step-up parameters (xref:step-up-and-logout.adoc[step-up spec], xref:../requirements.adoc#CLIENT-12[CLIENT-12]).
-| `scope` | The configured scopes (incl. `openid` for OIDC), or a per-call scope override validated by the same scope-token rule; an empty override is refused (xref:../requirements.adoc#CLIENT-27[CLIENT-27]). Omitted when no scope is configured or overridden.
-| `prompt` | Optional, per call: one of `none`, `login`, `consent`, `select_account`; not sent without the option (xref:../requirements.adoc#CLIENT-27[CLIENT-27]).
+| `scope` | The configured scopes (incl. `openid` for OIDC), or a per-call scope override validated by the same scope-token rule; an empty override is refused (xref:../requirements.adoc#CLIENT-18[CLIENT-18]). Omitted when no scope is configured or overridden.
+| `prompt` | Optional, per call: one of `none`, `login`, `consent`, `select_account`; not sent without the option (xref:../requirements.adoc#CLIENT-18[CLIENT-18]).
 |===
 
 === [[_per_call_authorization_request_options]] Per-call authorization-request options
@@ -56,7 +56,7 @@ The engine constructs a single authorization request as a confidential client
 `response_mode` (`ResponseMode.FORM_POST`, the default, or `ResponseMode.QUERY`) and a `prompt`
 (`Prompt`). The options are immutable and validated when they are built; they apply to one call and
 never change the shared `ClientConfiguration`
-(xref:../requirements.adoc#CLIENT-27[CLIENT-27]). `AuthorizationRequestOptions.DEFAULTS` sets none of
+(xref:../requirements.adoc#CLIENT-18[CLIENT-18]). `AuthorizationRequestOptions.DEFAULTS` sets none of
 them. The entry points that take options are:
 
 [cols="2,3", options="header"]
@@ -105,7 +105,7 @@ A front-channel redirect that carries only `client_id` and that `request_uri` ke
 authorization parameters off the browser and tamper-proof.
 
 `AuthorizationCodeFlow.authorizePushed(metadata, clientAuthentication, options)` is the opt-in
-pushed path of the built-in flow (xref:../requirements.adoc#CLIENT-27[CLIENT-27]). It mints the flow
+pushed path of the built-in flow (xref:../requirements.adoc#CLIENT-18[CLIENT-18]). It mints the flow
 context, pushes exactly the parameters `AuthorizationRequestBuilder.parameters(...)` returns — so the
 authorization-endpoint TLS check and the PKCE `S256` check apply as on the front channel — and returns a redirect to
 the authorization endpoint that carries only `client_id` and the issued `request_uri`. When the AS
@@ -223,7 +223,7 @@ xref:../threat-model.adoc#T-TOKEN-REPLAY[T-TOKEN-REPLAY]):
   and mTLS client authentication (`tls_client_auth`) is alpha
   (xref:#_client_authentication[]). The certificate-bound case stays specified only as a
   *binding kind the server-side lifecycle preserves* where a token already carries one
-  (xref:../requirements.adoc#CLIENT-18[CLIENT-18]) — preserving a `cnf.x5t#S256` binding is a
+  (xref:../requirements.adoc#CLIENT-23[CLIENT-23]) — preserving a `cnf.x5t#S256` binding is a
   capability distinct from the alpha client-authentication method.
 
 Asking for the constraint is not trusted on its own: under DPoP the engine checks at issuance
@@ -233,7 +233,7 @@ single token-endpoint seam, so every grant — `authorization_code`, `client_cre
 `refresh_token` — shares it. Verifying the binding when the token is *presented* to a resource
 server stays with the validation module (`VALIDATION-8.7`). The binding is then preserved through
 storage and refresh (xref:token-handling.adoc[token handling],
-xref:../requirements.adoc#CLIENT-18[CLIENT-18]).
+xref:../requirements.adoc#CLIENT-23[CLIENT-23]).
 
 == [[_token_response_validation]] Token-response validation
 
@@ -254,7 +254,7 @@ Before any token is used (xref:../requirements.adoc#CLIENT-14[CLIENT-14]):
    or unconstrained request is not affected and keeps `token_type=Bearer`;
 * where the AS supports it, the *issuer identity* of the response is confirmed (RFC 9207);
 * every token is then validated through the validation pipeline
-  (xref:token-handling.adoc[token handling], xref:../requirements.adoc#CLIENT-15[CLIENT-15]).
+  (xref:token-handling.adoc[token handling], xref:../requirements.adoc#CLIENT-20[CLIENT-20]).
 
 Tokens are never transmitted in URL query or fragment components, and by default neither are
 codes — the engine emits `response_mode=form_post` on the authorization request unless the caller
@@ -270,7 +270,7 @@ passes the in-module egress / path control before the fetch
 `DiscoveryResolver` fetches the issuer's `.well-known/openid-configuration` on every call.
 `CachingDiscoveryResolver` is an opt-in wrapper around it that serves the last resolved
 document while it is fresh and refreshes it on demand once it is stale
-(xref:../requirements.adoc#CLIENT-29[CLIENT-29],
+(xref:../requirements.adoc#CLIENT-19[CLIENT-19],
 xref:../threat-model.adoc#T-DISCOVERY-STALE[T-DISCOVERY-STALE]). It is constructed with the
 delegate resolver, a TTL, a grace period, and optionally a minimum refresh interval and a jitter,
 plus the `InstantSource` it reads the time from.
@@ -439,7 +439,7 @@ Each check above is exercised against the commons `TokenDispatcher` / `WellKnown
 `ParDispatcher` in *adversarial* mode
 (xref:../../commons/specification/transport.adoc#adversarial_dispatchers[commons transport
 spec], `COMMONS-8`) and the integration
-suite (xref:../requirements.adoc#CLIENT-22[CLIENT-22]): PKCE downgrade refused, `state` /
+suite (xref:../requirements.adoc#CLIENT-29[CLIENT-29]): PKCE downgrade refused, `state` /
 `iss` / `redirect_uri` mismatches rejected, injected codes not redeemable, and the configured
 client-auth method asserted. The full unit + integration coverage and the `CLIENT-N` → threat →
 test traceability are specified in xref:test-strategy.adoc[Test strategy].

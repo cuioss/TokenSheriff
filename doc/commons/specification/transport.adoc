@@ -79,7 +79,7 @@ project implements no trust manager. It is exposed on the three builders that ow
 the well-known branch; the client forwards it at the single `BackChannelHttp.validatedHandler()` seam,
 so every endpoint client inherits one posture. The relaxation applies only to the context derived from
 the JVM default trust store, so it cannot be combined with a caller-supplied `SSLContext` (refused at
-build time on the client, xref:../../client/requirements.adoc#CLIENT-23[CLIENT-23]); a test that needs
+build time on the client, xref:../../client/requirements.adoc#CLIENT-15[CLIENT-15]); a test that needs
 both relaxed matching and private trust material steers the default trust store through
 `javax.net.ssl.trustStore` and restores it afterwards. The knob needs `cui-http` 2.2 or newer, inherited
 from `cui-java-bom` with no reactor override. No build-level version guard exists:
@@ -114,7 +114,7 @@ the *back-channel origin* — `ClientConfiguration.backChannelOrigin`, under Qua
 `sheriff.client.back-channel-origin`. It serves split-horizon deployments, in which the issuer
 identity is a public URL but the application reaches the authorization server only under an internal
 address. It changes *where* back-channel calls are sent, never *who* the issuer is
-(xref:../../client/requirements.adoc#CLIENT-24[CLIENT-24]).
+(xref:../../client/requirements.adoc#CLIENT-16[CLIENT-16]).
 
 * *Configuration.* Absent by default; when absent, every endpoint is contacted at its advertised URL.
   A provided value MUST be a bare absolute `http`/`https` origin (`scheme://host[:port]`) with no

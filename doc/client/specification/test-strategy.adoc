@@ -7,7 +7,7 @@
 
 == Overview
 
-_Realizes xref:../requirements.adoc#CLIENT-22[CLIENT-22] (thread safety + adversarial test
+_Realizes xref:../requirements.adoc#CLIENT-29[CLIENT-29] (thread safety + adversarial test
 coverage) and is the test specification the client-engine implementation executes. See
 xref:../threat-model.adoc[Threat Model],
 xref:../requirements.adoc[Requirements], xref:../best-practices.adoc[Best Practices] and
@@ -25,7 +25,7 @@ The strategy has *two layers that are never conflated*:
   controllable OpenID Provider. This is where the *mechanics* and the *adversarial* coverage
   live, because only a controllable mock can emit malicious metadata, tampered tokens, PKCE
   downgrades, wrong `iss`, injected codes, open-redirect logout responses, or oversized
-  bodies. The engine is pure Java (xref:../requirements.adoc#CLIENT-21[CLIENT-21]), so it is
+  bodies. The engine is pure Java (xref:../requirements.adoc#CLIENT-28[CLIENT-28]), so it is
   unit-tested with no CDI / Quarkus in the loop.
 * *Integration layer* — Failsafe `*IT` tests running the *Quarkus-packaged* engine against
   *real* OpenID Providers (Keycloak always-on; Dex and Zitadel profile-gated), reusing the
@@ -93,7 +93,7 @@ leaf validator), a wired-flow test MUST drive the *real orchestrator* —
 * on a step-up, the re-driven ID token's `acr` / `auth_time` are *verified*, and a non-satisfying
   response is *not* treated as a successful elevation — xref:../requirements.adoc#CLIENT-12[CLIENT-12];
 * on rotated-token reuse, the `RefreshFlow` / `TokenLifecycleManager` path routes through the
-  token family and drives RFC 7009 revocation — xref:../requirements.adoc#CLIENT-17[CLIENT-17].
+  token family and drives RFC 7009 revocation — xref:../requirements.adoc#CLIENT-22[CLIENT-22].
 
 This tier also asserts the *produced Quarkus bean graph* can perform a *guarded* exchange — the
 edge wiring, not only the engine's constructors.
@@ -182,13 +182,13 @@ standards (`cui-test-mockwebserver-junit5`):
   xref:#_adversarial_coverage[]. Every threat in the xref:../threat-model.adoc[threat model] MUST
   have a unit test that fails closed.
 
-| *Thread safety* (xref:../requirements.adoc#CLIENT-22[CLIENT-22])
+| *Thread safety* (xref:../requirements.adoc#CLIENT-29[CLIENT-29])
 | Concurrent flows over shared per-issuer configuration; assert no cross-flow leakage of
   `state` / `nonce` / `code_verifier` / stored tokens.
 
 | *Boundary*
 | ArchUnit rules assert the engine contains no CDI / MicroProfile / JAX-RS
-  (xref:../requirements.adoc#CLIENT-21[CLIENT-21]) and depends on `validation` only, never the
+  (xref:../requirements.adoc#CLIENT-28[CLIENT-28]) and depends on `validation` only, never the
   reverse.
 |===
 
@@ -353,7 +353,7 @@ protections a real OP naturally enforces.
 
 == [[_native_image_contract]] Native-image contract
 
-_Verifies xref:../requirements.adoc#CLIENT-26[CLIENT-26]._ The native-image metadata the engine jar
+_Verifies xref:../requirements.adoc#CLIENT-30[CLIENT-30]._ The native-image metadata the engine jar
 ships names classes as strings, so nothing in the compiler notices when it drifts from the code. Two
 unit guards in `token-sheriff-client/src/test` pin it against the compiled classes, and one native
 integration test proves the engine's refusals still hold inside the native executable:
@@ -388,7 +388,7 @@ For a requirement whose defence lives in flow orchestration
 (xref:../requirements.adoc#CLIENT-8[CLIENT-8],
 xref:../requirements.adoc#CLIENT-11[CLIENT-11],
 xref:../requirements.adoc#CLIENT-12[CLIENT-12],
-xref:../requirements.adoc#CLIENT-17[CLIENT-17]), the Unit column names the *wired-flow* negative
+xref:../requirements.adoc#CLIENT-22[CLIENT-22]), the Unit column names the *wired-flow* negative
 test that drives the real orchestrator — per the binding coverage rule in xref:#_wired_flow_tier[],
 an isolated-component or server-capability test alone does not qualify the row as covered.
 
@@ -469,45 +469,45 @@ an isolated-component or server-capability test alone does not qualify the row a
 | `token_type` / artifacts checked; response `iss` confirmed; codes / tokens never in a URL
 | Token-response validation against KC | 1, 5
 
-| xref:../requirements.adoc#CLIENT-15[CLIENT-15] | T-AUD-CONFUSION
+| xref:../requirements.adoc#CLIENT-20[CLIENT-20] | T-AUD-CONFUSION
 | Tampered token → pipeline rejects (`JwtTokenTamperingUtil`)
 | Real KC token validated by the pipeline | 2
 
-| xref:../requirements.adoc#CLIENT-16[CLIENT-16] | T-IDTOKEN-INTEGRITY
+| xref:../requirements.adoc#CLIENT-21[CLIENT-21] | T-IDTOKEN-INTEGRITY
 | Userinfo `sub` mismatch rejected; ID-token claims validated
 | Userinfo from KC, `sub` bound to the ID token | 7
 
-| xref:../requirements.adoc#CLIENT-17[CLIENT-17] | T-REFRESH-THEFT, T-LOGOUT
+| xref:../requirements.adoc#CLIENT-22[CLIENT-22] | T-REFRESH-THEFT, T-LOGOUT
 | *Wired-flow:* `RefreshFlow` / `TokenLifecycleManager` route through the token family; a reused
   rotated token drives RFC 7009 revocation; single-flight refresh; storage isolation
 | Refresh cycle + revocation against KC | 4, 9
 
-| xref:../requirements.adoc#CLIENT-18[CLIENT-18] | T-CONSTRAINT-LOSS
+| xref:../requirements.adoc#CLIENT-23[CLIENT-23] | T-CONSTRAINT-LOSS
 | Binding survives storage and refresh
 | DPoP-bound token refresh keeps `cnf.jkt` against KC | 8
 
-| xref:../requirements.adoc#CLIENT-19[CLIENT-19] | (BFF groundwork)
+| xref:../requirements.adoc#CLIENT-24[CLIENT-24] | (BFF groundwork)
 | Engine seam identical for stateful / stateless; no usable browser artifact returned
 | — (BFF application concern) | 9
 
-| xref:../requirements.adoc#CLIENT-20[CLIENT-20] | commons T-LEAK (delegated)
+| xref:../requirements.adoc#CLIENT-25[CLIENT-25] | commons T-LEAK (delegated)
 | Engine throws typed exceptions; produces no problem+json itself
 | Quarkus edge maps to `application/problem+json`, leaking no detail | 10
 
-| xref:../requirements.adoc#CLIENT-21[CLIENT-21] | (engine boundary)
+| xref:../requirements.adoc#CLIENT-28[CLIENT-28] | (engine boundary)
 | ArchUnit: no CDI / JAX-RS in the engine; `client → validation` only
 | — | all
 
-| xref:../requirements.adoc#CLIENT-22[CLIENT-22] | (cross-cutting)
+| xref:../requirements.adoc#CLIENT-29[CLIENT-29] | (cross-cutting)
 | Concurrent flows; *every* threat → a fail-closed adversarial unit test
 | The full `*IT` suite across providers | all
 
-| xref:../requirements.adoc#CLIENT-23[CLIENT-23] | (transport trust seam)
+| xref:../requirements.adoc#CLIENT-15[CLIENT-15] | (transport trust seam)
 | The configured `SSLContext` reaches *every* endpoint handler `BackChannelHttp` produces; absent
   one, the JVM default truststore is used; a rejected context still surfaces as `TransportException`
 | — (needs a private-CA / self-signed IdP fixture; not in the current provider set) | all
 
-| xref:../requirements.adoc#CLIENT-24[CLIENT-24] | T-SSRF-ADVERTISED
+| xref:../requirements.adoc#CLIENT-16[CLIENT-16] | T-SSRF-ADVERTISED
 | `ClientConfigurationTransportTest` (`BackChannelOriginValidation`): only a bare http(s) origin is accepted
   and no rejection echoes the value; `BackChannelOriginMappingTest`: same-origin endpoints are
   rewritten with path and query kept, other origins untouched; `BackChannelOriginRoutingTest`:
@@ -521,7 +521,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   and a refresh both succeed and both access tokens carry `cnf.jkt`
   (xref:../../adr/0015-DPoP_htu_names_the_back-channel_URL_actually_contacted.adoc[ADR-0015]) | all
 
-| xref:../requirements.adoc#CLIENT-25[CLIENT-25] | T-CHALLENGE-INJECTION
+| xref:../requirements.adoc#CLIENT-17[CLIENT-17] | T-CHALLENGE-INJECTION
 | `InsufficientScopeChallengeParserTest`: scheme and exact `error`, `scope-token` grammar, empty-token
   drop, duplicate collapse and order, absent / blank `scope`, `realm` and sanitised
   `error_description`, duplicate `auth-param`, the 8192-character and 64-token bounds, a second
@@ -532,7 +532,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   an RFC 6750 §3.1 header parses, a second scheme, a line-break injection and a different `error`
   are refused (no OP emits `insufficient_scope` in a flow, so no Keycloak round trip) | all
 
-| xref:../requirements.adoc#CLIENT-26[CLIENT-26] | (native-image contract)
+| xref:../requirements.adoc#CLIENT-30[CLIENT-30] | (native-image contract)
 | `ClientNativeReflectionMetadataTest` and `ClientNativeRuntimeInitializationTest`: the shipped
   metadata registers exactly the converters and the classes declaring a static field of a `Random`
   type (a `SecureRandom` included) enumerated from the compiled classes (xref:#_native_image_contract[])
@@ -540,7 +540,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   `invalid_grant`, `jkt_mismatch` for a `cnf.jkt` naming another key, `accepted` for the matching
   key | all
 
-| xref:../requirements.adoc#CLIENT-27[CLIENT-27] | T-URL-LEAK, T-PARAM-INTEGRITY
+| xref:../requirements.adoc#CLIENT-18[CLIENT-18] | T-URL-LEAK, T-PARAM-INTEGRITY
 | `AuthorizationRequestBuilderParametersTest`: the ordered, unmodifiable parameter map equals what
   `build` emits, and a request without options carries the pinned parameter order and encoding;
   `AuthorizationRequestBuilderTest` (`Routing`): the three-argument `build` delegates to the
@@ -559,7 +559,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   and the two-argument refresh form is unchanged
 | `PushedAuthorizationFlowSpecIT`: the pushed path against real Keycloak (capability-gated) | all
 
-| xref:../requirements.adoc#CLIENT-28[CLIENT-28] | T-REFRESH-IDENTITY, T-IDTOKEN-INTEGRITY, T-REFRESH-REFUSAL
+| xref:../requirements.adoc#CLIENT-26[CLIENT-26] | T-REFRESH-IDENTITY, T-IDTOKEN-INTEGRITY, T-REFRESH-REFUSAL
 | `RefreshResultVerifierTest`: absent and blank ID token return `null`, a valid one is returned,
   a pipeline failure is carried by `RedeemedValidationRefusalException` with the original as cause,
   an `iss` mismatch logs `TokenSheriffClient-109` exactly once, a `sub` mismatch, an access token
@@ -572,7 +572,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   verifier
 | `RefreshProductionPathSpecIT`: refresh through the lifecycle manager against real Keycloak | all
 
-| xref:../requirements.adoc#CLIENT-29[CLIENT-29] | T-DISCOVERY-STALE, T-SSRF-ADVERTISED
+| xref:../requirements.adoc#CLIENT-19[CLIENT-19] | T-DISCOVERY-STALE, T-SSRF-ADVERTISED
 | `CachingDiscoveryResolverTest`: TTL freshness, defensive copies, jitter bounds (over 200 caches
   at least one freshness window is shorter than the TTL and none is shorter than `ttl - jitter`),
   constructor and `checkSettings` validation including the 365-day bound, the status snapshot and
@@ -605,7 +605,7 @@ an isolated-component or server-capability test alone does not qualify the row a
 | `DiscoverySpecIT`: two resolutions within the TTL against the real Keycloak realm return equal,
   independent copies, and the cache reports `RESOLVED` and `LoaderStatus.OK` | all
 
-| xref:../requirements.adoc#CLIENT-30[CLIENT-30] | T-TOKEN-REPLAY, T-CLIENT-CRED, T-SSRF-ADVERTISED, T-LOGOUT
+| xref:../requirements.adoc#CLIENT-27[CLIENT-27] | T-TOKEN-REPLAY, T-CLIENT-CRED, T-SSRF-ADVERTISED, T-LOGOUT
 | `JwkPublicMembersTest`: the RSA, EC P-256 and Ed25519 member sets, coordinate left-padding and the
   unsigned RSA modulus, an unmodifiable map, and the refusal of an off-curve point, secp256k1, P-384,
   Ed448 and DSA with fixed texts carrying no key material; `DpopProofGeneratorJktGoldenTest`: the
