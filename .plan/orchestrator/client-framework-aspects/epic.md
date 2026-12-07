@@ -250,6 +250,9 @@ claims did not hold.
     - `-017`: `corpus append-deliverable` writes its Done-when onto the `**Done when:**` label line.
     - `-018`: `corpus spec-skills` fails with `No module named 'extension_base'`.
   - They were landed there by plan-marshall PR #2115 (merge `5ee28955`); this epic no longer tracks them.
+  - A third, carried over from `consumer-seams-0-9-11`, followed on 2026-12-07 as `client-framework-aspects-019`:
+    `inbox write --target-plan` validates through the lowercase-only `PLAN_ID_RE`, so a ledger row id (`PLAN-NN`)
+    is always refused with `invalid_target_plan`. Landed by plan-marshall PR #2116 (merge `562488f2`).
 - 2026-12-07 — **`consumer-seams-0-9-11` merged into this epic (operator): one orchestrator for release 0.9.11.**
   Its three staged plans moved here unchanged in substance as PLAN-17 (from its PLAN-01), PLAN-18 (PLAN-02) and
   PLAN-19 (PLAN-03), in the new workstream WS-06. None had launched. Reasons: PLAN-14 and its PLAN-02/03 edit the
@@ -318,9 +321,6 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
 > ↪ Archived to history.md § "Open Defects" — every archived entry is settled: each residual is carried by a live
 > staged plan, and the rest are historic figures of shipped plans that no later read can measure.
 
-- **Tooling (plan-marshall): `inbox write --target-plan PLAN-NN` refuses a ledger plan id with
-  `invalid_target_plan`** (carried over from `consumer-seams-0-9-11`, decompose 2026-12-06). Its three findings to
-  this epic were written without the flag. Not yet routed to plan-marshall's `lessons-routing` inbox.
 - **PLAN-17 to PLAN-19 `Skills:` lines were filled by hand** (carried over from `consumer-seams-0-9-11`), because
   `corpus spec-skills` fails (routed as `client-framework-aspects-018`). Re-run it after the next executor
   regeneration and reconcile.
