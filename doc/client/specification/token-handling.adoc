@@ -7,8 +7,8 @@
 
 == Overview
 
-_Realizes xref:../requirements.adoc#CLIENT-15[CLIENT-15]–xref:../requirements.adoc#CLIENT-20[CLIENT-20]
-and xref:../requirements.adoc#CLIENT-28[CLIENT-28].
+_Realizes xref:../requirements.adoc#CLIENT-20[CLIENT-20]–xref:../requirements.adoc#CLIENT-25[CLIENT-25]
+and xref:../requirements.adoc#CLIENT-26[CLIENT-26].
 See xref:../threat-model.adoc[Threat Model], xref:../best-practices.adoc[Best Practices] and
 xref:../architecture.adoc[Architecture]._
 
@@ -23,7 +23,7 @@ happens to them afterwards.
 
 Every token the engine retrieves — access token and ID token — is validated through the
 xref:../../validation/requirements.adoc[validation] pipeline *before it is trusted or stored*
-(xref:../requirements.adoc#CLIENT-15[CLIENT-15],
+(xref:../requirements.adoc#CLIENT-20[CLIENT-20],
 xref:../threat-model.adoc#T-AUD-CONFUSION[T-AUD-CONFUSION]):
 
 * signature verification and the algorithm policy (`VALIDATION-1.3`, RFC 8725 — asymmetric
@@ -44,7 +44,7 @@ the client's own proof key, and decides nothing about the token's trust.
 
 == ID-token and userinfo validation
 
-For OpenID Connect (xref:../requirements.adoc#CLIENT-16[CLIENT-16],
+For OpenID Connect (xref:../requirements.adoc#CLIENT-21[CLIENT-21],
 xref:../threat-model.adoc#T-IDTOKEN-INTEGRITY[T-IDTOKEN-INTEGRITY]):
 
 * the *ID token* is validated for signature (via the pipeline) and claims — `iss`, `aud`,
@@ -66,7 +66,7 @@ xref:../threat-model.adoc#T-IDTOKEN-INTEGRITY[T-IDTOKEN-INTEGRITY]):
 == Server-side token lifecycle
 
 Retrieved tokens are held *server-side* and never returned to the browser in usable form
-(xref:../requirements.adoc#CLIENT-17[CLIENT-17]). The lifecycle:
+(xref:../requirements.adoc#CLIENT-22[CLIENT-22]). The lifecycle:
 
 [cols="1,3", options="header"]
 |===
@@ -221,7 +221,7 @@ its own binding, closing that asymmetry:
 `RefreshFlow.refresh` validates the refreshed access token, but leaves the refreshed ID token, and
 the question of whose session the refresh belongs to, to its caller. The checks every caller owes
 before it stores a refresh result are published once, as `RefreshResultVerifier`
-(xref:../requirements.adoc#CLIENT-28[CLIENT-28],
+(xref:../requirements.adoc#CLIENT-26[CLIENT-26],
 xref:../threat-model.adoc#T-REFRESH-IDENTITY[T-REFRESH-IDENTITY]). The lifecycle manager uses it,
 and a gateway that drives `RefreshFlow` itself calls the same method rather than re-implementing
 the checks.
@@ -398,7 +398,7 @@ delta diagnosable from a log line.
 
 Where a retrieved token is sender-constrained — DPoP (`cnf.jkt`) or mTLS-bound — the engine
 keeps the binding intact across storage, refresh and any forwarding
-(xref:../requirements.adoc#CLIENT-18[CLIENT-18],
+(xref:../requirements.adoc#CLIENT-23[CLIENT-23],
 xref:../threat-model.adoc#T-CONSTRAINT-LOSS[T-CONSTRAINT-LOSS]): the stored token stays
 associated with its proof-key / certificate binding, refresh preserves the constraint, and
 storage is kept minimal so a bound token is never copied more widely than the lifecycle
@@ -425,7 +425,7 @@ bundle is returned unchanged.
 == [[_bff_groundwork_non_preclusion]] BFF groundwork — non-preclusion
 
 The lifecycle above is the *BFF groundwork* this capability owns
-(xref:../requirements.adoc#CLIENT-19[CLIENT-19]). It MUST support *either* token-binding
+(xref:../requirements.adoc#CLIENT-24[CLIENT-24]). It MUST support *either* token-binding
 deployment without forcing the choice:
 
 * *stateful BFF* — an opaque session-id cookie + a server-side token store the engine's
@@ -443,7 +443,7 @@ request proxying are the *BFF application's* concern and are not implemented her
 
 The engine (pure Java) signals every failure — validation rejection, refresh failure,
 normalized inbound IdP error — through the commons typed-exception hierarchy (`COMMONS-10`) and
-produces *no* HTTP problem documents itself (xref:../requirements.adoc#CLIENT-20[CLIENT-20]).
+produces *no* HTTP problem documents itself (xref:../requirements.adoc#CLIENT-25[CLIENT-25]).
 HTTP-surfaced client errors conform to the commons RFC 9457 model: the
 `token-sheriff-client-quarkus` edge (and any future RESTEasy / portal adapter) maps the typed
 exceptions to `application/problem+json` (`COMMONS-11`), leaking no internal detail
@@ -459,7 +459,7 @@ claims, `sub` mismatches, and reused rotated refresh tokens
 (xref:../../commons/specification/transport.adoc#adversarial_dispatchers[commons transport
 spec], `COMMONS-8`); the client tests assert the validation pipeline rejects tampered tokens,
 the userinfo `sub` binding is enforced, a reused rotated token is refused and revocation of the replayed token and its successor is attempted, and the
-sender-constraint survives a refresh (xref:../requirements.adoc#CLIENT-22[CLIENT-22]). The two
+sender-constraint survives a refresh (xref:../requirements.adoc#CLIENT-29[CLIENT-29]). The two
 refresh-path controls above are covered by *matched positive/negative pairs*, so deleting either
 guard turns a test red rather than merely leaving one green: a substituted-`sub` refresh is
 refused and the session asserted quarantined while a matching-`sub` refresh is accepted and

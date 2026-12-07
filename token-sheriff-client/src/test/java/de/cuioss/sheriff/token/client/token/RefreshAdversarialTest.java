@@ -49,7 +49,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Wired reuse-detection / revoke-on-reuse / single-flight / ID-token-consistency contract for the
- * lifecycle refresh path ({@code CLIENT-5} / {@code CLIENT-22}, OIDC Core §12.2).
+ * lifecycle refresh path ({@code CLIENT-5} / {@code CLIENT-29}, OIDC Core §12.2).
  * <p>
  * Where {@link RotationReuseDetectionTest} pins the {@link RefreshTokenFamily} primitive in
  * isolation, this test drives {@link TokenLifecycleManager#refresh} end to end over the real

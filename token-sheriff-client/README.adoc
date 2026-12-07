@@ -86,7 +86,7 @@ ClientConfiguration config = ClientConfiguration.builder()
 self-signed certificate: the trust is scoped to this one client, so no process-global
 `javax.net.ssl.trustStore` override is needed. Omit it — the default — and the JVM / cui-http
 default truststore applies. When present, the context is used for every HTTPS discovery and
-back-channel call this client makes (`CLIENT-23`); a call to an `http` endpoint (reachable only
+back-channel call this client makes (`CLIENT-15`); a call to an `http` endpoint (reachable only
 with `allowInsecureHttp`) opens no TLS connection and carries no context. It selects trust
 material only and does not relax the TLS protocol floor.
 +
@@ -221,8 +221,8 @@ the back-channel origin. With
 host name — supply matching certificates or trust material rather than relaxing hostname
 verification. The issuer-scheme check at discovery is separate and still applies to the configured
 issuer: an `http://` issuer requires `allowInsecureHttp` even when the back-channel origin is
-`https://`. See `CLIENT-24` in the
-xref:../doc/client/requirements.adoc#CLIENT-24[client requirements].
+`https://`. See `CLIENT-16` in the
+xref:../doc/client/requirements.adoc#CLIENT-16[client requirements].
 
 NOTE: The scope is this client engine only. JWKS retrieval for token *validation* runs through
 `HttpJwksLoaderConfig`, whose JWKS URL is configured separately and is not rewritten by

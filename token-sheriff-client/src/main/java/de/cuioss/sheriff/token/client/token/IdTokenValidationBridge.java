@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
 
 /**
  * Bridges an OpenID Connect ID token into the {@code token-sheriff-validation} pipeline and binds it
- * to the flow {@code nonce} ({@code CLIENT-6} / {@code CLIENT-16}).
+ * to the flow {@code nonce} ({@code CLIENT-6} / {@code CLIENT-21}).
  * <p>
  * The ID token is validated through the same multi-issuer pipeline that guards inbound tokens
  * (signature, {@code iss}, {@code aud}, {@code exp} / {@code iat}), and the {@code nonce} claim is

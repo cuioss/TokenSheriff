@@ -61,4 +61,4 @@ xref:../commons/specification/transport.adoc[Transport specification § TLS enfo
   example and the mutual-exclusion admonition
 * `token-sheriff-validation/doc/api-reference.adoc` — the `HttpJwksLoaderConfigBuilder` signature
 * `token-sheriff-client/README.adoc` — the client-side quick start
-* `doc/client/requirements.adoc` — CLIENT-23, the build-time refusal of the incompatible combination
+* `doc/client/requirements.adoc` — CLIENT-15, the build-time refusal of the incompatible combination

@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Problem+json rendering + no-leak tests for {@link ClientExceptionMapper} ({@code CLIENT-20},
+ * Problem+json rendering + no-leak tests for {@link ClientExceptionMapper} ({@code CLIENT-25},
  * {@code T-LEAK}) — deliverable 10.
  * <p>
  * The rendered document is asserted through the mapper's pure rendering helpers, so the invariants are

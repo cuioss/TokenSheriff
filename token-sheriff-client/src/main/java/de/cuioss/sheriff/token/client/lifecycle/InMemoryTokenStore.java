@@ -26,7 +26,7 @@ import java.util.function.UnaryOperator;
  * <p>
  * Backed by a {@link ConcurrentHashMap}, so per-session {@code store} / {@code retrieve} /
  * {@code remove} are individually atomic and there is no cross-session interference
- * ({@code CLIENT-22}). It suits a single application instance; a horizontally-scaled BFF that needs a
+ * ({@code CLIENT-29}). It suits a single application instance; a horizontally-scaled BFF that needs a
  * shared, persistent store provides its own {@link TokenStore} implementation instead.
  * <p>
  * Tokens live only in process memory and are removed on logout; nothing is written to disk here.

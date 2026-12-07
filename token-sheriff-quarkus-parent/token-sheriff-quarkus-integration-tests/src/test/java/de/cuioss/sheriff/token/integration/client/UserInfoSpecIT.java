@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Increment-7 userinfo + {@code sub}-binding spec against the real Keycloak container
- * ({@code CLIENT-16}).
+ * ({@code CLIENT-21}).
  * <p>
  * Obtains a real access token and ID token from the Keycloak integration realm, fetches the userinfo
  * document with that access token, and confirms Keycloak's userinfo {@code sub} equals the ID token

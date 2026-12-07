@@ -23,21 +23,21 @@ engine's components, its boundaries with commons and validation, and the sequenc
 engine. This capability's job is to specify the engine so that *building a BFF on top stays
 feasible and is not made unnecessarily complicated*. The BFF deployment shapes below are
 documented only as the *consumers the design must keep viable*
-(xref:requirements.adoc#CLIENT-19[CLIENT-19]), not as features delivered here.
+(xref:requirements.adoc#CLIENT-24[CLIENT-24]), not as features delivered here.
 ====
 
 == Position in the module architecture
 
 image::../resources/diagrams/module-architecture.svg["Token-Sheriff module architecture — the commons base layer and the validation layer ship in one token-sheriff-validation artifact (ArchUnit-enforced boundary); this client engine is a separate Maven module depending on validation; token-sheriff-client-quarkus is the HTTP edge", align=center]
 
-* The engine is *pure Java* (xref:requirements.adoc#CLIENT-21[CLIENT-21]) — no CDI /
+* The engine is *pure Java* (xref:requirements.adoc#CLIENT-28[CLIENT-28]) — no CDI /
   MicroProfile / JAX-RS inside it. It depends on `token-sheriff-validation`, which
   transitively provides the `commons` base layer.
 * The `client → validation` dependency direction is enforced by *Maven* — the
   `token-sheriff-client` module declares the dependency; it never reverses.
 * The HTTP edge (`token-sheriff-client-quarkus`, or a future RESTEasy / portal adapter) maps
   the engine's typed exceptions to `application/problem+json`
-  (xref:requirements.adoc#CLIENT-20[CLIENT-20], `COMMONS-11`).
+  (xref:requirements.adoc#CLIENT-25[CLIENT-25], `COMMONS-11`).
 
 NOTE: The Maven module (`token-sheriff-client`), the `token-sheriff-client-quarkus`
 extension, and the BOM/reactor assembly are in place. This document specifies the engine those
@@ -52,7 +52,7 @@ The engine owns three responsibilities and *delegates the rest*:
 | Concern | Where it lives
 
 | *Retrieval & flow* — construct the authorization request (PKCE, `state`, `nonce`,
-  `acr_values`, and the per-call options of xref:requirements.adoc#CLIENT-27[CLIENT-27]; PAR stays
+  `acr_values`, and the per-call options of xref:requirements.adoc#CLIENT-18[CLIENT-18]; PAR stays
   a building block (`ParClient`), and the built-in authorization-code flow also offers an opt-in
   pushed path (`AuthorizationCodeFlow.authorizePushed`) that refuses, never falls back, when no
   PAR endpoint is advertised — xref:requirements.adoc#CLIENT-10[CLIENT-10]);
@@ -66,7 +66,7 @@ The engine owns three responsibilities and *delegates the rest*:
 | *This engine* (`client`), xref:specification/token-handling.adoc[token-handling] spec.
 
 | *Token trust* — signature, algorithm policy, `iss`/`aud`/`exp`/`iat`, DPoP proof.
-| *validation* module (inherited; `CLIENT-15` calls it, never re-implements it).
+| *validation* module (inherited; `CLIENT-20` calls it, never re-implements it).
 
 | *Outbound OIDC/OAuth back-channel HTTP* — discovery, token, userinfo, revocation, PAR;
   TLS-scheme enforcement, in-module egress path validation and host-address egress policy,
@@ -102,7 +102,7 @@ session artifact — see xref:#_bff_binding_shapes[].
 
 A BFF built on this engine binds the acquired tokens to the browser session one of two ways;
 in *both*, the token stays inaccessible to the browser, and the engine seam is *identical*
-(xref:requirements.adoc#CLIENT-19[CLIENT-19]):
+(xref:requirements.adoc#CLIENT-24[CLIENT-24]):
 
 [cols="1,3", options="header"]
 |===
@@ -125,16 +125,16 @@ choice*; it implements neither.
 == Boundaries enforced
 
 * *Engine → validation* (Maven): the engine validates every retrieved token via the
-  validation pipeline (`CLIENT-15`); it never re-implements signature/claim checks.
+  validation pipeline (`CLIENT-20`); it never re-implements signature/claim checks.
 * *Engine owns its back-channel HTTP*: the engine drives its *own* outbound OIDC/OAuth
   back-channel HTTP (discovery, token, userinfo, revocation, PAR) on the `cui-http` transport
   library, and applies its own in-module egress control before each fetch
   (xref:#_owned_back_channel_http[]). It reuses commons' transport *primitives* (`HttpHandler`, TLS,
   the `de.cuioss.http.security` pipeline), not a commons transport *service*.
 * *Engine throws, edge renders*: the pure-Java engine throws commons typed exceptions
-  (`COMMONS-10`); only the HTTP edge produces problem+json (`CLIENT-20`, `COMMONS-11`).
+  (`COMMONS-10`); only the HTTP edge produces problem+json (`CLIENT-25`, `COMMONS-11`).
 * *Engine ≠ BFF*: the browser session / cookie layer is out of the engine entirely
-  (`CLIENT-19`).
+  (`CLIENT-24`).
 
 == [[_owned_back_channel_http]] Owned back-channel HTTP and its egress control
 
@@ -168,7 +168,7 @@ target. The engine therefore *owns* an in-module egress control, applied uniform
   connects, so a DNS answer that changes in between is not seen (the DNS-rebinding limit
   `EgressPolicy` states).
 | *Back-channel origin rewrite* | When a back-channel origin is configured
-  (`backChannelOrigin`, xref:requirements.adoc#CLIENT-24[CLIENT-24]), an advertised endpoint
+  (`backChannelOrigin`, xref:requirements.adoc#CLIENT-16[CLIENT-16]), an advertised endpoint
   whose origin equals the issuer origin is rewritten to the back-channel origin, keeping its raw
   path and query verbatim; an endpoint on any other origin is contacted unchanged. The egress /
   path validation above runs on the advertised URL *before* the rewrite. Both origins in the

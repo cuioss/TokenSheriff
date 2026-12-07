@@ -149,7 +149,7 @@ class StoredTokenTest {
         }
 
         @Test
-        @DisplayName("Should refuse to refresh a sender-constrained bundle onto a plain bearer token (CLIENT-18)")
+        @DisplayName("Should refuse to refresh a sender-constrained bundle onto a plain bearer token (CLIENT-23)")
         void shouldRefuseDowngradeToBearer() {
             var binding = ConstraintBinding.dpop(token());
             var constrained = new StoredToken(token(), token(), token(), binding, Instant.now(), null);

@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * Native-image contract of the client engine ({@code CLIENT-26}), asserted from the refusing side.
+ * Native-image contract of the client engine ({@code CLIENT-30}), asserted from the refusing side.
  * <p>
  * The {@code /client-native} probes of {@code ClientEngineNativeEndpoint} drive the production
  * {@code TokenEndpointClient} inside the native executable, where the reflection registration of the

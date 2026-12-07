@@ -46,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Hardening sweep — drives the full {@code http.security} attack corpora through the userinfo
- * <em>retrieval</em> parsing path and asserts it fails closed ({@code CLIENT-20}, {@code CLIENT-22}) —
+ * <em>retrieval</em> parsing path and asserts it fails closed ({@code CLIENT-25}, {@code CLIENT-29}) —
  * deliverable 10.
  * <p>
  * Every adversarial userinfo response — injection, traversal, encoding-evasion, oversized — is

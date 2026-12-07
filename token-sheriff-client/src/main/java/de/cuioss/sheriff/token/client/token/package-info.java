@@ -19,7 +19,7 @@
  * {@link de.cuioss.sheriff.token.client.token.TokenResponse} is the normalized token-endpoint
  * response (RFC 6749 §5.1). {@link de.cuioss.sheriff.token.client.token.TokenValidationBridge}
  * passes every retrieved access token through the {@code token-sheriff-validation} pipeline
- * ({@code CLIENT-15}), so the client never trusts a token on the strength of a successful HTTP
+ * ({@code CLIENT-20}), so the client never trusts a token on the strength of a successful HTTP
  * exchange alone.
  *
  * @since 1.0

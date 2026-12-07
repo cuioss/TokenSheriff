@@ -455,7 +455,7 @@ These tests check the code base as a whole rather than one package.
 |token-sheriff-validation
 |`NativeImageMetadataTest`
 
-|Native-image metadata of the client (`CLIENT-26`)
+|Native-image metadata of the client (`CLIENT-30`)
 |token-sheriff-client
 |`ClientNativeReflectionMetadataTest`, `ClientNativeRuntimeInitializationTest`
 
@@ -565,7 +565,7 @@ application and identity provider. Package prefix: `de.cuioss.sheriff.token.inte
 |Client: UserInfo
 |`UserInfoSpecIT` (`client`)
 
-|Client: native-image contract (`CLIENT-26`)
+|Client: native-image contract (`CLIENT-30`)
 |`ClientNativeImageSpecIT` (`client`)
 
 |Client: refresh

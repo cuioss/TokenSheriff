@@ -111,7 +111,7 @@ class BackChannelHttpTlsTrustTest {
     }
 
     @Test
-    @DisplayName("Should not let a cleartext endpoint seed the client a TLS endpoint reuses (CLIENT-23)")
+    @DisplayName("Should not let a cleartext endpoint seed the client a TLS endpoint reuses (CLIENT-15)")
     void shouldNotShareClientAcrossSchemes() {
         // An insecure-http-permitting client with pinned trust material: the only configuration in
         // which validatedHandler can legitimately produce handlers of two different schemes.

@@ -46,13 +46,13 @@ import java.util.Set;
  * The flow builds the {@code grant_type=refresh_token} request, applies the configured
  * {@link ClientAuthentication} strategy (deliverable 3), exchanges it at the token endpoint through
  * {@link TokenEndpointClient}, and validates the returned access token through the
- * {@link TokenValidationBridge} ({@code CLIENT-15}). It returns only a validated token — a
+ * {@link TokenValidationBridge} ({@code CLIENT-20}). It returns only a validated token — a
  * successful HTTP exchange alone is never trusted.
  * <p>
  * When the authorization server issues a new refresh token (rotation, per the OAuth 2.0 Security
  * BCP), the {@link RotationResult} reports the rotated token and flags the rotation; the caller
  * feeds that transition into its {@link de.cuioss.sheriff.token.client.token.RefreshTokenFamily} so
- * a later replay of a superseded token is detected and the family revoked ({@code CLIENT-17}).
+ * a later replay of a superseded token is detected and the family revoked ({@code CLIENT-22}).
  * The family refuses such a replay, and every call on an already-revoked family, with
  * {@link RefreshTokenFamilyRevokedException}. That refusal is <strong>session-ending</strong>: the
  * caller owes it a revocation at the authorization server (RFC 7009, best-effort) and a clear of both

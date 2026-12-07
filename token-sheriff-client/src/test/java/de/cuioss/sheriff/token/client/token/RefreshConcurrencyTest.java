@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Concurrency contract for {@link RefreshTokenFamily} ({@code CLIENT-17} / {@code CLIENT-22}) —
+ * Concurrency contract for {@link RefreshTokenFamily} ({@code CLIENT-22} / {@code CLIENT-29}) —
  * deliverable 4.
  * <p>
  * When many threads race to redeem the same current refresh token, the family must serialize the

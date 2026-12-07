@@ -19,7 +19,7 @@ import java.util.Optional;
 import java.util.function.UnaryOperator;
 
 /**
- * Service-provider interface for the server-side token store ({@code CLIENT-19}, design fork 2).
+ * Service-provider interface for the server-side token store ({@code CLIENT-24}, design fork 2).
  * <p>
  * The engine keeps retrieved tokens server-side, off the browser, keyed by an opaque session
  * identifier. It does not force the stateful-vs-stateless choice on the relying party: the default
@@ -28,7 +28,7 @@ import java.util.function.UnaryOperator;
  * the engine.
  * <p>
  * Implementations MUST be thread-safe — concurrent flows for different sessions, and concurrent
- * refresh/logout for the same session, operate on the store simultaneously ({@code CLIENT-22}).
+ * refresh/logout for the same session, operate on the store simultaneously ({@code CLIENT-29}).
  * {@link #remove(String)} MUST be atomic: it returns the removed bundle so a logout can take-and-clear
  * a session's tokens in one step, with no window in which another flow observes a token that is being
  * revoked.
@@ -71,7 +71,7 @@ public interface TokenStore {
      * {@code retrieve} → transform → {@code store} sequence leaves open: a concurrent
      * {@link #remove(String)} (logout) between the read and the write could otherwise resurrect a
      * just-revoked session by writing a refreshed token back into it, violating the
-     * no-stale-read-after-logout guarantee ({@code CLIENT-22}). When no bundle is held the updater is
+     * no-stale-read-after-logout guarantee ({@code CLIENT-29}). When no bundle is held the updater is
      * never invoked and the store is left untouched.
      *
      * @param sessionId the opaque session identifier; must not be {@code null} or blank

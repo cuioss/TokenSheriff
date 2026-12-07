@@ -50,7 +50,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Increment-11 full-flow end-to-end spec against the real Keycloak container — the complete
  * confidential-client lifecycle wired together: login &rarr; token &rarr; userinfo &rarr; refresh
- * &rarr; logout ({@code CLIENT-1..22}, {@code closes PR batch 2}).
+ * &rarr; logout ({@code CLIENT-1..14}, {@code CLIENT-20..25}, {@code CLIENT-28}, {@code CLIENT-29},
+ * {@code closes PR batch 2}).
  * <p>
  * This is the in-repo E2E proof that the whole engine composes against a genuine provider, not a mock:
  * <ol>

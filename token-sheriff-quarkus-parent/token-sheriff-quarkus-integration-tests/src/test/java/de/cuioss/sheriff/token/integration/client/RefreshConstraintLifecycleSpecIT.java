@@ -47,7 +47,7 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Pins both halves of the {@code CLIENT-18} sender-constraint contract at the
+ * Pins both halves of the {@code CLIENT-23} sender-constraint contract at the
  * {@link TokenLifecycleManager} layer, against a real DPoP-bound session acquired from the container.
  * <p>
  * The two halves are deliberately separate entry points on the same class, and the distinction is the

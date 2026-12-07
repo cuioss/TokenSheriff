@@ -21,7 +21,7 @@
  * {@code redirect_uri}) and which
  * {@link de.cuioss.sheriff.token.client.config.ClientAuthMethod client-authentication method}
  * it presents. Both types are value objects shared read-only across concurrent flows for that
- * issuer ({@code CLIENT-22}).
+ * issuer ({@code CLIENT-29}).
  *
  * @since 1.0
  */

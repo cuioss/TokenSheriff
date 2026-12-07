@@ -28,7 +28,7 @@ import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Tracks a single refresh-token rotation family and enforces revoke-on-reuse ({@code CLIENT-17}).
+ * Tracks a single refresh-token rotation family and enforces revoke-on-reuse ({@code CLIENT-22}).
  * <p>
  * Each redemption of a refresh token rotates it to a new value (OAuth 2.0 Security BCP): the
  * superseded token is retired and only the current token may be redeemed next. Presenting a

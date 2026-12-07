@@ -17,7 +17,7 @@ package de.cuioss.sheriff.token.client.quarkus.config;
 
 /**
  * MicroProfile Config property keys for the Token-Sheriff OIDC/OAuth confidential client
- * ({@code CLIENT-21}). All keys share the {@value #PREFIX} prefix.
+ * ({@code CLIENT-28}). All keys share the {@value #PREFIX} prefix.
  * <p>
  * Configuration is read directly through MicroProfile {@code Config} (see {@link ClientConfigMapper})
  * rather than a {@code @ConfigMapping} interface — matching the {@code token-sheriff-validation-quarkus}

@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Sender-constraint preservation across storage and refresh for {@link StoredToken} and
- * {@link TokenLifecycleManager} ({@code CLIENT-18}) — deliverable 9.
+ * {@link TokenLifecycleManager} ({@code CLIENT-23}) — deliverable 9.
  * <p>
  * A DPoP/mTLS-bound token must keep its {@link ConstraintBinding} when stored and when proactively
  * refreshed, so the refreshed token stays bound to the same key.

@@ -20,7 +20,7 @@ import java.time.Instant;
 import java.util.Objects;
 
 /**
- * Decides when a stored access token should be proactively refreshed ({@code CLIENT-17}).
+ * Decides when a stored access token should be proactively refreshed ({@code CLIENT-22}).
  * <p>
  * Short-lived access tokens are refreshed a little before they expire, so a request never carries an
  * already-expired token and there is no user-visible re-authentication. This is a pure policy object:
@@ -30,7 +30,7 @@ import java.util.Objects;
  * A token whose expiry is unknown ({@link StoredToken#expiresAt()} is {@code null}) is treated as
  * immediately refresh-eligible: with no basis to trust its remaining lifetime, the scheduler
  * refreshes it proactively rather than let an unknown-lifetime token live forever and risk
- * presenting a silently-expired token ({@code CLIENT-17}, L11).
+ * presenting a silently-expired token ({@code CLIENT-22}, L11).
  *
  * @since 1.0
  * @author Oliver Wolff

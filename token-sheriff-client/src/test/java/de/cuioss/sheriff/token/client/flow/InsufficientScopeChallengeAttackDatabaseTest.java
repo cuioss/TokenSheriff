@@ -38,7 +38,7 @@ import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The attack matrix of CLIENT-25 point (f): drives line-break separators, every C0 control character
+ * The attack matrix of CLIENT-17 point (f): drives line-break separators, every C0 control character
  * and {@code DEL}, the curated {@code http.security} attack corpora and broken quoting through
  * {@link InsufficientScopeChallengeParser}, asserting it fails closed — a forged or malformed
  * {@code WWW-Authenticate} header never yields an {@code insufficient_scope} challenge and never throws.

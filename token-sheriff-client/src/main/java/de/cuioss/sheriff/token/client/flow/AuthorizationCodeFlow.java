@@ -63,7 +63,7 @@ import java.util.Objects;
  * is an explicit opt-in that re-opens {@code T-URL-LEAK} and leaves the mitigation to the caller.
  * <p>
  * Only validated tokens are returned — a successful HTTP exchange alone is never trusted
- * ({@code CLIENT-15}).
+ * ({@code CLIENT-20}).
  *
  * @since 1.0
  * @author Oliver Wolff

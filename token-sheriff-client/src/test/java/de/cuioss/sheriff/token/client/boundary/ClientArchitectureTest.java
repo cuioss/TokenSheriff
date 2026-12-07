@@ -24,7 +24,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 /**
- * Enforces the framework-agnostic boundary of the client engine ({@code CLIENT-21}), extended in
+ * Enforces the framework-agnostic boundary of the client engine ({@code CLIENT-28}), extended in
  * deliverable 10 with the no-bespoke-HTTP-library rule.
  * <p>
  * The engine is pure Java: it must not depend on any CDI / MicroProfile / JAX-RS / Quarkus API so it
@@ -45,7 +45,7 @@ class ClientArchitectureTest {
             "jakarta.ws.rs..",
             "org.eclipse.microprofile..",
             "io.quarkus..")
-            .because("the client engine must stay framework-agnostic — no CDI/MicroProfile/JAX-RS/Quarkus (CLIENT-21)");
+            .because("the client engine must stay framework-agnostic — no CDI/MicroProfile/JAX-RS/Quarkus (CLIENT-28)");
 
     @ArchTest
     static final ArchRule engine_adds_no_bespoke_http_library = noClasses()
@@ -55,7 +55,7 @@ class ClientArchitectureTest {
             "org.apache.http..",
             "org.apache.hc..")
             .because("the engine adds no bespoke HTTP client library — all outbound HTTP is inherited from"
-                    + " the commons HttpHandler (CLIENT-20)");
+                    + " the commons HttpHandler (CLIENT-25)");
 
     @ArchTest
     static final ArchRule client_slices_are_free_of_cycles = slices()

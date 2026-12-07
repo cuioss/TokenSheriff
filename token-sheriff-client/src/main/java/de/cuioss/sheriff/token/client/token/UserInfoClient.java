@@ -39,7 +39,7 @@ import java.util.Objects;
 
 /**
  * Fetches the OpenID Connect userinfo document over the authenticated back channel and normalizes it
- * ({@code CLIENT-16}).
+ * ({@code CLIENT-21}).
  * <p>
  * The client presents the validated access token as an RFC 6750 {@code Bearer} credential to the
  * userinfo endpoint over TLS and normalizes the JSON response into a {@link UserInfoResponse}. The

@@ -27,7 +27,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 /**
  * Enforces that every outbound path in the client engine reuses the commons-blessed cui-http
  * {@code HttpHandler} transport and constructs no bespoke JDK HTTP client of its own
- * ({@code CLIENT-20} / {@code CLIENT-21}) — deliverable 10.
+ * ({@code CLIENT-25} / {@code CLIENT-28}) — deliverable 10.
  * <p>
  * The engine composes {@code de.cuioss.http.client.handler.HttpHandler} for every back-channel call
  * (token / userinfo / revocation / PAR), obtaining its {@link HttpClient} from
@@ -45,5 +45,5 @@ class CommonsTransportReuseTest {
             .should().callMethod(HttpClient.class, "newBuilder")
             .orShould().callMethod(HttpClient.class, "newHttpClient")
             .because("outbound HTTP must be obtained from the commons HttpHandler.createHttpClient(),"
-                    + " never a bespoke JDK HttpClient (CLIENT-20/CLIENT-21)");
+                    + " never a bespoke JDK HttpClient (CLIENT-25/CLIENT-28)");
 }

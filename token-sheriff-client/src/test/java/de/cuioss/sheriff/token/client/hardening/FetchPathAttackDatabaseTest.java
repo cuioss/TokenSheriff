@@ -46,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Hardening sweep — drives the full {@code http.security} attack corpora through the token-endpoint
- * <em>fetch</em> parsing path and asserts it fails closed ({@code CLIENT-20}, {@code CLIENT-22}) —
+ * <em>fetch</em> parsing path and asserts it fails closed ({@code CLIENT-25}, {@code CLIENT-29}) —
  * deliverable 10.
  * <p>
  * Every adversarial response body — injection, traversal, encoding-evasion, oversized — is rejected
