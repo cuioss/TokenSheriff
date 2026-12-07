@@ -103,7 +103,7 @@ repository. They are read-only inputs; never edit them.
    - Persona: documenter
 3. **Scope statements updated to the ADR's outcome.** `doc/client/architecture.adoc` (":22 We do not
    build a BFF here" and the BFF binding-shapes section at :101-136), `doc/client/threat-model.adoc`
-   (out-of-scope note at :494-496), `doc/client/README.adoc` and `doc/README.adoc`. CLIENT-19 keeps its
+   (out-of-scope note at :494-496), `doc/client/README.adoc` and `doc/README.adoc`. CLIENT-24 keeps its
    meaning: the *engine* still implements neither binding shape. Only the layer above it changes.
    - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation
    - Persona: documenter
@@ -144,7 +144,7 @@ repository. They are read-only inputs; never edit them.
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `TokenStore.java` line 26 Javadoc: a BFF that needs a persistent, shared store plugs into this SPI
 - OBSERVED: `doc/client/architecture.adoc` states "We do not build a BFF here" — read at `doc/client/architecture.adoc` § line 22 (leaf report, 2026-11-23).
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `doc/client/architecture.adoc` line 22: We do not build a BFF here.
-- OBSERVED: CLIENT-19 requires the engine not to preclude either BFF binding shape and leaves cookies, CSRF and proxying to the application — read at `doc/client/requirements.adoc` § CLIENT-19 (lines 559-570, leaf report).
+- OBSERVED: CLIENT-24 requires the engine not to preclude either BFF binding shape and leaves cookies, CSRF and proxying to the application — read at `doc/client/requirements.adoc` § CLIENT-24 (lines 559-570, leaf report).
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `doc/client/requirements.adoc` CLIENT-19 (559-570): must not preclude either binding shape; cookie, CSRF and proxying left to the BFF application
 - OBSERVED: no Token Sheriff, API Sheriff or Audit Notary document weighs the Quarkus OIDC extension against a BFF of their own; Audit Notary's only mention is about its MCP gateway — read at `Audit-Notary/doc/concepts/local-mcp-gateway.adoc` § line 368 (leaf report). RE-SCOPED 2026-12-07: Audit Notary also names the Quarkus OIDC extension in web-app mode at `doc/concepts/authentication-and-identity.adoc:348` and `doc/adr/0004-…adoc:45,89-91`, but only as an open question deferred to Token Sheriff's ADR-0032 (the gateway note is now line 443). Nothing weighs it, so question 1 of ADR-0032 stays this plan's job.
   - verdict: contradicted | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: yes | evidence: Audit Notary also names Quarkus OIDC web-app mode at `authentication-and-identity.adoc:348` and `adr/0004:45,89-91`, as an open question deferred to ADR-0032; nothing weighs it; claim re-scoped

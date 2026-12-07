@@ -30,9 +30,9 @@ the specs with a library call, with no loss of operator-facing behaviour.
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-17-jwks-rotation-publish-rule-and-readiness | staged | basis publish rule + stale-vs-unloaded state; security item |
-| PLAN-18-challenge-parser-and-key-material-seams | staged | client module; after PLAN-14 |
-| PLAN-19-sanitiser-hardening-and-json-escaping | staged | sanitiser + JSON escaping; after PLAN-14 |
+| PLAN-17-jwks-rotation-publish-rule-and-readiness | running | basis publish rule + stale-vs-unloaded state; security item |
+| PLAN-18-challenge-parser-and-key-material-seams | staged | client module; PLAN-14 shipped (#975), admitted |
+| PLAN-19-sanitiser-hardening-and-json-escaping | staged | sanitiser + JSON escaping; PLAN-14 shipped (#975), admitted |
 
 ## Sequencing and Surface Notes
 

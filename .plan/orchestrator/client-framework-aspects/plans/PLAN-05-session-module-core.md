@@ -35,7 +35,7 @@ already implements this and is Quarkus-free. Drop its gateway-only fields (`acti
      `token-sheriff-client/pom.xml` including its coverage settings.
    - A `<module>` entry in the root `pom.xml` after `token-sheriff-client`, and a `dependencyManagement`
      entry in `bom/pom.xml`.
-   - The package root, and `META-INF/native-image` metadata if any type needs it (the CLIENT-26 pattern).
+   - The package root, and `META-INF/native-image` metadata if any type needs it (the CLIENT-30 pattern).
    - Skills: pm-dev-java:java-core, pm-dev-java:manage-maven-profiles
    - Persona: implementer
 2. **SESSION-1 record and store.**

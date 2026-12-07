@@ -76,7 +76,13 @@ changes.
    - **Sweep every file kind a citation can sit in.** `SCANNED_EXTENSIONS` (`:69`) holds `.adoc`, `.md` and `.java`, and
      `EXCLUDED_DIRECTORIES` (`:71-72`) holds `.github` and `.claude`. Decide at outline which further kinds (`.puml`,
      `.svg`, `.properties`, `.yml`, `.json`, `.xml`, scripts) carry citations today; add the ones that do, and state in the
-     test's Javadoc the kinds left out and why.
+     test's Javadoc the kinds left out and why. Recurrence (`landings/PLAN-14.md`): PLAN-14's stale ids in
+     `doc/resources/diagrams/client-test-layers.svg` passed the guard and were caught only by CodeRabbit, which cost a
+     second pre-push gate run. At `0e629481` the constant is at `:65` and the Javadoc (`:47-48`) still claims coverage of
+     all documentation. SVG range labels (`CLIENT-20..25`) must be checked as ranges once `.svg` is scanned. A prefix-less
+     shorthand such as `CLIENT-26, -27` is invisible to the token pattern (`:582`): make the guard detect it (fail on a
+     prefix-less `-NN` that follows a prefixed id in the same list) and add a predicate test. A Javadoc prohibition
+     alone is not enough, because a stale shorthand would still pass.
    - **Cover the `return base` fall-through** of `resolveRepositoryRoot` (`:650-656`) with a test: no ancestor carries the
      markers.
    - **Size.** The class is 713 lines, over the `AGENTS.md` § Test Class Size guideline (500). Split the fixtures and
