@@ -1102,6 +1102,33 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
         return status.get(); // Pure atomic read
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * A pure read of the time the last load installed or confirmed a usable key set. A failed refresh or
+     * a staleness degradation keeps it; {@link #close()} clears it, so a closed or re-initialized loader
+     * starts again from "never loaded".
+     *
+     * @return the instant of the last successful load of the current generation, empty before the first
+     *         one and after {@link #close()}
+     */
+    @Override
+    public Optional<Instant> getLastSuccessfulLoad() {
+        return Optional.ofNullable(lastSuccessfulLoad.get());
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Derived from {@link #getLastSuccessfulLoad()}: never fetches and never blocks.
+     *
+     * @return {@code true} once a usable key set was installed in the current generation
+     */
+    @Override
+    public boolean isEverLoaded() {
+        return lastSuccessfulLoad.get() != null;
+    }
+
     @Override
     public JwksType getJwksType() {
         return config.getJwksType(); // Delegate to config
