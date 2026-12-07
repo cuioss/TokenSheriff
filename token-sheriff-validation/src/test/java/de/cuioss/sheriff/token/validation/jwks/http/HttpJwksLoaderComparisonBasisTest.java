@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.validation.jwks.http;
 
+import de.cuioss.http.client.adapter.RetryConfig;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
@@ -71,6 +72,7 @@ class HttpJwksLoaderComparisonBasisTest {
     private static final String THIRD_KID = UnknownKidJwksDispatcher.THIRD_KEY_ID;
     private static final String FORGED_KID = "forged-kid";
     private static final Duration WINDOW = Duration.ofSeconds(30);
+    private static final int READ_TIMEOUT_SECONDS = 30;
 
     @Getter
     private final UnknownKidJwksDispatcher moduleDispatcher = new UnknownKidJwksDispatcher();
@@ -97,6 +99,14 @@ class HttpJwksLoaderComparisonBasisTest {
                 .jwksUrl(uriBuilder.addPathSegment(UnknownKidJwksDispatcher.LOCAL_PATH).buildAsString())
                 .issuerIdentifier("test-issuer")
                 .refreshIntervalSeconds(3600)
+                // Every test counts server requests: one attempt per fetch keeps a transport retry from
+                // adding a request, and a generous read timeout keeps a loaded machine from failing one
+                .readTimeoutSeconds(READ_TIMEOUT_SECONDS)
+                .retryConfig(RetryConfig.builder()
+                        .maxAttempts(1)
+                        .initialDelay(Duration.ofMillis(1))
+                        .maxDelay(Duration.ofMillis(5))
+                        .build())
                 .scheduledExecutorService(refreshExecutor)
                 .unknownKidRefreshWindow(WINDOW);
     }
