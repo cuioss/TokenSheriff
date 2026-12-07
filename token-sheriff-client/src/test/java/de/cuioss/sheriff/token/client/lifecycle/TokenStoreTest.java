@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Store / retrieve / atomic-remove and lifecycle-orchestration tests for
  * {@link InMemoryTokenStore}, {@link TokenLifecycleManager}, and {@link RefreshScheduler}
- * ({@code CLIENT-17} / {@code CLIENT-19}) — deliverable 9.
+ * ({@code CLIENT-22} / {@code CLIENT-24}) — deliverable 9.
  */
 @EnableTestLogger
 @EnableGeneratorController

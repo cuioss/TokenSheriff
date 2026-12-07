@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Cross-session isolation tests for {@link InMemoryTokenStore} ({@code CLIENT-22}) — deliverable 9.
+ * Cross-session isolation tests for {@link InMemoryTokenStore} ({@code CLIENT-29}) — deliverable 9.
  * <p>
  * Verifies that tokens stored for one session never leak into another, including under concurrent
  * store/retrieve/remove across many sessions.

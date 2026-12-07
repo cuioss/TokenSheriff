@@ -22,7 +22,7 @@ import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import java.util.Objects;
 
 /**
- * Bridges retrieved tokens into the {@code token-sheriff-validation} pipeline ({@code CLIENT-15}).
+ * Bridges retrieved tokens into the {@code token-sheriff-validation} pipeline ({@code CLIENT-20}).
  * <p>
  * Every access token the client retrieves from a token endpoint is validated through the same
  * multi-issuer validation pipeline that guards inbound tokens — signature, {@code iss}, {@code aud},

@@ -15,7 +15,7 @@
  */
 /**
  * Server-side token lifecycle — storage, proactive refresh, and revocation
- * ({@code CLIENT-17} / {@code CLIENT-18} / {@code CLIENT-19}).
+ * ({@code CLIENT-22} / {@code CLIENT-23} / {@code CLIENT-24}).
  * <p>
  * {@link de.cuioss.sheriff.token.client.lifecycle.TokenStore} is the pluggable storage SPI (default
  * {@link de.cuioss.sheriff.token.client.lifecycle.InMemoryTokenStore}) keeping retrieved tokens off

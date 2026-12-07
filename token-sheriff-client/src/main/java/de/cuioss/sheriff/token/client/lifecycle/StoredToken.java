@@ -27,7 +27,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The server-side token bundle held for a single session ({@code CLIENT-18} / {@code CLIENT-19}).
+ * The server-side token bundle held for a single session ({@code CLIENT-23} / {@code CLIENT-24}).
  * <p>
  * A stored token keeps the retrieved token material off the browser: the access token, the optional
  * refresh token and ID token, the optional sender-constraint {@link ConstraintBinding} (from the
@@ -39,7 +39,7 @@ import java.util.Optional;
  * degrade to a plain bearer token if the authorization server returned one on refresh. Instead the
  * caller passes the {@code cnf} binding actually confirmed on the <em>refreshed</em> token, and a
  * previously sender-constrained bundle refuses the refresh unless that binding still confirms the same
- * key ({@code CLIENT-18}). A downgrade to bearer, or a re-binding to a different key, fails closed.
+ * key ({@code CLIENT-23}). A downgrade to bearer, or a re-binding to a different key, fails closed.
  * <p>
  * <strong>The refreshed identity is bound to the session.</strong> Alongside the sender-constraint, the
  * bundle carries the {@code subject} the session was established for. {@link #refreshed} refuses a

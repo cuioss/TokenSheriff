@@ -40,7 +40,7 @@ import java.util.Optional;
  * <p>
  * A {@code ClientConfiguration} is a value object: it is created once (typically at
  * application start) and then shared, read-only, across all concurrent flows for that
- * issuer. Immutability makes it inherently thread-safe (satisfying {@code CLIENT-22}) — no
+ * issuer. Immutability makes it inherently thread-safe (satisfying {@code CLIENT-29}) — no
  * flow can mutate shared client state, so there is no cross-flow interference over the
  * configuration.
  * <p>

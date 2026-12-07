@@ -23,7 +23,7 @@ import java.util.Objects;
 
 /**
  * Binds a userinfo response to the validated ID token by asserting their {@code sub} claims match
- * (OIDC Core §5.3.2, {@code CLIENT-16}).
+ * (OIDC Core §5.3.2, {@code CLIENT-21}).
  * <p>
  * OIDC Core requires that the {@code sub} returned from the userinfo endpoint MUST exactly match the
  * {@code sub} in the ID token; otherwise the userinfo response MUST NOT be used. Because an unsigned

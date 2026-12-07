@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Drives the curated {@code http.security} attack corpora through the {@code post_logout_redirect_uri}
- * comparison and asserts it fails closed ({@code CLIENT-13}, {@code CLIENT-22}, {@code T-LOGOUT}) —
+ * comparison and asserts it fails closed ({@code CLIENT-13}, {@code CLIENT-29}, {@code T-LOGOUT}) —
  * deliverable 9.
  * <p>
  * No adversarial payload — injection, traversal, encoding-evasion, or look-alike — ever equals a

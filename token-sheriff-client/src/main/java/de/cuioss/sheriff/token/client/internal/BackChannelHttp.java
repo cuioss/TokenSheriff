@@ -422,7 +422,7 @@ public final class BackChannelHttp {
      * {@link ClientConfiguration#allowInsecureHttp} is set — seed a client carrying no trust
      * material, which a later {@code https://} endpoint would then silently reuse. That would drop
      * the configured per-client trust anchor and widen validation back to the JVM default CA set,
-     * breaking the CLIENT-23 guarantee that the configured {@link SSLContext} applies to
+     * breaking the CLIENT-15 guarantee that the configured {@link SSLContext} applies to
      * <em>every</em> call. Keying by scheme keeps connection pooling while making that
      * cross-scheme bleed structurally impossible.
      *

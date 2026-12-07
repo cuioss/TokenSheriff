@@ -56,13 +56,13 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Orchestrates the server-side token lifecycle over a {@link TokenStore}: store, retrieve, proactive
- * refresh, and revoke-and-clear on logout ({@code CLIENT-17} / {@code CLIENT-18} / {@code CLIENT-19}).
+ * refresh, and revoke-and-clear on logout ({@code CLIENT-22} / {@code CLIENT-23} / {@code CLIENT-24}).
  * <p>
  * Refresh is sender-constraint aware but proof-driven, not metadata-only: {@link #applyRefresh} takes
  * the {@code cnf} binding actually confirmed on the refreshed token and verifies it against the stored
  * {@link StoredToken#binding() ConstraintBinding} (via {@link StoredToken#refreshed}), so a
  * proactively-refreshed token that came back as a plain bearer — or bound to a different key — is
- * rejected as a downgrade rather than silently keeping the stale binding ({@code CLIENT-18}).
+ * rejected as a downgrade rather than silently keeping the stale binding ({@code CLIENT-23}).
  * <p>
  * <strong>Refresh is identity-bound as well as constraint-bound.</strong> Alongside that downgrade
  * refusal, {@link #applyRefresh} carries the principal the refreshed access token names and
@@ -401,7 +401,7 @@ public class TokenLifecycleManager {
     /**
      * Applies refreshed token material to a stored session, carrying the ID token forward and
      * verifying the refreshed token's sender-constraint and principal against the stored ones
-     * ({@code CLIENT-18}). Does nothing and returns empty when no bundle is held. When the stored
+     * ({@code CLIENT-23}). Does nothing and returns empty when no bundle is held. When the stored
      * bundle was sender-constrained but {@code refreshedBinding} no longer confirms the same key, or
      * when the stored bundle is bound to a subject that {@code refreshedSubject} does not match, the
      * transform throws {@link IllegalStateException} rather than writing a mismatched bundle.
@@ -436,7 +436,7 @@ public class TokenLifecycleManager {
     /**
      * Applies refreshed token material to a stored session, carrying the supplied refreshed ID token
      * (OIDC Core §12.2) and verifying the refreshed token's sender-constraint and principal against the
-     * stored ones ({@code CLIENT-18}). Does nothing and returns empty when no bundle is held.
+     * stored ones ({@code CLIENT-23}). Does nothing and returns empty when no bundle is held.
      * <p>
      * <strong>The rotation family advances with the applied refresh.</strong> When
      * {@code newRefreshToken} is non-blank and differs from the refresh token the store held, the
@@ -493,7 +493,7 @@ public class TokenLifecycleManager {
             @Nullable String newIdToken) {
         // Atomic retrieve-transform-store: a concurrent revokeAndClear (logout) can no longer slip
         // between the read and the write and resurrect a just-revoked session, so a refresh applied
-        // after logout is a no-op rather than a stale-token write (CLIENT-22). The subject binding and
+        // after logout is a no-op rather than a stale-token write (CLIENT-29). The subject binding and
         // the family advance are checked inside the same transform for the same reason: doing either
         // before the update would reopen the check-then-act window the atomic update exists to close.
         // The base-token compare runs first, so a result derived from an older grant is neither checked
@@ -558,7 +558,7 @@ public class TokenLifecycleManager {
 
     /**
      * Drives a full, reuse-detecting, single-flight refresh for a session ({@code CLIENT-5} /
-     * {@code CLIENT-22}, OIDC Core §12.2).
+     * {@code CLIENT-29}, OIDC Core §12.2).
      * <p>
      * The stored refresh token is presented through {@code refreshFlow}; when the AS rotates it, the
      * rotation is routed through the session's {@link RefreshTokenFamily}. A presented token the

@@ -35,7 +35,7 @@ import java.util.Objects;
  * </ul>
  * Either way the resulting {@link ConstraintBinding} is recorded ({@link #binding()}) so the
  * sender-constraint can be preserved alongside the stored token (consumed by the token lifecycle,
- * {@code CLIENT-18}).
+ * {@code CLIENT-23}).
  *
  * @since 1.0
  * @author Oliver Wolff

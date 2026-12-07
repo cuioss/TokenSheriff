@@ -36,7 +36,7 @@ import java.util.Objects;
  * The flow builds the {@code grant_type=client_credentials} request, applies the configured
  * {@link ClientAuthentication} strategy, exchanges it at the token endpoint through
  * {@link TokenEndpointClient}, and validates the returned access token through the
- * {@link TokenValidationBridge} ({@code CLIENT-15}). It returns only a validated token — a
+ * {@link TokenValidationBridge} ({@code CLIENT-20}). It returns only a validated token — a
  * successful HTTP exchange alone is never trusted.
  * <p>
  * The strategy is resolved by the caller through

@@ -44,7 +44,7 @@ import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Pins the fail-closed contract of {@link InsufficientScopeChallengeParser} (CLIENT-25): which RFC 6750
+ * Pins the fail-closed contract of {@link InsufficientScopeChallengeParser} (CLIENT-17): which RFC 6750
  * §3.1 {@code insufficient_scope} challenges parse, what the parsed record carries, and every shape that
  * yields {@link Optional#empty()}. The attack matrix of point (f) lives in
  * {@link InsufficientScopeChallengeAttackDatabaseTest}.
