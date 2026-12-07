@@ -235,8 +235,8 @@ periodic refresh. With `unknownKidRefreshWindow(Duration)` set:
   decision
   (xref:../../../doc/adr/0032-An_unknown-kid_refresh_installs_a_key_set_that_adds_a_key_id_and_loaders_report_their_load_state.adoc[ADR-0032]);
 * a fetch that fails, returns unchanged content, yields no usable key, yields no key ID, adds no key ID
-  the basis lacks, or finds the installed key set replaced meanwhile (for example by a periodic refresh) is
-  discarded. The no-key-ID case is a defensive guard that is not reached over HTTP, since every JWK
+  the basis lacks, or finds the installed key set replaced meanwhile (by the initial load; a periodic refresh shares
+  the in-flight guard the fetch holds and cannot install meanwhile) is discarded. The no-key-ID case is a defensive guard that is not reached over HTTP, since every JWK
   without a `kid` is dropped while the key set is parsed, so such a JWKS is discarded as yielding no usable
   key. A discarded fetch changes nothing: keys, retired key sets, status, endpoint and the time of the last successful load stay
   unchanged, and the outcome is not counted as a failed refresh cycle, so it neither triggers re-discovery

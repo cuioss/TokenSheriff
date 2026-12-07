@@ -51,8 +51,9 @@ Three discard reasons replace the former kid-absent reason, all logged through
   key.
 * `the fetched JWKS adds no key id the installed and retired key sets lack` — the fetched set is fully
   contained in the basis.
-* `the installed key set was replaced meanwhile` — another installation, for example a periodic refresh
-  that ran between the claim and the commit, replaced the captured key set.
+* `the installed key set was replaced meanwhile` — another installation between the claim and the commit
+  replaced the captured key set. A periodic refresh and the initial-load retry cannot do so, because they
+  take the in-flight guard the unknown-kid fetch holds; the initial load, which takes no guard, can.
 
 The window claim, the in-flight guard, the read-only pre-check, the generation fence, the grace handling
 and the non-counting of discarded fetches of ADR-0030 are unchanged.
