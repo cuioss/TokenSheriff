@@ -24,9 +24,10 @@ sourced (xref:#_security_exclusions_legacy_discouraged[]).
 Requirement IDs use the `CLIENT-N` scheme,
 *grouped by aspect*: xref:#_retrieval_flow_requirements[Retrieval & flow] (net-new) and
 xref:#_token_requirements[Token] (the server-side lifecycle delta). IDs are stable
-identifiers referenced across documentation and the xref:threat-model.adoc[threat model];
-they are not sequential across groups. Every normative requirement traces to a threat it
-mitigates or is the secure way to perform a needed operation.
+identifiers referenced across documentation and the xref:threat-model.adoc[threat model].
+The IDs run sequentially in document order; the IDs that changed when the requirements were
+renumbered are listed in xref:#former-identifiers[]. Every normative requirement traces to a
+threat it mitigates or is the secure way to perform a needed operation.
 
 === Document Navigation
 
@@ -63,7 +64,7 @@ not restated here.
 | *RFC 9457 problem+json rendering* — the HTTP-edge mapping of typed exceptions.
 | xref:../commons/requirements.adoc#COMMONS-11[commons] (`COMMONS-11`). The client engine
   throws typed exceptions (`COMMONS-10`); `token-sheriff-client-quarkus` and any RESTEasy edge
-  render problem+json (xref:#CLIENT-20[]).
+  render problem+json (xref:#CLIENT-25[]).
 |===
 
 == Retrieval & flow requirements
@@ -82,7 +83,7 @@ and the resulting code is exchanged for tokens at the token endpoint *by the bac
 token is ever exposed to the browser. By default the authorization request asks for
 `response_mode=form_post`, so the authorization response never appears in a URL, and the code is
 exchanged on the back channel so tokens never do. `response_mode=query` is an explicit per-call
-caller opt-in (xref:#CLIENT-27[]) that re-opens
+caller opt-in (xref:#CLIENT-18[]) that re-opens
 xref:threat-model.adoc#T-URL-LEAK[T-URL-LEAK] and leaves its mitigation to the caller. This is
 the recommended pattern for browser-based apps (the BFF), superseding in-browser public-client
 OAuth.
@@ -104,7 +105,7 @@ back to a non-PKCE or `plain` request — a PKCE downgrade is refused.
 
 The engine MUST support the token-endpoint grants needed for a confidential BFF engine:
 `authorization_code` (with PKCE, xref:#CLIENT-2[]), `refresh_token` (server-side refresh,
-xref:#CLIENT-17[]), and `client_credentials` (service-to-service). Token Exchange
+xref:#CLIENT-22[]), and `client_credentials` (service-to-service). Token Exchange
 (`urn:ietf:params:oauth:grant-type:token-exchange`, RFC 8693) is a *candidate* grant,
 included only where a delegation use-case requires it. The `password` (ROPC) and `implicit`
 grants MUST NOT be implemented (xref:#_security_exclusions_legacy_discouraged[]).
@@ -194,7 +195,7 @@ with in the browser. PAR stays such a building block, and a caller may still com
 client itself and build the redirect from the returned `request_uri`.
 
 The built-in authorization-code flow additionally offers an *opt-in pushed path*
-(`AuthorizationCodeFlow.authorizePushed`, xref:#CLIENT-27[]): it pushes the same validated
+(`AuthorizationCodeFlow.authorizePushed`, xref:#CLIENT-18[]): it pushes the same validated
 parameters the front-channel request would carry, and returns a redirect that carries only
 `client_id` and `request_uri`. When the authorization server advertises no
 `pushed_authorization_request_endpoint` the pushed path MUST refuse with a dedicated typed error,
@@ -220,11 +221,11 @@ Requesting an mTLS (RFC 8705) certificate-bound token is *not* a capability this
 and this requirement does not demand it: obtaining that binding means presenting a client
 certificate at the token endpoint, and mTLS client authentication (`tls_client_auth`) is
 alpha — declared, never selected, with no client key material plumbed into the transport by
-the engine (xref:#CLIENT-4[]); a caller-supplied `SSLContext` is applied as supplied (xref:#CLIENT-23[]),
+the engine (xref:#CLIENT-4[]); a caller-supplied `SSLContext` is applied as supplied (xref:#CLIENT-15[]),
 so client keys the caller puts in it are the caller's own configuration and are not
 `tls_client_auth` selection. The certificate-bound case therefore stays specified only as a
 *binding kind the server-side lifecycle preserves* where a token already carries one
-(xref:#CLIENT-18[]) — preserving a `cnf.x5t#S256` binding is a capability distinct from the alpha
+(xref:#CLIENT-23[]) — preserving a `cnf.x5t#S256` binding is a capability distinct from the alpha
 client-authentication method.
 
 Having asked for the constraint, the engine MUST verify at issuance that it was granted, for
@@ -234,7 +235,7 @@ DPoP proof key, or whose `cnf` is not an object carrying a string `jkt`. These r
 closed (xref:#CLIENT-14[]). Verifying the binding when the token
 is *presented* to a resource server is inherited from the validation module (`VALIDATION-8.7`);
 this requirement is the client-side delta of asking for the constraint, checking that it was
-issued, and preserving it (xref:#CLIENT-18[]).
+issued, and preserving it (xref:#CLIENT-23[]).
 
 * Source: https://www.rfc-editor.org/rfc/rfc9449[RFC 9449], https://www.rfc-editor.org/rfc/rfc8705[RFC 8705], https://www.rfc-editor.org/rfc/rfc9700#section-4.10[RFC 9700 §4.10], https://openid.net/specs/fapi-2_0-security-profile.html[FAPI 2.0].
 
@@ -276,7 +277,7 @@ logout request (xref:#CLIENT-13[]), which is why that endpoint must use `https`:
 `http` endpoint is accepted only when the `allowInsecureHttp` local-testing option is set, and
 every other scheme is refused. The client secret is never placed in a URL. The authorization
 response MUST use `response_mode=form_post` by default, and the engine MUST NOT offer `response_mode=fragment`.
-`response_mode=query` is an explicit per-call caller opt-in (xref:#CLIENT-27[]) that places
+`response_mode=query` is an explicit per-call caller opt-in (xref:#CLIENT-18[]) that places
 `code`, `state` and `iss` in the redirect URL and re-opens
 xref:threat-model.adoc#T-URL-LEAK[T-URL-LEAK]; its mitigation is the caller's. All
 token-endpoint traffic relies on the transport TLS enforcement owned by commons (`COMMONS-2`).
@@ -294,8 +295,8 @@ refused, and `allowInsecureHttp` does not relax this
 
 * Source: https://www.rfc-editor.org/rfc/rfc9700#section-4.3[RFC 9700 §4.3] (credentials in URLs), https://www.rfc-editor.org/rfc/rfc9207[RFC 9207], https://www.rfc-editor.org/rfc/rfc6749#section-5.1[RFC 6749 §5.1] (token response).
 
-[#CLIENT-23]
-=== CLIENT-23: Optional per-client outbound TLS trust
+[#CLIENT-15]
+=== CLIENT-15: Optional per-client outbound TLS trust
 
 The engine MUST accept an *optional per-client outbound `SSLContext`* on its client
 configuration and MUST apply it to *every* TLS discovery and back-channel call that client issues
@@ -334,8 +335,8 @@ trust material MUST steer the JVM default trust store instead.
 
 * Source: xref:../commons/requirements.adoc[commons] (`COMMONS-2`, `cui-http` `HttpHandler.sslContext()`), https://www.rfc-editor.org/rfc/rfc9700#section-2.6[RFC 9700 §2.6] (TLS on every outbound request), xref:../adr/0008-Adopt_the_upstream_cui-http_verifyHostname_knob_rather_than_a_local_trust_manager.adoc[ADR-0008] (hostname-verification knob and its mutual exclusion with per-client trust).
 
-[#CLIENT-24]
-=== CLIENT-24: Optional back-channel origin, kept apart from the issuer identity
+[#CLIENT-16]
+=== CLIENT-16: Optional back-channel origin, kept apart from the issuer identity
 
 The engine MUST accept an *optional back-channel origin* on its client configuration
 (`backChannelOrigin`; under Quarkus `sheriff.client.back-channel-origin`) for split-horizon
@@ -370,7 +371,7 @@ evidence and this open risk).
 
 *Transport policy follows the contacted host.* The egress path validation runs on the advertised URL;
 the scheme policy (`allowInsecureHttp`), the host-address egress policy (an internal back-channel
-host must be listed in `allowedEgressHosts`), the per-client trust (xref:#CLIENT-23[]) and hostname
+host must be listed in `allowedEgressHosts`), the per-client trust (xref:#CLIENT-15[]) and hostname
 verification MUST be applied to the back-channel origin — the host actually contacted — so the
 back-channel host's certificate is validated against its own name. The issuer-scheme check at
 discovery is separate and MUST still apply to the configured issuer: an `http` issuer requires
@@ -383,8 +384,8 @@ points it at the reachable address itself.
 
 * Source: xref:../commons/specification/transport.adoc#client_back_channel_origin[Transport specification — client back-channel origin], https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationValidation[OIDC Discovery 1.0 §4.3] (issuer identity), https://www.rfc-editor.org/rfc/rfc9449#section-4.2[RFC 9449 §4.2] (`htu` is the target URI of the request), xref:../adr/0008-Adopt_the_upstream_cui-http_verifyHostname_knob_rather_than_a_local_trust_manager.adoc[ADR-0008] (hostname verification applies to the host contacted).
 
-[#CLIENT-25]
-=== CLIENT-25: RFC 6750 insufficient_scope challenge parsing
+[#CLIENT-17]
+=== CLIENT-17: RFC 6750 insufficient_scope challenge parsing
 
 The engine MUST be able to read a resource server's RFC 6750 §3.1 `insufficient_scope` challenge
 off a `WWW-Authenticate` response header (`InsufficientScopeChallengeParser`), yielding the named
@@ -416,8 +417,8 @@ guard reads the RFC 9470 step-up challenge (xref:#CLIENT-12[]).
 
 * Source: https://www.rfc-editor.org/rfc/rfc6750#section-3.1[RFC 6750 §3.1] (`insufficient_scope`, `scope`, `realm`, `error_description`), https://www.rfc-editor.org/rfc/rfc6749#section-3.3[RFC 6749 §3.3] (`scope-token` grammar), https://www.rfc-editor.org/rfc/rfc9110#section-11.2[RFC 9110 §11.2] (`auth-param` syntax).
 
-[#CLIENT-27]
-=== CLIENT-27: Gateway authorization-request seams
+[#CLIENT-18]
+=== CLIENT-18: Gateway authorization-request seams
 
 The engine MUST let a caller that fronts the flow — a gateway or a BFF — shape one authorization
 request at a time without changing the shared client configuration. Every option is opt-in and
@@ -442,7 +443,7 @@ delimiter is refused; with no `prompt` option the parameter is not sent.
 
 *Per-call scope override.* A call MAY replace the configured scopes on the front-channel
 authorization request, on the pushed request (xref:#CLIENT-10[]), on a step-up re-authorization
-(xref:#CLIENT-12[]) and on a refresh (xref:#CLIENT-17[]). The override MUST be validated by the same
+(xref:#CLIENT-12[]) and on a refresh (xref:#CLIENT-22[]). The override MUST be validated by the same
 scope-token rule as the configured scopes (each entry exactly one RFC 6749 §3.3 `scope-token`,
 whose characters are printable ASCII except space, double quote and backslash; `null`, blank and
 multi-token entries and entries holding any other character refused), and an empty override MUST be refused — a caller that
@@ -453,8 +454,8 @@ two-argument refresh keeps the configured scopes as both.
 
 * Source: https://www.rfc-editor.org/rfc/rfc6749#section-3.3[RFC 6749 §3.3] (`scope`), https://openid.net/specs/oauth-v2-form-post-response-mode-1_0.html[OAuth 2.0 Form Post Response Mode], https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html#ResponseModes[OAuth 2.0 Multiple Response Type Encoding Practices §2.1] (`response_mode`), https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest[OIDC Core §3.1.2.1] (`prompt`), https://www.rfc-editor.org/rfc/rfc9126[RFC 9126].
 
-[#CLIENT-29]
-=== CLIENT-29: Opt-in caching discovery resolver
+[#CLIENT-19]
+=== CLIENT-19: Opt-in caching discovery resolver
 
 The engine MUST offer an *opt-in* cache around the discovery resolver
 (`CachingDiscoveryResolver`) and MUST leave the plain `DiscoveryResolver` unchanged: without the
@@ -505,8 +506,8 @@ revocation, sender-constraint preservation, and validation of ID-token / userinf
 References the validation module; adds no signature/algorithm policy. See
 xref:specification/token-handling.adoc[Token-handling specification]._
 
-[#CLIENT-15]
-=== CLIENT-15: Validate every retrieved token via the validation pipeline
+[#CLIENT-20]
+=== CLIENT-20: Validate every retrieved token via the validation pipeline
 
 Every token the engine retrieves (access token, ID token) MUST be validated through the
 xref:../validation/requirements.adoc[validation] pipeline — signature, `iss`, `aud`, `exp`,
@@ -517,8 +518,8 @@ validated, not merely received.
 
 * Source: https://www.rfc-editor.org/rfc/rfc9068[RFC 9068], https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[OIDC Core §3.1.3.7], xref:../validation/requirements.adoc#VALIDATION-1[VALIDATION-1].
 
-[#CLIENT-16]
-=== CLIENT-16: ID-token and userinfo validation
+[#CLIENT-21]
+=== CLIENT-21: ID-token and userinfo validation
 
 The ID token MUST be validated per OpenID Connect (signature via the validation pipeline;
 `iss`, `aud`, `azp`, `exp`, `nonce` (xref:#CLIENT-6[]) and, where present, `at_hash`). When the
@@ -531,20 +532,20 @@ strings only.
 
 * Source: https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[OIDC Core §3.1.3.7], https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse[OIDC Core §5.3.2] (userinfo `sub` binding).
 
-[#CLIENT-17]
-=== CLIENT-17: Server-side token lifecycle — storage, refresh, revocation
+[#CLIENT-22]
+=== CLIENT-22: Server-side token lifecycle — storage, refresh, revocation
 
 Retrieved tokens are held *server-side* and never returned to the browser in usable form
 (the BFF binding — server-side store or encrypted cookie — is the application's choice,
-xref:#CLIENT-19[]). The engine MUST: refresh access tokens with `refresh_token`, applying
+xref:#CLIENT-24[]). The engine MUST: refresh access tokens with `refresh_token`, applying
 *refresh-token rotation* and *revoking on detected misuse / reuse*; revoke held tokens at
 logout (xref:#CLIENT-13[]) through the engine's own revocation back-channel call (RFC 7009); protect tokens at
 rest; and prefer short-lived access tokens.
 
 * Source: https://www.rfc-editor.org/rfc/rfc9700#section-4.14[RFC 9700 §4.14] (refresh-token protection / rotation), https://www.rfc-editor.org/rfc/rfc7009[RFC 7009] (revocation), https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps[Browser-Based Apps] (tokens held server-side).
 
-[#CLIENT-18]
-=== CLIENT-18: Preserve the sender-constraint through storage and forwarding
+[#CLIENT-23]
+=== CLIENT-23: Preserve the sender-constraint through storage and forwarding
 
 Where a token is sender-constrained (DPoP or mTLS, xref:#CLIENT-11[]), the engine MUST keep the
 binding intact across server-side storage, refresh and any forwarding: the stored token
@@ -556,8 +557,8 @@ authentication, which is alpha.
 
 * Source: https://www.rfc-editor.org/rfc/rfc9449[RFC 9449], https://www.rfc-editor.org/rfc/rfc8705[RFC 8705].
 
-[#CLIENT-19]
-=== CLIENT-19: BFF groundwork — enable either token-binding shape without forcing it
+[#CLIENT-24]
+=== CLIENT-24: BFF groundwork — enable either token-binding shape without forcing it
 
 The engine MUST NOT preclude *either* BFF token-binding deployment: a *stateful* BFF (opaque
 session-id cookie + server-side token store, backend proxies resource calls) or a *stateless*
@@ -569,8 +570,8 @@ concern and are *not* implemented here.
 
 * Source: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps[OAuth 2.0 for Browser-Based Apps] (stateful & stateless BFF).
 
-[#CLIENT-20]
-=== CLIENT-20: Errors via the commons typed-exception / RFC 9457 model
+[#CLIENT-25]
+=== CLIENT-25: Errors via the commons typed-exception / RFC 9457 model
 
 The client engine (pure Java) MUST signal failure through the commons typed-exception
 hierarchy (`COMMONS-10`) and MUST NOT produce HTTP problem documents itself. HTTP-surfaced
@@ -581,12 +582,12 @@ IdP error responses are normalized by commons (`COMMONS-12`), not passed through
 
 * Source: https://www.rfc-editor.org/rfc/rfc9457[RFC 9457], xref:../commons/requirements.adoc#COMMONS-10[COMMONS-10]–xref:../commons/requirements.adoc#COMMONS-13[COMMONS-13].
 
-[#CLIENT-28]
-=== CLIENT-28: Published refresh-result verification
+[#CLIENT-26]
+=== CLIENT-26: Published refresh-result verification
 
 The engine MUST publish the checks a refresh result owes before it is stored as one public verifier
 (`RefreshResultVerifier`), so a caller that drives `RefreshFlow` itself — a gateway — applies the
-same checks as the lifecycle manager (xref:#CLIENT-17[]) instead of re-implementing them. The
+same checks as the lifecycle manager (xref:#CLIENT-22[]) instead of re-implementing them. The
 verifier MUST run three steps, in this order, and stop at the first refusal:
 
 . *ID-token validation.* A refreshed ID token MUST be validated through the validation pipeline
@@ -594,7 +595,7 @@ verifier MUST run three steps, in this order, and stop at the first refusal:
   skips this step and the next.
 . *§12.2 consistency.* The validated ID token MUST be refused when its `iss` differs from the
   refreshed access token's issuer, or when the access token carries a `sub` that differs from the
-  ID token's `sub` (xref:#CLIENT-16[]).
+  ID token's `sub` (xref:#CLIENT-21[]).
 . *Subject binding.* When the caller names the subject its session is bound to, the refresh MUST be
   refused unless the refreshed access token carries a `sub` equal to it, compared in constant time.
   A caller that names no subject skips this step.
@@ -609,8 +610,8 @@ bound subject, keeping its own subject binding inside the atomic store transform
 
 * Source: https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse[OIDC Core §12.2], xref:threat-model.adoc#T-REFRESH-IDENTITY[T-REFRESH-IDENTITY].
 
-[#CLIENT-30]
-=== CLIENT-30: Published key-material, configuration and revocation seams
+[#CLIENT-27]
+=== CLIENT-27: Published key-material, configuration and revocation seams
 
 The engine MUST publish, as supported API, the checks a caller that assembles a client itself — a
 gateway — would otherwise re-implement, so it applies exactly the rules the engine applies. Every
@@ -639,7 +640,7 @@ PKCS#8, PKCS#1 and SEC1 encodings. The caller-supplied `KeyPairPolicy` names the
 with the private key and verifying it with the public key.
 
 *Back-channel origin refusal.* `BackChannelOriginValidator.refusal(String)` MUST be the one rule the
-back-channel origin of xref:#CLIENT-24[] is validated against: it admits a bare absolute
+back-channel origin of xref:#CLIENT-16[] is validated against: it admits a bare absolute
 `http`/`https` origin with a host (a single trailing `/` accepted) and refuses everything else,
 including user-info, which may carry a credential, without echoing the value.
 
@@ -699,7 +700,7 @@ surface.
   `response_type=code` is requested and the code is exchanged at the token endpoint. The
   authorization response uses `response_mode=form_post` by default and `fragment` is not
   offered; `response_mode=query`, which places the code in the redirect URL, is an explicit
-  per-call caller opt-in (xref:#CLIENT-27[]) whose mitigation is the caller's. The RP-initiated
+  per-call caller opt-in (xref:#CLIENT-18[]) whose mitigation is the caller's. The RP-initiated
   logout request is the exception: it places `id_token_hint` in the `end_session_endpoint` URL,
   so that endpoint must use `https`; a literal `http` endpoint is accepted only when the
   `allowInsecureHttp` local-testing option is set (xref:#CLIENT-13[]).
@@ -721,7 +722,7 @@ in-module egress control — each discovery-advertised endpoint URL is run throu
 `de.cuioss.http.security` URL-path validation pipeline, and a non-TLS endpoint is refused, *before*
 the fetch (xref:architecture.adoc#_owned_back_channel_http[owned back-channel HTTP],
 xref:threat-model.adoc#T-SSRF-ADVERTISED[T-SSRF-ADVERTISED]). The path-structure and scheme
-checks are complemented by a *host-address egress policy* (xref:#CLIENT-24[CLIENT-24],
+checks are complemented by a *host-address egress policy* (xref:#CLIENT-16[CLIENT-16],
 xref:architecture.adoc#_owned_back_channel_http[owned back-channel HTTP]): before every fetch the
 client's own `EgressPolicy` resolves the host of the URL actually contacted and refuses it when any
 resolved address is loopback, link-local (including the cloud-metadata range), site-local,
@@ -745,13 +746,13 @@ this; an advertised field outside that set is not read and is not checked. The d
 NOTE: *Token-signature exclusions are not restated here.* Rejecting `alg=none`, HMAC and
 weak/short-key algorithms, and requiring asymmetric signature verification, is already
 mandated by the validation requirements (`VALIDATION-1.3`, RFC 8725) and inherited by every
-token this client retrieves (xref:#CLIENT-15[]). The client spec covers only the acquisition /
+token this client retrieves (xref:#CLIENT-20[]). The client spec covers only the acquisition /
 flow exclusions above.
 
 == Non-functional requirements
 
-[#CLIENT-21]
-=== CLIENT-21: Framework-agnostic engine (pure Java)
+[#CLIENT-28]
+=== CLIENT-28: Framework-agnostic engine (pure Java)
 
 The engine MUST be pure Java, depending on `token-sheriff-validation` (which transitively
 provides the commons base layer) — no CDI, no MicroProfile Config, no JAX-RS in the engine
@@ -762,8 +763,8 @@ dependency.
 
 * Source: xref:../adr/0001-Validation_and_Client_Module_Split_with_a_Commons_Base_Layer.adoc[Module Architecture decision] (client → validation, never the reverse).
 
-[#CLIENT-22]
-=== CLIENT-22: Thread safety and adversarial test coverage
+[#CLIENT-29]
+=== CLIENT-29: Thread safety and adversarial test coverage
 
 The engine MUST be thread-safe (shared per-issuer configuration, concurrent flows). Each
 `CLIENT-N` flow / token requirement MUST be exercised by unit tests driving the commons
@@ -776,8 +777,8 @@ xref:specification/test-strategy.adoc[Test strategy].
 
 * Source: https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/05-Authorization_Testing/05-Testing_for_OAuth_Weaknesses[OWASP WSTG — Testing for OAuth Weaknesses], xref:../commons/requirements.adoc#COMMONS-8[COMMONS-8].
 
-[#CLIENT-26]
-=== CLIENT-26: GraalVM native-image contract shipped with the engine
+[#CLIENT-30]
+=== CLIENT-30: GraalVM native-image contract shipped with the engine
 
 The `token-sheriff-client` jar MUST carry its own GraalVM native-image metadata under
 `META-INF/native-image/de.cuioss.sheriff.token/token-sheriff-client/`: it registers every generated
@@ -821,19 +822,47 @@ sourced xref:best-practices.adoc[best-practices] checklist, and realized in a sp
 | CLIENT-12 | T-STEPUP | xref:specification/step-up-and-logout.adoc[step-up-and-logout]
 | CLIENT-13 | T-LOGOUT | step-up-and-logout
 | CLIENT-14 | T-URL-LEAK, T-TLS-TOKEN (delegated) | retrieval-flow
-| CLIENT-23 | T-TLS-TOKEN (per-client trust material for the delegated TLS primitive) | retrieval-flow
-| CLIENT-24 | T-SSRF-ADVERTISED, T-TLS-TOKEN (back-channel routing without identity or TLS relaxation) | xref:../commons/specification/transport.adoc#client_back_channel_origin[transport (client back-channel origin)]
-| CLIENT-25 | T-CHALLENGE-INJECTION | step-up-and-logout
-| CLIENT-27 | T-URL-LEAK (opt-in `query` re-opens it), T-PARAM-INTEGRITY (pushed path) | retrieval-flow
-| CLIENT-29 | T-DISCOVERY-STALE, T-SSRF-ADVERTISED (every refreshed document re-checked) | retrieval-flow
-| CLIENT-15 | T-AUD-CONFUSION | xref:specification/token-handling.adoc[token-handling]
-| CLIENT-16 | T-IDTOKEN-INTEGRITY | token-handling
-| CLIENT-17 | T-REFRESH-THEFT, T-LOGOUT | token-handling
-| CLIENT-18 | T-CONSTRAINT-LOSS | token-handling
-| CLIENT-19 | (BFF groundwork — non-preclusion) | xref:architecture.adoc[architecture], token-handling
-| CLIENT-20 | xref:../commons/threat-model.adoc#T-LEAK[commons T-LEAK] (delegated) | token-handling
-| CLIENT-28 | T-REFRESH-IDENTITY, T-IDTOKEN-INTEGRITY, T-REFRESH-REFUSAL | token-handling
-| CLIENT-30 | T-TOKEN-REPLAY (one JWK member map for `jwk` and `jkt`), T-CLIENT-CRED (bounded, strictly parsed key material), T-SSRF-ADVERTISED (back-channel origin, egress allow-list entries), T-LOGOUT (revocation) | xref:specification/test-strategy.adoc#_traceability[test-strategy]
-| CLIENT-21..22 | (cross-cutting: engine boundary + adversarial coverage) | xref:architecture.adoc[architecture], xref:specification/test-strategy.adoc[test-strategy], all specs
-| CLIENT-26 | (non-functional: native-image contract) | xref:specification/test-strategy.adoc#_native_image_contract[test-strategy (native-image contract)]
+| CLIENT-15 | T-TLS-TOKEN (per-client trust material for the delegated TLS primitive) | retrieval-flow
+| CLIENT-16 | T-SSRF-ADVERTISED, T-TLS-TOKEN (back-channel routing without identity or TLS relaxation) | xref:../commons/specification/transport.adoc#client_back_channel_origin[transport (client back-channel origin)]
+| CLIENT-17 | T-CHALLENGE-INJECTION | step-up-and-logout
+| CLIENT-18 | T-URL-LEAK (opt-in `query` re-opens it), T-PARAM-INTEGRITY (pushed path) | retrieval-flow
+| CLIENT-19 | T-DISCOVERY-STALE, T-SSRF-ADVERTISED (every refreshed document re-checked) | retrieval-flow
+| CLIENT-20 | T-AUD-CONFUSION | xref:specification/token-handling.adoc[token-handling]
+| CLIENT-21 | T-IDTOKEN-INTEGRITY | token-handling
+| CLIENT-22 | T-REFRESH-THEFT, T-LOGOUT | token-handling
+| CLIENT-23 | T-CONSTRAINT-LOSS | token-handling
+| CLIENT-24 | (BFF groundwork — non-preclusion) | xref:architecture.adoc[architecture], token-handling
+| CLIENT-25 | xref:../commons/threat-model.adoc#T-LEAK[commons T-LEAK] (delegated) | token-handling
+| CLIENT-26 | T-REFRESH-IDENTITY, T-IDTOKEN-INTEGRITY, T-REFRESH-REFUSAL | token-handling
+| CLIENT-27 | T-TOKEN-REPLAY (one JWK member map for `jwk` and `jkt`), T-CLIENT-CRED (bounded, strictly parsed key material), T-SSRF-ADVERTISED (back-channel origin, egress allow-list entries), T-LOGOUT (revocation) | xref:specification/test-strategy.adoc#_traceability[test-strategy]
+| CLIENT-28..29 | (cross-cutting: engine boundary + adversarial coverage) | xref:architecture.adoc[architecture], xref:specification/test-strategy.adoc[test-strategy], all specs
+| CLIENT-30 | (non-functional: native-image contract) | xref:specification/test-strategy.adoc#_native_image_contract[test-strategy (native-image contract)]
+|===
+
+[#former-identifiers]
+== Former identifiers
+
+The requirement IDs were renumbered so they run sequentially in document order. The table lists every
+ID that changed. CLIENT-1 to CLIENT-14 are unchanged.
+
+[cols="1,1", options="header"]
+|===
+| Former identifier | Current identifier
+
+| CLIENT-15 | CLIENT-20
+| CLIENT-16 | CLIENT-21
+| CLIENT-17 | CLIENT-22
+| CLIENT-18 | CLIENT-23
+| CLIENT-19 | CLIENT-24
+| CLIENT-20 | CLIENT-25
+| CLIENT-21 | CLIENT-28
+| CLIENT-22 | CLIENT-29
+| CLIENT-23 | CLIENT-15
+| CLIENT-24 | CLIENT-16
+| CLIENT-25 | CLIENT-17
+| CLIENT-26 | CLIENT-30
+| CLIENT-27 | CLIENT-18
+| CLIENT-28 | CLIENT-26
+| CLIENT-29 | CLIENT-19
+| CLIENT-30 | CLIENT-27
 |===
