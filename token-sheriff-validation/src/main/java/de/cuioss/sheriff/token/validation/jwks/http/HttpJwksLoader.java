@@ -1246,8 +1246,9 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
      * <p>
      * The background refresh is scheduled before the failed-load status is published, so a refresh
      * cycle may already have installed a usable key set and published {@link LoaderStatus#OK}. That
-     * {@code OK} is kept rather than overwritten: only {@link #installKeysAndPublishOk} ever sets
-     * {@code OK}, so keeping it never reports a loader without usable keys as {@code OK}. Nothing is
+     * {@code OK} is kept rather than overwritten: {@code OK} is set only through {@link #publishOk}, which
+     * {@link #installKeysAndPublishOk} and {@link #commitIfInstalledUnchanged} call after installing a
+     * usable key set, so keeping it never reports a loader without usable keys as {@code OK}. Nothing is
      * published once the loader is closed or the caller's epoch has passed.
      *
      * @param failedStatus the status of the failed load, {@link LoaderStatus#UNDEFINED} or
