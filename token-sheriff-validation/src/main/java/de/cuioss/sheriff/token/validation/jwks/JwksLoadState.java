@@ -26,6 +26,12 @@ import java.util.Optional;
  * status}, these readings let a readiness probe tell a source that is still loading (never loaded) from
  * one that loaded and is now degraded. Both reads are answered from state the source already holds: they
  * never fetch, never block and expose no URL, host, key id or key material.
+ * <p>
+ * <b>Ordering contract.</b> Both readings and the loader status are read without a lock, so an
+ * implementation publishes {@link de.cuioss.sheriff.token.commons.transport.LoaderStatus#OK OK} BEFORE it
+ * records the load that reached it. A caller that reads {@link #isEverLoaded()} first and the status second
+ * then never sees a recorded load paired with the status that preceded it: a source racing its first load
+ * reads either never loaded, or loaded with status {@code OK}, and is never mistaken for a degraded one.
  *
  * @since 1.0
  * @see JwksLoader

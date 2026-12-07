@@ -441,10 +441,11 @@ public class JWKSKeyLoader implements JwksLoader {
         }
 
         this.keyInfoMap = keyMap;
+        // The status is published before the load is recorded, as JwksLoadState requires
+        this.status = keyMap.isEmpty() ? LoaderStatus.ERROR : LoaderStatus.OK;
         if (!keyMap.isEmpty()) {
             this.loadedAt = Instant.now();
         }
-        this.status = keyMap.isEmpty() ? LoaderStatus.ERROR : LoaderStatus.OK;
         LOGGER.debug("Successfully loaded %s key(s)", keyMap.size());
     }
 

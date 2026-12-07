@@ -39,7 +39,8 @@ import java.util.stream.Collectors;
  * endpoint rather than what the loader believes it did. The served key set can be switched between the
  * default key ({@link InMemoryJWKSFactory#DEFAULT_KEY_ID}), a rotated key ({@link #ROTATED_KEY_ID}),
  * the default and the rotated key together, a third key ({@link #THIRD_KEY_ID}), changed key material
- * under the default key id, and a key without a key id. Failure responses can be injected as well: an
+ * under the default key id, a key whose key id member is missing (dropped by the parser, so the set yields no
+ * usable key) and a usable key whose key id is blank (so the set yields no key id). Failure responses can be injected as well: an
  * HTTP 500, a delayed response that runs into the read timeout, an oversized body, malformed JSON and an
  * empty key set. An optional gate holds a response back until the test releases it, and signals when a
  * request has arrived.

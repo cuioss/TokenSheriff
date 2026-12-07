@@ -1207,14 +1207,20 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
     }
 
     /**
-     * Records a successful load and publishes {@link LoaderStatus#OK}. The caller must hold
+     * Publishes {@link LoaderStatus#OK} and records a successful load. The caller must hold
      * {@link #lifecycleLock} and must have installed, or confirmed, a usable key set.
+     * <p>
+     * {@code OK} is published BEFORE the load time is recorded, as
+     * {@link de.cuioss.sheriff.token.validation.jwks.JwksLoadState} requires: a
+     * lock-free reader that reads {@link #isEverLoaded()} first and the status second then never pairs a
+     * recorded load with the status that preceded it, so a readiness probe racing the first load cannot
+     * report the loader as degraded.
      */
     private void publishOk() {
+        status.set(LoaderStatus.OK);
         lastSuccessfulLoad.set(Instant.now());
         consecutiveRefreshFailures.set(0);
         rediscoverySuppressed.set(false);
-        status.set(LoaderStatus.OK);
     }
 
     /**
