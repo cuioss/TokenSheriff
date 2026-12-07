@@ -51,7 +51,7 @@ import java.time.InstantSource;
 
 /**
  * CDI producer that exposes the framework-agnostic {@code token-sheriff-client} engine to Quarkus
- * ({@code CLIENT-21}). The framework binding lives entirely here, outside the engine: the pure-Java
+ * ({@code CLIENT-28}). The framework binding lives entirely here, outside the engine: the pure-Java
  * flow classes carry no CDI, MicroProfile, or JAX-RS coupling and are assembled from the resolved
  * {@link ClientConfiguration} by the {@code @Produces} methods below.
  * <p>
@@ -274,7 +274,7 @@ public class TokenSheriffClientProducer {
      * {@link TokenValidator} the {@code token-sheriff-validation-quarkus} extension produces.
      *
      * @param tokenValidator the configured multi-issuer validator
-     * @return the access-token validation bridge ({@code CLIENT-15})
+     * @return the access-token validation bridge ({@code CLIENT-20})
      */
     @Produces
     @ApplicationScoped
@@ -287,7 +287,7 @@ public class TokenSheriffClientProducer {
      * {@code nonce}, reusing the shared {@link TokenValidator}.
      *
      * @param tokenValidator the configured multi-issuer validator
-     * @return the ID-token validation bridge ({@code CLIENT-2} / {@code CLIENT-15})
+     * @return the ID-token validation bridge ({@code CLIENT-2} / {@code CLIENT-20})
      */
     @Produces
     @ApplicationScoped

@@ -29,7 +29,7 @@ import java.util.Optional;
 
 /**
  * Maps MicroProfile {@link Config} values under the {@link ClientRuntimeConfig} keys to the
- * framework-agnostic engine {@link ClientConfiguration} ({@code CLIENT-21}).
+ * framework-agnostic engine {@link ClientConfiguration} ({@code CLIENT-28}).
  * <p>
  * Values are read through {@code Config.getOptionalValue}, so the mapping never fails eagerly at
  * container startup: an application that has the client extension on the classpath but does not
