@@ -14,7 +14,9 @@
 
 == Status
 
-Accepted. Supersedes the install rule of
+Accepted
+
+This decision supersedes only the install rule of
 xref:0030-An_opt-in_unknown-kid_refresh_claims_one_window_per_loader_and_installs_only_a_key_set_holding_the_kid.adoc[ADR-0030];
 every other decision of ADR-0030 stands.
 
