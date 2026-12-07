@@ -62,7 +62,7 @@
   <!-- ===== Middle column box: engine ===== -->
   <rect class="box-mid" x="320" y="62" width="260" height="360" rx="6" ry="6"/>
 
-  <text x="450" y="100" class="node-sub">pure-Java engine · CLIENT-21</text>
+  <text x="450" y="100" class="node-sub">pure-Java engine · CLIENT-28</text>
   <line class="sep" x1="360" y1="120" x2="540" y2="120"/>
 
   <text x="450" y="156" class="item-c">CLIENT-1..11,14</text>
@@ -71,7 +71,7 @@
   <text x="450" y="212" class="item-c">CLIENT-12..13</text>
   <text x="450" y="230" class="node-sub">step-up &amp; logout</text>
 
-  <text x="450" y="268" class="item-c">CLIENT-15..20</text>
+  <text x="450" y="268" class="item-c">CLIENT-20..25</text>
   <text x="450" y="286" class="node-sub">token lifecycle</text>
 
   <line class="sep" x1="360" y1="316" x2="540" y2="316"/>
