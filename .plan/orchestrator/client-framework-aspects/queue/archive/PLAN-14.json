@@ -2,10 +2,10 @@
   "id": "PLAN-14",
   "slug": "renumber-client-requirements",
   "workstream": "WS-05",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "renumber-client-requirements",
-  "pr": "",
-  "landing": "",
+  "pr": "975",
+  "landing": "landings/PLAN-14.md",
   "seq": 14
 }

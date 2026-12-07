@@ -11,7 +11,7 @@ workstream: WS-02
 Close three small engine gaps that session layers above the engine need.
 
 1. **CLIENT-34.** `StepUpResultVerifier` can bind a step-up result to the session's issuer and `sub`,
-   compared in constant time, mirroring CLIENT-28's subject binding in `RefreshResultVerifier`.
+   compared in constant time, mirroring CLIENT-26's subject binding in `RefreshResultVerifier`.
 2. **CLIENT-35.** A back-channel logout handler composes the EXISTING `LogoutTokenValidator` and its
    replay guard (VALIDATION-13.4 and 13.5) and returns a session selector: `sid` alone, or `sub` for
    every session of the user. The HTTP endpoint and the session lookup stay with the caller. The

@@ -39,7 +39,7 @@ Create the Quarkus extension pair `token-sheriff-bff-quarkus` (runtime) and
   `SameSite=Lax` and taken once. The session cookie's `SameSite` value is configurable, with the
   ADR-0032 default. Any response that sets or clears one of them is `Cache-Control: no-store`, applied
   centrally.
-- **BFF-3, flow defaults.** `response_mode=query` through `ResponseMode.QUERY` (CLIENT-27), PKCE `S256`
+- **BFF-3, flow defaults.** `response_mode=query` through `ResponseMode.QUERY` (CLIENT-18), PKCE `S256`
   and PAR. DPoP and `private_key_jwt` per ADR-0032. The pending-login store is CLIENT-31 (PLAN-03).
 - **BFF-8, configuration** under `sheriff.bff.*`. Every limit is checked at boot. A key whose feature is
   absent fails the start (Token Sheriff's boot-validation posture). The extension registers its own
@@ -79,7 +79,7 @@ shipped behaviour; API Sheriff has no Quarkus example to extract from.
    - Persona: implementer
 4. **BFF-3 flow defaults and native registration** in the deployment processor: build steps for the
    extension's own reflective types only. The engine's converters are already covered by the client
-   jar (CLIENT-26).
+   jar (CLIENT-30).
    - Skills: pm-dev-java:java-quarkus
    - Persona: implementer
 5. **Tests.** `QuarkusUnitTest`-style deployment tests for the configuration refusals and the build steps,

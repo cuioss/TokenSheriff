@@ -54,10 +54,10 @@ claims did not hold.
 
 ## Queue annotations
 
-- **WS-05 documentation baseline: PLAN-14 is next and runs alone.** PLAN-12 (#952), PLAN-15 (#954) and PLAN-13
-  (#956) have shipped and are archived (`queue/archive/`, `plans/archive/`). PLAN-14 renumbers CLIENT, removes the
-  CLIENT `PENDING` entry from `RequirementIdIntegrityTest` and never hosts a residual. After it lands, run `cleanup`
-  again: the requirement ids the specs cite change, and "CLIENT-31..36" in them becomes "the next free ids".
+- **WS-05 documentation baseline: complete.** PLAN-12 (#952), PLAN-15 (#954), PLAN-13 (#956) and PLAN-14 (#975,
+  2026-12-07, `landings/PLAN-14.md`) have shipped and are archived. CLIENT now runs 1..30 and the guard enforces all three
+  prefixes. On 2026-12-07 the analyze verb re-grounded the staged specs through the map (19→24, 26→30, 27→18, 28→26,
+  29→19, 30→27). The planned CLIENT-31..36 are still the next free ids and keep their numbers.
   History of the three landings: `history.md:54-75`.
   - PLAN-14 and PLAN-18/PLAN-19 edit the same client sources (`flow/StepUpChallengeParser.java`,
     `flow/InsufficientScopeChallengeParser.java`, `dpop/`, `auth/PemKeyPairLoader.java`, `internal/JsonEscaper.java`;
@@ -115,7 +115,7 @@ claims did not hold.
   - CLIENT-34 and CLIENT-35 go together, with the ID-token groups accessor, as PLAN-02.
   - CLIENT-31 is alone, as PLAN-03.
   - CLIENT-32 and CLIENT-33 go together, as PLAN-04, both in `lifecycle`/`logout`.
-  - Addendum §8.1 is dropped: it shipped in 0.9.10 as CLIENT-26.
+  - Addendum §8.1 is dropped: it shipped in 0.9.10 as CLIENT-30.
   - CLIENT-35 is narrowed to the session selector, because the validator and the `jti` guard exist
     (VALIDATION-13.4 and 13.5).
 - 2026-11-23 — Part B was split into three plans and Part C into three, each well under the
@@ -276,18 +276,18 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
     the operator's.
   - Keep the file in step: when a plan here changes a requirement id, a default or the module layout,
     note that Audit Notary's copy is stale.
-  - ⚠ **Known staleness (PLAN-13 landed 2026-11-24 for COMMONS and VALIDATION; CLIENT follows with PLAN-14):** PLAN-13 and PLAN-14 renumber every requirement id, so that file's ids
-    (CLIENT-26, -27, -29, VALIDATION-13.4/13.5 and the planned CLIENT-31..36) and its `doc/` paths will
-    change. Update it from the "Former identifiers" tables once PLAN-14 lands. API Sheriff's references
-    to Token Sheriff ids translate the same way.
+  - ⚠ **Known staleness (PLAN-13 landed 2026-11-24 for COMMONS and VALIDATION; PLAN-14 landed 2026-12-07 for CLIENT, PR #975):**
+    that file's ids (CLIENT-26, -27, -29, VALIDATION-13.4/13.5) and its `doc/` paths are stale: old CLIENT-26, -27 and -29
+    are now CLIENT-30, -18 and -19. The planned CLIENT-31..36 are unaffected (CLIENT now runs 1..30). Update it from the
+    "Former identifiers" tables. API Sheriff's references to Token Sheriff ids translate the same way.
 
 - **Audit Notary, deletable against 0.9.10 now:**
   - `security/QueryResponseModeRequestBuilder` (84 lines) and its test → `ResponseMode.QUERY`
-    (CLIENT-27).
+    (CLIENT-18).
   - `security/TokenClientNativeRegistration` (64 lines) → the client jar's own `reflect-config.json`
-    (CLIENT-26). Prove it with one native build first; `NativeRegistrationTest` also covers JGit enums,
+    (CLIENT-30). Prove it with one native build first; `NativeRegistrationTest` also covers JGit enums,
     so keep that part.
-  - The hand-made metadata cache in `LoginService.metadata()` → `CachingDiscoveryResolver` (CLIENT-29;
+  - The hand-made metadata cache in `LoginService.metadata()` → `CachingDiscoveryResolver` (CLIENT-19;
     opt-in through the discovery-cache config).
 - **Audit Notary, not a deletion:** a refused request renews the session (`RequestGate.api` → `use()`
   before CSRF and 401), which contradicts SESSION-2. Its fix comes with the adoption of Part C, or
@@ -324,7 +324,21 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
 > staged plan, and the rest are historic figures of shipped plans that no later read can measure.
 
 
-No open defect. Digest of the settled entries (`history.md:312-367`):
+- **Requirement-id guard reach (PLAN-14 landing, 2026-12-07).** `RequirementIdIntegrityTest.java:65` scans only
+  `.adoc/.md/.java`, while its Javadoc (47-48) claims coverage of all documentation. SVG diagrams
+  (`doc/resources/diagrams/client-test-layers.svg`), range labels such as `CLIENT-20..25`, and prefix-less shorthand
+  such as `CLIENT-26, -27` are therefore unguarded. Today's values are correct (`landings/PLAN-14.md` layer 3), but the
+  next id change would drift silently: this is how PLAN-14's stale SVG ids reached CodeRabbit, and it cost a second
+  pre-push gate run. **Carried by PLAN-16 deliverable 6**, which already sweeps further file kinds (`.svg` included)
+  and fixes the Javadoc. This recurrence was folded into it on 2026-12-07 together with the shorthand point; no new
+  deliverable or surface was added. Retire this entry when PLAN-16 lands. Lessons `2026-12-07-14-001` and `-002`
+  record the rule.
+- **PLAN-14 landing came in incomplete (`renumber-client-requirements-006`, missing `unresolved_review_threads`,
+  `review_body_findings_total`, `review_body_findings_handled`).** The manifest had no review-gate step, so the lane
+  wrote `unknown` for all three. Settled by the post-merge `runbook_lane review-gate --pr-number 975` re-read
+  (0 / 0 / 0, `merge_allowed`). Kept for one cycle as a record, then archived at the next `condense`.
+
+Digest of the settled entries (`history.md:312-367`):
 
 The incomplete PLAN-12 landing (`history.md:315-321`) and the unverified PLAN-13 Sonar figure (`history.md:322-324`)
 record facts of shipped plans that stay `unknown`. Neither Done-when "zero Sonar issues" is evidenced, and no

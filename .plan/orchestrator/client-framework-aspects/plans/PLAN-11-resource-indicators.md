@@ -18,7 +18,7 @@ on:
 - the client-credentials request.
 
 It can be configured once per client and overridden per call, following the per-call pattern
-CLIENT-27/28 already uses for scopes. The refresh override matters most: one refresh token can then yield
+CLIENT-18/26 already uses for scopes. The refresh override matters most: one refresh token can then yield
 an audience-restricted access token for each of several services (RFC 8707 §2.2) without another login.
 
 Two consumers need this:
