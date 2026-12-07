@@ -2,9 +2,9 @@
   "id": "PLAN-16",
   "slug": "module-residuals",
   "workstream": "WS-05",
-  "status": "staged",
+  "status": "running",
   "lane": "plan-marshall",
-  "plan_marshall_plan_id": "",
+  "plan_marshall_plan_id": "plan-16-module-residuals",
   "pr": "",
   "landing": "",
   "seq": 16
