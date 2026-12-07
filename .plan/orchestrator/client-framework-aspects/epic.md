@@ -64,7 +64,7 @@ claims did not hold.
     `corpus cross-check`, 2026-12-07). PLAN-18 and PLAN-19 therefore declare `Depends on: PLAN-14`.
 - **Release 0.9.11 (operator, 2026-12-07).** The next release ships PLAN-14, PLAN-16, PLAN-17, PLAN-18, PLAN-19,
   PLAN-02 and PLAN-11: none of them waits for ADR-0032. PLAN-17 (JWKS publish rule) is the security item; it
-  shares no file with PLAN-14, so `next` may emit it beside PLAN-14. PLAN-01 (the ADR) may also run in this window,
+  declares 4 shared files with PLAN-14 (`doc/LogMessages.adoc` and `doc/developer/test-impl-mapping.adoc`, which it only appends to; `doc/adr/`; `doc/validation/requirements.adoc`); the operator accepted running both together on 2026-12-07. PLAN-01 (the ADR) may also run in this window,
   but PLAN-03, PLAN-04 and Parts B and C (PLAN-05 to PLAN-10) wait for it and belong to a later release. Cutting
   0.9.11 is the operator's act once that set has shipped; afterwards write the hand-off note to API Sheriff's
   epic `api-sheriff-tokensheriff-dedup` (its WS-02 is parked on this release), naming which gateway copy each of
@@ -253,6 +253,8 @@ claims did not hold.
   - A third, carried over from `consumer-seams-0-9-11`, followed on 2026-12-07 as `client-framework-aspects-019`:
     `inbox write --target-plan` validates through the lowercase-only `PLAN_ID_RE`, so a ledger row id (`PLAN-NN`)
     is always refused with `invalid_target_plan`. Landed by plan-marshall PR #2116 (merge `562488f2`).
+  - After the executor was regenerated (plan-marshall 0.1.2253, 2026-12-07), `corpus spec-skills` runs again and reports
+    `emit_allowed: true` for PLAN-14 and PLAN-17 to PLAN-19, so their hand-filled `Skills:` lines are confirmed.
 - 2026-12-07 — **`consumer-seams-0-9-11` merged into this epic (operator): one orchestrator for release 0.9.11.**
   Its three staged plans moved here unchanged in substance as PLAN-17 (from its PLAN-01), PLAN-18 (PLAN-02) and
   PLAN-19 (PLAN-03), in the new workstream WS-06. None had launched. Reasons: PLAN-14 and its PLAN-02/03 edit the
@@ -321,12 +323,8 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
 > ↪ Archived to history.md § "Open Defects" — every archived entry is settled: each residual is carried by a live
 > staged plan, and the rest are historic figures of shipped plans that no later read can measure.
 
-- **PLAN-17 to PLAN-19 `Skills:` lines were filled by hand** (carried over from `consumer-seams-0-9-11`), because
-  `corpus spec-skills` fails (routed as `client-framework-aspects-018`). Re-run it after the next executor
-  regeneration and reconcile.
-  [keep: open_item — PLAN-17 to PLAN-19 are staged; the hand-filled lines are reconciled before each is emitted]
 
-No other open defect. Digest of the settled entries (`history.md:312-367`):
+No open defect. Digest of the settled entries (`history.md:312-367`):
 
 The incomplete PLAN-12 landing (`history.md:315-321`) and the unverified PLAN-13 Sonar figure (`history.md:322-324`)
 record facts of shipped plans that stay `unknown`. Neither Done-when "zero Sonar issues" is evidenced, and no
