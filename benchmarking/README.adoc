@@ -39,7 +39,7 @@ Module boundaries and code placement are defined in link:doc/Architecture.adoc[A
 benchmarking/scripts/serve-reports.sh library   # or: benchmarking/scripts/serve-reports.sh wrk
 ----
 
-All commands run from the repository root. `serve-reports.sh` accepts only `library` and `wrk`. The JFR-instrumented library run (`./mvnw verify -pl benchmarking/benchmark-core -Pbenchmark-jfr`) writes to `benchmark-core/target/benchmark-jfr-results/` and is not served by the script; see link:doc/JFR-Instrumentation.adoc[JFR Instrumentation].
+All commands run from the repository root. `serve-reports.sh` serves only the `library` and `wrk` results. The JFR-instrumented library run (`./mvnw verify -pl benchmarking/benchmark-core -Pbenchmark-jfr`) writes to `benchmarking/benchmark-core/target/benchmark-jfr-results/` and is not served by the script; see link:doc/JFR-Instrumentation.adoc[JFR Instrumentation].
 
 Profiles and parameters are listed in the module READMEs; viewing results locally is described in link:doc/local-testing.adoc[Local Testing Guide]. Java 21+ is required.
 

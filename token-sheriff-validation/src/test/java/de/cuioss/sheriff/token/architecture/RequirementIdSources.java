@@ -251,9 +251,10 @@ final class RequirementIdSources {
     }
 
     /**
-     * Reports every prefix-less shorthand - a separator and a number written without the prefix - that
-     * follows an id of the prefix in the same list, joined to it by a comma, a slash, an ampersand,
-     * {@code and} or {@code or}. A shorthand names an id the other checks cannot see, so it is never valid.
+     * Reports the prefix-less shorthand - a separator and a number written without the prefix - that
+     * directly follows an id of the prefix in the same list, joined to it by a comma, a slash, an ampersand,
+     * {@code and} or {@code or}. In a chain of shorthands after one id only the first is named, which is
+     * enough to fail the line. A shorthand names an id the other checks cannot see, so it is never valid.
      *
      * @param prefix the prefix to look for
      * @param source the repository-relative path of the scanned file

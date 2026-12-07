@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 
-How to run the benchmarks locally and view the generated reports in a browser. All commands in this guide run from the repository root.
+How to run the benchmarks locally and view the generated reports in a browser. All commands in this guide run from the repository root, except the alternative static servers, which run from the `gh-pages-ready/` directory.
 
 == Quick Start
 
