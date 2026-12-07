@@ -109,7 +109,7 @@ The `benchmark-jfr` profile runs `de.cuioss.sheriff.token.validation.benchmark.J
 * the include pattern of the `...benchmark.jfr.benchmarks` package
 * output directory `target/benchmark-jfr-results/`
 
-The fork, thread, iteration, time, include and output values listed above always win over the `jmh.*` system properties of the link:../benchmark-core/README.adoc[benchmark-core README], of which only `jmh.result.format` takes effect for this runner, although the required `jmh.*` properties must still be present and valid because `BenchmarkConfiguration.builder()` validates them before the overrides are applied (a missing or blank `jmh.include`, for example, fails the run).
+The fork, thread, iteration, time, include and output values listed above always win over the `jmh.*` system properties of the link:../benchmark-core/README.adoc[benchmark-core README], of which only `jmh.result.format` takes effect for this runner (leave it at JSON: report generation parses `micro-result.json` with `JmhBenchmarkConverter`, so any other format fails the run after the benchmarks have finished), although the required `jmh.*` properties must still be present and valid because `BenchmarkConfiguration.builder()` validates them before the overrides are applied (a missing or blank `jmh.include`, for example, fails the run).
 
 == Output Files
 

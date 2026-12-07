@@ -65,8 +65,9 @@ import java.util.concurrent.TimeUnit;
  * verify the signature again, however: a token whose signing key has left the loader's key sets
  * can stay accepted from the cache, while an uncached validation of the same token rejects it,
  * for as long as those other checks pass. The hit ends when the token expires, when it reaches
- * its issuer's maximum token age (the entry is then removed and the hit is rejected), when a
- * DPoP or custom rule rejects it, or when it is evicted.
+ * its issuer's maximum token age (the entry is then removed and the hit is rejected), or when it
+ * is evicted. A DPoP proof or custom validation rule that rejects a hit refuses only that request
+ * and leaves the entry cached.
  * <p>
  * The only hash-collision guard is {@link CachedToken#verifyToken(String)}, which compares the
  * stored raw token with the presented one on each hit.
