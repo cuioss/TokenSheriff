@@ -129,6 +129,11 @@ Audit Notary's specification.
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-14 (documentation baseline: review, consolidation, renumbering; runs first), PLAN-06, PLAN-02.
+  PLAN-02 also provides two engine primitives (folded there on 2026-12-07 from `consumer-seams-0-9-11-001`
+  and `-002`): step-up verification against a stored `acr`/`auth_time`, and a pushed (PAR) step-up
+  initiation, `StepUpHandler.initiatePushed`. SESSION-8 uses them and does not re-implement either. Use the
+  stored-session check to decide whether a live session already satisfies a challenge, and offer the PAR
+  path whenever login uses PAR.
 - Overlaps with: PLAN-05 and PLAN-06, inside the new module; strictly sequential.
 - Adjacent to: API Sheriff's `bff/cookie/` (stays there unless ADR-0032 moves it, in a separate plan).
 

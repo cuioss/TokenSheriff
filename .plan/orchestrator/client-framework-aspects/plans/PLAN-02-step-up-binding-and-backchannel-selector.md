@@ -26,6 +26,14 @@ Close three small engine gaps that session layers above the engine need.
    options record taking the expected issuer and `sub`. A mismatch is refused with a typed refusal. The
    comparison uses `MessageDigest.isEqual` over UTF-8 bytes. The existing unbound call keeps its exact
    behaviour.
+
+   **Plus verification against a stored session** (folded 2026-12-07 from `consumer-seams-0-9-11-001`): an
+   overload or options record that verifies a `StepUpChallenge` against a stored `acr` (nullable) and
+   `auth_time` (nullable `Instant`) instead of a fresh ID token, so a session layer can decide whether a
+   live session already satisfies an RFC 9470 challenge. It applies the SAME fail-closed rules and the
+   same clock-skew allowance as the ID-token path: a blank or unparseable `acr_values` is a constraint
+   that cannot be met, never "no constraint"; an absent `acr` or `auth_time` against a constraint is
+   refused. Share one implementation of the rules between the two paths, so they cannot drift.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-null-safety, pm-dev-java:javadoc
    - Persona: implementer
 2. **CLIENT-35.** A back-channel logout handling type in `token-sheriff-client`'s `logout` package. It
@@ -37,7 +45,9 @@ Close three small engine gaps that session layers above the engine need.
    Refusals pass through unchanged. Decide at outline whether the replay guard's capacity and window must
    become caller-configurable. The guard is package-private and owned by the validator today. Make it
    configurable only if a consumer needs a value other than the validator's. Never share one guard across
-   validators silently.
+   validators silently. Consumer input for that decision (2026-12-07, `consumer-seams-0-9-11-001`): API
+   Sheriff adopts the library `LogoutTokenValidator` unchanged and accepts its stricter checks, so no
+   consumer asks for leniency; build on the validator's behaviour as-is.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-null-safety, pm-dev-java:javadoc
    - Persona: implementer
 3. **ID-token groups accessor.** In `token-sheriff-validation`'s `IdTokenContent`. First confirm whether an
@@ -45,20 +55,36 @@ Close three small engine gaps that session layers above the engine need.
    is the typed accessor plus a test. If not, also add the mapping.
    - Skills: pm-dev-java:java-core, pm-dev-java:javadoc
    - Persona: implementer
-4. **Tests** for all three:
+4. **Tests** for deliverables 1-3 (deliverable 6 carries its own):
    - a match, a mismatched `sub` and a mismatched `iss`, timing-independent by construction;
+   - stored-session verification: satisfying `acr` and fresh `auth_time`; `acr` not demanded; absent `acr`;
+     blank `acr_values` (refused, unlike API Sheriff's copy); stale `auth_time` inside and outside the skew;
+     absent `auth_time` against `max_age`; the same inputs agreeing with the ID-token path;
    - selector by `sid` and by `sub`, a replayed token, an invalid token;
    - groups with a comma inside one element, an empty array, a missing claim.
    - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-testing
    - Persona: module-tester
 5. **Requirements and specification:** CLIENT-34 and CLIENT-35 in `doc/client/requirements.adoc` (check
-   the ids are free); the step-up and back-channel sections of
+   the ids are free; the stored-session check and the pushed step-up initiation are documented under
+   CLIENT-34's step-up section, not as new ids); the step-up and back-channel sections of
    `doc/client/specification/step-up-and-logout.adoc`; a cross-reference from VALIDATION-13.4 in
    `doc/validation/requirements.adoc`; and the test-mapping rows.
    - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation
    - Persona: documenter
+6. Step-up through PAR: `StepUpHandler.initiatePushed(...)` (folded 2026-12-07 from consumer-seams-0-9-11-002) pushes the step-up authorization request through `ParClient` and returns the browser redirect (`client_id` + `request_uri`, encoded with the library's encoder), mirroring `AuthorizationCodeFlow.authorizePushed`; refused with `PushedAuthorizationEndpointMissingException` when no PAR endpoint is advertised; the existing `initiate(...)` overloads keep their exact behaviour
+
+   Tests: the pushed redirect carries only `client_id` and `request_uri`; the pushed parameters carry the
+   challenge's `acr_values` and `max_age`; a missing PAR endpoint; an authorization endpoint that already
+   has a query. Today API Sheriff repeats this sequence and encodes with `URLEncoder`
+   (`ScopedEngineFlows.stepUp`); its PR #663 held the change back for want of this seam.
+   - Skills: pm-dev-java:java-core, pm-dev-java:java-null-safety, pm-dev-java:javadoc
+   - Persona: implementer
 
 **Done when:**
+
+- A pushed step-up initiation is covered by tests that fail at `cedbcc06`, and the front-channel
+  `StepUpHandler.initiate(...)` overloads hold at `cedbcc06` and after, their existing tests unchanged.
+- Stored-session step-up verification is covered by tests that fail at `cedbcc06`.
 
 - Subject-bound step-up refusal, the back-channel selector and the ID-token groups accessor are covered
   by tests that fail at `9c242518`.
@@ -88,6 +114,11 @@ Close three small engine gaps that session layers above the engine need.
 - OBSERVED: `ClaimValue` carries an `asList` field, and `AccessTokenContent.getGroups()` exists — read at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/claim/ClaimValue.java` § line 82.
 - HYPOTHESIS: `IdTokenContent` has no groups accessor, and an ID token's `groups` claim may not be mapped to `STRING_LIST` — confirm/refute at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/token/IdTokenContent.java` § class body and the ID-token claim-mapper configuration (verify-at-outline).
 - HYPOTHESIS: no logout-token handling exists in `token-sheriff-client` — confirm/refute at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/logout/` § package listing (leaf grep found only `EndSessionFlow`, `PostLogoutRedirectValidator`) (verify-at-outline).
+- OBSERVED: `StepUpResultVerifier`'s only public verification is `verify(StepUpChallenge, IdTokenContent)` (line 100); it fails closed on an `acr_values` that parses to no value and applies an injectable clock-skew allowance — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpResultVerifier.java` § `verify` (orchestrator, `cedbcc06`, 2026-12-07).
+- OBSERVED (consumer side): API Sheriff re-implements the step-up check against a stored session, treating a blank `acr_values` as no constraint and applying no skew — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/quarkus/BffRuntimeProducer.java` § `sessionSatisfiesChallenge` (lines 982-1001, API Sheriff `1dcfb3ed`, 2026-12-07).
+- OBSERVED: `StepUpHandler`'s public surface is two `initiate(...)` overloads and `verifyResult`, with no pushed variant; `AuthorizationCodeFlow.authorizePushed` exists at line 239 — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpHandler.java` § public methods (lines 92, 119, 156) (orchestrator, `cedbcc06`, 2026-12-07).
+- OBSERVED (consumer side): API Sheriff repeats the PAR sequence for step-up and builds the redirect with `URLEncoder` — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/login/ScopedEngineFlows.java` § `stepUp` (lines 236-256) and `pushedRedirect` (lines 335-345) (API Sheriff `1dcfb3ed`, 2026-12-07).
+- Split guard (2026-12-07): six deliverables, shipped unsplit by the operator's choice of placement. Deliverable 6 is a small addition in the same `flow` package and test directory as deliverable 1, so splitting it off would cost a full lane run for one method; see `epic.md` Decisions.
 
 ## Expected Surface
 
@@ -101,6 +132,7 @@ Close three small engine gaps that session layers above the engine need.
 - OBSERVED: `doc/client/specification/step-up-and-logout.adoc`
 - OBSERVED: `doc/validation/requirements.adoc`
 - OBSERVED: `doc/developer/test-impl-mapping.adoc`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpHandler.java`
 
 ## Dependencies and Sequencing
 
@@ -108,8 +140,12 @@ Close three small engine gaps that session layers above the engine need.
 - Overlaps with: PLAN-03 and PLAN-04 on `doc/client/requirements.adoc` and
   `doc/developer/test-impl-mapping.adoc`. PLAN-04 also touches the `logout` package and the
   step-up-and-logout specification. Run in sequence with both.
+- Overlaps with PLAN-11 on the flow tests directory (and PLAN-11 rewrites `ParClient`, which deliverable 6
+  uses unchanged); if PLAN-11 lands first, the pushed step-up request carries its `resource` parameters
+  through the shared builder.
 - Adjacent to: API Sheriff's step-up re-drive subject check (hand-off note in `epic.md`). This plan
-  provides the primitive; the gateway fix is API Sheriff's.
+  provides the primitive; the gateway fix is API Sheriff's. API Sheriff's `sessionSatisfiesChallenge` and
+  its step-up PAR sequence (`ScopedEngineFlows`) are replaced by deliverables 1 and 6 once released.
 
 ## Hand-Off Command
 

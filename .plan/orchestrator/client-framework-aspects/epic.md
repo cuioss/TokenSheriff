@@ -230,6 +230,22 @@ claims did not hold.
   `-006` (OOM under a disabled build server) routed to `/home/oliver/git/plan-marshall`'s `lessons-routing` inbox as
   `client-framework-aspects-013` to `-016`, under the 2026-11-24 standing rule. They reach that repository's `main` with its own
   `land`.
+- 2026-12-07 — **Inbox drain: three API Sheriff reuse findings from the `consumer-seams-0-9-11` epic, folded into PLAN-02
+  and PLAN-04 by the operator's choice of placement.** Every claim was corroborated at Token Sheriff `cedbcc06` and API
+  Sheriff `1dcfb3ed`. Disposition per message:
+  - `-001` -> PLAN-02 deliverable 1: step-up verification against a stored `acr`/`auth_time`, with the same fail-closed
+    rules and skew as the ID-token path. The CLIENT-35 note (API Sheriff adopts `LogoutTokenValidator` unchanged, no
+    leniency wanted) goes onto deliverable 2's guard-configurability question.
+  - `-002` -> PLAN-02 deliverable 6 (new): `StepUpHandler.initiatePushed`. The sender addressed it to PLAN-07, but the
+    primitive is engine code in `flow/`; PLAN-07's dependency note now tells SESSION-8 to use it.
+  - `-003` -> PLAN-04: the surviving refresh token goes on deliverable 1 (CLIENT-32 table / `RefreshRedemption`), and a new
+    deliverable 7 adds the `RotationResult` granted-scope set and the `EndSessionFlow` state generator.
+
+  The operator rejected two alternatives: a new PLAN-17 for the three helpers, and putting PAR step-up into PLAN-07.
+  Split guard: PLAN-02 (6) and PLAN-04 (7) ship unsplit, recorded in each spec's Claim Labels. Each addition is a
+  few lines in a package the plan already changes, so splitting would only add lane runs. Surfaces were updated in the
+  same act (`corpus surfaces`: PLAN-02 11 entries, PLAN-04 17). Largest staged plan is now PLAN-04, with 7 deliverables.
+  Consequence: PLAN-04's two helpers wait behind PLAN-01 (ADR-0032), like the rest of PLAN-04.
 
 ## Consumer hand-off notes
 
@@ -277,8 +293,30 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   Confirm or refute at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/reserved/CallbackEndpoint.java`
   § subject comparison (:415) and destroy-then-bind (:516). CLIENT-34 (PLAN-02) gives it the
   constant-time primitive.
+- **API Sheriff, deletable once PLAN-02 and PLAN-04 are released** (findings from `consumer-seams-0-9-11`, 2026-12-07):
+  - `BffRuntimeProducer.sessionSatisfiesChallenge` → PLAN-02 deliverable 1. This also closes the gateway's looser
+    rules: a blank `acr_values` and no skew.
+  - The step-up PAR sequence in `ScopedEngineFlows.stepUp` and `pushedRedirect` → PLAN-02 deliverable 6. This
+    unblocks the change its PR #663 held back.
+  - `TokenRefreshCoordinator.refreshedActiveScopes` and `liveRefreshToken`, and `RpInitiatedLogout.newState` →
+    PLAN-04 deliverables 1 and 7.
 
 ## Open Defects
+
+- **Every spec's `Depends on:` declaration is unreadable to the parser** (found 2026-12-07 during the inbox drain).
+  `corpus dependencies` reports `dependency_status: unreadable` and admission `indeterminate` for all 16 specs, PLAN-01
+  to PLAN-16. The bullets carry prose after the ids, for example `- Depends on: PLAN-14 (documentation baseline: ...)`.
+  `next`'s dependency admission therefore fails closed on every candidate instead of sequencing on the declared ids.
+  Remedy: the planned `cleanup` rewrites each bullet to the machine-read form (the plan ids, with the prose moved to
+  its own bullet), then re-runs `corpus dependencies`. Retire the entry when its `admission_tally` shows no
+  `indeterminate` caused by an unreadable declaration.
+- **Tool defects seen during the 2026-12-07 drain (plan-marshall 0.1.2250, not this epic's code):**
+  - `corpus append-deliverable` wrote its Done-when clause onto the `**Done when:**` heading line, joined with `; `,
+    instead of adding a bullet. Fixed by hand in PLAN-02 and PLAN-04.
+  - `corpus spec-skills` fails with `internal_error: No module named 'extension_base'`, so the emit verdict could not
+    be read. The new deliverables reuse skills already declared in the same specs.
+
+  Route both to plan-marshall's `lessons-routing` at the next `lessons` sweep.
 
 - **Incomplete landing: `plan-12-documentation-review-consolidation-009.md`** (PLAN-12, 2026-11-24).
   `inbox landing-check` reported `complete: false`; missing keys: `unresolved_review_threads`,

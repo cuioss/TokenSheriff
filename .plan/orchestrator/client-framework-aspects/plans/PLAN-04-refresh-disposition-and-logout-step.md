@@ -35,6 +35,12 @@ decision (PLAN-01, question 2).
    `dispose(Kind | WriteOutcome)`. Its rows must reproduce `TokenLifecycleManager`'s current switch
    exactly for the four kinds, unless the reconciliation deliberately changes a row. A deliberate change
    is named in the PR and in ADR-0032's follow-up note.
+
+   **Plus the surviving refresh token** (folded 2026-12-07 from `consumer-seams-0-9-11-003`, item 2): the
+   table, or `RefreshRedemption` (for example `liveToken(presented)`), also answers WHICH refresh token is
+   still live after the failure: the presented one when it was not burned, the rotated successor when
+   one is known, none otherwise. That way the disposition and the token to revoke come from one place.
+   API Sheriff derives it itself today (`TokenRefreshCoordinator` § `liveRefreshToken`).
    - Skills: pm-dev-java:java-core, pm-dev-java:java-null-safety, pm-dev-java:javadoc
    - Persona: implementer
 2. **`TokenLifecycleManager` reads the published table** instead of its private switch. Its behaviour is
@@ -52,8 +58,11 @@ decision (PLAN-01, question 2).
    - Skills: pm-dev-java:java-core, pm-dev-java-cui:cui-logging, pm-dev-java:javadoc
    - Persona: implementer
 4. **Tests:**
-   - every table row;
+   - every table row, including the surviving token for rotated, not-rotated and rotation-unknown
+     redemptions;
    - the manager's preserved edges;
+   - the granted-scope set (several scopes, repeated whitespace, an empty string, an absent `scope`) and
+     the generated logout state (non-blank, URL-safe, distinct across calls);
    - the logout step on revocation success, failure, an unsupported endpoint, no end-session endpoint,
      and a second failure (logged at DEBUG).
    - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-testing, pm-dev-java-cui:cui-http-testing
@@ -62,7 +71,9 @@ decision (PLAN-01, question 2).
    - CLIENT-32 and CLIENT-33 in `doc/client/requirements.adoc`;
    - the refresh section of `doc/client/specification/token-handling.adoc` and the logout section of
      `doc/client/specification/step-up-and-logout.adoc`;
-   - log rows in `doc/LogMessages.adoc` and test-mapping rows.
+   - log rows in `doc/LogMessages.adoc` and test-mapping rows;
+   - deliverable 7's two helpers, under the existing scope-reconciliation passage of `token-handling.adoc`
+     and the logout section of `step-up-and-logout.adoc` (no new requirement ids).
    - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation
    - Persona: documenter
 6. **Residual refresh-classification documentation defects** (folded 2026-11-24 from PLAN-15's landing; the
@@ -79,8 +90,19 @@ decision (PLAN-01, question 2).
      client gets no retry and a `5xx` stays pre-redemption.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
+7. Two consumer helpers (folded 2026-12-07 from consumer-seams-0-9-11-003): a parsed granted-scope `Set<String>` accessor on `RotationResult` (whitespace-split per RFC 6749 §3.3; an absent `scope` stays distinguishable from an empty set, matching `ScopeDelta.UNDECLARED`), and a `state` generator on `EndSessionFlow` (same `SecureRandom` strength as `FlowContext`) so a caller no longer mints logout state itself; the caller-supplied `buildLogoutRedirect(..., state)` keeps its exact behaviour.
+   The CLIENT-33 logout step (deliverable 3) uses the generator when its caller supplies no state.
+   Consumers today: API Sheriff's `TokenRefreshCoordinator` § `refreshedActiveScopes` and
+   `RpInitiatedLogout` § `newState`. Its tests are listed under deliverable 4.
+   - Skills: pm-dev-java:java-core, pm-dev-java:java-null-safety, pm-dev-java:javadoc
+   - Persona: implementer
 
 **Done when:**
+
+- The granted-scope set accessor and the logout state generator are covered by tests that fail at
+  `cedbcc06`; `RotationResult.grantedScope()` and `EndSessionFlow.buildLogoutRedirect` hold at `cedbcc06`
+  and after, their existing tests unchanged.
+- The surviving-token answer is covered by tests that fail at `cedbcc06`.
 
 - The published table and the logout step are covered by tests that fail at `9c242518`.
 - `TokenLifecycleManager`'s refresh-refusal behaviour holds at `9c242518` and after: its existing
@@ -117,6 +139,11 @@ decision (PLAN-01, question 2).
 - OBSERVED: `RefreshFlow.classify`'s documented domain reads "exactly two sources: refusals raised inside the refresh exchange, and the refresh-token family refusal" — read at `doc/client/specification/token-handling.adoc:114-115` at `0545cffd` (orchestrator, 2026-11-24).
 - OBSERVED: the DPoP nonce retry happens only for a DPoP sender constraint, with a non-blank header free of CR/LF/NUL, and never after an `invalid_scope` answer — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:253-265` and `:592-599` at `0545cffd`; ADR-0010 states it without those conditions at `doc/adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc:63-66`.
 - HYPOTHESIS: the refusal-kind table at `token-handling.adoc:118-120` still hardcodes four kinds with no control (the PLAN-15 lane's report, `landings/PLAN-15.md`) — confirm/refute by reading the table against `RefreshFailureClassification.Kind` (verify-at-outline).
+- OBSERVED: `RotationResult` exposes the granted scope only as the raw `String grantedScope` beside `ScopeDelta` — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/RotationResult.java` § record header (lines 74-78) (orchestrator, `cedbcc06`, 2026-12-07).
+- OBSERVED: `RefreshRedemption(rotatedRefreshToken, rotationKnown)` offers `presentedTokenBurned()` but no surviving-token answer — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshRedemption.java` § lines 69, 138 (orchestrator, `cedbcc06`, 2026-12-07).
+- OBSERVED: `EndSessionFlow.buildLogoutRedirect` requires a caller-supplied non-blank `state`, while `FlowContext` mints login state from its own `SecureRandom` — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/logout/EndSessionFlow.java` § lines 112-116 and `FlowContext.java` § line 55 (orchestrator, `cedbcc06`, 2026-12-07).
+- OBSERVED (consumer side): API Sheriff consumes `disposition.liveRefreshToken()` and mints its logout state itself — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/refresh/TokenRefreshCoordinator.java` § lines 516, 758 and `bff/logout/RpInitiatedLogout.java` § `newState` (lines 366-370) (API Sheriff `1dcfb3ed`, 2026-12-07).
+- Split guard (2026-12-07): seven deliverables, shipped unsplit by the operator's choice of placement (`epic.md` Decisions). Deliverable 7 is two accessors of a few lines each; deliverable 6 is documentation.
 - Verify-first clause: the revoked token set at logout is ADR-0032's decision. If PLAN-01 has not landed, stop.
 
 ## Expected Surface
@@ -125,6 +152,8 @@ decision (PLAN-01, question 2).
 - HYPOTHESIS: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/RefreshDisposition.java` — new type (verify-at-outline)
 - HYPOTHESIS: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/logout/LogoutStep.java` — new type (verify-at-outline)
 - OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/ClientLogMessages.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshRedemption.java`
+- OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/RefreshRedemptionTest.java`
 - OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/lifecycle/`
 - OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/logout/`
 - OBSERVED: `doc/client/requirements.adoc`
@@ -133,14 +162,17 @@ decision (PLAN-01, question 2).
 - OBSERVED: `doc/adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc`
 - OBSERVED: `doc/LogMessages.adoc`
 - OBSERVED: `doc/developer/test-impl-mapping.adoc`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/RotationResult.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/logout/EndSessionFlow.java`
+- OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/token/`
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-14 (documentation baseline: review, consolidation, renumbering; runs first), PLAN-01 (logout revocation rule).
 - Overlaps with: PLAN-02 (logout tests directory, step-up-and-logout specification, requirements, test
   mapping) and PLAN-03 (requirements, log messages, test mapping). Run in sequence.
-- Adjacent to: `lifecycle/RevocationClient.java` and `logout/EndSessionFlow.java`, which are used
-  unchanged. PLAN-06 (SESSION-5 and SESSION-6) consumes both rules.
+- Adjacent to: `lifecycle/RevocationClient.java`, which is used unchanged. (`logout/EndSessionFlow.java`
+  is now on the surface, as of the 2026-12-07 fold: deliverable 7 adds its state generator.) PLAN-06 (SESSION-5 and SESSION-6) consumes both rules.
 
 ## Hand-Off Command
 
