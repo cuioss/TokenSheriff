@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.sheriff.token.quarkus.observability.ObservedValidatorResolver;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.IssuerStatusView;
+import de.cuioss.sheriff.token.validation.jwks.JwksLoadState;
 import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
 import de.cuioss.tools.logging.CuiLogger;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -30,6 +31,7 @@ import org.eclipse.microprofile.health.HealthCheck;
 import org.eclipse.microprofile.health.HealthCheckResponse;
 import org.eclipse.microprofile.health.HealthCheckResponseBuilder;
 import org.eclipse.microprofile.health.Readiness;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -60,7 +62,15 @@ import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.WAR
  * <p>
  * {@value JwtPropertyKeys.HEALTH.JWKS#DISCLOSE_ISSUER}{@code =false} omits the
  * {@code issuer.N.url} entry of every reported issuer, configured or external, so the payload
- * carries only the per-issuer JWKS type and status, the counts and the readiness verdict.
+ * carries only the per-issuer JWKS type, status and load state, the counts and the readiness verdict.
+ * </p>
+ * <p>
+ * Every reported issuer, configured or external, also carries {@code issuer.N.loadState}: {@code LOADED}
+ * when its loader status is {@code OK}, {@code DEGRADED} when it is not but a usable key set was installed
+ * before, and {@code NEVER_LOADED} otherwise, which includes an issuer without a loader. The value is read
+ * from the loader's load history without fetching. When reading an issuer's status fails, the key is omitted
+ * and the issuer is reported {@code DOWN}. The load state does not change the {@code UP}/{@code DOWN} rule,
+ * which stays the loader status being {@code OK}.
  * </p>
  *
  * @since 1.0
@@ -181,7 +191,49 @@ public class JwksEndpointHealthCheck implements HealthCheck {
         }
     }
 
-    private record EndpointResult(String issuer, String jwksType, LoaderStatus status) {
+    /**
+     * The load state reported as {@code issuer.N.loadState}: it separates an issuer whose key source never
+     * installed a usable key set from one that did and is now degraded.
+     */
+    private enum LoadState {
+        /** The loader status is {@link LoaderStatus#OK}. */
+        LOADED,
+        /** The loader status is not {@link LoaderStatus#OK}, but a usable key set was installed before. */
+        DEGRADED,
+        /** The loader status is not {@link LoaderStatus#OK}, and no usable key set was ever installed. */
+        NEVER_LOADED;
+
+        /**
+         * Derives the load state of one issuer from its key source's load history and its loader status.
+         * Configured and external issuers both pass through this one rule.
+         *
+         * @param source the load history of the issuer's key source, {@code null} when the issuer has no
+         *               loader, which reads as never loaded
+         * @param status the loader status read for the issuer
+         * @return {@link #LOADED} when {@code status} is {@link LoaderStatus#OK}, {@link #DEGRADED} when it
+         * is not but {@code source} was ever loaded, {@link #NEVER_LOADED} otherwise
+         */
+        static LoadState of(@Nullable JwksLoadState source, LoaderStatus status) {
+            if (status == LoaderStatus.OK) {
+                return LOADED;
+            }
+            if (source != null && source.isEverLoaded()) {
+                return DEGRADED;
+            }
+            return NEVER_LOADED;
+        }
+    }
+
+    /**
+     * The reading of one issuer.
+     *
+     * @param issuer    the issuer identifier
+     * @param jwksType  the JWKS source type
+     * @param status    the loader status
+     * @param loadState the load state, {@code null} when the status read itself failed, which omits the
+     *                  {@code loadState} key
+     */
+    private record EndpointResult(String issuer, String jwksType, LoaderStatus status, @Nullable LoadState loadState) {
 
         /**
          * Creates an EndpointResult from an issuer configuration.
@@ -198,16 +250,17 @@ public class JwksEndpointHealthCheck implements HealthCheck {
                 if (jwksLoader == null) {
                     LoaderStatus status = LoaderStatus.UNDEFINED;
                     LOGGER.debug("JWKS loader status for issuer %s: %s (loader not initialized)", issuer, status);
-                    return new EndpointResult(issuer, "none", status);
+                    return new EndpointResult(issuer, "none", status, LoadState.of(null, status));
                 }
 
                 LoaderStatus status = jwksLoader.getLoaderStatus();
                 LOGGER.debug("JWKS loader status for issuer %s: %s", issuer, status);
 
-                return new EndpointResult(issuer, jwksLoader.getJwksType().toString(), status);
+                return new EndpointResult(issuer, jwksLoader.getJwksType().toString(), status,
+                        LoadState.of(jwksLoader, status));
             } catch (IllegalStateException | IllegalArgumentException e) {
                 logLoaderCheckFailure(issuer, e);
-                return new EndpointResult(issuer, "none", LoaderStatus.ERROR);
+                return new EndpointResult(issuer, "none", LoaderStatus.ERROR, null);
             }
         }
 
@@ -223,10 +276,10 @@ public class JwksEndpointHealthCheck implements HealthCheck {
             try {
                 LoaderStatus status = view.loaderStatus();
                 LOGGER.debug("JWKS loader status for issuer %s: %s", issuer, status);
-                return new EndpointResult(issuer, view.jwksType().toString(), status);
+                return new EndpointResult(issuer, view.jwksType().toString(), status, LoadState.of(view, status));
             } catch (IllegalStateException | IllegalArgumentException e) {
                 logLoaderCheckFailure(issuer, e);
-                return new EndpointResult(issuer, "none", LoaderStatus.ERROR);
+                return new EndpointResult(issuer, "none", LoaderStatus.ERROR, null);
             }
         }
 
@@ -257,6 +310,9 @@ public class JwksEndpointHealthCheck implements HealthCheck {
             }
             responseBuilder.withData(prefix + "jwksType", jwksType);
             responseBuilder.withData(prefix + "status", up ? STATUS_UP : STATUS_DOWN);
+            if (loadState != null) {
+                responseBuilder.withData(prefix + "loadState", loadState.name());
+            }
         }
 
         /**

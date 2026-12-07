@@ -44,6 +44,8 @@ import java.util.concurrent.TimeUnit;
 
 import static org.awaitility.Awaitility.await;
 import static org.easymock.EasyMock.createNiceMock;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.replay;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -212,6 +214,8 @@ class JwksEndpointHealthCheckTest {
                 "Should contain status for issuer.0");
         assertEquals("DOWN", data.get("issuer.0.status"),
                 "Status should be DOWN");
+        assertFalse(data.containsKey("issuer.0.loadState"),
+                "a failed loader check reports no load state");
     }
 
     @Test
@@ -402,6 +406,98 @@ class JwksEndpointHealthCheckTest {
                         "positive control: the default discloses the configured issuer identifier"));
     }
 
+    @Test
+    @DisplayName("issuer.N.loadState is LOADED for an OK loader, whatever its load history, and adds only that key")
+    void loadStateLoadedForConfiguredIssuer() {
+        IssuerConfig everLoaded = configuredIssuer("loaded-issuer", new LoadHistoryJwksLoader(LoaderStatus.OK, true));
+        IssuerConfig noHistory = configuredIssuer("ok-without-history",
+                new LoadHistoryJwksLoader(LoaderStatus.OK, false));
+
+        HealthCheckResponse response = new JwksEndpointHealthCheck(observing(everLoaded, noHistory), 30).call();
+
+        Map<String, Object> data = response.getData().orElseThrow();
+        assertAll("configured issuers, loaded",
+                () -> assertEquals(HealthCheckResponse.Status.UP, response.getStatus()),
+                () -> assertEquals("LOADED", data.get("issuer.0.loadState")),
+                () -> assertEquals("LOADED", data.get("issuer.1.loadState"),
+                        "an OK loader is LOADED even when it reports no load history"),
+                () -> assertEquals("UP", data.get("issuer.0.status")),
+                () -> assertEquals("UP", data.get("issuer.1.status")),
+                () -> assertEquals("READY", data.get("readiness")),
+                () -> assertEquals("COMPLETE", data.get("loading")),
+                () -> assertEquals(Set.of("checkedEndpoints", "readiness", "loading",
+                        "issuer.0.url", "issuer.0.jwksType", "issuer.0.status", "issuer.0.loadState",
+                        "issuer.1.url", "issuer.1.jwksType", "issuer.1.status", "issuer.1.loadState"),
+                        data.keySet(), "loadState is the only key added to the existing payload"));
+    }
+
+    @Test
+    @DisplayName("issuer.N.loadState is DEGRADED for a failing loader that loaded before, and the check stays DOWN")
+    void loadStateDegradedForConfiguredIssuer() {
+        IssuerConfig degraded = configuredIssuer("degraded-issuer",
+                new LoadHistoryJwksLoader(LoaderStatus.ERROR, true));
+
+        HealthCheckResponse response = new JwksEndpointHealthCheck(observing(degraded), 30).call();
+
+        Map<String, Object> data = response.getData().orElseThrow();
+        assertAll("configured issuer, degraded",
+                () -> assertEquals(HealthCheckResponse.Status.DOWN, response.getStatus()),
+                () -> assertEquals("DEGRADED", data.get("issuer.0.loadState")),
+                () -> assertEquals("DOWN", data.get("issuer.0.status")),
+                () -> assertEquals("memory", data.get("issuer.0.jwksType")),
+                () -> assertEquals("degraded-issuer", data.get("issuer.0.url")),
+                () -> assertEquals("NOT_READY", data.get("readiness")),
+                () -> assertEquals("COMPLETE", data.get("loading")));
+    }
+
+    @Test
+    @DisplayName("issuer.N.loadState is NEVER_LOADED for a loader that never loaded, failing or still loading")
+    void loadStateNeverLoadedForConfiguredIssuer() {
+        IssuerConfig loading = configuredIssuer("loading-issuer",
+                new LoadHistoryJwksLoader(LoaderStatus.UNDEFINED, false));
+        IssuerConfig failing = configuredIssuer("failing-issuer",
+                new LoadHistoryJwksLoader(LoaderStatus.ERROR, false));
+
+        HealthCheckResponse response = new JwksEndpointHealthCheck(observing(loading, failing), 30).call();
+
+        Map<String, Object> data = response.getData().orElseThrow();
+        assertAll("configured issuers, never loaded",
+                () -> assertEquals(HealthCheckResponse.Status.DOWN, response.getStatus()),
+                () -> assertEquals("NEVER_LOADED", data.get("issuer.0.loadState")),
+                () -> assertEquals("NEVER_LOADED", data.get("issuer.1.loadState")),
+                () -> assertEquals("DOWN", data.get("issuer.0.status")),
+                () -> assertEquals("DOWN", data.get("issuer.1.status")),
+                () -> assertEquals("NOT_READY", data.get("readiness")),
+                () -> assertEquals("IN_PROGRESS", data.get("loading")));
+    }
+
+    @Test
+    @DisplayName("An issuer without a loader reports issuer.N.loadState NEVER_LOADED")
+    void loadStateNeverLoadedWithoutLoader() {
+        IssuerConfig withoutLoader = createNiceMock(IssuerConfig.class);
+        expect(withoutLoader.getIssuerIdentifier()).andReturn("issuer-without-loader").anyTimes();
+        expect(withoutLoader.getJwksLoader()).andReturn(null).anyTimes();
+        replay(withoutLoader);
+
+        HealthCheckResponse response = new JwksEndpointHealthCheck(observing(withoutLoader), 30).call();
+
+        Map<String, Object> data = response.getData().orElseThrow();
+        assertAll("configured issuer without loader",
+                () -> assertEquals(HealthCheckResponse.Status.DOWN, response.getStatus()),
+                () -> assertEquals("NEVER_LOADED", data.get("issuer.0.loadState")),
+                () -> assertEquals("none", data.get("issuer.0.jwksType")),
+                () -> assertEquals("DOWN", data.get("issuer.0.status")),
+                () -> assertEquals("IN_PROGRESS", data.get("loading")));
+    }
+
+    private static IssuerConfig configuredIssuer(String identifier, JwksLoader loader) {
+        return IssuerConfig.builder()
+                .issuerIdentifier(identifier)
+                .jwksLoader(loader)
+                .audienceValidationDisabled(true)
+                .build();
+    }
+
     /**
      * Pins a resolver to the property-configured outcome over the supplied issuer configurations.
      */
@@ -492,6 +588,47 @@ class JwksEndpointHealthCheckTest {
         @Override
         public LoaderStatus getLoaderStatus() {
             return status;
+        }
+    }
+
+    /**
+     * In-memory JwksLoader reporting a fixed status and a fixed load history.
+     */
+    private record LoadHistoryJwksLoader(LoaderStatus status, boolean everLoaded) implements JwksLoader {
+
+        @Override
+        public Optional<KeyInfo> getKeyInfo(String kid) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Set<String> getKeyIds() {
+            return Set.of();
+        }
+
+        @Override
+        public JwksType getJwksType() {
+            return JwksType.MEMORY;
+        }
+
+        @Override
+        public Optional<String> getIssuerIdentifier() {
+            return Optional.empty();
+        }
+
+        @Override
+        public CompletableFuture<LoaderStatus> initJWKSLoader(@NonNull SecurityEventCounter securityEventCounter) {
+            return CompletableFuture.completedFuture(status);
+        }
+
+        @Override
+        public LoaderStatus getLoaderStatus() {
+            return status;
+        }
+
+        @Override
+        public boolean isEverLoaded() {
+            return everLoaded;
         }
     }
 }

@@ -596,8 +596,9 @@ public final class JwtPropertyKeys {
          * <p>
          * A set value lets a key lookup that misses the installed and retired key sets schedule at most one
          * background JWKS fetch per window for this issuer. The lookup itself performs no I/O and does not
-         * wait, so the token that triggered the fetch is still rejected; a later token with the same
-         * {@code kid} resolves once the fetched key set, holding that {@code kid}, has been installed.
+         * wait, so the token that triggered the fetch is still rejected. The fetched key set is installed
+         * when it adds a key id that the installed and retired-in-grace key sets lack, and a later token
+         * with that {@code kid} resolves once an installed key set holds it.
          * </p>
          * <p>
          * The value must be a whole number of seconds from {@code 5} to {@code 3600}. An unparseable,
