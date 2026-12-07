@@ -77,9 +77,13 @@ the application still owns.
 ## Claim Labels
 
 - OBSERVED: the integration-test module and an e2e Playwright module exist under the quarkus parent — read at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/` and `token-sheriff-quarkus-parent/e-2-e-playwright/` § directory listing (orchestrator ls 2026-11-23).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `token-sheriff-quarkus-integration-tests/` and `e-2-e-playwright/` exist under token-sheriff-quarkus-parent
 - OBSERVED: Audit Notary's ITs against Keycloak cover cookie flags, logout, CSRF and the return address — read at `Audit-Notary/integration-tests/src/test/java/` § `WebLoginIT`, `LogoutIT`, `CsrfIT`, `ReturnAddressIT` (leaf report). They are the model for the flows, not code to copy.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary integration tests WebLoginIT LogoutIT CsrfIT ReturnAddressIT exist
 - HYPOTHESIS: the integration tests already run a Keycloak realm that can be extended with a back-channel logout client and an `acr` level — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/` § the realm import file (verify-at-outline).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Keycloak realm imports in `token-sheriff-quarkus-integration-tests/src/main/docker/keycloak/`; no back-channel logout URL or acr mapping yet
 - HYPOTHESIS: the integration-test application is already built natively in CI — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/pom.xml` § native profile (verify-at-outline).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: integration-tests workflow runs `verify -Pmulti-idp-tests`; profile (pom.xml l.417) includes `build-native-if-needed` (l.488)
 
 ## Expected Surface
 
@@ -89,7 +93,8 @@ the application still owns.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14 (documentation baseline: review, consolidation, renumbering; runs first), PLAN-09, PLAN-07.
+- Depends on: PLAN-14, PLAN-09, PLAN-07
+- Sequencing note: PLAN-14 is the documentation baseline and runs first.
 - Overlaps with: none of the staged specs on resolved paths. PLAN-09 shares `doc/bff/` and is already
   sequenced.
 - Adjacent to: `token-sheriff-quarkus-parent/e-2-e-playwright/` (left untouched unless the outline finds

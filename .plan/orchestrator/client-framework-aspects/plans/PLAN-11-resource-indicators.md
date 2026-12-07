@@ -122,12 +122,19 @@ decision, 2026-11-23). They wait for the gateway spike.
 ## Claim Labels
 
 - OBSERVED: the engine sends no `resource` parameter anywhere; a fixed-string search for `"resource"` and `RFC 8707` over `token-sheriff-client/src/main/java` and for `8707` over `doc/client` returned nothing — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationRequestBuilder.java` § request parameters (orchestrator search 2026-11-23).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: no resource / RFC 8707 match in token-sheriff-client/src/main/java or doc/client
 - OBSERVED: per-call authorization options exist for scopes, response mode and prompt — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationRequestOptions.java` § fields `scopes`, `responseMode`, `prompt`.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `AuthorizationRequestOptions` Javadoc 34-40: scopes, responseMode, prompt per call
 - OBSERVED: `RefreshFlow` already has a per-call scope override `refresh(ProviderMetadata, String, List<String>)` — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFlow.java` § line 241.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `RefreshFlow.refresh(ProviderMetadata, String, List<String>)` public at 241
 - OBSERVED: front-channel endpoints pass an https-only scheme policy that never echoes the untrusted value — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/EndpointSchemePolicy.java` § class Javadoc.
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `EndpointSchemePolicy` https-only unless allowInsecureHttp; refusal names the label, never the URL
 - OBSERVED: Audit Notary's gateway concept requires `resource` on every authorization and token request, citing MCP revision 2026-07-28 — read at `Audit-Notary/doc/concepts/local-mcp-gateway.adoc` § 4.3 "Resource and issuer" (line 179).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary `local-mcp-gateway.adoc` line 183 (was 179): resource sent on every authorization and token request per MCP 2026-07-28
 - HYPOTHESIS: the token-error mapping can carry `invalid_target` as one more typed refusal, without a new exception hierarchy — confirm/refute at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java` § error mapping (see `TokenEndpointClientErrorMappingTest`) (verify-at-outline).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `TokenEndpointClient` maps typed refusals (InvalidScopeException, ClientAuthenticationFailedException); `TokenEndpointClientErrorMappingTest` exists
 - HYPOTHESIS: the Quarkus client configuration maps per-client lists the same way it maps scopes — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/config/ClientConfigMapper.java` § scopes mapping (verify-at-outline).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `ClientConfigMapper.resolveScopes` line 313 reads a per-client list via getOptionalValues
 
 ## Expected Surface
 
@@ -148,7 +155,8 @@ decision, 2026-11-23). They wait for the gateway spike.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14 (documentation baseline: review, consolidation, renumbering; runs first). Otherwise none. No ADR-0032 question touches it, so it may run before PLAN-01 lands.
+- Depends on: PLAN-14
+- Sequencing note: PLAN-14 is the documentation baseline and runs first. Nothing else is required; no ADR-0032 question touches this plan, so it may run before PLAN-01 lands.
 - Overlaps with:
   - PLAN-02: the flow tests directory, the requirements and the test mapping.
   - PLAN-03: the requirements, `retrieval-flow.adoc` and the test mapping.

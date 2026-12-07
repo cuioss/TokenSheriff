@@ -1,7 +1,7 @@
 {
   "kind": "orchestrator",
   "title": "Token Sheriff 0.9.11: library seams that retire API Sheriff's remaining copies",
-  "phase": "orchestrating",
+  "phase": "closed",
   "workstreams": [
     {
       "id": "WS-01",

@@ -1,11 +1,11 @@
 {
-  "id": "PLAN-03",
-  "slug": "sanitiser-hardening-and-json-escaping",
-  "workstream": "WS-02",
+  "id": "PLAN-18",
+  "slug": "challenge-parser-and-key-material-seams",
+  "workstream": "WS-06",
   "status": "staged",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "",
   "pr": "",
   "landing": "",
-  "seq": 3
+  "seq": 18
 }

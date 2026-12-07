@@ -116,12 +116,19 @@ already implements this and is Quarkus-free. Drop its gateway-only fields (`acti
 ## Claim Labels
 
 - OBSERVED: API Sheriff's `bff` package is Quarkus-free except `jakarta.inject.Singleton` in `bff/runtime/GatewayJson.java` — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/` § imports (orchestrator grep 2026-11-23).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `bff/runtime/GatewayJson.java` line 47 is the only jakarta/io.quarkus/io.vertx/org.eclipse import under `bff/`: `jakarta.inject.Singleton`
 - OBSERVED: API Sheriff's defaults are TTL 3600 s, idle 1800 s, total 10,000, per subject 10 — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/config/model/OidcConfig.java` § lines 347-369 (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `OidcConfig.java` § DEFAULT_TTL_SECONDS=3600 (l.346), DEFAULT_IDLE_TIMEOUT_SECONDS=1800 (l.353), DEFAULT_MAX_SESSIONS=10_000 (l.360), DEFAULT_MAX_SESSIONS_PER_SUBJECT=10 (l.368)
 - OBSERVED: API Sheriff's `SessionRecord` holds raw tokens and gateway scope fields, not `TokenLifecycleManager` — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/session/SessionRecord.java` § fields (leaf report; 0 `TokenLifecycleManager` matches by orchestrator grep).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `SessionRecord.java` record components hold access/refresh/id tokens plus active/granted scopes; no `TokenLifecycleManager` use under api-sheriff/src/main/java
 - OBSERVED: Audit Notary puts the internal session id into the cookie and renews it on refused requests — read at `Audit-Notary/audit-notary/src/main/java/de/cuioss/notary/audit/web/RequestGate.java` § `api` / `session()` (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary `AuthResource.java` l.117 `Cookies.sessionCookie(session().id())`; `RequestGate.api` l.92 calls `sessions.use(cookie)` before the CSRF refusal
 - OBSERVED: a new top-level module needs a root `<module>`, a BOM entry and a parent of `token-sheriff-parent` — read at `pom.xml` § `<modules>` and `bom/pom.xml` § `dependencyManagement` (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: root `pom.xml` modules (l.26-30) bom, validation, client, quarkus-parent; `bom/pom.xml` artifacts l.55-75; parent `token-sheriff-parent`
 - HYPOTHESIS: "tokens through `TokenLifecycleManager`" is feasible without a second store, because `TokenStore` is an SPI keyed by session id — confirm/refute at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenStore.java` § interface methods (verify-at-outline; moot if ADR-0032 chose a session-owned record).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `lifecycle/TokenStore.java` l.39 public SPI keyed by `sessionId` (store/retrieve/remove/update l.47-82)
 - Verify-first clause: re-ground the whole spec against the merged ADR-0032 before scoping.
+  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause against ADR-0032, which does not exist yet at cedbcc06 (doc/adr stops at 0031); settled at outline after PLAN-01
 
 ## Expected Surface
 
@@ -135,7 +142,8 @@ already implements this and is Quarkus-free. Drop its gateway-only fields (`acti
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14 (documentation baseline: review, consolidation, renumbering; runs first), PLAN-01 (ADR-0032).
+- Depends on: PLAN-14, PLAN-01
+- Sequencing note: PLAN-14 is the documentation baseline and runs first; PLAN-01 is ADR-0032.
 - Overlaps with: PLAN-06 and PLAN-07, inside the new module, which the gate cannot see; run strictly
   before them. Also PLAN-08 on `bom/pom.xml`.
 - Adjacent to: `token-sheriff-client/.../lifecycle/` (used, not changed); API Sheriff `bff/session/`

@@ -84,11 +84,17 @@ cause enum of SESSION-7 is new design: API Sheriff's listener has no cause.
 ## Claim Labels
 
 - OBSERVED: API Sheriff's refresh coordinator implements single-flight (`inFlight` map), a 5 s back-off (`PRE_REDEMPTION_RETRY_BACKOFF`), `MAX_BACKOFF_ENTRIES = 10_000`, and `MAX_CONCURRENT_REVOCATIONS = 64` — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/refresh/TokenRefreshCoordinator.java` § lines 206-232 (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `TokenRefreshCoordinator.java` § `inFlight` l.344; PRE_REDEMPTION_RETRY_BACKOFF=5s l.284; MAX_BACKOFF_ENTRIES=10_000 l.303; MAX_CONCURRENT_REVOCATIONS=64 l.310 (lines drifted from 206-232)
 - OBSERVED: API Sheriff's `SessionEndListener` has only `sessionEnded(String sessionId)` — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/session/SessionEndListener.java` § line 40 (orchestrator grep 2026-11-23).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `SessionEndListener.java` l.40 declares only `void sessionEnded(String sessionId)`
 - OBSERVED: API Sheriff's callback destroys the presented session before binding the new one — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/reserved/CallbackEndpoint.java` § lines 516-518 (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `CallbackEndpoint.java` Javadoc l.123-132; `sessionBinding.destroy(previous.get())` l.697 before `bind` l.702 (drifted from 516-518)
 - OBSERVED: Audit Notary never refreshes and does not end the browser's previous session on login — read at `Audit-Notary/audit-notary/src/main/java/de/cuioss/notary/audit/security/LoginService.java` § `complete` (leaf report).
+  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary `LoginService.complete` l.203-228 takes no presented session and never ends one; no refresh path
 - HYPOTHESIS: CLIENT-32, CLIENT-33 and CLIENT-35 have landed in the shapes PLAN-02 and PLAN-04 specify — confirm/refute at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/` and `.../logout/` § the published types (verify-at-outline).
+  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: the CLIENT-32/33/35 shapes are specified by PLAN-02/PLAN-04, which have not landed
 - Verify-first clause: re-ground against the merged ADR-0032 and the landed PLAN-02 and PLAN-04 before scoping.
+  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause against ADR-0032 and landed PLAN-02/PLAN-04; not a code claim
 
 ## Expected Surface
 
@@ -99,7 +105,8 @@ cause enum of SESSION-7 is new design: API Sheriff's listener has no cause.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14 (documentation baseline: review, consolidation, renumbering; runs first), PLAN-05, PLAN-04, PLAN-02.
+- Depends on: PLAN-14, PLAN-05, PLAN-04, PLAN-02
+- Sequencing note: PLAN-14 is the documentation baseline and runs first.
 - Overlaps with: PLAN-05 and PLAN-07, inside the new module; strictly sequential.
 - Adjacent to: `token-sheriff-client/.../lifecycle/` and `.../logout/` (consumed, unchanged).
 
