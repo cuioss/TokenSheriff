@@ -639,6 +639,49 @@ an isolated-component or server-capability test alone does not qualify the row a
   without one, propagates `TransportException`, delegates to an overridden `revoke` (ADR-0006), and
   refuses invalid arguments before any request
 | — (no OP behaviour to observe; the existing suite runs on bare allow-list hosts) | all
+
+| xref:../requirements.adoc#CLIENT-31[CLIENT-31] | T-STEPUP, T-CHALLENGE-INJECTION
+| `WwwAuthenticateParserTest`: several field values, a `Bearer` challenge before and after another
+  scheme in one value, two `Bearer` challenges, a `Basic` `token68` skipped, quoted-string escapes,
+  and the refusals — line breaks and `NUL`, another control character, more than 8192 characters in
+  one value, a value opening with an `auth-param`, a duplicate parameter within a challenge, an
+  unterminated quote, a `Bearer` `token68`, more than `MAX_FIELD_VALUES` values and more than
+  `MAX_CHALLENGES` challenges; an empty list and `Basic`-only values yield an empty list.
+  `ParsedChallengeParserMethodsTest`: `StepUpChallengeParser.parseChallenge` and
+  `InsufficientScopeChallengeParser.parseChallenge` give the outcome of `parse(String)` for the same
+  single-challenge value, an unquoted `scope` and 65 scope tokens refused, a blank `acr_values`
+  without `max_age` refused. `MultiChallengeStepUpAcceptanceTest`: `Basic realm="x"` and the step-up
+  `Bearer` challenge, on two field lines or joined into one, yield the one `Bearer` challenge and
+  `acr_values = mfa`, while `parse(String)` still refuses the joined value.
+  `StepUpChallengeRoundTripTest`: `BearerChallenge.insufficientUserAuthentication()` output parses
+  back to the same `acr_values` and `max_age` through `parse(String)` and through
+  `WwwAuthenticateParser` plus `parseChallenge`, escapes and the 8192-character bound included, and
+  a challenge the builder refuses is one both paths refuse. `BearerChallengeUserAuthenticationTest`:
+  the builder with `acr_values` only, `max_age` only, both and neither (refused), control characters
+  refused, quote and backslash escaped, a negative `max_age` and a value over `MAX_LENGTH` refused,
+  and the stable attribute order
+| — (the parsers and the builder are pure functions over header text; the step-up round trip
+  against Keycloak is covered under xref:../requirements.adoc#CLIENT-12[CLIENT-12]) | all
+
+| xref:../requirements.adoc#CLIENT-32[CLIENT-32] | T-CLIENT-CRED
+| `PemKeyPairLoaderContentTest`: every `PemKeyPairRefusedException.Reason` triggered from bytes and,
+  where reachable, from a file (`NOT_A_REGULAR_FILE` and `UNREADABLE` from a file only), asserting the
+  reason, the unchanged message text, no cause and no key material in the message; the 16 KiB bound
+  on both paths (exactly `MAX_FILE_BYTES` bytes is not refused for its size, one byte more is refused
+  as `TOO_LARGE`); an Ed25519 key under an RSA/EC-only policy refused as `KEY_TYPE_NOT_ALLOWED` with
+  `detectedKeyType()` = `ED25519`; RSA, EC P-256 and Ed25519 loaded through `loadContent`.
+  `PemKeyPairLoaderTest` and `PemKeyPairLoaderAdversarialTest` pass unedited
+| — (no OP behaviour to observe) | all
+
+| xref:../requirements.adoc#CLIENT-33[CLIENT-33] | T-TOKEN-REPLAY, T-CLIENT-CRED
+| `PublishableJwkTest`: the member order for RSA, EC P-256 and Ed25519 keys; `kid` defaulting to the
+  RFC 7638 thumbprint (equal to `JwkThumbprintUtil.computeThumbprint`); explicit `kid`, `use` and
+  `alg`; an `alg` of the wrong family and `ES384` on an EC key refused; a `use` other than `sig` or
+  `enc` refused; the private-member guard refusing each of its eight member names on RSA- and
+  EC-shaped maps and accepting a public-only map; `toJson()` round-tripping through a JSON parser in
+  the same member order; `JwkPublicMembers.requireP256Curve` accepting P-256 parameters and refusing
+  secp256k1 with the `CURVE_NOT_P256` text. `JwkPublicMembersTest` passes unedited
+| — (no OP behaviour to observe) | all
 |===
 
 == Per-increment definition of done (test view)

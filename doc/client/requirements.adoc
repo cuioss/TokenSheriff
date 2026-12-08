@@ -25,8 +25,10 @@ Requirement IDs use the `CLIENT-N` scheme,
 *grouped by aspect*: xref:#_retrieval_flow_requirements[Retrieval & flow] (net-new) and
 xref:#_token_requirements[Token] (the server-side lifecycle delta). IDs are stable
 identifiers referenced across documentation and the xref:threat-model.adoc[threat model].
-The IDs run sequentially in document order; the IDs that changed when the requirements were
-renumbered are listed in xref:#former-identifiers[]. Every normative requirement traces to a
+An ID is never reused: a requirement takes the next free ID and is placed beside the
+requirements of its aspect, so the IDs `CLIENT-1` to `CLIENT-30` run sequentially in document order
+and a higher ID can sit between them. The IDs that changed when the requirements were renumbered are
+listed in xref:#former-identifiers[]. Every normative requirement traces to a
 threat it mitigates or is the secure way to perform a needed operation.
 
 === Document Navigation
@@ -417,6 +419,45 @@ guard reads the RFC 9470 step-up challenge (xref:#CLIENT-12[]).
 
 * Source: https://www.rfc-editor.org/rfc/rfc6750#section-3.1[RFC 6750 §3.1] (`insufficient_scope`, `scope`, `realm`, `error_description`), https://www.rfc-editor.org/rfc/rfc6749#section-3.3[RFC 6749 §3.3] (`scope-token` grammar), https://www.rfc-editor.org/rfc/rfc9110#section-11.2[RFC 9110 §11.2] (`auth-param` syntax).
 
+[#CLIENT-31]
+=== CLIENT-31: Multi-challenge `WWW-Authenticate` parsing and the RFC 9470 challenge builder
+
+The engine MUST be able to read every `Bearer` challenge off a response that carries several
+challenges, in one `WWW-Authenticate` field value or across several field lines
+(`WwwAuthenticateParser.parse(List<String>)`), under the RFC 9110 §11.6.1 challenge-list grammar. Each
+field value MUST be lexed on its own, so a parameter never continues from one line into the next, and
+every `Bearer` challenge MUST be returned as a `ParsedBearerChallenge` (its `auth-param`s keyed by
+lower-case name, plus the names whose value was a `quoted-string`) in field order. A well-formed
+challenge of another scheme, a `token68` one such as `Basic abc==` included, is skipped.
+
+The parser is strict and fail-closed: a refused field value refuses the whole parse, and the parse
+then yields no challenge list at all. A field value MUST be refused when it is longer than 8192
+characters, carries `CR`, `LF`, `NUL`, any other control character or `DEL` (horizontal tab is
+tolerated as optional whitespace), opens with an `auth-param` instead of a scheme, carries a list
+element that is neither a challenge nor an `auth-param` (an empty name included), carries a `Bearer`
+challenge with a `token68` or an `auth-param` after a `token68`, names an `auth-param` twice within one
+challenge, carries an unterminated quoted value or a stray backslash, or an unquoted value that is not
+an RFC 9110 `token`. More than `MAX_FIELD_VALUES` (16) field values, more than `MAX_CHALLENGES` (32)
+challenges of any scheme in total, or a `null` field value MUST also refuse the parse. Well-formed
+values that carry no `Bearer` challenge, and an empty list, yield an empty challenge list. The
+multi-challenge path MUST use the one challenge lexer the single-value parsers use, and nothing read
+off a header is logged unsanitised.
+
+A `ParsedBearerChallenge` MUST be read with the rules of the single-value parsers:
+`StepUpChallengeParser.parseChallenge` applies the step-up rules of xref:#CLIENT-12[], and
+`InsufficientScopeChallengeParser.parseChallenge` the `insufficient_scope` rules of xref:#CLIENT-17[],
+the quoted-only `scope` included. The single-value `parse(String)` contracts are unchanged: a `Bearer`
+challenge followed by another scheme in one value is still refused there.
+
+The validation module's `BearerChallenge.insufficientUserAuthentication()` MUST build the server-side
+RFC 9470 challenge: `realm`, `error_description` and `acr_values` are written as quoted strings and
+refused when they hold a control character or `DEL`, a blank `acr_values` and a negative `max_age` are
+refused, `max_age` is written as a quoted decimal, a challenge carrying neither `acr_values` nor
+`max_age` is refused when it is built, and the value is bounded by the same 8192 characters. Its
+output MUST be a value both step-up parsing paths accept.
+
+* Source: https://www.rfc-editor.org/rfc/rfc9110#section-11.6.1[RFC 9110 §11.6.1] (`WWW-Authenticate`, `#challenge`), https://www.rfc-editor.org/rfc/rfc9110#section-11.2[RFC 9110 §11.2] (`auth-param`, `token68`), https://www.rfc-editor.org/rfc/rfc9470#section-3[RFC 9470 §3] (`insufficient_user_authentication`, `acr_values`, `max_age`).
+
 [#CLIENT-18]
 === CLIENT-18: Gateway authorization-request seams
 
@@ -665,6 +706,54 @@ nothing and return `false`. A revocation failure propagates exactly as from `rev
 
 * Source: https://www.rfc-editor.org/rfc/rfc7517[RFC 7517], https://www.rfc-editor.org/rfc/rfc7638[RFC 7638], https://www.rfc-editor.org/rfc/rfc8037[RFC 8037], https://www.rfc-editor.org/rfc/rfc7468[RFC 7468] (PEM), https://www.rfc-editor.org/rfc/rfc7009[RFC 7009].
 
+[#CLIENT-32]
+=== CLIENT-32: Byte-content PEM key-pair loading with typed refusal reasons
+
+The bounded PEM key-pair loader of xref:#CLIENT-27[] MUST also accept the PEM content itself,
+`PemKeyPairLoader.loadContent(byte[], KeyPairPolicy)`, for a caller whose key material does not live
+in a file. Content longer than 16 KiB (`MAX_FILE_BYTES`) MUST be refused before it is parsed, and every
+other check of the file path — printable ASCII only, the block grammar, the admitted key types and RSA
+modulus minimum of the `KeyPairPolicy`, the P-256 check and the sign-and-verify proof that both halves
+belong to one key — MUST be identical on both paths. The `Path` entry points keep their regular-file
+check and their bounded read.
+
+Every refusal of the loader, on either path, MUST be a `PemKeyPairRefusedException`, an
+`IllegalArgumentException` subtype, so a caller catching `IllegalArgumentException` keeps working
+(xref:../adr/0006-A_cross-cutting_signal_on_a_public_subclassable_method_rides_subtype_exceptions_never_a_preferred_overload.adoc[ADR-0006]).
+Its `reason()` MUST name the refusal as one value of `PemKeyPairRefusedException.Reason` — one value
+per refusal, `NOT_A_REGULAR_FILE` and `UNREADABLE` reachable from a file only — so a caller branches on
+the reason instead of comparing message texts. `getMessage()` MUST stay the fixed text of the refusal,
+unchanged from before the reason was introduced, and MUST carry no path and no key material; no cause
+is attached. For `KEY_TYPE_NOT_ALLOWED`, `detectedKeyType()` MUST name the key type the refused public
+key decodes as when that type is one the policy does not admit (for example `ED25519` under an
+RSA/EC-only policy); the key is decoded to name its type only and is never returned or used.
+
+* Source: https://www.rfc-editor.org/rfc/rfc7468[RFC 7468] (PEM), https://www.rfc-editor.org/rfc/rfc5208[RFC 5208] (PKCS#8), https://www.rfc-editor.org/rfc/rfc5280#section-4.1[RFC 5280 §4.1] (`SubjectPublicKeyInfo`).
+
+[#CLIENT-33]
+=== CLIENT-33: Publishable public JWK with private-member guard and public P-256 check
+
+The engine MUST publish a builder for a public JWK ready to place in a JWKS document or a client
+registration, `PublishableJwk.builder(PublicKey)`, so a caller does not assemble the JSON itself. The
+key members MUST come from `JwkPublicMembers.of` (xref:#CLIENT-27[]), so the published JWK and the
+RFC 7638 thumbprint of the same key never disagree. The optional members MUST be checked: `use` is
+`sig` or `enc`; `alg` resolves through the validation module's `JwsAlgorithm` catalog to an algorithm
+of the key's type, and an EC key admits `ES256` only; `kid` is non-blank printable US-ASCII and
+defaults to the RFC 7638 thumbprint of the key. The members MUST be kept in the stable order `kty`,
+`use`, `alg`, `kid`, then the key members (`n`, `e` for RSA; `crv`, `x`, `y` for EC; `crv`, `x` for
+OKP), so two builds of the same input render byte-identical JSON (`toJson()`).
+
+A publishable JWK MUST never carry private-key material. The public guard
+`PublishableJwk.requireNoPrivateMembers(Map)` MUST refuse any JWK holding `d`, `p`, `q`, `dp`, `dq`,
+`qi`, `oth` or `k`, and `build()` MUST apply it to every JWK it assembles. Every refusal is an
+`IllegalArgumentException` with a fixed text that names no member value and no key material.
+
+The P-256 domain-parameter check of xref:#CLIENT-27[] MUST be public as
+`JwkPublicMembers.requireP256Curve(ECParameterSpec)`, refusing any other curve with its unchanged
+fixed text, so a caller validating a key pair reuses it instead of copying it.
+
+* Source: https://www.rfc-editor.org/rfc/rfc7517#section-4[RFC 7517 §4] (JWK format), https://www.rfc-editor.org/rfc/rfc7518#section-6[RFC 7518 §6] (key-type members, private members), https://www.rfc-editor.org/rfc/rfc7638[RFC 7638] (thumbprint), https://www.rfc-editor.org/rfc/rfc8037[RFC 8037] (OKP).
+
 == [[_security_exclusions_legacy_discouraged]] Security exclusions (legacy / discouraged, refused)
 
 Sourced non-goals *specific to the client capability*. The engine MUST NOT require or
@@ -837,6 +926,9 @@ sourced xref:best-practices.adoc[best-practices] checklist, and realized in a sp
 | CLIENT-27 | T-TOKEN-REPLAY (one JWK member map for `jwk` and `jkt`), T-CLIENT-CRED (bounded, strictly parsed key material), T-SSRF-ADVERTISED (back-channel origin, egress allow-list entries), T-LOGOUT (revocation) | xref:specification/test-strategy.adoc#_traceability[test-strategy]
 | CLIENT-28..29 | (cross-cutting: engine boundary + adversarial coverage) | xref:architecture.adoc[architecture], xref:specification/test-strategy.adoc[test-strategy], all specs
 | CLIENT-30 | (non-functional: native-image contract) | xref:specification/test-strategy.adoc#_native_image_contract[test-strategy (native-image contract)]
+| CLIENT-31 | T-STEPUP, T-CHALLENGE-INJECTION (each field value lexed on its own, strict refusal) | step-up-and-logout
+| CLIENT-32 | T-CLIENT-CRED (bounded, strictly parsed key material from bytes, typed refusals) | xref:specification/test-strategy.adoc#_traceability[test-strategy]
+| CLIENT-33 | T-TOKEN-REPLAY (one JWK member map for the published key and its thumbprint), T-CLIENT-CRED (no private-key member published) | xref:specification/test-strategy.adoc#_traceability[test-strategy]
 |===
 
 [#former-identifiers]
