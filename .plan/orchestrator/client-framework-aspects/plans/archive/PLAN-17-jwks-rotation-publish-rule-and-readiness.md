@@ -88,14 +88,23 @@ its ~1,040-line `RetryingJwksLoader` wrapper.
 ## Claim Labels
 
 - OBSERVED: the unknown-kid fetch installs the fetched key set "only when it holds the requested key id", and discards it otherwise with reason `DISCARD_KID_ABSENT` — read at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoader.java` § class Javadoc (lines 92-108) and `fetchForUnknownKid` (line ~992).
+  - verdict: corroborated | checked_at: 0b06d067 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: base 42f5d9ec: kid-holding install rule and DISCARD_KID_ABSENT present; replaced at 0b06d067 (HJL:199-202)
 - OBSERVED: ADR-0030 records that install rule — read at `doc/adr/0030-An_opt-in_unknown-kid_refresh_claims_one_window_per_loader_and_installs_only_a_key_set_holding_the_kid.adoc` § title.
+  - verdict: corroborated | checked_at: 0b06d067 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: ADR-0030 title states the kid-holding rule; superseded by ADR-0032 at 0b06d067
 - OBSERVED: `getKeyInfo` already consults the installed and the retired key sets — read at `HttpJwksLoader.java` § `getKeyInfo` (lines 829-851).
+  - verdict: corroborated | checked_at: 0b06d067 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: getKeyInfo consulted installed and retired sets at base; shared cutoff helper now HJL:868-878
 - OBSERVED: the loader tracks the instant of the last successful load in a private field and does not expose it — read at `HttpJwksLoader.java` § `lastSuccessfulLoad` (line 249).
+  - verdict: corroborated | checked_at: 0b06d067 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: lastSuccessfulLoad was private at base; now exposed HJL:1116,1128
 - OBSERVED: `LoaderStatus` has `OK`, `ERROR`, `LOADING`, `UNDEFINED`; a stale-degraded loader reports `UNDEFINED` like a never-loaded one — read at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/LoaderStatus.java` and `HttpJwksLoader.java` § `degradeIfStale`.
+  - verdict: corroborated | checked_at: 0b06d067 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: LoaderStatus four values unchanged; stale degrade sets UNDEFINED (also counted as loading at JEHC:170)
 - OBSERVED: `IssuerStatusView` exposes only `issuerIdentifier()`, `jwksType()` and `loaderStatus()` — read at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerStatusView.java`.
+  - verdict: corroborated | checked_at: 0b06d067 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: IssuerStatusView had three accessors at base; two load-state accessors added (86-98)
 - OBSERVED (consumer side): API Sheriff's wrapper publishes when the fetched key ids include one the claim-time basis lacks, and its PLAN-34 dropped the 0.9.10 knob because the kid-holding rule can be abused with invented kids — read at API-Sheriff `api-sheriff/src/main/java/de/cuioss/sheriff/gateway/auth/RetryingJwksLoader.java` § `RefreshBasis` (lines 220-262) and API-Sheriff PR #663 body.
+  - verdict: corroborated | checked_at: 0b06d067 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: consumer-side API Sheriff RefreshBasis rule; implemented as basis = installed plus retired-in-grace ids
 - HYPOTHESIS: the in-flight guard and the generation check already make "installed set unchanged since the claim" decidable without a new lock — confirm/refute at `HttpJwksLoader.java` § `scheduleUnknownKidRefresh` and the commit step (verify-at-outline).
+  - verdict: contradicted | checked_at: 0b06d067 | by: client-framework-aspects/analyze | rescoped: no | evidence: initial load installs without fetchInFlight (HJL:534), so an identity re-check under lifecycleLock was added (HJL:1198)
 - HYPOTHESIS: `JwksEndpointHealthCheck` reads `IssuerStatusView` (not the loader directly) — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/health/JwksEndpointHealthCheck.java` § `call` (verify-at-outline).
+  - verdict: contradicted | checked_at: 0b06d067 | by: client-framework-aspects/analyze | rescoped: no | evidence: configured issuers read IssuerConfig.getJwksLoader() (JEHC:255,265); the view only on the external-validator path (288-289)
 
 ## Expected Surface
 

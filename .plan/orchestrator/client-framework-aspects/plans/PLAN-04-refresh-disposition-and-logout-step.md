@@ -26,7 +26,7 @@ CLIENT-32 publishes one reconciled table, and `TokenLifecycleManager` uses it.
 **CLIENT-33 is a logout step.** It takes the token record the caller has ALREADY removed from its
 session, so the signature itself enforces "destroy locally first". It revokes best effort and never
 throws. The first failure is logged at WARN and later ones at DEBUG (latched, as in API Sheriff's
-`RpInitiatedLogout`). It returns the end-session redirect, or none. Which tokens it revokes is ADR-0032's
+`RpInitiatedLogout`). It returns the end-session redirect, or none. Which tokens it revokes is ADR-0033's
 decision (PLAN-01, question 2).
 
 ## Deliverables
@@ -34,7 +34,7 @@ decision (PLAN-01, question 2).
 1. **CLIENT-32 table** in `lifecycle`: an immutable, documented type answering
    `dispose(Kind | WriteOutcome)`. Its rows must reproduce `TokenLifecycleManager`'s current switch
    exactly for the four kinds, unless the reconciliation deliberately changes a row. A deliberate change
-   is named in the PR and in ADR-0032's follow-up note.
+   is named in the PR and in ADR-0033's follow-up note.
 
    **Plus the surviving refresh token** (folded 2026-12-07 from `consumer-seams-0-9-11-003`, item 2): the
    table, or `RefreshRedemption` (for example `liveToken(presented)`), also answers WHICH refresh token is
@@ -54,7 +54,7 @@ decision (PLAN-01, question 2).
    - Persona: implementer
 3. **CLIENT-33 logout step** in `logout`. It composes `RevocationClient.revokeIfSupported` and
    `EndSessionFlow.buildLogoutRedirect`, applies the latched WARN/DEBUG rule through `ClientLogMessages`,
-   and revokes the token set ADR-0032 fixes.
+   and revokes the token set ADR-0033 fixes.
    - Skills: pm-dev-java:java-core, pm-dev-java-cui:cui-logging, pm-dev-java:javadoc
    - Persona: implementer
 4. **Tests:**
@@ -159,7 +159,7 @@ decision (PLAN-01, question 2).
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `TokenRefreshCoordinator` uses `disposition.liveRefreshToken()` (516, 758); `RpInitiatedLogout.newState` 366-370
 - Split guard (2026-12-07): seven deliverables, shipped unsplit by the operator's choice of placement (`epic.md` Decisions). Deliverable 7 is two accessors of a few lines each; deliverable 6 is documentation.
   - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: split-guard note; not a code claim
-- Verify-first clause: the revoked token set at logout is ADR-0032's decision. If PLAN-01 has not landed, stop.
+- Verify-first clause: the revoked token set at logout is ADR-0033's decision. If PLAN-01 has not landed, stop.
   - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause; ADR-0032 does not exist at cedbcc06
 
 ## Expected Surface
@@ -185,7 +185,7 @@ decision (PLAN-01, question 2).
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-14, PLAN-01
-- Sequencing note: PLAN-14 is the documentation baseline and runs first; PLAN-01 (ADR-0032) fixes the logout revocation rule.
+- Sequencing note: PLAN-14 is the documentation baseline and runs first; PLAN-01 (ADR-0033) fixes the logout revocation rule.
 - Overlaps with: PLAN-02 (logout tests directory, step-up-and-logout specification, requirements, test
   mapping) and PLAN-03 (requirements, log messages, test mapping). Run in sequence.
 - Adjacent to: `lifecycle/RevocationClient.java`, which is used unchanged. (`logout/EndSessionFlow.java`

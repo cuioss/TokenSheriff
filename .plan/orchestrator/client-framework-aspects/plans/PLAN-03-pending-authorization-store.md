@@ -32,7 +32,7 @@ The source key is an input the application derives.
    - Thread-safe without a global lock on the take path. Lifetime is enforced by an injectable clock.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-null-safety, pm-dev-java:java-lombok, pm-dev-java-cui:cui-logging, pm-dev-java:javadoc
    - Persona: implementer
-2. **Limits and defaults.** Defaults as ADR-0032 decides (PLAN-01; the candidates are 5 min, 256 per
+2. **Limits and defaults.** Defaults as ADR-0033 decides (PLAN-01; the candidates are 5 min, 256 per
    source, 10,000 total). Configurable only within documented floors and ceilings: an out-of-range value
    fails at construction, it is never clamped. Log records through `ClientLogMessages`. A refused start
    logs once per saturation episode, with no per-request WARN flood.
@@ -58,7 +58,7 @@ The source key is an input the application derives.
    (read it at `66cecbf4^1`): "source compatibility is not the acceptance test" (a shim that recompiles every caller
    leaves every caller's behaviour unexamined) and "a deprecation window would not narrow the exposure, only date
    it". Add both, in the same section, in the document's own words. Do not revive ADR-0013 and do not reuse its
-   number (ADR-0032 is taken by PLAN-01; the next free number is the one after it).
+   number (ADR-0033 is taken by PLAN-01; the next free number is the one after it).
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
 
@@ -99,7 +99,7 @@ The source key is an input the application derives.
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: native-image.properties initialize-at-run-time includes flow.FlowContext and flow.PkceChallenge
 - OBSERVED: `retrieval-flow.adoc:154-159` carries the refusal, the `@Deprecated` refusal and the scope limit, and neither "source compatibility is not the acceptance test" nor the deprecation-window rationale — read at `doc/client/specification/retrieval-flow.adoc:154-159` at `0545cffd`; ADR-0013 stated both as decision points 1 and 2, read at `doc/adr/0013-Reject_a_compatibility_shim_that_would_resurrect_a_removed_silent-drop_defect_class.adoc:39-40` at `66cecbf4^1` (orchestrator, 2026-11-24).
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `retrieval-flow.adoc` 154-159 carries the refusal and the scope limit but not the two ADR-0013 decision points (ADR-0013 at 66cecbf4^1 lines 39-40)
-- Verify-first clause: the defaults are ADR-0032's (PLAN-01). If PLAN-01 has not landed, stop and do not invent them.
+- Verify-first clause: the defaults are ADR-0033's (PLAN-01). If PLAN-01 has not landed, stop and do not invent them.
   - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause; ADR-0032 does not exist at cedbcc06
 
 ## Expected Surface
@@ -117,7 +117,7 @@ The source key is an input the application derives.
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-14, PLAN-01
-- Sequencing note: PLAN-14 is the documentation baseline and runs first; PLAN-01 (ADR-0032) fixes the defaults.
+- Sequencing note: PLAN-14 is the documentation baseline and runs first; PLAN-01 (ADR-0033) fixes the defaults.
 - Overlaps with: PLAN-02 and PLAN-04 on `doc/client/requirements.adoc`, `ClientLogMessages.java`,
   `doc/LogMessages.adoc` and `doc/developer/test-impl-mapping.adoc`. Run it in sequence with them.
 - Adjacent to: `flow/AuthorizationCodeFlow.java` and `flow/ParClient.java` (the store holds their

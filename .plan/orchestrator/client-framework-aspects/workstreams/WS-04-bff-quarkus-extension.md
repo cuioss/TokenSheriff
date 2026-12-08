@@ -23,7 +23,7 @@ integration tests against Keycloak, and proven in native mode.
 - Out of scope: the session lifecycle itself (WS-03). Also out of scope, staying in the application
   (addendum §7): domain authorization, canonical addresses, the DOMAIN members of the session view
   (added through `SessionViewContributor`), and the first-login gate. The generic session-info view and
-  logged-in sentinel (BFF-9) is IN scope (operator observation of 2026-11-23; split per ADR-0032
+  logged-in sentinel (BFF-9) is IN scope (operator observation of 2026-11-23; split per ADR-0033
   question 11).
 
 ## Plans

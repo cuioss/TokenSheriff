@@ -4,7 +4,7 @@ epic: client-framework-aspects
 workstream: WS-03
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
-> ⛔ This spec was staged BEFORE ADR-0032 (PLAN-01) was accepted, so re-ground it against the merged
+> ⛔ This spec was staged BEFORE ADR-0033 (PLAN-01) was accepted, so re-ground it against the merged
 > ADR at outline. Wherever the ADR decides differently, the ADR wins and the plan re-scopes.
 
 ## Objective
@@ -18,7 +18,7 @@ Finish `token-sheriff-session` with the two remaining parts of the outline.
   verified values and re-checks it itself.
 - **SESSION-9, binding seam.** A `SessionBinding` SPI with "raw cookie header in, Set-Cookie out", in
   the shape of API Sheriff's. Server mode is the implementation this module ships. Whether the
-  sealed-cookie mode moves here is decided by ADR-0032 (question 6). If it moves, that move is a
+  sealed-cookie mode moves here is decided by ADR-0033 (question 6). If it moves, that move is a
   SEPARATE follow-up plan staged after this one lands (about 2,253 lines plus about 3,725 test lines). It
   is never folded into this plan.
 
@@ -92,7 +92,7 @@ verification.
 5. **Documentation and threat-model entries** for SESSION-8, SESSION-9 and SESSION-10, plus test-mapping
    rows. The threat-model entries for SESSION-10 cover over-disclosure (the allowlist cap) and the view
    keeping a session alive (the no-renewal rule). If
-   ADR-0032 keeps cookie mode in API Sheriff, state that this seam is what keeps it possible.
+   ADR-0033 keeps cookie mode in API Sheriff, state that this seam is what keeps it possible.
    - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation
    - Persona: documenter
 
@@ -101,7 +101,7 @@ verification.
 - `./mvnw -pl token-sheriff-session -am verify` is green.
 - SESSION-8, SESSION-9 and SESSION-10 are covered by tests that fail at the PLAN-06 merge commit.
 - The module documentation lists SESSION-1 to SESSION-10 complete.
-- The cookie-mode follow-up is either staged by the orchestrator, if ADR-0032 moves cookie mode, or
+- The cookie-mode follow-up is either staged by the orchestrator, if ADR-0033 moves cookie mode, or
   recorded as not needed.
 - The pull request's open Sonar read at the head lists zero new-code issues and zero hotspots left to
   review, with the rules left open named. A failed read is recorded as `unknown`, never as `0`.
@@ -130,7 +130,7 @@ verification.
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `UserInfoEndpoint.java` Javadoc l.25-72; `handle` l.143 and `sessionIdentity` l.191 use `sessionBinding.resolve` only; allowlist; 401/403 problem+json; no-store
 - OBSERVED: the operator confirmed this endpoint is the aspect meant, and directed that one implementation be reused by all consumers (2026-11-23).
   - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: operator statement and decision (2026-11-23); not a code claim
-- Verify-first clause: re-ground against the merged ADR-0032 (questions 5, 6 and 11) and the landed PLAN-05 and PLAN-06 before scoping.
+- Verify-first clause: re-ground against the merged ADR-0033 (questions 5, 6 and 11) and the landed PLAN-05 and PLAN-06 before scoping.
   - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause against ADR-0032 and landed PLAN-05/PLAN-06; not a code claim
 
 ## Expected Surface
@@ -149,7 +149,7 @@ verification.
   stored-session check to decide whether a live session already satisfies a challenge, and offer the PAR
   path whenever login uses PAR.
 - Overlaps with: PLAN-05 and PLAN-06, inside the new module; strictly sequential.
-- Adjacent to: API Sheriff's `bff/cookie/` (stays there unless ADR-0032 moves it, in a separate plan).
+- Adjacent to: API Sheriff's `bff/cookie/` (stays there unless ADR-0033 moves it, in a separate plan).
 
 ## Hand-Off Command
 

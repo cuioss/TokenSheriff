@@ -31,6 +31,7 @@ The workstream runs FIRST (operator decision, 2026-11-23), and it closes when al
 | PLAN-12-documentation-review-consolidation-and-adrs | shipped (#952, archived) | PR 1: review, consolidation (operator approves the target structure), ADR reduction, fixes; ids frozen |
 | PLAN-13-renumber-commons-and-validation-requirements | shipped (#956, archived) | PR 2: COMMONS and VALIDATION monotonic, plus the id-integrity guard (CLIENT pending) |
 | PLAN-14-renumber-client-requirements | shipped (#975, archived) | PR 3: CLIENT monotonic, guard complete |
+| PLAN-16-module-residuals | shipped (#977, archived) | residual container for validation, benchmarking and client discovery; guard follow-ups |
 
 ## Sequencing and Surface Notes
 

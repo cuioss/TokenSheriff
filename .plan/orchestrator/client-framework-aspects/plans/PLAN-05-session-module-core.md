@@ -5,7 +5,7 @@ workstream: WS-03
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
 > See `persona-plan-orchestrator/standards/orchestration-model.md` for the hand-off contract.
-> ⛔ This spec was staged BEFORE ADR-0032 (PLAN-01) was accepted, so re-ground it against the merged
+> ⛔ This spec was staged BEFORE ADR-0033 (PLAN-01) was accepted, so re-ground it against the merged
 > ADR at outline. Wherever the ADR decides differently, the ADR wins and the plan re-scopes.
 
 ## Objective
@@ -26,7 +26,7 @@ lifecycle and no HTTP and no Quarkus:
 Extract rather than invent. API Sheriff's `bff/session/` (`SessionBinding`, `SessionStore`,
 `InMemorySessionStore`, `ServerSessionBinding`, `SessionRecord`, `SessionCookieCodec`; about 1,600 lines)
 already implements this and is Quarkus-free. Drop its gateway-only fields (`activeScopes`,
-`grantedScopes`). Token custody follows ADR-0032, question 5.
+`grantedScopes`). Token custody follows ADR-0033, question 5.
 
 ## Deliverables
 
@@ -40,7 +40,7 @@ already implements this and is Quarkus-free. Drop its gateway-only fields (`acti
    - Persona: implementer
 2. **SESSION-1 record and store.**
    - An immutable record holding `iss`, `sub`, `sid`, `acr`, `amr`, `auth_time`, the groups as a list,
-     and the tokens as ADR-0032 decides.
+     and the tokens as ADR-0033 decides.
    - A handle that can be re-issued while the session keeps its identity. Handles are at least 128 bits
      from `SecureRandom`, compared in constant time.
    - The store SPI and an in-memory implementation with the `sid` and `sub` indexes, the total bound and
@@ -64,9 +64,9 @@ already implements this and is Quarkus-free. Drop its gateway-only fields (`acti
    - concurrent `bind` at the bound.
    - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-testing
    - Persona: module-tester
-5. **Documentation set** in `doc/session/` (or wherever ADR-0032 places it):
-   - `requirements.adoc` with SESSION-1 to SESSION-3 (prefix per ADR-0032);
-   - `architecture.adoc`, and the threat-model entries ADR-0032 moves from API Sheriff (BFF-21: session
+5. **Documentation set** in `doc/session/` (or wherever ADR-0033 places it):
+   - `requirements.adoc` with SESSION-1 to SESSION-3 (prefix per ADR-0033);
+   - `architecture.adoc`, and the threat-model entries ADR-0033 moves from API Sheriff (BFF-21: session
      id, lifetime);
    - a link from `doc/README.adoc`, and rows in `doc/developer/test-impl-mapping.adoc`.
    - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation
@@ -88,7 +88,7 @@ already implements this and is Quarkus-free. Drop its gateway-only fields (`acti
   allowed dependencies are `token-sheriff-client`, `token-sheriff-validation`, `cui-java-tools`, Lombok
   and JSpecify.
 - ⛔ **Repository-placement mitigations (operator decision, 2026-11-23: same repository with split-out
-  triggers; ADR-0032 question 12).** Deliverable 4 includes a `SessionArchitectureTest` modelled on
+  triggers; ADR-0033 question 12).** Deliverable 4 includes a `SessionArchitectureTest` modelled on
   `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/boundary/ClientArchitectureTest.java`.
   It enforces:
   - the module is framework-agnostic;
@@ -105,7 +105,7 @@ already implements this and is Quarkus-free. Drop its gateway-only fields (`acti
   extracted from its `bff` package that uses the unnamed variable `_` (or any other post-21 feature)
   is rewritten for 21. The baseline stays 21 while nifi-extensions runs inside NiFi on JDK 21 (epic
   Watch). This applies equally to PLAN-06 and PLAN-07.
-- Log records use the module's own identifier range as ADR-0032 assigns it, never `ApiSheriff-*` ids.
+- Log records use the module's own identifier range as ADR-0033 assigns it, never `ApiSheriff-*` ids.
 - Do not edit API Sheriff or Audit Notary: this plan only adds the module.
 - Build and test with Maven through the project's build skill.
 - Sonar: an open finding is fixed in a pushed commit, or DISMISSED ONLY ON THE OPERATOR'S SELECTION,
@@ -125,9 +125,9 @@ already implements this and is Quarkus-free. Drop its gateway-only fields (`acti
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary `AuthResource.java` l.117 `Cookies.sessionCookie(session().id())`; `RequestGate.api` l.92 calls `sessions.use(cookie)` before the CSRF refusal
 - OBSERVED: a new top-level module needs a root `<module>`, a BOM entry and a parent of `token-sheriff-parent` — read at `pom.xml` § `<modules>` and `bom/pom.xml` § `dependencyManagement` (leaf report).
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: root `pom.xml` modules (l.26-30) bom, validation, client, quarkus-parent; `bom/pom.xml` artifacts l.55-75; parent `token-sheriff-parent`
-- HYPOTHESIS: "tokens through `TokenLifecycleManager`" is feasible without a second store, because `TokenStore` is an SPI keyed by session id — confirm/refute at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenStore.java` § interface methods (verify-at-outline; moot if ADR-0032 chose a session-owned record).
+- HYPOTHESIS: "tokens through `TokenLifecycleManager`" is feasible without a second store, because `TokenStore` is an SPI keyed by session id — confirm/refute at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenStore.java` § interface methods (verify-at-outline; moot if ADR-0033 chose a session-owned record).
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `lifecycle/TokenStore.java` l.39 public SPI keyed by `sessionId` (store/retrieve/remove/update l.47-82)
-- Verify-first clause: re-ground the whole spec against the merged ADR-0032 before scoping.
+- Verify-first clause: re-ground the whole spec against the merged ADR-0033 before scoping.
   - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause against ADR-0032, which does not exist yet at cedbcc06 (doc/adr stops at 0031); settled at outline after PLAN-01
 
 ## Expected Surface
@@ -136,14 +136,14 @@ already implements this and is Quarkus-free. Drop its gateway-only fields (`acti
 - OBSERVED: `pom.xml`
 - OBSERVED: `bom/pom.xml`
 - HYPOTHESIS: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/boundary/ClientArchitectureTest.java` — only if the "client never depends on session" guard is expressible there (verify-at-outline)
-- HYPOTHESIS: `doc/session/` — new documentation set, placement per ADR-0032 (verify-at-outline)
+- HYPOTHESIS: `doc/session/` — new documentation set, placement per ADR-0033 (verify-at-outline)
 - OBSERVED: `doc/README.adoc`
 - OBSERVED: `doc/developer/test-impl-mapping.adoc`
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-14, PLAN-01
-- Sequencing note: PLAN-14 is the documentation baseline and runs first; PLAN-01 is ADR-0032.
+- Sequencing note: PLAN-14 is the documentation baseline and runs first; PLAN-01 is ADR-0033.
 - Overlaps with: PLAN-06 and PLAN-07, inside the new module, which the gate cannot see; run strictly
   before them. Also PLAN-08 on `bom/pom.xml`.
 - Adjacent to: `token-sheriff-client/.../lifecycle/` (used, not changed); API Sheriff `bff/session/`

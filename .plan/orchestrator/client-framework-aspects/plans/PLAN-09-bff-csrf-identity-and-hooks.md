@@ -4,7 +4,7 @@ epic: client-framework-aspects
 workstream: WS-04
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
-> ⛔ This spec was staged BEFORE ADR-0032 (PLAN-01) was accepted. If the ADR rejects Part C, the
+> ⛔ This spec was staged BEFORE ADR-0033 (PLAN-01) was accepted. If the ADR rejects Part C, the
 > orchestrator retires this spec. Otherwise re-ground it against the merged ADR at outline.
 
 ## Objective
@@ -13,7 +13,7 @@ Complete the extension's request-side behaviour.
 
 - **BFF-4, CSRF.** It applies to unsafe methods and cannot be turned off. `Origin` must match the trusted
   origins, or `Sec-Fetch-Site: same-origin` must be present. An optional anti-CSRF token comes with the
-  session view and is carried in a header; whether it is optional or mandatory is per ADR-0032. Logout
+  session view and is carried in a header; whether it is optional or mandatory is per ADR-0033. Logout
   needs that proof, or a confirmation.
 - **BFF-5, Security identity.** A filter resolves the session and sets the Quarkus `SecurityIdentity`:
   the principal, the groups as roles, and the identity values as attributes. It calls `recordAccess`
@@ -26,7 +26,7 @@ Complete the extension's request-side behaviour.
   - `StepUpRequirement`: maps a pending action to a step-up address.
   - `SessionViewContributor`: adds the application's domain members to the BFF-9 session-info view
     (PLAN-08), for example Audit Notary's rights, pseudonym and first-login flag. The anti-CSRF token is
-    delivered through that view too, if ADR-0032 decides so (questions 8 and 11).
+    delivered through that view too, if ADR-0033 decides so (questions 8 and 11).
 - **BFF-7, limits and answers.** The CLIENT-31 bounds, `503` with `Retry-After`, `502`, and COMMONS-10
   problem bodies.
 
@@ -41,7 +41,7 @@ filter has no example in either consumer: neither uses `SecurityIdentity`.
    - Skills: pm-dev-java:java-quarkus, pm-dev-java:java-security
    - Persona: security-expert
 2. **BFF-5 `SecurityIdentity` augmentation.** An `HttpAuthenticationMechanism` / `IdentityProvider` pair
-   or an equivalent per ADR-0032. `recordAccess` is called only after the request is admitted, and never
+   or an equivalent per ADR-0033. `recordAccess` is called only after the request is admitted, and never
    on a refused, challenged or redirected request. It answers `401` with the login address for an API
    call and a redirect for a navigation.
    - Skills: pm-dev-java:java-quarkus, pm-dev-java:java-cdi, pm-dev-java:java-security
@@ -62,8 +62,8 @@ filter has no example in either consumer: neither uses `SecurityIdentity`.
      bound) and an overridden policy.
    - Skills: pm-dev-java:junit-core, pm-dev-java:java-quarkus, pm-dev-java-cui:cui-testing
    - Persona: module-tester
-5. **The `doc/bff/` requirements and threat model** (placement per ADR-0032) for BFF-1 to BFF-9, including
-   the CSRF threats moved from API Sheriff's BFF catalogue as ADR-0032 decides, plus test-mapping rows.
+5. **The `doc/bff/` requirements and threat model** (placement per ADR-0033) for BFF-1 to BFF-9, including
+   the CSRF threats moved from API Sheriff's BFF catalogue as ADR-0033 decides, plus test-mapping rows.
    - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation
    - Persona: documenter
 
@@ -96,14 +96,14 @@ filter has no example in either consumer: neither uses `SecurityIdentity`.
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: no `SecurityIdentity` in API-Sheriff or Audit-Notary main sources; Audit-Notary `RequestGate.SESSION_KEY` l.48 via context.put l.94
 - OBSERVED: Audit Notary's generic return-address rule is: starts with `/`, no `//`, no `\`, at most 512 characters — read at `Audit-Notary/audit-notary/src/main/java/de/cuioss/notary/audit/security/ReturnAddresses.java` § validation method (leaf report).
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `ReturnAddresses.check` l.91-95: empty, over 512, not starting with /, starting with //, or backslash gives / (plus canonical-address patterns)
-- Verify-first clause: re-ground against the merged ADR-0032 (questions 8 and 10) and the landed PLAN-08.
+- Verify-first clause: re-ground against the merged ADR-0033 (questions 8 and 10) and the landed PLAN-08.
   - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause against ADR-0032 and landed PLAN-08; not a code claim
 
 ## Expected Surface
 
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/` — runtime module source and tests (verify-at-outline)
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus-deployment/` — deployment tests (verify-at-outline)
-- HYPOTHESIS: `doc/bff/` — documentation set, placement per ADR-0032 (verify-at-outline)
+- HYPOTHESIS: `doc/bff/` — documentation set, placement per ADR-0033 (verify-at-outline)
 - OBSERVED: `doc/developer/test-impl-mapping.adoc`
 
 ## Dependencies and Sequencing

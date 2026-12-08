@@ -7,7 +7,7 @@ epic: client-framework-aspects
 
 ## Charter
 
-Decide, in one ADR (ADR-0032) backed by a sourced comparison with the Quarkus OIDC extension in web-app mode,
+Decide, in one ADR (ADR-0033) backed by a sourced comparison with the Quarkus OIDC extension in web-app mode,
 whether Token Sheriff ships a session module and a BFF Quarkus extension above the engine, and settle
 the open questions of the addendum (§9) that the engine seams and the new modules depend on. The
 workstream closes when the ADR is merged and the client docs state the new boundary.
@@ -23,7 +23,7 @@ workstream closes when the ADR is merged and the client docs state the new bound
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-01-adr-session-and-bff-modules | staged | ADR-0032 + Quarkus OIDC comparison + scope edits |
+| PLAN-01-adr-session-and-bff-modules | staged | ADR-0033 + Quarkus OIDC comparison + scope edits |
 
 ## Sequencing and Surface Notes
 

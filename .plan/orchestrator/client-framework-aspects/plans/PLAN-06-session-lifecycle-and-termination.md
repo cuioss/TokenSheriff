@@ -4,7 +4,7 @@ epic: client-framework-aspects
 workstream: WS-03
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
-> ⛔ This spec was staged BEFORE ADR-0032 (PLAN-01) was accepted, so re-ground it against the merged
+> ⛔ This spec was staged BEFORE ADR-0033 (PLAN-01) was accepted, so re-ground it against the merged
 > ADR at outline. Wherever the ADR decides differently, the ADR wins and the plan re-scopes.
 
 ## Objective
@@ -18,7 +18,7 @@ Add to `token-sheriff-session` the operations that end or renew a session.
   ID token when there is one.
 - **SESSION-6.** RP-initiated logout destroys the session first and then runs the CLIENT-33 logout step
   (PLAN-04). A back-channel logout ends the sessions the CLIENT-35 selector names (PLAN-02) and revokes
-  nothing. The store is per process; a boot notice states this, as ADR-0032 decides.
+  nothing. The store is per process; a boot notice states this, as ADR-0033 decides.
 - **SESSION-7.** Every end of a session publishes one framework-neutral event carrying the session
   identity and the cause: logout, back-channel, expiry, bound, replaced by a login, or refresh.
 
@@ -93,7 +93,7 @@ cause enum of SESSION-7 is new design: API Sheriff's listener has no cause.
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary `LoginService.complete` l.203-228 takes no presented session and never ends one; no refresh path
 - HYPOTHESIS: CLIENT-32, CLIENT-33 and CLIENT-35 have landed in the shapes PLAN-02 and PLAN-04 specify — confirm/refute at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/` and `.../logout/` § the published types (verify-at-outline).
   - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: the CLIENT-32/33/35 shapes are specified by PLAN-02/PLAN-04, which have not landed
-- Verify-first clause: re-ground against the merged ADR-0032 and the landed PLAN-02 and PLAN-04 before scoping.
+- Verify-first clause: re-ground against the merged ADR-0033 and the landed PLAN-02 and PLAN-04 before scoping.
   - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause against ADR-0032 and landed PLAN-02/PLAN-04; not a code claim
 
 ## Expected Surface
