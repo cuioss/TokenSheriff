@@ -262,8 +262,8 @@ claims did not hold.
   PLAN-19 (PLAN-03), in the new workstream WS-06. None had launched. Reasons: PLAN-14 and its PLAN-02/03 edit the
   same client sources, and a `Depends on:` line cannot name a plan in another epic; two epics with
   `parallelization_scope` 2 each could put four plans in flight on one repository; and it had already routed its
-  step-up and logout findings here. Its rows are `transferred` and archived, and the epic is closed (frozen in its
-  own `history.md`, not deleted). API Sheriff's ledger (`api-sheriff-tokensheriff-dedup`) was repointed to
+  step-up and logout findings here. Its rows were `transferred` and the epic closed. On 2026-12-08 the operator had its
+  tree removed outright (no work happened in it; PLAN-17 to PLAN-19 here carry everything it held). API Sheriff's ledger (`api-sheriff-tokensheriff-dedup`) was repointed to
   PLAN-17 to PLAN-19 of this epic in the same change.
 
 - 2026-12-08 — **PLAN-16 and PLAN-17 shipped; inbox drained (26 messages).**
