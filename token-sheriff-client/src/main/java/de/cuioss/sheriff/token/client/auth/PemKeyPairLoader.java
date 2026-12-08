@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.client.auth;
 
 import de.cuioss.sheriff.token.client.auth.KeyPairPolicy.KeyType;
+import de.cuioss.sheriff.token.client.auth.PemKeyPairRefusedException.Reason;
 import de.cuioss.sheriff.token.client.dpop.JwkPublicMembers;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -63,9 +64,18 @@ import java.util.Objects;
  *       and verifying it with the public key.</li>
  * </ul>
  * <p>
- * Every refusal is an {@link IllegalArgumentException} carrying a fixed text: it never contains the
- * file path or any file content, and no {@link IOException} or {@link GeneralSecurityException} is
- * attached as its cause. The returned pair is accepted by
+ * The same checks, minus the file handling, apply to PEM content already in memory through
+ * {@link #loadContent(byte[], KeyPairPolicy)}; the {@value #MAX_FILE_BYTES}-byte bound and every content
+ * refusal are identical on both paths.
+ * <p>
+ * Every refusal is a {@link PemKeyPairRefusedException} — an {@link IllegalArgumentException} — whose
+ * {@link PemKeyPairRefusedException#reason() reason} names the refusal and whose message is a fixed text:
+ * it never contains the file path or any file content, and no {@link IOException} or
+ * {@link GeneralSecurityException} is attached as its cause. A public key of a type the policy does not
+ * admit is refused with {@link PemKeyPairRefusedException.Reason#KEY_TYPE_NOT_ALLOWED} and, when the key
+ * decodes as one of the other supported types, names that type in
+ * {@link PemKeyPairRefusedException#detectedKeyType()}; the key is only decoded for that, never used. The
+ * returned pair is accepted by
  * {@link de.cuioss.sheriff.token.client.dpop.DpopProofGenerator} ({@code RS256}, {@code ES256},
  * {@code EdDSA}) and, for RSA and EC keys, by {@link PrivateKeyJwtAuth}. The class is stateless and
  * safe for concurrent use; it uses the JDK only.
@@ -163,7 +173,7 @@ public final class PemKeyPairLoader {
      *
      * @param file the PEM file; must not be {@code null}
      * @return the loaded key pair
-     * @throws IllegalArgumentException if the file is refused; the message is a fixed text
+     * @throws PemKeyPairRefusedException if the file is refused; the message is a fixed text
      */
     public static KeyPair load(Path file) {
         return load(file, KeyPairPolicy.defaults());
@@ -175,40 +185,61 @@ public final class PemKeyPairLoader {
      * @param file   the PEM file; must not be {@code null}
      * @param policy the key types and minimum strength to admit; must not be {@code null}
      * @return the loaded key pair
-     * @throws IllegalArgumentException if the file is refused; the message is a fixed text
+     * @throws PemKeyPairRefusedException if the file is refused; the message is a fixed text
      */
     public static KeyPair load(Path file, KeyPairPolicy policy) {
         Objects.requireNonNull(file, "file must not be null");
         Objects.requireNonNull(policy, "policy must not be null");
-        String content = readBounded(file);
-        PemBlocks blocks = parse(content);
-        return decode(blocks, policy);
+        return loadChecked(readBounded(file), policy);
     }
 
     /**
-     * Reads the file through a stream bounded at one byte beyond {@link #MAX_FILE_BYTES} and checks
-     * the content is printable US-ASCII.
+     * Loads a key pair from PEM content already in memory, for example a secret handed over by a
+     * configuration source rather than a file. Every refusal of {@link #load(Path, KeyPairPolicy)} that
+     * concerns the content applies unchanged, including the {@value #MAX_FILE_BYTES}-byte bound.
+     *
+     * @param content the PEM content; must not be {@code null}; it is not modified
+     * @param policy  the key types and minimum strength to admit; must not be {@code null}
+     * @return the loaded key pair
+     * @throws PemKeyPairRefusedException if the content is refused; the message is a fixed text
+     * @since 1.0
      */
-    private static String readBounded(Path file) {
-        if (!Files.isRegularFile(file)) {
-            throw new IllegalArgumentException(NOT_A_REGULAR_FILE);
-        }
-        byte[] bytes;
-        try (InputStream in = Files.newInputStream(file)) {
-            bytes = in.readNBytes(MAX_FILE_BYTES + 1);
-        } catch (IOException e) {
-            throw new IllegalArgumentException(UNREADABLE);
-        }
+    public static KeyPair loadContent(byte[] content, KeyPairPolicy policy) {
+        Objects.requireNonNull(content, "content must not be null");
+        Objects.requireNonNull(policy, "policy must not be null");
+        return loadChecked(content, policy);
+    }
+
+    /**
+     * The path shared by both entry points once the bytes are in hand: the size bound, the printable
+     * US-ASCII check, the PEM parse and the decode.
+     */
+    private static KeyPair loadChecked(byte[] bytes, KeyPairPolicy policy) {
         if (bytes.length > MAX_FILE_BYTES) {
-            throw new IllegalArgumentException(TOO_LARGE);
+            throw new PemKeyPairRefusedException(Reason.TOO_LARGE);
         }
         for (byte b : bytes) {
             boolean printable = b >= 0x20 && b <= 0x7E;
             if (!printable && b != '\n' && b != '\r') {
-                throw new IllegalArgumentException(NOT_ASCII);
+                throw new PemKeyPairRefusedException(Reason.NOT_ASCII);
             }
         }
-        return new String(bytes, StandardCharsets.US_ASCII);
+        PemBlocks blocks = parse(new String(bytes, StandardCharsets.US_ASCII));
+        return decode(blocks, policy);
+    }
+
+    /**
+     * Reads the file through a stream bounded at one byte beyond {@link #MAX_FILE_BYTES}.
+     */
+    private static byte[] readBounded(Path file) {
+        if (!Files.isRegularFile(file)) {
+            throw new PemKeyPairRefusedException(Reason.NOT_A_REGULAR_FILE);
+        }
+        try (InputStream in = Files.newInputStream(file)) {
+            return in.readNBytes(MAX_FILE_BYTES + 1);
+        } catch (IOException e) {
+            throw new PemKeyPairRefusedException(Reason.UNREADABLE);
+        }
     }
 
     /**
@@ -239,7 +270,23 @@ public final class PemKeyPairLoader {
                 return new KeyPair(publicKey, privateKey);
             }
         }
-        throw new IllegalArgumentException(KEY_TYPE_NOT_ALLOWED);
+        throw new PemKeyPairRefusedException(Reason.KEY_TYPE_NOT_ALLOWED,
+                detectRefusedKeyType(blocks.publicKey(), policy));
+    }
+
+    /**
+     * Names the key type of a public key the policy refused, by decoding it with the factory of each
+     * non-admitted type. The decoded key is discarded: it is neither returned nor used.
+     *
+     * @return the first non-admitted key type the public block decodes as, or {@code null} if none does
+     */
+    private static @Nullable KeyType detectRefusedKeyType(byte[] publicKeyDer, KeyPairPolicy policy) {
+        for (KeyType keyType : KeyType.values()) {
+            if (!policy.allows(keyType) && decodePublic(keyType, publicKeyDer) != null) {
+                return keyType;
+            }
+        }
+        return null;
     }
 
     private static @Nullable PublicKey decodePublic(KeyType keyType, byte[] der) {
@@ -255,7 +302,7 @@ public final class PemKeyPairLoader {
         try {
             return KeyFactory.getInstance(factoryAlgorithm(keyType)).generatePrivate(new PKCS8EncodedKeySpec(der));
         } catch (GeneralSecurityException e) {
-            throw new IllegalArgumentException(KEY_PAIR_MISMATCH);
+            throw new PemKeyPairRefusedException(Reason.KEY_PAIR_MISMATCH);
         }
     }
 
@@ -266,7 +313,7 @@ public final class PemKeyPairLoader {
                 try {
                     JwkPublicMembers.of(publicKey);
                 } catch (IllegalArgumentException e) {
-                    throw new IllegalArgumentException(EC_KEY_NOT_P256);
+                    throw new PemKeyPairRefusedException(Reason.EC_KEY_NOT_P256);
                 }
             }
             case ED25519 -> {
@@ -277,7 +324,7 @@ public final class PemKeyPairLoader {
 
     private static void requireRsaModulus(RSAPublicKey publicKey, KeyPairPolicy policy) {
         if (publicKey.getModulus().bitLength() < policy.minimumRsaModulusBits()) {
-            throw new IllegalArgumentException(RSA_MODULUS_TOO_SHORT);
+            throw new PemKeyPairRefusedException(Reason.RSA_MODULUS_TOO_SHORT);
         }
     }
 
@@ -299,7 +346,7 @@ public final class PemKeyPairLoader {
             verified = false;
         }
         if (!verified) {
-            throw new IllegalArgumentException(KEY_PAIR_MISMATCH);
+            throw new PemKeyPairRefusedException(Reason.KEY_PAIR_MISMATCH);
         }
     }
 
@@ -350,7 +397,7 @@ public final class PemKeyPairLoader {
             String label = beginLabel(line);
             boolean repeated = PRIVATE_KEY_LABEL.equals(label) ? privateKeyDer != null : publicKeyDer != null;
             if (repeated) {
-                throw new IllegalArgumentException(REPEATED_BLOCK);
+                throw new PemKeyPairRefusedException(Reason.REPEATED_BLOCK);
             }
             openLabel = label;
             body.setLength(0);
@@ -358,7 +405,7 @@ public final class PemKeyPairLoader {
 
         private void acceptEnd(String label, String line) {
             if (!line.equals(END_PREFIX + label + BOUNDARY_DASHES)) {
-                throw new IllegalArgumentException(LABEL_MISMATCH);
+                throw new PemKeyPairRefusedException(Reason.LABEL_MISMATCH);
             }
             byte[] der = decodeBase64(body.toString());
             if (PRIVATE_KEY_LABEL.equals(label)) {
@@ -371,22 +418,22 @@ public final class PemKeyPairLoader {
 
         private void acceptBodyLine(String line) {
             if (line.startsWith(BOUNDARY_DASHES)) {
-                throw new IllegalArgumentException(BOUNDARY_INSIDE_BLOCK);
+                throw new PemKeyPairRefusedException(Reason.BOUNDARY_INSIDE_BLOCK);
             }
             if (line.isEmpty()) {
-                throw new IllegalArgumentException(INVALID_BASE64);
+                throw new PemKeyPairRefusedException(Reason.INVALID_BASE64);
             }
             body.append(line);
         }
 
         private PemBlocks finish() {
             if (openLabel != null) {
-                throw new IllegalArgumentException(UNTERMINATED_BLOCK);
+                throw new PemKeyPairRefusedException(Reason.UNTERMINATED_BLOCK);
             }
             byte[] privateKey = privateKeyDer;
             byte[] publicKey = publicKeyDer;
             if (privateKey == null || publicKey == null) {
-                throw new IllegalArgumentException(MISSING_BLOCK);
+                throw new PemKeyPairRefusedException(Reason.MISSING_BLOCK);
             }
             return new PemBlocks(privateKey, publicKey);
         }
@@ -398,26 +445,26 @@ public final class PemKeyPairLoader {
         private static String beginLabel(String line) {
             if (!line.startsWith(BEGIN_PREFIX) || !line.endsWith(BOUNDARY_DASHES)
                     || line.length() < BEGIN_PREFIX.length() + BOUNDARY_DASHES.length()) {
-                throw new IllegalArgumentException(TEXT_OUTSIDE_BLOCK);
+                throw new PemKeyPairRefusedException(Reason.TEXT_OUTSIDE_BLOCK);
             }
             String label = line.substring(BEGIN_PREFIX.length(), line.length() - BOUNDARY_DASHES.length());
             return switch (label) {
                 case PRIVATE_KEY_LABEL, PUBLIC_KEY_LABEL -> label;
                 case "ENCRYPTED PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY" ->
-                    throw new IllegalArgumentException(UNSUPPORTED_PRIVATE_KEY_ENCODING);
-                default -> throw new IllegalArgumentException(UNKNOWN_LABEL);
+                    throw new PemKeyPairRefusedException(Reason.UNSUPPORTED_PRIVATE_KEY_ENCODING);
+                default -> throw new PemKeyPairRefusedException(Reason.UNKNOWN_LABEL);
             };
         }
 
         private static byte[] decodeBase64(String body) {
             if (body.isEmpty()) {
-                throw new IllegalArgumentException(INVALID_BASE64);
+                throw new PemKeyPairRefusedException(Reason.INVALID_BASE64);
             }
             try {
                 return Base64.getDecoder().decode(body);
             } catch (IllegalArgumentException e) {
                 // The decoder's message names the offending character; it is not propagated.
-                throw new IllegalArgumentException(INVALID_BASE64);
+                throw new PemKeyPairRefusedException(Reason.INVALID_BASE64);
             }
         }
     }
