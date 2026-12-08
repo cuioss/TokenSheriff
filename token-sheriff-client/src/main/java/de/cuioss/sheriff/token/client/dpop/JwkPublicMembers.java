@@ -54,7 +54,9 @@ import java.util.Objects;
  * </table>
  * <p>
  * An EC key is admitted only when its domain parameters are those of P-256 in full and its point
- * lies on that curve. A refused key raises an {@link IllegalArgumentException} with a fixed message
+ * lies on that curve. The domain-parameter half of that check is public as
+ * {@link #requireP256Curve(ECParameterSpec)}, so a caller holding EC parameters without a key — a
+ * generator configuration, a key store entry — applies the same P-256 rule. A refused key raises an {@link IllegalArgumentException} with a fixed message
  * that carries no key material. The class is stateless and safe for concurrent use.
  *
  * @since 1.0
@@ -163,17 +165,23 @@ public final class JwkPublicMembers {
     }
 
     /**
-     * Fails when an EC key is not on curve P-256. The comparison covers the full domain parameters —
-     * curve, generator, order and cofactor — because matching only the field size would accept a
-     * different 256-bit curve and publish it as {@code "crv":"P-256"}.
+     * Fails when EC domain parameters are not those of curve P-256. The comparison covers the full
+     * domain parameters — curve, generator, order and cofactor — because matching only the field size
+     * would accept a different 256-bit curve and publish it as {@code "crv":"P-256"}.
      * <p>
      * {@link ECParameterSpec} does not define {@code equals}, so its components are compared
-     * individually; {@link EllipticCurve} and {@link ECPoint} do define value equality.
+     * individually; {@link EllipticCurve} and {@link ECPoint} do define value equality. The check
+     * covers the domain parameters only; whether a public point lies on the curve is checked by
+     * {@link #of(PublicKey)}.
      *
-     * @param params the key's domain parameters
-     * @throws IllegalArgumentException if the parameters are not curve P-256's
+     * @param params the domain parameters to check, for example those of an EC key; must not be
+     *               {@code null}
+     * @throws IllegalArgumentException if the parameters are not curve P-256's; the message is the fixed
+     *         text {@code EC public key must use curve P-256 (secp256r1)}, which names no key material
+     * @since 1.0
      */
-    private static void requireP256Curve(ECParameterSpec params) {
+    public static void requireP256Curve(ECParameterSpec params) {
+        Objects.requireNonNull(params, "params must not be null");
         boolean onP256 = P256_PARAMS.getCurve().equals(params.getCurve())
                 && P256_PARAMS.getGenerator().equals(params.getGenerator())
                 && P256_PARAMS.getOrder().equals(params.getOrder())
