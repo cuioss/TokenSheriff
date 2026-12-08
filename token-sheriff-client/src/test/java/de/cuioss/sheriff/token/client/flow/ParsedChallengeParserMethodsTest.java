@@ -1,0 +1,159 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.client.flow;
+
+import de.cuioss.sheriff.token.client.flow.InsufficientScopeChallengeParser.InsufficientScopeChallenge;
+import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Checks that {@link StepUpChallengeParser#parseChallenge(ParsedBearerChallenge)} and
+ * {@link InsufficientScopeChallengeParser#parseChallenge(ParsedBearerChallenge)} apply the same rules as
+ * the single-value {@code parse(String)} of the same parser: every well-formed single-challenge value
+ * below yields the same outcome on both paths, accepted or refused.
+ */
+@EnableTestLogger
+@DisplayName("parseChallenge reads a ParsedBearerChallenge with the parse(String) rules")
+class ParsedChallengeParserMethodsTest {
+
+    private final WwwAuthenticateParser listParser = new WwwAuthenticateParser();
+
+    private ParsedBearerChallenge single(String fieldValue) {
+        List<ParsedBearerChallenge> challenges = listParser.parse(List.of(fieldValue)).orElseThrow();
+        assertEquals(1, challenges.size(), "exactly one Bearer challenge in " + fieldValue);
+        return challenges.getFirst();
+    }
+
+    private static String scopeTokens(int count) {
+        return IntStream.rangeClosed(1, count).mapToObj(i -> "s" + i).collect(Collectors.joining(" "));
+    }
+
+    @Nested
+    @DisplayName("StepUpChallengeParser")
+    class StepUp {
+
+        private final StepUpChallengeParser parser = new StepUpChallengeParser();
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {
+                "Bearer error=\"insufficient_user_authentication\", acr_values=\"mfa\"",
+                "Bearer error=\"insufficient_user_authentication\", max_age=\"300\"",
+                "Bearer error=\"insufficient_user_authentication\", max_age=300",
+                "Bearer error=\"insufficient_user_authentication\", acr_values=\"urn:a urn:b\", max_age=\"0\"",
+                "Bearer error=\"insufficient_user_authentication\", acr_values=\"mfa\", max_age=\"abc\"",
+                "Bearer error=\"insufficient_user_authentication\", acr_values=\"  \"",
+                "Bearer error=\"insufficient_user_authentication\", acr_values=\" \", max_age=\" \"",
+                "Bearer error=\"insufficient_user_authentication\"",
+                "Bearer error=\"invalid_token\", acr_values=\"mfa\"",
+                "Bearer realm=\"api\""
+        })
+        @DisplayName("Should give the same outcome as parse(String)")
+        void shouldMatchParseString(String fieldValue) {
+            assertEquals(parser.parse(fieldValue), parser.parseChallenge(single(fieldValue)));
+        }
+
+        @Test
+        @DisplayName("Should refuse a blank acr_values without max_age")
+        void shouldRefuseBlankAcrValuesWithoutMaxAge() {
+            ParsedBearerChallenge blank = new ParsedBearerChallenge(
+                    Map.of("error", StepUpChallengeParser.INSUFFICIENT_USER_AUTHENTICATION, "acr_values", "   "),
+                    Set.of("error", "acr_values"));
+
+            assertTrue(parser.parseChallenge(blank).isEmpty());
+        }
+
+        @Test
+        @DisplayName("Should read acr_values and max_age")
+        void shouldReadConstraints() {
+            Optional<StepUpChallenge> challenge = parser.parseChallenge(single(
+                    "Bearer error=\"insufficient_user_authentication\", acr_values=\"mfa\", max_age=\"60\""));
+
+            assertEquals(Optional.of(new StepUpChallenge("mfa", 60)), challenge);
+        }
+
+        @Test
+        @DisplayName("Should reject a null challenge")
+        void shouldRejectNull() {
+            assertThrows(NullPointerException.class, () -> parser.parseChallenge(null));
+        }
+    }
+
+    @Nested
+    @DisplayName("InsufficientScopeChallengeParser")
+    class InsufficientScope {
+
+        private final InsufficientScopeChallengeParser parser = new InsufficientScopeChallengeParser();
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {
+                "Bearer error=\"insufficient_scope\", scope=\"read write\"",
+                "Bearer realm=\"api\", error=\"insufficient_scope\", error_description=\"needs more\"",
+                "Bearer error=\"insufficient_scope\", scope=\"  \"",
+                "Bearer error=\"insufficient_scope\", scope=\"read read  write\"",
+                "Bearer error=\"insufficient_scope\", scope=read",
+                "Bearer error=\"insufficient_scope\", scope=\"a\\\"b\"",
+                "Bearer error=\"insufficient_scope\", scope=\"café\"",
+                "Bearer error=\"invalid_token\", scope=\"read\"",
+                "Bearer realm=\"api\""
+        })
+        @DisplayName("Should give the same outcome as parse(String)")
+        void shouldMatchParseString(String fieldValue) {
+            assertEquals(parser.parse(fieldValue), parser.parseChallenge(single(fieldValue)));
+        }
+
+        @Test
+        @DisplayName("Should refuse an unquoted scope")
+        void shouldRefuseUnquotedScope() {
+            ParsedBearerChallenge unquoted = new ParsedBearerChallenge(
+                    Map.of("error", InsufficientScopeChallengeParser.INSUFFICIENT_SCOPE, "scope", "read"),
+                    Set.of("error"));
+
+            assertTrue(parser.parseChallenge(unquoted).isEmpty());
+        }
+
+        @Test
+        @DisplayName("Should refuse 65 scope tokens and accept 64")
+        void shouldApplyTheScopeTokenBound() {
+            String prefix = "Bearer error=\"insufficient_scope\", scope=\"";
+            int max = InsufficientScopeChallengeParser.MAX_SCOPE_TOKENS;
+
+            assertTrue(parser.parseChallenge(single(prefix + scopeTokens(max + 1) + "\"")).isEmpty(),
+                    "65 scope tokens are refused");
+            assertEquals(max, parser.parseChallenge(single(prefix + scopeTokens(max) + "\""))
+                    .map(InsufficientScopeChallenge::scopes).orElseThrow().size(), "control: 64 tokens are read");
+        }
+
+        @Test
+        @DisplayName("Should reject a null challenge")
+        void shouldRejectNull() {
+            assertThrows(NullPointerException.class, () -> parser.parseChallenge(null));
+        }
+    }
+}

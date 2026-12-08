@@ -20,6 +20,7 @@ import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -41,6 +42,11 @@ import java.util.Optional;
  * skipped, so a parameter of a following challenge can never be read as a Bearer parameter. A segment
  * with an empty name ({@code =orphan}) is still skipped and an unterminated quoted value is still kept
  * verbatim.
+ * <p>
+ * {@link #parse(String)} reads a single field value holding one {@code Bearer} challenge. A response
+ * carrying several challenges (in one value or across several field lines) is read with
+ * {@link WwwAuthenticateParser} first; {@link #parseChallenge(ParsedBearerChallenge)} then applies the same
+ * rules to each {@code Bearer} challenge it returns.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -70,7 +76,31 @@ public class StepUpChallengeParser {
         if (parsed.isEmpty()) {
             return Optional.empty();
         }
-        Map<String, String> params = parsed.get();
+        return fromParams(parsed.get());
+    }
+
+    /**
+     * Reads a step-up challenge out of one {@code Bearer} challenge that {@link WwwAuthenticateParser}
+     * read off a (possibly multi-challenge) {@code WWW-Authenticate} header.
+     * <p>
+     * The rules are those of {@link #parse(String)}: the {@code error} must be exactly
+     * {@value #INSUFFICIENT_USER_AUTHENTICATION}, a blank {@code acr_values} or {@code max_age} constrains
+     * nothing, a non-numeric {@code max_age} is ignored, and a challenge constraining neither yields
+     * {@link Optional#empty()}.
+     *
+     * @param challenge a {@code Bearer} challenge read by {@link WwwAuthenticateParser}
+     * @return the parsed challenge, or {@link Optional#empty()} if {@code challenge} is not an
+     *         {@code insufficient_user_authentication} challenge carrying {@code acr_values} or
+     *         {@code max_age}
+     * @throws NullPointerException if {@code challenge} is {@code null}
+     * @since 1.0
+     */
+    public Optional<StepUpChallenge> parseChallenge(ParsedBearerChallenge challenge) {
+        Objects.requireNonNull(challenge, "challenge");
+        return fromParams(challenge.params());
+    }
+
+    private static Optional<StepUpChallenge> fromParams(Map<String, String> params) {
         if (!INSUFFICIENT_USER_AUTHENTICATION.equals(params.get("error"))) {
             return Optional.empty();
         }
