@@ -45,8 +45,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Functional behaviour of the opt-in unknown-kid refresh of {@link HttpJwksLoader}: one fetch per
- * claimed window, a swap only when the fetched key set holds the requested key id, the retirement of the
- * previous key set, and the window bound measured on an injected monotonic clock.
+ * claimed window, a swap only when the fetched key set adds a key id the installed and retired-in-grace
+ * key sets lack, whatever key id triggered the fetch (the comparison-basis rule, ADR-0032), the
+ * retirement of the previous key set, and the window bound measured on an injected monotonic clock.
  * <p>
  * Every fetch is counted on the server side by {@link UnknownKidJwksDispatcher}. The unknown-kid fetch
  * runs on a caller-supplied single-thread executor, so draining that executor waits for it
@@ -102,8 +103,8 @@ class HttpJwksLoaderUnknownKidRefreshTest {
     }
 
     @Test
-    @DisplayName("A claimed miss schedules one fetch and installs a key set holding the kid")
-    void shouldInstallKeySetHoldingRequestedKid(URIBuilder uriBuilder) throws Exception {
+    @DisplayName("A claimed miss schedules one fetch and installs a key set that adds a new key id")
+    void shouldInstallKeySetAddingNewKeyId(URIBuilder uriBuilder) throws Exception {
         HttpJwksLoader loader = initializedLoader(configBuilder(uriBuilder).build());
         moduleDispatcher.serve(UnknownKidJwksDispatcher.Mode.ROTATED_KEY);
 
@@ -124,21 +125,22 @@ class HttpJwksLoaderUnknownKidRefreshTest {
     }
 
     @Test
-    @DisplayName("A fetched key set without the kid changes nothing")
-    void shouldDiscardKeySetWithoutRequestedKid(URIBuilder uriBuilder) throws Exception {
+    @DisplayName("A rotated key set triggered by an unrelated kid is installed, since it adds a new key id")
+    void shouldInstallRotatedKeySetTriggeredByUnrelatedKid(URIBuilder uriBuilder) throws Exception {
         HttpJwksLoader loader = initializedLoader(configBuilder(uriBuilder).build());
         moduleDispatcher.serve(UnknownKidJwksDispatcher.Mode.ROTATED_KEY);
 
         assertTrue(loader.getKeyInfo("invented-kid").isEmpty());
         drainExecutor();
 
-        assertAll("the installed state is unchanged",
-                () -> assertEquals(2, moduleDispatcher.getRequestCount(), "the fetch did reach the server"),
-                () -> assertEquals(Set.of(DEFAULT_KID), loader.getKeyIds()),
-                () -> assertTrue(loader.getKeyInfo(DEFAULT_KID).isPresent()),
+        assertAll("the rotated key set is installed, the previous one retired",
+                () -> assertEquals(2, moduleDispatcher.getRequestCount(), "exactly one unknown-kid fetch"),
+                () -> assertEquals(Set.of(ROTATED_KID), loader.getKeyIds()),
+                () -> assertTrue(loader.getKeyInfo(DEFAULT_KID).isPresent(),
+                        "the previous key set stays resolvable within the grace period"),
                 () -> assertEquals(LoaderStatus.OK, loader.getLoaderStatus()),
                 () -> assertTrue(loader.getJwksFetchUri().isPresent(), "the endpoint is kept"));
-        LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN,
                 JWTValidationLogMessages.WARN.UNKNOWN_KID_REFRESH_DISCARDED.resolveIdentifierString());
         loader.close();
     }

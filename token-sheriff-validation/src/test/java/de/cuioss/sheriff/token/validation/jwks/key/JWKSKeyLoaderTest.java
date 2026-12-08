@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.validation.jwks.key;
 
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
+import de.cuioss.sheriff.token.commons.transport.JwksType;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.validation.security.JwkAlgorithmPreferences;
@@ -29,7 +30,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -139,6 +144,71 @@ class JWKSKeyLoaderTest {
             assertFalse(keyInfo.isPresent(), "Key info should not be present when JWK is missing required fields");
             LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                     WARN.RSA_KEY_PARSE_FAILED.resolveIdentifierString());
+        }
+    }
+
+    @Nested
+    @DisplayName("Load State")
+    class LoadStateTests {
+
+        @Test
+        @DisplayName("Should report never loaded before initialization")
+        void shouldReportNeverLoadedBeforeInitialization() {
+            JWKSKeyLoader uninitialized = JWKSKeyLoader.builder().jwksContent(jwksContent).build();
+
+            assertAll("never loaded before initialization",
+                    () -> assertFalse(uninitialized.isEverLoaded()),
+                    () -> assertTrue(uninitialized.getLastSuccessfulLoad().isEmpty()));
+        }
+
+        @Test
+        @DisplayName("Should report loaded with the instant of the initialization for in-memory content")
+        void shouldReportLoadedForInMemoryContent() {
+            JWKSKeyLoader loader = JWKSKeyLoader.builder().jwksContent(jwksContent).build();
+            Instant beforeLoad = Instant.now();
+            assertEquals(LoaderStatus.OK, loader.initJWKSLoader(new SecurityEventCounter()).join());
+            Instant afterLoad = Instant.now();
+
+            Instant loadedAt = loader.getLastSuccessfulLoad().orElseThrow();
+            assertAll("loaded at the initialization",
+                    () -> assertTrue(loader.isEverLoaded()),
+                    () -> assertFalse(loadedAt.isBefore(beforeLoad), "the instant must not precede the load"),
+                    () -> assertFalse(loadedAt.isAfter(afterLoad), "the instant must not follow the load"));
+            loader.initJWKSLoader(new SecurityEventCounter());
+            assertEquals(loadedAt, loader.getLastSuccessfulLoad().orElseThrow(),
+                    "a repeated initialization parses nothing again and keeps the instant");
+        }
+
+        @Test
+        @DisplayName("Should report loaded for file content")
+        void shouldReportLoadedForFileContent(@TempDir Path tempDir) throws Exception {
+            Path jwksFile = tempDir.resolve("jwks.json");
+            Files.writeString(jwksFile, jwksContent);
+            JWKSKeyLoader loader = JWKSKeyLoader.builder()
+                    .jwksFilePath(jwksFile.toString())
+                    .jwksType(JwksType.FILE)
+                    .build();
+            assertFalse(loader.isEverLoaded(), "building the loader loads nothing");
+
+            assertEquals(LoaderStatus.OK, loader.initJWKSLoader(new SecurityEventCounter()).join());
+
+            assertAll("loaded from file",
+                    () -> assertTrue(loader.isEverLoaded()),
+                    () -> assertTrue(loader.getLastSuccessfulLoad().isPresent()));
+        }
+
+        @Test
+        @DisplayName("Should report never loaded when the content yields no usable key")
+        void shouldReportNeverLoadedWithoutUsableKey() {
+            JWKSKeyLoader loader = JWKSKeyLoader.builder()
+                    .jwksContent(InMemoryJWKSFactory.createJwksWithMissingFields(TEST_KID))
+                    .build();
+
+            assertEquals(LoaderStatus.ERROR, loader.initJWKSLoader(new SecurityEventCounter()).join());
+
+            assertAll("no usable key, so never loaded",
+                    () -> assertFalse(loader.isEverLoaded()),
+                    () -> assertTrue(loader.getLastSuccessfulLoad().isEmpty()));
         }
     }
 

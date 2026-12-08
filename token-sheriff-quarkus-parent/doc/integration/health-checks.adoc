@@ -25,10 +25,30 @@ The token-sheriff-validation-quarkus extension provides MicroProfile Health chec
     "readiness": "READY",
     "issuer.0.url": "https://keycloak.example.com/auth/realms/master",
     "issuer.0.jwksType": "HTTP",
-    "issuer.0.status": "UP"
+    "issuer.0.status": "UP",
+    "issuer.0.loadState": "LOADED"
   }
 }
 ----
+
+Every reported issuer carries `issuer.N.loadState`, which separates an issuer that is still loading
+from one that loaded and is now degraded:
+
+[cols="1,3", options="header"]
+|===
+|Value |Meaning
+|`LOADED` |The loader status is `OK`: a usable key set is installed.
+|`DEGRADED` |The loader status is not `OK`, but the loader installed a usable key set before, for
+example a loader degraded by the maximum-staleness bound.
+|`NEVER_LOADED` |The loader status is not `OK` and the loader has never installed a usable key set,
+for example during startup or after a failed first load; an issuer without a loader reports it too.
+|===
+
+The value is read through the non-fetching `JwksLoadState` reading of the loader (for an external
+validator, of its `IssuerStatusView`), so it fetches nothing and exposes no URL, host, key id or key
+material. It does not change the `UP`/`DOWN` rule: an issuer is `UP` exactly when its loader status is
+`OK`. When reading an issuer's status fails, `issuer.N.loadState` is omitted and the issuer is
+reported `DOWN`.
 
 When no issuer configuration is observable, the check reports `UP` with `checkedEndpoints` of `0`
 and a `readiness` marker naming the resolution outcome:
@@ -61,7 +81,7 @@ through `TokenValidator.getIssuerStatuses()`. Reading these read-only views fetc
 exposes no JWKS loader.
 |`sheriff.token.health.jwks.disclose-issuer` |`true` |When `false`, the `issuer.N.url` entries are
 omitted from the probe as a whole: for configured issuers (`PROPERTY_CONFIGURED`) and for the
-issuers of an external validator alike. Only the per-issuer `jwksType` and `status`, the counts and
+issuers of an external validator alike. Only the per-issuer `jwksType`, `status` and `loadState`, the counts and
 the readiness verdict are reported.
 |===
 
@@ -79,7 +99,8 @@ same readiness, loading and `DOWN` logic, as configured issuers:
     "loading": "COMPLETE",
     "issuer.0.url": "https://gateway-idp.example.com",
     "issuer.0.jwksType": "http",
-    "issuer.0.status": "UP"
+    "issuer.0.status": "UP",
+    "issuer.0.loadState": "LOADED"
   }
 }
 ----
@@ -173,6 +194,8 @@ own producer. The three resolution outcomes are `PROPERTY_CONFIGURED`, `EXTERNAL
   `sheriff.token.health.jwks.disclose-issuer=false` the URL (`issuer.N.url`) is omitted for every
   reported issuer
 * Returns DOWN if any observed JWKS endpoint has a non-OK loader status (unreachable, still initializing, or in error state)
+* Reports `issuer.N.loadState` (`LOADED` / `DEGRADED` / `NEVER_LOADED`) per issuer; the value does not
+  enter the `UP`/`DOWN` decision
 * Short-circuits to UP with `checkedEndpoints=0` and `readiness` set to `EXTERNAL_VALIDATOR` or
   `NOT_CONFIGURED` when no issuer configuration is observable — an unconfigured optional extension is
   no reason to hold the whole application out of the load balancer

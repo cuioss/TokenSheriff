@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.commons.transport.LoadingStatusProvider;
 import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -45,12 +46,40 @@ import java.util.concurrent.CompletableFuture;
  * // Snapshot of the key ids in the active key set, e.g. to compare before and after a refresh
  * Set&lt;String&gt; keyIds = loader.getKeyIds();
  * </pre>
+ * <p>
+ * Every loader also answers the non-fetching {@link JwksLoadState} readings. The defaults report a loader
+ * that has never loaded, so an implementation that tracks no load history keeps compiling unchanged; the
+ * production loaders override both readings from their own state.
  *
  * @since 1.0
  * @author Oliver Wolff
  */
 @SuppressWarnings("JavadocLinkAsPlainText")
-public interface JwksLoader extends LoadingStatusProvider {
+public interface JwksLoader extends LoadingStatusProvider, JwksLoadState {
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The default reports a loader that has never loaded.
+     *
+     * @return always empty
+     */
+    @Override
+    default Optional<Instant> getLastSuccessfulLoad() {
+        return Optional.empty();
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The default is derived from {@link #getLastSuccessfulLoad()}.
+     *
+     * @return {@code true} when {@link #getLastSuccessfulLoad()} is present
+     */
+    @Override
+    default boolean isEverLoaded() {
+        return getLastSuccessfulLoad().isPresent();
+    }
 
     /**
      * Retrieves a key by its ID from loaded keys.

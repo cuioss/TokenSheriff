@@ -48,7 +48,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Pins the two loader-check catches of {@link JwksEndpointHealthCheck}, the one over a configured issuer and
  * the one over an external validator's issuer status view: for each exception type the catch handles, the
- * issuer is reported {@code DOWN} with JWKS type {@code none}, and the WARN carries the exception message
+ * issuer is reported {@code DOWN} with JWKS type {@code none} and without {@code issuer.N.loadState}, and the WARN carries the exception message
  * only in its escaped form and attaches no exception, whose stack trace would print the message raw
  * (ADR-0022, CWE-117).
  * <p>
@@ -184,7 +184,13 @@ class JwksEndpointHealthCheckIssuerStatusFailureTest {
         assertAll("loader-check failure",
                 () -> assertEquals(HealthCheckResponse.Status.DOWN, response.getStatus()),
                 () -> assertEquals("DOWN", data.get("issuer.0.status")),
-                () -> assertEquals("none", data.get("issuer.0.jwksType"), "the catch reports no JWKS type"));
+                () -> assertEquals("none", data.get("issuer.0.jwksType"), "the catch reports no JWKS type"),
+                () -> assertFalse(data.containsKey("issuer.0.loadState"),
+                        "a failed status read reports no load state"),
+                () -> assertEquals(Set.of("checkedEndpoints", "readiness", "loading",
+                                "issuer.0.url", "issuer.0.jwksType", "issuer.0.status"), data.keySet(),
+                        "the failure payload is otherwise unchanged"),
+                () -> assertEquals("NOT_READY", data.get("readiness")));
         LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, ESCAPED_MESSAGE);
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, RAW_MESSAGE);
         var warnings = TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(TestLogLevel.WARN,
@@ -227,6 +233,8 @@ class JwksEndpointHealthCheckIssuerStatusFailureTest {
     private static void assertHealthyWithoutWarning(HealthCheckResponse response) {
         assertEquals(HealthCheckResponse.Status.UP, response.getStatus());
         assertEquals("memory", response.getData().orElseThrow().get("issuer.0.jwksType"));
+        assertEquals("LOADED", response.getData().orElseThrow().get("issuer.0.loadState"),
+                "positive control: a status read that succeeds reports the load state");
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "FORGED-LOG-LINE");
     }
 

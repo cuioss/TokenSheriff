@@ -110,13 +110,13 @@ parser is `InsufficientScopeChallengeRoundTripTest` in token-sheriff-client (`cl
 `JwksLoaderKeyIdsContractTest`, `LoaderStatusTest`
 
 |`validation.jwks.http`
-|`HttpJwksLoaderAsyncInitializationTest`, `HttpJwksLoaderDefaultBehaviourTest`,
+|`HttpJwksLoaderAsyncInitializationTest`, `HttpJwksLoaderComparisonBasisTest`, `HttpJwksLoaderDefaultBehaviourTest`,
 `HttpJwksLoaderEgressRefreshTest`, `HttpJwksLoaderExecutorHandOffTest`,
 `HttpJwksLoaderFailureAdvertisedJwksUriTest`, `HttpJwksLoaderFailureTest`,
 `HttpJwksLoaderGracePeriodTest`, `HttpJwksLoaderInitialRetryGuardOrderTest`,
 `HttpJwksLoaderInitialRetryLifecycleTest`,
 `HttpJwksLoaderInitialRetryTest`, `HttpJwksLoaderIssuerTest`, `HttpJwksLoaderKeyRotationTest`,
-`HttpJwksLoaderLockFreeStatusTest`, `HttpJwksLoaderRediscoveryTest`, `HttpJwksLoaderSchedulerTest`,
+`HttpJwksLoaderLoadStateTest`, `HttpJwksLoaderLockFreeStatusTest`, `HttpJwksLoaderRediscoveryTest`, `HttpJwksLoaderSchedulerTest`,
 `HttpJwksLoaderTest`, `HttpJwksLoaderUnknownKidAttackTest`, `HttpJwksLoaderUnknownKidGapsTest`,
 `HttpJwksLoaderUnknownKidRefreshTest`,
 `HttpJwksLoaderValidatorCloseTest`, `HttpJwksLoaderWellKnownAsyncTest`,

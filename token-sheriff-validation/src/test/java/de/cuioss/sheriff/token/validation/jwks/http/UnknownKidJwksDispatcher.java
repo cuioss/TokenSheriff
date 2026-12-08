@@ -24,26 +24,32 @@ import mockwebserver3.MockResponse;
 import mockwebserver3.RecordedRequest;
 import okhttp3.Headers;
 
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 /**
  * Counting mock JWKS endpoint for the unknown-kid refresh tests.
  * <p>
  * Counts every request on the server side, so a test asserts how many fetches actually reached the
  * endpoint rather than what the loader believes it did. The served key set can be switched between the
- * default key ({@link InMemoryJWKSFactory#DEFAULT_KEY_ID}) and a rotated key ({@link #ROTATED_KEY_ID}),
- * and failure responses can be injected: an HTTP 500, a delayed response that runs into the read
- * timeout, an oversized body, malformed JSON and an empty key set. An optional gate holds a response
- * back until the test releases it, and signals when a request has arrived.
+ * default key ({@link InMemoryJWKSFactory#DEFAULT_KEY_ID}), a rotated key ({@link #ROTATED_KEY_ID}),
+ * the default and the rotated key together, a third key ({@link #THIRD_KEY_ID}), changed key material
+ * under the default key id, a key whose key id member is missing (dropped by the parser, so the set yields no
+ * usable key) and a usable key whose key id is blank (so the set yields no key id). Failure responses can be injected as well: an
+ * HTTP 500, a delayed response that runs into the read timeout, an oversized body, malformed JSON and an
+ * empty key set. An optional gate holds a response back until the test releases it, and signals when a
+ * request has arrived.
  */
 class UnknownKidJwksDispatcher implements ModuleDispatcherElement {
 
     static final String LOCAL_PATH = "/unknown-kid/jwks.json";
     static final String ROTATED_KEY_ID = "alternative-key-id";
+    static final String THIRD_KEY_ID = "third-key-id";
 
     /** Longest time a gated response waits for its release. */
     private static final int GATE_TIMEOUT_SECONDS = 10;
@@ -51,8 +57,33 @@ class UnknownKidJwksDispatcher implements ModuleDispatcherElement {
     /** Size of the oversized body, well above any JWKS a parser accepts. */
     private static final int OVERSIZED_BODY_LENGTH = 4 * 1024 * 1024;
 
+    /** Key id of the key whose {@code kid} member is removed before it is served. */
+    private static final String KID_LESS_KEY_LABEL = "kid-less-key";
+
+    /**
+     * The served response. The first five modes and {@code BLANK_KEY_ID} serve a usable key set;
+     * {@code NO_KEY_ID} serves a key set whose only key is dropped for its missing {@code kid}, so it yields
+     * no usable key; the others are failing or hostile responses.
+     */
     enum Mode {
-        DEFAULT_KEY, ROTATED_KEY, SERVER_ERROR, SLOW, OVERSIZED, MALFORMED, EMPTY_KEY_SET
+        DEFAULT_KEY(false), ROTATED_KEY(false), DEFAULT_AND_ROTATED_KEYS(false), THIRD_KEY(false),
+        DEFAULT_KEY_CHANGED_MATERIAL(false), NO_KEY_ID(true), BLANK_KEY_ID(true), SERVER_ERROR(true), SLOW(true),
+        OVERSIZED(true), MALFORMED(true), EMPTY_KEY_SET(true);
+
+        private final boolean yieldsNoKeyId;
+
+        Mode(boolean yieldsNoKeyId) {
+            this.yieldsNoKeyId = yieldsNoKeyId;
+        }
+
+        /**
+         * Whether the response yields no key id at all, whatever key set is installed: it fails, is hostile,
+         * or yields no usable key or only a key with a blank key id. The unknown-kid refresh can never install
+         * such a response.
+         */
+        boolean yieldsNoKeyId() {
+            return yieldsNoKeyId;
+        }
     }
 
     private final AtomicInteger requestCount = new AtomicInteger();
@@ -95,6 +126,19 @@ class UnknownKidJwksDispatcher implements ModuleDispatcherElement {
             case DEFAULT_KEY -> new MockResponse(200, json, InMemoryJWKSFactory.createDefaultJwks());
             case ROTATED_KEY -> new MockResponse(200, json,
                     InMemoryKeyMaterialHandler.createJwks(InMemoryKeyMaterialHandler.Algorithm.RS384, ROTATED_KEY_ID));
+            case DEFAULT_AND_ROTATED_KEYS -> new MockResponse(200, json, combinedJwks(
+                    InMemoryJWKSFactory.createDefaultJwks(),
+                    InMemoryKeyMaterialHandler.createJwks(InMemoryKeyMaterialHandler.Algorithm.RS384, ROTATED_KEY_ID)));
+            case THIRD_KEY -> new MockResponse(200, json,
+                    InMemoryKeyMaterialHandler.createJwks(InMemoryKeyMaterialHandler.Algorithm.RS512, THIRD_KEY_ID));
+            case DEFAULT_KEY_CHANGED_MATERIAL -> new MockResponse(200, json, InMemoryKeyMaterialHandler.createJwks(
+                    InMemoryKeyMaterialHandler.Algorithm.RS384, InMemoryJWKSFactory.DEFAULT_KEY_ID));
+            case NO_KEY_ID -> new MockResponse(200, json,
+                    InMemoryKeyMaterialHandler.createJwks(InMemoryKeyMaterialHandler.Algorithm.RS384, KID_LESS_KEY_LABEL)
+                            .replace("\"kid\":\"" + KID_LESS_KEY_LABEL + "\",", ""));
+            case BLANK_KEY_ID -> new MockResponse(200, json,
+                    InMemoryKeyMaterialHandler.createJwks(InMemoryKeyMaterialHandler.Algorithm.RS384, KID_LESS_KEY_LABEL)
+                            .replace("\"kid\":\"" + KID_LESS_KEY_LABEL + "\"", "\"kid\":\"\""));
             case SERVER_ERROR -> new MockResponse(500, Headers.of(), "");
             case SLOW -> new MockResponse.Builder()
                     .code(200)
@@ -107,6 +151,15 @@ class UnknownKidJwksDispatcher implements ModuleDispatcherElement {
             case MALFORMED -> new MockResponse(200, json, InMemoryJWKSFactory.createInvalidJson());
             case EMPTY_KEY_SET -> new MockResponse(200, json, InMemoryJWKSFactory.createEmptyJwks());
         });
+    }
+
+    /**
+     * Joins the keys of several JWKS documents into one JWKS document.
+     */
+    private static String combinedJwks(String... jwks) {
+        return Arrays.stream(jwks)
+                .map(document -> document.substring(document.indexOf('[') + 1, document.lastIndexOf(']')))
+                .collect(Collectors.joining(",", "{\"keys\":[", "]}"));
     }
 
     private void awaitGate() {

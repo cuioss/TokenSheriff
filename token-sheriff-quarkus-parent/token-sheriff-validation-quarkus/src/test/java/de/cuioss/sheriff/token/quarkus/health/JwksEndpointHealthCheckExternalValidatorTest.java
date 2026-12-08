@@ -113,6 +113,33 @@ class JwksEndpointHealthCheckExternalValidatorTest {
     }
 
     @Test
+    @DisplayName("Opted-in external validator reports LOADED, DEGRADED and NEVER_LOADED through its issuer status views")
+    void optedInExternalValidatorLoadStates() {
+        try (TokenValidator external = externalValidator(
+                     new IssuerSpec("ext-loaded", LoaderStatus.OK, true),
+                     new IssuerSpec("ext-degraded", LoaderStatus.ERROR, true),
+                     new IssuerSpec("ext-never-loaded", LoaderStatus.ERROR, false))) {
+            HealthCheckResponse response = new JwksEndpointHealthCheck(reportingExternal(external), 30).call();
+
+            Map<String, Object> data = response.getData().orElseThrow();
+            assertAll("opted-in external load states",
+                    () -> assertEquals(HealthCheckResponse.Status.DOWN, response.getStatus()),
+                    () -> assertEquals("ext-loaded", data.get("issuer.0.url")),
+                    () -> assertEquals("LOADED", data.get("issuer.0.loadState")),
+                    () -> assertEquals("UP", data.get("issuer.0.status")),
+                    () -> assertEquals("ext-degraded", data.get("issuer.1.url")),
+                    () -> assertEquals("DEGRADED", data.get("issuer.1.loadState")),
+                    () -> assertEquals("DOWN", data.get("issuer.1.status")),
+                    () -> assertEquals("ext-never-loaded", data.get("issuer.2.url")),
+                    () -> assertEquals("NEVER_LOADED", data.get("issuer.2.loadState")),
+                    () -> assertEquals("DOWN", data.get("issuer.2.status")),
+                    () -> assertEquals(3, ((Number) data.get("checkedEndpoints")).intValue()),
+                    () -> assertEquals("NOT_READY", data.get("readiness")),
+                    () -> assertEquals("COMPLETE", data.get("loading")));
+        }
+    }
+
+    @Test
     @DisplayName("Opted-in external validator with a failed issuer reports DOWN")
     void optedInExternalValidatorDown() {
         try (TokenValidator external = externalValidator(
@@ -231,26 +258,39 @@ class JwksEndpointHealthCheckExternalValidatorTest {
     private static TokenValidator externalValidator(IssuerSpec... issuers) {
         TokenValidator.TokenValidatorBuilder builder = TokenValidator.builder();
         for (IssuerSpec issuer : issuers) {
-            builder.issuerConfig(configuredIssuer(issuer.identifier(), issuer.status()));
+            builder.issuerConfig(configuredIssuer(issuer.identifier(), issuer.status(), issuer.everLoaded()));
         }
         return builder.build();
     }
 
     private static IssuerConfig configuredIssuer(String identifier, LoaderStatus status) {
+        return configuredIssuer(identifier, status, false);
+    }
+
+    private static IssuerConfig configuredIssuer(String identifier, LoaderStatus status, boolean everLoaded) {
         return IssuerConfig.builder()
                 .issuerIdentifier(identifier)
-                .jwksLoader(new FixedStatusJwksLoader(status))
+                .jwksLoader(new FixedStatusJwksLoader(status, everLoaded))
                 .audienceValidationDisabled(true)
                 .build();
     }
 
-    private record IssuerSpec(String identifier, LoaderStatus status) {
+    private record IssuerSpec(String identifier, LoaderStatus status, boolean everLoaded) {
+
+        IssuerSpec(String identifier, LoaderStatus status) {
+            this(identifier, status, false);
+        }
     }
 
     /**
-     * In-memory JwksLoader reporting a fixed status.
+     * In-memory JwksLoader reporting a fixed status and a fixed load history.
      */
-    private record FixedStatusJwksLoader(LoaderStatus status) implements JwksLoader {
+    private record FixedStatusJwksLoader(LoaderStatus status, boolean everLoaded) implements JwksLoader {
+
+        @Override
+        public boolean isEverLoaded() {
+            return everLoaded;
+        }
 
         @Override
         public Optional<KeyInfo> getKeyInfo(String kid) {

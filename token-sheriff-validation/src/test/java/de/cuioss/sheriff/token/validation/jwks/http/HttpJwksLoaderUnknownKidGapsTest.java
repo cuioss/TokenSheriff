@@ -164,7 +164,7 @@ class HttpJwksLoaderUnknownKidGapsTest {
     }
 
     @Test
-    @DisplayName("Changed key material under an installed kid causes no fetch on a hit and arrives with a set holding the requested kid")
+    @DisplayName("Changed key material under an installed kid causes no fetch on a hit and arrives with a set that adds a new key id")
     void shouldNotFetchOnHitWithChangedKeyMaterial() throws Exception {
         HttpJwksLoader loader = initializedLoader(directConfig().build());
         PublicKey original = loader.getKeyInfo(DEFAULT_KID).map(KeyInfo::key).orElseThrow();
@@ -179,7 +179,7 @@ class HttpJwksLoaderUnknownKidGapsTest {
         assertTrue(loader.getKeyInfo(ROTATED_KID).isEmpty());
         drainExecutor();
 
-        assertAll("a hit never refreshes, a miss installs the changed material with the requested kid",
+        assertAll("a hit never refreshes, a miss installs the changed material with the set adding a new key id",
                 () -> assertEquals(original, onHit, "the hit serves the installed material"),
                 () -> assertEquals(1, afterHit, "the hit scheduled no fetch"),
                 () -> assertEquals(2, fetches(), "positive control: the miss fetched once"),

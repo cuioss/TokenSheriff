@@ -64,7 +64,7 @@ as `dpop.enabled` of the issuer `my` — configure such an issuer in dotted form
 |Property |Type |Default |Description
 |`jwks.http.refresh-interval-seconds` |int |`600` |JWKS cache refresh interval
 |`jwks.http.max-staleness-seconds` |long (seconds) |— (off) |Opt-in upper bound on how long installed keys may go without a successful refresh. Unset, installed keys are served while refreshes fail. Set, the issuer's loader leaves `OK` once the bound is exceeded and its tokens are rejected until a refresh succeeds (see NOTE below)
-|`jwks.http.unknown-kid-refresh-window-seconds` |long (seconds, `5`–`3600`) |— (off) |Opt-in. Unset, a token with a `kid` the installed key set does not hold is rejected without any fetch. Set, such a miss schedules at most one background JWKS fetch per window for this issuer; the triggering token is still rejected, later tokens with that `kid` resolve once the fetched key set holding it is installed (see NOTE below)
+|`jwks.http.unknown-kid-refresh-window-seconds` |long (seconds, `5`–`3600`) |— (off) |Opt-in. Unset, a token with a `kid` the installed key set does not hold is rejected without any fetch. Set, such a miss schedules at most one background JWKS fetch per window for this issuer; the triggering token is still rejected. The fetched key set is installed when it adds a key id the installed and retired-in-grace key sets lack, and a later token with that `kid` resolves once an installed key set holds it (see NOTE below)
 |`jwks.http.initial-load-retry` |boolean |`false` |Opt-in. Unset, a failed initial JWKS load is retried only at `refresh-interval-seconds`. `true` retries it after 1 s, doubling up to 30 s and never above the refresh interval, until keys are installed (see NOTE below)
 |`jwks.http.connect-timeout-seconds` |int |`2` |HTTP connect timeout of the JWKS fetch and, with `well-known-url`, of the discovery fetch. Unset, the loader default of 2 s applies to both
 |`jwks.http.read-timeout-seconds` |int |`3` |HTTP read timeout of the JWKS fetch and, with `well-known-url`, of the discovery fetch. Unset, the loader default of 3 s applies to both
@@ -112,7 +112,8 @@ only. For either property, an unparseable or out-of-range value, or a value on a
 startup as well; `initial-load-retry=false` is valid with a zero refresh interval. In environment-variable form they are
 `SHERIFF_TOKEN_ISSUERS_<NAME>_JWKS_HTTP_UNKNOWN_KID_REFRESH_WINDOW_SECONDS` and
 `SHERIFF_TOKEN_ISSUERS_<NAME>_JWKS_HTTP_INITIAL_LOAD_RETRY`. See
-xref:../../../../../../doc/adr/0030-An_opt-in_unknown-kid_refresh_claims_one_window_per_loader_and_installs_only_a_key_set_holding_the_kid.adoc[ADR-0030].
+xref:../../../../../../doc/adr/0030-An_opt-in_unknown-kid_refresh_claims_one_window_per_loader_and_installs_only_a_key_set_holding_the_kid.adoc[ADR-0030] and
+xref:../../../../../../doc/adr/0032-An_unknown-kid_refresh_installs_a_key_set_that_adds_a_key_id_and_loaders_report_their_load_state.adoc[ADR-0032].
 
 === DPoP (RFC 9449)
 

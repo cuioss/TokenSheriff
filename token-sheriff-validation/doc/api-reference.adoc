@@ -53,12 +53,32 @@ A read-only, non-fetching view of one enabled issuer, returned by `TokenValidato
 
 [source,java]
 ----
-public final class IssuerStatusView {
+public final class IssuerStatusView implements JwksLoadState {
     public String issuerIdentifier();
     public JwksType jwksType();
-    public LoaderStatus loaderStatus();   // reads the current status, fetches no keys
+    public LoaderStatus loaderStatus();                 // reads the current status, fetches no keys
+    public boolean isEverLoaded();                      // a usable key set was ever installed
+    public Optional<Instant> getLastSuccessfulLoad();   // empty when never loaded
 }
 ----
+
+The load-state reads tell an issuer that is still loading from one that loaded and is now degraded. Like `loaderStatus()`, they read the loader's own state on every call, fetch nothing, never block and expose no URL, host, key id or key material.
+
+=== JwksLoadState
+
+The non-fetching load-state reading of a JWKS source, in `de.cuioss.sheriff.token.validation.jwks` (xref:../../doc/adr/0032-An_unknown-kid_refresh_installs_a_key_set_that_adds_a_key_id_and_loaders_report_their_load_state.adoc[ADR-0032]).
+
+[source,java]
+----
+public interface JwksLoadState {
+    boolean isEverLoaded();                      // a usable key set was installed in the current generation
+    Optional<Instant> getLastSuccessfulLoad();   // instant of the last successful load, empty when never loaded
+}
+
+public interface JwksLoader extends JwksLoadState { ... }  // defaults: never loaded
+----
+
+`JwksLoader` extends it with defaults that report a loader that has never loaded, so an existing loader implementation keeps compiling. `HttpJwksLoader` answers from the instant of its last successful load, which `close()` clears; `JWKSKeyLoader` answers from whether its initialization installed a usable key set. `IssuerStatusView` delegates to the issuer's loader.
 
 === AccessTokenContent
 
@@ -227,10 +247,10 @@ public class HttpJwksLoaderConfig {
 
 Both opt-ins run on the loader's background refresh executor, so `build()` rejects an unknown-`kid` refresh window, and `initialLoadRetry(true)`, combined with `refreshIntervalSeconds(0)`; `initialLoadRetry(false)` is accepted with it:
 
-* `unknownKidRefreshWindow(Duration)` - When a key lookup misses the installed and the retired key sets while a key set is installed and no other JWKS fetch is in flight, the miss claims the window and schedules one background JWKS fetch (a miss while a fetch is in flight leaves the window unclaimed); a caller-supplied `scheduledExecutorService` must run or reject every task it accepts, because a silently discarded fetch leaves the in-flight guard held; the lookup performs no I/O, does not wait and still returns empty, so the triggering token is rejected. At most one such fetch runs per window and per loader, that is per issuer. The fetched key set is installed only if it holds the requested `kid`; a failed or non-matching fetch changes nothing and is not counted as a failed refresh cycle. A `null`, zero, negative or out-of-range value throws `IllegalArgumentException`. An attacker presenting an invented `kid` consumes the window. An attacker who does so in every window defers the on-demand pickup of a legitimate rotation entirely, because the fetched key set is installed only if it holds the attacker's invented `kid`; such a rotation is then picked up by the periodic refresh only. The window is a refresh rate limit, not a pickup deadline.
+* `unknownKidRefreshWindow(Duration)` - When a key lookup misses the installed and the retired key sets while a key set is installed and no other JWKS fetch is in flight, the miss claims the window and schedules one background JWKS fetch (a miss while a fetch is in flight leaves the window unclaimed); a caller-supplied `scheduledExecutorService` must run or reject every task it accepts, because a silently discarded fetch leaves the in-flight guard held; the lookup performs no I/O, does not wait and still returns empty, so the triggering token is rejected. At most one such fetch runs per window and per loader, that is per issuer. The fetched key set is installed when it loaded, adds at least one key id that the installed and retired-in-grace key sets lack, and the installed key set is unchanged since the window was claimed; the triggering `kid` plays no part in the decision. A failed or discarded fetch changes nothing and is not counted as a failed refresh cycle. A `null`, zero, negative or out-of-range value throws `IllegalArgumentException`. An attacker presenting an invented `kid` consumes the window, but the fetch it triggers installs a rotation the identity provider has already published, because that rotation adds a new key id; a rotation published after the window's fetch waits for the next claimable window or the next periodic refresh. The window is a refresh rate limit, not a pickup deadline.
 * `initialLoadRetry(boolean)` - An initial load that ends without installed keys is retried after 1 second, the delay doubling up to 30 seconds and never above the refresh interval. Retries are strictly sequential and each runs under the loader's in-flight guard, so a retry never runs alongside a periodic refresh or an unknown-`kid` fetch, and a periodic cycle that finds a retry running skips its fetch. The initial load itself does not take that guard. Retries stop at the first installed key set, at a terminal `ERROR` and at `close()`.
 
-See xref:../../doc/adr/0030-An_opt-in_unknown-kid_refresh_claims_one_window_per_loader_and_installs_only_a_key_set_holding_the_kid.adoc[ADR-0030] for the design and its bounds.
+See xref:../../doc/adr/0030-An_opt-in_unknown-kid_refresh_claims_one_window_per_loader_and_installs_only_a_key_set_holding_the_kid.adoc[ADR-0030] for the design and its bounds, and xref:../../doc/adr/0032-An_unknown-kid_refresh_installs_a_key_set_that_adds_a_key_id_and_loaders_report_their_load_state.adoc[ADR-0032] for the install rule that supersedes ADR-0030's.
 
 == Claim Mappers
 

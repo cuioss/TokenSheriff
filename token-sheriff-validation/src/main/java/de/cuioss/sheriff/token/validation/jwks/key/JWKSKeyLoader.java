@@ -31,10 +31,12 @@ import de.cuioss.tools.logging.CuiLogger;
 import de.cuioss.tools.string.MoreStrings;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -85,6 +87,9 @@ public class JWKSKeyLoader implements JwksLoader {
     private final JwksType jwksType;
     private volatile LoaderStatus status;
     private Map<String, KeyInfo> keyInfoMap;
+
+    /** When the initialization installed a usable key set; {@code null} before and when it yielded none. */
+    private volatile @Nullable Instant loadedAt;
 
     // Fields for deferred initialization
     private final String jwksContent;
@@ -436,8 +441,36 @@ public class JWKSKeyLoader implements JwksLoader {
         }
 
         this.keyInfoMap = keyMap;
+        // The status is published before the load is recorded, as JwksLoadState requires
         this.status = keyMap.isEmpty() ? LoaderStatus.ERROR : LoaderStatus.OK;
+        if (!keyMap.isEmpty()) {
+            this.loadedAt = Instant.now();
+        }
         LOGGER.debug("Successfully loaded %s key(s)", keyMap.size());
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The instant the initialization installed a usable key set, that is reached {@link LoaderStatus#OK}.
+     * The content is parsed once, so the reading does not change afterwards.
+     *
+     * @return the instant of the successful initialization, empty before initialization and when the
+     *         content yielded no usable key
+     */
+    @Override
+    public Optional<Instant> getLastSuccessfulLoad() {
+        return Optional.ofNullable(loadedAt);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @return {@code true} once the initialization installed a usable key set
+     */
+    @Override
+    public boolean isEverLoaded() {
+        return loadedAt != null;
     }
 
 }

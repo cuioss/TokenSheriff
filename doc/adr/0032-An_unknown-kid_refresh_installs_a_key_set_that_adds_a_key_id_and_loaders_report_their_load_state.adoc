@@ -1,0 +1,106 @@
+= ADR-0032: An unknown-kid refresh installs a key set that adds a key id, and loaders report their load state
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: The opt-in unknown-kid refresh of HttpJwksLoader installs a fetched key set when it adds a key id the installed and retired-in-grace key sets lack and the installed key set is still the one captured at the window claim, re-checked under the lifecycle lock; the triggering kid plays no part. Every JwksLoader answers a non-fetching JwksLoadState reading (ever loaded, last successful load), exposed on IssuerStatusView and as issuer.N.loadState in the JWKS readiness check, which separates a never-loaded issuer from a degraded one without changing the UP/DOWN rule
+// tags: jwks, key-rotation, denial-of-service, concurrency, health-check, observability
+// affects: token-sheriff-validation, token-sheriff-validation-quarkus
+// supersedes: 30
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+This decision supersedes only the install rule of
+xref:0030-An_opt-in_unknown-kid_refresh_claims_one_window_per_loader_and_installs_only_a_key_set_holding_the_kid.adoc[ADR-0030];
+every other decision of ADR-0030 stands.
+
+== Context
+
+ADR-0030 installs a key set fetched for an unknown `kid` only if that set holds the `kid` that triggered
+the fetch. The rule was meant to stop forced rotations from displacing legitimate keys, but it also
+discards a genuine, already-published rotation whenever the window is claimed by a token naming some
+other `kid`. An attacker who presents invented `kid` values once per window therefore defers pickup of a
+real rotation until the periodic refresh, which is the gap the refresh exists to close.
+
+Separately, a readiness probe sees only the current loader status. An issuer that has never installed a
+key set and one that loaded and is now failing both report a status other than `OK`, so an operator
+cannot tell a deployment that is still starting from one whose identity provider has gone away.
+
+== Decision
+
+=== Comparison-basis install rule
+
+When the unknown-`kid` window is claimed, the loader captures a comparison basis — the key ids of the
+installed key set and of every retired key set still within the grace period — together with the
+identity of the installed key set. The fetched key set is installed, through the shared commit step,
+exactly when it loaded, adds at least one key id the basis lacks, and the installed key set is still the
+captured one while the generation is live. The identity and generation are re-checked as one step under
+the lifecycle lock, immediately before the commit; the subset test against the basis needs no lock,
+because any replacement since the claim fails the identity check. The triggering `kid` plays no part in
+the decision; it is named only in the `UNKNOWN_KID_REFRESH_SCHEDULED` log line.
+
+Three discard reasons replace the former kid-absent reason, all logged through
+`UNKNOWN_KID_REFRESH_DISCARDED`:
+
+* `the fetched JWKS yields no key id` — every usable key carries a blank `kid`. A JWK without a `kid`
+  member is dropped by the key parser, so a JWKS whose keys lack the member is discarded earlier as
+  yielding no usable key.
+* `the fetched JWKS adds no key id the installed and retired key sets lack` — the fetched set is fully
+  contained in the basis.
+* `the installed key set was replaced meanwhile` — another installation between the claim and the commit
+  replaced the captured key set. A periodic refresh and the initial-load retry cannot do so, because they
+  take the in-flight guard the unknown-kid fetch holds; the initial load, which takes no guard, can.
+
+The window claim, the in-flight guard, the read-only pre-check, the generation fence, the grace handling
+and the non-counting of discarded fetches of ADR-0030 are unchanged.
+
+=== Non-fetching load state
+
+A `JwksLoadState` interface answers two readings: whether a usable key set was ever installed in the
+current generation, and the instant of the last successful load. `JwksLoader` extends it with defaults
+that report a loader that has never loaded; `HttpJwksLoader` and `JWKSKeyLoader` answer from their own
+state. `IssuerStatusView` implements it by delegating to the loader. The readings never fetch, never
+block and expose no URL, host, key id or key material.
+
+The JWKS readiness check reports the reading as `issuer.N.loadState` for configured issuers and, with
+the external-validator opt-in, for an external validator's issuers: `LOADED` when the loader status is
+`OK`, `DEGRADED` when it is not but a usable key set was installed before, `NEVER_LOADED` otherwise. When
+reading an issuer's status fails, the key is omitted. The `UP`/`DOWN` rule stays the loader status being
+`OK`.
+
+Rejected: keeping the kid condition and adding an exception for rotations (no local signal separates a
+rotation from a forged set); extending `LoaderStatus` with a degraded value (changes the status every
+existing consumer branches on); deriving the load state in the health check from the status history
+(the check holds no history and caches its response).
+
+== Consequences
+
+* A fetch triggered by any `kid`, including an invented one, installs an already-published rotation, so
+  an attacker no longer defers its pickup. The window stays a rate limit on fetches, not a pickup
+  deadline: a rotation published after the window's fetch waits for the next claimable window or the
+  next periodic refresh.
+* A fetched set is installed only if it came from the configured, egress-checked endpoint and adds a key
+  id that is genuinely new; a set that only reorders or repeats known keys changes nothing.
+* A readiness probe can tell a still-loading issuer from a degraded one; a third-party loader that does
+  not override the defaults reports `NEVER_LOADED` while its status is not `OK`.
+
+The mechanics are specified in
+xref:../validation/architecture.adoc#jwks-integration[Validation Architecture § JwksLoader and Key Management].
+
+== References
+
+* xref:0030-An_opt-in_unknown-kid_refresh_claims_one_window_per_loader_and_installs_only_a_key_set_holding_the_kid.adoc[ADR-0030]
+  — the unknown-`kid` refresh this record amends
+* xref:../validation/requirements.adoc#VALIDATION-4.6[VALIDATION-4.6] — the requirement this decision
+  realises
+* xref:../validation/threat-model.adoc[Threat Model] — rows D1 and E6
+* `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoader.java`
+* `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/JwksLoadState.java`
+* `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerStatusView.java`
+* `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/health/JwksEndpointHealthCheck.java`

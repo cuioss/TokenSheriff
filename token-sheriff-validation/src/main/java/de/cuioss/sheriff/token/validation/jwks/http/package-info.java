@@ -48,8 +48,11 @@
  *       {@link de.cuioss.sheriff.token.validation.jwks.JwksLoader#getKeyInfo(String)} only reads the
  *       installed and retired key sets; it never performs I/O or blocks the caller. The one exception
  *       is opt-in: with an unknown-kid refresh window configured, a miss on an installed key set may
- *       schedule at most one background fetch per window and per loader, which installs the fetched key
- *       set only if it holds the requested key id. The lookup itself still misses.</li>
+ *       schedule at most one background fetch per window and per loader. That fetch installs the fetched
+ *       key set only when it loaded, adds at least one key id the installed and retired-in-grace key sets
+ *       lack, and the installed key set is unchanged since the window was claimed; the key id that
+ *       triggered the fetch plays no part in that decision (ADR-0032). The lookup itself still
+ *       misses.</li>
  *   <li><strong>Background refresh:</strong> when enabled, a scheduled task re-fetches the JWKS through
  *       the ETag-aware adapter, so when the server supports conditional requests an unchanged key set
  *       may return an HTTP 304 instead of a full download. The egress guard is re-checked on every

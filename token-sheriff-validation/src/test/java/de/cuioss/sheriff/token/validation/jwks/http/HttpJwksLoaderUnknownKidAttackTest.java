@@ -30,16 +30,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.net.InetAddress;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,7 +49,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * Adversarial behaviour of the opt-in unknown-kid refresh of {@link HttpJwksLoader}. The lookup is
  * reachable by any unauthenticated caller presenting a token header, so each case attacks one property
  * and pairs the negative assertion with a positive control: a flood of invented key ids reaches the
- * server at most once per window, a spray cannot displace the installed keys, a failing or hostile
+ * server at most once per window, a spray triggers at most one fetch per window and installs only a key
+ * set that adds a new key id, a failing or hostile
  * response changes nothing and is not counted as a failed refresh cycle, and the lifecycle never lets a
  * fetch of a closed generation install keys or block the caller.
  */
@@ -114,22 +117,26 @@ class HttpJwksLoaderUnknownKidAttackTest {
         int kidsPerThread = 50;
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService callers = Executors.newFixedThreadPool(threads);
-        List<Future<?>> lookups = new ArrayList<>();
-        for (int t = 0; t < threads; t++) {
-            int thread = t;
-            lookups.add(callers.submit(() -> {
-                start.await();
-                for (int k = 0; k < kidsPerThread; k++) {
-                    assertTrue(loader.getKeyInfo("invented-" + thread + "-" + k).isEmpty());
-                }
-                return null;
-            }));
+        try {
+            List<Future<?>> lookups = new ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                int thread = t;
+                lookups.add(callers.submit(() -> {
+                    start.await();
+                    for (int k = 0; k < kidsPerThread; k++) {
+                        assertTrue(loader.getKeyInfo("invented-" + thread + "-" + k).isEmpty());
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<?> lookup : lookups) {
+                lookup.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            // A failed lookup throws out of get; the callers must not outlive the test either way
+            callers.shutdownNow();
         }
-        start.countDown();
-        for (Future<?> lookup : lookups) {
-            lookup.get(30, TimeUnit.SECONDS);
-        }
-        callers.shutdownNow();
         drainExecutor();
         int withinWindow = moduleDispatcher.getRequestCount();
 
@@ -146,8 +153,8 @@ class HttpJwksLoaderUnknownKidAttackTest {
     }
 
     @Test
-    @DisplayName("A kid spray during a legitimate rotation displaces nothing; the rotation follows one window later")
-    void shouldNotLetSprayDisplaceKeys(URIBuilder uriBuilder) throws Exception {
+    @DisplayName("A kid spray during a legitimate rotation installs the published rotation with its one fetch")
+    void shouldInstallPublishedRotationOnSprayedKid(URIBuilder uriBuilder) throws Exception {
         HttpJwksLoader loader = initializedLoader(configBuilder(uriBuilder).build());
         moduleDispatcher.serve(UnknownKidJwksDispatcher.Mode.ROTATED_KEY);
 
@@ -157,22 +164,23 @@ class HttpJwksLoaderUnknownKidAttackTest {
         drainExecutor();
         int requestsWithinWindow = moduleDispatcher.getRequestCount();
 
-        clock.addAndGet(WINDOW.toNanos());
-        loader.getKeyInfo(ROTATED_KID);
-        drainExecutor();
-
         assertAll(
-                () -> assertFalse(rotatedBeforeExpiry, "the sprayed window is consumed, the rotation waits"),
-                () -> assertEquals(2, requestsWithinWindow, "the legitimate lookup in the window fetched nothing"),
-                () -> assertTrue(loader.getKeyInfo(ROTATED_KID).isPresent(), "served within one window"),
+                () -> assertTrue(rotatedBeforeExpiry, "the sprayed fetch installed the published rotation"),
+                () -> assertEquals(2, requestsWithinWindow,
+                        "the initial load and the one sprayed fetch; the later rotated lookup is a hit"),
                 () -> assertTrue(loader.getKeyInfo(DEFAULT_KID).isPresent(), "the previous set stays in grace"),
                 () -> assertEquals(LoaderStatus.OK, loader.getLoaderStatus()));
         loader.close();
     }
 
+    /** Every served response that yields no key id, derived from the dispatcher's own classification. */
+    static Stream<UnknownKidJwksDispatcher.Mode> responsesYieldingNoKeyId() {
+        return Arrays.stream(UnknownKidJwksDispatcher.Mode.values())
+                .filter(UnknownKidJwksDispatcher.Mode::yieldsNoKeyId);
+    }
+
     @ParameterizedTest(name = "{0}")
-    @EnumSource(value = UnknownKidJwksDispatcher.Mode.class, mode = EnumSource.Mode.EXCLUDE,
-            names = {"DEFAULT_KEY", "ROTATED_KEY"})
+    @MethodSource("responsesYieldingNoKeyId")
     @DisplayName("A failing or hostile response changes nothing and is not counted")
     void shouldIgnoreFailingResponse(UnknownKidJwksDispatcher.Mode failure, URIBuilder uriBuilder) throws Exception {
         // A maximum staleness this small degrades the loader on the first counted failed cycle

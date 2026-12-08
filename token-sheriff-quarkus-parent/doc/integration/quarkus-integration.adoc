@@ -27,7 +27,7 @@ Handles build-time processing:
 
 === Health Checks
 
-* `JwksEndpointHealthCheck` (`@Readiness`): Monitors JWKS endpoint connectivity, short-circuiting to UP with `checkedEndpoints=0` when no issuer configuration is observable
+* `JwksEndpointHealthCheck` (`@Readiness`): Monitors JWKS endpoint connectivity, short-circuiting to UP with `checkedEndpoints=0` when no issuer configuration is observable. Each reported issuer carries the data key `issuer.N.loadState` (`LOADED` / `DEGRADED` / `NEVER_LOADED`), which separates a still-loading issuer from a loaded-but-degraded one without changing the UP/DOWN rule; see xref:health-checks.adoc[Health Checks] for the full key list
 * `TokenValidatorHealthCheck` (`@Liveness`): Consults `ObservedValidatorResolver` and always reports UP -- liveness reflects process health only, even when resolving the observed validator fails. The real state is carried in a `status` marker: `configured`, `observing external validator`, `not configured`, or `resolution failed`
 
 Both checks are registered by `TokenSheriffProcessor` -- no application-side registration needed. See xref:health-checks.adoc[Health Checks] for details.
@@ -98,7 +98,7 @@ The health checks, the metrics collector and the DevUI service observe the CDI `
 . Otherwise every `TokenValidator` bean of any qualifier is enumerated with an `@Any` lookup that excludes the extension's own producer bean by its bean metadata, without invoking it. Exactly one remaining candidate is observed as an external validator; more than one is ambiguous and treated like none.
 . With no validator, the beans degrade instead of failing: liveness reports `UP` with a `status` marker (`not configured`), the readiness probe reports `UP` with `checkedEndpoints=0`, scheduled metrics work is a no-op, and DevUI renders "not configured".
 
-For an external validator, observability reads only its public contract (`TokenValidator#getIssuerStatuses()`); it never reaches past it, so per-source configuration detail of a foreign validator is not available. Reporting the real loader status of an external validator in the readiness probe is opt-in (`sheriff.token.health.jwks.report-external-validator`), see xref:health-checks.adoc[Health Checks].
+For an external validator, observability reads only its public contract (`TokenValidator#getIssuerStatuses()`); it never reaches past it, so per-source configuration detail of a foreign validator is not available. Reporting the real loader status of an external validator in the readiness probe is opt-in (`sheriff.token.health.jwks.report-external-validator`), see xref:health-checks.adoc[Health Checks]. With that opt-in on, the external validator's issuers also carry `issuer.N.loadState`, read through `IssuerStatusView`.
 
 [[validator-disposal]]
 === Closing the validator

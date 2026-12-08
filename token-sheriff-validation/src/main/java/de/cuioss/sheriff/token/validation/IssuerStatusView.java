@@ -17,25 +17,32 @@ package de.cuioss.sheriff.token.validation;
 
 import de.cuioss.sheriff.token.commons.transport.JwksType;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
+import de.cuioss.sheriff.token.validation.jwks.JwksLoadState;
 import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
 
+import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * A read-only view of one enabled issuer of a {@link TokenValidator}.
  * <p>
  * The view names the issuer and its JWKS type and reads the current {@link LoaderStatus} of the issuer's
- * JWKS loader on every call to {@link #loaderStatus()}. Reading the status never fetches keys. The view
- * exposes neither the {@link IssuerConfig} nor the loader, so no caller can close, refresh or replace a
- * loader through it: the loaders stay owned by the validator, which alone closes them in
- * {@link TokenValidator#close()}.
+ * JWKS loader on every call to {@link #loaderStatus()}. As a {@link JwksLoadState} it also reads the
+ * loader's load history on every call: whether a usable key set was ever installed
+ * ({@link #isEverLoaded()}) and when the last successful load happened ({@link #getLastSuccessfulLoad()}),
+ * which separates an issuer that is still loading from one that loaded and is now degraded. None of these
+ * reads fetches keys or blocks. Apart from the issuer identifier, which may itself be a URL, the view exposes
+ * neither the {@link IssuerConfig} nor the loader, nor the loader's JWKS URL or host, nor any key id or key
+ * material, so no caller can close, refresh or replace a loader through it: the loaders stay owned by the
+ * validator, which alone closes them in {@link TokenValidator#close()}.
  * <p>
  * This class is immutable and thread-safe.
  *
  * @since 1.0
  * @see TokenValidator#getIssuerStatuses()
  */
-public final class IssuerStatusView {
+public final class IssuerStatusView implements JwksLoadState {
 
     private final String issuerIdentifier;
     private final JwksType jwksType;
@@ -74,6 +81,26 @@ public final class IssuerStatusView {
      */
     public LoaderStatus loaderStatus() {
         return jwksLoader.getLoaderStatus();
+    }
+
+    /**
+     * Reads the instant of the issuer loader's last successful load without fetching keys.
+     *
+     * @return the instant of the last successful load, empty when the loader has never loaded
+     */
+    @Override
+    public Optional<Instant> getLastSuccessfulLoad() {
+        return jwksLoader.getLastSuccessfulLoad();
+    }
+
+    /**
+     * Reads whether the issuer's loader ever installed a usable key set, without fetching keys.
+     *
+     * @return {@code true} once the loader installed a usable key set
+     */
+    @Override
+    public boolean isEverLoaded() {
+        return jwksLoader.isEverLoaded();
     }
 
     @Override

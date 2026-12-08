@@ -931,18 +931,21 @@ public class HttpJwksLoaderConfig {
          * key set then simply misses, and a rotated key is picked up only by the next periodic refresh.
          * When set, such a miss claims the window and schedules one background JWKS fetch; the lookup
          * itself performs no I/O, does not wait, and still misses, so the triggering token is refused. The
-         * fetched key set is installed only if it holds the triggering {@code kid}; a failed or
-         * non-matching fetch changes nothing and does not count as a failed refresh cycle.
+         * fetched key set is installed when it loaded, adds at least one key id the installed and the
+         * retired key sets still within the grace period lack, and the installed key set is unchanged since
+         * the window was claimed; the triggering {@code kid} plays no part in that decision (ADR-0032). A
+         * failed or discarded fetch changes nothing and does not count as a failed refresh cycle.
          * <p>
          * <strong>Bound:</strong> at most one such fetch per window and per loader, that is per issuer,
          * whatever the request rate and the number of distinct {@code kid} values presented.
          * <p>
          * <strong>Trade-off:</strong> the lookup is reachable before any signature check, so an attacker
-         * presenting an invented {@code kid} consumes the window. An attacker who does so in every window
-         * defers the on-demand pickup of a legitimate rotation entirely, because the fetched key set is
-         * installed only if it holds the attacker's invented {@code kid}; such a rotation is then picked up
-         * by the next periodic refresh only. The window is a rate limit on fetches, not a pickup deadline:
-         * no point in time is guaranteed by which a rotated key is available.
+         * presenting invented {@code kid} values still consumes the window. A fetch it triggers installs a
+         * rotation the issuer has already published when that rotation adds a new key id, so the attacker
+         * does not defer the pickup of an already-published rotation. A rotation published after the
+         * window's fetch waits for the next claimable window or the next periodic refresh. The window is a
+         * rate limit on fetches, not a pickup deadline: no point in time is guaranteed by which a rotated
+         * key is available.
          * <p>
          * The fetch runs on the loader's background refresh executor, so {@link #build()} rejects this
          * setting combined with {@link #refreshIntervalSeconds(int) refreshIntervalSeconds(0)}. A

@@ -279,13 +279,14 @@ Key requirements:
 * The window is configured per loader, that is per issuer, from 5 to 3600 seconds inclusive, with no default value
 * At most one fetch per window and per loader, whatever the request rate and the number of distinct `kid` values presented
 * The key lookup performs no I/O and never waits: it only schedules the fetch on the loader's background refresh executor, and the triggering token is still rejected
-* The fetched key set is installed only if it holds the triggering `kid`; installation uses the same commit step, grace period and retired-set bound as the periodic refresh (xref:#VALIDATION-4.5[VALIDATION-4.5])
-* A failed fetch, or one whose key set lacks the triggering `kid`, changes nothing: keys, retired key sets, status, endpoint and the time of the last successful load stay unchanged, and the outcome is not counted as a failed refresh cycle
+* When the window is claimed, the loader captures a comparison basis: the key ids of the installed key set and of every retired key set still within the grace period, together with the identity of the installed key set
+* The fetched key set is installed exactly when it loaded, adds at least one key id the basis lacks, and the installed key set is still the captured one; the `kid` that triggered the fetch plays no part in the decision. Installation uses the same commit step, grace period and retired-set bound as the periodic refresh (xref:#VALIDATION-4.5[VALIDATION-4.5])
+* A failed fetch, or one that is discarded because it yields no key id, adds no new key id or finds the installed key set replaced meanwhile, changes nothing: keys, retired key sets, status, endpoint and the time of the last successful load stay unchanged, and the outcome is not counted as a failed refresh cycle
 * The setting cannot be combined with a disabled background refresh (refresh interval 0)
 
-The trade-off is documented: an attacker presenting an invented `kid` consumes the window. An attacker who does so in every window defers the on-demand pickup of a legitimate rotation entirely, because the fetched key set is installed only if it holds the attacker's invented `kid`; such a rotation is then picked up by the periodic refresh only. The window limits how often a fetch is claimed; it is not a deadline by which a rotation is picked up.
+The trade-off is documented: an attacker presenting an invented `kid` consumes the window, but the fetch it triggers installs a rotation the identity provider has already published, because that rotation adds a new key id. A rotation published after the window's fetch waits for the next claimable window or the next periodic refresh. The window limits how often a fetch is claimed; it is not a deadline by which a rotation is picked up.
 
-_See specifications: xref:architecture.adoc#jwks-integration[JwksLoader], xref:threat-model.adoc[Threat Model] and xref:../adr/0030-An_opt-in_unknown-kid_refresh_claims_one_window_per_loader_and_installs_only_a_key_set_holding_the_kid.adoc[ADR-0030]_
+_See specifications: xref:architecture.adoc#jwks-integration[JwksLoader], xref:threat-model.adoc[Threat Model], xref:../adr/0030-An_opt-in_unknown-kid_refresh_claims_one_window_per_loader_and_installs_only_a_key_set_holding_the_kid.adoc[ADR-0030] and xref:../adr/0032-An_unknown-kid_refresh_installs_a_key_set_that_adds_a_key_id_and_loaders_report_their_load_state.adoc[ADR-0032]_
 
 [#VALIDATION-4.7]
 ==== VALIDATION-4.7: Initial Load Retry
@@ -574,6 +575,7 @@ _See specification: xref:architecture.adoc#token-validator-seams[TokenValidator 
 
 * Each view names the issuer and its JWKS type and reads the current loader status on every call
 * Reading the status fetches no keys
+* Each view implements `JwksLoadState` and reports, without fetching or blocking, whether a usable key set was ever installed in the loader's current generation and the instant of the last successful load, so a never-loaded issuer is told apart from a loaded but degraded one (xref:../adr/0032-An_unknown-kid_refresh_installs_a_key_set_that_adds_a_key_id_and_loaders_report_their_load_state.adoc[ADR-0032])
 * The view exposes neither the issuer configuration nor the JWKS loader, so no caller can close, refresh or replace a loader through it; the loaders are closed only by `TokenValidator.close()`
 * Disabled issuers are not listed
 
