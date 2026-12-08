@@ -4,7 +4,7 @@ epic: client-framework-aspects
 workstream: WS-04
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
-> ⛔ This spec was staged BEFORE ADR-0032 (PLAN-01) was accepted. If the ADR rejects Part C, the
+> ⛔ This spec was staged BEFORE ADR-0033 (PLAN-01) was accepted. If the ADR rejects Part C, the
 > orchestrator retires this spec. Otherwise re-ground it against the merged ADR at outline.
 
 ## Objective

@@ -2,10 +2,10 @@
   "id": "PLAN-17",
   "slug": "jwks-rotation-publish-rule-and-readiness",
   "workstream": "WS-06",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "jwks-rotation-publish-rule-and-readiness",
-  "pr": "",
-  "landing": "",
+  "pr": "978",
+  "landing": "landings/PLAN-17.md",
   "seq": 17
 }

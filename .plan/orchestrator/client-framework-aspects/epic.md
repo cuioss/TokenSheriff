@@ -37,7 +37,7 @@ session rule:
 - **Part B:** a framework-neutral `token-sheriff-session` module.
 - **Part C:** a Quarkus extension, `token-sheriff-bff-quarkus`.
 
-A decision record (ADR-0032) gates Parts B and C. It must weigh the Quarkus OIDC extension in web-app
+A decision record (ADR-0033) gates Parts B and C. It must weigh the Quarkus OIDC extension in web-app
 mode, which no project document has compared so far.
 
 **Done** means three things:
@@ -62,8 +62,10 @@ claims did not hold.
   - PLAN-14 and PLAN-18/PLAN-19 edit the same client sources (`flow/StepUpChallengeParser.java`,
     `flow/InsufficientScopeChallengeParser.java`, `dpop/`, `auth/PemKeyPairLoader.java`, `internal/JsonEscaper.java`;
     `corpus cross-check`, 2026-12-07). PLAN-18 and PLAN-19 therefore declare `Depends on: PLAN-14`.
+- **Release 0.9.11 progress (2026-12-08):** shipped PLAN-14 (#975), PLAN-16 (#977), PLAN-17 (#978, ADR-0032);
+  left: PLAN-18, PLAN-19, PLAN-02, PLAN-11.
 - **Release 0.9.11 (operator, 2026-12-07).** The next release ships PLAN-14, PLAN-16, PLAN-17, PLAN-18, PLAN-19,
-  PLAN-02 and PLAN-11: none of them waits for ADR-0032. PLAN-17 (JWKS publish rule) is the security item; it
+  PLAN-02 and PLAN-11: none of them waits for ADR-0033. PLAN-17 (JWKS publish rule) is the security item; it
   declares 4 shared files with PLAN-14 (`doc/LogMessages.adoc` and `doc/developer/test-impl-mapping.adoc`, which it only appends to; `doc/adr/`; `doc/validation/requirements.adoc`); the operator accepted running both together on 2026-12-07. PLAN-01 (the ADR) may also run in this window,
   but PLAN-03, PLAN-04 and Parts B and C (PLAN-05 to PLAN-10) wait for it and belong to a later release. Cutting
   0.9.11 is the operator's act once that set has shipped; afterwards write the hand-off note to API Sheriff's
@@ -153,7 +155,7 @@ claims did not hold.
     cross-repository build phase fragile.
   - **Accepted cost:** shared versioning means a session or BFF fix forces a validation release.
   - **Rejected alternatives:** a new repository now (`cuioss/session-sheriff`); deferring to the ADR.
-  - **Recorded as** ADR-0032 question 12 (PLAN-01).
+  - **Recorded as** ADR-0033 question 12 (PLAN-01).
 - 2026-11-23 — Native public-client login (Audit Notary's local MCP gateway, §4.3). The gap analysis
   found the engine has PKCE, `iss`, the endpoint scheme policy, DPoP and rotation, but lacks `none`,
   loopback, RFC 8707, the device grant and the Client ID Metadata Document.
@@ -241,7 +243,7 @@ claims did not hold.
   Split guard: PLAN-02 (6) and PLAN-04 (7) ship unsplit, recorded in each spec's Claim Labels. Each addition is a
   few lines in a package the plan already changes, so splitting would only add lane runs. Surfaces were updated in the
   same act (`corpus surfaces`: PLAN-02 11 entries, PLAN-04 17). Largest staged plan is now PLAN-04, with 7 deliverables.
-  Consequence: PLAN-04's two helpers wait behind PLAN-01 (ADR-0032), like the rest of PLAN-04.
+  Consequence: PLAN-04's two helpers wait behind PLAN-01 (ADR-0033), like the rest of PLAN-04.
 - 2026-12-07 — **Dependency declarations made machine-readable; plan-marshall tool defects routed out (operator).**
   - The `Depends on:` bullet of every live spec (PLAN-01 to PLAN-11, PLAN-14, PLAN-16) now lists plan ids only. The
     prose moved to a `Sequencing note:` bullet beside it. `corpus dependencies` reports `parsed` for all 13.
@@ -263,6 +265,21 @@ claims did not hold.
   step-up and logout findings here. Its rows are `transferred` and archived, and the epic is closed (frozen in its
   own `history.md`, not deleted). API Sheriff's ledger (`api-sheriff-tokensheriff-dedup`) was repointed to
   PLAN-17 to PLAN-19 of this epic in the same change.
+
+- 2026-12-08 — **PLAN-16 and PLAN-17 shipped; inbox drained (26 messages).**
+  - Landings: `landings/PLAN-16.md` (#977, 7/7) and `landings/PLAN-17.md` (#978, 5/5). Both complete; review numbers
+    re-read (differences `undecidable`, records predate the merges). Layer 3: no production defect; minors only, incl.
+    requirement-id guard false negatives (PLAN-16 L3-1..L3-4) and a threat-model over-claim (PLAN-17 L3-2), kept in the
+    landing records under profile `default` pending the operator's word.
+  - **ADR number collision:** PLAN-17 allocated ADR-0032, the number every session/BFF spec had reserved for PLAN-01.
+    60 references in PLAN-01, PLAN-03 to PLAN-11, WS-01, WS-04 and this file now say ADR-0033; PLAN-01 claim 0 is
+    `contradicted`, rescoped. External citations are an Open Defect.
+  - 24 candidate lessons: TokenSheriff lessons `2026-12-08-08-001` (pre-commit reverts test `throws`), `-002`
+    (trace behavioural doc sentences to code; folds PLAN-16 -004/-012 and PLAN-17 -010), `-003` (sweep tests through
+    the collection entry point), `-004` (ADR Status line stays bare); recurrences recorded on `2026-11-18-13-004`,
+    `2026-11-20-15-001`, `2026-11-21-13-003`. Thirteen plan-marshall defects routed to plan-marshall `lessons-routing`
+    as `client-framework-aspects-022` to `-032` plus revision 2 of `-021` (plan-marshall PR #2122, `4a0589fc`).
+  - Retired: the "Requirement-id guard reach" Open Defect (PLAN-16 deliverable 6 shipped).
 
 ## Consumer hand-off notes
 
@@ -324,15 +341,13 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
 > staged plan, and the rest are historic figures of shipped plans that no later read can measure.
 
 
-- **Requirement-id guard reach (PLAN-14 landing, 2026-12-07).** `RequirementIdIntegrityTest.java:65` scans only
-  `.adoc/.md/.java`, while its Javadoc (47-48) claims coverage of all documentation. SVG diagrams
-  (`doc/resources/diagrams/client-test-layers.svg`), range labels such as `CLIENT-20..25`, and prefix-less shorthand
-  such as `CLIENT-26, -27` are therefore unguarded. Today's values are correct (`landings/PLAN-14.md` layer 3), but the
-  next id change would drift silently: this is how PLAN-14's stale SVG ids reached CodeRabbit, and it cost a second
-  pre-push gate run. **Carried by PLAN-16 deliverable 6**, which already sweeps further file kinds (`.svg` included)
-  and fixes the Javadoc. This recurrence was folded into it on 2026-12-07 together with the shorthand point; no new
-  deliverable or surface was added. Retire this entry when PLAN-16 lands. Lessons `2026-12-07-14-001` and `-002`
-  record the rule.
+- **External citations of "Token Sheriff's ADR-0032" now point at the wrong ADR (2026-12-08).** PLAN-17 (#978)
+  took ADR-0032 for the JWKS install rule, so PLAN-01's session/BFF ADR will be ADR-0033 (all live specs, charters and
+  this file re-pointed on 2026-12-08). Outside this tree the old number remains:
+  - Audit Notary `doc/concepts/authentication-and-identity.adoc:228,341` and `doc/use-cases/01-access.adoc:30,491,507`;
+  - API Sheriff ledger `api-sheriff-tokensheriff-dedup/epic.md:80`.
+  Not this epic's write. Re-point them when PLAN-01 merges its ADR (the number is fixed then), through each
+  repository's own plan or ledger; add the item to the Audit Notary hand-off note. Retire when both are re-pointed.
 - **PLAN-14 landing came in incomplete (`renumber-client-requirements-006`, missing `unresolved_review_threads`,
   `review_body_findings_total`, `review_body_findings_handled`).** The manifest had no review-gate step, so the lane
   wrote `unknown` for all three. Settled by the post-merge `runbook_lane review-gate --pr-number 975` re-read
@@ -348,9 +363,9 @@ Residuals carried by live plans, to be retired when each lands:
 
 | Residual | Carried by | Source |
 |---|---|---|
-| PLAN-13 guard follow-ups | PLAN-16 deliverables 6 and 7 | `history.md:325-329` |
-| PLAN-15 layer-3 and layer-2 documentation defects | PLAN-16 deliverables 1-3, PLAN-04 deliverable 6 (L3-3), PLAN-03 deliverable 5 (L2-1) | `history.md:334-351` |
-| PLAN-15 finding `-001` | PLAN-04 deliverable 6, PLAN-16 deliverables 3-5, the ADR-0031 Watch | `history.md:352-367` |
+| PLAN-13 guard follow-ups | PLAN-16 deliverables 6 and 7 — discharged by #977 (2026-12-08) | `history.md:325-329` |
+| PLAN-15 layer-3 and layer-2 documentation defects | PLAN-16 deliverables 1-3 (discharged by #977), PLAN-04 deliverable 6 (L3-3), PLAN-03 deliverable 5 (L2-1) | `history.md:334-351` |
+| PLAN-15 finding `-001` | PLAN-04 deliverable 6, PLAN-16 deliverables 3-5 (discharged by #977), the ADR-0031 Watch | `history.md:352-367` |
 
 PLAN-12's layer-3 findings were closed by PLAN-15 (`history.md:330-333`).
 
@@ -414,7 +429,7 @@ checked (PLAN-16 claim verdict).
   - **Trigger to revisit:** NiFi's system requirements list Java 25, or the `apache/nifi` image ships
     JDK 25, or nifi-extensions stops consuming Token Sheriff.
   [keep: open_item — an armed watch with its own revisit trigger (NiFi on Java 25); PLAN-05 to PLAN-07 only cite it]
-- **Repository split-out triggers** (ADR-0032 question 12). Re-check at every release after the
+- **Repository split-out triggers** (ADR-0033 question 12). Re-check at every release after the
   session and BFF modules first ship, and at 1.0.
   - Fires when: 3 or more releases changed only session/BFF code; under 20 % of session/BFF PRs touch
     engine paths; a dependency must stay out of validation's supply chain; main PR CI exceeds about

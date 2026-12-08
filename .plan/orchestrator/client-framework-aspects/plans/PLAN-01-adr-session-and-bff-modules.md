@@ -1,4 +1,4 @@
-# PLAN-01: ADR-0032 — session and BFF layers above the engine
+# PLAN-01: ADR-0033 — session and BFF layers above the engine
 
 epic: client-framework-aspects
 workstream: WS-01
@@ -8,7 +8,7 @@ workstream: WS-01
 
 ## Objective
 
-Author ADR-0032 in `doc/adr/`, deciding whether Token Sheriff ships two new layers above the
+Author ADR-0033 in `doc/adr/`, deciding whether Token Sheriff ships two new layers above the
 confidential-client engine:
 
 - a framework-neutral session module, `token-sheriff-session`;
@@ -29,7 +29,7 @@ repository. They are read-only inputs; never edit them.
 
 ## Deliverables
 
-1. **ADR-0032.** Next free number; verify `doc/adr/` holds no 0032 before naming it. Use the existing
+1. **ADR-0033.** Next free number; verify `doc/adr/` holds no 0033 before naming it (ADR-0032 was taken on 2026-12-08 by PLAN-17's JWKS install rule, #978; if 0033 is taken too, use the next free number and re-point every spec citing ADR-0033). Use the existing
    `NNNN-Title_with_underscores.adoc` convention. It records a decision with rationale and rejected
    alternatives for each of these questions; put each question to the operator where the evidence does
    not decide it:
@@ -110,7 +110,7 @@ repository. They are read-only inputs; never edit them.
 
 **Done when:**
 
-- ADR-0032 is merged on `main`. Each of the twelve questions carries a decision, a rationale and its
+- ADR-0033 is merged on `main`. Each of the twelve questions carries a decision, a rationale and its
   rejected alternatives. Question 12 states its split-out triggers with measurable thresholds.
 - The comparison cites a Quarkus version.
 - The four scope documents no longer contradict the ADR.
@@ -134,8 +134,8 @@ repository. They are read-only inputs; never edit them.
 
 ## Claim Labels
 
-- OBSERVED: the highest ADR is 0031 (`doc/adr/0031-Bearer_extraction_scope_challenge_sanitiser_escape_and_bounded_body_reads_are_public_commons_helpers.adoc`), so the next number is 0032 — read at `doc/adr/` listing, 2026-11-23.
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `doc/adr/` ends at 0031 at cedbcc06; the next free number is 0032
+- OBSERVED: the highest ADR is 0031 (`doc/adr/0031-Bearer_extraction_scope_challenge_sanitiser_escape_and_bounded_body_reads_are_public_commons_helpers.adoc`), so the next number is 0032 — read at `doc/adr/` listing, 2026-11-23. RE-SCOPED 2026-12-08: PLAN-17 (#978, `0b06d067`) added `0032-An_unknown-kid_refresh_installs_a_key_set_that_adds_a_key_id_and_loaders_report_their_load_state.adoc`, so this plan's ADR is 0033.
+  - verdict: contradicted | checked_at: 0b06d067 | by: client-framework-aspects/analyze | rescoped: yes | evidence: doc/adr/ now holds 0032 (PLAN-17 JWKS install rule, #978); this plan's ADR is 0033
 - OBSERVED: ADR-0001 keeps every capability in one multi-module repository and names the conditions for promoting a module to its own repository — read at `doc/adr/0001-Validation_and_Client_Module_Split_with_a_Commons_Base_Layer.adoc` § Decision and § Risks (orchestrator read 2026-11-23).
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: ADR-0001 § Decision keeps one multi-module repository; § Risks (line 61) lists the promotion triggers
 - OBSERVED: snapshot deploys were cancelled at the 30-minute cap from 2026-09-04, and none was published after build 47 — read at `.github/project.yml` § `snapshot-deploy-timeout` comment.
@@ -146,7 +146,7 @@ repository. They are read-only inputs; never edit them.
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `doc/client/architecture.adoc` line 22: We do not build a BFF here.
 - OBSERVED: CLIENT-24 requires the engine not to preclude either BFF binding shape and leaves cookies, CSRF and proxying to the application — read at `doc/client/requirements.adoc` § CLIENT-24 (lines 559-570, leaf report).
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `doc/client/requirements.adoc` CLIENT-19 (559-570): must not preclude either binding shape; cookie, CSRF and proxying left to the BFF application
-- OBSERVED: no Token Sheriff, API Sheriff or Audit Notary document weighs the Quarkus OIDC extension against a BFF of their own; Audit Notary's only mention is about its MCP gateway — read at `Audit-Notary/doc/concepts/local-mcp-gateway.adoc` § line 368 (leaf report). RE-SCOPED 2026-12-07: Audit Notary also names the Quarkus OIDC extension in web-app mode at `doc/concepts/authentication-and-identity.adoc:348` and `doc/adr/0004-…adoc:45,89-91`, but only as an open question deferred to Token Sheriff's ADR-0032 (the gateway note is now line 443). Nothing weighs it, so question 1 of ADR-0032 stays this plan's job.
+- OBSERVED: no Token Sheriff, API Sheriff or Audit Notary document weighs the Quarkus OIDC extension against a BFF of their own; Audit Notary's only mention is about its MCP gateway — read at `Audit-Notary/doc/concepts/local-mcp-gateway.adoc` § line 368 (leaf report). RE-SCOPED 2026-12-07: Audit Notary also names the Quarkus OIDC extension in web-app mode at `doc/concepts/authentication-and-identity.adoc:348` and `doc/adr/0004-…adoc:45,89-91`, but only as an open question deferred to Token Sheriff's ADR-0033 (the gateway note is now line 443). Nothing weighs it, so question 1 of ADR-0033 stays this plan's job.
   - verdict: contradicted | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: yes | evidence: Audit Notary also names Quarkus OIDC web-app mode at `authentication-and-identity.adoc:348` and `adr/0004:45,89-91`, as an open question deferred to ADR-0032; nothing weighs it; claim re-scoped
 - OBSERVED: API Sheriff uses neither `TokenLifecycleManager` nor `TokenStore` — read at `API-Sheriff/api-sheriff/src/main/java` (0 matches, orchestrator grep 2026-11-23).
   - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: no TokenLifecycleManager or TokenStore use under API-Sheriff api-sheriff/src/main/java
@@ -163,7 +163,7 @@ repository. They are read-only inputs; never edit them.
 
 ## Expected Surface
 
-- OBSERVED: `doc/adr/` — new file `0032-…adoc`
+- OBSERVED: `doc/adr/` — new file `0033-…adoc`
 - OBSERVED: `doc/client/architecture.adoc`
 - OBSERVED: `doc/client/threat-model.adoc`
 - OBSERVED: `doc/client/README.adoc`
