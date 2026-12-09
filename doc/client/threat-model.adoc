@@ -81,7 +81,8 @@ The client engine:
   `request_uri`; it refuses, and never falls back to a front-channel request, when the AS
   advertises no PAR endpoint. The plain `authorize` entry points do not push. An RFC 8707
   `resource` value is validated before it is placed on any request — an absolute `https` URI with
-  a host and no fragment (`http` only under `allowInsecureHttp`), printable ASCII only, at most 16 per request, no duplicate — and is sent
+  a host, no user-info and no fragment (`http` only under `allowInsecureHttp`), printable ASCII only,
+  at most 16 per request, no duplicate — and is sent
   as its own percent-encoded `resource` parameter, so a value can add no other parameter to the
   authorization URL, the pushed request or a token request.
 | https://www.rfc-editor.org/rfc/rfc9126[RFC 9126], https://openid.net/specs/fapi-2_0-security-profile.html[FAPI 2.0], https://www.rfc-editor.org/rfc/rfc9700#section-2.1[RFC 9700 §2.1], https://www.rfc-editor.org/rfc/rfc8707#section-2[RFC 8707 §2]
