@@ -42,8 +42,9 @@ import java.util.Set;
  * <p>
  * The value is also truncated to {@value #MAX_LENGTH} characters before escaping, so an attacker cannot
  * flood the output with an arbitrarily long value. The cut never splits a surrogate pair: when the last
- * retained character would be a high surrogate, one character fewer is kept. When truncation occurs the
- * marker {@value #TRUNCATION_MARKER} is appended so the elision is visible.
+ * retained character would be the high half of a valid pair whose low half lies beyond the cut, one
+ * character fewer is kept; an unpaired high surrogate at the cut is kept and escaped. When truncation
+ * occurs the marker {@value #TRUNCATION_MARKER} is appended so the elision is visible.
  * <p>
  * A second, parameterised form,
  * {@link #sanitize(String, char, int, String)}, replaces each of the same unsafe characters (each unsafe
@@ -356,7 +357,10 @@ public final class ErrorTextSanitizer {
 
     /**
      * Keeps the first {@code maxLength} characters of {@code value}, or one fewer when the last kept
-     * character would be a high surrogate, so the cut never leaves a lone half of a surrogate pair.
+     * character would be the high half of a valid surrogate pair whose low half lies beyond the cut, so
+     * the cut never separates the two halves of a pair. An unpaired high surrogate at the cut boundary
+     * (one not followed by a low surrogate) is kept, so the escape loop renders it as unsafe rather than
+     * dropping it silently.
      *
      * @param value     the value to cut, longer than {@code maxLength}
      * @param maxLength the maximum number of characters kept
@@ -364,7 +368,8 @@ public final class ErrorTextSanitizer {
      */
     private static String cut(String value, int maxLength) {
         int end = maxLength;
-        if (end > 0 && Character.isHighSurrogate(value.charAt(end - 1))) {
+        if (end > 0 && end < value.length() && Character.isHighSurrogate(value.charAt(end - 1))
+                && Character.isLowSurrogate(value.charAt(end))) {
             end--;
         }
         return value.substring(0, end);

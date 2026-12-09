@@ -182,6 +182,19 @@ class ErrorTextSanitizerUnicodePreservingTest {
                     () -> assertTrue(rendered.chars().noneMatch(c -> Character.isSurrogate((char) c)),
                             "no lone surrogate half is produced: " + rendered));
         }
+
+        @Test
+        @DisplayName("Should keep and escape an unpaired high surrogate at the cut instead of dropping it")
+        void shouldKeepUnpairedHighSurrogateAtCut() {
+            String value = "a".repeat(MAX_LENGTH - 1) + HIGH_SURROGATE + "b";
+
+            String rendered = ErrorTextSanitizer.escapePreservingUnicode(value, MAX_LENGTH, MARKER);
+
+            assertAll(
+                    () -> assertEquals("a".repeat(MAX_LENGTH - 1) + BACKSLASH + "uD800" + MARKER, rendered),
+                    () -> assertTrue(rendered.chars().noneMatch(c -> Character.isSurrogate((char) c)),
+                            "no raw surrogate is produced: " + rendered));
+        }
     }
 
     @Nested
@@ -232,6 +245,16 @@ class ErrorTextSanitizerUnicodePreservingTest {
 
             assertEquals("IllegalStateException: " + "x".repeat(ErrorTextSanitizer.MAX_LENGTH)
                     + ErrorTextSanitizer.TRUNCATION_MARKER,
+                    ErrorTextSanitizer.renderCauseChain(new IllegalStateException(message)));
+        }
+
+        @Test
+        @DisplayName("Should keep and escape an unpaired high surrogate at the message cut")
+        void shouldKeepUnpairedHighSurrogateAtMessageCut() {
+            String message = "x".repeat(ErrorTextSanitizer.MAX_LENGTH - 1) + HIGH_SURROGATE + "y";
+
+            assertEquals("IllegalStateException: " + "x".repeat(ErrorTextSanitizer.MAX_LENGTH - 1) + BACKSLASH
+                    + "uD800" + ErrorTextSanitizer.TRUNCATION_MARKER,
                     ErrorTextSanitizer.renderCauseChain(new IllegalStateException(message)));
         }
 
