@@ -24,6 +24,7 @@ import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -68,9 +69,13 @@ class StepUpResultVerifierSubjectBindingTest {
         verifier = new StepUpResultVerifier(InstantSource.fixed(now), Duration.ZERO);
     }
 
-    private IdTokenContent idToken(String tokenIssuer, String tokenSubject, long ageSeconds) {
+    private IdTokenContent idToken(@Nullable String tokenIssuer, @Nullable String tokenSubject, long ageSeconds) {
         TestTokenHolder holder = TestTokenGenerators.idTokens().next();
-        holder.withClaim(ClaimName.ISSUER.getName(), ClaimValue.forPlainString(tokenIssuer));
+        if (tokenIssuer == null) {
+            holder.withoutClaim(ClaimName.ISSUER.getName());
+        } else {
+            holder.withClaim(ClaimName.ISSUER.getName(), ClaimValue.forPlainString(tokenIssuer));
+        }
         if (tokenSubject == null) {
             holder.withoutClaim(ClaimName.SUBJECT.getName());
         } else {
@@ -179,6 +184,18 @@ class StepUpResultVerifierSubjectBindingTest {
             var thrown = assertThrows(StepUpSubjectMismatchException.class,
                     () -> verifier.verify(challenge, idToken, issuer, subject),
                     "an absent sub never matches");
+            assertCallerSafe(thrown, issuer, subject);
+        }
+
+        @Test
+        @DisplayName("Should reject a token without an iss claim")
+        void shouldRejectAbsentIssuer() {
+            var challenge = new StepUpChallenge(ACR, maxAge);
+            var idToken = idToken(null, subject, 0);
+
+            var thrown = assertThrows(StepUpSubjectMismatchException.class,
+                    () -> verifier.verify(challenge, idToken, issuer, subject),
+                    "an absent iss never matches");
             assertCallerSafe(thrown, issuer, subject);
         }
 

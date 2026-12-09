@@ -686,7 +686,8 @@ an isolated-component or server-capability test alone does not qualify the row a
 
 | xref:../requirements.adoc#CLIENT-34[CLIENT-34] | T-STEPUP, T-PARAM-INTEGRITY
 | `StepUpResultVerifierSubjectBindingTest`: the subject-bound `verify` refuses every `null` argument,
-  an issuer or subject mismatch and an absent `sub` with `StepUpSubjectMismatchException`, whose
+  an issuer or subject mismatch, an absent `iss` and an absent `sub` with
+  `StepUpSubjectMismatchException`, whose
   message carries no claim value, and applies the two-argument `acr` / `auth_time` rules after a
   match. `StepUpResultVerifierStoredSessionTest`: `verifyStoredSession` applies the fail-closed rules
   of the ID-token path to stored `acr` / `auth_time` values — unmeetable `acr_values`, a negative
@@ -702,9 +703,9 @@ an isolated-component or server-capability test alone does not qualify the row a
 
 | xref:../requirements.adoc#CLIENT-35[CLIENT-35] | T-LOGOUT
 | `BackChannelLogoutHandlerTest`: an accepted token with `sid` selects `BySession`, one without
-  `sid` selects `BySubject`, each refusal of the `LogoutTokenValidator` is passed through unchanged
-  with no selector, a replayed token is refused by the validator's own guard, and the result and
-  selector string forms carry no claim value
+  `sid` selects `BySubject`, the `SIGNATURE`, `ISSUER`, `AUDIENCE` and `REPLAYED` refusals of the
+  `LogoutTokenValidator` are passed through unchanged with no selector, a replayed token is refused
+  by the validator's own guard, and the result and selector string forms carry no claim value
 | `BackChannelLogoutSpecIT`: Keycloak delivers logout tokens for two ephemeral clients to the
   compose service `backchannel-sink`, and `BackChannelLogoutReceiver` reads them back; a `sid` token selects the ended session by `sid`, a `sub`-only token selects
   the user's sessions by `sub`, the same token handed in twice is refused as `REPLAYED`, and a

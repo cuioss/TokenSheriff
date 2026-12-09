@@ -30,6 +30,7 @@ import java.time.InstantSource;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -75,6 +76,8 @@ public class StepUpResultVerifier {
 
     private static final String CLAIM_ACR = "acr";
     private static final String CLAIM_AUTH_TIME = "auth_time";
+
+    private static final String CHALLENGE_NOT_NULL_MESSAGE = "challenge must not be null";
 
     private static final String ID_TOKEN_MISSING_ACR_MESSAGE =
             "step-up ID token carries no 'acr' claim; the required step-up was not satisfied";
@@ -132,7 +135,7 @@ public class StepUpResultVerifier {
      *                               required {@code max_age} plus the configured clock-skew allowance
      */
     public void verify(StepUpChallenge challenge, IdTokenContent idToken) {
-        Objects.requireNonNull(challenge, "challenge must not be null");
+        Objects.requireNonNull(challenge, CHALLENGE_NOT_NULL_MESSAGE);
         Objects.requireNonNull(idToken, "idToken must not be null");
         challenge.getAcrValues().ifPresent(required -> verifyAcr(required, idTokenAcr(idToken),
                 ID_TOKEN_MISSING_ACR_MESSAGE));
@@ -162,7 +165,7 @@ public class StepUpResultVerifier {
      */
     public void verify(StepUpChallenge challenge, IdTokenContent idToken, String expectedIssuer,
             String expectedSubject) {
-        Objects.requireNonNull(challenge, "challenge must not be null");
+        Objects.requireNonNull(challenge, CHALLENGE_NOT_NULL_MESSAGE);
         Objects.requireNonNull(idToken, "idToken must not be null");
         Objects.requireNonNull(expectedIssuer, "expectedIssuer must not be null");
         Objects.requireNonNull(expectedSubject, "expectedSubject must not be null");
@@ -193,11 +196,11 @@ public class StepUpResultVerifier {
      * @throws ClientProtocolException if the stored values do not satisfy the challenge
      */
     public void verifyStoredSession(StepUpChallenge challenge, @Nullable String acr, @Nullable Instant authTime) {
-        Objects.requireNonNull(challenge, "challenge must not be null");
+        Objects.requireNonNull(challenge, CHALLENGE_NOT_NULL_MESSAGE);
         challenge.getAcrValues().ifPresent(required -> verifyAcr(required, acr,
                 STORED_SESSION_MISSING_ACR_MESSAGE));
         challenge.getMaxAge().ifPresent(maxAge -> verifyAuthTime(maxAge,
-                () -> authTime == null ? null : authTime.getEpochSecond(),
+                () -> authTime == null ? OptionalLong.empty() : OptionalLong.of(authTime.getEpochSecond()),
                 STORED_SESSION_MISSING_AUTH_TIME_MESSAGE));
     }
 
@@ -228,10 +231,10 @@ public class StepUpResultVerifier {
      * {@code max_age} is refused before the source is read — the ID-token path parses its claim only
      * once the constraint is known to be evaluable.
      *
-     * @param authTimeEpochSeconds supplies the {@code auth_time} in epoch seconds, or {@code null} when
-     *                             absent
+     * @param authTimeEpochSeconds supplies the {@code auth_time} in epoch seconds, or an empty
+     *                             {@link OptionalLong} when absent
      */
-    private void verifyAuthTime(int maxAgeSeconds, Supplier<@Nullable Long> authTimeEpochSeconds,
+    private void verifyAuthTime(int maxAgeSeconds, Supplier<OptionalLong> authTimeEpochSeconds,
             String missingAuthTimeMessage) {
         if (maxAgeSeconds < 0) {
             // Fail closed: a negative max_age is not a meaningful maximum authentication age. Evaluating
@@ -241,11 +244,11 @@ public class StepUpResultVerifier {
             throw new ClientProtocolException(
                     "step-up challenge carries a negative 'max_age'; the required step-up cannot be verified");
         }
-        Long authTime = authTimeEpochSeconds.get();
-        if (authTime == null) {
+        OptionalLong authTime = authTimeEpochSeconds.get();
+        if (authTime.isEmpty()) {
             throw new ClientProtocolException(missingAuthTimeMessage);
         }
-        long ageSeconds = ageSeconds(clock.instant().getEpochSecond(), authTime);
+        long ageSeconds = ageSeconds(clock.instant().getEpochSecond(), authTime.getAsLong());
         if (ageSeconds > maxAgeLimitSeconds(maxAgeSeconds)) {
             throw new ClientProtocolException(
                     "step-up authentication is stale: auth_time is older than the required max_age");
@@ -258,10 +261,10 @@ public class StepUpResultVerifier {
         return acrClaim == null ? null : acrClaim.getOriginalString();
     }
 
-    @Nullable
-    private static Long idTokenAuthTime(IdTokenContent idToken) {
+    private static OptionalLong idTokenAuthTime(IdTokenContent idToken) {
         ClaimValue authTimeClaim = idToken.getClaims().get(CLAIM_AUTH_TIME);
-        return authTimeClaim == null ? null : resolveAuthTimeEpochSeconds(authTimeClaim);
+        return authTimeClaim == null ? OptionalLong.empty()
+                : OptionalLong.of(resolveAuthTimeEpochSeconds(authTimeClaim));
     }
 
     /**

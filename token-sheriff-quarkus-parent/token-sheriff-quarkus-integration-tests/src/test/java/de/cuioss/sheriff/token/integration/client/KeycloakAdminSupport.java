@@ -127,6 +127,11 @@ final class KeycloakAdminSupport {
      * The client has no front-channel logout and no {@code post.logout.redirect.uris}; the realm's default
      * client scopes apply, and the spec requests the {@code openid} scope on the grant. Delete it with
      * {@link #deleteClient} when the run is done.
+     * <p>
+     * Once the create request has returned {@code 201}, a failure of the lookup, the read-back or the
+     * attribute check deletes the client again before the original failure is rethrown, because the caller
+     * never learns that the client was created. A failing deletion is attached to that failure as
+     * suppressed rather than replacing it.
      *
      * @param realm           the realm to create the client in
      * @param clientId        the run-unique {@code clientId}
@@ -163,6 +168,23 @@ final class KeycloakAdminSupport {
                 .when().post(CLIENTS_PATH, realm)
                 .then().statusCode(201);
 
+        try {
+            verifyBackChannelLogoutAttributes(adminToken, realm, clientId, logoutUrl, sessionRequired);
+        } catch (RuntimeException | AssertionError failure) {
+            // The client exists from here on, but the caller never learns that it was created: remove it
+            // before rethrowing, so a failed fixture does not leave it in the shared realm. A failing
+            // cleanup is attached as suppressed and never masks the original failure.
+            try {
+                deleteClient(realm, clientId);
+            } catch (RuntimeException | AssertionError cleanupFailure) {
+                failure.addSuppressed(cleanupFailure);
+            }
+            throw failure;
+        }
+    }
+
+    private static void verifyBackChannelLogoutAttributes(String adminToken, String realm, String clientId,
+            String logoutUrl, boolean sessionRequired) {
         String internalId = clientInternalId(adminToken, realm, clientId);
         Map<String, Object> stored = attributesOf(clientRepresentation(adminToken, realm, internalId));
         if (!logoutUrl.equals(stored.get(BACKCHANNEL_LOGOUT_URL))

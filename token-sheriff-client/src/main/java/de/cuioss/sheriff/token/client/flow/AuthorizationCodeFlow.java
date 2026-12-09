@@ -268,9 +268,17 @@ public class AuthorizationCodeFlow {
      * @param options                     the per-call options; must not be {@code null}
      * @return the authorization redirect (URL carrying {@code client_id} and {@code request_uri} + the
      *         minted flow context)
-     * @throws PushedAuthorizationEndpointMissingException if the AS advertises no PAR endpoint
+     * @throws PushedAuthorizationEndpointMissingException if the AS advertises no PAR endpoint; raised
+     *                               before the context is minted and before any HTTP request
+     * @throws IllegalArgumentException whatever {@code contextFactory} raises — for example when the
+     *                               client declares no redirect URI
+     * @throws ClientProtocolException if {@code parameters(...)} refuses the metadata: no authorization
+     *                               endpoint, a non-TLS authorization endpoint, or no PKCE {@code S256}
      * @throws IllegalStateException if the metadata carries no authorization endpoint after
      *                               {@code parameters(...)} returned
+     * @throws de.cuioss.sheriff.token.commons.error.TransportException if
+     *         {@link ParClient#pushAuthorizationRequest} fails: the PAR request fails, the response is not
+     *         successful or not JSON, its body cannot be parsed, or it carries no {@code request_uri}
      */
     static AuthorizationRedirect pushAuthorizationRequest(ClientConfiguration configuration,
             ProviderMetadata metadata, Supplier<FlowContext> contextFactory,

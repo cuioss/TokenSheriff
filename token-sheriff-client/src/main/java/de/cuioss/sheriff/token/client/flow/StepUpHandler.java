@@ -167,6 +167,10 @@ public class StepUpHandler {
      * @throws IllegalArgumentException if the client declares no redirect URI
      * @throws ClientProtocolException  if the AS advertises no authorization endpoint, a non-TLS
      *                                  authorization endpoint, or no PKCE {@code S256}
+     * @throws IllegalStateException    if an {@link AuthorizationRequestBuilder} override of
+     *                                  {@code parameters(...)} returns without verifying the authorization
+     *                                  endpoint, so the metadata carries none; a broken invariant, not a
+     *                                  protocol refusal
      * @throws de.cuioss.sheriff.token.commons.error.TransportException if the PAR request fails or its
      *         response carries no {@code request_uri}
      * @since 1.0
@@ -222,7 +226,10 @@ public class StepUpHandler {
      * The elevated authorization request produced for a step-up: the URL to redirect to and the
      * fresh flow context to persist until the callback returns.
      *
-     * @param authorizationUrl the authorization request URL carrying the requested {@code acr_values}
+     * @param authorizationUrl the authorization request URL: from {@code initiate} it carries the
+     *                         authorization parameters, {@code acr_values} included when the challenge
+     *                         asks for them; from {@code initiatePushed} it carries only
+     *                         {@code client_id} and the issued {@code request_uri}
      * @param context          the fresh flow context bound to this step-up
      */
     public record StepUpRequest(String authorizationUrl, FlowContext context) {

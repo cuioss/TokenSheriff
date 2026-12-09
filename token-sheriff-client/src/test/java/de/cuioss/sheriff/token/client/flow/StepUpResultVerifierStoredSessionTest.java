@@ -19,14 +19,20 @@ import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -72,34 +78,23 @@ class StepUpResultVerifierStoredSessionTest {
             assertDoesNotThrow(() -> verifier.verifyStoredSession(challenge, ACR, null));
         }
 
-        @Test
-        @DisplayName("Should reject a stored acr that is not among the required values")
-        void shouldRejectAcrNotInSet() {
-            var verifier = verifierWithSkew(Duration.ZERO);
-            var challenge = new StepUpChallenge(ACR, null);
-
-            assertThrows(ClientProtocolException.class,
-                    () -> verifier.verifyStoredSession(challenge, "urn:mace:incommon:iap:bronze", secondsAgo(0)));
+        static Stream<Arguments> rejectedStoredAcrs() {
+            return Stream.of(
+                    Arguments.of(Named.of("not among the required values", "urn:mace:incommon:iap:bronze")),
+                    Arguments.of(Named.of("absent", null)),
+                    Arguments.of(Named.of("blank", "   ")));
         }
 
-        @Test
-        @DisplayName("Should reject an absent stored acr against an acr_values constraint")
-        void shouldRejectAbsentAcr() {
+        @ParameterizedTest(name = "Should reject a stored acr that is {0} against an acr_values constraint")
+        @MethodSource("rejectedStoredAcrs")
+        @DisplayName("Should reject a stored acr that does not satisfy an acr_values constraint")
+        void shouldRejectUnsatisfyingStoredAcr(@Nullable String storedAcr) {
             var verifier = verifierWithSkew(Duration.ZERO);
             var challenge = new StepUpChallenge(ACR, null);
+            var authTime = secondsAgo(0);
 
             assertThrows(ClientProtocolException.class,
-                    () -> verifier.verifyStoredSession(challenge, null, secondsAgo(0)));
-        }
-
-        @Test
-        @DisplayName("Should reject a blank stored acr against an acr_values constraint")
-        void shouldRejectBlankAcr() {
-            var verifier = verifierWithSkew(Duration.ZERO);
-            var challenge = new StepUpChallenge(ACR, null);
-
-            assertThrows(ClientProtocolException.class,
-                    () -> verifier.verifyStoredSession(challenge, "   ", secondsAgo(0)));
+                    () -> verifier.verifyStoredSession(challenge, storedAcr, authTime));
         }
 
         @Test
@@ -107,9 +102,10 @@ class StepUpResultVerifierStoredSessionTest {
         void shouldRejectEmptyAcrValues() {
             var verifier = verifierWithSkew(Duration.ZERO);
             var challenge = new StepUpChallenge("", null);
+            var authTime = secondsAgo(0);
 
             assertThrows(ClientProtocolException.class,
-                    () -> verifier.verifyStoredSession(challenge, ACR, secondsAgo(0)),
+                    () -> verifier.verifyStoredSession(challenge, ACR, authTime),
                     "a constraint that names no value fails closed");
         }
 
@@ -118,9 +114,10 @@ class StepUpResultVerifierStoredSessionTest {
         void shouldRejectWhitespaceOnlyAcrValues() {
             var verifier = verifierWithSkew(Duration.ZERO);
             var challenge = new StepUpChallenge(" \t  ", null);
+            var authTime = secondsAgo(0);
 
             assertThrows(ClientProtocolException.class,
-                    () -> verifier.verifyStoredSession(challenge, ACR, secondsAgo(0)),
+                    () -> verifier.verifyStoredSession(challenge, ACR, authTime),
                     "a constraint that names no value fails closed");
         }
     }
@@ -144,9 +141,11 @@ class StepUpResultVerifierStoredSessionTest {
         void shouldRejectStaleAuthTime() {
             var verifier = verifierWithSkew(Duration.ZERO);
             var challenge = new StepUpChallenge(null, maxAge);
+            int overshoot = Generators.integers(1, 100_000).next();
+            var authTime = secondsAgo((long) maxAge + overshoot);
 
-            assertThrows(ClientProtocolException.class, () -> verifier.verifyStoredSession(challenge, ACR,
-                    secondsAgo((long) maxAge + Generators.integers(1, 100_000).next())));
+            assertThrows(ClientProtocolException.class,
+                    () -> verifier.verifyStoredSession(challenge, ACR, authTime));
         }
 
         @Test
@@ -173,9 +172,10 @@ class StepUpResultVerifierStoredSessionTest {
         void shouldRejectOneSecondPastMaxAgeWithoutSkew() {
             var verifier = verifierWithSkew(Duration.ZERO);
             var challenge = new StepUpChallenge(null, maxAge);
+            var authTime = secondsAgo(maxAge + 1L);
 
             assertThrows(ClientProtocolException.class,
-                    () -> verifier.verifyStoredSession(challenge, ACR, secondsAgo(maxAge + 1L)));
+                    () -> verifier.verifyStoredSession(challenge, ACR, authTime));
         }
 
         @Test
@@ -195,9 +195,10 @@ class StepUpResultVerifierStoredSessionTest {
             int skew = Generators.integers(1, 600).next();
             var verifier = verifierWithSkew(Duration.ofSeconds(skew));
             var challenge = new StepUpChallenge(null, maxAge);
+            var authTime = secondsAgo((long) maxAge + skew + 1L);
 
             assertThrows(ClientProtocolException.class,
-                    () -> verifier.verifyStoredSession(challenge, ACR, secondsAgo((long) maxAge + skew + 1L)),
+                    () -> verifier.verifyStoredSession(challenge, ACR, authTime),
                     "the skew widens the boundary by the allowance and no further");
         }
 

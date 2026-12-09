@@ -113,12 +113,19 @@ class BackChannelLogoutSpecIT extends BaseIntegrationTest {
     @AfterAll
     static void deleteClientsAndReceiver() throws Exception {
         try {
-            if (sidClientCreated) {
-                KeycloakAdminSupport.deleteClient(REALM, SID_CLIENT_ID);
-            }
-            if (subClientCreated) {
-                KeycloakAdminSupport.deleteClient(REALM, SUB_CLIENT_ID);
-            }
+            // Each deletion runs on its own, so a failing deletion of one client never skips the other;
+            // assertAll reports every failure.
+            assertAll("delete the ephemeral back-channel logout clients",
+                    () -> {
+                        if (sidClientCreated) {
+                            KeycloakAdminSupport.deleteClient(REALM, SID_CLIENT_ID);
+                        }
+                    },
+                    () -> {
+                        if (subClientCreated) {
+                            KeycloakAdminSupport.deleteClient(REALM, SUB_CLIENT_ID);
+                        }
+                    });
         } finally {
             if (receiver != null) {
                 receiver.close();
