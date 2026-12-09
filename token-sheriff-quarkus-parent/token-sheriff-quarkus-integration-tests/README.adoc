@@ -16,6 +16,7 @@ Integration tests for the Token-Sheriff Quarkus extensions with native container
 * **External Test**: `10443` (Docker mapped port)
 * **Keycloak External**: `1443` (Docker mapped HTTPS port)
 * **Retry Probe External**: `10444` (Docker mapped HTTPS port of the second application container, see xref:#_retry_probe[])
+* **Back-Channel Logout Sink**: `127.0.0.1:1081` (Docker mapped plain-HTTP port, loopback only, see xref:#_back_channel_logout_receiver[])
 
 == Features
 
@@ -191,7 +192,8 @@ token-sheriff-quarkus-integration-tests/
 │   │                          # @BearerAuth variants, client-engine native endpoint)
 │   ├── resources/application.properties
 │   └── docker/                # Dockerfile.native.distroless, Dockerfile.native.jfr,
-│                              # certificates/, keycloak/ realms, zitadel/, health-check.sh
+│                              # certificates/, keycloak/ realms, zitadel/, health-check.sh,
+│                              # backchannel-sink/ (CGI of the back-channel logout sink)
 ├── src/test/java/de/cuioss/sheriff/token/integration/
 │   │                          # *SpecIT / *IT specifications by feature package
 │   └── {api,bearer,client,error,health,security,token}/
@@ -388,20 +390,41 @@ link:../../doc/adr/0015-DPoP_htu_names_the_back-channel_URL_actually_contacted.a
 [#_back_channel_logout_receiver]
 ==== Back-Channel Logout Receiver (`BackChannelLogoutSpecIT`)
 
-`BackChannelLogoutSpecIT` needs Keycloak to deliver a logout token to the test JVM. The test-scope
-support class `BackChannelLogoutReceiver` listens for `POST /backchannel-logout` on an ephemeral port on
-all interfaces of the Docker host, and the spec registers
-`http://host.docker.internal:{port}/backchannel-logout` as the client's back-channel logout URL. The
-`keycloak` service maps `host.docker.internal` to the host gateway (`extra_hosts` in
-`docker-compose.yml`), so the name also resolves on Linux runners.
+`BackChannelLogoutSpecIT` needs Keycloak to deliver a logout token where the test can read it. A
+listener in the test JVM does not work everywhere: on WSL2 with Rancher Desktop, `host.docker.internal`
+resolves to the VM bridge and Keycloak's connection is refused. The receiver therefore runs inside the
+compose network as the service `backchannel-sink`: BusyBox httpd, taken from the already pinned
+Prometheus image, with the one CGI script `src/main/docker/backchannel-sink/cgi-bin/logout`.
 
-* **Plain HTTP**: the receiver is plain HTTP on the Docker host gateway. This is a test-scope exception
-  to the HTTPS-throughout posture below, because Keycloak must reach the receiver from inside its
-  container and the receiver has no certificate that Keycloak trusts. It carries only the logout token
-  of a test session and logs no token value.
+* **Delivery**: the spec registers `http://backchannel-sink:8080/cgi-bin/logout?client=<clientId>` as
+  each client's back-channel logout URL. Keycloak reaches the sink by service name, and the sink stores
+  each POSTed form body as one line for that client.
+* **Read-back**: the test-scope support class `BackChannelLogoutReceiver` reads the stored lines with a
+  `GET` on `http://127.0.0.1:1081/cgi-bin/logout?client=<clientId>` and extracts the `logout_token`
+  value. The client ids are run-unique, so runs that share the stack do not see each other's tokens.
+* **Plain HTTP**: the sink is plain HTTP inside the compose network. This is a test-scope exception to
+  the HTTPS-throughout posture below, because the sink has no certificate that Keycloak trusts. It holds
+  only logout tokens of test sessions, keeps them on the container's tmpfs, publishes its port on the
+  loopback interface only (`127.0.0.1:1081`) and logs no token value.
 * **Ephemeral clients**: the spec's two confidential clients, one that asks for `sid` in the logout
   token and one that does not, are created per run through the Keycloak admin API
   (`KeycloakAdminSupport`) and deleted after it. They are not imported with the `integration` realm.
+
+[#_pushed_step_up_spec]
+==== Pushed Step-Up (`PushedStepUpSpecIT`)
+
+`PushedStepUpSpecIT` pushes a step-up request through the PAR endpoint and completes it with a login.
+Keycloak answers the `client_id` + `request_uri` URL at the authorization endpoint with a same-origin
+`302` to its `login-actions/authenticate` page, so the spec follows same-origin redirects before it
+expects the login form, as `PushedAuthorizationFlowSpecIT` does.
+
+The spec has no case for an `acr_values` that Keycloak cannot meet. Keycloak treats `acr_values` as a
+voluntary claim: a value that is neither a number nor mapped in the realm's ACR-to-LoA mapping is
+skipped with the warning _"Requested acr value … is not a number and it is not mapped in the ACR-To-Loa
+mappings of realm or client"_, and the browser flow continues to the login page with no error event. No
+refusal exists to observe, so the spec does not assert one. The client's own refusal of a step-up whose
+`acr` does not satisfy the challenge is covered by `StepUpSpecIT` and the unit tests of
+`StepUpResultVerifier`.
 
 ==== Key Points
 
@@ -555,7 +578,7 @@ curl -k https://localhost:1443/realms/benchmark/.well-known/openid-configuration
 
 * Self-signed certificates for testing only
 * Keycloak realms with test users
-* HTTPS enforced throughout the stack
+* HTTPS enforced throughout the stack, except the test-scope back-channel logout sink (see xref:#_back_channel_logout_receiver[])
 
 == Standards Compliance
 

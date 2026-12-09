@@ -46,9 +46,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -69,10 +71,17 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  *       {@code client_id} and the issued {@code request_uri}, so no step-up parameter reaches the front
  *       channel;</li>
  *   <li>following that URL and logging the integration user in yields, through the production
- *       {@link CallbackHandler}, a code bound to the fresh step-up context;</li>
- *   <li>Keycloak honours the pushed {@code acr_values}: a challenge whose {@code acr_values} it cannot meet is
- *       answered with an error and never with a code.</li>
+ *       {@link CallbackHandler}, a code bound to the fresh step-up context.</li>
  * </ol>
+ * Keycloak answers a pushed authorization request at the authorization endpoint with a same-origin
+ * {@code 302} to its {@code login-actions/authenticate} page, so the browser leg follows same-origin hops
+ * before it expects the login form, as {@link PushedAuthorizationFlowSpecIT} does.
+ * <p>
+ * The spec does not assert a refusal of an {@code acr_values} Keycloak cannot meet: Keycloak treats
+ * {@code acr_values} as a voluntary claim and skips a value that is neither a number nor mapped in the
+ * realm's ACR-to-LoA mapping (it logs a warning and continues with the browser flow), so no such refusal
+ * exists to observe. See the module README.
+ * <p>
  * The engine reaches Keycloak over the chain-validating test truststore
  * ({@link RefreshEngineSupport#chainValidatingSslContext()}); the browser leg runs against a trust-all TLS
  * context (integration-test scope only), mirroring {@link StepUpSpecIT}.
@@ -92,9 +101,6 @@ class PushedStepUpSpecIT extends BaseIntegrationTest {
     /** The level of authentication the realm's browser flow meets, as in {@link StepUpSpecIT}. */
     private static final String MET_ACR = "1";
 
-    /** An authentication context class the realm has no mapping and no flow for. */
-    private static final String UNMET_ACR = "urn:token-sheriff:test:unmet-acr";
-
     /** The RFC 9126 §2.2 URN prefix of a {@code request_uri} the authorization server issues. */
     private static final String REQUEST_URI_PREFIX = "urn:ietf:params:oauth:request_uri:";
 
@@ -103,11 +109,8 @@ class PushedStepUpSpecIT extends BaseIntegrationTest {
     /** The username input of Keycloak's login form — present only when the login page is served. */
     private static final Pattern LOGIN_FORM_USERNAME = Pattern.compile("name=\"username\"");
 
-    /** A hidden {@code code} input of the form_post document. */
-    private static final Pattern FORM_POST_CODE = Pattern.compile("name=\"code\"");
-
-    /** A hidden {@code error} input of the form_post document. */
-    private static final Pattern FORM_POST_ERROR = Pattern.compile("name=\"error\"");
+    /** The bound on same-origin {@code 3xx} hops one browser-like follow takes before it stops. */
+    private static final int MAX_SAME_ORIGIN_HOPS = 5;
 
     @Test
     @DisplayName("Should push the step-up request and complete it to a code bound to the step-up context")
@@ -119,9 +122,14 @@ class PushedStepUpSpecIT extends BaseIntegrationTest {
         assertFrontChannelCarriesOnlyRequestUri(metadata, stepUp.authorizationUrl());
 
         HttpClient browser = newBrowser();
-        HttpResponse<String> loginPage = get(browser, stepUp.authorizationUrl());
-        assertEquals(200, loginPage.statusCode(), "Keycloak must serve the login form for the pushed step-up request");
-        HttpResponse<String> loginResult = login(browser, loginPage.body());
+        FollowResult loginPage = follow(browser, stepUp.authorizationUrl());
+        LOGGER.debug("Pushed step-up redirect follow: %s", loginPage.describe());
+        assertAll("Keycloak serves the login form for the pushed step-up request",
+                () -> assertEquals(200, loginPage.response().statusCode(),
+                        "Keycloak must serve the login page, " + loginPage.describe()),
+                () -> assertTrue(LOGIN_FORM_USERNAME.matcher(loginPage.response().body()).find(),
+                        "the response must be the login form, not an error page, " + loginPage.describe()));
+        HttpResponse<String> loginResult = login(browser, loginPage.response().body());
         assertEquals(200, loginResult.statusCode(),
                 "a successful step-up login must return the form_post auto-submit document");
         FormPostSupport.FormPost formPost = FormPostSupport.parse(loginResult.body());
@@ -137,35 +145,6 @@ class PushedStepUpSpecIT extends BaseIntegrationTest {
                         "the pushed step-up yields an authorization code"),
                 () -> assertEquals(stepUp.context().state(), callback.state(),
                         "the callback state must echo the fresh step-up context state"));
-    }
-
-    @Test
-    @DisplayName("Should answer a pushed step-up whose acr_values Keycloak cannot meet with an error, never a code")
-    void shouldRefusePushedStepUpWithUnmetAcr() throws Exception {
-        ClientConfiguration configuration = clientConfiguration();
-        ProviderMetadata metadata = resolvePushCapableMetadata(configuration);
-
-        StepUpRequest stepUp = initiatePushed(configuration, metadata, UNMET_ACR);
-        assertFrontChannelCarriesOnlyRequestUri(metadata, stepUp.authorizationUrl());
-
-        HttpClient browser = newBrowser();
-        HttpResponse<String> first = get(browser, stepUp.authorizationUrl());
-        LOGGER.debug("Unmet-acr redirect follow: status=%s", first.statusCode());
-        boolean loginServed = first.statusCode() == 200 && LOGIN_FORM_USERNAME.matcher(first.body()).find();
-        HttpResponse<String> answer = loginServed ? login(browser, first.body()) : first;
-        LOGGER.debug("Unmet-acr answer: status=%s, loginServed=%s", answer.statusCode(), loginServed);
-
-        String body = answer.body();
-        boolean carriesCode = FORM_POST_CODE.matcher(body).find()
-                || answer.headers().firstValue("Location").filter(location -> location.contains("code=")).isPresent();
-        boolean carriesError = FORM_POST_ERROR.matcher(body).find()
-                || answer.headers().firstValue("Location").filter(location -> location.contains("error=")).isPresent()
-                || answer.statusCode() >= 400;
-        assertAll("Keycloak honours the pushed acr_values",
-                () -> assertFalse(carriesCode,
-                        "an unmet pushed acr_values must never be answered with a code, status " + answer.statusCode()),
-                () -> assertTrue(carriesError,
-                        "an unmet pushed acr_values must be answered with an error, status " + answer.statusCode()));
     }
 
     private static StepUpRequest initiatePushed(ClientConfiguration configuration, ProviderMetadata metadata,
@@ -223,9 +202,63 @@ class PushedStepUpSpecIT extends BaseIntegrationTest {
         return parameters;
     }
 
-    private static HttpResponse<String> get(HttpClient browser, String url) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder().uri(URI.create(url)).header("Accept", "text/html").GET().build();
-        return browser.send(request, HttpResponse.BodyHandlers.ofString());
+    /**
+     * Follows the pushed step-up URL with the given browser. Its cookie jar is kept across hops, and
+     * same-origin {@code 3xx} hops (same scheme, host and port as the step-up URL) are followed
+     * transparently, up to {@link #MAX_SAME_ORIGIN_HOPS}. A {@code Location} that leaves the origin is never
+     * followed: that response is returned so the caller can inspect it.
+     */
+    private static FollowResult follow(HttpClient browser, String authorizationUrl) throws Exception {
+        URI origin = URI.create(authorizationUrl);
+        URI current = origin;
+        List<String> locations = new ArrayList<>();
+        for (int hop = 0; ; hop++) {
+            HttpRequest request = HttpRequest.newBuilder().uri(current)
+                    .header("Accept", "text/html").GET().build();
+            HttpResponse<String> response = browser.send(request, HttpResponse.BodyHandlers.ofString());
+            Optional<String> location = isRedirect(response.statusCode())
+                    ? response.headers().firstValue("Location")
+                    : Optional.empty();
+            if (location.isEmpty()) {
+                return new FollowResult(response, locations);
+            }
+            locations.add(location.get());
+            URI next = current.resolve(location.get());
+            if (!sameOrigin(origin, next) || hop + 1 >= MAX_SAME_ORIGIN_HOPS) {
+                return new FollowResult(response, locations);
+            }
+            current = next;
+        }
+    }
+
+    private static boolean isRedirect(int status) {
+        return status >= 300 && status < 400;
+    }
+
+    private static boolean sameOrigin(URI origin, URI candidate) {
+        return origin.getScheme().equalsIgnoreCase(String.valueOf(candidate.getScheme()))
+                && origin.getHost().equalsIgnoreCase(String.valueOf(candidate.getHost()))
+                && effectivePort(origin) == effectivePort(candidate);
+    }
+
+    private static int effectivePort(URI uri) {
+        if (uri.getPort() != -1) {
+            return uri.getPort();
+        }
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+    }
+
+    /**
+     * The final response of one redirect follow together with the {@code Location} of every
+     * {@code 3xx} hop seen on the way, so an assertion failure is diagnosable from its message alone.
+     */
+    private record FollowResult(HttpResponse<String> response, List<String> locations) {
+
+        String describe() {
+            return "final status=" + response.statusCode() + ", final Location="
+                    + response.headers().firstValue("Location").orElse("<none>")
+                    + ", Location chain=" + locations;
+        }
     }
 
     /**

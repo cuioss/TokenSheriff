@@ -55,11 +55,13 @@ import static org.junit.jupiter.api.Assertions.*;
  * OpenID Connect Back-Channel Logout 1.0 against the real Keycloak container ({@code CLIENT-35}).
  * <p>
  * Keycloak signs and delivers the logout tokens; the production {@link BackChannelLogoutHandler} maps them
- * to session selectors. In {@code @BeforeAll} the spec starts a {@link BackChannelLogoutReceiver} and creates
- * two ephemeral confidential clients in realm {@code integration} through {@link KeycloakAdminSupport}, each
- * with a run-unique {@code clientId} and the receiver URL as its {@code backchannel.logout.url}: one asks
- * for {@code sid} in the logout token ({@code backchannel.logout.session.required=true}), the other does not.
- * {@code @AfterAll} deletes both clients and closes the receiver, so no ephemeral client is left in the realm.
+ * to session selectors. Keycloak delivers them to the compose service {@code backchannel-sink}, and the
+ * {@link BackChannelLogoutReceiver} reads them back through its loopback-only port. In {@code @BeforeAll} the
+ * spec creates two ephemeral confidential clients in realm {@code integration} through
+ * {@link KeycloakAdminSupport}, each with a run-unique {@code clientId} and the sink URL for that client as
+ * its {@code backchannel.logout.url}: one asks for {@code sid} in the logout token
+ * ({@code backchannel.logout.session.required=true}), the other does not. {@code @AfterAll} deletes both
+ * clients and closes the receiver, so no ephemeral client is left in the realm.
  * <p>
  * Each case obtains an ID token for {@code integration-user} through the direct-access grant with one of the
  * clients and ends exactly that session with an RP-initiated end-session request carrying
@@ -97,12 +99,14 @@ class BackChannelLogoutSpecIT extends BaseIntegrationTest {
 
     @BeforeAll
     static void createClientsAndReceiver() throws Exception {
-        receiver = BackChannelLogoutReceiver.start();
+        receiver = new BackChannelLogoutReceiver();
         metadata = new DiscoveryResolver(discoveryConfiguration()).resolve();
         tokenValidator = tokenValidator(Objects.requireNonNull(metadata.jwksUri, "realm advertises no jwks_uri"));
-        KeycloakAdminSupport.createBackChannelLogoutClient(REALM, SID_CLIENT_ID, CLIENT_SECRET, receiver.url(), true);
+        KeycloakAdminSupport.createBackChannelLogoutClient(REALM, SID_CLIENT_ID, CLIENT_SECRET,
+                receiver.url(SID_CLIENT_ID), true);
         sidClientCreated = true;
-        KeycloakAdminSupport.createBackChannelLogoutClient(REALM, SUB_CLIENT_ID, CLIENT_SECRET, receiver.url(), false);
+        KeycloakAdminSupport.createBackChannelLogoutClient(REALM, SUB_CLIENT_ID, CLIENT_SECRET,
+                receiver.url(SUB_CLIENT_ID), false);
         subClientCreated = true;
     }
 
@@ -194,10 +198,10 @@ class BackChannelLogoutSpecIT extends BaseIntegrationTest {
 
     /**
      * Ends the one session the ID token belongs to through RP-initiated logout and returns the logout token
-     * Keycloak delivered to the receiver for it.
+     * Keycloak delivered to the sink for it.
      */
     private static String endSessionAndCaptureLogoutToken(IdTokenClaims idToken, String clientId) throws Exception {
-        receiver.clear();
+        receiver.clear(clientId);
         String endSession = Objects.requireNonNull(metadata.endSessionEndpoint, "realm advertises no end_session_endpoint")
                 + "?" + param("id_token_hint", idToken.raw())
                 + "&" + param("client_id", clientId);
@@ -206,7 +210,7 @@ class BackChannelLogoutSpecIT extends BaseIntegrationTest {
         LOGGER.debug("End-session response for %s: status=%s", clientId, response.statusCode());
         assertTrue(response.statusCode() < 400,
                 "Keycloak must accept the RP-initiated end-session request, got status " + response.statusCode());
-        return receiver.awaitToken(DELIVERY_TIMEOUT);
+        return receiver.awaitToken(clientId, DELIVERY_TIMEOUT);
     }
 
     /** Obtains an ID token for the integration user through the direct-access grant with {@code clientId}. */

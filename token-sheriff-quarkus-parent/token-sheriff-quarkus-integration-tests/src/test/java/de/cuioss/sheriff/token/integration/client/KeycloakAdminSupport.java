@@ -35,10 +35,11 @@ import static io.restassured.RestAssured.given;
  * import consequently ships {@code use.jwks.string=true} with <em>no</em> {@code jwks.string}: there is
  * no stale key that could keep the tests green if this registration silently failed.
  * <p>
- * A back-channel logout spec needs a client whose {@code backchannel.logout.url} points at a receiver
- * the test JVM starts on an ephemeral port, so that URL is only known at run time.
- * {@link #createBackChannelLogoutClient} therefore creates such a client per run, and {@link #deleteClient}
- * removes it again, so no ephemeral client outlives the run in the shared realm.
+ * A back-channel logout spec needs a client whose {@code backchannel.logout.url} points at the compose
+ * service {@code backchannel-sink} under a run-unique {@code clientId}, so that runs sharing the stack keep
+ * their logout tokens apart. {@link #createBackChannelLogoutClient} therefore creates such a client per
+ * run, and {@link #deleteClient} removes it again, so no ephemeral client outlives the run in the shared
+ * realm.
  * <p>
  * Every call asserts its HTTP status and the write is read back and compared, so an unreachable admin
  * API, a rejected update, or a silently ignored attribute fails the fixture loudly rather than degrading

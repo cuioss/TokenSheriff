@@ -697,16 +697,16 @@ an isolated-component or server-capability test alone does not qualify the row a
   before any request
 | `PushedStepUpSpecIT` (capability-gated on PAR): the pushed step-up URL carries only `client_id` and
   the issued `request_uri`, and the login completes to a code bound to the step-up context through
-  the production `CallbackHandler`; a pushed `acr_values` Keycloak cannot meet is answered with an
-  error, never a code | all
+  the production `CallbackHandler`. No unmet-`acr_values` case: Keycloak skips an unmapped,
+  non-numeric `acr_values` value instead of refusing it (see the integration-tests module README) | all
 
 | xref:../requirements.adoc#CLIENT-35[CLIENT-35] | T-LOGOUT
 | `BackChannelLogoutHandlerTest`: an accepted token with `sid` selects `BySession`, one without
   `sid` selects `BySubject`, each refusal of the `LogoutTokenValidator` is passed through unchanged
   with no selector, a replayed token is refused by the validator's own guard, and the result and
   selector string forms carry no claim value
-| `BackChannelLogoutSpecIT`: Keycloak delivers logout tokens to `BackChannelLogoutReceiver` for two
-  ephemeral clients; a `sid` token selects the ended session by `sid`, a `sub`-only token selects
+| `BackChannelLogoutSpecIT`: Keycloak delivers logout tokens for two ephemeral clients to the
+  compose service `backchannel-sink`, and `BackChannelLogoutReceiver` reads them back; a `sid` token selects the ended session by `sid`, a `sub`-only token selects
   the user's sessions by `sub`, the same token handed in twice is refused as `REPLAYED`, and a
   handler expecting another audience refuses the Keycloak-signed token as `AUDIENCE` | all
 |===

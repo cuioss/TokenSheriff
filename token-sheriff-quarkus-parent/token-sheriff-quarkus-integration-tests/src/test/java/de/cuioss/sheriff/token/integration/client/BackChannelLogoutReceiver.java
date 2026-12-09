@@ -15,128 +15,140 @@
  */
 package de.cuioss.sheriff.token.integration.client;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.TimeUnit;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Receives the OpenID Connect Back-Channel Logout 1.0 requests Keycloak sends to the test JVM.
+ * Reads the OpenID Connect Back-Channel Logout 1.0 requests Keycloak delivers to the compose service
+ * {@code backchannel-sink}.
  * <p>
- * A JDK {@link HttpServer} bound to all interfaces on an ephemeral port accepts
- * {@code POST /backchannel-logout} with an {@code application/x-www-form-urlencoded} body, captures the
- * {@code logout_token} form value into a bounded queue and answers {@code 200}. Keycloak runs in a container
- * and reaches the receiver through {@code host.docker.internal}, which {@code docker-compose.yml} maps to the
- * host gateway, so {@link #url()} names that host.
+ * Keycloak cannot reliably reach a listener in the test JVM: on WSL2 with Rancher Desktop,
+ * {@code host.docker.internal} resolves to the VM bridge and the connection is refused. The receiver
+ * therefore lives inside the compose network: {@code docker-compose.yml} runs BusyBox httpd with the CGI
+ * script {@code src/main/docker/backchannel-sink/cgi-bin/logout}, which stores each POSTed form body as
+ * one line per client. {@link #url(String)} names the sink as Keycloak reaches it, by service name, and
+ * this class reads the stored lines back through the port the service publishes on the loopback
+ * interface only, then extracts the {@code logout_token} form value.
  * <p>
- * The receiver is plain HTTP and test scope only (see the module README). It logs no token value.
+ * Lines are kept per {@code clientId}, and the client ids are run-unique, so runs that share the stack
+ * do not see each other's tokens. The sink is plain HTTP and test scope only (see the module README).
+ * This class logs no token value.
  */
 final class BackChannelLogoutReceiver implements AutoCloseable {
 
     private static final CuiLogger LOGGER = new CuiLogger(BackChannelLogoutReceiver.class);
 
-    /** The path Keycloak POSTs the logout request to. */
-    static final String PATH = "/backchannel-logout";
+    /** The sink endpoint as Keycloak reaches it inside the compose network. */
+    private static final String SINK_URL = "http://backchannel-sink:8080/cgi-bin/logout";
 
-    /** The host name under which the Keycloak container reaches the Docker host. */
-    private static final String DOCKER_HOST = "host.docker.internal";
+    /** The same endpoint as the test JVM reaches it, through the loopback-only port mapping. */
+    private static final String READ_BACK_URL = "http://127.0.0.1:1081/cgi-bin/logout";
 
     private static final String LOGOUT_TOKEN = "logout_token";
 
-    /** Bound on the captured tokens; a spec consumes each token before the next logout. */
-    private static final int CAPACITY = 16;
+    private static final Duration POLL_INTERVAL = Duration.ofMillis(200);
 
-    private final HttpServer server;
-    private final BlockingQueue<String> tokens = new ArrayBlockingQueue<>(CAPACITY);
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
 
-    private BackChannelLogoutReceiver(HttpServer server) {
-        this.server = server;
+    /** Per client, how many stored lines were already consumed or discarded. */
+    private final Map<String, Integer> consumed = new ConcurrentHashMap<>();
+
+    /**
+     * @param clientId the run-unique {@code clientId} the logout URL is registered for
+     * @return the back-channel logout URL Keycloak reaches the sink on for that client
+     */
+    String url(String clientId) {
+        return SINK_URL + "?" + clientQuery(clientId);
     }
 
     /**
-     * Starts a receiver on an ephemeral port of every interface.
+     * Discards every token captured for {@code clientId} so far, so the next
+     * {@link #awaitToken(String, Duration)} answers only a token delivered after this call.
      *
-     * @return the running receiver
-     * @throws IOException if the port cannot be bound
+     * @param clientId the client whose captured tokens are discarded
+     * @throws IOException          if the sink cannot be read
+     * @throws InterruptedException if the reading thread is interrupted
      */
-    static BackChannelLogoutReceiver start() throws IOException {
-        HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
-        BackChannelLogoutReceiver receiver = new BackChannelLogoutReceiver(server);
-        server.createContext(PATH, receiver::handle);
-        server.start();
-        LOGGER.debug("Back-channel logout receiver listening on port %s", server.getAddress().getPort());
-        return receiver;
+    void clear(String clientId) throws IOException, InterruptedException {
+        consumed.put(clientId, captured(clientId).size());
     }
 
     /**
-     * @return the back-channel logout URL Keycloak reaches the receiver on
-     */
-    String url() {
-        return "http://" + DOCKER_HOST + ":" + server.getAddress().getPort() + PATH;
-    }
-
-    /**
-     * Discards every token captured so far, so the next {@link #awaitToken(Duration)} answers only a token
-     * delivered after this call.
-     */
-    void clear() {
-        tokens.clear();
-    }
-
-    /**
-     * Waits for the next captured logout token.
+     * Waits for the next logout token captured for {@code clientId}.
      *
-     * @param timeout how long to wait
+     * @param clientId the client the token was delivered for
+     * @param timeout  how long to wait
      * @return the raw logout token
-     * @throws IllegalStateException if Keycloak delivered no logout token within {@code timeout}
+     * @throws IllegalStateException if Keycloak delivered no logout token within {@code timeout}, or the
+     *                               delivered request carried none
      * @throws InterruptedException  if the waiting thread is interrupted
      */
-    String awaitToken(Duration timeout) throws InterruptedException {
-        String token = tokens.poll(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        if (token == null) {
-            throw new IllegalStateException("Keycloak delivered no back-channel logout token to " + url()
-                    + " within " + timeout + "; check that the keycloak service maps host.docker.internal"
-                    + " to the host gateway and that the host accepts connections on the receiver port");
+    String awaitToken(String clientId, Duration timeout) throws InterruptedException {
+        int seen = consumed.getOrDefault(clientId, 0);
+        Instant deadline = Instant.now().plus(timeout);
+        @Nullable IOException lastFailure = null;
+        while (true) {
+            try {
+                List<String> lines = captured(clientId);
+                if (lines.size() > seen) {
+                    consumed.put(clientId, seen + 1);
+                    return logoutToken(lines.get(seen));
+                }
+                lastFailure = null;
+            } catch (IOException e) {
+                lastFailure = e;
+            }
+            if (!Instant.now().isBefore(deadline)) {
+                break;
+            }
+            Thread.sleep(POLL_INTERVAL.toMillis());
         }
-        return token;
+        throw new IllegalStateException("Keycloak delivered no back-channel logout token for client '" + clientId
+                + "' to " + url(clientId) + " within " + timeout
+                + "; check that the compose service backchannel-sink is running and publishes " + READ_BACK_URL
+                + (lastFailure == null ? "" : " (last read-back failed: " + lastFailure + ")"));
     }
 
     @Override
     public void close() {
-        server.stop(0);
+        httpClient.close();
     }
 
-    private void handle(HttpExchange exchange) throws IOException {
-        try (exchange) {
-            if (!"POST".equals(exchange.getRequestMethod())) {
-                exchange.sendResponseHeaders(405, -1);
-                return;
-            }
-            String token = logoutToken(exchange.getRequestBody());
-            if (token == null) {
-                LOGGER.debug("Back-channel logout request carried no %s", LOGOUT_TOKEN);
-                exchange.sendResponseHeaders(400, -1);
-                return;
-            }
-            if (!tokens.offer(token)) {
-                LOGGER.debug("Back-channel logout receiver queue full, dropping a token");
-            }
-            exchange.sendResponseHeaders(200, -1);
+    /** Reads every line the sink stored for {@code clientId}, oldest first. */
+    private List<String> captured(String clientId) throws IOException, InterruptedException {
+        HttpResponse<String> response = httpClient.send(HttpRequest.newBuilder()
+                        .uri(URI.create(READ_BACK_URL + "?" + clientQuery(clientId)))
+                        .timeout(Duration.ofSeconds(5))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            throw new IOException("Back-channel logout sink answered status " + response.statusCode());
         }
+        return response.body().lines().filter(line -> !line.isBlank()).toList();
     }
 
-    private static @Nullable String logoutToken(InputStream body) throws IOException {
-        String form = new String(body.readAllBytes(), StandardCharsets.UTF_8);
+    private static String clientQuery(String clientId) {
+        return "client=" + URLEncoder.encode(clientId, StandardCharsets.UTF_8);
+    }
+
+    /** Extracts the {@code logout_token} value from one stored form body. */
+    private static String logoutToken(String form) {
         for (String pair : form.split("&")) {
             int separator = pair.indexOf('=');
             if (separator > 0 && LOGOUT_TOKEN.equals(URLDecoder.decode(pair.substring(0, separator),
@@ -144,6 +156,8 @@ final class BackChannelLogoutReceiver implements AutoCloseable {
                 return URLDecoder.decode(pair.substring(separator + 1), StandardCharsets.UTF_8);
             }
         }
-        return null;
+        LOGGER.debug("Back-channel logout request carried no %s", LOGOUT_TOKEN);
+        throw new IllegalStateException("The back-channel logout request Keycloak delivered carried no "
+                + LOGOUT_TOKEN);
     }
 }
