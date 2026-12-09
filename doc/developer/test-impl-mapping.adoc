@@ -211,7 +211,7 @@ refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthTest`,
 
 |`config`
 |`BackChannelOriginValidatorTest`, `ClientConfigurationScopeValidationTest`,
-`ClientConfigurationTest`, `ClientConfigurationTransportTest`
+`ClientConfigurationTest`, `ClientConfigurationTransportTest`, `EndpointSchemePolicyTest`
 
 |`discovery`
 |`CachingDiscoveryResolverAdversarialTest`, `CachingDiscoveryResolverFailureHandlingTest`,
@@ -254,7 +254,7 @@ covered by `WwwAuthenticateParserTest`, `ParsedChallengeParserMethodsTest`,
 `BackChannelHttpMalformedResponseTest`,
 `BackChannelHttpRequestRefusalTest`, `BackChannelHttpTlsTrustTest`,
 `BackChannelOriginMappingTest`, `BackChannelOriginRoutingTest`,
-`ClientLogMessagesIdentifierTest`, `EndpointQueryTest`, `EndpointSchemePolicyTest`, `FormEncoderTest`,
+`ClientLogMessagesIdentifierTest`, `EndpointQueryTest`, `FormEncoderTest`,
 `JsonResponseMediaTypeTest`, `LogSanitizerTest` (including the format-character and
 unpaired-surrogate cases of the widened escape set); JSON string escaping is tested by
 `JsonStringEscaperTest` in token-sheriff-validation (`validation.util`)

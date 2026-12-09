@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package de.cuioss.sheriff.token.client.internal;
+package de.cuioss.sheriff.token.client.config;
 
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import org.junit.jupiter.api.DisplayName;

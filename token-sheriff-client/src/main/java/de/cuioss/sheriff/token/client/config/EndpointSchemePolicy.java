@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package de.cuioss.sheriff.token.client.internal;
+package de.cuioss.sheriff.token.client.config;
 
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import org.jspecify.annotations.Nullable;
@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
  * A front-channel URL carries security-relevant parameters — {@code state}, {@code nonce}, PKCE, an
  * {@code id_token_hint} — so a cleartext endpoint would expose them to a network observer. The policy
  * accepts {@code https} (case-insensitive). Literal {@code http} is accepted only when the caller opts
- * in through {@link de.cuioss.sheriff.token.client.config.ClientConfiguration#allowInsecureHttp} for a
+ * in through {@link ClientConfiguration#allowInsecureHttp} for a
  * local test setup. Every other scheme ({@code ftp}, {@code file}, {@code javascript}, …) and a missing
  * scheme are refused in every case. An accepted endpoint must also be an absolute URL with a host:
  * a value without an authority such as {@code https:/logout}, {@code https:///logout} or the opaque

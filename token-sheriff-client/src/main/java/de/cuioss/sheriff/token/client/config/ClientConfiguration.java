@@ -119,6 +119,26 @@ public class ClientConfiguration {
     List<String> scopes;
 
     /**
+     * The RFC 8707 resource indicators this client names on its requests, in request order. Empty by
+     * default; the stored list is immutable.
+     * <p>
+     * Each entry is sent as its own {@code resource} parameter, in this order, on the authorization
+     * request, the pushed authorization request, the authorization-code token request, the refresh
+     * request and the client-credentials request. A per-call resource list replaces this list for that
+     * call and is never merged with it. An empty list means no {@code resource} parameter is sent
+     * anywhere.
+     * <p>
+     * Every entry is validated at construction by {@link ResourceIndicatorValidator} against this
+     * configuration's own {@link #allowInsecureHttp}: an absolute {@code https} URI with a host and no
+     * fragment ({@code http} only with {@link #allowInsecureHttp}), printable ASCII without whitespace or
+     * control characters, at most {@value ResourceIndicatorValidator#MAX_RESOURCES} entries and no
+     * duplicate. A refusal is an {@link IllegalArgumentException} that names the entry index but never
+     * the entry.
+     */
+    @Singular
+    List<String> resources;
+
+    /**
      * The single, exact {@code redirect_uri} registered for the interactive
      * {@code authorization_code} flow, or {@code null} for non-interactive clients (for example a
      * pure {@code client_credentials} client). When present it is matched exactly — never by
@@ -380,7 +400,10 @@ public class ClientConfiguration {
      * {@code issuer} and {@code clientId} must be non-blank, {@code issuer} must be a well-formed
      * absolute {@code http}/{@code https} URL with a host, every {@code scope} must be a single
      * RFC 6749 §3.3 scope-token (see {@link #validateScopes(List)}; a {@code null} scope would otherwise
-     * serialise as the literal {@code "null"} in the {@code scope} request parameter), a provided {@code backChannelOrigin} must be a bare
+     * serialise as the literal {@code "null"} in the {@code scope} request parameter), every
+     * {@code resources} entry must be an RFC 8707 resource indicator accepted by
+     * {@link ResourceIndicatorValidator} against this configuration's {@code allowInsecureHttp}, a
+     * provided {@code backChannelOrigin} must be a bare
      * absolute {@code http}/{@code https} origin, and every {@code allowedEgressHosts} entry must be a
      * bare host without a port (see {@link EgressHostValidator}). This mirrors {@code PostLogoutRedirectValidator}, which validates every entry
      * it accepts (L14).
@@ -393,7 +416,8 @@ public class ClientConfiguration {
     // exists solely to add construction-time validation (L14) to the builder path.
     @SuppressWarnings("java:S107")
     ClientConfiguration(@NonNull String issuer, @NonNull String clientId, @Nullable String clientSecret,
-            @NonNull ClientAuthMethod authMethod, List<String> scopes, @Nullable String redirectUri,
+            @NonNull ClientAuthMethod authMethod, List<String> scopes, List<String> resources,
+            @Nullable String redirectUri,
             boolean allowInsecureHttp, boolean verifyHostname, int connectTimeoutSeconds, int readTimeoutSeconds,
             int discoveryDocumentMaxSize, @Nullable SSLContext sslContext,
             boolean strictScopeReconciliation, @Nullable String backChannelOrigin, boolean allowLoopbackEgress,
@@ -404,6 +428,7 @@ public class ClientConfiguration {
         this.clientSecret = validateClientSecret(clientSecret);
         this.authMethod = Objects.requireNonNull(authMethod, "authMethod must not be null");
         this.scopes = validateScopes(scopes);
+        this.resources = ResourceIndicatorValidator.validateResources(resources, allowInsecureHttp);
         this.redirectUri = redirectUri;
         this.allowInsecureHttp = allowInsecureHttp;
         this.connectTimeoutSeconds = requirePositive(connectTimeoutSeconds, "connectTimeoutSeconds");

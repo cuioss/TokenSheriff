@@ -15,8 +15,8 @@
  */
 package de.cuioss.sheriff.token.client.logout;
 
+import de.cuioss.sheriff.token.client.config.EndpointSchemePolicy;
 import de.cuioss.sheriff.token.client.internal.EndpointQuery;
-import de.cuioss.sheriff.token.client.internal.EndpointSchemePolicy;
 import de.cuioss.sheriff.token.client.internal.FormEncoder;
 import org.jspecify.annotations.Nullable;
 
