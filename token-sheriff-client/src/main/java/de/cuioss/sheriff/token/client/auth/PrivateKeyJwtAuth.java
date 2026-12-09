@@ -16,8 +16,8 @@
 package de.cuioss.sheriff.token.client.auth;
 
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
-import de.cuioss.sheriff.token.client.internal.JsonEscaper;
 import de.cuioss.sheriff.token.validation.security.JwsAlgorithm;
+import de.cuioss.sheriff.token.validation.util.JsonStringEscaper;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -110,11 +110,11 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
     private String buildAssertion() {
         long now = Instant.now().getEpochSecond();
         String header = "{\"alg\":\"" + algorithm.getJwaName() + "\",\"typ\":\"JWT\",\"kid\":\""
-                + JsonEscaper.escape(keyId) + "\"}";
+                + JsonStringEscaper.escape(keyId) + "\"}";
         // audience is sourced from the AS's own discovery metadata (token endpoint URL); escape
         // every JSON control character per RFC 8259, not only quote/backslash.
-        String payload = "{\"iss\":\"" + JsonEscaper.escape(clientId) + "\",\"sub\":\""
-                + JsonEscaper.escape(clientId) + "\",\"aud\":\"" + JsonEscaper.escape(audience)
+        String payload = "{\"iss\":\"" + JsonStringEscaper.escape(clientId) + "\",\"sub\":\""
+                + JsonStringEscaper.escape(clientId) + "\",\"aud\":\"" + JsonStringEscaper.escape(audience)
                 + "\",\"jti\":\"" + UUID.randomUUID() + "\",\"iat\":" + now
                 + ",\"exp\":" + (now + ASSERTION_LIFETIME_SECONDS) + "}";
 

@@ -16,9 +16,9 @@
 package de.cuioss.sheriff.token.client.dpop;
 
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
-import de.cuioss.sheriff.token.client.internal.JsonEscaper;
 import de.cuioss.sheriff.token.validation.security.JwsAlgorithm;
 import de.cuioss.sheriff.token.validation.util.EcdsaSignatureFormatConverter;
+import de.cuioss.sheriff.token.validation.util.JsonStringEscaper;
 import de.cuioss.sheriff.token.validation.util.JwkThumbprintUtil;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
@@ -286,15 +286,15 @@ public class DpopProofGenerator {
                 + "\",\"jwk\":" + jwkJson + "}";
         // htu is the URL the request is actually sent to, as the caller passes it; strip its query and
         // fragment (RFC 9449 §4.2) then escape every JSON control character per RFC 8259.
-        StringBuilder payload = new StringBuilder("{\"jti\":\"").append(JsonEscaper.escape(jti))
-                .append("\",\"htm\":\"").append(JsonEscaper.escape(htm))
-                .append("\",\"htu\":\"").append(JsonEscaper.escape(normalizeHtu(htu)))
+        StringBuilder payload = new StringBuilder("{\"jti\":\"").append(JsonStringEscaper.escape(jti))
+                .append("\",\"htm\":\"").append(JsonStringEscaper.escape(htm))
+                .append("\",\"htu\":\"").append(JsonStringEscaper.escape(normalizeHtu(htu)))
                 .append("\",\"iat\":").append(now);
         if (accessToken != null) {
-            payload.append(",\"ath\":\"").append(JsonEscaper.escape(computeAth(accessToken))).append('"');
+            payload.append(",\"ath\":\"").append(JsonStringEscaper.escape(computeAth(accessToken))).append('"');
         }
         if (nonce != null) {
-            payload.append(",\"nonce\":\"").append(JsonEscaper.escape(nonce)).append('"');
+            payload.append(",\"nonce\":\"").append(JsonStringEscaper.escape(nonce)).append('"');
         }
         payload.append('}');
         String signingInput = encode(header) + "." + encode(payload.toString());
