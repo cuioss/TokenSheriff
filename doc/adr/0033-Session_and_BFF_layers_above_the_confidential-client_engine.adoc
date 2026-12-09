@@ -56,7 +56,7 @@ from the consumers' own ADRs, not from the proposal that first described the lay
 Two questions frame the decision. Should Token Sheriff ship these layers at all, or should a consumer use the
 Quarkus OIDC extension in web-app mode, which already offers a code-flow session? And if it ships them, which
 defaults and boundaries hold — the questions both modules and the engine seams they need depend on.
-The comparison in <<quarkus-oidc-comparison>> answers the first from the extension's pinned source; the
+The comparison in xref:#quarkus-oidc-comparison[the Quarkus OIDC comparison] answers the first from the extension's pinned source; the
 decisions below answer the second.
 
 [#quarkus-oidc-comparison]
@@ -180,7 +180,7 @@ Audit Notary specifies them (AUN-AUTH-4, UC-ACC-3, UC-ACC-4) but has not built t
 equivalent.
 
 *Rationale.* Both consumers built the same generic parts twice and differ without reason (see Context). Web-app
-mode is no substitute (see <<quarkus-oidc-comparison>>): it keeps the session in a cookie, ends back-channel
+mode is no substitute (see xref:#quarkus-oidc-comparison[the Quarkus OIDC comparison]): it keeps the session in a cookie, ends back-channel
 sessions only on their next request, revokes nothing at logout, classifies no refresh failure and has no CSRF
 check. API Sheriff cannot adopt it at all, because it uses no `SecurityIdentity`. One session module gives both
 consumers the same hardened lifecycle and one threat model.
@@ -213,7 +213,7 @@ destroyed before either call.
 *Decision.* The defaults follow API Sheriff: a pending login lives 5 minutes; each source may hold 256 pending
 logins and the store 10,000 in total. All three are configurable within limits that the requirement for the pending-login store states.
 
-*Rationale.* API Sheriff's values are the ones hardened against a threat (its threat BFF-20 and ADR-0085,
+*Rationale.* API Sheriff's values are the ones hardened against a threat (its threat BFF-20, numbered in API Sheriff's threat model, and ADR-0085,
 which evicts a source's own oldest record and refuses only at saturation). Five minutes covers an interactive
 login and keeps the window for a stale pending record short. A consumer that needs longer, as Audit Notary's
 10 minutes shows, configures it.
@@ -261,7 +261,7 @@ instead of a second one in the session module.
 === Q6: Cookie mode
 
 *Decision.* API Sheriff's sealed-cookie binding stays in API Sheriff, behind the binding seam the session
-module offers (SESSION-9). The session module ships server mode only.
+module offers. The session module ships server mode only.
 
 *Rationale.* The cookie mode is 2,253 lines with one consumer, and it carries decisions of its own (API Sheriff
 ADR-0018 parts iii to v, ADR-0043). It must not break. Keeping it behind the seam leaves it working without
@@ -290,14 +290,20 @@ neither has asked for and that would have to stay out of validation's supply cha
 
 *Decision.* For unsafe methods the `Origin` check against the trusted origins, or `Sec-Fetch-Site: same-origin`,
 is mandatory and cannot be turned off. An anti-CSRF token is optional; when enabled, its value is delivered
-through the session view of Q11 (SESSION-10) and the request carries it in a header.
+through the session view of Q11, and the request carries it in a header. The same proof applies to logout:
+ending a session is an unsafe method, so a logout request is accepted only as `POST`, never as `GET`, passes the
+same mandatory `Origin` or `Sec-Fetch-Site` check, and carries the anti-CSRF token whenever that token is
+enabled. A request that fails the check leaves the session in place.
 
 *Rationale.* The header check stops cross-site requests from current browsers without client code, and it is
 what API Sheriff runs today. The optional token serves a consumer that wants a second, independent proof, as
-Audit Notary does; delivering it through the session view needs no extra endpoint.
+Audit Notary does; delivering it through the session view needs no extra endpoint. Logout is the request an attacker most easily
+triggers cross-site, for example with an image tag, and it ends the user's session, so it gets the same proof as
+every other unsafe request rather than a lighter one.
 
 *Rejected alternatives.*
 
+* _Logout as a `GET` request, or without the origin check._ A cross-site page could end a user's session.
 * _A mandatory anti-CSRF token._ It forces client code on every consumer for a protection the header check
   already gives.
 * _A separate endpoint for the token._ It adds a request and a path for a value the session view already
@@ -332,7 +338,8 @@ switches them on without new code.
   model.
 * One new log-message identifier range per module, allocated after the highest range in
   xref:../LogMessages.adoc[Log Messages].
-* API Sheriff's threats BFF-20 and BFF-21 move into the `doc/bff/` threat model, which cites their API Sheriff
+* API Sheriff's threats BFF-20 and BFF-21 (identifiers in API Sheriff's threat model, not requirement
+  identifiers of the new `BFF-*` prefix) move into the `doc/bff/` threat model, which cites their API Sheriff
   identifiers; the gateway-specific threats stay in API Sheriff.
 
 *Rationale.* Separate prefixes and documentation sets keep each module's requirements, threats and log
@@ -348,7 +355,7 @@ threats that describe the generic layer leaves API Sheriff's gateway threats whe
 
 === Q11: The session-info endpoint
 
-*Decision.* One framework-neutral identity and session view lives in the session module (SESSION-10). API
+*Decision.* One framework-neutral identity and session view lives in the session module. API
 Sheriff's pipeline and the BFF extension's endpoint both serve it. Domain content, such as Audit Notary's
 rights, pseudonym and first-login flag, is added through a contributor hook. The view follows API Sheriff's
 `UserInfoEndpoint`:
@@ -443,7 +450,7 @@ the 1.0 release, or as soon as one fires:
 === Risks
 
 * The split-out triggers of Q12 may fire unnoticed; they are re-checked at 1.0 at the latest.
-* The comparison in <<quarkus-oidc-comparison>> reflects Quarkus 3.40.1; a later Quarkus release may add what
+* The comparison in xref:#quarkus-oidc-comparison[the Quarkus OIDC comparison] reflects Quarkus 3.40.1; a later Quarkus release may add what
   web-app mode lacks there. It does not re-open this decision by itself, but a consumer's choice may differ.
 * API Sheriff's sealed-cookie mode depends on the binding seam (Q6) staying sufficient for it.
 
@@ -476,7 +483,7 @@ Each question in the Decision section states its own rejected alternatives.
   (RP-initiated logout revokes the refresh token), ADR-0085 (per-source cap of the pending-authorization store).
 * Audit Notary, cited and not edited: ADR-0004 (login and session designed against Token Sheriff's planned
   session layer).
-* `quarkus-oidc` at Quarkus 3.40.1: the source files listed at the top of <<quarkus-oidc-comparison>>.
+* `quarkus-oidc` at Quarkus 3.40.1: the source files listed at the top of xref:#quarkus-oidc-comparison[the Quarkus OIDC comparison].
 * `.plan/orchestrator/client-framework-aspects/sources/corpus-analysis-2026-11-23.md` — the consumer facts.
 * `.plan/orchestrator/client-framework-aspects/sources/repo-placement-review-2026-11-23.md` — the placement
   review behind Q12.

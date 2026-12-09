@@ -22,9 +22,10 @@ engine's components, its boundaries with commons and validation, and the sequenc
 *This engine is not a BFF and implements neither BFF binding shape*
 (xref:requirements.adoc#CLIENT-24[CLIENT-24]). The layers above it are decided by
 xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]: the
-framework-neutral module `token-sheriff-session` holds the server-side session lifecycle, and the
-Quarkus extension `token-sheriff-bff-quarkus` holds the browser-facing endpoints, cookies and CSRF
-check. Both are separate, opt-in artifacts that depend on this engine, never the reverse. This
+framework-neutral module `token-sheriff-session` is to hold the server-side session lifecycle, and the
+Quarkus extension `token-sheriff-bff-quarkus` the browser-facing endpoints, cookies and CSRF
+check. Both are decided but not yet built; each will be a separate, opt-in artifact that depends on this
+engine, never the reverse. This
 document specifies the engine so that those layers, and a BFF a consumer builds itself, stay
 feasible; the binding shapes below are the *consumers the engine must keep viable*.
 ====

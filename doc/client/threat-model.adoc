@@ -494,7 +494,7 @@ integration suite covers only threats reproducible against real providers:
 * *Session and BFF concerns* — the browser↔backend session cookie, the server-side session
   store and its bounds, backend-API CSRF, and front-/back-channel logout *receivers* — are out
   of this engine's scope (`CLIENT-24`). They belong to the session and BFF layers above the
-  engine, whose own threat models in `doc/session/` and `doc/bff/` own them, as
+  engine. Once those modules are built, their own threat models in `doc/session/` and `doc/bff/` will own them, as
   xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]
   assigns (question 10). Symmetric-key management for a sealed-cookie binding and request
   proxying stay with the consumer application that implements them.
