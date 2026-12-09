@@ -32,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -61,6 +62,13 @@ import java.util.Objects;
  * </ul>
  * {@code response_mode=form_post} stays the default on every entry point. {@link ResponseMode#QUERY}
  * is an explicit opt-in that re-opens {@code T-URL-LEAK} and leaves the mitigation to the caller.
+ * <p>
+ * <strong>Resource indicators (RFC 8707):</strong> every entry point names the effective resources —
+ * the per-call {@link AuthorizationRequestOptions#getResources() resources}, else the configured ones —
+ * as {@code resource} parameters on the authorization URL or the pushed request, and records them on the
+ * minted {@link FlowContext}; {@link #exchange} sends the recorded list on the authorization-code token
+ * request (the configured list for a context this flow did not mint). With no resource the flow calls
+ * the existing entry points unchanged.
  * <p>
  * Only validated tokens are returned — a successful HTTP exchange alone is never trusted
  * ({@code CLIENT-20}).
@@ -175,7 +183,7 @@ public class AuthorizationCodeFlow {
      */
     public AuthorizationRedirect authorize(ProviderMetadata metadata) {
         Objects.requireNonNull(metadata, MSG_METADATA_NULL);
-        FlowContext context = FlowContext.create(requireRedirectUri());
+        FlowContext context = mintContext(AuthorizationRequestOptions.DEFAULTS);
         String url = authorizationRequestBuilder.build(configuration, metadata, context);
         return new AuthorizationRedirect(url, context);
     }
@@ -200,7 +208,7 @@ public class AuthorizationCodeFlow {
     public AuthorizationRedirect authorize(ProviderMetadata metadata, AuthorizationRequestOptions options) {
         Objects.requireNonNull(metadata, MSG_METADATA_NULL);
         Objects.requireNonNull(options, "options must not be null");
-        FlowContext context = FlowContext.create(requireRedirectUri());
+        FlowContext context = mintContext(options);
         String url = authorizationRequestBuilder.build(configuration, metadata, context, options);
         return new AuthorizationRedirect(url, context);
     }
@@ -244,9 +252,10 @@ public class AuthorizationCodeFlow {
         String parEndpoint = metadata.getPushedAuthorizationRequestEndpoint()
                 .orElseThrow(() -> new PushedAuthorizationEndpointMissingException(
                         "provider metadata is missing the pushed authorization request endpoint"));
-        FlowContext context = FlowContext.create(requireRedirectUri());
+        FlowContext context = mintContext(options);
         Map<String, String> parameters = authorizationRequestBuilder.parameters(configuration, metadata, context,
                 options);
+        List<String> resources = context.resources().orElseThrow();
         // parameters(...) has already refused metadata without an authorization endpoint (or with a
         // non-TLS one) with a ClientProtocolException, so the endpoint is present here. The guard below
         // names a broken invariant — an override of parameters(...) that skipped that check — and is
@@ -254,7 +263,11 @@ public class AuthorizationCodeFlow {
         String authorizationEndpoint = metadata.getAuthorizationEndpoint()
                 .orElseThrow(() -> new IllegalStateException(
                         "parameters(...) returned without verifying the authorization endpoint"));
-        ParResponse parResponse = parClient.pushAuthorizationRequest(parEndpoint, parameters, clientAuthentication);
+        // With no resource the existing three-argument push is the one called, so the default request
+        // is byte-identical; the repeated resource parameters need the list-bearing overload.
+        ParResponse parResponse = resources.isEmpty()
+                ? parClient.pushAuthorizationRequest(parEndpoint, parameters, clientAuthentication)
+                : parClient.pushAuthorizationRequest(parEndpoint, parameters, resources, clientAuthentication);
         Map<String, String> redirectParameters = new LinkedHashMap<>();
         redirectParameters.put(PARAM_CLIENT_ID, configuration.getClientId());
         redirectParameters.put(PARAM_REQUEST_URI, parResponse.requestUri);
@@ -262,8 +275,19 @@ public class AuthorizationCodeFlow {
         return new AuthorizationRedirect(url, context);
     }
 
-    private String requireRedirectUri() {
-        return requireRedirectUri(configuration);
+    /**
+     * Mints the flow context of an authorization request and records on it the resource indicators the
+     * request names, so the code exchange later names the same resources.
+     *
+     * @param options the per-call options of the request
+     * @return the new flow context
+     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     *                                  {@code http} and the configuration does not allow insecure http
+     */
+    private FlowContext mintContext(AuthorizationRequestOptions options) {
+        String redirectUri = requireRedirectUri(configuration);
+        List<String> resources = authorizationRequestBuilder.resources(configuration, options);
+        return FlowContext.create(redirectUri).withResources(resources);
     }
 
     /**
@@ -331,12 +355,19 @@ public class AuthorizationCodeFlow {
         Map<String, String> headers = new HashMap<>();
         clientAuthentication.decorate(form, headers);
 
+        // The code exchange names the resources the authorization request was built with (RFC 8707
+        // §2.2), or the configured ones for a context no flow of this engine minted.
+        List<String> resources = context.resources().orElseGet(configuration::getResources);
+
         // Route through the constraint-bearing overload so a DPoP/mTLS-requiring AS can bind the
         // initial code redemption; a null senderConstraint preserves the plain-bearer exchange.
         // The one-shot use_dpop_nonce retry the 4-arg overload implements applies only when a DPoP
         // senderConstraint is supplied — it never fires for the null-senderConstraint plain-bearer path.
-        TokenResponse tokenResponse = tokenEndpointClient.requestToken(tokenEndpoint, form, headers,
-                senderConstraint);
+        // With no resource the existing 4-arg overload is the one called, so the default request is
+        // byte-identical and an override of it still governs it.
+        TokenResponse tokenResponse = resources.isEmpty()
+                ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, senderConstraint)
+                : tokenEndpointClient.requestToken(tokenEndpoint, form, resources, headers, senderConstraint);
         AccessTokenContent accessToken = accessTokenBridge.validateAccessToken(tokenResponse.accessToken);
 
         if (tokenResponse.idToken == null || tokenResponse.idToken.isBlank()) {

@@ -18,11 +18,15 @@ package de.cuioss.sheriff.token.client.internal;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -83,6 +87,68 @@ class FormEncoderTest {
                 () -> assertEquals(2, decoded.size(), "both parameters are emitted"),
                 () -> assertEquals(code, decoded.get("code"), "the code round-trips"),
                 () -> assertEquals(state, decoded.get(KEY_STATE), "the state round-trips"));
+    }
+
+    @Nested
+    @DisplayName("Repeated parameter")
+    class RepeatedParameter {
+
+        private static final String RESOURCE = "resource";
+        private static final String API_A = "https://api-a.example/v1";
+        private static final String API_B = "https://api-b.example/v2";
+
+        @Test
+        @DisplayName("Should equal encode(map) byte for byte with an empty list")
+        void shouldEqualSingleValuedEncodingForEmptyList() {
+            Map<String, String> params = new LinkedHashMap<>();
+            params.put("grant_type", "client_credentials");
+            params.put("scope", "read write");
+
+            assertEquals(FormEncoder.encode(params), FormEncoder.encode(params, RESOURCE, List.of()),
+                    "an empty repeated list must leave the body exactly as the single-valued encoding");
+        }
+
+        @Test
+        @DisplayName("Should append one pair for a single value after the map")
+        void shouldAppendSingleValue() {
+            String encoded = FormEncoder.encode(Map.of("grant_type", "client_credentials"), RESOURCE,
+                    List.of(API_A));
+
+            assertEquals("grant_type=client_credentials&resource="
+                    + URLEncoder.encode(API_A, StandardCharsets.UTF_8), encoded,
+                    "the repeated pair follows the map entries, percent-encoded");
+        }
+
+        @Test
+        @DisplayName("Should append several values in list order")
+        void shouldAppendSeveralValuesInOrder() {
+            String encoded = FormEncoder.encode(Map.of(), RESOURCE, List.of(API_B, API_A));
+
+            List<String> pairs = List.of(encoded.split("&"));
+            assertAll("one pair per value, in list order",
+                    () -> assertEquals(2, pairs.size(), "one pair per entry"),
+                    () -> assertEquals(API_B, URLDecoder.decode(pairs.get(0).substring(RESOURCE.length() + 1),
+                            StandardCharsets.UTF_8), "the first entry comes first"),
+                    () -> assertEquals(API_A, URLDecoder.decode(pairs.get(1).substring(RESOURCE.length() + 1),
+                            StandardCharsets.UTF_8), "the second entry comes second"));
+        }
+
+        @Test
+        @DisplayName("Should percent-encode reserved characters of a repeated value")
+        void shouldPercentEncodeReservedCharsOfRepeatedValue() {
+            String value = "https://api.example/p?x=1&y=2#frag";
+
+            String encoded = FormEncoder.encode(Map.of(), RESOURCE, List.of(value));
+
+            String valuePart = encoded.substring(RESOURCE.length() + 1);
+            assertAll("reserved characters neutralized",
+                    () -> assertTrue(encoded.startsWith(RESOURCE + "="), "the pair is named resource"),
+                    () -> assertFalse(valuePart.contains("&"), "an embedded & must be percent-encoded"),
+                    () -> assertFalse(valuePart.contains("="), "an embedded = must be percent-encoded"),
+                    () -> assertFalse(valuePart.contains("#"), "an embedded # must be percent-encoded"),
+                    () -> assertEquals(value, URLDecoder.decode(valuePart, StandardCharsets.UTF_8),
+                            "the value round-trips exactly through URL-decoding"));
+        }
     }
 
     private static Map<String, String> decode(String encoded) {

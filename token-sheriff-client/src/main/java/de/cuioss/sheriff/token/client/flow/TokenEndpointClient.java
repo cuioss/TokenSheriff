@@ -43,6 +43,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -86,6 +87,7 @@ public class TokenEndpointClient {
     private static final String HTTP_POST = "POST";
     private static final String DPOP_NONCE_HEADER = "DPoP-Nonce";
     private static final String FAILURE_CONTEXT = "Token endpoint request failed";
+    private static final String PARAM_RESOURCE = "resource";
 
     /** Marker for "no status line was received", outside every HTTP status family. */
     private static final int NO_STATUS = -1;
@@ -239,13 +241,48 @@ public class TokenEndpointClient {
             Map<String, String> formParameters,
             Map<String, String> requestHeaders,
             @Nullable SenderConstraint senderConstraint) {
+        return requestToken(tokenEndpoint, formParameters, List.of(), requestHeaders, senderConstraint);
+    }
+
+    /**
+     * Performs a form-encoded {@code POST} to the token endpoint that names RFC 8707 resource indicators,
+     * attaching a DPoP proof when a sender-constraint is supplied, and normalizes the response.
+     * <p>
+     * The body carries the form parameters exactly as
+     * {@link #requestToken(String, Map, Map, SenderConstraint)} sends them, followed by one
+     * {@code resource} parameter per entry, in list order. The body is encoded once and reused unchanged
+     * for a DPoP {@code use_dpop_nonce} retry. Response handling, the nonce retry and every exception are
+     * exactly those of the four-argument form, which delegates here with an empty list.
+     * <p>
+     * The flows of this engine call this overload only when a resource list is present, so an override
+     * of the four-argument method is not reached by a resource-bearing request.
+     *
+     * @param tokenEndpoint    the absolute token endpoint URL (from discovery); must be TLS unless
+     *                         {@link ClientConfiguration#allowInsecureHttp} is set
+     * @param formParameters   the single-valued form-encoded request body parameters
+     * @param resources        the already validated resource indicators, in request order; must not be
+     *                         {@code null}, may be empty
+     * @param requestHeaders   additional request headers (e.g. an {@code Authorization} header)
+     * @param senderConstraint the DPoP/mTLS sender-constraint to apply, or {@code null} for a plain
+     *                         bearer-token request
+     * @return the normalized token response
+     * @throws TransportException       as {@link #requestToken(String, Map, Map, SenderConstraint)}
+     * @throws IllegalArgumentException as {@link #requestToken(String, Map, Map, SenderConstraint)}
+     * @since 1.0
+     */
+    public TokenResponse requestToken(String tokenEndpoint,
+            Map<String, String> formParameters,
+            List<String> resources,
+            Map<String, String> requestHeaders,
+            @Nullable SenderConstraint senderConstraint) {
         Objects.requireNonNull(tokenEndpoint, "tokenEndpoint must not be null");
         Objects.requireNonNull(formParameters, "formParameters must not be null");
+        Objects.requireNonNull(resources, "resources must not be null");
         Objects.requireNonNull(requestHeaders, "requestHeaders must not be null");
 
         HttpHandler handler = backChannel.validatedHandler(tokenEndpoint, FAILURE_CONTEXT);
         HttpClient client = clientSource.apply(handler);
-        String body = FormEncoder.encode(formParameters);
+        String body = FormEncoder.encode(formParameters, PARAM_RESOURCE, resources);
         String targetUri = handler.getUri().toString();
 
         HttpResponse<String> response = send(handler, client, body,

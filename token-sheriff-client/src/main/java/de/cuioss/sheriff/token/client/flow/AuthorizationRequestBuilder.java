@@ -68,8 +68,13 @@ import java.util.Objects;
  * reaches every front-channel caller. A pushed authorization request does not go through {@code build}:
  * {@link AuthorizationCodeFlow#authorizePushed(ProviderMetadata,
  * de.cuioss.sheriff.token.client.auth.ClientAuthentication, AuthorizationRequestOptions)} reads
- * {@link #parameters(ClientConfiguration, ProviderMetadata, FlowContext, AuthorizationRequestOptions)},
- * so a subclass that customises the pushed request overrides {@code parameters}.
+ * {@link #parameters(ClientConfiguration, ProviderMetadata, FlowContext, AuthorizationRequestOptions)}
+ * and {@link #resources(ClientConfiguration, AuthorizationRequestOptions)}, so a subclass that customises
+ * the pushed request overrides those.
+ * <p>
+ * <strong>Resource indicators (RFC 8707):</strong> the URL carries one {@code resource} parameter per
+ * effective resource after every other parameter, in configured order; a per-call list replaces the
+ * configured one. With no resource configured or passed the URL is unchanged.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -93,6 +98,7 @@ public class AuthorizationRequestBuilder {
     private static final String PARAM_MAX_AGE = "max_age";
     private static final String PARAM_RESPONSE_MODE = "response_mode";
     private static final String PARAM_PROMPT = "prompt";
+    private static final String PARAM_RESOURCE = "resource";
 
     /**
      * Builds the authorization request URL for the given flow context, with the configured scopes and
@@ -124,6 +130,12 @@ public class AuthorizationRequestBuilder {
      * With {@link AuthorizationRequestOptions#DEFAULTS} the URL is identical to the one
      * {@link #build(ClientConfiguration, ProviderMetadata, FlowContext)} returns.
      * <p>
+     * After the parameters of
+     * {@link #parameters(ClientConfiguration, ProviderMetadata, FlowContext, AuthorizationRequestOptions)}
+     * the URL carries one RFC 8707 {@code resource} parameter per entry of
+     * {@link #resources(ClientConfiguration, AuthorizationRequestOptions)}, in that order; with no
+     * resource configured or passed the URL carries none.
+     * <p>
      * The three-argument form delegates to this one, so an override of this method must not call the
      * three-argument form — that call would come back to the override and recurse until the stack
      * overflows. Call {@code super.build(...)} with the four arguments, or
@@ -137,23 +149,53 @@ public class AuthorizationRequestBuilder {
      *                      redirect URI; must not be {@code null}
      * @param options       the per-call options; must not be {@code null}
      * @return the fully-formed authorization request URL
-     * @throws ClientProtocolException if the AS advertises no authorization endpoint, the endpoint is
-     *                               not a TLS URL (see {@link EndpointSchemePolicy}), or the AS does not
-     *                               advertise PKCE {@code S256}
+     * @throws ClientProtocolException  if the AS advertises no authorization endpoint, the endpoint is
+     *                                  not a TLS URL (see {@link EndpointSchemePolicy}), or the AS does
+     *                                  not advertise PKCE {@code S256}
+     * @throws IllegalArgumentException if a per-call resource is {@code http} and the configuration does
+     *                                  not allow insecure http
      * @since 1.0
      */
     public String build(ClientConfiguration configuration, ProviderMetadata metadata, FlowContext context,
             AuthorizationRequestOptions options) {
         Objects.requireNonNull(options, "options must not be null");
         String authorizationEndpoint = validatedEndpoint(configuration, metadata, context);
+        List<String> resources = options.effectiveResources(configuration);
         // The query goes in front of any #fragment, or state, nonce and PKCE would never reach the AS.
-        return EndpointQuery.append(authorizationEndpoint, FormEncoder.encode(assemble(configuration, context, options)));
+        return EndpointQuery.append(authorizationEndpoint,
+                FormEncoder.encode(assemble(configuration, context, options), PARAM_RESOURCE, resources));
     }
 
     /**
-     * Returns the validated parameters of the authorization request: exactly the names and values the
-     * matching {@link #build(ClientConfiguration, ProviderMetadata, FlowContext, AuthorizationRequestOptions)}
-     * call emits, in the same order.
+     * Returns the RFC 8707 resource indicators the authorization request names: the per-call
+     * {@link AuthorizationRequestOptions#getResources() resources} when present, which replace the
+     * configured ones, otherwise the configured {@link ClientConfiguration#getResources() resources}.
+     * <p>
+     * {@link #build(ClientConfiguration, ProviderMetadata, FlowContext, AuthorizationRequestOptions)}
+     * appends one {@code resource} parameter per entry, in this order, after the parameters of
+     * {@link #parameters(ClientConfiguration, ProviderMetadata, FlowContext, AuthorizationRequestOptions)};
+     * a pushed authorization request sends the same list beside that parameter map, because a repeated
+     * parameter cannot be carried by a single-valued map.
+     *
+     * @param configuration the client configuration; must not be {@code null}
+     * @param options       the per-call options; must not be {@code null}
+     * @return the effective resource list, immutable and in request order; empty when none is named
+     * @throws IllegalArgumentException if a per-call value is {@code http} and the configuration does not
+     *                                  allow insecure http; the message never contains the value
+     * @since 1.0
+     */
+    public List<String> resources(ClientConfiguration configuration, AuthorizationRequestOptions options) {
+        Objects.requireNonNull(configuration, "configuration must not be null");
+        Objects.requireNonNull(options, "options must not be null");
+        return options.effectiveResources(configuration);
+    }
+
+    /**
+     * Returns the validated single-valued parameters of the authorization request: exactly the names and
+     * values the matching
+     * {@link #build(ClientConfiguration, ProviderMetadata, FlowContext, AuthorizationRequestOptions)} call
+     * emits, in the same order, except the repeated RFC 8707 {@code resource} parameters, which
+     * {@link #resources(ClientConfiguration, AuthorizationRequestOptions)} returns.
      * <p>
      * The checks are the ones {@code build} performs, with the same exception types and messages: the
      * authorization endpoint must be advertised and a TLS URL, and the AS must advertise PKCE

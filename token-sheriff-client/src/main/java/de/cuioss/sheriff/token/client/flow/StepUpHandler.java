@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -31,6 +32,10 @@ import java.util.Objects;
  * yielding a new {@link FlowContext} (bound to a new {@code state}, {@code nonce}, and PKCE
  * verifier) and the authorization URL to redirect the user to. Because a step-up always mints a new
  * PKCE-protected context, the elevated re-authentication cannot be replayed onto the original flow.
+ * <p>
+ * The elevated request names the same RFC 8707 resource indicators as any other authorization request
+ * — the per-call {@link AuthorizationRequestOptions#getResources() resources}, else the configured ones
+ * — and the fresh context records them for the elevated code exchange.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -91,7 +96,7 @@ public class StepUpHandler {
      */
     public StepUpRequest initiate(ClientConfiguration configuration, ProviderMetadata metadata,
             StepUpChallenge challenge) {
-        FlowContext context = stepUpContext(configuration, metadata, challenge);
+        FlowContext context = stepUpContext(configuration, metadata, challenge, AuthorizationRequestOptions.DEFAULTS);
         String authorizationUrl = authorizationRequestBuilder.build(configuration, metadata, context);
         return new StepUpRequest(authorizationUrl, context);
     }
@@ -119,23 +124,26 @@ public class StepUpHandler {
     public StepUpRequest initiate(ClientConfiguration configuration, ProviderMetadata metadata,
             StepUpChallenge challenge, AuthorizationRequestOptions options) {
         Objects.requireNonNull(options, "options must not be null");
-        FlowContext context = stepUpContext(configuration, metadata, challenge);
+        FlowContext context = stepUpContext(configuration, metadata, challenge, options);
         String authorizationUrl = authorizationRequestBuilder.build(configuration, metadata, context, options);
         return new StepUpRequest(authorizationUrl, context);
     }
 
     /**
      * Applies the shared null guards and the redirect-URI check, and mints the fresh step-up context
-     * carrying the challenge's {@code acr_values} and {@code max_age}.
+     * carrying the challenge's {@code acr_values} and {@code max_age} and recording the effective
+     * RFC 8707 resource indicators, so the elevated code exchange names the same resources.
      */
-    private static FlowContext stepUpContext(ClientConfiguration configuration, ProviderMetadata metadata,
-            StepUpChallenge challenge) {
+    private FlowContext stepUpContext(ClientConfiguration configuration, ProviderMetadata metadata,
+            StepUpChallenge challenge, AuthorizationRequestOptions options) {
         Objects.requireNonNull(configuration, "configuration must not be null");
         Objects.requireNonNull(metadata, "metadata must not be null");
         Objects.requireNonNull(challenge, "challenge must not be null");
         String redirectUri = AuthorizationCodeFlow.requireRedirectUri(configuration);
+        List<String> resources = authorizationRequestBuilder.resources(configuration, options);
         return FlowContext.create(redirectUri,
-                challenge.getAcrValues().orElse(null), challenge.getMaxAge().orElse(null));
+                challenge.getAcrValues().orElse(null), challenge.getMaxAge().orElse(null))
+                .withResources(resources);
     }
 
     /**
