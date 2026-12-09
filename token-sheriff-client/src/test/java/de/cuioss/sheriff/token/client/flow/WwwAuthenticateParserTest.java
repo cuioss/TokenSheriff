@@ -158,14 +158,20 @@ class WwwAuthenticateParserTest {
         void shouldAcceptParamsAfterSeparatedScheme() {
             ParsedBearerChallenge spaced =
                     parseRequired("Bearer , error=\"x\", acr_values=\"mfa\"").getFirst();
-            ParsedBearerChallenge tabbed =
-                    parseRequired("Bearer\t, error=\"x\", acr_values=\"mfa\"").getFirst();
 
             assertAll(
                     () -> assertEquals(Map.of("error", "x", "acr_values", "mfa"), spaced.params()),
-                    () -> assertEquals(Map.of("error", "x", "acr_values", "mfa"), tabbed.params()),
                     () -> assertEquals(List.of(new ParsedBearerChallenge(Map.of(), Set.of())),
                             parseRequired("Bearer"), "a standalone scheme stays valid"));
+        }
+
+        @Test
+        @DisplayName("Should refuse a scheme separated by a horizontal tab instead of a space")
+        void shouldRefuseTabSeparatedScheme() {
+            assertAll(
+                    () -> assertRefused("Bearer\t, error=\"x\", acr_values=\"mfa\""),
+                    () -> assertRefused("Bearer\terror=\"x\""),
+                    () -> assertRefused("Bearer \terror=\"x\""));
         }
 
         @Test

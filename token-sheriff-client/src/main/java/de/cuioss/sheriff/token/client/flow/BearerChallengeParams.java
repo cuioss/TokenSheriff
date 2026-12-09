@@ -149,10 +149,12 @@ final class BearerChallengeParams {
      * {@code auth-param} twice, when a quoted value is unterminated or carries a stray backslash, when an
      * unquoted value is not an RFC 9110 {@code token}, and when the value opens more than
      * {@code maxChallenges} challenges, when an {@code auth-param} follows a bare scheme that is not
-     * separated from the list comma by at least one space (the {@code 1*SP} of the challenge grammar).
-     * Only space and horizontal tab (RFC 9110 optional whitespace) are trimmed around a list element, a
-     * name and a value: any other Unicode whitespace stays in place, so it makes the element malformed
-     * instead of being silently dropped.
+     * separated from the list comma by at least one space, and when a scheme is followed by a
+     * {@code token68} or an {@code auth-param} without a space directly after it (the {@code 1*SP} of the
+     * challenge grammar: a horizontal tab never separates the scheme).
+     * Space and horizontal tab (RFC 9110 optional whitespace) are trimmed around a list element, a name
+     * and a value, but only a space separates the scheme: any other Unicode whitespace stays in place,
+     * so it makes the element malformed instead of being silently dropped.
      *
      * @param fieldValue    one raw field value, never {@code null}
      * @param maxChallenges the largest number of challenges (of any scheme) this value may open
@@ -207,21 +209,6 @@ final class BearerChallengeParams {
     }
 
     /**
-     * @return whether the stripped list element is an {@code auth-param}: a non-empty leading
-     *         {@code token} followed, after optional whitespace, by {@code =}
-     */
-    private static boolean isAuthParam(String item) {
-        int end = tokenEnd(item);
-        if (end == 0) {
-            return false;
-        }
-        while (end < item.length() && isOptionalWhitespace(item.charAt(end))) {
-            end++;
-        }
-        return end < item.length() && item.charAt(end) == '=';
-    }
-
-    /**
      * @return the index of the first character of {@code value} that is not a {@code tchar}
      */
     private static int tokenEnd(String value) {
@@ -258,10 +245,6 @@ final class BearerChallengeParams {
      */
     private static String trim(String value, boolean listPath) {
         return listPath ? trimOws(value) : value.strip();
-    }
-
-    private static boolean endsWithOptionalWhitespace(String value) {
-        return !value.isEmpty() && isOptionalWhitespace(value.charAt(value.length() - 1));
     }
 
     /**
@@ -310,8 +293,38 @@ final class BearerChallengeParams {
                 return false;
             }
             collectCurrent();
-            current = PendingChallenge.open(item, endsWithOptionalWhitespace(element));
+            current = PendingChallenge.open(item, spaceFollowsScheme(element));
             return current != null;
+        }
+
+        /**
+         * @return whether the stripped list element is an {@code auth-param}: a non-empty leading
+         *         {@code token} followed, after optional whitespace, by {@code =}
+         */
+        private static boolean isAuthParam(String item) {
+            int end = tokenEnd(item);
+            if (end == 0) {
+                return false;
+            }
+            while (end < item.length() && isOptionalWhitespace(item.charAt(end))) {
+                end++;
+            }
+            return end < item.length() && item.charAt(end) == '=';
+        }
+
+        /**
+         * @param element one raw list element, as split on the top-level commas
+         * @return whether the character directly after the scheme token is a space — the {@code 1*SP} of
+         *         the challenge grammar that separates a bare scheme from the list comma. A horizontal tab
+         *         there is optional whitespace but not that separator
+         */
+        private static boolean spaceFollowsScheme(String element) {
+            int start = 0;
+            while (start < element.length() && isOptionalWhitespace(element.charAt(start))) {
+                start++;
+            }
+            int schemeEnd = start + tokenEnd(element.substring(start));
+            return schemeEnd < element.length() && element.charAt(schemeEnd) == ' ';
         }
 
         private void collectCurrent() {
@@ -360,11 +373,16 @@ final class BearerChallengeParams {
             if (schemeEnd == item.length()) {
                 return new PendingChallenge(bearer, false, spaceFollows);
             }
-            if (!isOptionalWhitespace(item.charAt(schemeEnd))) {
-                LOGGER.debug("Ignoring WWW-Authenticate field value with a scheme not followed by a space");
+            int restStart = schemeEnd;
+            while (restStart < item.length() && item.charAt(restStart) == ' ') {
+                restStart++;
+            }
+            // The scheme is separated by 1*SP: a horizontal tab is optional whitespace elsewhere, but not here.
+            if (restStart == schemeEnd || isOptionalWhitespace(item.charAt(restStart))) {
+                LOGGER.debug("Ignoring WWW-Authenticate field value with a scheme not separated by a space");
                 return null;
             }
-            String rest = trimOws(item.substring(schemeEnd));
+            String rest = item.substring(restStart);
             if (isToken68(rest)) {
                 if (bearer) {
                     LOGGER.debug("Ignoring WWW-Authenticate field value with a token68 Bearer challenge");
