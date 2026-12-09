@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
@@ -31,6 +32,21 @@ import java.util.Objects;
  * yielding a new {@link FlowContext} (bound to a new {@code state}, {@code nonce}, and PKCE
  * verifier) and the authorization URL to redirect the user to. Because a step-up always mints a new
  * PKCE-protected context, the elevated re-authentication cannot be replayed onto the original flow.
+ * <p>
+ * The request can be started two ways:
+ * <ul>
+ *   <li>{@link #initiate(ClientConfiguration, ProviderMetadata, StepUpChallenge)} and its
+ *       {@link AuthorizationRequestOptions} overload build a front-channel authorization URL carrying the
+ *       parameters;</li>
+ *   <li>{@link #initiatePushed(ClientConfiguration, ProviderMetadata, StepUpChallenge, ClientAuthentication,
+ *       AuthorizationRequestOptions)} pushes the parameters to the RFC 9126 PAR endpoint and returns a URL
+ *       carrying only {@code client_id} and the issued {@code request_uri} ({@code CLIENT-34}). It is
+ *       refused with a {@link PushedAuthorizationEndpointMissingException} when the AS advertises no PAR
+ *       endpoint; there is no fallback to a front-channel request.</li>
+ * </ul>
+ * Once the elevated exchange completes, {@link #verifyResult(StepUpChallenge, IdTokenContent)} checks that
+ * the step-up was actually satisfied; a session layer binds the result to its own subject and checks stored
+ * session values through {@link StepUpResultVerifier} directly.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -122,6 +138,51 @@ public class StepUpHandler {
         FlowContext context = stepUpContext(configuration, metadata, challenge);
         String authorizationUrl = authorizationRequestBuilder.build(configuration, metadata, context, options);
         return new StepUpRequest(authorizationUrl, context);
+    }
+
+    /**
+     * Starts a step-up re-authorization for the given challenge through a pushed authorization request
+     * (RFC 9126, {@code CLIENT-34}).
+     * <p>
+     * The fresh step-up context carries the challenge's {@code acr_values} and {@code max_age} exactly as
+     * {@link #initiate(ClientConfiguration, ProviderMetadata, StepUpChallenge, AuthorizationRequestOptions)}
+     * does, but the authorization parameters are pushed to the PAR endpoint over the authenticated back
+     * channel instead of being placed on the front-channel URL: the returned URL carries only
+     * {@code client_id} and the issued {@code request_uri}. The push is the same implementation
+     * {@link AuthorizationCodeFlow#authorizePushed} uses. When the AS advertises no PAR endpoint the call
+     * is refused before any HTTP request; it never falls back to
+     * {@link #initiate(ClientConfiguration, ProviderMetadata, StepUpChallenge, AuthorizationRequestOptions)}.
+     *
+     * @param configuration        the client configuration; must not be {@code null}, and must declare a
+     *                             redirect URI for the interactive flow
+     * @param metadata             the resolved provider metadata; must not be {@code null}
+     * @param challenge            the parsed step-up challenge; must not be {@code null}
+     * @param clientAuthentication the client authentication to present at the PAR endpoint; must not be
+     *                             {@code null}
+     * @param options              the per-call options; must not be {@code null}
+     * @return the elevated authorization request (URL carrying {@code client_id} and
+     *         {@code request_uri} + fresh flow context)
+     * @throws PushedAuthorizationEndpointMissingException if the AS advertises no PAR endpoint; raised
+     *                                  before any HTTP request
+     * @throws IllegalArgumentException if the client declares no redirect URI
+     * @throws ClientProtocolException  if the AS advertises no authorization endpoint, a non-TLS
+     *                                  authorization endpoint, or no PKCE {@code S256}
+     * @throws de.cuioss.sheriff.token.commons.error.TransportException if the PAR request fails or its
+     *         response carries no {@code request_uri}
+     * @since 1.0
+     */
+    public StepUpRequest initiatePushed(ClientConfiguration configuration, ProviderMetadata metadata,
+            StepUpChallenge challenge, ClientAuthentication clientAuthentication,
+            AuthorizationRequestOptions options) {
+        Objects.requireNonNull(configuration, "configuration must not be null");
+        Objects.requireNonNull(metadata, "metadata must not be null");
+        Objects.requireNonNull(challenge, "challenge must not be null");
+        Objects.requireNonNull(clientAuthentication, "clientAuthentication must not be null");
+        Objects.requireNonNull(options, "options must not be null");
+        AuthorizationCodeFlow.AuthorizationRedirect redirect = AuthorizationCodeFlow.pushAuthorizationRequest(
+                configuration, metadata, () -> stepUpContext(configuration, metadata, challenge),
+                authorizationRequestBuilder, new ParClient(configuration), clientAuthentication, options);
+        return new StepUpRequest(redirect.authorizationUrl(), redirect.context());
     }
 
     /**
