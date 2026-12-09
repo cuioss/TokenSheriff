@@ -170,13 +170,17 @@ final class KeycloakAdminSupport {
 
         try {
             verifyBackChannelLogoutAttributes(adminToken, realm, clientId, logoutUrl, sessionRequired);
-        } catch (RuntimeException | AssertionError failure) {
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException | AssertionError failure) {
             // The client exists from here on, but the caller never learns that it was created: remove it
             // before rethrowing, so a failed fixture does not leave it in the shared realm. A failing
             // cleanup is attached as suppressed and never masks the original failure.
             try {
                 deleteClient(realm, clientId);
-            } catch (RuntimeException | AssertionError cleanupFailure) {
+            }
+            // cui-rewrite:disable InvalidExceptionUsageRecipe
+            catch (RuntimeException | AssertionError cleanupFailure) {
                 failure.addSuppressed(cleanupFailure);
             }
             throw failure;
