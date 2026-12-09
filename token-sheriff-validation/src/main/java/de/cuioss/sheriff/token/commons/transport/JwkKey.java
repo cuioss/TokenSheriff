@@ -161,8 +161,11 @@ String y      // EC y coordinate (Base64url-encoded, EC only)
     }
 
     /**
-     * Renders an untrusted JWK field value safe for a log line (CWE-117): control characters and
-     * the Unicode line and paragraph separators (U+2028, U+2029) are replaced by {@code '?'}, and
+     * Renders an untrusted JWK field value safe for a log line (CWE-117): control characters, the
+     * Unicode line and paragraph separators (U+2028, U+2029), the bidirectional controls, every other
+     * format character of general category {@code Cf} and every unpaired surrogate are replaced by
+     * {@code '?'} (one per UTF-16 unit, as
+     * {@link ErrorTextSanitizer#sanitize(String, char, int, String)} defines), and
      * a value longer than {@value #MAX_LOGGED_VALUE_LENGTH} characters keeps its first
      * {@value #MAX_LOGGED_VALUE_LENGTH} characters followed by an {@code "..."} marker, through
      * {@link ErrorTextSanitizer#sanitize(String, char, int, String)}.

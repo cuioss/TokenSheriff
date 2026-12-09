@@ -311,8 +311,11 @@ public class JweDecryptor {
     /**
      * Renders unauthenticated JWE header text (the {@code kid}, the {@code zip} value, or a key
      * parser message that embeds the {@code epk} {@code crv}) safe for logging and exception
-     * messages (CWE-117): control characters and the Unicode line and paragraph separators
-     * (U+2028, U+2029) are replaced by {@code '?'}, and a value longer than
+     * messages (CWE-117): control characters, the Unicode line and paragraph separators
+     * (U+2028, U+2029), the bidirectional controls, every other format character of general
+     * category {@code Cf} and every unpaired surrogate are replaced by {@code '?'} (one per UTF-16
+     * unit, as {@link ErrorTextSanitizer#sanitize(String, char, int, String)} defines), and a value
+     * longer than
      * {@value #MAX_LOGGED_KID_LENGTH} characters keeps its first {@value #MAX_LOGGED_KID_LENGTH}
      * characters followed by an {@code "..."} marker, through
      * {@link ErrorTextSanitizer#sanitize(String, char, int, String)}. A {@code null} value renders as

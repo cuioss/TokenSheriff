@@ -25,10 +25,16 @@ import org.jspecify.annotations.Nullable;
  * characters, DEL, the C1 control characters U+0080 to U+009F (including U+0085 NEL), the Unicode
  * line separators U+2028 (LS) and U+2029 (PS) — which Unicode-aware log viewers and appenders treat as
  * line breaks — and the bidirectional controls U+202A to U+202E and U+2066 to U+2069 — which reorder
- * the displayed text and can disguise what a line says (CVE-2021-42574, "Trojan Source") — preserving
- * the value's investigative content while making it impossible to inject a line break or a reordering.
+ * the displayed text and can disguise what a line says (CVE-2021-42574, "Trojan Source") — as well as
+ * every other format character of Unicode general category {@code Cf} (for example U+00AD SOFT HYPHEN,
+ * the zero-width characters U+200B to U+200F, U+2060 to U+2064, U+FEFF and the supplementary tag
+ * characters U+E0001 and U+E0020 to U+E007F), which are invisible and can hide or smuggle content, and
+ * every unpaired surrogate, which is not a valid character at all — preserving the value's investigative
+ * content while making it impossible to inject a line break, a reordering or an invisible character.
  * {@code CR}, {@code LF} and tab render as {@code \r}, {@code \n} and {@code \t}; every other escaped
- * character renders as a backslash-{@code u} four-digit hex escape.
+ * character renders as a backslash-{@code u} four-digit hex escape, one per UTF-16 unit, so a
+ * supplementary {@code Cf} code point renders as the escapes of both halves of its surrogate pair. A
+ * surrogate pair of any other supplementary character (an emoji, say) is kept as it is.
  * <p>
  * The value is also truncated to {@value #MAX_LENGTH} characters before escaping, so an attacker cannot
  * flood the output with an arbitrarily long value. The cut never splits a surrogate pair: when the last
@@ -36,8 +42,8 @@ import org.jspecify.annotations.Nullable;
  * marker {@value #TRUNCATION_MARKER} is appended so the elision is visible.
  * <p>
  * A second, parameterised form,
- * {@link #sanitize(String, char, int, String)}, replaces each of the same unsafe characters with a
- * caller-chosen replacement character instead of escaping it, and truncates to a caller-chosen length
+ * {@link #sanitize(String, char, int, String)}, replaces each of the same unsafe characters (each unsafe
+ * UTF-16 unit) with a caller-chosen replacement character instead of escaping it, and truncates to a caller-chosen length
  * with a caller-chosen marker. The JWE header and JWK field sanitisers use it with {@code '?'},
  * 64 characters and {@code "..."}.
  * <p>
@@ -101,11 +107,12 @@ public final class ErrorTextSanitizer {
     /**
      * Escapes {@code CR}, {@code LF}, tab, every other ASCII control character, DEL, the C1 control
      * characters U+0080 to U+009F (including U+0085 NEL), the Unicode line separators U+2028 (LS)
-     * and U+2029 (PS), and the bidirectional controls U+202A to U+202E and U+2066 to U+2069 in
-     * {@code value} — all but {@code CR}, {@code LF} and tab as a backslash-{@code u} four-digit hex
-     * escape — so it cannot forge or visually reorder a log or response line, and truncates the value to
-     * {@value #MAX_LENGTH} characters (one fewer when the cut would split a surrogate pair) to bound
-     * flooding.
+     * and U+2029 (PS), the bidirectional controls U+202A to U+202E and U+2066 to U+2069, every other
+     * format character of general category {@code Cf} (BMP or supplementary) and every unpaired surrogate
+     * in {@code value} — all but {@code CR}, {@code LF} and tab as a lower-case backslash-{@code u}
+     * four-digit hex escape per UTF-16 unit — so it cannot forge, visually reorder or invisibly alter a
+     * log or response line, and truncates the value to {@value #MAX_LENGTH} characters (one fewer when
+     * the cut would split a surrogate pair) to bound flooding.
      *
      * @param value the untrusted value to sanitize; may be {@code null}
      * @return the sanitized (and, when over-long, truncated and marked) value, or {@code null} when
@@ -125,7 +132,7 @@ public final class ErrorTextSanitizer {
                 case '\n' -> sanitized.append("\\n");
                 case '\t' -> sanitized.append("\\t");
                 default -> {
-                    if (isUnsafe(c)) {
+                    if (isUnsafeAt(bounded, i)) {
                         sanitized.append(String.format("\\u%04x", (int) c));
                     } else {
                         sanitized.append(c);
@@ -142,8 +149,10 @@ public final class ErrorTextSanitizer {
     /**
      * Replaces every character {@link #sanitize(String)} would escape — the ASCII control characters
      * (including {@code CR}, {@code LF} and tab), DEL, the C1 control characters U+0080 to U+009F, the
-     * Unicode line separators U+2028 (LS) and U+2029 (PS), and the bidirectional controls U+202A to
-     * U+202E and U+2066 to U+2069 — with {@code replacement}. A value longer than {@code maxLength}
+     * Unicode line separators U+2028 (LS) and U+2029 (PS), the bidirectional controls U+202A to U+202E
+     * and U+2066 to U+2069, every other format character of general category {@code Cf} and every
+     * unpaired surrogate — with {@code replacement}, one replacement per unsafe UTF-16 unit, so a
+     * supplementary {@code Cf} code point is replaced by two. A value longer than {@code maxLength}
      * characters keeps its first {@code maxLength} characters followed by {@code truncationMarker}; when
      * that cut would split a surrogate pair, it keeps one character fewer.
      * <p>
@@ -164,8 +173,7 @@ public final class ErrorTextSanitizer {
         String bounded = truncated ? cut(value, maxLength) : value;
         StringBuilder sanitized = new StringBuilder(bounded.length() + truncationMarker.length());
         for (int i = 0; i < bounded.length(); i++) {
-            char c = bounded.charAt(i);
-            sanitized.append(isUnsafe(c) ? replacement : c);
+            sanitized.append(isUnsafeAt(bounded, i) ? replacement : bounded.charAt(i));
         }
         if (truncated) {
             sanitized.append(truncationMarker);
@@ -236,12 +244,53 @@ public final class ErrorTextSanitizer {
     }
 
     /**
-     * @param c the character to test
-     * @return whether {@code c} is escaped by {@link #sanitize(String)} and replaced by
-     *         {@link #sanitize(String, char, int, String)}
+     * Decides, code-point aware, whether the UTF-16 unit at {@code index} is escaped by
+     * {@link #sanitize(String)} and replaced by {@link #sanitize(String, char, int, String)}:
+     * <ul>
+     * <li>a half of a valid surrogate pair is unsafe exactly when the pair's code point is a format
+     * character ({@code Cf}, such as the tag characters U+E0001 and U+E0020 to U+E007F), so both halves
+     * of such a pair are unsafe and both halves of any other pair are kept;</li>
+     * <li>an unpaired surrogate (a high surrogate not followed by a low one, or a low surrogate not
+     * preceded by a high one) is unsafe;</li>
+     * <li>any other character is unsafe when {@link #isUnsafe(char)} says so.</li>
+     * </ul>
+     *
+     * @param value the value being sanitized
+     * @param index the index of the UTF-16 unit to test, within {@code value}
+     * @return whether the unit at {@code index} is unsafe
+     */
+    private static boolean isUnsafeAt(String value, int index) {
+        char c = value.charAt(index);
+        if (Character.isHighSurrogate(c)) {
+            int next = index + 1;
+            return next >= value.length() || !Character.isLowSurrogate(value.charAt(next))
+                    || isFormatCodePoint(Character.toCodePoint(c, value.charAt(next)));
+        }
+        if (Character.isLowSurrogate(c)) {
+            int previous = index - 1;
+            return previous < 0 || !Character.isHighSurrogate(value.charAt(previous))
+                    || isFormatCodePoint(Character.toCodePoint(value.charAt(previous), c));
+        }
+        return isUnsafe(c);
+    }
+
+    /**
+     * @param c the BMP character to test, not a surrogate
+     * @return whether {@code c} is an ASCII or C1 control character, DEL, a Unicode line separator, a
+     *         bidirectional control or any other format character of general category {@code Cf}
+     *         (U+00AD, U+0600 to U+0605, U+061C, U+06DD, U+070F, U+180E, U+200B to U+200F, U+2060 to
+     *         U+2064, U+2066 to U+206F, U+FEFF, U+FFF9 to U+FFFB and the like)
      */
     private static boolean isUnsafe(char c) {
-        return isControlCharacter(c) || isUnicodeLineSeparator(c) || isBidiControl(c);
+        return isControlCharacter(c) || isUnicodeLineSeparator(c) || isBidiControl(c) || isFormatCodePoint(c);
+    }
+
+    /**
+     * @param codePoint the code point to test
+     * @return whether {@code codePoint} has the Unicode general category {@code Cf} (format character)
+     */
+    private static boolean isFormatCodePoint(int codePoint) {
+        return Character.getType(codePoint) == Character.FORMAT;
     }
 
     /**

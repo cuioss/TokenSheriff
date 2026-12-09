@@ -63,7 +63,8 @@ class ErrorTextSanitizerTest {
                 Arguments.of((char) 0x0085, "u0085"),
                 Arguments.of((char) 0x009F, "u009f"),
                 Arguments.of((char) 0x2028, "u2028"),
-                Arguments.of((char) 0x2029, "u2029"));
+                Arguments.of((char) 0x2029, "u2029"),
+                Arguments.of((char) 0x206A, "u206a"));
     }
 
     @ParameterizedTest(name = "renders as escape {1}")
@@ -76,7 +77,7 @@ class ErrorTextSanitizerTest {
 
     static Stream<Character> keptCharacters() {
         return Stream.of((char) 0x0020, (char) 0x007E, (char) 0x00A0, (char) 0x2027, (char) 0x202F, (char) 0x2065,
-                (char) 0x206A, 'z');
+                (char) 0x2070, 'z');
     }
 
     /**

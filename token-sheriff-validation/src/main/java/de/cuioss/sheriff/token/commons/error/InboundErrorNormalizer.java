@@ -28,11 +28,10 @@ import java.util.Set;
  * are never surfaced verbatim: both are neutralized for log/response injection (CWE-117) before they
  * reach the caller-safe exception message. The neutralization is the shared {@link ErrorTextSanitizer},
  * which lives in this {@code commons} base layer because the base layer must not depend on the client
- * engine (the ArchUnit boundary, ADR-0001); the client's own log sanitizer delegates to it. It escapes
- * CR, LF, tab and the other ASCII controls, DEL, the C1 control characters U+0080 to U+009F (including
- * U+0085 NEL) and the Unicode line separators U+2028 (LS) and U+2029 (PS), which Unicode-aware log
- * viewers and appenders treat as line breaks, and truncates each field to
- * {@value ErrorTextSanitizer#MAX_LENGTH} characters.
+ * engine (the ArchUnit boundary, ADR-0001); the client's own log sanitizer delegates to it. Each field
+ * is escaped by {@link ErrorTextSanitizer#sanitize(String)}, whose documentation is the authoritative
+ * enumeration of the characters it escapes, and truncated to {@value ErrorTextSanitizer#MAX_LENGTH}
+ * characters.
  * <p>
  * Whether a field is <em>absent</em> is decided on the raw value, not on its escaped rendering: a value
  * that is {@code null} or consists solely of white space that the sanitizer leaves untouched (for

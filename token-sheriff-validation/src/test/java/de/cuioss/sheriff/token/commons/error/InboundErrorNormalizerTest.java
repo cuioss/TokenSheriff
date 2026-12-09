@@ -173,7 +173,7 @@ class InboundErrorNormalizerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(chars = {(char) 0x007E, (char) 0x00A0, (char) 0x2027, (char) 0x202F, (char) 0x2065, (char) 0x206A})
+    @ValueSource(chars = {(char) 0x007E, (char) 0x00A0, (char) 0x2027, (char) 0x202F, (char) 0x2065, (char) 0x2070})
     @DisplayName("Should pass the characters just outside the escaped ranges through unescaped in both fields")
     void shouldPassRangeBoundaryNeighboursThrough(char neighbour) {
         String message = normalizeWithCharInBothFields(neighbour);
@@ -189,7 +189,7 @@ class InboundErrorNormalizerTest {
 
     @ParameterizedTest
     @ValueSource(chars = {(char) 0x007F, (char) 0x0080, (char) 0x009B, (char) 0x009D, (char) 0x009F,
-            (char) 0x2028, (char) 0x2029})
+            (char) 0x2028, (char) 0x2029, (char) 0x206A})
     @DisplayName("Should escape C1 controls and the characters at the edges of the escaped ranges in both fields")
     void shouldEscapeRangeEdgeAndC1Characters(char escapedChar) {
         String expectedEscape = unicodeEscape(escapedChar);

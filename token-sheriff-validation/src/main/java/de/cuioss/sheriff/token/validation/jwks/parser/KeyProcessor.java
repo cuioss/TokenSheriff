@@ -98,8 +98,10 @@ public class KeyProcessor {
 
     /**
      * Neutralises a remote JWK value, or a parser message quoting one, before it is rendered into a
-     * log line (CWE-117, ADR-0022): every control character and Unicode line separator becomes
-     * {@code '?'} and the value is cut to {@value #MAX_LOGGED_VALUE_LENGTH} characters, the same form
+     * log line (CWE-117, ADR-0022): every control character, Unicode line separator, bidirectional
+     * control, other format character of general category {@code Cf} and unpaired surrogate becomes
+     * {@code '?'} (one per UTF-16 unit, see {@link ErrorTextSanitizer#sanitize(String, char, int, String)})
+     * and the value is cut to {@value #MAX_LOGGED_VALUE_LENGTH} characters, the same form
      * {@code JwkKey} and {@code JweDecryptor} use.
      *
      * @param value the remote value, may be {@code null}
