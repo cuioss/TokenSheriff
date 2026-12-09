@@ -70,11 +70,15 @@ import java.util.Objects;
  * de.cuioss.sheriff.token.client.auth.ClientAuthentication, AuthorizationRequestOptions)} reads
  * {@link #parameters(ClientConfiguration, ProviderMetadata, FlowContext, AuthorizationRequestOptions)}
  * and {@link #resources(ClientConfiguration, AuthorizationRequestOptions)}, so a subclass that customises
- * the pushed request overrides those.
+ * the pushed request overrides {@code parameters}.
  * <p>
  * <strong>Resource indicators (RFC 8707):</strong> the URL carries one {@code resource} parameter per
  * effective resource after every other parameter, in configured order; a per-call list replaces the
  * configured one. With no resource configured or passed the URL is unchanged.
+ * {@link #resources(ClientConfiguration, AuthorizationRequestOptions)} is {@code final}: it is the one
+ * source of the list for the URL, the pushed request and the code exchange, so every value they carry
+ * has passed {@link de.cuioss.sheriff.token.client.config.ResourceIndicatorValidator}. A caller changes
+ * the list through the configuration or the per-call options.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -160,8 +164,6 @@ public class AuthorizationRequestBuilder {
             AuthorizationRequestOptions options) {
         Objects.requireNonNull(options, "options must not be null");
         String authorizationEndpoint = validatedEndpoint(configuration, metadata, context);
-        // Read through the overridable accessor: the flows record the same accessor's list on the
-        // context, so the URL and the code exchange name the same resources under an override too.
         List<String> resources = resources(configuration, options);
         // The query goes in front of any #fragment, or state, nonce and PKCE would never reach the AS.
         return EndpointQuery.append(authorizationEndpoint,
@@ -186,7 +188,7 @@ public class AuthorizationRequestBuilder {
      *                                  allow insecure http; the message never contains the value
      * @since 1.0
      */
-    public List<String> resources(ClientConfiguration configuration, AuthorizationRequestOptions options) {
+    public final List<String> resources(ClientConfiguration configuration, AuthorizationRequestOptions options) {
         Objects.requireNonNull(configuration, "configuration must not be null");
         Objects.requireNonNull(options, "options must not be null");
         return options.effectiveResources(configuration);

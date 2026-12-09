@@ -73,6 +73,8 @@ class ResourceIndicatorValidatorTest {
                 Arguments.of("https://:443/" + MARKER_HOST, ResourceIndicatorValidator.NOT_ABSOLUTE_WITH_HOST),
                 Arguments.of("https://user:secret@" + MARKER_HOST + "/api", ResourceIndicatorValidator.USER_INFO),
                 Arguments.of("https://user@" + MARKER_HOST + "/api", ResourceIndicatorValidator.USER_INFO),
+                Arguments.of("https://" + MARKER_HOST + ":84a3/api", ResourceIndicatorValidator.UNPARSABLE),
+                Arguments.of("https://" + MARKER_HOST + ":443:80/api", ResourceIndicatorValidator.UNPARSABLE),
                 Arguments.of("https://" + MARKER_HOST + "/api#section", ResourceIndicatorValidator.FRAGMENT),
                 Arguments.of("https://" + MARKER_HOST + "/api#", ResourceIndicatorValidator.FRAGMENT),
                 Arguments.of("ftp://" + MARKER_HOST + "/api", ResourceIndicatorValidator.NOT_HTTP_SCHEME),

@@ -150,9 +150,11 @@ percent-encoded `resource` parameter, in list order, after the other parameters:
 
 | Authorization URL (`authorize`, step-up `initiate`)
 | The effective list of the call's options, as `AuthorizationRequestBuilder.resources(...)` returns it.
-  The four-argument `build` appends it, and the flow context records the same list. A subclass changes
-  the list by overriding `resources(...)`; one that overrides `build` without calling `super.build` must
-  add the parameters itself, or the URL lacks them while the code exchange still sends them.
+  The four-argument `build` appends it, and the flow context records the same list. `resources(...)` is
+  `final`, so no subclass can substitute an unvalidated list; a caller changes it through the
+  configuration or the per-call options. A subclass that overrides `build` without calling
+  `super.build` must add the parameters itself, or the URL lacks them while the code exchange still
+  sends them.
 | Pushed authorization request (`authorizePushed`)
 | The effective list, appended to the PAR body after the parameters `parameters(...)` returns, through
   the `ParClient.pushAuthorizationRequest` overload that takes a resource list.

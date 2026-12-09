@@ -104,8 +104,8 @@ public class StepUpHandler {
     /**
      * Starts a step-up re-authorization for the given challenge with per-call options.
      * <p>
-     * The options are the opt-in for {@code response_mode=query}, a {@code prompt} and a per-call
-     * scope override; the challenge's {@code acr_values} and {@code max_age} are carried exactly as by
+     * The options are the opt-in for {@code response_mode=query}, a {@code prompt}, a per-call
+     * scope override and a per-call RFC 8707 resource list; the challenge's {@code acr_values} and {@code max_age} are carried exactly as by
      * {@link #initiate(ClientConfiguration, ProviderMetadata, StepUpChallenge)}. {@link ResponseMode#QUERY}
      * places {@code code}, {@code state} and {@code iss} in the step-up redirect URL and re-opens
      * {@code T-URL-LEAK} for that redirect too; the mitigation is left to the caller.
@@ -116,7 +116,8 @@ public class StepUpHandler {
      * @param challenge     the parsed step-up challenge; must not be {@code null}
      * @param options       the per-call options; must not be {@code null}
      * @return the elevated authorization request (URL + fresh flow context)
-     * @throws IllegalArgumentException if the client declares no redirect URI
+     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     *                                  {@code http} and the configuration does not allow insecure http
      * @throws ClientProtocolException if the AS advertises no authorization endpoint, the endpoint is
      *                                  not a TLS URL, or the AS advertises no PKCE {@code S256}
      * @since 1.0

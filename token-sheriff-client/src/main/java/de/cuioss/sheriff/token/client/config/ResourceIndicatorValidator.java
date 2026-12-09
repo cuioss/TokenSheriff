@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 /**
  * Decides whether a value is an acceptable RFC 8707 resource indicator, and whether a list of them is
@@ -46,6 +47,7 @@ import java.util.function.Function;
  *   <li>parses as an absolute URI whose authority names a host — the host rule of
  *       {@link EndpointSchemePolicy}, which also accepts a name that is not a valid server host name,
  *       such as {@code my_service};</li>
+ *   <li>has no port other than a numeric one;</li>
  *   <li>carries no user-info, since the value is placed in the front-channel authorization URL;</li>
  *   <li>carries no fragment; and</li>
  *   <li>uses the {@code https} scheme, or {@code http} only when insecure http is allowed. The scheme
@@ -105,6 +107,9 @@ public final class ResourceIndicatorValidator {
 
     /** Refusal text for a value that repeats an earlier entry of the same list. */
     static final String DUPLICATE = "a resource indicator must not repeat an earlier entry";
+
+    /** A bracketed IP literal or a name without a colon, optionally followed by a numeric port. */
+    private static final Pattern HOST_AND_PORT = Pattern.compile("(?:\\[[^\\]]*\\]|[^:\\[\\]]+)(?::\\d*)?");
 
     /** The label {@link EndpointSchemePolicy} names in its refusal; the refusal itself is translated. */
     private static final String POLICY_LABEL = "resource indicator";
@@ -166,6 +171,10 @@ public final class ResourceIndicatorValidator {
         }
         if (Objects.requireNonNull(authority).indexOf('@') >= 0) {
             return Optional.of(USER_INFO);
+        }
+        // The parser accepts a malformed port by reading the whole authority as a registry name.
+        if (!HOST_AND_PORT.matcher(authority).matches()) {
+            return Optional.of(UNPARSABLE);
         }
         if (uri.getRawFragment() != null) {
             return Optional.of(FRAGMENT);

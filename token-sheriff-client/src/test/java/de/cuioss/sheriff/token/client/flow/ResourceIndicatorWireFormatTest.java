@@ -236,22 +236,6 @@ class ResourceIndicatorWireFormatTest {
                         "the URL must equal the one the builder emits for the same context"));
     }
 
-    @Test
-    @DisplayName("Authorization URL: an overridden resources() governs the URL")
-    void authorizationUrlFollowsOverriddenAccessor() {
-        var builder = new AuthorizationRequestBuilder() {
-            @Override
-            public List<String> resources(ClientConfiguration configuration, AuthorizationRequestOptions options) {
-                return List.of(PER_CALL);
-            }
-        };
-
-        var url = builder.build(config(List.of(API_A)), frontChannelMetadata(), FlowContext.create(REDIRECT_URI));
-
-        assertEquals(List.of(PER_CALL), resourceValues(wireParameters(url)),
-                "the URL must name the resources the accessor returns, which the context records");
-    }
-
     // --- existing overridable entry points ---
 
     @Test
