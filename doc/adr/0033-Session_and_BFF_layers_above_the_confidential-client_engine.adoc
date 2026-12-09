@@ -1,0 +1,497 @@
+= ADR-0033: Session and BFF layers above the confidential-client engine
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: Token Sheriff ships two opt-in layers above the confidential-client engine in this reactor, the framework-neutral module token-sheriff-session and the Quarkus extension token-sheriff-bff-quarkus, instead of pointing consumers at the Quarkus OIDC extension in web-app mode; the engine itself still implements neither BFF binding shape (CLIENT-24). The record fixes the open questions both layers and the engine seams depend on - logout revokes refresh and access token, the pending-login and session defaults follow API Sheriff with SameSite=Lax and a 302 callback, tokens are held through TokenLifecycleManager and TokenStore, the sealed-cookie mode stays in API Sheriff, the store is per process, CSRF is Origin or Sec-Fetch-Site with an optional token, DPoP and private_key_jwt are opt-in, one framework-neutral session view serves API Sheriff and the extension - and records measurable split-out triggers for moving both modules to their own repository
+// tags: module-architecture, bff, session, quarkus, oidc, csrf, logout, repository-placement
+// affects: token-sheriff-client, token-sheriff-session, token-sheriff-bff-quarkus, documentation
+// supersedes:
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+== Context
+
+The confidential-client engine `token-sheriff-client` retrieves, holds, refreshes and revokes tokens
+server-side. It is the engine a backend-for-frontend (BFF) is built on, and it implements neither BFF
+binding shape (xref:../client/requirements.adoc#CLIENT-24[CLIENT-24],
+xref:../client/architecture.adoc#_bff_binding_shapes[Client Architecture, BFF binding shapes]). The
+browser-facing layer above it has so far been each consumer's own code:
+
+* *API Sheriff* carries it in its `bff` package: 66 files and 16,413 lines. The package is almost free of
+  Quarkus; its wiring sits outside, in `BffRuntimeProducer`. The session lifecycle, the pending-login store,
+  logout, back-channel logout, refresh disposition and the CSRF check are generic; the reserved-path
+  pipeline, the upstream-challenge step-up and per-route scope widening are gateway concerns.
+* *Audit Notary* carries 2,335 lines in its `security` and `web` packages, of which about 1,330 are generic.
+  It has no refresh, no back-channel logout and no session bounds, and it renews a session on refused
+  requests. Its ADR-0004 designs every further change to login and session against the layer this record
+  decides.
+
+The two consumers differ where the difference has no reason behind it:
+
+[cols="2,3,3", options="header"]
+|===
+| Item | API Sheriff | Audit Notary
+
+| Pending-login lifetime | 5 min fixed | 10 min
+| Per-source share of pending logins | 256 | none
+| Logout revokes | refresh token only (ADR-0080) | refresh and access token
+| Session cookie | handle distinct from the internal id; `SameSite=Lax` | internal id in the cookie; `SameSite=Strict`
+| CSRF | `Origin` or `Sec-Fetch-Site`, no token | `X-CSRF-Token` per session and `Origin`
+| What counts as activity | only requests let through | every `/api/v1` request, refused ones included
+| Session defaults | lifetime 3600 s, idle 1800 s, 10,000 in total, 10 per subject | idle 30 min, absolute 8 h, unbounded
+| Callback answer | `302` | same-origin page that navigates on
+|===
+
+Every figure in this record about the two consumers comes from the code-grounded corpus analysis
+`.plan/orchestrator/client-framework-aspects/sources/corpus-analysis-2026-11-23.md` (sections 1, 3 and 4) or
+from the consumers' own ADRs, not from the proposal that first described the layer.
+
+Two questions frame the decision. Should Token Sheriff ship these layers at all, or should a consumer use the
+Quarkus OIDC extension in web-app mode, which already offers a code-flow session? And if it ships them, which
+defaults and boundaries hold — the questions both modules and the engine seams they need depend on.
+The comparison in xref:#quarkus-oidc-comparison[the Quarkus OIDC comparison] answers the first from the extension's pinned source; the
+decisions below answer the second.
+
+[#quarkus-oidc-comparison]
+== Quarkus OIDC web-app mode comparison
+
+This comparison is read from the `quarkus-oidc` extension at *Quarkus 3.40.1*, the version this reactor
+pins: `cui-quarkus-parent` 1.7.7, the parent of the root POM, sets `version.quarkus` to `3.40.1`, and no module
+overrides it. Every statement below cites the source file it was read from, at the release tag `3.40.1` of
+`https://github.com/quarkusio/quarkus`. All paths are below `extensions/oidc/runtime/src/main/java/io/quarkus/oidc/runtime/`
+unless they name another directory; line numbers are those of the tag.
+
+* `CodeAuthenticationMechanism.java` — the authorization-code flow of web-app mode;
+* `OidcTenantConfig.java` — the configuration keys and their defaults;
+* `OidcIdentityProvider.java` — token verification, including DPoP proofs;
+* `OidcProviderClientImpl.java` — the token, revocation and client-authentication calls;
+* `extensions/oidc/deployment/src/main/java/io/quarkus/oidc/deployment/OidcBuildStep.java` — the build steps.
+
+=== Session storage and the token-state manager
+
+* The default token-state manager keeps the ID, access and refresh token (strategy `keep_all_tokens`) and
+  encrypts them by default (`encryption-required` defaults to `true`); `OidcTenantConfig.java` lines 497-538.
+* The tokens travel in the session cookie, split into chunks when the value grows too long. Server-side storage
+  needs the `quarkus-oidc-db-token-state-manager` or `quarkus-oidc-redis-token-state-manager` extension or a
+  custom `TokenStateManager` bean; `CodeAuthenticationMechanism.java` lines 1211-1244, the log message that names
+  these options.
+* The session's lifetime is the ID token's lifespan, plus an optional grace, plus the session-age extension
+  (default 5 minutes) when `token.refresh-expired` is on and a refresh token exists;
+  `CodeAuthenticationMechanism.java` lines 1185-1207. There is no idle deadline separate from that lifetime.
+
+=== PKCE, PAR and DPoP
+
+* PKCE with `S256` is added when `authentication.pkce-required` is set; the verifier rides encrypted in the
+  state cookie; `CodeAuthenticationMechanism.java` lines 775-793 and 1350-1393, `OidcTenantConfig.java` line 989.
+* PAR is used when configured, and by default when the provider's metadata sets
+  `require_pushed_authorization_requests`; `OidcTenantConfig.java` lines 1398-1405,
+  `CodeAuthenticationMechanism.java` lines 739-841.
+* DPoP is checked on incoming bearer requests: the access token's `cnf` thumbprint is compared with the proof
+  key, with an optional server nonce; `OidcIdentityProvider.java` lines 254-358. The token calls in
+  `OidcProviderClientImpl.java` build no DPoP proof, so the tokens a web-app session obtains are not DPoP-bound.
+* `private_key_jwt` client authentication is supported: the token call signs a client assertion with the
+  configured key, or sends one a provider supplies; `OidcProviderClientImpl.java` lines 433-451.
+
+=== Back-channel logout and logout revocation
+
+* A received logout token is cached per tenant, keyed by `sub` by default, at most 10 tokens for at most
+  10 minutes by default; `OidcTenantConfig.java` lines 403-436.
+* The session ends only when its next request matches a cached logout token;
+  `CodeAuthenticationMechanism.java` lines 565-609 (`isBackChannelLogoutPendingAndValid`) and 1686-1696
+  (`LogoutCall`). A session that sends no request in that window is not ended by the logout token.
+* RP-initiated logout removes the session cookie and redirects to the end-session endpoint; it revokes no token;
+  `CodeAuthenticationMechanism.java` lines 1622-1653. The provider client offers `revokeAccessToken` and
+  `revokeRefreshToken` for an application to call itself; `OidcProviderClientImpl.java` lines 362-393.
+
+=== Session bounds and pending-login fairness
+
+* A pending login is a state cookie per flow, holding the `state`, and encrypted the PKCE verifier, the nonce and
+  the return path; `CodeAuthenticationMechanism.java` lines 1314-1368. Its age defaults to 5 minutes, and
+  several flows from one browser are allowed by default; `OidcTenantConfig.java` lines 865-876 and 941-949.
+* *Former hypothesis — no per-source pending-login fairness: confirmed.* No total or per-source bound on
+  pending logins exists in `CodeAuthenticationMechanism.java`. The reason is structural: the pending state lives
+  in the browser, so there is no server-side store for one source to exhaust. Fairness becomes a question only
+  for a server-side pending store, which is what the session module's pending-login store introduces.
+* With the default token-state manager the session itself lives in the cookie, so there is no total or
+  per-subject session bound to configure.
+
+=== Refresh disposition
+
+* Refresh of an expired token is off by default (`token.refresh-expired` defaults to `false`);
+  `OidcTenantConfig.java` lines 1186-1187.
+* *Former hypothesis — no published refresh-disposition rule in `CodeAuthenticationMechanism`: confirmed.*
+  `refreshSecurityIdentity` handles every refresh failure the same way, whatever its cause: an auto-refresh
+  keeps the current identity, otherwise the user is sent to the session-expired page or to a new login;
+  `CodeAuthenticationMechanism.java` lines 1452-1524. No failure kind is classified, and no token is revoked
+  after a refused refresh.
+* Concurrent refreshes of one session coalesce only if `token.refresh-token-cache-time-to-live` is set; it
+  defaults to `0S`, and the cache is per application instance; `OidcTenantConfig.java` lines 1198-1216.
+
+=== CSRF
+
+* Neither `CodeAuthenticationMechanism.java` nor `OidcTenantConfig.java` contains a CSRF check. Protection of
+  the session cookie rests on its `SameSite` attribute, `lax` by default; `OidcTenantConfig.java` lines 853-863.
+
+=== Step-up
+
+* A step-up policy adds `acr_values` and `max_age` to the authorization request;
+  `CodeAuthenticationMechanism.java` lines 826-835. A session without the required level is sent to a new
+  login; lines 417-422.
+* A completed login removes the existing session cookie and creates a new one; lines 1172-1173. No comparison
+  with the previous session's subject appears on that path.
+
+=== Native image
+
+* *Unverified.* `OidcBuildStep.java` holds no native-image registration of its own, and native-image support of
+  web-app mode was not examined further for this record. No statement about it is made here.
+
+=== What follows for the two consumers
+
+* *API Sheriff* runs its own request pipeline and has no `SecurityIdentity` and no `quarkus-oidc`; its session
+  is a server-side store with a total and a per-subject bound, refresh disposition by failure kind (ADR-0046),
+  revocation at logout (ADR-0080) and a back-channel logout receiver that ends the selected sessions in its
+  store. Web-app mode offers none of these in the same form, and adopting it would replace hardened code with
+  weaker defaults.
+* *Audit Notary* could gain refresh (once switched on) and a back-channel logout that acts on the session's
+  next request, but no session bounds, no revocation at logout, no refresh disposition and no CSRF check beyond
+  `SameSite`.
+
+== Decision
+
+*Token Sheriff ships two opt-in layers above the engine, in this reactor: the framework-neutral module
+`token-sheriff-session` and the Quarkus extension `token-sheriff-bff-quarkus`. The engine itself stays as
+CLIENT-24 describes it: it implements neither BFF binding shape. The questions below are settled for the engine
+seams and both modules; their requirement texts, and the `CLIENT-*` identifiers of the seams, belong to the plans
+that build them (CLIENT-31 to CLIENT-33 are already taken by the challenge-parsing and key-material seams).*
+
+=== Q1: Accept or reject the two modules
+
+*Decision.* Ship both modules as proposed: `token-sheriff-session` holds the server-side session lifecycle
+without HTTP; `token-sheriff-bff-quarkus` holds the endpoints, cookies, CSRF check and `SecurityIdentity` on top
+of it. The extension's step-up, pseudonym and first-login parts are designed ahead of their first consumer:
+Audit Notary specifies them (AUN-AUTH-4, UC-ACC-3, UC-ACC-4) but has not built them, and API Sheriff has no
+equivalent.
+
+*Rationale.* Both consumers built the same generic parts twice and differ without reason (see Context). Web-app
+mode is no substitute (see xref:#quarkus-oidc-comparison[the Quarkus OIDC comparison]): it keeps the session in a cookie, ends back-channel
+sessions only on their next request, revokes nothing at logout, classifies no refresh failure and has no CSRF
+check. API Sheriff cannot adopt it at all, because it uses no `SecurityIdentity`. One session module gives both
+consumers the same hardened lifecycle and one threat model.
+
+*Rejected alternatives.*
+
+* _The Quarkus OIDC extension in web-app mode plus only the engine seams._ It leaves API Sheriff on its own code
+  and gives Audit Notary the weaker defaults listed in the comparison.
+* _The session module only._ Audit Notary would still write the endpoints, cookies, CSRF check and
+  `SecurityIdentity` mapping itself, the part where the two consumers already diverge most.
+
+=== Q2: Access token at logout
+
+*Decision.* Logout revokes the refresh token and the access token, best effort, the refresh token first. This
+is the rule the logout step of the session module implements.
+
+*Rationale.* A revoked refresh token ends the grant; revoking the access token as well shortens the window in
+which a copy taken before logout still works, where the authorization server honours access-token revocation.
+Revoking the refresh token first means the step that ends the grant is attempted even when the second call
+fails. Both calls are best effort, so logout never fails on a revocation error, and the local session is
+destroyed before either call.
+
+*Rejected alternatives.*
+
+* _Refresh token only_ (API Sheriff ADR-0080). It leaves a copied access token usable until it expires, which
+  is the gap Audit Notary closes today.
+
+=== Q3: Pending-login defaults
+
+*Decision.* The defaults follow API Sheriff: a pending login lives 5 minutes; each source may hold 256 pending
+logins and the store 10,000 in total. All three are configurable within limits that the requirement for the pending-login store states.
+
+*Rationale.* API Sheriff's values are the ones hardened against a threat (its threat BFF-20, numbered in API Sheriff's threat model, and ADR-0085,
+which evicts a source's own oldest record and refuses only at saturation). Five minutes covers an interactive
+login and keeps the window for a stale pending record short. A consumer that needs longer, as Audit Notary's
+10 minutes shows, configures it.
+
+*Rejected alternatives.*
+
+* _10 minutes_ (Audit Notary). It doubles the time a pending record occupies a slot, with no reported need.
+* _No per-source share._ One source could then fill the store and lock every other source out of logging in.
+
+=== Q4: Session defaults, SameSite and the callback answer
+
+*Decision.* The defaults follow API Sheriff: absolute lifetime 1 hour, idle time 30 minutes, 10,000 sessions in
+total and 10 per subject. The session cookie defaults to `SameSite=Lax` and the callback answers `302`.
+`SameSite=Strict` is a documented opt-in; with it, the callback answers a same-origin page that navigates on,
+because a `302` from the cross-site callback would not carry a `Strict` cookie on the next request.
+
+*Rationale.* Bounded defaults keep a single process from growing without limit; the per-subject bound limits
+what one account can hold. `Lax` with a mandatory `Origin` / `Sec-Fetch-Site` check (Q8) protects unsafe
+methods, and it lets the plain `302` work. A consumer that wants `Strict`, as Audit Notary does today, gets it
+together with the callback shape it needs.
+
+*Rejected alternatives.*
+
+* _`SameSite=Strict` by default with a same-origin page always._ It forces the page shape on every consumer for
+  a protection Q8 already gives for unsafe methods.
+* _Audit Notary's unbounded store with an 8-hour lifetime._ An unbounded store is an exhaustion target.
+
+=== Q5: Token custody in a session
+
+*Decision.* A session holds its tokens through the engine's `TokenLifecycleManager` and `TokenStore`, so the
+session reuses the engine's rotation, reuse detection and refresh classification
+(xref:0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
+For API Sheriff this is re-modelling, not extraction: its `SessionRecord` holds raw tokens and it uses none of
+these types.
+
+*Rationale.* `TokenStore` is already the published SPI a BFF plugs a persistent or shared store into (its class
+Javadoc says so). Holding tokens through it keeps one implementation of refresh and revocation in the engine
+instead of a second one in the session module.
+
+*Rejected alternatives.*
+
+* _A session-owned record with raw tokens_ (API Sheriff today). It would duplicate rotation and classification
+  outside the engine and keep the two code paths that the module exists to unify.
+
+=== Q6: Cookie mode
+
+*Decision.* API Sheriff's sealed-cookie binding stays in API Sheriff, behind the binding seam the session
+module offers. The session module ships server mode only.
+
+*Rationale.* The cookie mode is 2,253 lines with one consumer, and it carries decisions of its own (API Sheriff
+ADR-0018 parts iii to v, ADR-0043). It must not break. Keeping it behind the seam leaves it working without
+making every other consumer carry it.
+
+*Rejected alternatives.*
+
+* _Moving the cookie mode into the session module._ It adds a large surface with a single consumer and makes
+  API Sheriff's cookie decisions this project's.
+
+=== Q7: More than one instance
+
+*Decision.* The session store is per process. A consumer is told at boot that sessions are not shared across
+instances, modelled on API Sheriff's `ApiSheriff-150` message. The first release has no shared-store SPI;
+`TokenStore` stays the documented extension point for tokens.
+
+*Rationale.* Both consumers run per-process stores today. A shared store adds an external dependency that
+neither has asked for and that would have to stay out of validation's supply chain (see the triggers of Q12).
+
+*Rejected alternatives.*
+
+* _A shared-store SPI in the first release._ It designs an interface for an implementation nobody has, and it
+  fixes its shape before a consumer can test it.
+
+=== Q8: CSRF model and logout proof
+
+*Decision.* For unsafe methods on the browser-facing paths the `Origin` check against the trusted origins, or
+`Sec-Fetch-Site: same-origin`, is mandatory and cannot be turned off. The authorization callback is the one
+exception on those paths: the engine's default `form_post` response mode delivers it as a cross-site `POST`
+from the identity provider, so it is protected instead by the session-bound `state` check of
+xref:../client/requirements.adoc#CLIENT-5[CLIENT-5], which rejects a response whose `state` is missing or does not
+match. An anti-CSRF token is optional; when enabled, its value is delivered
+through the session view of Q11, and the request carries it in a header. The same proof applies to logout:
+ending a session is an unsafe method, so a logout request is accepted only as `POST`, never as `GET`, passes the
+same mandatory `Origin` or `Sec-Fetch-Site` check, and carries the anti-CSRF token whenever that token is
+enabled. A request that fails the check leaves the session in place. This applies to browser-initiated logout
+only. Back-channel logout is sent by the identity provider, not by a browser, and need not carry `Origin` or
+`Sec-Fetch-Site`; it arrives on a separate receiver path that is accepted only after it validates the signed
+logout token, and the browser-header check does not apply to it.
+
+*Rationale.* The header check stops cross-site requests from current browsers without client code, and it is
+what API Sheriff runs today. The optional token serves a consumer that wants a second, independent proof, as
+Audit Notary does; delivering it through the session view needs no extra endpoint. Logout is the request an attacker most easily
+triggers cross-site, for example with an image tag, and it ends the user's session, so it gets the same proof as
+every other unsafe request rather than a lighter one.
+
+*Rejected alternatives.*
+
+* _Logout as a `GET` request, or without the origin check._ A cross-site page could end a user's session.
+* _A mandatory anti-CSRF token._ It forces client code on every consumer for a protection the header check
+  already gives.
+* _A separate endpoint for the token._ It adds a request and a path for a value the session view already
+  returns.
+
+=== Q9: DPoP and `private_key_jwt`
+
+*Decision.* The BFF extension supports DPoP-bound tokens and `private_key_jwt` client authentication as
+opt-in settings; neither is a default. DPoP stays the sender-constraining direction of
+xref:0012-mTLS_client_authentication_is_an_alpha_capability_DPoP_is_the_sender-constraining_and_client-authentication_direction.adoc[ADR-0012].
+
+*Rationale.* Both features need an identity provider that supports them: DPoP needs one that binds the access
+token to the proof key, and `private_key_jwt` needs one that can reach the client's key set. API Sheriff, which
+consumes the session module but not the extension, makes both its default (its ADR-0058) and lists these
+dependencies as accepted costs. As defaults of the extension they would make every one of its deployments
+depend on them. The engine already provides both (`PrivateKeyJwtAuth`, `SenderConstraint`), so a consumer
+switches them on without new code.
+
+*Rejected alternatives.*
+
+* _Both as defaults_, as in API Sheriff ADR-0058. Every extension deployment would need an identity provider
+  with DPoP binding and access to the client's key set, before any consumer has asked for it.
+* _Neither supported._ It would leave the extension below what the engine and ADR-0012 already offer.
+
+=== Q10: Names and identifiers
+
+*Decision.*
+
+* Modules `token-sheriff-session` and `token-sheriff-bff-quarkus`.
+* Requirement prefixes `SESSION-*` and `BFF-*`; the engine seams continue as `CLIENT-*`.
+* Documentation sets `doc/session/` and `doc/bff/`, each with its own requirements, architecture and threat
+  model.
+* One new log-message identifier range per module, allocated after the highest range in
+  xref:../LogMessages.adoc[Log Messages].
+* API Sheriff's threats BFF-20 and BFF-21 (identifiers in API Sheriff's threat model, not requirement
+  identifiers of the new `BFF-*` prefix) move into the `doc/bff/` threat model, which cites their API Sheriff
+  identifiers; the gateway-specific threats stay in API Sheriff.
+
+*Rationale.* Separate prefixes and documentation sets keep each module's requirements, threats and log
+identifiers with the artifact that implements them, and keep `CLIENT-*` for the engine. Moving only the two
+threats that describe the generic layer leaves API Sheriff's gateway threats where its code is.
+
+*Rejected alternatives.*
+
+* _Continuing `CLIENT-*` for both modules._ It mixes requirements of three artifacts under one prefix and blurs
+  the engine boundary of CLIENT-24.
+* _Moving all of API Sheriff's BFF threats._ Most describe its reserved-path pipeline and per-route scopes,
+  which stay in API Sheriff.
+
+=== Q11: The session-info endpoint
+
+*Decision.* One framework-neutral identity and session view lives in the session module. API
+Sheriff's pipeline and the BFF extension's endpoint both serve it. Domain content, such as Audit Notary's
+rights, pseudonym and first-login flag, is added through a contributor hook. The view follows API Sheriff's
+`UserInfoEndpoint`:
+
+* an operator claim allowlist and a `default_view`;
+* session metadata: `expires_at`, `auth_time`, `acr`;
+* claims in their native JSON types;
+* `401` problem JSON when there is no session, never a redirect;
+* `Cache-Control: no-store`;
+* a poll never renews the idle deadline.
+
+*Rationale.* The browser needs one endpoint that tells it whether it is logged in and who the user is. API
+Sheriff already serves that view, and Audit Notary serves a domain variant at `/api/v1/session` behind a request
+gate that renews the session on every call. One component serves both, and the no-renewal rule keeps a polling
+page from holding a session open forever. The anti-CSRF token of Q8 travels in the same view.
+
+*Rejected alternatives.*
+
+* _Leaving the session view to each application._ Each consumer would rebuild the same allowlist, metadata and
+  no-renewal rules, and Audit Notary's renewal on every call would remain.
+
+=== Q12: Repository placement
+
+*Decision.* Both modules join this reactor. They are opt-in artifacts and share the project version.
+
+*Rationale.*
+
+* xref:0001-Validation_and_Client_Module_Split_with_a_Commons_Base_Layer.adoc[ADR-0001] keeps every capability
+  in one multi-module repository until a promotion trigger bites, and none has: the only new dependency is
+  Quarkus, which `token-sheriff-quarkus-parent` already carries, and the maintainers are the same.
+* The modules co-evolve with the engine seams they need, which are designed together with the
+  session lifecycle. Across two repositories every fix to a fresh seam becomes a round trip of pull request,
+  release, version bump and consumer pull request.
+* A separate repository would build against Token Sheriff snapshots, and snapshot deploys are unreliable: the
+  `snapshot-deploy-timeout` comment in `.github/project.yml` records snapshot deploys cancelled at the time cap
+  and none published after build 47.
+
+The adversarial review behind this decision is recorded in
+`.plan/orchestrator/client-framework-aspects/sources/repo-placement-review-2026-11-23.md`.
+
+*Accepted cost.* Shared versioning means a session or BFF fix forces a release of `token-sheriff-validation`,
+which reaches validation-only consumers. This is the strongest argument for a separate repository, and it is
+accepted until the triggers below measure it as real.
+
+*Split-out triggers.* The modules move to their own repository when one of these fires. They are re-checked at
+the 1.0 release, or as soon as one fires:
+
+. *Independent cadence:* 3 or more releases in which only session or BFF code changed, checked by comparing
+  every changed path between the release tags (`git diff --name-only <previous tag> <tag>`), not a log filtered
+  to the module directories, which would hide an engine commit in the same release.
+. *Low coupling:* under 20 % of session or BFF pull requests touch engine paths, measured after the first two
+  releases that contain the modules.
+. *Divergent supply chain:* a dependency that must stay out of validation's supply chain, such as a
+  session-store client.
+. *Build cost:* the main pull-request CI run takes more than about 20 minutes after the modules land.
+. *Divergent governance:* a distinct maintainer set or security-advisory process for the web-facing layer.
+
+*Binding mitigations.* The plans that create the modules make these binding:
+
+. *ArchUnit boundaries:* the session module is framework-agnostic; it uses only published `client` and
+  `validation` packages, never `..internal..` or package-private seams; `client` and `validation` never depend
+  on session or BFF code.
+. *Opt-in artifacts:* a consumer pulls the modules only by depending on them, and the BOM documentation states
+  that all modules share one version.
+. *Separate threat models* in `doc/session/` and `doc/bff/`, cross-linked to the
+  xref:../client/threat-model.adoc[client threat model].
+. *CI scoping:* the new modules stay out of the end-to-end module list; only the BFF login integration test
+  joins the integration-test module.
+. *Pull-request size:* each pull request changes at most 100 files.
+
+*Rejected alternatives.*
+
+* _A separate repository now._ It buys an independent release cadence at the price of snapshot builds and a
+  round trip per seam fix, while the seams are still being designed. It stays the documented path once a
+  trigger fires.
+
+== Consequences
+
+=== Positive
+
+* Both consumers can run the same session lifecycle, CSRF check and session view, with one threat model per
+  layer instead of one per consumer.
+* The open differences between the consumers are settled once, as configurable defaults.
+* The engine keeps its boundary: it still implements neither binding shape, and the new layers depend on it,
+  never the reverse.
+
+=== Negative
+
+* API Sheriff's move onto the session module is re-modelling onto engine types (Q5), not a copy of its code.
+* The extension's step-up, pseudonym and first-login parts are designed before any consumer runs them (Q1).
+* A session or BFF fix forces a release of every module, validation included (Q12).
+
+=== Risks
+
+* The split-out triggers of Q12 may fire unnoticed; they are re-checked at 1.0 at the latest.
+* The comparison in xref:#quarkus-oidc-comparison[the Quarkus OIDC comparison] reflects Quarkus 3.40.1; a later Quarkus release may add what
+  web-app mode lacks there. It does not re-open this decision by itself, but a consumer's choice may differ.
+* API Sheriff's sealed-cookie mode depends on the binding seam (Q6) staying sufficient for it.
+
+== Alternatives Considered
+
+* *The Quarkus OIDC extension in web-app mode instead of both modules.* Rejected in Q1 on the evidence of the
+  comparison.
+* *The session module without the extension.* Rejected in Q1.
+* *A separate repository for both modules.* Rejected for now in Q12, with triggers that make it the path once
+  they fire.
+
+Each question in the Decision section states its own rejected alternatives.
+
+== References
+
+* xref:0001-Validation_and_Client_Module_Split_with_a_Commons_Base_Layer.adoc[ADR-0001] — the module split
+  whose promotion triggers Q12 extends.
+* xref:0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]
+  — the refresh classification Q5 reuses.
+* xref:0012-mTLS_client_authentication_is_an_alpha_capability_DPoP_is_the_sender-constraining_and_client-authentication_direction.adoc[ADR-0012]
+  — DPoP as the sender-constraining direction (Q9).
+* xref:../client/requirements.adoc#CLIENT-24[CLIENT-24] — the engine implements neither BFF binding shape.
+* xref:../client/architecture.adoc#_bff_binding_shapes[Client Architecture, BFF binding shapes].
+* xref:../client/threat-model.adoc[Client Threat Model].
+* `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenStore.java` — the SPI a BFF
+  plugs a persistent, shared store into (Q5).
+* API Sheriff (`https://github.com/cuioss/API-Sheriff`), cited and not edited: ADR-0018 (BFF session mode and the
+  `SessionBinding` seam), ADR-0043 (compress-then-encrypt in the sealed session cookie), ADR-0046 (refresh
+  failures disposed by the engine's failure kind), ADR-0058 (PAR, DPoP and `private_key_jwt` in its BFF), ADR-0080
+  (RP-initiated logout revokes the refresh token), ADR-0085 (per-source cap of the pending-authorization store).
+* Audit Notary, cited and not edited: ADR-0004 (login and session designed against Token Sheriff's planned
+  session layer).
+* `quarkus-oidc` at Quarkus 3.40.1: the source files listed at the top of xref:#quarkus-oidc-comparison[the Quarkus OIDC comparison].
+* `.plan/orchestrator/client-framework-aspects/sources/corpus-analysis-2026-11-23.md` — the consumer facts.
+* `.plan/orchestrator/client-framework-aspects/sources/repo-placement-review-2026-11-23.md` — the placement
+  review behind Q12.

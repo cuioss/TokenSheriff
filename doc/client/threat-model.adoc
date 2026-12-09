@@ -491,6 +491,10 @@ integration suite covers only threats reproducible against real providers:
 * *Error-detail leakage* at the HTTP edge — the RFC 9457 no-leak control — is the commons
   `T-LEAK` threat (`COMMONS-13`); the client engine only throws typed exceptions
   (`CLIENT-25`).
-* *BFF application concerns* — the browser↔backend session cookie, symmetric-key management,
-  backend-API CSRF, request proxying, and front-/back-channel logout *receivers* — are the
-  BFF application's threat surface, not this engine's (`CLIENT-24`).
+* *Session and BFF concerns* — the browser↔backend session cookie, the server-side session
+  store and its bounds, backend-API CSRF, and front-/back-channel logout *receivers* — are out
+  of this engine's scope (`CLIENT-24`). They belong to the session and BFF layers above the
+  engine. Once those modules are built, their own threat models in `doc/session/` and `doc/bff/` will own them, as
+  xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]
+  assigns (question 10). Symmetric-key management for a sealed-cookie binding and request
+  proxying stay with the consumer application that implements them.

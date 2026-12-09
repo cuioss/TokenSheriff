@@ -8,7 +8,9 @@
 The *active* OIDC side of Token-Sheriff: a server-side *confidential-client engine* that
 retrieves tokens, holds and refreshes them server-side, and drives the OAuth 2.0 / OpenID
 Connect flows on top of the xref:../commons/requirements.adoc[commons] transport. It is the
-engine a *Backend-For-Frontend (BFF)* is built on — *it is not itself a BFF*.
+engine a *Backend-For-Frontend (BFF)* is built on — *it is not itself a BFF*. The session and
+BFF layers above it are separate, opt-in modules decided by
+xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033].
 
 The set is documented *spec-first*: the requirements, threat model and specifications below
 are normative. The `token-sheriff-client` module is implemented — the engine and its
@@ -52,7 +54,7 @@ xref:architecture.adoc[Architecture]):
 | `CLIENT-1`–`CLIENT-33`, grouped by aspect; each sourced and threat-driven.
 
 | xref:architecture.adoc[Architecture]
-| The engine seam, its commons / validation boundaries, the auth-code + PKCE sequence, and the BFF binding shapes it must keep viable — `CLIENT-28` (engine boundary) and `CLIENT-16` (the back-channel origin of the xref:architecture.adoc#_owned_back_channel_http[owned back-channel HTTP], specified in xref:../commons/specification/transport.adoc#client_back_channel_origin[commons transport — client back-channel origin]).
+| The engine seam, its commons / validation boundaries, the auth-code + PKCE sequence, and the BFF binding shapes it must keep viable, with where each BFF concern lives per ADR-0033 — `CLIENT-28` (engine boundary) and `CLIENT-16` (the back-channel origin of the xref:architecture.adoc#_owned_back_channel_http[owned back-channel HTTP], specified in xref:../commons/specification/transport.adoc#client_back_channel_origin[commons transport — client back-channel origin]).
 
 | xref:threat-model.adoc[Threat Model]
 | Acquisition / flow and token-lifecycle threats, each with a mitigation, a source and the covering requirement.
@@ -85,3 +87,4 @@ xref:architecture.adoc[Architecture]):
 * xref:../commons/requirements.adoc[Commons] — the transport / error / events / metrics base layer
 * xref:../validation/requirements.adoc[Validation] — the inherited token-trust pipeline
 * xref:../adr/0001-Validation_and_Client_Module_Split_with_a_Commons_Base_Layer.adoc[Module Architecture decision] — the validation + client split
+* xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[Session and BFF layers decision] — the session and BFF modules above this engine

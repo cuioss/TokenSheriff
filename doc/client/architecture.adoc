@@ -19,11 +19,15 @@ engine's components, its boundaries with commons and validation, and the sequenc
 
 [IMPORTANT]
 ====
-*We do not build a BFF here.* The BFF is a separate application layered on top of this
-engine. This capability's job is to specify the engine so that *building a BFF on top stays
-feasible and is not made unnecessarily complicated*. The BFF deployment shapes below are
-documented only as the *consumers the design must keep viable*
-(xref:requirements.adoc#CLIENT-24[CLIENT-24]), not as features delivered here.
+*This engine is not a BFF and implements neither BFF binding shape*
+(xref:requirements.adoc#CLIENT-24[CLIENT-24]). The layers above it are decided by
+xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]: the
+framework-neutral module `token-sheriff-session` is to hold the server-side session lifecycle, and the
+Quarkus extension `token-sheriff-bff-quarkus` the browser-facing endpoints, cookies and CSRF
+check. Both are decided but not yet built; each will be a separate, opt-in artifact that depends on this
+engine, never the reverse. This
+document specifies the engine so that those layers, and a BFF a consumer builds itself, stay
+feasible; the binding shapes below are the *consumers the engine must keep viable*.
 ====
 
 == Position in the module architecture
@@ -98,7 +102,7 @@ image::../resources/diagrams/client-auth-code-pkce.svg["Confidential authorizati
 The *browser never receives a usable token*. What the browser holds is the BFF's own
 session artifact — see xref:#_bff_binding_shapes[].
 
-== [[_bff_binding_shapes]] BFF binding shapes (enabled, not built here)
+== [[_bff_binding_shapes]] BFF binding shapes (enabled by the engine, built above it)
 
 A BFF built on this engine binds the acquired tokens to the browser session one of two ways;
 in *both*, the token stays inaccessible to the browser, and the engine seam is *identical*
@@ -117,10 +121,32 @@ in *both*, the token stays inaccessible to the browser, and the engine seam is *
   server-side symmetric key*; the backend *decrypts* it per request. No server-side store.
 |===
 
-What differs — a server-side store vs. an encrypted cookie — is the *BFF application's*
-concern (session cookie, symmetric-key management, backend-API CSRF, request proxying,
-login/consent UX, logout *receivers*). The engine must *enable either without forcing the
-choice*; it implements neither.
+The engine must *enable either shape without forcing the choice*; it implements neither. What
+differs between them lives above the engine, as
+xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]
+assigns it:
+
+[cols="2,3", options="header"]
+|===
+| Concern | Where it lives
+
+| Token custody, refresh, rotation, revocation
+| *This engine* (`TokenLifecycleManager`, `TokenStore`).
+
+| Server-side session lifecycle: session record and bounded store, deadlines, logout and
+  back-channel termination, the identity and session view
+| *`token-sheriff-session`* — server mode only.
+
+| Browser-facing endpoints, session cookie, CSRF check, `SecurityIdentity`
+| *`token-sheriff-bff-quarkus`*.
+
+| Stateless shape — the sealed (encrypted) token cookie and its key management
+| *The consumer application*; API Sheriff keeps its sealed-cookie mode behind the session
+  module's binding seam.
+
+| Request proxying, login/consent UX, domain content of the session view
+| *The consumer application*.
+|===
 
 == Boundaries enforced
 
@@ -134,7 +160,10 @@ choice*; it implements neither.
 * *Engine throws, edge renders*: the pure-Java engine throws commons typed exceptions
   (`COMMONS-10`); only the HTTP edge produces problem+json (`CLIENT-25`, `COMMONS-11`).
 * *Engine ≠ BFF*: the browser session / cookie layer is out of the engine entirely
-  (`CLIENT-24`).
+  (`CLIENT-24`); it lives in the session and BFF modules above the engine, or in the consumer
+  application, as
+  xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]
+  decides. Those modules depend on the engine; the engine never depends on them.
 
 == [[_owned_back_channel_http]] Owned back-channel HTTP and its egress control
 
