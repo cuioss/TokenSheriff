@@ -358,7 +358,7 @@ All four realms are automatically imported into Keycloak during container startu
 
 ==== Docker Networking Configuration
 
-The integration tests use HTTPS throughout with proper certificate validation:
+The integration tests reach Keycloak over HTTPS with proper certificate validation:
 
 * **Public authority**: Keycloak runs with `KC_HOSTNAME=https://localhost:1443`, so every URL it emits — the issuer, the discovery-advertised endpoints, the login-page form action and redirects — names `https://localhost:1443`, whichever side of the port mapping a request arrives from. `hostname-backchannel-dynamic` is deliberately not set.
 * **External access**: Tests run on the CI runner and reach Keycloak at `localhost:1443` (Docker HTTPS port mapping `1443:8443`), the same authority Keycloak advertises.
@@ -577,7 +577,7 @@ curl -k https://localhost:1443/realms/benchmark/.well-known/openid-configuration
 
 * Self-signed certificates for testing only
 * Keycloak realms with test users
-* HTTPS enforced throughout the stack, except the test-scope back-channel logout sink (see xref:#_back_channel_logout_receiver[])
+* Application and Keycloak traffic uses HTTPS. Some test services use plain HTTP, among them the test-scope back-channel logout sink (see xref:#_back_channel_logout_receiver[])
 
 == Standards Compliance
 

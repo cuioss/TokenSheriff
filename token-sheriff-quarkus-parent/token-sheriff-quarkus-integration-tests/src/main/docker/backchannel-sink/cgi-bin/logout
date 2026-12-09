@@ -19,9 +19,11 @@ fi
 
 case "$REQUEST_METHOD" in
     POST)
-        mkdir -p "$store"
         body=$(head -c "${CONTENT_LENGTH:-0}" | tr -d '\r\n')
-        printf '%s\n' "$body" >> "$store/$client"
+        if ! { mkdir -p "$store" && printf '%s\n' "$body" >> "$store/$client"; }; then
+            printf 'HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n'
+            exit 0
+        fi
         printf 'Content-Type: text/plain\r\n\r\n'
         ;;
     GET)
