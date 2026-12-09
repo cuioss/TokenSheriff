@@ -329,13 +329,13 @@ public final class ClientConfigMapper {
      * {@link ClientRuntimeConfig#ALLOW_INSECURE_HTTP} value — the single rule the engine itself applies
      * when the {@link ClientConfiguration} is built. A configuration without the property passes.
      * <p>
-     * The refusal names the property and the zero-based entry index, never the refused value, so a
-     * value that is not meant to be logged does not reach the startup failure.
+     * The refusal names the property, and the zero-based entry index when one entry is at fault, never
+     * the refused value, so a value that is not meant to be logged does not reach the startup failure.
      *
      * @param config the MicroProfile config to inspect; must not be {@code null}
-     * @throws IllegalStateException naming {@link ClientRuntimeConfig#RESOURCES} and the entry index, when
-     *                               an entry is refused, repeats an earlier one, or the list holds more
-     *                               than {@value ResourceIndicatorValidator#MAX_RESOURCES} entries
+     * @throws IllegalStateException naming {@link ClientRuntimeConfig#RESOURCES}, when an entry is
+     *                               refused or repeats an earlier one, or the list holds more than
+     *                               {@value ResourceIndicatorValidator#MAX_RESOURCES} entries
      */
     public static void validateResources(Config config) {
         boolean allowInsecureHttp = config.getOptionalValue(ClientRuntimeConfig.ALLOW_INSECURE_HTTP, Boolean.class)
@@ -343,7 +343,7 @@ public final class ClientConfigMapper {
         try {
             ResourceIndicatorValidator.validateResources(resolveResources(config), allowInsecureHttp);
         } catch (IllegalArgumentException e) {
-            // The validator's message names the entry index and a fixed reason, never the value.
+            // The validator's message is fixed text, with an index or a count, and never holds a value.
             throw new IllegalStateException("Token-Sheriff client property '" + ClientRuntimeConfig.RESOURCES
                     + "' is invalid: " + e.getMessage() + ". Change '" + ClientRuntimeConfig.RESOURCES
                     + "' to a comma-separated list of absolute https URIs without a fragment.", e);

@@ -62,8 +62,8 @@ import java.time.InstantSource;
  * required-property check. The two checks that do run at startup are the discovery cache
  * configuration check — an orphaned {@code sheriff.client.discovery-cache.*} property, an enabled
  * cache without a TTL, or an invalid value fails the start — and the resource-indicator check — a
- * {@code sheriff.client.resources} entry the engine would refuse fails the start, naming the property
- * and the entry index but never the value (ADR-0026). Both read the configuration only and create no
+ * {@code sheriff.client.resources} list the engine would refuse fails the start, naming the property
+ * (and the entry index when one entry is at fault) but never a value (ADR-0026). Both read the configuration only and create no
  * client bean.
  * <p>
  * The opt-in {@link CachingDiscoveryResolver} is produced alongside the plain
@@ -207,7 +207,8 @@ public class TokenSheriffClientProducer {
      * @param event the startup event
      * @throws IllegalStateException when the discovery cache configuration is inconsistent or invalid,
      *                               or when {@link ClientRuntimeConfig#RESOURCES} holds a refused entry
-     *                               — the refusal names the property and the entry index, never the value
+     *                               — the refusal names the property, and the entry index when one entry is
+     *                               at fault, never the value
      */
     void validateDiscoveryCacheOnStartup(@Observes StartupEvent event) {
         ClientConfigMapper.validateDiscoveryCache(config);

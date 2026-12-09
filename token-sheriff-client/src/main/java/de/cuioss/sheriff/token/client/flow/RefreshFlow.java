@@ -278,7 +278,8 @@ public class RefreshFlow {
      * @return the rotation result, as for {@link #refresh(ProviderMetadata, String, List)}
      * @throws IllegalArgumentException if {@code scopes} is invalid as for
      *         {@link #refresh(ProviderMetadata, String, List)}, or {@code resources} is empty or holds an
-     *         invalid entry; the message names the entry index and never the refused value
+     *         invalid entry; the message never holds a refused value, and names the entry index when one
+     *         entry is at fault
      * @throws de.cuioss.sheriff.token.commons.error.TransportException as for
      *         {@link #refresh(ProviderMetadata, String)}
      * @throws de.cuioss.sheriff.token.validation.exception.TokenValidationException if the returned

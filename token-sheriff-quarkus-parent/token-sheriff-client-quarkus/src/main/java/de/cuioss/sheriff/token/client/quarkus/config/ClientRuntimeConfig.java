@@ -80,7 +80,7 @@ public final class ClientRuntimeConfig {
      * {@value de.cuioss.sheriff.token.client.config.ResourceIndicatorValidator#MAX_RESOURCES} entries,
      * and no entry may repeat an earlier one. These rules are checked at application startup: a value
      * the engine would refuse fails the start with an {@link IllegalStateException} that names this
-     * property and the zero-based entry index, never the refused value.
+     * property (and the zero-based entry index when one entry is at fault), never the refused value.
      *
      * @see de.cuioss.sheriff.token.client.config.ClientConfiguration#getResources()
      */

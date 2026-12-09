@@ -95,8 +95,8 @@ class ResourceIndicatorSpecIT extends BaseIntegrationTest {
         LOGGER.debug("two-resource refusal: %s", thrown.getMessage());
 
         assertAll("Keycloak refusal of repeated resource parameters",
-                () -> assertFalse(thrown instanceof InvalidTargetException,
-                        "a 400 that does not name invalid_target must never be classified as it"),
+                () -> assertEquals(TransportException.class, thrown.getClass(),
+                        "a 400 that does not name invalid_target must stay a plain TransportException"),
                 () -> assertNotNull(thrown.getMessage(), "the refusal must carry a detail message"),
                 () -> assertTrue(thrown.getMessage().contains("400"),
                         "the refusal must name HTTP status 400, was: " + thrown.getMessage()));

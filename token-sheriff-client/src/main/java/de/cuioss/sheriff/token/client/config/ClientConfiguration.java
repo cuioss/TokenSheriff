@@ -132,8 +132,8 @@ public class ClientConfiguration {
      * configuration's own {@link #allowInsecureHttp}: an absolute {@code https} URI with a host and no
      * fragment ({@code http} only with {@link #allowInsecureHttp}), printable ASCII without whitespace or
      * control characters, at most {@value ResourceIndicatorValidator#MAX_RESOURCES} entries and no
-     * duplicate. A refusal is an {@link IllegalArgumentException} that names the entry index but never
-     * the entry.
+     * duplicate. A refusal is an {@link IllegalArgumentException} that never holds an entry; it names
+     * the entry index when one entry is at fault.
      */
     @Singular
     List<String> resources;
