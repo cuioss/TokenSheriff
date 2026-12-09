@@ -76,6 +76,10 @@ them. The entry points that take options are:
 | The step-up opt-in: the challenge's `acr_values` / `max_age` are carried as by the three-argument
   `initiate`, with the options applied. The three-argument `initiate(configuration, metadata,
   challenge)` requests `form_post`.
+| `StepUpHandler.initiatePushed(configuration, metadata, challenge, clientAuthentication, options)`
+| The pushed form of the step-up opt-in: the same parameters are sent to the PAR endpoint and the
+  returned redirect carries only `client_id` and `request_uri`
+  (xref:#_pushed_authorization_requests[]).
 | `RefreshFlow.refresh(metadata, refreshToken, scopes)`
 | Refreshes with the given scopes as the `scope` parameter and as the reconciliation baseline
   (xref:token-handling.adoc[token handling]). The two-argument `refresh(metadata, refreshToken)` uses
