@@ -32,6 +32,7 @@ marks a record whose content moved into those documents.
 * xref:adr/0030-An_opt-in_unknown-kid_refresh_claims_one_window_per_loader_and_installs_only_a_key_set_holding_the_kid.adoc[ADR-0030: An opt-in unknown-kid refresh claims one window per loader] - An opt-in refresh on an unknown `kid` claims one compare-and-set window per loader without I/O on the caller and never counts a failed attempt; a separate opt-in retries a failed initial load with a bounded backoff; its install rule is superseded by ADR-0032
 * xref:adr/0031-Bearer_extraction_scope_challenge_sanitiser_escape_and_bounded_body_reads_are_public_commons_helpers.adoc[ADR-0031: Bearer extraction, the scope challenge, the sanitiser escape and bounded body reads are public commons helpers] - `BearerCredentials`, `BearerChallenge`, `ErrorTextSanitizer.escapeNonPrintableAscii` and one `BoundedBodyHandler` are public commons classes; an annotation scope outside the grammar fails the deployment
 * xref:adr/0032-An_unknown-kid_refresh_installs_a_key_set_that_adds_a_key_id_and_loaders_report_their_load_state.adoc[ADR-0032: An unknown-kid refresh installs a key set that adds a key id, and loaders report their load state] - An unknown-`kid` fetch is installed when it adds a key id the installed and retired-in-grace key sets lack and the installed key set is unchanged since the claim, whatever `kid` triggered it; a non-fetching `JwksLoadState` reading on every loader and `IssuerStatusView` feeds the readiness key `issuer.N.loadState` (`LOADED` / `DEGRADED` / `NEVER_LOADED`)
+* xref:adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033: Session and BFF layers above the confidential-client engine] - Two opt-in modules in this reactor, `token-sheriff-session` and the Quarkus extension `token-sheriff-bff-quarkus`, instead of Quarkus OIDC web-app mode; the engine still implements neither BFF binding shape; twelve settled questions and measurable split-out triggers
 
 == Commons (base layer)
 
@@ -80,6 +81,8 @@ The token validation capability — its requirements, architecture, security mod
 The active OIDC capability — the server-side confidential-client engine that retrieves
 tokens, holds and refreshes them server-side, and drives the flows on top of the commons
 transport. It is the engine a Backend-For-Frontend (BFF) is built on; it is not itself a BFF.
+The session and BFF layers above it are separate, opt-in modules decided by
+xref:adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033].
 The `token-sheriff-client` module (and its `token-sheriff-client-quarkus` extension) is
 implemented; this document set remains the normative specification.
 
