@@ -55,7 +55,7 @@ from the consumers' own ADRs, not from the proposal that first described the lay
 
 Two questions frame the decision. Should Token Sheriff ship these layers at all, or should a consumer use the
 Quarkus OIDC extension in web-app mode, which already offers a code-flow session? And if it ships them, which
-defaults and boundaries hold — the questions the engine seams CLIENT-31 to CLIENT-35 and both modules depend on.
+defaults and boundaries hold — the questions both modules and the engine seams they need depend on.
 The comparison in <<quarkus-oidc-comparison>> answers the first from the extension's pinned source; the
 decisions below answer the second.
 
@@ -118,7 +118,7 @@ unless they name another directory; line numbers are those of the tag.
 * *Former hypothesis — no per-source pending-login fairness: confirmed.* No total or per-source bound on
   pending logins exists in `CodeAuthenticationMechanism.java`. The reason is structural: the pending state lives
   in the browser, so there is no server-side store for one source to exhaust. Fairness becomes a question only
-  for a server-side pending store, which is what CLIENT-31 introduces.
+  for a server-side pending store, which is what the session module's pending-login store introduces.
 * With the default token-state manager the session itself lives in the cookie, so there is no total or
   per-subject session bound to configure.
 
@@ -168,7 +168,8 @@ unless they name another directory; line numbers are those of the tag.
 *Token Sheriff ships two opt-in layers above the engine, in this reactor: the framework-neutral module
 `token-sheriff-session` and the Quarkus extension `token-sheriff-bff-quarkus`. The engine itself stays as
 CLIENT-24 describes it: it implements neither BFF binding shape. The questions below are settled for the engine
-seams (CLIENT-31 to CLIENT-35) and both modules; their requirement texts belong to the plans that build them.*
+seams and both modules; their requirement texts, and the `CLIENT-*` identifiers of the seams, belong to the plans
+that build them (CLIENT-31 to CLIENT-33 are already taken by the challenge-parsing and key-material seams).*
 
 === Q1: Accept or reject the two modules
 
@@ -194,7 +195,7 @@ consumers the same hardened lifecycle and one threat model.
 === Q2: Access token at logout
 
 *Decision.* Logout revokes the refresh token and the access token, best effort, the refresh token first. This
-is the rule the logout step CLIENT-33 implements.
+is the rule the logout step of the session module implements.
 
 *Rationale.* A revoked refresh token ends the grant; revoking the access token as well shortens the window in
 which a copy taken before logout still works, where the authorization server honours access-token revocation.
@@ -210,7 +211,7 @@ destroyed before either call.
 === Q3: Pending-login defaults
 
 *Decision.* The defaults follow API Sheriff: a pending login lives 5 minutes; each source may hold 256 pending
-logins and the store 10,000 in total. All three are configurable within limits that CLIENT-31 states.
+logins and the store 10,000 in total. All three are configurable within limits that the requirement for the pending-login store states.
 
 *Rationale.* API Sheriff's values are the ones hardened against a threat (its threat BFF-20 and ADR-0085,
 which evicts a source's own oldest record and refuses only at saturation). Five minutes covers an interactive
@@ -378,7 +379,7 @@ page from holding a session open forever. The anti-CSRF token of Q8 travels in t
 * xref:0001-Validation_and_Client_Module_Split_with_a_Commons_Base_Layer.adoc[ADR-0001] keeps every capability
   in one multi-module repository until a promotion trigger bites, and none has: the only new dependency is
   Quarkus, which `token-sheriff-quarkus-parent` already carries, and the maintainers are the same.
-* The modules co-evolve with the engine seams CLIENT-31 to CLIENT-35, which are designed together with the
+* The modules co-evolve with the engine seams they need, which are designed together with the
   session lifecycle. Across two repositories every fix to a fresh seam becomes a round trip of pull request,
   release, version bump and consumer pull request.
 * A separate repository would build against Token Sheriff snapshots, and snapshot deploys are unreliable: the
