@@ -249,15 +249,22 @@ class UncheckedThrowBoundaryTest {
                             + " claim is validated through getClaimOption, not this accessor"),
 
             // --- commons HTTP helper, called by an integration to answer a request ---
-            Map.entry("de.cuioss.sheriff.token.commons.http.BearerChallenge$Builder#checkQuotable",
-                    CALLER_INPUT_CONTRACT + " — refuses a realm or error_description that would split the"
-                            + " WWW-Authenticate header"),
+            Map.entry("de.cuioss.sheriff.token.commons.http.BearerChallenge#checkQuotable",
+                    CALLER_INPUT_CONTRACT + " — refuses a realm, error_description or acr_values that would"
+                            + " split the WWW-Authenticate header"),
             Map.entry("de.cuioss.sheriff.token.commons.http.BearerChallenge$Builder#scope",
                     CALLER_INPUT_CONTRACT + " — refuses a scope name outside the RFC 6749 section 3.3"
                             + " scope-token grammar"),
             Map.entry("de.cuioss.sheriff.token.commons.http.BearerChallenge$Builder#build",
                     CALLER_INPUT_CONTRACT + " — refuses a challenge beyond the client parser's scope-count"
                             + " and length bounds"),
+            Map.entry("de.cuioss.sheriff.token.commons.http.BearerChallenge$UserAuthenticationBuilder#acrValues",
+                    CALLER_INPUT_CONTRACT + " — refuses a blank acr_values, which would constrain nothing"),
+            Map.entry("de.cuioss.sheriff.token.commons.http.BearerChallenge$UserAuthenticationBuilder#maxAge",
+                    CALLER_INPUT_CONTRACT + " — refuses a negative max_age"),
+            Map.entry("de.cuioss.sheriff.token.commons.http.BearerChallenge$UserAuthenticationBuilder#build",
+                    CALLER_INPUT_CONTRACT + " — refuses a step-up challenge with neither acr_values nor"
+                            + " max_age, or beyond the client parser's length bound"),
 
             // --- commons sanitiser, argument contract on a caller constant ---
             Map.entry("de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer#escapeNonPrintableAscii",

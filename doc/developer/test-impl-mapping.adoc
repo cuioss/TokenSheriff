@@ -33,8 +33,10 @@ Package prefix: `de.cuioss.sheriff.token`.
 |`ErrorTextSanitizerPrintableAsciiTest`, `ErrorTextSanitizerTest`, `InboundErrorNormalizerTest`
 
 |`commons.http`
-|`BearerChallengeTest`, `BearerCredentialsTest`; the round trip through the client's challenge
-parser is `InsufficientScopeChallengeRoundTripTest` in token-sheriff-client (`client.flow`)
+|`BearerChallengeTest`, `BearerChallengeUserAuthenticationTest` (the RFC 9470 step-up builder,
+`CLIENT-31`), `BearerCredentialsTest`; the round trips through the client's challenge parsers are
+`InsufficientScopeChallengeRoundTripTest` and `StepUpChallengeRoundTripTest` in token-sheriff-client
+(`client.flow`)
 
 |`commons.events`
 |`EventCategoryTest`, `SecurityEventCounterTest` (both in the test package `validation.security`)
@@ -199,7 +201,8 @@ Package prefix: `de.cuioss.sheriff.token.client`.
 
 |`auth`
 |`ClientAuthenticationSelectorTest`, `ClientSecretAuthTest`, `MtlsClientAuthTest`,
-`PemKeyPairLoaderAdversarialTest`, `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthTest`,
+`PemKeyPairLoaderAdversarialTest`, `PemKeyPairLoaderContentTest` (byte-content loading and typed
+refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthTest`,
 `WeakAuthRefusedTest`
 
 |`config`
@@ -215,6 +218,7 @@ Package prefix: `de.cuioss.sheriff.token.client`.
 
 |`dpop`
 |`DpopProofGeneratorJktGoldenTest`, `DpopProofGeneratorTest`, `JwkPublicMembersTest`,
+`PublishableJwkTest` (publishable JWK and the public P-256 check, `CLIENT-33`),
 `SenderConstraintTest`
 
 |`flow`
@@ -225,15 +229,19 @@ Package prefix: `de.cuioss.sheriff.token.client`.
 `BackChannelClientExchangeFailureTest`, `CallbackHandlerTest`, `CallbackParametersAttackDatabaseTest`, `CallbackParametersTest`,
 `ClientCredentialsFlowTest`, `CodeInjectionTest`, `InsufficientScopeChallengeAttackDatabaseTest`,
 `InsufficientScopeChallengeParserTest`, `InsufficientScopeChallengeRoundTripTest`,
-`IssValidatorTest`, `ParClientMalformedResponseTest`, `ParClientTest`, `PkceChallengeTest`,
+`IssValidatorTest`, `MultiChallengeStepUpAcceptanceTest`, `ParClientMalformedResponseTest`,
+`ParClientTest`, `ParsedChallengeParserMethodsTest`, `PkceChallengeTest`,
 `PkceDowngradeTest`, `RedeemedIdentityRefusalExceptionTest`, `RedeemedRefreshFailureTest`,
 `RefreshFailureClassificationTest`, `RefreshFlowScopeOverrideTest`, `RefreshFlowTest`,
 `RefreshRedemptionTest`, `RefreshResultVerifierAdversarialTest`, `RefreshResultVerifierTest`,
-`StepUpChallengeAttackDatabaseTest`, `StepUpChallengeParserTest`, `StepUpHandlerOptionsTest`,
-`StepUpHandlerTest`, `StepUpResultVerifierTest`, `TokenEndpointClientDpopBindingTest`,
-`TokenEndpointClientErrorMappingTest`, `TokenEndpointClientRequestRefusalTest`,
-`TokenEndpointClientScopeNonceTest`, `TokenEndpointClientTest`, `WiredFlowHttpsTest`,
-`WiredFlowNegativePathIT`
+`StepUpChallengeAttackDatabaseTest`, `StepUpChallengeParserTest`, `StepUpChallengeRoundTripTest`,
+`StepUpHandlerOptionsTest`, `StepUpHandlerTest`, `StepUpResultVerifierTest`,
+`TokenEndpointClientDpopBindingTest`, `TokenEndpointClientErrorMappingTest`,
+`TokenEndpointClientRequestRefusalTest`, `TokenEndpointClientScopeNonceTest`,
+`TokenEndpointClientTest`, `WiredFlowHttpsTest`, `WiredFlowNegativePathIT`,
+`WwwAuthenticateParserTest`. The multi-challenge `WWW-Authenticate` parsing of `CLIENT-31` is
+covered by `WwwAuthenticateParserTest`, `ParsedChallengeParserMethodsTest`,
+`MultiChallengeStepUpAcceptanceTest` and `StepUpChallengeRoundTripTest`
 
 |`internal`
 |`BackChannelEgressPolicyTest`, `BackChannelHostnameVerificationTest`,

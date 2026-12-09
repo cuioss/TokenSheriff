@@ -22,9 +22,12 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -54,6 +57,11 @@ import java.util.Set;
  * value for an empty name, an unterminated quoted value, a trailing backslash, a quote or backslash
  * in an unquoted value, or an unquoted value for an {@code auth-param} the caller names as
  * quoted-only (see {@link #parse(String, Mode, Set)}).
+ * <p>
+ * This class is the one challenge lexer of the client. Besides the single-{@code Bearer}-value path above
+ * it lexes one field value as a whole RFC 9110 §11.6.1 challenge list for {@link WwwAuthenticateParser}
+ * (see {@link #parseChallenges(String, int)}), always in {@link Mode#STRICT}, through the same list
+ * splitter, {@code auth-param} reader, value reader and header guard.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -64,6 +72,7 @@ final class BearerChallengeParams {
     static final int MAX_HEADER_LENGTH = 8192;
 
     private static final CuiLogger LOGGER = new CuiLogger(BearerChallengeParams.class);
+    private static final String BEARER_SCHEME = "Bearer";
     private static final String BEARER_PREFIX = "bearer ";
     private static final char HORIZONTAL_TAB = '\t';
     private static final char DELETE = 0x7F;
@@ -112,18 +121,7 @@ final class BearerChallengeParams {
         if (wwwAuthenticate == null || wwwAuthenticate.isBlank()) {
             return Optional.empty();
         }
-        if (wwwAuthenticate.length() > MAX_HEADER_LENGTH) {
-            LOGGER.debug("Ignoring WWW-Authenticate challenge longer than %s characters", MAX_HEADER_LENGTH);
-            return Optional.empty();
-        }
-        if (HeaderValues.containsLineBreakOrNul(wwwAuthenticate)) {
-            // Checked before any strip(): stripping would remove the separator from between two
-            // auth-params and turn a split or folded header into an actionable challenge (fail closed).
-            LOGGER.debug("Ignoring WWW-Authenticate challenge carrying CR, LF or NUL");
-            return Optional.empty();
-        }
-        if (containsOtherControlCharacter(wwwAuthenticate)) {
-            LOGGER.debug("Ignoring WWW-Authenticate challenge carrying a control character");
+        if (!passesHeaderGuard(wwwAuthenticate)) {
             return Optional.empty();
         }
         String trimmed = wwwAuthenticate.strip();
@@ -131,6 +129,314 @@ final class BearerChallengeParams {
             return Optional.empty();
         }
         return parseParams(trimmed.substring(BEARER_PREFIX.length()), mode, quotedOnly);
+    }
+
+    /**
+     * Lexes ONE {@code WWW-Authenticate} field value as an RFC 9110 §11.6.1 challenge list
+     * ({@code #challenge}, {@code challenge = auth-scheme [ 1*SP ( token68 / #auth-param ) ]}), always in
+     * {@link Mode#STRICT}.
+     * <p>
+     * The list is split on commas outside a quoted-string. A list element whose leading {@code token} is
+     * followed, after optional whitespace, by {@code =} is an {@code auth-param} of the current challenge;
+     * any other element opens a new challenge whose scheme is its leading {@code token}. Every challenge is
+     * checked, but only {@code Bearer} challenges are returned; a well-formed challenge of another scheme
+     * (including a {@code token68} one such as {@code Basic abc==}) is consumed and skipped.
+     * <p>
+     * Besides the header guard described on this class, the whole field value is refused when it opens
+     * with an {@code auth-param} instead of a scheme, when a list element is neither a challenge nor an
+     * {@code auth-param} (an empty name included), when a {@code Bearer} challenge carries a
+     * {@code token68}, when an {@code auth-param} follows a {@code token68}, when a challenge names an
+     * {@code auth-param} twice, when a quoted value is unterminated or carries a stray backslash, when an
+     * unquoted value is not an RFC 9110 {@code token}, and when the value opens more than
+     * {@code maxChallenges} challenges, when an {@code auth-param} follows a bare scheme that is not
+     * separated from the list comma by at least one space, and when a scheme is followed by a
+     * {@code token68} or an {@code auth-param} without a space directly after it (the {@code 1*SP} of the
+     * challenge grammar: a horizontal tab never separates the scheme).
+     * Space and horizontal tab (RFC 9110 optional whitespace) are trimmed around a list element, a name
+     * and a value, but only a space separates the scheme: any other Unicode whitespace stays in place,
+     * so it makes the element malformed instead of being silently dropped.
+     *
+     * @param fieldValue    one raw field value, never {@code null}
+     * @param maxChallenges the largest number of challenges (of any scheme) this value may open
+     * @return the challenges read, or {@link Optional#empty()} if the value is refused; a blank value
+     *         yields an empty challenge list
+     */
+    static Optional<ChallengeList> parseChallenges(String fieldValue, int maxChallenges) {
+        Objects.requireNonNull(fieldValue, "fieldValue");
+        if (!passesHeaderGuard(fieldValue)) {
+            return Optional.empty();
+        }
+        ChallengeListReader reader = new ChallengeListReader(maxChallenges);
+        for (String element : splitTopLevel(fieldValue)) {
+            if (!reader.accept(element)) {
+                return Optional.empty();
+            }
+        }
+        return Optional.of(reader.finish());
+    }
+
+    /**
+     * The outcome of lexing one field value as a challenge list.
+     *
+     * @param bearerChallenges the {@code Bearer} challenges in field order, unmodifiable
+     * @param challengeCount   the number of challenges of any scheme the value opened
+     */
+    record ChallengeList(List<ParsedBearerChallenge> bearerChallenges, int challengeCount) {
+    }
+
+    /**
+     * Applies the header guard described on this class: length first, then {@code CR}, {@code LF},
+     * {@code NUL} before any strip, then every other C0 control character and {@code DEL}.
+     *
+     * @return {@code true} if the value may be read at all
+     */
+    private static boolean passesHeaderGuard(String value) {
+        if (value.length() > MAX_HEADER_LENGTH) {
+            LOGGER.debug("Ignoring WWW-Authenticate challenge longer than %s characters", MAX_HEADER_LENGTH);
+            return false;
+        }
+        if (HeaderValues.containsLineBreakOrNul(value)) {
+            // Checked before any strip(): stripping would remove the separator from between two
+            // auth-params and turn a split or folded header into an actionable challenge (fail closed).
+            LOGGER.debug("Ignoring WWW-Authenticate challenge carrying CR, LF or NUL");
+            return false;
+        }
+        if (containsOtherControlCharacter(value)) {
+            LOGGER.debug("Ignoring WWW-Authenticate challenge carrying a control character");
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * @return the index of the first character of {@code value} that is not a {@code tchar}
+     */
+    private static int tokenEnd(String value) {
+        int i = 0;
+        while (i < value.length() && isTchar(value.charAt(i))) {
+            i++;
+        }
+        return i;
+    }
+
+    private static boolean isOptionalWhitespace(char c) {
+        return c == ' ' || c == HORIZONTAL_TAB;
+    }
+
+    /**
+     * Trims RFC 9110 optional whitespace — space and horizontal tab only — from both ends of
+     * {@code value}. Unlike {@link String#strip()} it leaves every other Unicode whitespace in place.
+     */
+    private static String trimOws(String value) {
+        int start = 0;
+        int end = value.length();
+        while (start < end && isOptionalWhitespace(value.charAt(start))) {
+            start++;
+        }
+        while (end > start && isOptionalWhitespace(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(start, end);
+    }
+
+    /**
+     * @param listPath {@code true} on the challenge-list path, which trims RFC 9110 optional whitespace
+     *                 only; {@code false} on the single-value path, which keeps {@link String#strip()}
+     */
+    private static String trim(String value, boolean listPath) {
+        return listPath ? trimOws(value) : value.strip();
+    }
+
+    /**
+     * Reads the list elements of one field value, tracking the challenge they currently extend.
+     */
+    private static final class ChallengeListReader {
+
+        private final int maxChallenges;
+        private final List<ParsedBearerChallenge> bearerChallenges = new ArrayList<>();
+        private int challengeCount;
+        private @Nullable PendingChallenge current;
+
+        ChallengeListReader(int maxChallenges) {
+            this.maxChallenges = maxChallenges;
+        }
+
+        /**
+         * @param element one raw list element, as split on the top-level commas
+         * @return {@code false} if the element refuses the whole value
+         */
+        boolean accept(String element) {
+            String item = trimOws(element);
+            if (item.isEmpty()) {
+                return true;
+            }
+            return isAuthParam(item) ? acceptParam(item) : acceptChallenge(element, item);
+        }
+
+        ChallengeList finish() {
+            collectCurrent();
+            return new ChallengeList(List.copyOf(bearerChallenges), challengeCount);
+        }
+
+        private boolean acceptParam(String item) {
+            if (current == null) {
+                LOGGER.debug("Ignoring WWW-Authenticate field value opening with an auth-param");
+                return false;
+            }
+            return current.addParam(item);
+        }
+
+        private boolean acceptChallenge(String element, String item) {
+            challengeCount++;
+            if (challengeCount > maxChallenges) {
+                LOGGER.debug("Ignoring WWW-Authenticate field value with too many challenges");
+                return false;
+            }
+            collectCurrent();
+            current = PendingChallenge.open(item, spaceFollowsScheme(element));
+            return current != null;
+        }
+
+        /**
+         * @return whether the stripped list element is an {@code auth-param}: a non-empty leading
+         *         {@code token} followed, after optional whitespace, by {@code =}
+         */
+        private static boolean isAuthParam(String item) {
+            int end = tokenEnd(item);
+            if (end == 0) {
+                return false;
+            }
+            while (end < item.length() && isOptionalWhitespace(item.charAt(end))) {
+                end++;
+            }
+            return end < item.length() && item.charAt(end) == '=';
+        }
+
+        /**
+         * @param element one raw list element, as split on the top-level commas
+         * @return whether the character directly after the scheme token is a space — the {@code 1*SP} of
+         *         the challenge grammar that separates a bare scheme from the list comma. A horizontal tab
+         *         there is optional whitespace but not that separator
+         */
+        private static boolean spaceFollowsScheme(String element) {
+            int start = 0;
+            while (start < element.length() && isOptionalWhitespace(element.charAt(start))) {
+                start++;
+            }
+            int schemeEnd = start + tokenEnd(element.substring(start));
+            return schemeEnd < element.length() && element.charAt(schemeEnd) == ' ';
+        }
+
+        private void collectCurrent() {
+            if (current != null) {
+                current.collectInto(bearerChallenges);
+            }
+        }
+    }
+
+    /**
+     * One challenge of a challenge list while its {@code auth-param}s are being read.
+     */
+    private static final class PendingChallenge {
+
+        private static final String TOKEN68_SPECIALS = "-._~+/";
+
+        private final boolean bearer;
+        private final boolean token68;
+        /** Whether the scheme is followed by the {@code 1*SP} that lets auth-params follow it in later list elements. */
+        private final boolean separated;
+        private final Map<String, String> params = new LinkedHashMap<>();
+        private final Set<String> quotedNames = new HashSet<>();
+
+        private PendingChallenge(boolean bearer, boolean token68, boolean separated) {
+            this.bearer = bearer;
+            this.token68 = token68;
+            this.separated = separated;
+        }
+
+        /**
+         * Opens a challenge from a list element that is not an {@code auth-param}: a scheme, optionally
+         * followed by at least one space and a {@code token68} or the first {@code auth-param}.
+         *
+         * @param item         the list element with its optional whitespace trimmed
+         * @param spaceFollows whether the raw list element ended in optional whitespace, which is what
+         *                     separates a bare scheme from the list comma
+         * @return the challenge, or {@code null} if the element refuses the whole value
+         */
+        static @Nullable PendingChallenge open(String item, boolean spaceFollows) {
+            int schemeEnd = tokenEnd(item);
+            if (schemeEnd == 0) {
+                LOGGER.debug("Ignoring WWW-Authenticate field value with an element that is no challenge");
+                return null;
+            }
+            boolean bearer = BEARER_SCHEME.equalsIgnoreCase(item.substring(0, schemeEnd));
+            if (schemeEnd == item.length()) {
+                return new PendingChallenge(bearer, false, spaceFollows);
+            }
+            int restStart = schemeEnd;
+            while (restStart < item.length() && item.charAt(restStart) == ' ') {
+                restStart++;
+            }
+            // The scheme is separated by 1*SP: a horizontal tab is optional whitespace elsewhere, but not here.
+            if (restStart == schemeEnd || isOptionalWhitespace(item.charAt(restStart))) {
+                LOGGER.debug("Ignoring WWW-Authenticate field value with a scheme not separated by a space");
+                return null;
+            }
+            String rest = item.substring(restStart);
+            if (isToken68(rest)) {
+                if (bearer) {
+                    LOGGER.debug("Ignoring WWW-Authenticate field value with a token68 Bearer challenge");
+                    return null;
+                }
+                return new PendingChallenge(false, true, true);
+            }
+            PendingChallenge challenge = new PendingChallenge(bearer, false, true);
+            return challenge.addParam(rest) ? challenge : null;
+        }
+
+        /**
+         * @return {@code false} if the {@code auth-param} refuses the whole value
+         */
+        boolean addParam(String item) {
+            if (token68) {
+                LOGGER.debug("Ignoring WWW-Authenticate field value with an auth-param after a token68");
+                return false;
+            }
+            if (!separated) {
+                LOGGER.debug("Ignoring WWW-Authenticate field value with an auth-param after a bare scheme and a comma");
+                return false;
+            }
+            return readSegment(item, Mode.STRICT, Set.of(), params, quotedNames);
+        }
+
+        void collectInto(List<ParsedBearerChallenge> bearerChallenges) {
+            if (bearer) {
+                bearerChallenges.add(new ParsedBearerChallenge(params, quotedNames));
+            }
+        }
+
+        /**
+         * @return whether {@code value} is an RFC 9110 §11.2 {@code token68}:
+         *         {@code 1*( ALPHA / DIGIT / "-" / "." / "_" / "~" / "+" / "/" ) *"="}
+         */
+        private static boolean isToken68(String value) {
+            int i = 0;
+            while (i < value.length() && isToken68Char(value.charAt(i))) {
+                i++;
+            }
+            if (i == 0) {
+                return false;
+            }
+            while (i < value.length() && value.charAt(i) == '=') {
+                i++;
+            }
+            return i == value.length();
+        }
+
+        private static boolean isToken68Char(char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                    || TOKEN68_SPECIALS.indexOf(c) >= 0;
+        }
     }
 
     private static Optional<Map<String, String>> parseParams(String paramList, Mode mode,
@@ -144,15 +450,24 @@ final class BearerChallengeParams {
         return Optional.of(params);
     }
 
+    private static boolean readSegment(String segment, Mode mode, Set<String> quotedOnly,
+            Map<String, String> params) {
+        return readSegment(segment, mode, quotedOnly, params, null);
+    }
+
     /**
      * Reads one comma-separated segment of the {@code auth-param} list into {@code params}.
      * An empty segment, and in {@link Mode#LENIENT} a segment with an empty name, is skipped.
      *
+     * @param quotedNames {@code null} on the single-value path; on the challenge-list path the set that
+     *                    receives the lower-case name of every {@code auth-param} whose value was a
+     *                    {@code quoted-string}, and an unquoted value must then be an RFC 9110 {@code token}
      * @return {@code false} if the segment refuses the whole value, {@code true} otherwise
      */
     private static boolean readSegment(String segment, Mode mode, Set<String> quotedOnly,
-            Map<String, String> params) {
-        String pair = segment.strip();
+            Map<String, String> params, @Nullable Set<String> quotedNames) {
+        boolean listPath = quotedNames != null;
+        String pair = trim(segment, listPath);
         if (pair.isEmpty()) {
             return true;
         }
@@ -168,16 +483,22 @@ final class BearerChallengeParams {
             }
             return true;
         }
-        String name = pair.substring(0, eq).strip();
+        String name = trim(pair.substring(0, eq), listPath);
         if (!isToken(name)) {
             LOGGER.debug("Ignoring WWW-Authenticate challenge with auth-param name '%s', not a token",
                     LogSanitizer.sanitize(name));
             return false;
         }
         String key = name.toLowerCase(Locale.ROOT);
-        String rawValue = pair.substring(eq + 1).strip();
+        String rawValue = trim(pair.substring(eq + 1), listPath);
         if (mode == Mode.STRICT && quotedOnly.contains(key) && !rawValue.startsWith("\"")) {
             LOGGER.debug("Ignoring WWW-Authenticate challenge with an unquoted value for '%s'",
+                    LogSanitizer.sanitize(key));
+            return false;
+        }
+        boolean quoted = rawValue.startsWith("\"");
+        if (listPath && !quoted && !isToken(rawValue)) {
+            LOGGER.debug("Ignoring WWW-Authenticate challenge with an unquoted value for '%s' that is not a token",
                     LogSanitizer.sanitize(key));
             return false;
         }
@@ -191,6 +512,9 @@ final class BearerChallengeParams {
             LOGGER.debug("Ignoring WWW-Authenticate challenge with duplicate auth-param '%s'",
                     LogSanitizer.sanitize(key));
             return false;
+        }
+        if (quotedNames != null && quoted) {
+            quotedNames.add(key);
         }
         return true;
     }
@@ -307,14 +631,11 @@ final class BearerChallengeParams {
         if (name.isEmpty()) {
             return false;
         }
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            boolean tchar = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-                    || TOKEN_SPECIALS.indexOf(c) >= 0;
-            if (!tchar) {
-                return false;
-            }
-        }
-        return true;
+        return tokenEnd(name) == name.length();
+    }
+
+    private static boolean isTchar(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                || TOKEN_SPECIALS.indexOf(c) >= 0;
     }
 }

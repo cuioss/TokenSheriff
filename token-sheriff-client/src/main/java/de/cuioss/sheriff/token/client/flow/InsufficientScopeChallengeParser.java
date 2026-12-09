@@ -70,6 +70,11 @@ import java.util.Set;
  * {@code invalid_request} challenges of RFC 6750 §3.1. Acting on the challenge is the caller's decision.
  * The parser is stateless and safe for concurrent use.
  * <p>
+ * {@link #parse(String)} reads a single field value holding one {@code Bearer} challenge. A response
+ * carrying several challenges (in one value or across several field lines) is read with
+ * {@link WwwAuthenticateParser} first; {@link #parseChallenge(ParsedBearerChallenge)} then applies the same
+ * rules to each {@code Bearer} challenge it returns.
+ * <p>
  * The constants {@link #INSUFFICIENT_SCOPE} and {@link #MAX_SCOPE_TOKENS} are public API: callers may
  * compare against the error code and rely on the token bound.
  *
@@ -105,7 +110,35 @@ public final class InsufficientScopeChallengeParser {
         if (parsed.isEmpty()) {
             return Optional.empty();
         }
-        Map<String, String> params = parsed.get();
+        return fromParams(parsed.get());
+    }
+
+    /**
+     * Reads an {@code insufficient_scope} challenge out of one {@code Bearer} challenge that
+     * {@link WwwAuthenticateParser} read off a (possibly multi-challenge) {@code WWW-Authenticate} header.
+     * <p>
+     * The rules are those of {@link #parse(String)}: the {@code error} must be exactly
+     * {@value #INSUFFICIENT_SCOPE}, the {@code scope} must have been a {@code quoted-string}, every scope
+     * token must match the {@code scope-token} grammar, at most {@value #MAX_SCOPE_TOKENS} tokens are read,
+     * and the {@code realm} and {@code error_description} are escaped and bounded by {@link LogSanitizer}.
+     *
+     * @param challenge a {@code Bearer} challenge read by {@link WwwAuthenticateParser}
+     * @return the parsed challenge, or {@link Optional#empty()} if {@code challenge} is not an
+     *         {@code insufficient_scope} challenge, or carries an unquoted {@code scope} or a {@code scope}
+     *         outside the {@code scope-token} grammar or with more than {@value #MAX_SCOPE_TOKENS} tokens
+     * @throws NullPointerException if {@code challenge} is {@code null}
+     * @since 1.0
+     */
+    public Optional<InsufficientScopeChallenge> parseChallenge(ParsedBearerChallenge challenge) {
+        Objects.requireNonNull(challenge, "challenge");
+        if (challenge.param(SCOPE).isPresent() && !challenge.isQuoted(SCOPE)) {
+            LOGGER.debug("Ignoring insufficient_scope challenge with an unquoted scope");
+            return Optional.empty();
+        }
+        return fromParams(challenge.params());
+    }
+
+    private static Optional<InsufficientScopeChallenge> fromParams(Map<String, String> params) {
         if (!INSUFFICIENT_SCOPE.equals(params.get("error"))) {
             return Optional.empty();
         }
