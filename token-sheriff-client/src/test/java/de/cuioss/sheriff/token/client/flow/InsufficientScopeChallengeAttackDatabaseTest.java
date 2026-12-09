@@ -244,9 +244,10 @@ class InsufficientScopeChallengeAttackDatabaseTest {
     }
 
     /**
-     * @return whether {@code stored} carries none of the characters {@code ErrorTextSanitizer} escapes: an
-     *         ISO control, the line separators U+2028 and U+2029, or a bidirectional control U+202A to
-     *         U+202E or U+2066 to U+2069
+     * @return whether {@code stored} carries none of the line-forging and reordering characters this matrix
+     *         checks: an ISO control, the line separators U+2028 and U+2029, or a bidirectional control
+     *         U+202A to U+202E or U+2066 to U+2069 — a subset of what {@code ErrorTextSanitizer} escapes,
+     *         which also covers the other format characters and unpaired surrogates
      */
     private static boolean isEscaped(String stored) {
         return stored.codePoints().noneMatch(c -> Character.isISOControl(c) || c == 0x2028 || c == 0x2029

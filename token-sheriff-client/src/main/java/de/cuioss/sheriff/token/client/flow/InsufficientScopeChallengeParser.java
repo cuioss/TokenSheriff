@@ -51,8 +51,11 @@ import java.util.Set;
  * {@code scope} made of other whitespace (for example U+2003) goes through the token grammar and is
  * refused, as the same character beside a token is. The {@code realm} and the {@code error_description} are
  * escaped and bounded by {@link LogSanitizer} before they are stored — the header guard refuses C0
- * controls and {@code DEL} only, so C1 controls and the Unicode line separators U+2028 and U+2029 reach
- * them — and neither is ever logged.
+ * controls and {@code DEL} only, so C1 controls, the Unicode line separators U+2028 and U+2029, the
+ * bidirectional controls, the other format characters of general category {@code Cf} and unpaired
+ * surrogates reach them, and the sanitiser escapes each of them (the set of
+ * {@link de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer#sanitize(String)}) — and neither is
+ * ever logged.
  * <p>
  * Usage example:
  * {@snippet :
