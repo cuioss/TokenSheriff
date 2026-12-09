@@ -230,7 +230,7 @@ Tests use `@ParameterizedTest` with `@MethodSource` to run against multiple OIDC
 * **bearer/BearerAuthSpecIT**: Bearer token producers and interceptors (Keycloak-only — requires ROLES, GROUPS, CUSTOM_SCOPES)
 * **security/DpopSpecIT**: DPoP RFC 9449 validation (parameterized over DPoP-capable providers)
 * **security/JweDecryptionSpecIT**: JWE RFC 7516 decryption (parameterized over JWE-capable providers)
-* `client/**`: Client-engine specs against a real Keycloak — discovery (`DiscoverySpecIT`), client authentication with the `client_credentials` grant (`ClientAuthSpecIT`), authorization-code + PKCE (`AuthCodePkceSpecIT`), mix-up defence (`MixUpSpecIT`), PAR (`ParSpecIT`), userinfo (`UserInfoSpecIT`), DPoP-bound tokens (`DpopBoundSpecIT`), a DPoP-constrained code exchange and refresh through a mapped back-channel origin (`DpopBackChannelOriginSpecIT`, see xref:#_back_channel_origin_spec[]), RP-initiated logout (`LogoutSpecIT`), step-up (`StepUpSpecIT`), the RFC 6750 `insufficient_scope` challenge parser consumed from outside the client module, with no Keycloak flow (`InsufficientScopeChallengeSpecIT`, CLIENT-17), the native executable's classification of an `invalid_grant` refusal and of a `cnf.jkt` mismatch (`ClientNativeImageSpecIT`, CLIENT-30), the full-flow E2E (`FullFlowE2EIT`), and the refresh specs (`Refresh*SpecIT`) — among them refresh with rotation through the production `RefreshFlow` (`RefreshProductionPathSpecIT`) and the refusal of an unknown and of a revoked refresh token (`RefreshErrorPathSpecIT`)
+* `client/**`: Client-engine specs against a real Keycloak — discovery (`DiscoverySpecIT`), client authentication with the `client_credentials` grant (`ClientAuthSpecIT`), authorization-code + PKCE (`AuthCodePkceSpecIT`), mix-up defence (`MixUpSpecIT`), PAR (`ParSpecIT`), userinfo (`UserInfoSpecIT`), DPoP-bound tokens (`DpopBoundSpecIT`), a DPoP-constrained code exchange and refresh through a mapped back-channel origin (`DpopBackChannelOriginSpecIT`, see xref:#_back_channel_origin_spec[]), RP-initiated logout (`LogoutSpecIT`), back-channel logout tokens that Keycloak signs and delivers, mapped to session selectors (`BackChannelLogoutSpecIT`, CLIENT-35, see xref:#_back_channel_logout_receiver[]), step-up (`StepUpSpecIT`), step-up initiated through a pushed authorization request (`PushedStepUpSpecIT`, CLIENT-34), the RFC 6750 `insufficient_scope` challenge parser consumed from outside the client module, with no Keycloak flow (`InsufficientScopeChallengeSpecIT`, CLIENT-17), the native executable's classification of an `invalid_grant` refusal and of a `cnf.jkt` mismatch (`ClientNativeImageSpecIT`, CLIENT-30), the full-flow E2E (`FullFlowE2EIT`), and the refresh specs (`Refresh*SpecIT`) — among them refresh with rotation through the production `RefreshFlow` (`RefreshProductionPathSpecIT`) and the refusal of an unknown and of a revoked refresh token (`RefreshErrorPathSpecIT`)
 * **health/HealthCheckIntegrationIT**: Health endpoint validation
 * **health/HealthCheckResponsivenessIT**: Health endpoint responsiveness testing
 * **api/ApiValidationSpecIT**: API input validation (provider-independent)
@@ -384,6 +384,24 @@ carry `cnf.jkt`. It passes because the DPoP proof names the URL actually contact
 compares `htu` with the URL of the request it received and refuses a proof that names the public URL
 with `invalid_dpop_proof`. See
 link:../../doc/adr/0015-DPoP_htu_names_the_back-channel_URL_actually_contacted.adoc[ADR-0015].
+
+[#_back_channel_logout_receiver]
+==== Back-Channel Logout Receiver (`BackChannelLogoutSpecIT`)
+
+`BackChannelLogoutSpecIT` needs Keycloak to deliver a logout token to the test JVM. The test-scope
+support class `BackChannelLogoutReceiver` listens for `POST /backchannel-logout` on an ephemeral port on
+all interfaces of the Docker host, and the spec registers
+`http://host.docker.internal:{port}/backchannel-logout` as the client's back-channel logout URL. The
+`keycloak` service maps `host.docker.internal` to the host gateway (`extra_hosts` in
+`docker-compose.yml`), so the name also resolves on Linux runners.
+
+* **Plain HTTP**: the receiver is plain HTTP on the Docker host gateway. This is a test-scope exception
+  to the HTTPS-throughout posture below, because Keycloak must reach the receiver from inside its
+  container and the receiver has no certificate that Keycloak trusts. It carries only the logout token
+  of a test session and logs no token value.
+* **Ephemeral clients**: the spec's two confidential clients, one that asks for `sid` in the logout
+  token and one that does not, are created per run through the Keycloak admin API
+  (`KeycloakAdminSupport`) and deleted after it. They are not imported with the `integration` realm.
 
 ==== Key Points
 

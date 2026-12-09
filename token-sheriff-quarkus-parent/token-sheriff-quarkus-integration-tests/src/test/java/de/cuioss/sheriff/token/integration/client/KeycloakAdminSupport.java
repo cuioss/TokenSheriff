@@ -26,7 +26,7 @@ import java.util.*;
 import static io.restassured.RestAssured.given;
 
 /**
- * Registers ephemeral client key material on the running Keycloak container through the Admin REST API.
+ * Registers ephemeral client material on the running Keycloak container through the Admin REST API.
  * <p>
  * A {@code private_key_jwt} client must have its <em>public</em> key known to the authorization server.
  * The obvious fixture — commit the key pair and register the public half inline in the realm import —
@@ -34,6 +34,11 @@ import static io.restassured.RestAssured.given;
  * generates the pair per test run and pushes the public half onto the client at fixture time. The realm
  * import consequently ships {@code use.jwks.string=true} with <em>no</em> {@code jwks.string}: there is
  * no stale key that could keep the tests green if this registration silently failed.
+ * <p>
+ * A back-channel logout spec needs a client whose {@code backchannel.logout.url} points at a receiver
+ * the test JVM starts on an ephemeral port, so that URL is only known at run time.
+ * {@link #createBackChannelLogoutClient} therefore creates such a client per run, and {@link #deleteClient}
+ * removes it again, so no ephemeral client outlives the run in the shared realm.
  * <p>
  * Every call asserts its HTTP status and the write is read back and compared, so an unreachable admin
  * API, a rejected update, or a silently ignored attribute fails the fixture loudly rather than degrading
@@ -60,6 +65,10 @@ final class KeycloakAdminSupport {
     private static final String ATTRIBUTES = "attributes";
     private static final String JWKS_STRING = "jwks.string";
     private static final String USE_JWKS_STRING = "use.jwks.string";
+    private static final String BACKCHANNEL_LOGOUT_URL = "backchannel.logout.url";
+    private static final String BACKCHANNEL_LOGOUT_SESSION_REQUIRED = "backchannel.logout.session.required";
+    private static final String CLIENTS_PATH = "/admin/realms/{realm}/clients";
+    private static final String CLIENT_PATH = "/admin/realms/{realm}/clients/{id}";
 
     /**
      * Externally reachable Keycloak authority, split into base and port because
@@ -99,13 +108,88 @@ final class KeycloakAdminSupport {
                 .auth().oauth2(adminToken)
                 .contentType(ContentType.JSON)
                 .body(representation)
-                .when().put("/admin/realms/{realm}/clients/{id}", realm, internalId)
+                .when().put(CLIENT_PATH, realm, internalId)
                 .then().statusCode(204);
 
         Object stored = attributesOf(clientRepresentation(adminToken, realm, internalId)).get(JWKS_STRING);
         if (!jwks.equals(stored)) {
             throw new IllegalStateException("Keycloak did not persist the generated JWKS on client '"
                     + clientId + "' in realm '" + realm + "'; stored value was: " + stored);
+        }
+    }
+
+    /**
+     * Creates a confidential ({@code client-secret}) client that can obtain tokens through the
+     * direct-access grant and that Keycloak notifies through OpenID Connect Back-Channel Logout, and
+     * verifies that both back-channel attributes took effect.
+     * <p>
+     * The client has no front-channel logout and no {@code post.logout.redirect.uris}; the realm's default
+     * client scopes apply, and the spec requests the {@code openid} scope on the grant. Delete it with
+     * {@link #deleteClient} when the run is done.
+     *
+     * @param realm           the realm to create the client in
+     * @param clientId        the run-unique {@code clientId}
+     * @param secret          the client secret
+     * @param logoutUrl       the URL Keycloak POSTs the logout token to
+     * @param sessionRequired whether the logout token must carry {@code sid}
+     * @throws IllegalStateException if Keycloak stored a different {@code backchannel.logout.url} or
+     *         {@code backchannel.logout.session.required} than was written — a silently ignored attribute
+     *         would let the back-channel logout spec observe the wrong token shape
+     */
+    static void createBackChannelLogoutClient(String realm, String clientId, String secret, String logoutUrl,
+            boolean sessionRequired) {
+        String adminToken = adminAccessToken();
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put(BACKCHANNEL_LOGOUT_URL, logoutUrl);
+        attributes.put(BACKCHANNEL_LOGOUT_SESSION_REQUIRED, String.valueOf(sessionRequired));
+
+        Map<String, Object> representation = new HashMap<>();
+        representation.put("clientId", clientId);
+        representation.put("protocol", "openid-connect");
+        representation.put("enabled", true);
+        representation.put("publicClient", false);
+        representation.put("clientAuthenticatorType", "client-secret");
+        representation.put("secret", secret);
+        representation.put("standardFlowEnabled", false);
+        representation.put("directAccessGrantsEnabled", true);
+        representation.put("frontchannelLogout", false);
+        representation.put(ATTRIBUTES, attributes);
+
+        adminRequest()
+                .auth().oauth2(adminToken)
+                .contentType(ContentType.JSON)
+                .body(representation)
+                .when().post(CLIENTS_PATH, realm)
+                .then().statusCode(201);
+
+        String internalId = clientInternalId(adminToken, realm, clientId);
+        Map<String, Object> stored = attributesOf(clientRepresentation(adminToken, realm, internalId));
+        if (!logoutUrl.equals(stored.get(BACKCHANNEL_LOGOUT_URL))
+                || !String.valueOf(sessionRequired).equals(stored.get(BACKCHANNEL_LOGOUT_SESSION_REQUIRED))) {
+            throw new IllegalStateException("Keycloak did not persist the back-channel logout attributes on client '"
+                    + clientId + "' in realm '" + realm + "'; stored " + BACKCHANNEL_LOGOUT_URL + "="
+                    + stored.get(BACKCHANNEL_LOGOUT_URL) + ", " + BACKCHANNEL_LOGOUT_SESSION_REQUIRED + "="
+                    + stored.get(BACKCHANNEL_LOGOUT_SESSION_REQUIRED));
+        }
+    }
+
+    /**
+     * Deletes {@code clientId} from {@code realm} and verifies it is gone.
+     *
+     * @param realm    the realm holding the client
+     * @param clientId the {@code clientId} (not the internal UUID) of the client to delete
+     * @throws IllegalStateException if the client does not exist, or still exists after the delete
+     */
+    static void deleteClient(String realm, String clientId) {
+        String adminToken = adminAccessToken();
+        String internalId = clientInternalId(adminToken, realm, clientId);
+        adminRequest()
+                .auth().oauth2(adminToken)
+                .when().delete(CLIENT_PATH, realm, internalId)
+                .then().statusCode(204);
+        if (!clientInternalIds(adminToken, realm, clientId).isEmpty()) {
+            throw new IllegalStateException(
+                    "Client '" + clientId + "' is still present in realm '" + realm + "' after its deletion");
         }
     }
 
@@ -132,17 +216,27 @@ final class KeycloakAdminSupport {
      * @throws IllegalStateException if no client with that {@code clientId} exists in the realm
      */
     private static String clientInternalId(String adminToken, String realm, String clientId) {
-        List<String> ids = adminRequest()
-                .auth().oauth2(adminToken)
-                .queryParam("clientId", clientId)
-                .when().get("/admin/realms/{realm}/clients", realm)
-                .then().statusCode(200)
-                .extract().jsonPath().getList("id", String.class);
+        List<String> ids = clientInternalIds(adminToken, realm, clientId);
         if (ids.isEmpty()) {
             throw new IllegalStateException(
                     "Realm '" + realm + "' has no client with clientId '" + clientId + "'");
         }
         return ids.getFirst();
+    }
+
+    /**
+     * @param adminToken the admin bearer token
+     * @param realm      the realm to search
+     * @param clientId   the {@code clientId} to resolve
+     * @return the internal UUIDs of the clients with that {@code clientId}, empty when there is none
+     */
+    private static List<String> clientInternalIds(String adminToken, String realm, String clientId) {
+        return adminRequest()
+                .auth().oauth2(adminToken)
+                .queryParam("clientId", clientId)
+                .when().get(CLIENTS_PATH, realm)
+                .then().statusCode(200)
+                .extract().jsonPath().getList("id", String.class);
     }
 
     /**
@@ -154,7 +248,7 @@ final class KeycloakAdminSupport {
     private static Map<String, Object> clientRepresentation(String adminToken, String realm, String internalId) {
         return new HashMap<>(adminRequest()
                 .auth().oauth2(adminToken)
-                .when().get("/admin/realms/{realm}/clients/{id}", realm, internalId)
+                .when().get(CLIENT_PATH, realm, internalId)
                 .then().statusCode(200)
                 .extract().jsonPath().getMap(""));
     }

@@ -56,7 +56,12 @@ services:
       - QUARKUS_HTTP_ACCESS_LOG_CATEGORY=io.quarkus.http.access-log
     networks:
       - jwt-integration
-    
+    # BackChannelLogoutSpecIT: Keycloak POSTs logout tokens to a receiver the test JVM runs on the
+    # Docker host. host.docker.internal resolves to the host gateway on Linux runners only through
+    # this mapping (Docker Desktop provides it built in).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
     # Health check to ensure Keycloak is ready before dependent services start
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && exec 3<&-"]
