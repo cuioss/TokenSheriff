@@ -30,9 +30,13 @@ import java.util.Optional;
  * <p>
  * <strong>The recognition rule is an allow-list of one exact shape.</strong> This type is raised for a
  * non-success response only when the status is a client error ({@code 4xx}) and the RFC 6749 §5.2 body
- * names exactly the error code {@code invalid_target}. Every other shape keeps raising a plain
- * {@link TransportException}: any {@code 5xx} even when it carries this code, any other code, and an
- * unparseable, absent, oversize or duplicate-member body, which is an unknown and never a match.
+ * names exactly the error code {@code invalid_target}. Any {@code 5xx} even when it carries this code,
+ * any otherwise unrecognised code, and an unparseable, absent, oversize or duplicate-member body, which
+ * is an unknown and never a match, raise a plain {@link TransportException}. The codes with typed
+ * mappings of their own keep them: {@code invalid_scope} raises {@link InvalidScopeException},
+ * {@code invalid_grant} raises {@link CredentialRejectedException}, and the client-authentication
+ * refusals ({@code invalid_client}, or {@code unauthorized_client} on HTTP {@code 401}) raise
+ * {@link ClientAuthenticationFailedException}.
  * <p>
  * <strong>It is never retried.</strong> The token endpoint client classifies this answer before the DPoP
  * {@code use_dpop_nonce} retry, exactly as it classifies {@code invalid_scope}: the answer depends on the

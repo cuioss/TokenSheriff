@@ -427,8 +427,10 @@ entry points send.
 
 *Ordered, immutable parameter map.* The engine MUST expose the validated parameters of an
 authorization request as an unmodifiable map whose iteration order is the order the request is
-emitted in (`AuthorizationRequestBuilder.parameters`). The map is built by the same checks as the
-front-channel URL — an advertised TLS authorization endpoint and PKCE `S256`
+emitted in (`AuthorizationRequestBuilder.parameters`). The one exception is the repeated RFC 8707
+`resource` parameters (xref:#CLIENT-34[]): a single-valued map cannot carry them, so they are not part
+of the map and `AuthorizationRequestBuilder.resources` returns them. The map is built by the same
+checks as the front-channel URL — an advertised TLS authorization endpoint and PKCE `S256`
 (xref:#CLIENT-2[]) — and an absent optional parameter is omitted, never present with an empty value.
 
 *Closed-set `response_mode`.* The request MUST carry `response_mode=form_post` by default
@@ -941,9 +943,13 @@ a whole — more than 16 entries, or an empty per-call list — names no entry.
 §5.2 body names exactly `invalid_target` MUST be raised as `InvalidTargetException`, a
 `TransportException` subtype
 (xref:../adr/0006-A_cross-cutting_signal_on_a_public_subclassable_method_rides_subtype_exceptions_never_a_preferred_overload.adoc[ADR-0006]),
-carrying the sanitised `error_description`; any `5xx`, any other code and an unparseable body stay a
-plain `TransportException`. The answer MUST be recognised before the DPoP nonce retry, so it is never
-retried, and a refused refresh MUST classify as scope-refused: the session is kept and no retry is owed
+carrying the sanitised `error_description`. Any `5xx`, any otherwise unrecognised code and an
+unparseable body stay a plain `TransportException`; the codes with typed mappings of their own keep
+them — `invalid_scope` raises `InvalidScopeException`, `invalid_grant` raises
+`CredentialRejectedException`, and the client-authentication refusals (`invalid_client`, or
+`unauthorized_client` on HTTP 401) raise `ClientAuthenticationFailedException`. The answer MUST be
+recognised before the DPoP nonce retry, so it is never retried, and a refused refresh MUST classify
+as scope-refused: the session is kept and no retry is owed
 (xref:../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
 
 *Byte-identical default.* With no resource configured and none passed, every request MUST be

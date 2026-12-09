@@ -125,8 +125,8 @@ public class ClientConfiguration {
      * Each entry is sent as its own {@code resource} parameter, in this order, on the authorization
      * request, the pushed authorization request, the authorization-code token request, the refresh
      * request and the client-credentials request. A per-call resource list replaces this list for that
-     * call and is never merged with it. An empty list means no {@code resource} parameter is sent
-     * anywhere.
+     * call and is never merged with it. An empty list means no configured {@code resource} parameter is
+     * sent; a call that passes a per-call resource list still sends that list.
      * <p>
      * Every entry is validated at construction by {@link ResourceIndicatorValidator} against this
      * configuration's own {@link #allowInsecureHttp}: an absolute {@code https} URI with a host, no

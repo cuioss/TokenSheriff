@@ -203,10 +203,14 @@ public class AuthorizationRequestBuilder {
      * emits, in the same order, except the repeated RFC 8707 {@code resource} parameters, which
      * {@link #resources(ClientConfiguration, AuthorizationRequestOptions)} returns.
      * <p>
-     * The checks are the ones {@code build} performs, with the same exception types and messages: the
-     * authorization endpoint must be advertised and a TLS URL, and the AS must advertise PKCE
-     * {@code S256}. An absent optional parameter ({@code scope} with no scopes, {@code prompt},
-     * {@code acr_values}, {@code max_age}) is omitted, never present with an empty value.
+     * It performs the null guards and the endpoint checks {@code build} performs, with the same exception
+     * types and messages: the authorization endpoint must be advertised and a TLS URL, and the AS must
+     * advertise PKCE {@code S256}. It does not read the resource list, so it does not perform the one
+     * further check {@code build} makes — the refusal of a per-call {@code http} resource when the
+     * configuration does not allow insecure http; {@link #resources(ClientConfiguration,
+     * AuthorizationRequestOptions)} performs that check. An absent optional parameter ({@code scope}
+     * with no scopes, {@code prompt}, {@code acr_values}, {@code max_age}) is omitted, never present
+     * with an empty value.
      *
      * @param configuration the client configuration; must not be {@code null}
      * @param metadata      the resolved provider metadata carrying the authorization endpoint; must

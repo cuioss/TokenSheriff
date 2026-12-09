@@ -550,8 +550,10 @@ public class TokenEndpointClient {
      * The predicate is an <strong>allow-list of exactly one error code</strong>: the status is a client
      * error ({@code 4xx}) and the RFC 6749 §5.2 {@code error} member is exactly
      * {@value InvalidScopeException#ERROR_CODE}. Any {@code 5xx} whatever its body, any other code, and
-     * every body {@link #errorCode} reports as unknown answer {@code false} and stay a plain
-     * {@link TransportException}. The four allow-lists — this one, {@link #targetRefused},
+     * every body {@link #errorCode} reports as unknown answer {@code false}. A response answering
+     * {@code false} here is not thereby a plain {@link TransportException}: another code keeps its own
+     * typed mapping, and only an otherwise unrecognised code ends as a plain {@link TransportException}.
+     * The four allow-lists — this one, {@link #targetRefused},
      * {@link #clientAuthenticationFailed} and {@link #credentialRejected} — share no error code, so none
      * shadows another, and they share no implementation either: each predicate reads the error code on
      * its own.
@@ -570,8 +572,10 @@ public class TokenEndpointClient {
      * The predicate is an <strong>allow-list of exactly one error code</strong>: the status is a client
      * error ({@code 4xx}) and the RFC 6749 §5.2 {@code error} member is exactly
      * {@value InvalidTargetException#ERROR_CODE}. Any {@code 5xx} whatever its body, any other code, and
-     * every body {@link #errorCode} reports as unknown answer {@code false} and stay a plain
-     * {@link TransportException}. It is tested next to {@link #scopeRefused}, before the DPoP nonce retry
+     * every body {@link #errorCode} reports as unknown answer {@code false}. A response answering
+     * {@code false} here is not thereby a plain {@link TransportException}: another code keeps its own
+     * typed mapping, and only an otherwise unrecognised code ends as a plain {@link TransportException}.
+     * It is tested next to {@link #scopeRefused}, before the DPoP nonce retry
      * and again after it, so the refusal is never retried. The four allow-lists share no error code, so
      * none shadows another, and they share no implementation either: each predicate reads the error code
      * on its own.
