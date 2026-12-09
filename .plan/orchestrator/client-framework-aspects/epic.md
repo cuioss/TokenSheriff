@@ -62,8 +62,8 @@ claims did not hold.
   - PLAN-14 and PLAN-18/PLAN-19 edit the same client sources (`flow/StepUpChallengeParser.java`,
     `flow/InsufficientScopeChallengeParser.java`, `dpop/`, `auth/PemKeyPairLoader.java`, `internal/JsonEscaper.java`;
     `corpus cross-check`, 2026-12-07). PLAN-18 and PLAN-19 therefore declare `Depends on: PLAN-14`.
-- **Release 0.9.11 progress (2026-12-08):** shipped PLAN-14 (#975), PLAN-16 (#977), PLAN-17 (#978, ADR-0032);
-  left: PLAN-18, PLAN-19, PLAN-02, PLAN-11.
+- **Release 0.9.11 progress (2026-12-09):** shipped PLAN-14 (#975), PLAN-16 (#977), PLAN-17 (#978, ADR-0032),
+  PLAN-18 (#980, `landings/PLAN-18.md`); left: PLAN-19, PLAN-02, PLAN-11.
 - **Release 0.9.11 (operator, 2026-12-07).** The next release ships PLAN-14, PLAN-16, PLAN-17, PLAN-18, PLAN-19,
   PLAN-02 and PLAN-11: none of them waits for ADR-0033. PLAN-17 (JWKS publish rule) is the security item; it
   declares 4 shared files with PLAN-14 (`doc/LogMessages.adoc` and `doc/developer/test-impl-mapping.adoc`, which it only appends to; `doc/adr/`; `doc/validation/requirements.adoc`); the operator accepted running both together on 2026-12-07. PLAN-01 (the ADR) may also run in this window,
@@ -281,6 +281,20 @@ claims did not hold.
     as `client-framework-aspects-022` to `-032` plus revision 2 of `-021` (plan-marshall PR #2122, `4a0589fc`).
   - Retired: the "Requirement-id guard reach" Open Defect (PLAN-16 deliverable 6 shipped).
 
+- 2026-12-09 — **PLAN-18 shipped; inbox drained (9 messages: 1 landing, 8 candidate lessons).**
+  - Landing: `landings/PLAN-18.md` (#980, 5/5, merge `24bd26b6`). **Incomplete** at three keys (see Open Defects), settled
+    by a `review-gate` re-read (0 / 0 / 0). Layer 2: one **major**, the spec and Done-when (ii) name the byte overload
+    `load(byte[], KeyPairPolicy)` and it landed as `loadContent`. Layer 3: minors only (L3-1..L3-4, L3-6) and one point not
+    shown by reading (L3-5); kept in the landing record under profile `default` pending the operator's word. Layer-1
+    verdicts for claims 0..7 persisted on the spec before it was archived.
+  - Candidate lessons: `-006` → lesson `2026-12-09-09-001`, `-008` → `2026-12-09-09-002` (both token-sheriff-client).
+    Discarded: `-003` (the three `architecture search --content` forms succeed against the live CLI, so the rejection does
+    not reproduce), `-004` (`read` declares no `--field`; the persona already carries the rule), `-005` (duplicate of
+    `2026-11-05-23-007` and `2026-12-08-08-002`), `-007` (duplicate of `2026-11-15-11-001`). **Held, not consumed:**
+    `-001` and `-002`, both for `plan-marshall:phase-3-outline`; the lessons store refused them as a wrong-store filing
+    and the override was denied. The route used for plan-marshall defects on 2026-12-08 (the plan-marshall `lessons-routing`
+    epic) is the open option; see Open Defects.
+
 ## Consumer hand-off notes
 
 Nothing here is staged. Each note goes to the consumer's own repository once the named release exists.
@@ -334,6 +348,17 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
     unblocks the change its PR #663 held back.
   - `TokenRefreshCoordinator.refreshedActiveScopes` and `liveRefreshToken`, and `RpInitiatedLogout.newState` →
     PLAN-04 deliverables 1 and 7.
+- **API Sheriff, deletable once 0.9.11 is released** (PLAN-18, #980, `landings/PLAN-18.md`):
+  - The private challenge lexer and re-render in `bff/challenge/UpstreamChallenge` → `WwwAuthenticateParser` plus the
+    `parseChallenge` entry points of `StepUpChallengeParser` and `InsufficientScopeChallengeParser`. ⚠ The library's
+    list path refuses the whole field value when any one challenge in it is malformed (PLAN-18 L3-2): a Bearer challenge
+    that follows a malformed other-scheme challenge in the same value is lost. Decide whether the gateway accepts that
+    before deleting its own lexer.
+  - The PEM parse and the copied P-256 check in `bff/client/ClientSigningKey` → `PemKeyPairLoader.loadContent(byte[],
+    KeyPairPolicy)` (⚠ named `loadContent`, not `load`, as the PLAN-18 spec first said) with the typed
+    `PemKeyPairRefusedException.Reason`, and `JwkPublicMembers.requireP256Curve` (now public).
+  - A hand-built publishable JWK → `PublishableJwk` (CLIENT-33). It checks `alg` against the key family but not `use`/`alg`
+    consistency or RSA key strength (PLAN-18 L3-4).
 
 ## Open Defects
 
@@ -352,6 +377,18 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   `review_body_findings_total`, `review_body_findings_handled`).** The manifest had no review-gate step, so the lane
   wrote `unknown` for all three. Settled by the post-merge `runbook_lane review-gate --pr-number 975` re-read
   (0 / 0 / 0, `merge_allowed`). Kept for one cycle as a record, then archived at the next `condense`.
+- **PLAN-18 landing came in incomplete (`challenge-parser-and-key-material-seams-009.md`, missing
+  `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`; 2026-12-09).** The lifecycle
+  publishes no `review-gate` facts, so the lane wrote `unknown` for all three. Settled by the `runbook_lane review-gate
+  --pr-number 980` re-read on 2026-12-09 (0 / 0 / 0, `merge_allowed`, `all_handled`); `review_body_findings_handled` was not
+  re-verified against `finding:` lines (a lifecycle plan has no progress file). The merge head's Sonar figure is the PR
+  head's (`5ea3fe14`, 0), not re-read. Kept for one cycle as a record, then archived at the next `condense`.
+- **Two candidate lessons for `plan-marshall:phase-3-outline` are held in `inbox/` (2026-12-09).**
+  `challenge-parser-and-key-material-seams-001.md` (a deliverable that adds requirement ids names every document that
+  enumerates the range) and `-002.md` (a documentation deliverable declares the documentation module). The lessons store
+  here refuses them as a wrong-store filing, and filing with `--allow-foreign-store` was denied. Needs the operator: file
+  them here anyway, or route them to plan-marshall through the `lessons` verb as on 2026-12-08. They stay `live` in the
+  inbox until then, so every drain lists them again; retire when consumed.
 
 Digest of the settled entries (`history.md:312-367`):
 
