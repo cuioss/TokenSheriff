@@ -37,7 +37,7 @@ sheriff.client.client-secret=${MY_SERVICE_CLIENT_SECRET}
 |`sheriff.client.back-channel-origin` |String |— (absent) |Origin (`scheme://host[:port]`) under which the client reaches the authorization server on the back channel, for split-horizon deployments. Must be a bare `http`/`https` origin — no path, query, fragment or user-info; an invalid value fails the mapping (see NOTE below)
 |`sheriff.client.allow-loopback-egress` |boolean |`false` |Let the host-address egress policy permit an endpoint whose host resolves to a loopback address (local development only). Every other refused range stays refused (see NOTE below)
 |`sheriff.client.allowed-egress-hosts` |String (csv) |— (none) |Host names the host-address egress policy lets through without any address-range check, matched case-insensitively. Each entry must be a bare host — a host name, an IPv4 literal or an IPv6 literal, bare or in brackets, never `host:port`. A port-carrying entry (such as `keycloak:8080`) or one with surrounding whitespace fails the mapping with an `IllegalArgumentException` naming the entry index but never the entry; entries are not trimmed and empty CSV elements are dropped by the configuration reader (see NOTE below)
-|`sheriff.client.resources` |String (csv) |— (none) |RFC 8707 resource indicators sent as `resource` parameters on the authorization, PAR, authorization-code, refresh and `client_credentials` requests, one parameter per entry in the configured order. Each entry must be an absolute `https` URI with a host and no fragment (`http` only with `sheriff.client.allow-insecure-http=true`), printable ASCII without whitespace; at most 16 entries and no duplicate. An invalid value fails application startup (see NOTE below)
+|`sheriff.client.resources` |String (csv) |— (none) |RFC 8707 resource indicators sent as `resource` parameters on the authorization, PAR, authorization-code, refresh and `client_credentials` requests, one parameter per entry in the configured order. Each entry must be an absolute `https` URI with a host, no user-info and no fragment (`http` only with `sheriff.client.allow-insecure-http=true`), printable ASCII without whitespace; at most 16 entries and no duplicate. An invalid value fails application startup (see NOTE below)
 |===
 
 NOTE: `sheriff.client.resources` is empty by default, and then no `resource` parameter is sent and
@@ -48,8 +48,9 @@ names the zero-based entry index
 (xref:../../../../../../doc/adr/0026-Orphaned_or_unresolvable_extension_configuration_fails_startup_instead_of_being_ignored.adoc[ADR-0026]).
 A per-call list passed through the Java API (`AuthorizationRequestOptions`, the four-argument
 `RefreshFlow.refresh`) replaces this list for that call; the `client_credentials` request always uses
-it. An authorization server that refuses a resource answers `invalid_target`, which surfaces as
-`InvalidTargetException` and is never retried. The client performs no audience check of the issued
+it. An authorization server that refuses a resource answers `invalid_target`. From the token endpoint
+that surfaces as `InvalidTargetException` and is never retried; a refused pushed authorization request
+surfaces as a plain `TransportException`. The client performs no audience check of the issued
 token against these values — the resource server owns that check. See
 xref:../../../../../../doc/client/requirements.adoc#CLIENT-34[CLIENT-34].
 

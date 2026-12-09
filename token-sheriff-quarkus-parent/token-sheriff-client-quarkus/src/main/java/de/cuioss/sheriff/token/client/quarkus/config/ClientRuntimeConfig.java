@@ -75,7 +75,7 @@ public final class ClientRuntimeConfig {
      * which case no {@code resource} parameter is sent.
      * <p>
      * The values are sent in the configured order, one {@code resource} parameter per entry. Each entry
-     * must be an absolute {@code https} URI without a fragment ({@code http} only when
+     * must be an absolute {@code https} URI without user-info or fragment ({@code http} only when
      * {@link #ALLOW_INSECURE_HTTP} is {@code true}), the list may hold at most
      * {@value de.cuioss.sheriff.token.client.config.ResourceIndicatorValidator#MAX_RESOURCES} entries,
      * and no entry may repeat an earlier one. These rules are checked at application startup: a value

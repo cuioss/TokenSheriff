@@ -34,14 +34,19 @@ import java.util.function.Function;
  * an acceptable {@code resource} parameter set.
  * <p>
  * RFC 8707 §2 requires each {@code resource} value to be an absolute URI without a fragment. This
- * class is the single rule the client engine applies to every resource list, wherever it enters: the
- * configured {@link ClientConfiguration#getResources() resources}, the per-call authorization-request
- * options and the per-call refresh resources. A value is accepted when it
+ * class is the single rule the client engine applies to the configured
+ * {@link ClientConfiguration#getResources() resources}, the per-call authorization-request options and
+ * the per-call refresh resources. The resource-bearing transport methods
+ * ({@code TokenEndpointClient.requestToken} and {@code ParClient.pushAuthorizationRequest}) send the
+ * list they are given and do not validate it. A value is accepted when it
  * <ul>
  *   <li>is not {@code null} and not blank;</li>
  *   <li>consists of printable ASCII only, without whitespace or control characters — checked before
  *       the value is parsed, so a {@code CR}, {@code LF} or {@code NUL} never reaches the parser;</li>
- *   <li>parses as an absolute URI with a host;</li>
+ *   <li>parses as an absolute URI whose authority names a host — the host rule of
+ *       {@link EndpointSchemePolicy}, which also accepts a name that is not a valid server host name,
+ *       such as {@code my_service};</li>
+ *   <li>carries no user-info, since the value is placed in the front-channel authorization URL;</li>
  *   <li>carries no fragment; and</li>
  *   <li>uses the {@code https} scheme, or {@code http} only when insecure http is allowed. The scheme
  *       rule is the one {@link EndpointSchemePolicy} enforces for front-channel endpoints, applied by
@@ -84,6 +89,9 @@ public final class ResourceIndicatorValidator {
 
     /** Refusal text for a relative URI or a URI without a host. */
     static final String NOT_ABSOLUTE_WITH_HOST = "a resource indicator must be an absolute URI with a host";
+
+    /** Refusal text for a URI carrying user-info. */
+    static final String USER_INFO = "a resource indicator must not carry user-info";
 
     /** Refusal text for a URI carrying a fragment. */
     static final String FRAGMENT = "a resource indicator must not carry a fragment";
@@ -150,8 +158,14 @@ public final class ResourceIndicatorValidator {
             // input verbatim, and the reason and index locate content inside it.
             return Optional.of(UNPARSABLE);
         }
-        if (!uri.isAbsolute() || uri.getHost() == null) {
+        // Read from the raw authority, not URI.getHost(): that returns null for a host name holding an
+        // underscore, which is common for container service names.
+        String authority = uri.getRawAuthority();
+        if (!uri.isAbsolute() || !EndpointSchemePolicy.hasHost(authority)) {
             return Optional.of(NOT_ABSOLUTE_WITH_HOST);
+        }
+        if (Objects.requireNonNull(authority).indexOf('@') >= 0) {
+            return Optional.of(USER_INFO);
         }
         if (uri.getRawFragment() != null) {
             return Optional.of(FRAGMENT);

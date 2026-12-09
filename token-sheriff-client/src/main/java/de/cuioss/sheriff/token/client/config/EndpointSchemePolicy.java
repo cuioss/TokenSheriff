@@ -107,7 +107,7 @@ public final class EndpointSchemePolicy {
      * @return {@code true} if the remaining host part does not start with {@code :} and contains at
      *         least one letter or digit
      */
-    private static boolean hasHost(@Nullable String rawAuthority) {
+    static boolean hasHost(@Nullable String rawAuthority) {
         if (rawAuthority == null) {
             return false;
         }

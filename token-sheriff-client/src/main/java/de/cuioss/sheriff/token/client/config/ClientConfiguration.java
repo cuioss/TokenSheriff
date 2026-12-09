@@ -129,8 +129,8 @@ public class ClientConfiguration {
      * anywhere.
      * <p>
      * Every entry is validated at construction by {@link ResourceIndicatorValidator} against this
-     * configuration's own {@link #allowInsecureHttp}: an absolute {@code https} URI with a host and no
-     * fragment ({@code http} only with {@link #allowInsecureHttp}), printable ASCII without whitespace or
+     * configuration's own {@link #allowInsecureHttp}: an absolute {@code https} URI with a host, no
+     * user-info and no fragment ({@code http} only with {@link #allowInsecureHttp}), printable ASCII without whitespace or
      * control characters, at most {@value ResourceIndicatorValidator#MAX_RESOURCES} entries and no
      * duplicate. A refusal is an {@link IllegalArgumentException} that never holds an entry; it names
      * the entry index when one entry is at fault.

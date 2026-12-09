@@ -70,6 +70,9 @@ class ResourceIndicatorValidatorTest {
                 Arguments.of("/" + MARKER_HOST + "/api", ResourceIndicatorValidator.NOT_ABSOLUTE_WITH_HOST),
                 Arguments.of("https:///" + MARKER_HOST, ResourceIndicatorValidator.NOT_ABSOLUTE_WITH_HOST),
                 Arguments.of("urn:" + MARKER_HOST + ":api", ResourceIndicatorValidator.NOT_ABSOLUTE_WITH_HOST),
+                Arguments.of("https://:443/" + MARKER_HOST, ResourceIndicatorValidator.NOT_ABSOLUTE_WITH_HOST),
+                Arguments.of("https://user:secret@" + MARKER_HOST + "/api", ResourceIndicatorValidator.USER_INFO),
+                Arguments.of("https://user@" + MARKER_HOST + "/api", ResourceIndicatorValidator.USER_INFO),
                 Arguments.of("https://" + MARKER_HOST + "/api#section", ResourceIndicatorValidator.FRAGMENT),
                 Arguments.of("https://" + MARKER_HOST + "/api#", ResourceIndicatorValidator.FRAGMENT),
                 Arguments.of("ftp://" + MARKER_HOST + "/api", ResourceIndicatorValidator.NOT_HTTP_SCHEME),
@@ -139,6 +142,9 @@ class ResourceIndicatorValidatorTest {
                 "https://rs.example:8443/api/v1",
                 "https://rs.example/api?tenant=a&region=eu",
                 "https://127.0.0.1/api",
+                "https://my_service.internal/api",
+                "https://my_service:8443/api",
+                "https://rs.example/api/@version",
                 "https://[::1]:8443/api"})
         @DisplayName("Should accept an absolute https URI with a host, including a port and a query")
         void shouldAcceptHttps(String value) {

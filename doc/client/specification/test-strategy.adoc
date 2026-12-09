@@ -683,6 +683,17 @@ an isolated-component or server-capability test alone does not qualify the row a
   the same member order; `JwkPublicMembers.requireP256Curve` accepting P-256 parameters and refusing
   secp256k1 with the `CURVE_NOT_P256` text. `JwkPublicMembersTest` passes unedited
 | — (no OP behaviour to observe) | all
+
+| xref:../requirements.adoc#CLIENT-34[CLIENT-34] | T-PARAM-INTEGRITY, T-REFRESH-REFUSAL
+| `ResourceIndicatorValidatorTest` and `ClientConfigurationResourceTest`: the value and list rules,
+  with no refusal echoing a value. `ResourceIndicatorWireFormatTest`: the `resource` parameters on
+  all five request kinds, the per-call replacement, and the existing entry points without a
+  resource. `RefreshFlowResourceOverrideTest`: the refresh overload.
+  `ResourceIndicatorInjectionAttackDatabaseTest`: the injection cases.
+  `TokenEndpointClientErrorMappingTest`: `invalid_target` typed and not retried.
+  `TokenSheriffClientResourceConfigTest`: the Quarkus mapping and boot refusal
+| `ResourceIndicatorSpecIT`: Keycloak, which does not implement RFC 8707, takes one resource and
+  refuses two with HTTP 400 | all
 |===
 
 == Per-increment definition of done (test view)

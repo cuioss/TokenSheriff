@@ -200,7 +200,8 @@ public class AuthorizationCodeFlow {
      * @param metadata the resolved provider metadata; must not be {@code null}
      * @param options  the per-call options; must not be {@code null}
      * @return the authorization redirect (URL + flow context to persist)
-     * @throws IllegalArgumentException if the client declares no redirect URI
+     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     *                                  {@code http} and the configuration does not allow insecure http
      * @throws ClientProtocolException  if the AS advertises no authorization endpoint, the endpoint is
      *                                  not a TLS URL, or the AS advertises no PKCE {@code S256}
      * @since 1.0
@@ -230,7 +231,8 @@ public class AuthorizationCodeFlow {
      * @param options              the per-call options; must not be {@code null}
      * @return the authorization redirect (URL carrying {@code client_id} and {@code request_uri} + flow
      *         context to persist)
-     * @throws IllegalArgumentException if the client declares no redirect URI
+     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     *                                  {@code http} and the configuration does not allow insecure http
      * @throws PushedAuthorizationEndpointMissingException if the AS advertises no PAR endpoint; raised
      *                                  before any HTTP request
      * @throws ClientProtocolException  if the AS advertises no authorization endpoint, a non-TLS

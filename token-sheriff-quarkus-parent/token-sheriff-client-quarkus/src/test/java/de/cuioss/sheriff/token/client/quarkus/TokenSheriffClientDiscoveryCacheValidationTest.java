@@ -52,7 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Pins the value checks of the discovery cache startup validation (ADR-0026): every invalid
  * {@code sheriff.client.discovery-cache.*} value fails
- * {@link TokenSheriffClientProducer#validateDiscoveryCacheOnStartup(StartupEvent)} with an
+ * {@link TokenSheriffClientProducer#validateConfigurationOnStartup(StartupEvent)} with an
  * {@link IllegalStateException} naming the property that carries it, the same value on a disabled
  * cache fails as an orphan, and values at the bound pass. It also pins
  * {@link ClientConfigMapper#requireDiscoveryCacheEnabled(Config)}, the check shared by the deployment
@@ -96,7 +96,7 @@ class TokenSheriffClientDiscoveryCacheValidationTest {
     }
 
     private static void startUp(Config config) {
-        new TokenSheriffClientProducer(config).validateDiscoveryCacheOnStartup(new StartupEvent());
+        new TokenSheriffClientProducer(config).validateConfigurationOnStartup(new StartupEvent());
     }
 
     /**

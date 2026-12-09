@@ -160,7 +160,9 @@ public class AuthorizationRequestBuilder {
             AuthorizationRequestOptions options) {
         Objects.requireNonNull(options, "options must not be null");
         String authorizationEndpoint = validatedEndpoint(configuration, metadata, context);
-        List<String> resources = options.effectiveResources(configuration);
+        // Read through the overridable accessor: the flows record the same accessor's list on the
+        // context, so the URL and the code exchange name the same resources under an override too.
+        List<String> resources = resources(configuration, options);
         // The query goes in front of any #fragment, or state, nonce and PKCE would never reach the AS.
         return EndpointQuery.append(authorizationEndpoint,
                 FormEncoder.encode(assemble(configuration, context, options), PARAM_RESOURCE, resources));

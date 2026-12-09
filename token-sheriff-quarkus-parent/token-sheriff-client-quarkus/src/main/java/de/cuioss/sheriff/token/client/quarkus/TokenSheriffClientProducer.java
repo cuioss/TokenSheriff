@@ -210,7 +210,7 @@ public class TokenSheriffClientProducer {
      *                               — the refusal names the property, and the entry index when one entry is
      *                               at fault, never the value
      */
-    void validateDiscoveryCacheOnStartup(@Observes StartupEvent event) {
+    void validateConfigurationOnStartup(@Observes StartupEvent event) {
         ClientConfigMapper.validateDiscoveryCache(config);
         ClientConfigMapper.validateResources(config);
     }

@@ -917,16 +917,19 @@ wants the configured list names none.
 *Five request kinds.* The effective list MUST be sent on the authorization URL, the pushed
 authorization request (xref:#CLIENT-10[]), the authorization-code token request, the refresh request
 and the `client_credentials` request, each value as its own `resource` parameter, percent-encoded, in
-list order and after the other parameters. The code exchange MUST send the list the authorization
-request was built with, carried in the flow context, so the two requests name the same resources; a
-step-up re-authorization (xref:#CLIENT-12[]) carries its own list the same way. The
-`client_credentials` request sends the configured list only.
+list order and after the other parameters. For an authorization request the engine's flows start, the
+code exchange MUST send the list that request was built with, carried in the flow context, so the two
+requests name the same resources; a step-up re-authorization (xref:#CLIENT-12[]) carries its own list
+the same way. A caller that composes the request itself, from `AuthorizationRequestBuilder.build` and a
+context of the public `FlowContext.create(...)` factories, records no list: the exchange then sends the
+configured one, so such a caller MUST NOT pass per-call resources to `build`. The `client_credentials`
+request sends the configured list only.
 
 *Validation.* Every value MUST pass the one rule `ResourceIndicatorValidator` applies (RFC 8707 §2):
 not `null` or blank, printable ASCII without whitespace or control characters (checked before the value
-is parsed), an absolute URI with a host and no fragment, and the `https` scheme — `http` only when
-`allowInsecureHttp` is set, applied through the same `EndpointSchemePolicy` rule the front-channel
-endpoints use. A query is allowed. A list MUST hold at most `MAX_RESOURCES` (16) entries and no exact
+is parsed), an absolute URI with a host, no user-info and no fragment, and the `https` scheme —
+`http` only when `allowInsecureHttp` is set. The host and scheme rules are those of
+`EndpointSchemePolicy`, which the front-channel endpoints use. A query is allowed. A list MUST hold at most `MAX_RESOURCES` (16) entries and no exact
 duplicate. The configured list is checked when the configuration is built and, under Quarkus, at
 application startup; a per-call list is checked before any request is built, against the
 configuration's `allowInsecureHttp`. Every refusal is an `IllegalArgumentException` (under Quarkus an

@@ -346,7 +346,7 @@ public final class ClientConfigMapper {
             // The validator's message is fixed text, with an index or a count, and never holds a value.
             throw new IllegalStateException("Token-Sheriff client property '" + ClientRuntimeConfig.RESOURCES
                     + "' is invalid: " + e.getMessage() + ". Change '" + ClientRuntimeConfig.RESOURCES
-                    + "' to a comma-separated list of absolute https URIs without a fragment.", e);
+                    + "' to a comma-separated list of absolute https URIs without user-info or fragment.", e);
         }
     }
 }

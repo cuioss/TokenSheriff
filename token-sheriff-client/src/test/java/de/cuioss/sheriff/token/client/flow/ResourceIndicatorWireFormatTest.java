@@ -19,8 +19,10 @@ import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
+import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
+import de.cuioss.sheriff.token.client.token.TokenResponse;
 import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
@@ -44,6 +46,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static de.cuioss.sheriff.token.client.flow.AuthorizationRequestBuilderParametersTest.wireParameters;
 import static org.junit.jupiter.api.Assertions.*;
@@ -231,6 +234,47 @@ class ResourceIndicatorWireFormatTest {
                 () -> assertEquals(new AuthorizationRequestBuilder().build(configuration, frontChannelMetadata(),
                         redirect.context()), redirect.authorizationUrl(),
                         "the URL must equal the one the builder emits for the same context"));
+    }
+
+    @Test
+    @DisplayName("Authorization URL: an overridden resources() governs the URL")
+    void authorizationUrlFollowsOverriddenAccessor() {
+        var builder = new AuthorizationRequestBuilder() {
+            @Override
+            public List<String> resources(ClientConfiguration configuration, AuthorizationRequestOptions options) {
+                return List.of(PER_CALL);
+            }
+        };
+
+        var url = builder.build(config(List.of(API_A)), frontChannelMetadata(), FlowContext.create(REDIRECT_URI));
+
+        assertEquals(List.of(PER_CALL), resourceValues(wireParameters(url)),
+                "the URL must name the resources the accessor returns, which the context records");
+    }
+
+    // --- existing overridable entry points ---
+
+    @Test
+    @DisplayName("Without resources, client credentials and refresh call the four-argument requestToken")
+    void tokenRequestsWithoutResourcesKeepExistingEntryPoint(URIBuilder uriBuilder) {
+        moduleDispatcher.respondWith(accessTokenResponse());
+        var configuration = config(List.of());
+        var calls = new AtomicInteger();
+        var transport = new TokenEndpointClient(configuration) {
+            @Override
+            public TokenResponse requestToken(String tokenEndpoint, Map<String, String> form,
+                    Map<String, String> headers, SenderConstraint senderConstraint) {
+                calls.incrementAndGet();
+                return super.requestToken(tokenEndpoint, form, headers, senderConstraint);
+            }
+        };
+
+        new ClientCredentialsFlow(configuration, transport, accessBridge, auth(configuration))
+                .obtainToken(metadata(uriBuilder));
+        new RefreshFlow(configuration, transport, accessBridge, auth(configuration))
+                .refresh(metadata(uriBuilder), Generators.letterStrings(20, 40).next());
+
+        assertEquals(2, calls.get(), "an override of the four-argument requestToken must still govern both");
     }
 
     // --- pushed authorization request ---

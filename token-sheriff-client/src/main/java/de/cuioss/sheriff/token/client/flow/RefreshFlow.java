@@ -273,7 +273,7 @@ public class RefreshFlow {
      *                     {@code null} or empty and must hold one scope-token per entry
      * @param resources    the resource indicators to name for this call, in request order; must not be
      *                     {@code null} or empty, at most {@value ResourceIndicatorValidator#MAX_RESOURCES}
-     *                     entries, each an absolute {@code https} URI without fragment ({@code http} only
+     *                     entries, each an absolute {@code https} URI without user-info or fragment ({@code http} only
      *                     when the configuration allows insecure http), without repeats
      * @return the rotation result, as for {@link #refresh(ProviderMetadata, String, List)}
      * @throws IllegalArgumentException if {@code scopes} is invalid as for

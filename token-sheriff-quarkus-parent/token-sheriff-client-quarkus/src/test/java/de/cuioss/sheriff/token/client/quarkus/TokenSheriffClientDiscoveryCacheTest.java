@@ -83,7 +83,7 @@ class TokenSheriffClientDiscoveryCacheTest {
     }
 
     private static void startUp(TokenSheriffClientProducer producer) {
-        producer.validateDiscoveryCacheOnStartup(new StartupEvent());
+        producer.validateConfigurationOnStartup(new StartupEvent());
     }
 
     /**

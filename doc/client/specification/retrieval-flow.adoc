@@ -149,8 +149,10 @@ percent-encoded `resource` parameter, in list order, after the other parameters:
 | Request | Resources sent
 
 | Authorization URL (`authorize`, step-up `initiate`)
-| The effective list of the call's options, appended to the URL the four-argument
-  `AuthorizationRequestBuilder.build` produces, so a `build` override still governs the URL.
+| The effective list of the call's options, as `AuthorizationRequestBuilder.resources(...)` returns it.
+  The four-argument `build` appends it, and the flow context records the same list. A subclass changes
+  the list by overriding `resources(...)`; one that overrides `build` without calling `super.build` must
+  add the parameters itself, or the URL lacks them while the code exchange still sends them.
 | Pushed authorization request (`authorizePushed`)
 | The effective list, appended to the PAR body after the parameters `parameters(...)` returns, through
   the `ParClient.pushAuthorizationRequest` overload that takes a resource list.
@@ -168,9 +170,9 @@ percent-encoded `resource` parameter, in list order, after the other parameters:
 
 *Validation.* Every value passes `ResourceIndicatorValidator` (RFC 8707 §2): not `null` or blank,
 printable ASCII without whitespace or control characters, checked before the value is parsed, an
-absolute URI with a host and no fragment, and the `https` scheme — `http` only when
-`allowInsecureHttp` is set, through the same `EndpointSchemePolicy` (`de.cuioss.sheriff.token.client.config`)
-rule the front-channel endpoints use. A query is allowed. A list holds at most
+absolute URI with a host, no user-info and no fragment, and the `https` scheme — `http` only when
+`allowInsecureHttp` is set. The host and scheme rules are those of `EndpointSchemePolicy`
+(`de.cuioss.sheriff.token.client.config`), which the front-channel endpoints use. A query is allowed. A list holds at most
 `ResourceIndicatorValidator.MAX_RESOURCES` (16) entries and no exact duplicate. The configured list is
 validated when the `ClientConfiguration` is built; a per-call options list is checked structurally
 when the options are built and re-checked against the configuration's `allowInsecureHttp` before any

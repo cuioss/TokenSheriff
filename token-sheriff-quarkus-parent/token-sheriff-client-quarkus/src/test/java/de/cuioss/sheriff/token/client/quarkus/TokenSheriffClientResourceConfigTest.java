@@ -48,7 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Pins the mapping and the startup validation of {@code sheriff.client.resources} (RFC 8707 resource
  * indicators): a valid list maps in the configured order onto the produced {@link ClientConfiguration},
  * no property leaves the list empty, and a value the engine would refuse fails
- * {@link TokenSheriffClientProducer#validateDiscoveryCacheOnStartup(StartupEvent)} with an
+ * {@link TokenSheriffClientProducer#validateConfigurationOnStartup(StartupEvent)} with an
  * {@link IllegalStateException} naming the property and the entry index, but never the refused value
  * (ADR-0026).
  */
@@ -76,7 +76,7 @@ class TokenSheriffClientResourceConfigTest {
     }
 
     private static void startUp(Config config) {
-        new TokenSheriffClientProducer(config).validateDiscoveryCacheOnStartup(new StartupEvent());
+        new TokenSheriffClientProducer(config).validateConfigurationOnStartup(new StartupEvent());
     }
 
     @Nested
