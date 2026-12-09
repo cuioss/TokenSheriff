@@ -93,7 +93,8 @@ renderer), `InboundErrorNormalizerTest`
 `ValidationContextTest`
 
 |`validation.domain.token`
-|`AccessTokenContentTest`, `BaseTokenContentTest`, `IdTokenContentTest`,
+|`AccessTokenContentTest`, `BaseTokenContentTest`, `IdTokenContentTest` (including the ID-token
+`groups` accessor),
 `MinimalTokenContentTest`, `RawClaimsTest`, `TokenContentTest`, `UnvalidatedRefreshTokenTest`
 
 |`validation.dpop`
@@ -239,7 +240,10 @@ refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthTest`,
 `RefreshFailureClassificationTest`, `RefreshFlowScopeOverrideTest`, `RefreshFlowTest`,
 `RefreshRedemptionTest`, `RefreshResultVerifierAdversarialTest`, `RefreshResultVerifierTest`,
 `StepUpChallengeAttackDatabaseTest`, `StepUpChallengeParserTest`, `StepUpChallengeRoundTripTest`,
-`StepUpHandlerOptionsTest`, `StepUpHandlerTest`, `StepUpResultVerifierTest`,
+`StepUpHandlerOptionsTest`, `StepUpHandlerPushedTest` (pushed step-up initiation, `CLIENT-34`),
+`StepUpHandlerTest`, `StepUpResultVerifierStoredSessionTest` (stored-session verification,
+`CLIENT-34`), `StepUpResultVerifierSubjectBindingTest` (subject-bound verification, `CLIENT-34`),
+`StepUpResultVerifierTest`,
 `TokenEndpointClientDpopBindingTest`, `TokenEndpointClientErrorMappingTest`,
 `TokenEndpointClientRequestRefusalTest`, `TokenEndpointClientScopeNonceTest`,
 `TokenEndpointClientTest`, `WiredFlowHttpsTest`, `WiredFlowNegativePathIT`,
@@ -265,7 +269,8 @@ unpaired-surrogate cases of the widened escape set); JSON string escaping is tes
 `TokenLifecycleManagerFamilyEvictionTest`, `TokenStoreTest`
 
 |`logout`
-|`EndSessionFlowTest`, `LogoutOpenRedirectTest`, `PostLogoutRedirectAttackDatabaseTest`
+|`BackChannelLogoutHandlerTest` (back-channel logout session selector, `CLIENT-35`),
+`EndSessionFlowTest`, `LogoutOpenRedirectTest`, `PostLogoutRedirectAttackDatabaseTest`
 
 |`token`
 |`IdTokenValidationBridgeTest`, `RefreshAdversarialTest`, `RefreshConcurrencyTest`,
@@ -571,10 +576,12 @@ application and identity provider. Package prefix: `de.cuioss.sheriff.token.inte
 |`MixUpSpecIT` (`client`)
 
 |Client: step-up and `insufficient_scope` challenges
-|`StepUpSpecIT`, `InsufficientScopeChallengeSpecIT` (`client`)
+|`StepUpSpecIT`, `PushedStepUpSpecIT` (pushed step-up initiation, `CLIENT-34`),
+`InsufficientScopeChallengeSpecIT` (`client`)
 
 |Client: logout
-|`LogoutSpecIT` (`client`)
+|`LogoutSpecIT`, `BackChannelLogoutSpecIT` (back-channel logout session selector, `CLIENT-35`)
+(`client`)
 
 |Client: UserInfo
 |`UserInfoSpecIT` (`client`)
@@ -590,8 +597,8 @@ application and identity provider. Package prefix: `de.cuioss.sheriff.token.inte
 |===
 
 Support classes that are not specifications: `BaseIntegrationTest`, `TestConstants`,
-`TestProviders` and `TestRealm` (root package), `FormPostSupport`, `KeycloakAdminSupport`,
-`KeycloakUrlSupport` and `RefreshEngineSupport` (`client`), and `DpopProofHelper`
+`TestProviders` and `TestRealm` (root package), `BackChannelLogoutReceiver`, `FormPostSupport`,
+`KeycloakAdminSupport`, `KeycloakUrlSupport` and `RefreshEngineSupport` (`client`), and `DpopProofHelper`
 (`security`).
 
 Two further integration tests run inside the modules themselves: `WiredFlowNegativePathIT`

@@ -683,6 +683,32 @@ an isolated-component or server-capability test alone does not qualify the row a
   the same member order; `JwkPublicMembers.requireP256Curve` accepting P-256 parameters and refusing
   secp256k1 with the `CURVE_NOT_P256` text. `JwkPublicMembersTest` passes unedited
 | — (no OP behaviour to observe) | all
+
+| xref:../requirements.adoc#CLIENT-34[CLIENT-34] | T-STEPUP, T-PARAM-INTEGRITY
+| `StepUpResultVerifierSubjectBindingTest`: the subject-bound `verify` refuses every `null` argument,
+  an issuer or subject mismatch and an absent `sub` with `StepUpSubjectMismatchException`, whose
+  message carries no claim value, and applies the two-argument `acr` / `auth_time` rules after a
+  match. `StepUpResultVerifierStoredSessionTest`: `verifyStoredSession` applies the fail-closed rules
+  of the ID-token path to stored `acr` / `auth_time` values — unmeetable `acr_values`, a negative
+  `max_age`, an absent `acr` or `auth_time` against a constraint, the `max_age` plus clock-skew
+  boundary — and lets an unconstrained challenge pass. `StepUpHandlerPushedTest`: `initiatePushed`
+  pushes the step-up parameters through the PAR endpoint and returns a URL carrying only `client_id`
+  and `request_uri`; no PAR endpoint is refused with `PushedAuthorizationEndpointMissingException`
+  before any request
+| `PushedStepUpSpecIT` (capability-gated on PAR): the pushed step-up URL carries only `client_id` and
+  the issued `request_uri`, and the login completes to a code bound to the step-up context through
+  the production `CallbackHandler`; a pushed `acr_values` Keycloak cannot meet is answered with an
+  error, never a code | all
+
+| xref:../requirements.adoc#CLIENT-35[CLIENT-35] | T-LOGOUT
+| `BackChannelLogoutHandlerTest`: an accepted token with `sid` selects `BySession`, one without
+  `sid` selects `BySubject`, each refusal of the `LogoutTokenValidator` is passed through unchanged
+  with no selector, a replayed token is refused by the validator's own guard, and the result and
+  selector string forms carry no claim value
+| `BackChannelLogoutSpecIT`: Keycloak delivers logout tokens to `BackChannelLogoutReceiver` for two
+  ephemeral clients; a `sid` token selects the ended session by `sid`, a `sub`-only token selects
+  the user's sessions by `sub`, the same token handed in twice is refused as `REPLAYED`, and a
+  handler expecting another audience refuses the Keycloak-signed token as `AUDIENCE` | all
 |===
 
 == Per-increment definition of done (test view)

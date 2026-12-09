@@ -602,6 +602,8 @@ A claim the signature-only entry cannot map refuses the token at the first step:
 
 A refusal names exactly one `LogoutTokenCheck`, the first check that failed. The set of checks is bounded and the result carries no text taken from the token. The validator does not log; receiving the logout request over HTTP and ending the named session stay with the consuming application.
 
+The client module consumes this validator: its back-channel logout handler maps an accepted logout token to the sessions it ends and passes a refusal through unchanged (xref:../client/requirements.adoc#CLIENT-35[CLIENT-35]).
+
 _See specification: xref:security-reference.adoc#logout-token-validation[Logout Token Validation]_
 
 [#VALIDATION-10.5]

@@ -247,6 +247,8 @@ authentication assurance (`acr_values` and/or `max_age`) on the authorization re
 MUST handle a resource server's `insufficient_user_authentication` challenge (RFC 9470) by
 re-driving authorization with the requested `acr_values` / `max_age` and then verifying the
 resulting `acr` / `auth_time` before treating the operation as sufficiently authenticated.
+Binding the result to a session's own subject, checking values a session already holds, and
+initiating the step-up through PAR are the session-layer seams of xref:#CLIENT-34[].
 
 * Source: https://www.rfc-editor.org/rfc/rfc9470[RFC 9470], https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest[OIDC Core §3.1.2.1] (`acr_values`, `max_age`).
 
@@ -260,7 +262,8 @@ logout does not leave live tokens behind. Front-/back-channel logout *receivers*
 Session-Management iframe are the BFF application's concern, not this engine's. A BFF that
 implements the back-channel logout receiver endpoint validates the received logout token with the
 `token-sheriff-validation` logout-token validator
-(xref:../validation/requirements.adoc#VALIDATION-10.4[VALIDATION-10.4]).
+(xref:../validation/requirements.adoc#VALIDATION-10.4[VALIDATION-10.4]) and maps the accepted token
+to the sessions it ends through the engine's back-channel logout handler (xref:#CLIENT-35[]).
 
 * Source: https://openid.net/specs/openid-connect-rpinitiated-1_0.html[OpenID Connect RP-Initiated Logout 1.0], https://www.rfc-editor.org/rfc/rfc9700#section-4.1[RFC 9700 §4.1] (open-redirect on `post_logout_redirect_uri`).
 
@@ -999,8 +1002,8 @@ sourced xref:best-practices.adoc[best-practices] checklist, and realized in a sp
 | CLIENT-31 | T-STEPUP, T-CHALLENGE-INJECTION (each field value lexed on its own, strict refusal) | step-up-and-logout
 | CLIENT-32 | T-CLIENT-CRED (bounded, strictly parsed key material from bytes, typed refusals) | xref:specification/test-strategy.adoc#_traceability[test-strategy]
 | CLIENT-33 | T-TOKEN-REPLAY (one JWK member map for the published key and its thumbprint), T-CLIENT-CRED (no private-key member published) | xref:specification/test-strategy.adoc#_traceability[test-strategy]
-| CLIENT-34 | T-STEPUP (step-up bound to the session's own subject, stored-session checks fail closed), T-PARAM-INTEGRITY (pushed step-up initiation) | step-up-and-logout
-| CLIENT-35 | T-LOGOUT (logout token mapped to the sessions it ends, refusals passed through, replay guarded by the validator) | step-up-and-logout
+| CLIENT-34 | T-STEPUP (step-up bound to the session's own subject, stored-session checks fail closed), T-PARAM-INTEGRITY (pushed step-up initiation) | step-up-and-logout, xref:specification/test-strategy.adoc#_traceability[test-strategy]
+| CLIENT-35 | T-LOGOUT (logout token mapped to the sessions it ends, refusals passed through, replay guarded by the validator) | step-up-and-logout, xref:specification/test-strategy.adoc#_traceability[test-strategy]
 |===
 
 [#former-identifiers]
