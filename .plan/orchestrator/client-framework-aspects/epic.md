@@ -63,7 +63,9 @@ claims did not hold.
     `flow/InsufficientScopeChallengeParser.java`, `dpop/`, `auth/PemKeyPairLoader.java`, `internal/JsonEscaper.java`;
     `corpus cross-check`, 2026-12-07). PLAN-18 and PLAN-19 therefore declare `Depends on: PLAN-14`.
 - **Release 0.9.11 progress (2026-12-09):** shipped PLAN-14 (#975), PLAN-16 (#977), PLAN-17 (#978, ADR-0032),
-  PLAN-18 (#980, `landings/PLAN-18.md`), PLAN-19 (#982, `landings/PLAN-19.md`); left: PLAN-02, PLAN-11.
+  PLAN-18 (#980, `landings/PLAN-18.md`), PLAN-19 (#982, `landings/PLAN-19.md`); left: PLAN-02, PLAN-11. PLAN-01 (ADR-0033, #983, `landings/PLAN-01.md`) shipped
+  in the same window, so Parts A (the staged seams PLAN-03, PLAN-04) and B / C (PLAN-05 to PLAN-10) are unblocked by it, but
+  their specs need the corrections listed under Open Defects first.
 - **Release 0.9.11 (operator, 2026-12-07).** The next release ships PLAN-14, PLAN-16, PLAN-17, PLAN-18, PLAN-19,
   PLAN-02 and PLAN-11: none of them waits for ADR-0033. PLAN-17 (JWKS publish rule) is the security item; it
   declares 4 shared files with PLAN-14 (`doc/LogMessages.adoc` and `doc/developer/test-impl-mapping.adoc`, which it only appends to; `doc/adr/`; `doc/validation/requirements.adoc`); the operator accepted running both together on 2026-12-07. PLAN-01 (the ADR) may also run in this window,
@@ -307,6 +309,23 @@ claims did not hold.
   re-derived and the plan workspace is gone); held `-001`, `-003`, `-004` (plan-marshall-owned, see Open Defects).
   Two claims of the spec persisted `corroborated`. PLAN-02 and PLAN-11 each share files with the plan that just
   shipped, so the weight-2 overlap that was expected against running PLAN-19 is gone.
+- 2026-12-09 — **PLAN-01 shipped (#983, `b30fb088`, ADR-0033); inbox drained (6 messages from `plan-01-adr-session-and-bff-modules`).**
+  Corroborated against git, the CI abstraction (23 of 23 checks pass) and a `review-gate` re-read (0 / 0 / 0; the landing's 3 / 3
+  for the body findings is `undecidable`, every record predating the merge), and read on three layers (`landings/PLAN-01.md`).
+  The twelve decisions, as the ADR states them: both modules ship (`token-sheriff-session`, `token-sheriff-bff-quarkus`);
+  logout revokes the refresh token then the access token, best effort, the local session destroyed first; pending login
+  5 minutes, 256 per source, 10,000 total, configurable; session absolute 1 hour, idle 30 minutes, 10,000 total, 10 per subject,
+  `SameSite=Lax`, callback `302` (`Strict` an opt-in with a same-origin page); a session holds tokens through
+  `TokenLifecycleManager` and `TokenStore`; API Sheriff's sealed-cookie mode stays in API Sheriff behind the binding seam;
+  per-process store with a boot notice, no shared-store SPI; `Origin` / `Sec-Fetch-Site` mandatory with the `form_post` callback
+  as the one exception, optional anti-CSRF token delivered in the session view, logout `POST` only, back-channel logout on a
+  separate receiver; DPoP and `private_key_jwt` opt-in; prefixes `SESSION-*`, `BFF-*`, `CLIENT-*` for engine seams,
+  `doc/session/` and `doc/bff/`; one identity and session view in the session module with a contributor hook; same repository,
+  shared version, five split-out triggers. Findings: one major spec flaw (the spec's requirement ids collided with PLAN-18's),
+  one major layer-3 defect (the callback exemption has no browser binding to rest on) and eight minors; see Open Defects.
+  Candidate lessons: `-001` → lesson `2026-12-09-13-002`, `-003` and `-004` merged into `2026-12-09-13-003`; held `-002`, `-005`
+  (generic, plan-marshall-owned). PLAN-02 to PLAN-04 and PLAN-05 to PLAN-10 are NOT emitted by this drain: their specs carry the
+  stale ids and want the re-grounding `cleanup` performs.
 
 ## Consumer hand-off notes
 
@@ -384,6 +403,13 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
     selectors) are still not.
   - `JsonStringEscaper` (public, `validation.util`) replaces the client's package-private `JsonEscaper`; output is
     byte-identical.
+- **API Sheriff and Audit Notary, ADR-0033 (PLAN-01, #983, `landings/PLAN-01.md`):**
+  - ADR-0033 decides Q2 as refresh then access token at logout. API Sheriff's ADR-0080 revokes the refresh token only, so its
+    RP-initiated logout differs from the module's rule; Audit Notary already revokes both.
+  - Q9 corrects a premise: API Sheriff's ADR-0058 makes DPoP and `private_key_jwt` defaults, while the extension makes both opt-in.
+  - Q6 keeps API Sheriff's sealed-cookie mode (ADR-0018 parts iii-v, ADR-0043) in API Sheriff behind the binding seam.
+  - The number is fixed: the session / BFF ADR is Token Sheriff ADR-0033, not ADR-0032 (see Open Defects for the citations
+    to re-point).
 
 ## Open Defects
 
@@ -396,8 +422,8 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   this file re-pointed on 2026-12-08). Outside this tree the old number remains:
   - Audit Notary `doc/concepts/authentication-and-identity.adoc:228,341` and `doc/use-cases/01-access.adoc:30,491,507`;
   - API Sheriff ledger `api-sheriff-tokensheriff-dedup/epic.md:80`.
-  Not this epic's write. Re-point them when PLAN-01 merges its ADR (the number is fixed then), through each
-  repository's own plan or ledger; add the item to the Audit Notary hand-off note. Retire when both are re-pointed.
+  Not this epic's write. **Due since 2026-12-09: PLAN-01 merged (#983) and the number is fixed at 0033.** Re-point them
+  through each repository's own plan or ledger; add the item to the Audit Notary hand-off note. Retire when both are re-pointed.
 - **PLAN-14 landing came in incomplete (`renumber-client-requirements-006`, missing `unresolved_review_threads`,
   `review_body_findings_total`, `review_body_findings_handled`).** The manifest had no review-gate step, so the lane
   wrote `unknown` for all three. Settled by the post-merge `runbook_lane review-gate --pr-number 975` re-read
@@ -415,14 +441,37 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   `review_body_findings_handled` was not re-verified (the plan's progress file is gone), and the review bodies themselves
   named 3 and 1 findings, all dispositioned on their threads before the merge. The Sonar figure is the lane's own
   narrative (0 new-code issues), not re-read. Kept for one cycle as a record, then archived at the next `condense`.
-- **Five candidate lessons for plan-marshall are held in `inbox/` (2026-12-09).** From PLAN-18:
+- **PLAN-01 landing came in incomplete (`plan-01-adr-session-and-bff-modules-006.md`, missing `sonar_open_new_issues`;
+  2026-12-09).** The docs-only PR is path-filtered out of `build / sonar-build`, so Sonar holds no analysis of #983 and the
+  `sonar-roundtrip` step was recorded `skipped` on the operator's selection. The figure is unmeasurable, not zero. The three
+  review facts were re-read (0 / 0 / 0): `unresolved_review_threads` agrees, and the body-finding counts (the landing's 3 / 3)
+  are `undecidable`. A docs-only epic plan will hit the same gate every time. Kept for one cycle as a record, then archived at the
+  next `condense`.
+- **The staged corpus cites requirement ids that are taken (PLAN-01 landing, L1-1, 2026-12-09).** CLIENT-31, -32 and -33 belong
+  to PLAN-18 (#980); the highest id is CLIENT-33. Stale in: PLAN-03 (CLIENT-31), PLAN-04 (CLIENT-32, CLIENT-33), PLAN-06
+  (consumes CLIENT-32, -33), PLAN-08 and PLAN-09 (cite CLIENT-31), WS-01, WS-02 and the Part A line of this file. CLIENT-34 and
+  CLIENT-35 (PLAN-02, and PLAN-06 / PLAN-07 where they use them) are still free. Do not emit PLAN-03, PLAN-04 or PLAN-05 to
+  PLAN-10 until `cleanup` renumbers them to the next free ids (lesson `2026-12-09-13-002`). PLAN-02 and PLAN-11 are not affected.
+- **ADR-0033 layer-3 defects, reported to the operator (PLAN-01 landing, 2026-12-09).** The default plan profile stages a fix only
+  on the operator's word. **L3-1 (major):** the Q8 exemption of the `form_post` callback from the `Origin` / `Sec-Fetch-Site`
+  check rests on the session-bound `state` check, but the ADR decides no browser binding for the pending-login record (no cookie,
+  no attribute), and Q4's `SameSite=Lax` cookie is not sent on the cross-site `POST`; unless the record is bound to the browser by
+  a cookie that survives that `POST`, the callback is open to login CSRF. It changes what PLAN-03, PLAN-08 and PLAN-09 must
+  specify. Options: an ADR-0033 amendment, or the requirement in those specs only. **L3-2 to L3-9 (minor):** absent-header
+  behaviour of the Q8 check, receiver limits and host module for back-channel logout, two Context differences and the cookie
+  attributes never decided, the Q8 / Q11 token-delivery contradiction, `TokenStore` as a shared-store SPI against Q7, the
+  single-consumer test applied to one module only, a log-range decision that does not match `LogMessages.adoc` (one prefix per
+  module), and the unnamed host of the pending-login store's threat. Details with `file:line` in `landings/PLAN-01.md`.
+- **Seven candidate lessons for plan-marshall are held in `inbox/` (2026-12-09).** From PLAN-18:
   `challenge-parser-and-key-material-seams-001.md` (a deliverable that adds requirement ids names every document that
   enumerates the range) and `-002.md` (a documentation deliverable declares the documentation module), both for
   `plan-marshall:phase-3-outline`. From PLAN-19: `sanitiser-hardening-and-json-escaping-001.md` (a rebase onto a moved
   `main` invalidates a delete-or-rename consumer sweep and per-deliverable build results; owner: the finalize rebase
   step and the verification-freshness check), `-003.md` (a change to a shared sanitiser contract sweeps Javadoc text that
   lists the old set, not only the in-scope callers; `phase-3-outline`) and `-004.md` (plan documents write invisible
-  characters as visible escapes or code points; `phase-3-outline`). The lessons store here refuses them as a wrong-store
+  characters as visible escapes or code points; `phase-3-outline`). From PLAN-01: `plan-01-adr-session-and-bff-modules-002.md` (a
+  question heading naming several concerns must be settled for each by its body; ADR authoring) and `-005.md` (a path-filtered
+  `git log` cannot prove "only X changed"; compare every changed path between the two refs). The lessons store here refuses them as a wrong-store
   filing, and filing with `--allow-foreign-store` was denied. Needs the operator: file them here anyway, or route them to
   plan-marshall through the `lessons` verb as on 2026-12-08 (the 2026-11-24 precedent filed twelve into that repository's
   `lessons-routing` inbox). They stay `live` in the inbox until then, so every drain lists them again; retire when consumed.
