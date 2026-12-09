@@ -20,8 +20,8 @@
  * {@link de.cuioss.sheriff.token.client.internal.BackChannelHttp} centralises the shared back-channel
  * egress/SSRF and TLS controls and bounds every response read through the commons
  * {@link de.cuioss.sheriff.token.commons.transport.BoundedBodyHandler};
- * {@link de.cuioss.sheriff.token.client.internal.FormEncoder} and
- * {@link de.cuioss.sheriff.token.client.internal.JsonEscaper} handle request/response encoding; and
+ * {@link de.cuioss.sheriff.token.client.internal.FormEncoder} handles request encoding, while JSON
+ * string escaping lives in {@link de.cuioss.sheriff.token.validation.util.JsonStringEscaper}; and
  * {@link de.cuioss.sheriff.token.client.internal.LogSanitizer} neutralizes externally-sourced values
  * before they are logged (CWE-117). {@link de.cuioss.sheriff.token.client.internal.ClientLogMessages}
  * holds the package's structured {@code LogRecord} definitions.

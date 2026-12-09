@@ -21,6 +21,7 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -50,6 +51,11 @@ class LogSanitizerTest {
     private static final char NEL = (char) 0x0085;
     private static final char LS = (char) 0x2028;
     private static final char PS = (char) 0x2029;
+    private static final char SOFT_HYPHEN = (char) 0x00AD;
+    private static final char ZERO_WIDTH_SPACE = (char) 0x200B;
+    private static final char HIGH_SURROGATE = (char) 0xD800;
+    private static final char LOW_SURROGATE = (char) 0xDC00;
+    private static final int LANGUAGE_TAG = 0xE0001;
 
     @Test
     @DisplayName("Should return null for a null value")
@@ -116,7 +122,7 @@ class LogSanitizerTest {
 
     @ParameterizedTest
     @ValueSource(chars = {(char) 0x007F, (char) 0x0080, (char) 0x009B, (char) 0x009D, (char) 0x009F,
-            (char) 0x2028, (char) 0x2029})
+            (char) 0x2028, (char) 0x2029, (char) 0x206A})
     @DisplayName("Should escape C1 controls and the characters at the edges of the escaped ranges")
     void shouldEscapeRangeEdgeAndC1Characters(char escaped) {
         String prefix = Generators.letterStrings(3, 10).next();
@@ -131,7 +137,7 @@ class LogSanitizerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(chars = {(char) 0x007E, (char) 0x00A0, (char) 0x2027, (char) 0x202F, (char) 0x2065, (char) 0x206A})
+    @ValueSource(chars = {(char) 0x007E, (char) 0x00A0, (char) 0x2027, (char) 0x202F, (char) 0x2065, (char) 0x2070})
     @DisplayName("Should pass the characters just outside the escaped ranges through unescaped")
     void shouldPassRangeBoundaryNeighboursThrough(char neighbour) {
         String value = Generators.letterStrings(3, 10).next() + neighbour + "suffix";
@@ -144,8 +150,35 @@ class LogSanitizerTest {
         return Stream.of("",
                 "plain-value",
                 "a" + CR + LF + "b" + TAB + "c" + NUL + DEL + NEL + LS + PS,
+                "a" + SOFT_HYPHEN + "b" + ZERO_WIDTH_SPACE + new String(Character.toChars(LANGUAGE_TAG)) + "c"
+                        + HIGH_SURROGATE + "d" + LOW_SURROGATE,
                 Character.toString(LF).repeat(MAX_LENGTH + 1),
                 "x".repeat(MAX_LENGTH + 5));
+    }
+
+    /**
+     * @return format characters ({@code Cf}) and unpaired surrogates: description, input, expected escape
+     */
+    static Stream<Arguments> formatCharactersAndUnpairedSurrogates() {
+        char[] tagPair = Character.toChars(LANGUAGE_TAG);
+        return Stream.of(
+                Arguments.of("Cf U+00AD", String.valueOf(SOFT_HYPHEN), escape(SOFT_HYPHEN)),
+                Arguments.of("Cf U+200B", String.valueOf(ZERO_WIDTH_SPACE), escape(ZERO_WIDTH_SPACE)),
+                Arguments.of("Cf U+FEFF", String.valueOf((char) 0xFEFF), escape((char) 0xFEFF)),
+                Arguments.of("Cf U+2060", String.valueOf((char) 0x2060), escape((char) 0x2060)),
+                Arguments.of("supplementary Cf U+E0001", new String(tagPair), escape(tagPair[0]) + escape(tagPair[1])),
+                Arguments.of("lone high surrogate", String.valueOf(HIGH_SURROGATE), escape(HIGH_SURROGATE)),
+                Arguments.of("lone low surrogate", String.valueOf(LOW_SURROGATE), escape(LOW_SURROGATE)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("formatCharactersAndUnpairedSurrogates")
+    @DisplayName("Should escape format characters and unpaired surrogates with lower-case hex")
+    void shouldEscapeFormatCharactersAndUnpairedSurrogates(String description, String unsafe,
+            String expectedEscape) {
+        String sanitized = LogSanitizer.sanitize("left" + unsafe + "right");
+
+        assertEquals("left" + expectedEscape + "right", sanitized, description);
     }
 
     @ParameterizedTest
@@ -170,5 +203,13 @@ class LogSanitizerTest {
                         "exactly MAX_LENGTH source characters are retained before the marker"),
                 () -> assertTrue(value.startsWith(sanitized.substring(0, MAX_LENGTH)),
                         "the retained prefix is the original leading characters"));
+    }
+
+    /**
+     * @param unit the UTF-16 unit
+     * @return the lower-case backslash-u escape the sanitizer renders for it
+     */
+    private static String escape(char unit) {
+        return BACKSLASH + String.format("u%04x", (int) unit);
     }
 }

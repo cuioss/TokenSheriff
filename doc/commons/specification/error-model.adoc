@@ -86,6 +86,43 @@ Commons normalizes inbound OAuth error responses (`error` / `error_description`,
 §5.2) into the same typed model the edges render — *one contract, both directions*. The
 raw upstream error is never passed through to the caller verbatim.
 
+[#sanitiser_unsafe_set]
+== Default and replacing forms: the unsafe set (COMMONS-14)
+
+`ErrorTextSanitizer.sanitize(value)` escapes, and
+`ErrorTextSanitizer.sanitize(value, replacement, maxLength, truncationMarker)` replaces, the same set
+of unsafe characters, one escape or replacement per UTF-16 unit:
+
+[cols="1,3", options="header"]
+|===
+| Class | Characters
+
+| C0 controls and DEL
+| U+0000 to U+001F and U+007F.
+
+| C1 controls
+| U+0080 to U+009F, U+0085 NEL included.
+
+| Line separators
+| U+2028 (LS) and U+2029 (PS).
+
+| Bidirectional controls
+| U+202A to U+202E and U+2066 to U+2069.
+
+| Format characters (`Cf`)
+| Every other character of general category `Cf`, BMP and supplementary — for example U+00AD,
+  U+200B to U+200F, U+2060 to U+2064, U+FEFF and the tag characters U+E0001 and U+E0020 to U+E007F.
+  A supplementary format character is escaped or replaced as both halves of its surrogate pair.
+
+| Unpaired surrogates
+| A high surrogate not followed by a low one, or a low surrogate not preceded by a high one.
+|===
+
+The default form renders `CR`, `LF` and tab as `{backslash}r`, `{backslash}n` and `{backslash}t` and
+every other unsafe unit as a lower-case backslash-`u` four-digit escape; it truncates to 256
+characters with the marker `...[truncated]`. A valid surrogate pair of any other character, an emoji
+for example, is kept, and a cut never splits a surrogate pair.
+
 [#printable_ascii_escape]
 == Printable-ASCII escape form (COMMONS-14)
 
@@ -124,6 +161,63 @@ String rendered = ErrorTextSanitizer.escapeNonPrintableAscii(untrusted, 128, "..
 
 The result consists of printable ASCII only, whatever the input. See
 xref:../../adr/0031-Bearer_extraction_scope_challenge_sanitiser_escape_and_bounded_body_reads_are_public_commons_helpers.adoc[ADR-0031].
+
+[#unicode_preserving_escape]
+== Unicode-preserving escape form (COMMONS-14)
+
+For a sink that should stay readable in any language yet must stay unambiguous,
+`escapePreservingUnicode` escapes only what the default form treats as unsafe, plus the backslash:
+
+[source,java]
+----
+String rendered = ErrorTextSanitizer.escapePreservingUnicode(untrusted, 128, "...");
+----
+
+[cols="1,3", options="header"]
+|===
+| Aspect | Rule
+
+| Escaped characters
+| The unsafe set of xref:#sanitiser_unsafe_set[the default form] — `CR`, `LF` and tab included —
+  and the backslash. Every other character, printable ASCII, umlauts, CJK and a valid emoji pair
+  included, is written as it is.
+
+| Rendering
+| An upper-case backslash-`u` four-digit escape per UTF-16 unit with no short forms, for example
+  `{backslash}u000D` for `CR` and `{backslash}u005C` for the backslash.
+
+| Length bound
+| `maxLength` counts source characters before escaping; a longer value keeps its first `maxLength`
+  characters, one fewer when the cut would split a surrogate pair, followed by `truncationMarker`,
+  which is not escaped. A negative `maxLength` is refused with `IllegalArgumentException`.
+
+| `null`
+| `null` in, `null` out.
+|===
+
+[#cause_chain_rendering]
+== Cause-chain rendering (COMMONS-14)
+
+`ErrorTextSanitizer.renderCauseChain(throwable)` renders an exception and its causes as one line:
+
+[cols="1,3", options="header"]
+|===
+| Aspect | Rule
+
+| Element
+| `SimpleClassName: message`, the class name alone when the message is `null`, the fully qualified
+  name when the simple name is empty. The message passes through the Unicode-preserving form with 256
+  characters and `...[truncated]`.
+
+| Separator
+| `" <- "`, the cause on the right of its wrapper.
+
+| Depth bound
+| At most `MAX_CAUSE_DEPTH` (10) elements; when further causes remain, `" <- ..."` is appended.
+
+| Cycle
+| A cyclic chain stops, without the marker, at the first throwable already rendered.
+|===
 
 == See also
 

@@ -234,8 +234,10 @@ public class TokenSignatureValidator {
 
     /**
      * Neutralises a token-header value, or an exception message quoting one, before it is rendered
-     * into a log line (CWE-117, ADR-0022): every control character and Unicode line separator becomes
-     * {@code '?'} and the value is cut to {@value #MAX_LOGGED_VALUE_LENGTH} characters.
+     * into a log line (CWE-117, ADR-0022): every control character, Unicode line separator,
+     * bidirectional control, other format character of general category {@code Cf} and unpaired
+     * surrogate becomes {@code '?'} (one per UTF-16 unit, see
+     * {@link ErrorTextSanitizer#sanitize(String, char, int, String)}) and the value is cut to {@value #MAX_LOGGED_VALUE_LENGTH} characters.
      *
      * @param value the untrusted value, may be {@code null}
      * @return the sanitised value, or {@code "<none>"} for {@code null}

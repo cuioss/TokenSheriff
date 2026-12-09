@@ -15,8 +15,8 @@
  */
 package de.cuioss.sheriff.token.client.dpop;
 
-import de.cuioss.sheriff.token.client.internal.JsonEscaper;
 import de.cuioss.sheriff.token.validation.security.JwsAlgorithm;
+import de.cuioss.sheriff.token.validation.util.JsonStringEscaper;
 import de.cuioss.sheriff.token.validation.util.JwkThumbprintUtil;
 import org.jspecify.annotations.Nullable;
 
@@ -141,8 +141,8 @@ public final class PublishableJwk {
             if (json.length() > 1) {
                 json.append(',');
             }
-            json.append('"').append(JsonEscaper.escape(member.getKey())).append("\":\"")
-                    .append(JsonEscaper.escape(member.getValue())).append('"');
+            json.append('"').append(JsonStringEscaper.escape(member.getKey())).append("\":\"")
+                    .append(JsonStringEscaper.escape(member.getValue())).append('"');
         }
         return json.append('}').toString();
     }

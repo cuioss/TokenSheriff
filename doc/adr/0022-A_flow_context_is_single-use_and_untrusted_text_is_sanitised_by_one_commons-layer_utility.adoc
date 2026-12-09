@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: A FlowContext is used up by the first callback handled against it, whatever that call's outcome, through one atomic claim; and every CWE-117 sanitisation of untrusted text goes through ErrorTextSanitizer in the validation module's commons layer, whose default form escapes, whose parameterised form replaces and whose printable-ASCII form escapes every non-ASCII character
+// summary: A FlowContext is used up by the first callback handled against it, whatever that call's outcome, through one atomic claim; and every CWE-117 sanitisation of untrusted text goes through ErrorTextSanitizer in the validation module's commons layer, whose default form escapes, whose parameterised form replaces, whose printable-ASCII form escapes every non-ASCII character and whose Unicode-preserving form escapes the unsafe set (amended to cover Cf code points and unpaired surrogates) and the backslash; renderCauseChain renders a bounded, cycle-safe cause chain through it
 // tags: security, single-use, csrf, cwe-117, log-injection, commons, layering
 // affects: token-sheriff-client, token-sheriff-validation
 // supersedes:
@@ -70,6 +70,26 @@ No other component carries its own replacement loop. The utility sits in
 validation and client layers but depends on neither (ADR-0001), so every site, including the commons
 transport types themselves, can reach it.
 
+== Amendment
+
+The decision itself is unchanged: there is still one commons-layer sanitiser, no second class and no
+per-site loop. What the one sanitiser covers has grown.
+
+* **Wider unsafe set.** The one unsafe-character set now also covers every format character of Unicode
+  general category `Cf` (`Character.FORMAT`), BMP and supplementary — for example U+00AD, the
+  zero-width characters U+200B to U+200F, U+FEFF and the tag characters U+E0001 and U+E0020 to
+  U+E007F — and every unpaired surrogate. Every form applies it, one escape or replacement per UTF-16
+  unit, so a supplementary format character is escaped or replaced as both halves of its pair.
+
+* **A fourth form.** `escapePreservingUnicode(value, maxLength, truncationMarker)` escapes the unsafe
+  set plus the backslash as upper-case backslash-`u` escapes, with no short forms, and keeps every
+  other character — printable non-ASCII text such as umlauts, CJK and emoji — as it is, for a sink that
+  should stay readable in any language.
+
+* **A cause-chain helper.** `renderCauseChain(throwable)` renders an exception and its causes through
+  that form as one line, `SimpleClassName: message` joined by `" <- "`, cycle-safe and bounded by
+  `MAX_CAUSE_DEPTH` (10).
+
 == Consequences
 
 === Positive
@@ -125,7 +145,7 @@ site that needs it, instead of establishing it once where all sites can reach it
 * `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackHandler.java` — the
   check order, single use first.
 * `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/error/ErrorTextSanitizer.java`
-  — the unsafe-character set and its three forms.
+  — the unsafe-character set, its four forms and the cause-chain renderer.
 * ADR-0031 — the printable-ASCII form.
 * `doc/validation/specification/token-decryption.adoc` — the JWE header value sanitisation rules the
   parameterised form implements.

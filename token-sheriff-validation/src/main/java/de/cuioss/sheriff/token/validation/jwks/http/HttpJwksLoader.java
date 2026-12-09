@@ -207,8 +207,9 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
 
     /**
      * Renders a failure for a log line without the raw exception object: the exception type and its
-     * message, with every control character and Unicode line separator replaced by {@code '?'} and the
-     * text cut to {@value #MAX_LOGGED_FAILURE_LENGTH} characters (CWE-117, ADR-0022). The message of a
+     * message, with every control character, Unicode line separator, bidirectional control, other format
+     * character of general category {@code Cf} and unpaired surrogate replaced by {@code '?'} (one per
+     * UTF-16 unit, see {@link ErrorTextSanitizer#sanitize(String, char, int, String)}) and the text cut to {@value #MAX_LOGGED_FAILURE_LENGTH} characters (CWE-117, ADR-0022). The message of a
      * transport or parsing failure can quote remote content, which an attached exception would print raw
      * with its stack trace; the type keeps the diagnostic the stack trace's first line would have given.
      *

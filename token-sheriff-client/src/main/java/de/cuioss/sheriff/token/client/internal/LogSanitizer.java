@@ -28,11 +28,12 @@ import org.jspecify.annotations.Nullable;
  * server's discovery document. Parameterized logging alone does not neutralize embedded {@code CR} /
  * {@code LF} on a plain-text appender — the substituted value is still written verbatim, so an
  * attacker who embeds {@code %0d%0a} can forge a new, seemingly legitimate log entry. This sanitizer
- * escapes (rather than drops) {@code CR}, {@code LF}, tab, the remaining ASCII control characters, DEL,
- * the C1 control characters U+0080 to U+009F (including U+0085 NEL), and the Unicode line separators
- * U+2028 (LS) and U+2029 (PS) — which Unicode-aware log viewers and appenders treat as line breaks —
- * preserving the value's investigative content while
- * making it impossible to inject a line break.
+ * escapes (rather than drops) exactly the characters {@link ErrorTextSanitizer#sanitize(String)} treats
+ * as unsafe — the ASCII and C1 control characters and DEL, the Unicode line separators U+2028 (LS) and
+ * U+2029 (PS), the bidirectional controls, every other format character of general category
+ * {@code Cf} (BMP or supplementary) and every unpaired surrogate — preserving the value's
+ * investigative content while making it impossible to inject a line break, a reordering or an
+ * invisible character.
  * <p>
  * The value is also truncated to {@value ErrorTextSanitizer#MAX_LENGTH} characters before escaping, so
  * an attacker cannot flood the log with an arbitrarily long value (L18). When truncation occurs the
@@ -53,11 +54,10 @@ public final class LogSanitizer {
     }
 
     /**
-     * Escapes {@code CR}, {@code LF}, every other ASCII control character, DEL, the C1 control
-     * characters U+0080 to U+009F (including U+0085 NEL), and the Unicode line separators U+2028 (LS)
-     * and U+2029 (PS) in {@code value} — all but {@code CR}, {@code LF} and tab as a
-     * backslash-{@code u} four-digit hex escape — so it cannot
-     * forge a new log line when substituted into a log template, and truncates the value to
+     * Escapes in {@code value} exactly the set {@link ErrorTextSanitizer#sanitize(String)} escapes — the
+     * control characters, the Unicode line separators, the bidirectional controls, the format characters
+     * of general category {@code Cf} and the unpaired surrogates — so it cannot forge, reorder or
+     * invisibly alter a log line when substituted into a log template, and truncates the value to
      * {@value ErrorTextSanitizer#MAX_LENGTH} characters to bound log flooding. Delegates to
      * {@link ErrorTextSanitizer#sanitize(String)}.
      *

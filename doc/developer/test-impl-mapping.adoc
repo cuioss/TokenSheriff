@@ -30,7 +30,10 @@ Package prefix: `de.cuioss.sheriff.token`.
 |Production package |Test classes
 
 |`commons.error`
-|`ErrorTextSanitizerPrintableAsciiTest`, `ErrorTextSanitizerTest`, `InboundErrorNormalizerTest`
+|`ErrorTextSanitizerFormatCharacterTest` (format characters and unpaired surrogates in every entry
+point), `ErrorTextSanitizerPrintableAsciiTest`, `ErrorTextSanitizerTest`,
+`ErrorTextSanitizerUnicodePreservingTest` (the Unicode-preserving escape form and the cause-chain
+renderer), `InboundErrorNormalizerTest`
 
 |`commons.http`
 |`BearerChallengeTest`, `BearerChallengeUserAuthenticationTest` (the RFC 9470 step-up builder,
@@ -161,7 +164,8 @@ the attack tests `EmbeddedJwkAttackTest`, `JkuX5uAttackTest`,
 `TokenValidationSecurityTest`, `WiredNegativePathAttackTest`
 
 |`validation.util`
-|`EcdsaSignatureFormatConverterTest`, `JwkThumbprintUtilTest`, `Sha256UtilTest`
+|`EcdsaSignatureFormatConverterTest`, `JsonStringEscaperTest` (also carries the cases of the former
+client `JsonEscaperTest`), `JwkThumbprintUtilTest`, `Sha256UtilTest`
 |===
 
 === Test infrastructure
@@ -250,8 +254,10 @@ covered by `WwwAuthenticateParserTest`, `ParsedChallengeParserMethodsTest`,
 `BackChannelHttpMalformedResponseTest`,
 `BackChannelHttpRequestRefusalTest`, `BackChannelHttpTlsTrustTest`,
 `BackChannelOriginMappingTest`, `BackChannelOriginRoutingTest`,
-`ClientLogMessagesIdentifierTest`, `EndpointQueryTest`, `EndpointSchemePolicyTest`, `FormEncoderTest`, `JsonEscaperTest`,
-`JsonResponseMediaTypeTest`, `LogSanitizerTest`
+`ClientLogMessagesIdentifierTest`, `EndpointQueryTest`, `EndpointSchemePolicyTest`, `FormEncoderTest`,
+`JsonResponseMediaTypeTest`, `LogSanitizerTest` (including the format-character and
+unpaired-surrogate cases of the widened escape set); JSON string escaping is tested by
+`JsonStringEscaperTest` in token-sheriff-validation (`validation.util`)
 
 |`lifecycle`
 |`ConstraintPreservationTest`, `RevocationClientTest`, `StorageIsolationTest`,
