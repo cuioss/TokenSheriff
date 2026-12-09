@@ -399,7 +399,7 @@ class ResourceIndicatorWireFormatTest {
 
     @Test
     @DisplayName("Step-up: the per-call list replaces the configured list on the URL and on the code exchange")
-    void stepUpPerCallReplaces(URIBuilder uriBuilder, MockWebServer server) throws Exception {
+    void stepUpPerCallReplaces(URIBuilder uriBuilder, MockWebServer server) {
         var configuration = config(List.of(API_A, API_B));
         var metadata = metadata(uriBuilder);
         var request = new StepUpHandler().initiate(configuration, metadata, new StepUpChallenge(ACR, null),
@@ -417,7 +417,7 @@ class ResourceIndicatorWireFormatTest {
 
     @Test
     @DisplayName("Step-up: the three-argument initiate names the configured list on the URL and the exchange")
-    void stepUpConfigured(URIBuilder uriBuilder, MockWebServer server) throws Exception {
+    void stepUpConfigured(URIBuilder uriBuilder, MockWebServer server) {
         var configuration = config(List.of(API_C));
         var metadata = metadata(uriBuilder);
         var request = new StepUpHandler().initiate(configuration, metadata, new StepUpChallenge(ACR, null));

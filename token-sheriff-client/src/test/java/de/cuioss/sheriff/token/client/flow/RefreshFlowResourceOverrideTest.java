@@ -128,7 +128,7 @@ class RefreshFlowResourceOverrideTest {
 
     @Test
     @DisplayName("Should send exactly the per-call resources and not the configured ones")
-    void shouldSendPerCallResources(URIBuilder uriBuilder, MockWebServer server) throws Exception {
+    void shouldSendPerCallResources(URIBuilder uriBuilder, MockWebServer server) {
         RotationResult result = flow(config()).refresh(metadata(uriBuilder), presentedToken(), SCOPES,
                 List.of(ORDERS, BILLING));
 
