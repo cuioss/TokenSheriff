@@ -288,7 +288,7 @@ class ResourceIndicatorInjectionAttackDatabaseTest {
                 () -> assertEquals(expected, assertThrows(IllegalArgumentException.class, optionsBuilder::build)
                         .getMessage(), "the per-call options refuse it"),
                 () -> assertEquals(expected, assertThrows(IllegalArgumentException.class,
-                        () -> flow.refresh(metadata, presented, scopes, overLong)).getMessage(),
+                                () -> flow.refresh(metadata, presented, scopes, overLong)).getMessage(),
                         "the refresh overload refuses it"),
                 () -> assertEquals(0, server.getRequestCount(), "nothing was sent"));
     }

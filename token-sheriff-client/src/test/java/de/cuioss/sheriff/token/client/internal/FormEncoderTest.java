@@ -127,7 +127,7 @@ class FormEncoderTest {
             List<String> pairs = List.of(encoded.split("&"));
             assertAll("one pair per value, in list order",
                     () -> assertEquals(2, pairs.size(), "one pair per entry"),
-                    () -> assertEquals(API_B, URLDecoder.decode(pairs.get(0).substring(RESOURCE.length() + 1),
+                    () -> assertEquals(API_B, URLDecoder.decode(pairs.getFirst().substring(RESOURCE.length() + 1),
                             StandardCharsets.UTF_8), "the first entry comes first"),
                     () -> assertEquals(API_A, URLDecoder.decode(pairs.get(1).substring(RESOURCE.length() + 1),
                             StandardCharsets.UTF_8), "the second entry comes second"));

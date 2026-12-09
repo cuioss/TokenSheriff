@@ -344,7 +344,7 @@ public class RefreshFlow {
         TokenResponse tokenResponse = requestedResources.isEmpty()
                 ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, senderConstraint)
                 : tokenEndpointClient.requestToken(tokenEndpoint, form, requestedResources, headers,
-                        senderConstraint);
+                senderConstraint);
 
         // Rotation is resolved BEFORE the client-side checks below, because each of them can refuse the
         // exchange after the server has already burned the presented token — and each therefore throws
