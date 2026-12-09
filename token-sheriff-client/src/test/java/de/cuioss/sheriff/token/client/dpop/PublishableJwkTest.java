@@ -286,7 +286,7 @@ class PublishableJwkTest {
         /** The published domain parameters of secp256k1 (SEC 2 §2.4.1), a 256-bit curve that is not P-256. */
         private static final ECParameterSpec SECP256K1 = new ECParameterSpec(
                 new EllipticCurve(new ECFieldFp(new BigInteger(
-                        "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F", 16)),
+                                "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F", 16)),
                         BigInteger.ZERO, BigInteger.valueOf(7)),
                 new ECPoint(
                         new BigInteger("79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798", 16),

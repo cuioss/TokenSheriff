@@ -27,7 +27,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,14 +42,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import static de.cuioss.sheriff.token.client.auth.PemKeyPairLoaderTest.LF;
-import static de.cuioss.sheriff.token.client.auth.PemKeyPairLoaderTest.PRIVATE_KEY;
-import static de.cuioss.sheriff.token.client.auth.PemKeyPairLoaderTest.PUBLIC_KEY;
-import static de.cuioss.sheriff.token.client.auth.PemKeyPairLoaderTest.ecKeyPair;
-import static de.cuioss.sheriff.token.client.auth.PemKeyPairLoaderTest.pem;
-import static de.cuioss.sheriff.token.client.auth.PemKeyPairLoaderTest.pemFile;
-import static de.cuioss.sheriff.token.client.auth.PemKeyPairLoaderTest.rsaKeyPair;
-import static de.cuioss.sheriff.token.client.auth.PemKeyPairLoaderTest.write;
+import static de.cuioss.sheriff.token.client.auth.PemKeyPairLoaderTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -202,7 +194,7 @@ class PemKeyPairLoaderContentTest {
         @ParameterizedTest(name = "{0}")
         @MethodSource("refusals")
         @DisplayName("Should refuse the same content from a file with the same reason")
-        void shouldRefuseFileWithSameReason(Reason reason, String content, KeyPairPolicy policy) throws IOException {
+        void shouldRefuseFileWithSameReason(Reason reason, String content, KeyPairPolicy policy) throws Exception {
             Path file = write(tempDir, content.getBytes(StandardCharsets.UTF_8));
 
             var thrown = assertThrows(PemKeyPairRefusedException.class, () -> PemKeyPairLoader.load(file, policy));
@@ -280,7 +272,7 @@ class PemKeyPairLoaderContentTest {
 
         @Test
         @DisplayName("Should not refuse content of exactly MAX_FILE_BYTES for its size")
-        void shouldAcceptContentAtBound() throws IOException {
+        void shouldAcceptContentAtBound() throws Exception {
             byte[] atBound = paddedTo(PemKeyPairLoader.MAX_FILE_BYTES);
             Path file = write(tempDir, atBound);
             KeyPairPolicy defaults = KeyPairPolicy.defaults();
@@ -294,7 +286,7 @@ class PemKeyPairLoaderContentTest {
 
         @Test
         @DisplayName("Should refuse content one byte beyond MAX_FILE_BYTES with TOO_LARGE on both paths")
-        void shouldRefuseContentBeyondBound() throws IOException {
+        void shouldRefuseContentBeyondBound() throws Exception {
             byte[] beyond = paddedTo(PemKeyPairLoader.MAX_FILE_BYTES + 1);
             Path file = write(tempDir, beyond);
             KeyPairPolicy defaults = KeyPairPolicy.defaults();
@@ -330,7 +322,7 @@ class PemKeyPairLoaderContentTest {
 
         @Test
         @DisplayName("Should refuse a file without read permission with UNREADABLE")
-        void shouldRefuseUnreadableFile() throws IOException {
+        void shouldRefuseUnreadableFile() throws Exception {
             Path file = write(tempDir, pemFile(ecP256, LF));
             assumeTrue(Files.getFileStore(file).supportsFileAttributeView("posix"),
                     "requires POSIX file permissions");
