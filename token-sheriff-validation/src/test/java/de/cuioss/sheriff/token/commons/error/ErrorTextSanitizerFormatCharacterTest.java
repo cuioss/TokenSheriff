@@ -166,7 +166,7 @@ class ErrorTextSanitizerFormatCharacterTest {
      */
     @Test
     @DisplayName("Should log format characters and a lone surrogate as escape texts at a production log site")
-    void shouldLogEscapeTextsAtProductionLogSite() throws ReflectiveOperationException {
+    void shouldLogEscapeTextsAtProductionLogSite() throws Exception {
         String advertised = "https://idp.example" + ZERO_WIDTH_SPACE + BYTE_ORDER_MARK + HIGH_SURROGATE + "/realm";
         Method resolveIssuer = HttpJwksLoader.class.getDeclaredMethod("resolveIssuer", String.class, String.class,
                 SecurityEventCounter.class);
