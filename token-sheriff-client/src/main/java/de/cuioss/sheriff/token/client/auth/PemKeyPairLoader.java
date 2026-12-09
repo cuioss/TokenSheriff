@@ -33,6 +33,7 @@ import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
+import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
@@ -278,15 +279,38 @@ public final class PemKeyPairLoader {
      * Names the key type of a public key the policy refused, by decoding it with the factory of each
      * non-admitted type. The decoded key is discarded: it is neither returned nor used.
      *
+     * An EC key is reported as {@link KeyType#EC_P256} only when its domain parameters are those of
+     * P-256, so an EC key on another curve (for example P-384) is not mislabelled as a type this
+     * library would otherwise support.
+     *
      * @return the first non-admitted key type the public block decodes as, or {@code null} if none does
      */
     private static @Nullable KeyType detectRefusedKeyType(byte[] publicKeyDer, KeyPairPolicy policy) {
         for (KeyType keyType : KeyType.values()) {
-            if (!policy.allows(keyType) && decodePublic(keyType, publicKeyDer) != null) {
+            if (!policy.allows(keyType) && isOfKeyType(keyType, decodePublic(keyType, publicKeyDer))) {
                 return keyType;
             }
         }
         return null;
+    }
+
+    private static boolean isOfKeyType(KeyType keyType, @Nullable PublicKey decoded) {
+        if (decoded == null) {
+            return false;
+        }
+        return keyType != KeyType.EC_P256 || hasP256Curve(decoded);
+    }
+
+    private static boolean hasP256Curve(PublicKey publicKey) {
+        if (!(publicKey instanceof ECPublicKey ecKey)) {
+            return false;
+        }
+        try {
+            JwkPublicMembers.requireP256Curve(ecKey.getParams());
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private static @Nullable PublicKey decodePublic(KeyType keyType, byte[] der) {

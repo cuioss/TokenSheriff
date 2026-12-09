@@ -144,6 +144,31 @@ class WwwAuthenticateParserTest {
         }
 
         @Test
+        @DisplayName("Should accept a horizontal tab as optional whitespace between and around list elements")
+        void shouldAcceptHorizontalTabAsOptionalWhitespace() {
+            ParsedBearerChallenge challenge =
+                    parseRequired("Bearer error=\"insufficient_user_authentication\"\t,\tacr_values=\"mfa\"").getFirst();
+
+            assertEquals(Map.of("error", "insufficient_user_authentication", "acr_values", "mfa"),
+                    challenge.params());
+        }
+
+        @Test
+        @DisplayName("Should accept auth-params after a scheme that is separated from the comma by a space")
+        void shouldAcceptParamsAfterSeparatedScheme() {
+            ParsedBearerChallenge spaced =
+                    parseRequired("Bearer , error=\"x\", acr_values=\"mfa\"").getFirst();
+            ParsedBearerChallenge tabbed =
+                    parseRequired("Bearer\t, error=\"x\", acr_values=\"mfa\"").getFirst();
+
+            assertAll(
+                    () -> assertEquals(Map.of("error", "x", "acr_values", "mfa"), spaced.params()),
+                    () -> assertEquals(Map.of("error", "x", "acr_values", "mfa"), tabbed.params()),
+                    () -> assertEquals(List.of(new ParsedBearerChallenge(Map.of(), Set.of())),
+                            parseRequired("Bearer"), "a standalone scheme stays valid"));
+        }
+
+        @Test
         @DisplayName("Should yield a present empty list for no values, Basic-only values and blank values")
         void shouldYieldEmptyListWithoutBearer() {
             assertAll(
@@ -204,7 +229,16 @@ class WwwAuthenticateParserTest {
                 "Bearer realm=\"x\", =orphan",
                 "Basic abc==, realm=\"x\"",
                 "Bearer\"x\"",
-                "\"quoted\", Bearer"
+                "\"quoted\", Bearer",
+                "Bearer error=\"insufficient_user_authentication\", \u2003acr_values=\"mfa\"",
+                "Bearer error=\"insufficient_user_authentication\",\u2003 acr_values=\"mfa\"",
+                "Bearer error=\"insufficient_user_authentication\", acr_values\u2003=\"mfa\"",
+                "Bearer error=\"insufficient_user_authentication\", acr_values=\u2003\"mfa\"",
+                "Bearer error=\"insufficient_user_authentication\", acr_values=\"mfa\"\u2003",
+                "Bearer\u2003error=\"insufficient_user_authentication\"",
+                "Bearer, error=\"insufficient_user_authentication\", acr_values=\"mfa\"",
+                "Basic, realm=\"x\"",
+                "Bearer,realm=\"x\""
         })
         @DisplayName("Should refuse a malformed challenge list")
         void shouldRefuseMalformedList(String fieldValue) {
@@ -257,8 +291,10 @@ class WwwAuthenticateParserTest {
 
             assertEquals(List.of("realm", "error"), List.copyOf(challenge.params().keySet()));
             assertEquals(Set.of("realm"), challenge.quotedNames());
-            assertThrows(UnsupportedOperationException.class, () -> challenge.params().put("x", "y"));
-            assertThrows(UnsupportedOperationException.class, () -> challenge.quotedNames().add("x"));
+            Map<String, String> paramsView = challenge.params();
+            Set<String> quotedView = challenge.quotedNames();
+            assertThrows(UnsupportedOperationException.class, () -> paramsView.put("x", "y"));
+            assertThrows(UnsupportedOperationException.class, () -> quotedView.add("x"));
         }
 
         @Test

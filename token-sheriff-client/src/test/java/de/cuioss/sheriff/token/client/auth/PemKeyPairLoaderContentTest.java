@@ -39,6 +39,7 @@ import java.util.Base64;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -95,11 +96,16 @@ class PemKeyPairLoaderContentTest {
     @DisplayName("Accepted content")
     class Accepted {
 
+        /**
+         * One case per {@link KeyType}: the exhaustive switch fails compilation when a key type is added
+         * without a fixture, so no admitted type can drop out of the loading tests unnoticed.
+         */
         static Stream<Arguments> keyPairs() {
-            return Stream.of(
-                    Arguments.of(KeyType.RSA, rsa2048),
-                    Arguments.of(KeyType.EC_P256, ecP256),
-                    Arguments.of(KeyType.ED25519, ed25519));
+            return Stream.of(KeyType.values()).map(keyType -> switch (keyType) {
+                case RSA -> Arguments.of(keyType, rsa2048);
+                case EC_P256 -> Arguments.of(keyType, ecP256);
+                case ED25519 -> Arguments.of(keyType, ed25519);
+            });
         }
 
         @ParameterizedTest(name = "{0}")
@@ -200,6 +206,27 @@ class PemKeyPairLoaderContentTest {
             var thrown = assertThrows(PemKeyPairRefusedException.class, () -> PemKeyPairLoader.load(file, policy));
 
             assertRefusal(reason, thrown, ecP256);
+        }
+
+        @Test
+        @DisplayName("Should not report a P-384 EC key as EC_P256 when the policy refuses EC")
+        void shouldNotMislabelOtherCurveAsP256() {
+            KeyPairPolicy rsaOnly = new KeyPairPolicy(EnumSet.of(KeyType.RSA), 2048);
+            byte[] p384 = pemFile(ecP384, LF).getBytes(StandardCharsets.US_ASCII);
+            byte[] p256 = pemFile(ecP256, LF).getBytes(StandardCharsets.US_ASCII);
+
+            var other = assertThrows(PemKeyPairRefusedException.class,
+                    () -> PemKeyPairLoader.loadContent(p384, rsaOnly));
+            var supported = assertThrows(PemKeyPairRefusedException.class,
+                    () -> PemKeyPairLoader.loadContent(p256, rsaOnly));
+
+            assertAll(
+                    () -> assertEquals(Reason.KEY_TYPE_NOT_ALLOWED, other.reason()),
+                    () -> assertTrue(other.detectedKeyType().isEmpty(),
+                            "an EC key on another curve must report no detected key type"),
+                    () -> assertEquals(Reason.KEY_TYPE_NOT_ALLOWED, supported.reason()),
+                    () -> assertEquals(Optional.of(KeyType.EC_P256), supported.detectedKeyType(),
+                            "a P-256 key under the same policy keeps reporting EC_P256"));
         }
 
         @Test

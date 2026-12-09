@@ -115,6 +115,8 @@ public final class BearerChallenge {
     public static final String INSUFFICIENT_USER_AUTHENTICATION = "insufficient_user_authentication";
 
     private static final String SCHEME = "Bearer";
+    private static final String PARAM_REALM = "realm";
+    private static final String PARAM_ERROR_DESCRIPTION = "error_description";
 
     private static final char DELETE = 0x007F;
 
@@ -165,7 +167,7 @@ public final class BearerChallenge {
          *                                  {@code realm} hold CR, LF, NUL, another C0 control character or DEL
          */
         public Builder realm(@Nullable String realm) {
-            this.realm = checkQuotable(realm, "realm");
+            this.realm = checkQuotable(realm, PARAM_REALM);
             return this;
         }
 
@@ -178,7 +180,7 @@ public final class BearerChallenge {
          *                                  character or DEL
          */
         public Builder errorDescription(@Nullable String errorDescription) {
-            this.errorDescription = checkQuotable(errorDescription, "error_description");
+            this.errorDescription = checkQuotable(errorDescription, PARAM_ERROR_DESCRIPTION);
             return this;
         }
 
@@ -241,11 +243,11 @@ public final class BearerChallenge {
             }
             StringBuilder value = new StringBuilder(SCHEME).append(' ');
             if (realm != null) {
-                appendQuoted(value, "realm", realm).append(", ");
+                appendQuoted(value, PARAM_REALM, realm).append(", ");
             }
             appendQuoted(value, "error", INSUFFICIENT_SCOPE);
             if (errorDescription != null) {
-                appendQuoted(value.append(", "), "error_description", errorDescription);
+                appendQuoted(value.append(", "), PARAM_ERROR_DESCRIPTION, errorDescription);
             }
             if (!scopes.isEmpty()) {
                 appendQuoted(value.append(", "), "scope", String.join(" ", scopes));
@@ -334,7 +336,7 @@ public final class BearerChallenge {
          *                                  {@code realm} hold CR, LF, NUL, another C0 control character or DEL
          */
         public UserAuthenticationBuilder realm(@Nullable String realm) {
-            this.realm = checkQuotable(realm, "realm");
+            this.realm = checkQuotable(realm, PARAM_REALM);
             return this;
         }
 
@@ -347,7 +349,7 @@ public final class BearerChallenge {
          *                                  character or DEL
          */
         public UserAuthenticationBuilder errorDescription(@Nullable String errorDescription) {
-            this.errorDescription = checkQuotable(errorDescription, "error_description");
+            this.errorDescription = checkQuotable(errorDescription, PARAM_ERROR_DESCRIPTION);
             return this;
         }
 
@@ -405,11 +407,11 @@ public final class BearerChallenge {
             }
             StringBuilder value = new StringBuilder(SCHEME).append(' ');
             if (realm != null) {
-                appendQuoted(value, "realm", realm).append(", ");
+                appendQuoted(value, PARAM_REALM, realm).append(", ");
             }
             appendQuoted(value, "error", INSUFFICIENT_USER_AUTHENTICATION);
             if (errorDescription != null) {
-                appendQuoted(value.append(", "), "error_description", errorDescription);
+                appendQuoted(value.append(", "), PARAM_ERROR_DESCRIPTION, errorDescription);
             }
             if (acrValues != null) {
                 appendQuoted(value.append(", "), "acr_values", acrValues);

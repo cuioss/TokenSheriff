@@ -44,9 +44,11 @@ import static org.junit.jupiter.api.Assertions.*;
  * blank value. Lengths stay well inside the {@value BearerChallenge#MAX_LENGTH}-character bound; the bound
  * itself is covered by its own test.
  * <p>
- * Positive controls (the round trip) are paired with negative controls: a challenge the builder refuses to
- * produce is one both parser paths refuse to read, so the two ends agree on the boundary and not only on the
- * accepted inside.
+ * Positive controls (the round trip) are paired with negative controls: the challenges the builder refuses
+ * to produce for a blank constraint, a missing constraint or an oversized header are ones both parser paths
+ * refuse to read, so the two ends agree on that boundary and not only on the accepted inside. The claim is
+ * limited to those cases: {@code max_age=-1} is read as {@code -1} by both paths and is rejected only by
+ * result verification.
  */
 @EnableTestLogger
 @EnableGeneratorController
