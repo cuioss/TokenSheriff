@@ -29,7 +29,7 @@ import java.util.Objects;
  *   <li>{@link Kind#PRE_REDEMPTION} — the request never reached the point where the authorization
  *       server processed the grant (a connection failure, a DNS failure, an SSRF-blocked target, a
  *       {@code 5xx}, or a {@code 4xx} the server attributed neither to the credential nor to the
- *       requested scope). The client has no evidence that the server judged the grant, so it keeps the
+ *       requested scope or resource). The client has no evidence that the server judged the grant, so it keeps the
  *       presented token locally and the session must be left alone. Keeping it locally is not
  *       server-side validity: a token request is a non-idempotent {@code POST}, so after a connection
  *       failure or a {@code 5xx} the server may already have rotated the token while the client never
@@ -42,7 +42,10 @@ import java.util.Objects;
  *       whether the presented token itself is still valid — the server judged the scope, not
  *       necessarily the credential — so a later refresh can still be refused as
  *       {@link Kind#CREDENTIAL_REJECTED}. The answer depends on the request, not on network
- *       conditions, so no retry of the same request will change it.</li>
+ *       conditions, so no retry of the same request will change it. A refused RFC 8707 resource
+ *       indicator ({@code invalid_target} on a client-error status) is classified here too: the server
+ *       judged the request, not the credential, so it is the same situation and no separate kind
+ *       exists for it.</li>
  *   <li>{@link Kind#CREDENTIAL_REJECTED} — the authorization server looked at the presented refresh
  *       token and declared it invalid (RFC 6749 §5.2 {@code invalid_grant} on a client-error status).
  *       Nothing was redeemed and nothing was rotated, so there is no successor and nothing to revoke —
@@ -94,12 +97,13 @@ public record RefreshFailureClassification(Kind kind, @Nullable RefreshRedemptio
         PRE_REDEMPTION,
 
         /**
-         * The authorization server refused the requested scope ({@code invalid_scope}) with an error
-         * rather than a grant, so it issued no new token and the client has no evidence that the
-         * presented refresh token was rotated. The client keeps the token locally and the session is
-         * kept; the refusal does not establish that the token is still valid server-side. Unlike
-         * {@link #PRE_REDEMPTION} the refusal is not transient: repeating the same request will not
-         * change the answer, so no retry is owed.
+         * The authorization server refused the requested scope ({@code invalid_scope}) or a requested
+         * RFC 8707 resource indicator ({@code invalid_target}) with an error rather than a grant, so it
+         * issued no new token and the client has no evidence that the presented refresh token was
+         * rotated. The client keeps the token locally and the session is kept; the refusal does not
+         * establish that the token is still valid server-side. Unlike {@link #PRE_REDEMPTION} the
+         * refusal is not transient: repeating the same request will not change the answer, so no retry
+         * is owed.
          */
         SCOPE_REFUSED,
 
@@ -154,7 +158,7 @@ public record RefreshFailureClassification(Kind kind, @Nullable RefreshRedemptio
 
     /**
      * @return the classification for a refresh the authorization server refused over the requested
-     *         scope with an error rather than a grant, keeping the presented refresh token locally (the
+     *         scope or a requested resource indicator with an error rather than a grant, keeping the presented refresh token locally (the
      *         refusal does not establish that the token is still valid server-side)
      */
     public static RefreshFailureClassification scopeRefused() {

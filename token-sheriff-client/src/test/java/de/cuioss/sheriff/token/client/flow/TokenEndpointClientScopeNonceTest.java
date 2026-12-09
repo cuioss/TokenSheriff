@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -48,9 +49,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * Pins the order of the {@code invalid_scope} classification and the RFC 9449 §8 nonce retry in
  * {@link TokenEndpointClient}: an {@code invalid_scope} answer is terminal, so it is classified before
  * the nonce retry and never retried, even when the answer also carries a valid {@code DPoP-Nonce}
- * header.
+ * header. The RFC 8707 {@code invalid_target} answer is pinned the same way.
  * <p>
- * The stub answers the first call with {@code invalid_scope} plus a {@code DPoP-Nonce} and every later
+ * The stub answers the first call with {@code invalid_scope} (or {@code invalid_target}) plus a
+ * {@code DPoP-Nonce} and every later
  * call with a plain {@code 503}. A client that retried with the nonce would surface that {@code 503} as
  * a plain {@link de.cuioss.sheriff.token.commons.error.TransportException} — in a refresh, a
  * pre-redemption failure instead of the scope refusal.
@@ -58,7 +60,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnableTestLogger
 @EnableGeneratorController
 @EnableMockWebServer
-@DisplayName("TokenEndpointClient classifies invalid_scope before the DPoP nonce retry")
+@DisplayName("TokenEndpointClient classifies invalid_scope and invalid_target before the DPoP nonce retry")
 class TokenEndpointClientScopeNonceTest {
 
     private static final KeyPair RSA_KEY_PAIR;
@@ -81,10 +83,8 @@ class TokenEndpointClientScopeNonceTest {
         moduleDispatcher.reset();
     }
 
-    @Test
-    @DisplayName("invalid_scope carrying a DPoP-Nonce is a scope refusal and is not retried with the nonce")
-    void shouldClassifyInvalidScopeBeforeTheNonceRetry(URIBuilder uriBuilder) {
-        var client = new TokenEndpointClient(ClientConfiguration.builder()
+    private static TokenEndpointClient client() {
+        return new TokenEndpointClient(ClientConfiguration.builder()
                 .issuer("https://issuer.example.com")
                 .clientId(Generators.nonBlankStrings().next())
                 .clientSecret(Generators.nonBlankStrings().next())
@@ -94,10 +94,20 @@ class TokenEndpointClientScopeNonceTest {
                 .allowInsecureHttp(true)
                 .allowLoopbackEgress(true)
                 .build());
+    }
+
+    private static SenderConstraint dpopConstraint() {
+        return SenderConstraint.dpop(new DpopProofGenerator(RSA_KEY_PAIR, "RS256"));
+    }
+
+    @Test
+    @DisplayName("invalid_scope carrying a DPoP-Nonce is a scope refusal and is not retried with the nonce")
+    void shouldClassifyInvalidScopeBeforeTheNonceRetry(URIBuilder uriBuilder) {
+        var client = client();
         String endpoint = uriBuilder.addPathSegment("token").buildAsString();
         Map<String, String> requestParams = Map.of("grant_type", "refresh_token");
         Map<String, String> requestHeaders = Map.of();
-        SenderConstraint constraint = SenderConstraint.dpop(new DpopProofGenerator(RSA_KEY_PAIR, "RS256"));
+        SenderConstraint constraint = dpopConstraint();
 
         InvalidScopeException thrown = assertThrows(InvalidScopeException.class,
                 () -> client.requestToken(endpoint, requestParams, requestHeaders, constraint),
@@ -109,7 +119,28 @@ class TokenEndpointClientScopeNonceTest {
                 () -> assertEquals(InvalidScopeException.ERROR_CODE, thrown.getErrorCode()));
     }
 
-    /** First call: {@code invalid_scope} with a nonce; every later call: a plain {@code 503}. */
+    @Test
+    @DisplayName("invalid_target carrying a DPoP-Nonce is a resource refusal and is not retried with the nonce")
+    void shouldClassifyInvalidTargetBeforeTheNonceRetry(URIBuilder uriBuilder) {
+        moduleDispatcher.firstAnswerWith(InvalidTargetException.ERROR_CODE);
+        var client = client();
+        String endpoint = uriBuilder.addPathSegment("token").buildAsString();
+        Map<String, String> requestParams = Map.of("grant_type", "refresh_token");
+        List<String> resources = List.of("https://rs.example/api");
+        Map<String, String> requestHeaders = Map.of();
+        SenderConstraint constraint = dpopConstraint();
+
+        InvalidTargetException thrown = assertThrows(InvalidTargetException.class,
+                () -> client.requestToken(endpoint, requestParams, resources, requestHeaders, constraint),
+                "an invalid_target answer is terminal, whatever else the response carries");
+
+        assertAll("resource refusal before the nonce retry",
+                () -> assertEquals(1, moduleDispatcher.getCallCounter(),
+                        "an invalid_target answer must not be retried with the DPoP nonce"),
+                () -> assertEquals(InvalidTargetException.ERROR_CODE, thrown.getErrorCode()));
+    }
+
+    /** First call: the configured refusal with a nonce; every later call: a plain {@code 503}. */
     static final class ScopeThenServerErrorDispatcher implements ModuleDispatcherElement {
 
         private static final int HTTP_BAD_REQUEST = 400;
@@ -117,12 +148,21 @@ class TokenEndpointClientScopeNonceTest {
 
         private final AtomicInteger callCounter = new AtomicInteger();
 
+        /** The RFC 6749 §5.2 error code the first answer carries. */
+        private volatile String firstErrorCode = InvalidScopeException.ERROR_CODE;
+
         int getCallCounter() {
             return callCounter.get();
         }
 
+        /** Answer the first call with {@code errorCode} instead of {@code invalid_scope}. */
+        void firstAnswerWith(String errorCode) {
+            this.firstErrorCode = errorCode;
+        }
+
         void reset() {
             callCounter.set(0);
+            firstErrorCode = InvalidScopeException.ERROR_CODE;
         }
 
         @Override
@@ -140,7 +180,7 @@ class TokenEndpointClientScopeNonceTest {
             if (callCounter.incrementAndGet() == 1) {
                 return Optional.of(new MockResponse(HTTP_BAD_REQUEST,
                         Headers.of("Content-Type", "application/json", "DPoP-Nonce", "server-nonce-1"),
-                        "{\"error\":\"invalid_scope\"}"));
+                        "{\"error\":\"" + firstErrorCode + "\"}"));
             }
             return Optional.of(new MockResponse(HTTP_UNAVAILABLE, Headers.of(), ""));
         }

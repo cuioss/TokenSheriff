@@ -101,7 +101,10 @@ import java.util.Set;
  * requested scope (RFC 6749 §5.2 {@code invalid_scope}) is raised as {@link InvalidScopeException} and
  * classified {@link RefreshFailureClassification.Kind#SCOPE_REFUSED}: no new token was issued and the
  * client has no evidence that the presented token was rotated, but repeating the request will not change
- * the answer.
+ * the answer. A {@code 4xx} refusing a requested RFC 8707 resource indicator ({@code invalid_target}) is
+ * raised as {@link InvalidTargetException} and classified {@link RefreshFailureClassification.Kind#SCOPE_REFUSED}
+ * as well: the server judged the request, not the credential, so the session is kept and no retry is
+ * owed.
  * <p>
  * The signal rides on the exception rather than on a separate observer argument deliberately:
  * {@link #refresh(ProviderMetadata, String)} stays the one overridable entry point on this
@@ -199,8 +202,10 @@ public class RefreshFlow {
      * @throws de.cuioss.sheriff.token.commons.error.TransportException if the token request fails —
      *         thrown as the {@link CredentialRejectedException} subtype when the authorization server
      *         declared the presented refresh token invalid (RFC 6749 §5.2 {@code invalid_grant} on a
-     *         {@code 4xx}), and as the {@link InvalidScopeException} subtype when it refused the requested
-     *         scope ({@code invalid_scope} on a {@code 4xx})
+     *         {@code 4xx}), as the {@link InvalidScopeException} subtype when it refused the requested
+     *         scope ({@code invalid_scope} on a {@code 4xx}), and as the {@link InvalidTargetException}
+     *         subtype when it refused a requested resource indicator (RFC 8707 {@code invalid_target} on
+     *         a {@code 4xx})
      * @throws de.cuioss.sheriff.token.validation.exception.TokenValidationException if the returned
      *         token fails validation
      * @throws ClientProtocolException if the granted scope is broader than the requested scope and
@@ -373,7 +378,8 @@ public class RefreshFlow {
      * see {@link RefreshFailureClassification}.
      * <p>
      * <strong>What it covers, and nothing else:</strong> a failure raised by
-     * {@link #refresh(ProviderMetadata, String)} or {@link #refresh(ProviderMetadata, String, List)}, a
+     * {@link #refresh(ProviderMetadata, String)}, {@link #refresh(ProviderMetadata, String, List)} or
+     * {@link #refresh(ProviderMetadata, String, List, List)}, a
      * refusal raised by {@link RefreshResultVerifier} over the returned result — a
      * {@link RedeemedValidationRefusalException} or a {@link RedeemedIdentityRefusalException}, each
      * classified {@link RefreshFailureClassification.Kind#REDEEMED} by the redemption it carries — and a
@@ -394,8 +400,10 @@ public class RefreshFlow {
      * {@link CredentialRejectedException}, a {@code 4xx} the authorization server attributed to the
      * presented credential itself, which redeemed nothing but leaves the credential dead;
      * {@link InvalidScopeException}, a {@code 4xx} refusal of the requested scope raised before any grant
-     * was applied, mapped to {@link RefreshFailureClassification.Kind#SCOPE_REFUSED} ahead of the
-     * {@code TransportException} fallback so it is never read as a transient pre-redemption fault; and
+     * was applied, and {@link InvalidTargetException}, a {@code 4xx} refusal of a requested RFC 8707
+     * resource indicator raised at the same point, both mapped to
+     * {@link RefreshFailureClassification.Kind#SCOPE_REFUSED} ahead of the {@code TransportException}
+     * fallback so neither is ever read as a transient pre-redemption fault; and
      * {@link RefreshTokenFamilyRevokedException}, the family's reuse or already-revoked refusal.
      * <p>
      * The family refusal never classifies as pre-redemption, and which session-ending kind it gets
@@ -436,7 +444,7 @@ public class RefreshFlow {
         if (failure instanceof CredentialRejectedException) {
             return RefreshFailureClassification.credentialRejected();
         }
-        if (failure instanceof InvalidScopeException) {
+        if (failure instanceof InvalidScopeException || failure instanceof InvalidTargetException) {
             return RefreshFailureClassification.scopeRefused();
         }
         if (failure instanceof RefreshTokenFamilyRevokedException revokedFamily) {

@@ -51,6 +51,11 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@link InvalidScopeException} for every grant, carrying the code and the {@code error_description};
  * a {@code 5xx}, another code or an unknown body stays a plain {@link TransportException}.
  * <p>
+ * <strong>Resource refusal:</strong> a {@code 4xx} naming exactly the RFC 8707 code {@code invalid_target}
+ * is the typed {@link InvalidTargetException}, carrying the code and the sanitized
+ * {@code error_description}; a {@code 5xx}, another spelling or an unknown body stays a plain
+ * {@link TransportException}.
+ * <p>
  * <strong>Content-Type:</strong> a body is read as JSON only when every {@code Content-Type} line
  * carries {@code application/json}. An absent, other or conflicting {@code Content-Type} on a
  * {@code 200} is a {@link RedeemedResponseException}; on an error body it is an unknown error code.
@@ -229,6 +234,100 @@ class TokenEndpointClientErrorMappingTest {
                         "only a 4xx naming exactly invalid_scope may be reported as a scope refusal"),
                 () -> assertTrue(thrown.getMessage().contains("unexpected HTTP status " + status),
                         "the failure must be the ordinary non-success outcome, but was: " + thrown.getMessage()));
+    }
+
+    @ParameterizedTest(name = "HTTP {0} invalid_target -> InvalidTargetException")
+    @CsvSource({"400", "401", "403", "422"})
+    @DisplayName("invalid_target on a 4xx is the typed resource refusal, carrying the code and the description")
+    void shouldRaiseInvalidTargetOnClientError(int status, URIBuilder uriBuilder) {
+        String description = Generators.letterStrings(16, 32).next();
+        moduleDispatcher.failWith(status,
+                "{\"error\":\"invalid_target\",\"error_description\":\"" + description + "\"}");
+
+        TransportException thrown = redeemExpectingFailure(uriBuilder, null);
+
+        InvalidTargetException targetRefusal = assertInstanceOf(InvalidTargetException.class, thrown,
+                "an invalid_target refusal must surface as the typed resource refusal, but was: " + thrown);
+        assertAll("typed resource refusal",
+                () -> assertEquals(InvalidTargetException.ERROR_CODE, targetRefusal.getErrorCode()),
+                () -> assertEquals(Optional.of(description), targetRefusal.getErrorDescription(),
+                        "the error_description must be carried on the exception"),
+                () -> assertTrue(targetRefusal.getMessage().contains("HTTP " + status),
+                        "the message must name the observed status, but was: " + targetRefusal.getMessage()),
+                () -> assertFalse(targetRefusal.getMessage().contains(description),
+                        "no part of the AS-controlled body may reach the message (CWE-117)"),
+                () -> assertFalse(targetRefusal.getMessage().contains("error_description"),
+                        "the raw body must never reach the message"),
+                () -> assertEquals(1, moduleDispatcher.getCallCounter(), "no retry without a nonce challenge"));
+    }
+
+    @Test
+    @DisplayName("an invalid_target error_description is sanitized before it is carried")
+    void shouldSanitizeInvalidTargetDescription(URIBuilder uriBuilder) {
+        String head = Generators.letterStrings(8, 16).next();
+        String tail = Generators.letterStrings(8, 16).next();
+        // The JSON escape \n decodes to a line feed, which must never be carried verbatim (CWE-117).
+        moduleDispatcher.failWith(400,
+                "{\"error\":\"invalid_target\",\"error_description\":\"" + head + "\\n" + tail + "\"}");
+
+        TransportException thrown = redeemExpectingFailure(uriBuilder, null);
+
+        InvalidTargetException targetRefusal = assertInstanceOf(InvalidTargetException.class, thrown);
+        String carried = targetRefusal.getErrorDescription().orElseThrow();
+        assertAll("sanitized description",
+                () -> assertFalse(carried.contains("\n"), "a line feed must be escaped, but was: " + carried),
+                () -> assertEquals(head + "\\n" + tail, carried,
+                        "the line feed must be rendered as an escape, keeping the rest of the text"));
+    }
+
+    @Test
+    @DisplayName("invalid_target without an error_description carries an empty description")
+    void shouldRaiseInvalidTargetWithoutDescription(URIBuilder uriBuilder) {
+        moduleDispatcher.failWith(400, "{\"error\":\"invalid_target\"}");
+
+        TransportException thrown = redeemExpectingFailure(uriBuilder, null);
+
+        InvalidTargetException targetRefusal = assertInstanceOf(InvalidTargetException.class, thrown);
+        assertEquals(Optional.empty(), targetRefusal.getErrorDescription(),
+                "an absent error_description must not be fabricated");
+    }
+
+    @ParameterizedTest(name = "HTTP {0} body={1} -> not InvalidTargetException")
+    @CsvSource(delimiter = '|', value = {
+            // A 5xx is the server reporting its own failure, whatever error body it carries.
+            "500 | {\"error\":\"invalid_target\"}",
+            "503 | {\"error\":\"invalid_target\"}",
+            // Another spelling of the code on a 4xx is not a resource refusal.
+            "400 | {\"error\":\"INVALID_TARGET\"}",
+            // No usable error code: each is an unknown, and an unknown is never a match.
+            "400 | { not json",
+            "400 | ",
+            "400 | {\"error\":\"invalid_target\",\"error\":\"invalid_target\"}"})
+    @DisplayName("a refusal outside the invalid_target allow-list stays a plain transport failure")
+    void shouldNotRaiseInvalidTargetOutsideAllowList(int status, String body, URIBuilder uriBuilder) {
+        moduleDispatcher.failWith(status, body == null ? "" : body);
+
+        TransportException thrown = redeemExpectingFailure(uriBuilder, null);
+
+        assertAll("plain non-success outcome",
+                () -> assertEquals(TransportException.class, thrown.getClass(),
+                        "the refusal must be exactly a plain TransportException, but was: " + thrown),
+                () -> assertFalse(thrown instanceof InvalidTargetException,
+                        "only a 4xx naming exactly invalid_target may be reported as a resource refusal"),
+                () -> assertTrue(thrown.getMessage().contains("unexpected HTTP status " + status),
+                        "the failure must be the ordinary non-success outcome, but was: " + thrown.getMessage()));
+    }
+
+    @Test
+    @DisplayName("an invalid_target body whose Content-Type is not application/json is an unknown error code")
+    void shouldNotClassifyInvalidTargetWithoutJsonContentType(URIBuilder uriBuilder) {
+        moduleDispatcher.withContentTypes("text/plain");
+        moduleDispatcher.failWith(400, "{\"error\":\"invalid_target\"}");
+
+        TransportException thrown = redeemExpectingFailure(uriBuilder, null);
+
+        assertEquals(TransportException.class, thrown.getClass(),
+                "a body not declared as JSON must never be read as a resource refusal, but was: " + thrown);
     }
 
     /**
