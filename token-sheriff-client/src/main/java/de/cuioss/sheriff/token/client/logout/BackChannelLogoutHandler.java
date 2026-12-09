@@ -38,8 +38,8 @@ import java.util.Optional;
  * </ul>
  * The validator owns the replay guard ({@code VALIDATION-10.5}); this handler adds no {@code jti} memory
  * and no capacity or window setting of its own. Receiving the logout request over HTTP and looking up and
- * ending the selected sessions stay with the caller. The handler does not log and returns no text taken
- * from the token.
+ * ending the selected sessions stay with the caller. The handler does not log. A refusal carries only the
+ * failed check; the selector of an accepted token carries its issuer and its {@code sid} or {@code sub}.
  * <p>
  * This class is thread-safe because the validator it holds is.
  *

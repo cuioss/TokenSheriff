@@ -423,8 +423,7 @@ voluntary claim: a value that is neither a number nor mapped in the realm's ACR-
 skipped with the warning _"Requested acr value … is not a number and it is not mapped in the ACR-To-Loa
 mappings of realm or client"_, and the browser flow continues to the login page with no error event. No
 refusal exists to observe, so the spec does not assert one. The client's own refusal of a step-up whose
-`acr` does not satisfy the challenge is covered by `StepUpSpecIT` and the unit tests of
-`StepUpResultVerifier`.
+`acr` does not satisfy the challenge is covered by the unit tests of `StepUpResultVerifier`.
 
 ==== Key Points
 
