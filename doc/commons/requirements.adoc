@@ -265,15 +265,31 @@ leak stack traces, internal identifiers, upstream URLs, or credential material.
 * Source: https://www.rfc-editor.org/rfc/rfc9457#section-3[RFC 9457 §3] (member semantics), https://www.rfc-editor.org/rfc/rfc9700[RFC 9700 §4] (information disclosure).
 
 [#COMMONS-14]
-=== COMMONS-14: Printable-ASCII rendering of untrusted text
+=== COMMONS-14: Sanitised rendering of untrusted text
 
-Untrusted text bound for a sink that must carry printable ASCII only MUST be rendered by the one
-commons-layer sanitiser, `ErrorTextSanitizer`, through its printable-ASCII form
-`escapeNonPrintableAscii(value, maxLength, truncationMarker)`: every character outside U+0020 to
-U+007E, and the backslash itself, is written as an upper-case backslash-`u` four-digit escape, the
-value is cut to `maxLength` source characters before escaping, and a cut is marked. No second
-sanitiser is introduced
+Untrusted text bound for a log line, a message or another sink MUST be rendered by the one
+commons-layer sanitiser, `ErrorTextSanitizer`. No second sanitiser is introduced
 (xref:../adr/0022-A_flow_context_is_single-use_and_untrusted_text_is_sanitised_by_one_commons-layer_utility.adoc[ADR-0022]).
+
+* *Unsafe set.* Every entry point treats the same characters as unsafe: the C0 control characters,
+  DEL, the C1 control characters, the Unicode line separators U+2028 and U+2029, the bidirectional
+  controls, every other format character of general category `Cf` (BMP and supplementary) and every
+  unpaired surrogate. The default form `sanitize(value)` escapes them; the replacing form
+  `sanitize(value, replacement, maxLength, truncationMarker)` replaces each unsafe UTF-16 unit.
+
+* *Printable-ASCII form.* For a sink that must carry printable ASCII only,
+  `escapeNonPrintableAscii(value, maxLength, truncationMarker)` writes every character outside
+  U+0020 to U+007E, and the backslash itself, as an upper-case backslash-`u` four-digit escape; the
+  value is cut to `maxLength` source characters before escaping, and a cut is marked.
+
+* *Unicode-preserving form.* For a sink that should stay readable in any language,
+  `escapePreservingUnicode(value, maxLength, truncationMarker)` escapes the unsafe set and the
+  backslash as upper-case backslash-`u` escapes and keeps every other character, umlauts, CJK and
+  emoji included.
+
+* *Cause chain.* `renderCauseChain(throwable)` renders an exception and its causes as one bounded,
+  cycle-safe line through the Unicode-preserving form.
+
 See xref:specification/error-model.adoc#printable_ascii_escape[Error-model specification].
 
 * Source: https://cwe.mitre.org/data/definitions/117.html[CWE-117] (improper output neutralization for logs).
