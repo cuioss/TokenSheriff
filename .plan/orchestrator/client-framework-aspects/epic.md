@@ -63,7 +63,7 @@ claims did not hold.
     `flow/InsufficientScopeChallengeParser.java`, `dpop/`, `auth/PemKeyPairLoader.java`, `internal/JsonEscaper.java`;
     `corpus cross-check`, 2026-12-07). PLAN-18 and PLAN-19 therefore declare `Depends on: PLAN-14`.
 - **Release 0.9.11 progress (2026-12-09):** shipped PLAN-14 (#975), PLAN-16 (#977), PLAN-17 (#978, ADR-0032),
-  PLAN-18 (#980, `landings/PLAN-18.md`); left: PLAN-19, PLAN-02, PLAN-11.
+  PLAN-18 (#980, `landings/PLAN-18.md`), PLAN-19 (#982, `landings/PLAN-19.md`); left: PLAN-02, PLAN-11.
 - **Release 0.9.11 (operator, 2026-12-07).** The next release ships PLAN-14, PLAN-16, PLAN-17, PLAN-18, PLAN-19,
   PLAN-02 and PLAN-11: none of them waits for ADR-0033. PLAN-17 (JWKS publish rule) is the security item; it
   declares 4 shared files with PLAN-14 (`doc/LogMessages.adoc` and `doc/developer/test-impl-mapping.adoc`, which it only appends to; `doc/adr/`; `doc/validation/requirements.adoc`); the operator accepted running both together on 2026-12-07. PLAN-01 (the ADR) may also run in this window,
@@ -294,6 +294,19 @@ claims did not hold.
     `-001` and `-002`, both for `plan-marshall:phase-3-outline`; the lessons store refused them as a wrong-store filing
     and the override was denied. The route used for plan-marshall defects on 2026-12-08 (the plan-marshall `lessons-routing`
     epic) is the open option; see Open Defects.
+- 2026-12-09 — **PLAN-19 shipped (#982, `8acd9d22`); inbox drained (8 messages from `sanitiser-hardening-and-json-escaping`).**
+  The landing was corroborated against git, the CI abstraction (25 of 25 checks pass) and a `review-gate` re-read, and
+  read on three layers (`landings/PLAN-19.md`): no blocker; the one major is a spec flaw (the Done-when "existing tests
+  unchanged" contradicts widening to every `Cf` character, because U+206A..206F were a pinned kept neighbour, so three
+  existing test files were edited), the one layer-3 defect is a minor (`renderCauseChain` lets a throwing
+  `getMessage()` / `getCause()` escape). Four documents stayed stale (ADR-0022 Decision, `token-decryption.adoc:214`,
+  `doc/commons/README.adoc:73`, `doc/commons/architecture.adoc` helper table) and are kept in the landing record.
+  Candidate lessons: `-005` → lesson `2026-12-09-13-001` (token-sheriff-validation); discarded `-002` (recurrence of
+  `2026-11-17-06-001`, a `weakened_test` on a test-class rename), `-006` (the `--path` flag is not declared on
+  `architecture search`; recurrence of never-invent-flags) and `-007` (unverified: its own text says the call was not
+  re-derived and the plan workspace is gone); held `-001`, `-003`, `-004` (plan-marshall-owned, see Open Defects).
+  Two claims of the spec persisted `corroborated`. PLAN-02 and PLAN-11 each share files with the plan that just
+  shipped, so the weight-2 overlap that was expected against running PLAN-19 is gone.
 
 ## Consumer hand-off notes
 
@@ -359,6 +372,18 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
     `PemKeyPairRefusedException.Reason`, and `JwkPublicMembers.requireP256Curve` (now public).
   - A hand-built publishable JWK → `PublishableJwk` (CLIENT-33). It checks `alg` against the key family but not `use`/`alg`
     consistency or RSA key strength (PLAN-18 L3-4).
+- **API Sheriff, deletable once 0.9.11 is released** (PLAN-19, #982, `landings/PLAN-19.md`):
+  - `RuleSupport.renderForMessage` and its escaped cause chain → `ErrorTextSanitizer.escapePreservingUnicode(String, int,
+    String)` and `renderCauseChain(Throwable)`. ⚠ Three differences to accept first: the library escapes every `Cf`
+    character, so ZWJ/ZWNJ (U+200C/200D), the soft hyphen and U+0600..0605 render as `\u200C` etc. in Persian, Indic and
+    Arabic text and in emoji ZWJ sequences (PLAN-19 L1-5); it escapes the backslash as `\u005C`, so a Windows path in a
+    message reads `C:\u005CUsers`; and the cause chain is one line of `SimpleName: message` joined by ` <- `, with the
+    class name escaped too. A `getMessage()` that throws propagates out of `renderCauseChain` (PLAN-19 L3-1).
+  - Every `Character.FORMAT` character and every unpaired surrogate is now escaped by the existing `sanitize` entry points
+    (U+206A..206F moved from kept to escaped); invisible characters outside `Cf` (Hangul fillers, U+2800, variation
+    selectors) are still not.
+  - `JsonStringEscaper` (public, `validation.util`) replaces the client's package-private `JsonEscaper`; output is
+    byte-identical.
 
 ## Open Defects
 
@@ -383,12 +408,24 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   --pr-number 980` re-read on 2026-12-09 (0 / 0 / 0, `merge_allowed`, `all_handled`); `review_body_findings_handled` was not
   re-verified against `finding:` lines (a lifecycle plan has no progress file). The merge head's Sonar figure is the PR
   head's (`5ea3fe14`, 0), not re-read. Kept for one cycle as a record, then archived at the next `condense`.
-- **Two candidate lessons for `plan-marshall:phase-3-outline` are held in `inbox/` (2026-12-09).**
+- **PLAN-19 landing came in incomplete (`sanitiser-hardening-and-json-escaping-008.md`, missing
+  `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, `sonar_open_new_issues`;
+  2026-12-09).** The lifecycle publishes none of the four, so the lane wrote `unknown`. Settled for the first three by
+  the `runbook_lane review-gate --pr-number 982` re-read at 13:34Z (0 / 0 / 0, `merge_allowed`, `all_handled`);
+  `review_body_findings_handled` was not re-verified (the plan's progress file is gone), and the review bodies themselves
+  named 3 and 1 findings, all dispositioned on their threads before the merge. The Sonar figure is the lane's own
+  narrative (0 new-code issues), not re-read. Kept for one cycle as a record, then archived at the next `condense`.
+- **Five candidate lessons for plan-marshall are held in `inbox/` (2026-12-09).** From PLAN-18:
   `challenge-parser-and-key-material-seams-001.md` (a deliverable that adds requirement ids names every document that
-  enumerates the range) and `-002.md` (a documentation deliverable declares the documentation module). The lessons store
-  here refuses them as a wrong-store filing, and filing with `--allow-foreign-store` was denied. Needs the operator: file
-  them here anyway, or route them to plan-marshall through the `lessons` verb as on 2026-12-08. They stay `live` in the
-  inbox until then, so every drain lists them again; retire when consumed.
+  enumerates the range) and `-002.md` (a documentation deliverable declares the documentation module), both for
+  `plan-marshall:phase-3-outline`. From PLAN-19: `sanitiser-hardening-and-json-escaping-001.md` (a rebase onto a moved
+  `main` invalidates a delete-or-rename consumer sweep and per-deliverable build results; owner: the finalize rebase
+  step and the verification-freshness check), `-003.md` (a change to a shared sanitiser contract sweeps Javadoc text that
+  lists the old set, not only the in-scope callers; `phase-3-outline`) and `-004.md` (plan documents write invisible
+  characters as visible escapes or code points; `phase-3-outline`). The lessons store here refuses them as a wrong-store
+  filing, and filing with `--allow-foreign-store` was denied. Needs the operator: file them here anyway, or route them to
+  plan-marshall through the `lessons` verb as on 2026-12-08 (the 2026-11-24 precedent filed twelve into that repository's
+  `lessons-routing` inbox). They stay `live` in the inbox until then, so every drain lists them again; retire when consumed.
 
 Digest of the settled entries (`history.md:312-367`):
 
