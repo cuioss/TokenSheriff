@@ -23,6 +23,9 @@ import java.io.Serial;
  * A pushed authorization request (RFC 9126) was asked for, but the provider metadata advertises no
  * {@code pushed_authorization_request_endpoint}. It is raised by
  * {@link AuthorizationCodeFlow#authorizePushed(de.cuioss.sheriff.token.client.discovery.ProviderMetadata,
+ * de.cuioss.sheriff.token.client.auth.ClientAuthentication, AuthorizationRequestOptions)} and by
+ * {@link StepUpHandler#initiatePushed(de.cuioss.sheriff.token.client.config.ClientConfiguration,
+ * de.cuioss.sheriff.token.client.discovery.ProviderMetadata, StepUpChallengeParser.StepUpChallenge,
  * de.cuioss.sheriff.token.client.auth.ClientAuthentication, AuthorizationRequestOptions)} before any HTTP
  * request; there is no fallback to a front-channel request.
  * <p>

@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Drives the interactive OpenID Connect {@code authorization_code} flow with PKCE {@code S256}
@@ -241,10 +242,52 @@ public class AuthorizationCodeFlow {
         Objects.requireNonNull(metadata, MSG_METADATA_NULL);
         Objects.requireNonNull(clientAuthentication, "clientAuthentication must not be null");
         Objects.requireNonNull(options, "options must not be null");
+        return pushAuthorizationRequest(configuration, metadata, () -> FlowContext.create(requireRedirectUri()),
+                authorizationRequestBuilder, parClient, clientAuthentication, options);
+    }
+
+    /**
+     * The one push-and-compose implementation of a pushed authorization request (RFC 9126), shared by
+     * {@link #authorizePushed(ProviderMetadata, ClientAuthentication, AuthorizationRequestOptions)} and
+     * {@link StepUpHandler#initiatePushed}.
+     * <p>
+     * The PAR endpoint is looked up first, so a missing endpoint is refused before the flow context is
+     * minted and before any HTTP request; there is no fallback to a front-channel request. The context
+     * is then minted, the parameters are built and pushed, and the returned URL carries only
+     * {@code client_id} and the issued {@code request_uri}.
+     *
+     * @param configuration               the client configuration; must not be {@code null}
+     * @param metadata                    the resolved provider metadata; must not be {@code null}
+     * @param contextFactory              mints the flow context once the PAR endpoint is known to exist;
+     *                                    must not be {@code null}
+     * @param authorizationRequestBuilder the builder producing the pushed parameters; must not be
+     *                                    {@code null}
+     * @param parClient                   the PAR transport; must not be {@code null}
+     * @param clientAuthentication        the client authentication to present at the PAR endpoint; must
+     *                                    not be {@code null}
+     * @param options                     the per-call options; must not be {@code null}
+     * @return the authorization redirect (URL carrying {@code client_id} and {@code request_uri} + the
+     *         minted flow context)
+     * @throws PushedAuthorizationEndpointMissingException if the AS advertises no PAR endpoint; raised
+     *                               before the context is minted and before any HTTP request
+     * @throws IllegalArgumentException whatever {@code contextFactory} raises — for example when the
+     *                               client declares no redirect URI
+     * @throws ClientProtocolException if {@code parameters(...)} refuses the metadata: no authorization
+     *                               endpoint, a non-TLS authorization endpoint, or no PKCE {@code S256}
+     * @throws IllegalStateException if the metadata carries no authorization endpoint after
+     *                               {@code parameters(...)} returned
+     * @throws de.cuioss.sheriff.token.commons.error.TransportException if
+     *         {@link ParClient#pushAuthorizationRequest} fails: the PAR request fails, the response is not
+     *         successful or not JSON, its body cannot be parsed, or it carries no {@code request_uri}
+     */
+    static AuthorizationRedirect pushAuthorizationRequest(ClientConfiguration configuration,
+            ProviderMetadata metadata, Supplier<FlowContext> contextFactory,
+            AuthorizationRequestBuilder authorizationRequestBuilder, ParClient parClient,
+            ClientAuthentication clientAuthentication, AuthorizationRequestOptions options) {
         String parEndpoint = metadata.getPushedAuthorizationRequestEndpoint()
                 .orElseThrow(() -> new PushedAuthorizationEndpointMissingException(
                         "provider metadata is missing the pushed authorization request endpoint"));
-        FlowContext context = FlowContext.create(requireRedirectUri());
+        FlowContext context = contextFactory.get();
         Map<String, String> parameters = authorizationRequestBuilder.parameters(configuration, metadata, context,
                 options);
         // parameters(...) has already refused metadata without an authorization endpoint (or with a

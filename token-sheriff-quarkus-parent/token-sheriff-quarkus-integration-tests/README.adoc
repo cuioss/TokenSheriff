@@ -16,6 +16,7 @@ Integration tests for the Token-Sheriff Quarkus extensions with native container
 * **External Test**: `10443` (Docker mapped port)
 * **Keycloak External**: `1443` (Docker mapped HTTPS port)
 * **Retry Probe External**: `10444` (Docker mapped HTTPS port of the second application container, see xref:#_retry_probe[])
+* **Back-Channel Logout Sink**: `127.0.0.1:1081` (Docker mapped plain-HTTP port, loopback only, see xref:#_back_channel_logout_receiver[])
 
 == Features
 
@@ -191,7 +192,8 @@ token-sheriff-quarkus-integration-tests/
 │   │                          # @BearerAuth variants, client-engine native endpoint)
 │   ├── resources/application.properties
 │   └── docker/                # Dockerfile.native.distroless, Dockerfile.native.jfr,
-│                              # certificates/, keycloak/ realms, zitadel/, health-check.sh
+│                              # certificates/, keycloak/ realms, zitadel/, health-check.sh,
+│                              # backchannel-sink/ (CGI of the back-channel logout sink)
 ├── src/test/java/de/cuioss/sheriff/token/integration/
 │   │                          # *SpecIT / *IT specifications by feature package
 │   └── {api,bearer,client,error,health,security,token}/
@@ -230,7 +232,7 @@ Tests use `@ParameterizedTest` with `@MethodSource` to run against multiple OIDC
 * **bearer/BearerAuthSpecIT**: Bearer token producers and interceptors (Keycloak-only — requires ROLES, GROUPS, CUSTOM_SCOPES)
 * **security/DpopSpecIT**: DPoP RFC 9449 validation (parameterized over DPoP-capable providers)
 * **security/JweDecryptionSpecIT**: JWE RFC 7516 decryption (parameterized over JWE-capable providers)
-* `client/**`: Client-engine specs against a real Keycloak — discovery (`DiscoverySpecIT`), client authentication with the `client_credentials` grant (`ClientAuthSpecIT`), authorization-code + PKCE (`AuthCodePkceSpecIT`), mix-up defence (`MixUpSpecIT`), PAR (`ParSpecIT`), userinfo (`UserInfoSpecIT`), DPoP-bound tokens (`DpopBoundSpecIT`), a DPoP-constrained code exchange and refresh through a mapped back-channel origin (`DpopBackChannelOriginSpecIT`, see xref:#_back_channel_origin_spec[]), RP-initiated logout (`LogoutSpecIT`), step-up (`StepUpSpecIT`), the RFC 6750 `insufficient_scope` challenge parser consumed from outside the client module, with no Keycloak flow (`InsufficientScopeChallengeSpecIT`, CLIENT-17), the native executable's classification of an `invalid_grant` refusal and of a `cnf.jkt` mismatch (`ClientNativeImageSpecIT`, CLIENT-30), the full-flow E2E (`FullFlowE2EIT`), and the refresh specs (`Refresh*SpecIT`) — among them refresh with rotation through the production `RefreshFlow` (`RefreshProductionPathSpecIT`) and the refusal of an unknown and of a revoked refresh token (`RefreshErrorPathSpecIT`)
+* `client/**`: Client-engine specs against a real Keycloak — discovery (`DiscoverySpecIT`), client authentication with the `client_credentials` grant (`ClientAuthSpecIT`), authorization-code + PKCE (`AuthCodePkceSpecIT`), mix-up defence (`MixUpSpecIT`), PAR (`ParSpecIT`), userinfo (`UserInfoSpecIT`), DPoP-bound tokens (`DpopBoundSpecIT`), a DPoP-constrained code exchange and refresh through a mapped back-channel origin (`DpopBackChannelOriginSpecIT`, see xref:#_back_channel_origin_spec[]), RP-initiated logout (`LogoutSpecIT`), back-channel logout tokens that Keycloak signs and delivers, mapped to session selectors (`BackChannelLogoutSpecIT`, CLIENT-35, see xref:#_back_channel_logout_receiver[]), step-up (`StepUpSpecIT`), step-up initiated through a pushed authorization request (`PushedStepUpSpecIT`, CLIENT-34), the RFC 6750 `insufficient_scope` challenge parser consumed from outside the client module, with no Keycloak flow (`InsufficientScopeChallengeSpecIT`, CLIENT-17), the native executable's classification of an `invalid_grant` refusal and of a `cnf.jkt` mismatch (`ClientNativeImageSpecIT`, CLIENT-30), the full-flow E2E (`FullFlowE2EIT`), and the refresh specs (`Refresh*SpecIT`) — among them refresh with rotation through the production `RefreshFlow` (`RefreshProductionPathSpecIT`) and the refusal of an unknown and of a revoked refresh token (`RefreshErrorPathSpecIT`)
 * **health/HealthCheckIntegrationIT**: Health endpoint validation
 * **health/HealthCheckResponsivenessIT**: Health endpoint responsiveness testing
 * **api/ApiValidationSpecIT**: API input validation (provider-independent)
@@ -356,7 +358,7 @@ All four realms are automatically imported into Keycloak during container startu
 
 ==== Docker Networking Configuration
 
-The integration tests use HTTPS throughout with proper certificate validation:
+The integration tests reach Keycloak over HTTPS with proper certificate validation:
 
 * **Public authority**: Keycloak runs with `KC_HOSTNAME=https://localhost:1443`, so every URL it emits — the issuer, the discovery-advertised endpoints, the login-page form action and redirects — names `https://localhost:1443`, whichever side of the port mapping a request arrives from. `hostname-backchannel-dynamic` is deliberately not set.
 * **External access**: Tests run on the CI runner and reach Keycloak at `localhost:1443` (Docker HTTPS port mapping `1443:8443`), the same authority Keycloak advertises.
@@ -385,9 +387,47 @@ compares `htu` with the URL of the request it received and refuses a proof that 
 with `invalid_dpop_proof`. See
 link:../../doc/adr/0015-DPoP_htu_names_the_back-channel_URL_actually_contacted.adoc[ADR-0015].
 
+[#_back_channel_logout_receiver]
+==== Back-Channel Logout Receiver (`BackChannelLogoutSpecIT`)
+
+`BackChannelLogoutSpecIT` needs Keycloak to deliver a logout token where the test can read it. A
+listener in the test JVM does not work everywhere: on WSL2 with Rancher Desktop, `host.docker.internal`
+resolves to the VM bridge and Keycloak's connection is refused. The receiver therefore runs inside the
+compose network as the service `backchannel-sink`: BusyBox httpd, taken from the already pinned
+Prometheus image, with the one CGI script `src/main/docker/backchannel-sink/cgi-bin/logout`.
+
+* **Delivery**: the spec registers `http://backchannel-sink:8080/cgi-bin/logout?client=<clientId>` as
+  each client's back-channel logout URL. Keycloak reaches the sink by service name, and the sink stores
+  each POSTed form body as one line for that client.
+* **Read-back**: the test-scope support class `BackChannelLogoutReceiver` reads the stored lines with a
+  `GET` on `http://127.0.0.1:1081/cgi-bin/logout?client=<clientId>` and extracts the `logout_token`
+  value. The client ids are run-unique, so runs that share the stack do not see each other's tokens.
+* **Plain HTTP**: the sink is plain HTTP inside the compose network. This is a test-scope exception to
+  the HTTPS-throughout posture below, because the sink has no certificate that Keycloak trusts. It holds
+  only logout tokens of test sessions, keeps them on the container's tmpfs, publishes its port on the
+  loopback interface only (`127.0.0.1:1081`) and logs no token value.
+* **Ephemeral clients**: the spec's two confidential clients, one that asks for `sid` in the logout
+  token and one that does not, are created per run through the Keycloak admin API
+  (`KeycloakAdminSupport`) and deleted after it. They are not imported with the `integration` realm.
+
+[#_pushed_step_up_spec]
+==== Pushed Step-Up (`PushedStepUpSpecIT`)
+
+`PushedStepUpSpecIT` pushes a step-up request through the PAR endpoint and completes it with a login.
+Keycloak answers the `client_id` + `request_uri` URL at the authorization endpoint with a same-origin
+`302` to its `login-actions/authenticate` page, so the spec follows same-origin redirects before it
+expects the login form, as `PushedAuthorizationFlowSpecIT` does.
+
+The spec has no case for an `acr_values` that Keycloak cannot meet. Keycloak treats `acr_values` as a
+voluntary claim: a value that is neither a number nor mapped in the realm's ACR-to-LoA mapping is
+skipped with the warning _"Requested acr value … is not a number and it is not mapped in the ACR-To-Loa
+mappings of realm or client"_, and the browser flow continues to the login page with no error event. No
+refusal exists to observe, so the spec does not assert one. The client's own refusal of a step-up whose
+`acr` does not satisfy the challenge is covered by the unit tests of `StepUpResultVerifier`.
+
 ==== Key Points
 
-1. **HTTPS enforcement**: All communication uses HTTPS with certificate validation
+1. **HTTPS enforcement**: Application and Keycloak traffic uses HTTPS with certificate validation. The test-scope back-channel logout sink uses plain HTTP (xref:#_back_channel_logout_receiver[Back-Channel Logout Receiver])
 2. **One public authority**: Every realm's issuer identifier is `https://localhost:1443/realms/<realm>`; the application container fetches JWKS over the Docker-internal `keycloak:8443`
 3. **Certificate trust**: Application trusts Keycloak certificates via configured truststore
 4. **Token validation**: JWT issuer claims match the configured issuer identifiers
@@ -537,7 +577,7 @@ curl -k https://localhost:1443/realms/benchmark/.well-known/openid-configuration
 
 * Self-signed certificates for testing only
 * Keycloak realms with test users
-* HTTPS enforced throughout the stack
+* Application and Keycloak traffic uses HTTPS. Some test services use plain HTTP, among them the test-scope back-channel logout sink (see xref:#_back_channel_logout_receiver[])
 
 == Standards Compliance
 

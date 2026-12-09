@@ -8,7 +8,8 @@
 == Overview
 
 _Realizes xref:../requirements.adoc#CLIENT-12[CLIENT-12], xref:../requirements.adoc#CLIENT-13[CLIENT-13],
-xref:../requirements.adoc#CLIENT-17[CLIENT-17] and xref:../requirements.adoc#CLIENT-31[CLIENT-31].
+xref:../requirements.adoc#CLIENT-17[CLIENT-17], xref:../requirements.adoc#CLIENT-31[CLIENT-31],
+xref:../requirements.adoc#CLIENT-34[CLIENT-34] and xref:../requirements.adoc#CLIENT-35[CLIENT-35].
 See xref:../threat-model.adoc[Threat Model], xref:../best-practices.adoc[Best Practices] and
 xref:../architecture.adoc[Architecture]._
 
@@ -99,6 +100,7 @@ step-up parsing paths.
 
 * Source: https://www.rfc-editor.org/rfc/rfc9110#section-11.6.1[RFC 9110 §11.6.1], https://www.rfc-editor.org/rfc/rfc9470#section-3[RFC 9470 §3].
 
+[[_the_auth_time_freshness_check]]
 === The `auth_time` freshness check
 
 The `max_age` check compares `auth_time` with the current time, read from an injectable clock
@@ -115,6 +117,45 @@ rejected when it is older than `max_age` plus a clock-skew allowance:
 A challenge whose `max_age` is negative is rejected (fail-closed) before this arithmetic runs,
 whatever the `auth_time` and the allowance: a negative `max_age` is no meaningful bound, and
 evaluating it would let the allowance widen it into an accepting one.
+
+[[_step_up_session_seams]]
+=== Session seams: subject binding, stored-session verification, pushed initiation
+
+A session layer above the engine completes a step-up for *its own* session. Three seams serve it
+(xref:../requirements.adoc#CLIENT-34[CLIENT-34]).
+
+*Subject binding.* `StepUpResultVerifier.verify(StepUpChallenge, IdTokenContent, String
+expectedIssuer, String expectedSubject)` binds the elevated ID token to the session it raises.
+Every argument must be non-`null`. The ID token's `iss` is compared with the expected issuer and its
+`sub` with the expected subject, each in constant time over the UTF-8 bytes; a mismatch on either,
+or an absent `sub`, is refused with `StepUpSubjectMismatchException`, a `ClientProtocolException`
+subtype whose message names no claim value. Only then does the two-argument
+`verify(StepUpChallenge, IdTokenContent)` run, unchanged — so the `acr` / `auth_time` rules above,
+and any subclass override of that method, still apply. A step-up completed by another user can
+therefore never elevate the session.
+
+*Stored-session verification.* `StepUpResultVerifier.verifyStoredSession(StepUpChallenge, acr,
+authTime)` checks an `acr` and `auth_time` the session already holds against a new challenge, so a
+session that already satisfies it is not stepped up again. It shares one implementation with the
+ID-token path and applies the same fail-closed rules: blank or unparseable `acr_values` can never be
+met, a negative `max_age` is refused, an absent or blank `acr` against an `acr_values` constraint and
+an absent `auth_time` against a `max_age` constraint are refused, and the `max_age` plus clock-skew
+limit (xref:#_the_auth_time_freshness_check[The `auth_time` freshness check]) and its saturating
+age arithmetic are the same. A challenge with no constraint passes for any stored values, absent
+ones included.
+
+*Pushed initiation.* `StepUpHandler.initiatePushed(ClientConfiguration, ProviderMetadata,
+StepUpChallenge, ClientAuthentication, AuthorizationRequestOptions)` mints the same fresh step-up
+context as `initiate` — the challenge's `acr_values` and `max_age`, PKCE, `state` and `nonce` — but
+pushes the parameters through the PAR client (xref:../requirements.adoc#CLIENT-10[CLIENT-10]) over
+the authenticated back channel, the same push `AuthorizationCodeFlow.authorizePushed` uses. The
+returned `StepUpRequest` carries a URL with only `client_id` and the issued `request_uri`, so no
+step-up parameter reaches the front channel. When the authorization server advertises no
+`pushed_authorization_request_endpoint` the call is refused with
+`PushedAuthorizationEndpointMissingException` before any HTTP request; it never falls back to a
+front-channel request. The `initiate` entry points are unchanged and never push.
+
+* Source: https://www.rfc-editor.org/rfc/rfc9470[RFC 9470], https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[OIDC Core §3.1.3.7], https://www.rfc-editor.org/rfc/rfc9126[RFC 9126].
 
 [[_insufficient_scope_challenge]]
 == The `insufficient_scope` challenge (RFC 6750)
@@ -205,10 +246,67 @@ RP-initiated logout *triggering* (above) and token revocation are the in-scope b
 blocks. *Front-channel / back-channel logout receivers* and the *Session-Management iframe*
 are browser-session concerns owned by the BFF application, not this engine
 (xref:../requirements.adoc#CLIENT-24[CLIENT-24]). A BFF that implements the back-channel logout
-receiver endpoint validates the received logout token with the `token-sheriff-validation`
-logout-token validator (xref:../../validation/requirements.adoc#VALIDATION-10.4[VALIDATION-10.4]).
+receiver endpoint passes the received logout token, unvalidated, to the engine's handler
+(xref:#_back_channel_logout_session_selector[Back-channel logout session selector]). The handler
+validates it with the `token-sheriff-validation` logout-token validator
+(xref:../../validation/requirements.adoc#VALIDATION-10.4[VALIDATION-10.4]) and maps it to the
+sessions to end. The receiver does not validate the token first, because a second validation of the
+same token is refused as a replay.
 
 * Source: https://openid.net/specs/openid-connect-rpinitiated-1_0.html[OpenID Connect RP-Initiated Logout 1.0], https://www.rfc-editor.org/rfc/rfc7009[RFC 7009] (revocation), https://www.rfc-editor.org/rfc/rfc9700#section-4.1[RFC 9700 §4.1] (open-redirect defence).
+
+[[_back_channel_logout_session_selector]]
+== Back-channel logout session selector
+
+When the IdP ends a session it POSTs a logout token to the receiver endpoint of every client that
+took part (OpenID Connect Back-Channel Logout 1.0). The receiver endpoint and the session store stay
+with the caller; what the engine publishes is the step between them — which sessions a received token
+ends (xref:../requirements.adoc#CLIENT-35[CLIENT-35], xref:../threat-model.adoc#T-LOGOUT[T-LOGOUT]).
+
+=== Types
+
+[cols="1,3", options="header"]
+|===
+| Type | Role
+
+| `BackChannelLogoutHandler`
+| Built over a caller-built `LogoutTokenValidator`. `handle(String)` validates one raw token through
+  that validator, exactly once, and maps the outcome. It holds no state of its own and is
+  thread-safe because the validator is.
+
+| `BackChannelLogoutResult`
+| Either *accepted*, carrying a `LogoutSessionSelector`, or *refused*, carrying the
+  `LogoutTokenCheck` the validator refused the token with — never both. `isAccepted()`,
+  `getSelector()` and `getFailedCheck()` read it.
+
+| `LogoutSessionSelector`
+| A sealed interface naming the sessions to end, by issuer: `BySession(issuer, sessionId)` or
+  `BySubject(issuer, subject)`.
+|===
+
+=== Mapping
+
+. The handler passes the token to `LogoutTokenValidator.validate`
+  (xref:../../validation/requirements.adoc#VALIDATION-10.4[VALIDATION-10.4]).
+. A refused token yields a refused result whose check is the validator's own, passed through
+  unchanged, and no selector. An absent or blank token is refused like any other the validator
+  refuses (as `SIGNATURE`).
+. An accepted token carrying `sid` yields `BySession` — that one session of the issuer.
+. An accepted token without `sid` yields `BySubject` — every session of the issuer that belongs to
+  the `sub`.
+
+The caller looks the selected sessions up and ends them.
+
+=== Replay and logging
+
+The replay defence is the validator's `jti` guard
+(xref:../../validation/requirements.adoc#VALIDATION-10.5[VALIDATION-10.5]); a replayed token comes back
+as a refused result carrying `REPLAYED`. The handler adds no second `jti` memory and no capacity or
+window setting of its own: one validator, shared by every receiver thread, is the one replay memory.
+The handler does not log, and neither the result nor a selector renders a claim value in its string
+form — they name only the outcome or the selector kind.
+
+* Source: https://openid.net/specs/openid-connect-backchannel-1_0.html#LogoutToken[OpenID Connect Back-Channel Logout 1.0 §2.4], https://openid.net/specs/openid-connect-backchannel-1_0.html#Validation[§2.6].
 
 == Adversarial coverage
 
@@ -218,7 +316,11 @@ tests. The tests assert the redirect the engine builds (`id_token_hint`, the exa
 `post_logout_redirect_uri`, `state`), and the revocation of held tokens is covered by the
 revocation and lifecycle tests (xref:../requirements.adoc#CLIENT-29[CLIENT-29]). Step-up
 is exercised by driving an `insufficient_user_authentication` challenge and asserting the
-re-driven `acr` / `auth_time` verification. The full unit + integration coverage and the
+re-driven `acr` / `auth_time` verification. The session seams are covered by
+`StepUpResultVerifierSubjectBindingTest`, `StepUpResultVerifierStoredSessionTest` and
+`StepUpHandlerPushedTest`, and against a real Keycloak by `PushedStepUpSpecIT`; the back-channel
+logout selector by `BackChannelLogoutHandlerTest`, and against logout tokens Keycloak signs and
+delivers by `BackChannelLogoutSpecIT`. The full unit + integration coverage and the
 `CLIENT-N` → threat → test traceability are specified in xref:test-strategy.adoc[Test strategy].
 
 == See also
