@@ -288,12 +288,19 @@ neither has asked for and that would have to stay out of validation's supply cha
 
 === Q8: CSRF model and logout proof
 
-*Decision.* For unsafe methods the `Origin` check against the trusted origins, or `Sec-Fetch-Site: same-origin`,
-is mandatory and cannot be turned off. An anti-CSRF token is optional; when enabled, its value is delivered
+*Decision.* For unsafe methods on the browser-facing paths the `Origin` check against the trusted origins, or
+`Sec-Fetch-Site: same-origin`, is mandatory and cannot be turned off. The authorization callback is the one
+exception on those paths: the engine's default `form_post` response mode delivers it as a cross-site `POST`
+from the identity provider, so it is protected instead by the session-bound `state` check of
+xref:../client/requirements.adoc#CLIENT-5[CLIENT-5], which rejects a response whose `state` is missing or does not
+match. An anti-CSRF token is optional; when enabled, its value is delivered
 through the session view of Q11, and the request carries it in a header. The same proof applies to logout:
 ending a session is an unsafe method, so a logout request is accepted only as `POST`, never as `GET`, passes the
 same mandatory `Origin` or `Sec-Fetch-Site` check, and carries the anti-CSRF token whenever that token is
-enabled. A request that fails the check leaves the session in place.
+enabled. A request that fails the check leaves the session in place. This applies to browser-initiated logout
+only. Back-channel logout is sent by the identity provider, not by a browser, and need not carry `Origin` or
+`Sec-Fetch-Site`; it arrives on a separate receiver path that is accepted only after it validates the signed
+logout token, and the browser-header check does not apply to it.
 
 *Rationale.* The header check stops cross-site requests from current browsers without client code, and it is
 what API Sheriff runs today. The optional token serves a consumer that wants a second, independent proof, as
@@ -403,8 +410,9 @@ accepted until the triggers below measure it as real.
 *Split-out triggers.* The modules move to their own repository when one of these fires. They are re-checked at
 the 1.0 release, or as soon as one fires:
 
-. *Independent cadence:* 3 or more releases in which only session or BFF code changed, checked with
-  `git log -- <module dirs>` between release tags.
+. *Independent cadence:* 3 or more releases in which only session or BFF code changed, checked by comparing
+  every changed path between the release tags (`git diff --name-only <previous tag> <tag>`), not a log filtered
+  to the module directories, which would hide an engine commit in the same release.
 . *Low coupling:* under 20 % of session or BFF pull requests touch engine paths, measured after the first two
   releases that contain the modules.
 . *Divergent supply chain:* a dependency that must stay out of validation's supply chain, such as a
