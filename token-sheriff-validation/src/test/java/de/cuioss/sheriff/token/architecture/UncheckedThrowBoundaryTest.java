@@ -270,6 +270,10 @@ class UncheckedThrowBoundaryTest {
             Map.entry("de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer#escapeNonPrintableAscii",
                     "outside the validation call: refuses a negative maxLength, a caller-chosen constant;"
                             + " no create*Token call stack invokes this form"),
+            Map.entry("de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer#escapePreservingUnicode",
+                    "argument contract on a caller constant: refuses a negative maxLength; the module's own"
+                            + " caller, renderCauseChain, passes the positive MAX_LENGTH constant, so the guard"
+                            + " cannot fire inside a create*Token call stack"),
 
             // --- commons bounded body handler, argument contract on a configured ceiling ---
             Map.entry("de.cuioss.sheriff.token.commons.transport.BoundedBodyHandler#requireCeilingInRange",

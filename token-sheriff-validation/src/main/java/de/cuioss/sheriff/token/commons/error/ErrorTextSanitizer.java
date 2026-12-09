@@ -17,6 +17,10 @@ package de.cuioss.sheriff.token.commons.error;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
+
 /**
  * Neutralizes an untrusted, externally-sourced value before it is written into a log line or a
  * caller-visible message, defending against log injection / log forging (CWE-117).
@@ -51,6 +55,13 @@ import org.jspecify.annotations.Nullable;
  * character outside printable ASCII and the backslash itself, with upper-case hex, so the result is
  * printable ASCII only - for a sink that must not carry any non-ASCII character at all.
  * <p>
+ * A fourth form, {@link #escapePreservingUnicode(String, int, String)}, escapes exactly the characters
+ * {@link #sanitize(String)} treats as unsafe plus the backslash, all as upper-case backslash-{@code u}
+ * escapes without short forms, and keeps every other character — umlauts, CJK, emoji — as it is, for a
+ * sink that should stay readable in any language yet must stay unambiguous. Built on it,
+ * {@link #renderCauseChain(Throwable)} renders an exception and its causes as one bounded line of the
+ * form {@code SimpleClassName: message <- SimpleClassName: message}.
+ * <p>
  * This is the single implementation of that behaviour. It lives in the {@code commons} base layer so
  * both the base layer itself ({@link InboundErrorNormalizer}, the JWK transport type) and the layers
  * above it (the client engine, the JWE decryptor), which may depend on the base layer but not the
@@ -66,6 +77,20 @@ public final class ErrorTextSanitizer {
 
     /** Appended when a value is truncated, so the elision is visible. */
     public static final String TRUNCATION_MARKER = "...[truncated]";
+
+    /**
+     * Maximum number of throwables {@link #renderCauseChain(Throwable)} renders before it marks the rest
+     * of the chain as elided.
+     *
+     * @since 1.0
+     */
+    public static final int MAX_CAUSE_DEPTH = 10;
+
+    /** Joins two rendered elements of a cause chain, the cause on the right. */
+    private static final String CAUSE_SEPARATOR = " <- ";
+
+    /** Appended by {@link #renderCauseChain(Throwable)} when causes beyond {@link #MAX_CAUSE_DEPTH} remain. */
+    private static final String CAUSE_ELISION = CAUSE_SEPARATOR + "...";
 
     /** U+007F DELETE, the first character of the DEL plus C1 control range. */
     private static final char DELETE = 0x007F;
@@ -225,6 +250,105 @@ public final class ErrorTextSanitizer {
             escaped.append(truncationMarker);
         }
         return escaped.toString();
+    }
+
+    /**
+     * Escapes every character {@link #sanitize(String)} treats as unsafe — every ASCII control
+     * character ({@code CR}, {@code LF} and tab included), DEL, the C1 control characters U+0080 to
+     * U+009F, the Unicode line separators U+2028 (LS) and U+2029 (PS), every format character of general
+     * category {@code Cf} (BMP or supplementary, the bidirectional controls included) and every unpaired
+     * surrogate — and the backslash U+005C, each as an upper-case backslash-{@code u} four-digit hex
+     * escape per UTF-16 unit, with no short forms. Every other character, including printable ASCII,
+     * umlauts, CJK and a valid surrogate pair of a non-{@code Cf} character, is written as it is, so the
+     * result stays readable while a backslash in it always starts an escape.
+     * <p>
+     * A value longer than {@code maxLength} characters keeps its first {@code maxLength} characters (one
+     * fewer when the cut would split a surrogate pair, so no lone half of a pair is produced) and is
+     * followed by {@code truncationMarker}. The marker is appended only when the value was truncated and
+     * is not escaped, so the caller must pass a safe constant.
+     *
+     * @param value            the untrusted value to escape; may be {@code null}
+     * @param maxLength        the maximum number of source characters retained, not negative
+     * @param truncationMarker appended when the value was truncated; must itself contain no unsafe
+     *                         character
+     * @return the escaped, length-bounded value, or {@code null} when {@code value} is {@code null}
+     * @throws IllegalArgumentException if {@code maxLength} is negative
+     * @since 1.0
+     */
+    public static @Nullable String escapePreservingUnicode(@Nullable String value, int maxLength,
+            String truncationMarker) {
+        if (maxLength < 0) {
+            throw new IllegalArgumentException("maxLength must not be negative, got " + maxLength);
+        }
+        if (value == null) {
+            return null;
+        }
+        boolean truncated = value.length() > maxLength;
+        String bounded = truncated ? cut(value, maxLength) : value;
+        StringBuilder escaped = new StringBuilder(bounded.length() + (truncated ? truncationMarker.length() : 0));
+        for (int i = 0; i < bounded.length(); i++) {
+            char c = bounded.charAt(i);
+            if (c == BACKSLASH || isUnsafeAt(bounded, i)) {
+                escaped.append(String.format("\\u%04X", (int) c));
+            } else {
+                escaped.append(c);
+            }
+        }
+        if (truncated) {
+            escaped.append(truncationMarker);
+        }
+        return escaped.toString();
+    }
+
+    /**
+     * Renders {@code throwable} and its chain of causes as one line, each element as
+     * {@code SimpleClassName: message} — the class name alone when the message is {@code null}, and the
+     * fully qualified name when the simple name is empty, as for an anonymous class — joined by
+     * {@code " <- "}, the cause on the right. Each message passes through
+     * {@link #escapePreservingUnicode(String, int, String)} with {@value #MAX_LENGTH} characters and
+     * {@value #TRUNCATION_MARKER}, so the line can neither be forged nor flooded by a message.
+     * <p>
+     * At most {@value #MAX_CAUSE_DEPTH} elements are rendered; when further causes remain,
+     * {@code " <- ..."} is appended. A cyclic chain stops, without that marker, at the first throwable
+     * already rendered.
+     *
+     * @param throwable the throwable to render, never {@code null}
+     * @return the rendered cause chain
+     * @since 1.0
+     */
+    public static String renderCauseChain(Throwable throwable) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        StringBuilder rendered = new StringBuilder();
+        Throwable current = throwable;
+        int depth = 0;
+        while (current != null && visited.add(current)) {
+            if (depth == MAX_CAUSE_DEPTH) {
+                rendered.append(CAUSE_ELISION);
+                break;
+            }
+            if (depth > 0) {
+                rendered.append(CAUSE_SEPARATOR);
+            }
+            appendCauseElement(rendered, current);
+            depth++;
+            current = current.getCause();
+        }
+        return rendered.toString();
+    }
+
+    /**
+     * Appends one element of a cause chain: the class name and, when present, the escaped message.
+     *
+     * @param rendered  the line being built
+     * @param throwable the throwable to render
+     */
+    private static void appendCauseElement(StringBuilder rendered, Throwable throwable) {
+        String simpleName = throwable.getClass().getSimpleName();
+        rendered.append(simpleName.isEmpty() ? throwable.getClass().getName() : simpleName);
+        String message = throwable.getMessage();
+        if (message != null) {
+            rendered.append(": ").append(escapePreservingUnicode(message, MAX_LENGTH, TRUNCATION_MARKER));
+        }
     }
 
     /**
