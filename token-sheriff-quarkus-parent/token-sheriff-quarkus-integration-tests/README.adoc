@@ -427,7 +427,7 @@ refusal exists to observe, so the spec does not assert one. The client's own ref
 
 ==== Key Points
 
-1. **HTTPS enforcement**: All communication uses HTTPS with certificate validation. The one exception is the test-scope back-channel logout sink (xref:#_back_channel_logout_receiver[Back-Channel Logout Receiver])
+1. **HTTPS enforcement**: Application and Keycloak traffic uses HTTPS with certificate validation. The test-scope back-channel logout sink uses plain HTTP (xref:#_back_channel_logout_receiver[Back-Channel Logout Receiver])
 2. **One public authority**: Every realm's issuer identifier is `https://localhost:1443/realms/<realm>`; the application container fetches JWKS over the Docker-internal `keycloak:8443`
 3. **Certificate trust**: Application trusts Keycloak certificates via configured truststore
 4. **Token validation**: JWT issuer claims match the configured issuer identifiers

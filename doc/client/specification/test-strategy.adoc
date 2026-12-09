@@ -685,9 +685,9 @@ an isolated-component or server-capability test alone does not qualify the row a
 | — (no OP behaviour to observe) | all
 
 | xref:../requirements.adoc#CLIENT-34[CLIENT-34] | T-STEPUP, T-PARAM-INTEGRITY
-| `StepUpResultVerifierSubjectBindingTest`: the subject-bound `verify` refuses every `null` argument,
-  an issuer or subject mismatch, an absent `iss` and an absent `sub` with
-  `StepUpSubjectMismatchException`, whose
+| `StepUpResultVerifierSubjectBindingTest`: the subject-bound `verify` refuses every `null` argument
+  with `NullPointerException`, and an issuer or subject mismatch, an absent `iss` and an absent `sub`
+  with `StepUpSubjectMismatchException`, whose
   message carries no claim value, and applies the two-argument `acr` / `auth_time` rules after a
   match. `StepUpResultVerifierStoredSessionTest`: `verifyStoredSession` applies the fail-closed rules
   of the ID-token path to stored `acr` / `auth_time` values — unmeetable `acr_values`, a negative
