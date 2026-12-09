@@ -67,8 +67,9 @@ import java.util.Objects;
  * the per-call {@link AuthorizationRequestOptions#getResources() resources}, else the configured ones —
  * as {@code resource} parameters on the authorization URL or the pushed request, and records them on the
  * minted {@link FlowContext}; {@link #exchange} sends the recorded list on the authorization-code token
- * request (the configured list for a context this flow did not mint). With no resource the flow calls
- * the existing entry points unchanged.
+ * request (the configured list for a context that records none, as one a caller built itself does; a
+ * {@link StepUpHandler} context records its own). With no resource the flow calls the existing entry
+ * points unchanged.
  * <p>
  * Only validated tokens are returned — a successful HTTP exchange alone is never trusted
  * ({@code CLIENT-20}).
@@ -219,11 +220,12 @@ public class AuthorizationCodeFlow {
      * the authorization parameters to the AS over the authenticated back channel, and returns a redirect
      * URL that carries only {@code client_id} and the issued {@code request_uri}.
      * <p>
-     * The pushed parameters are exactly the ones
+     * The pushed parameters are the ones
      * {@link AuthorizationRequestBuilder#parameters(ClientConfiguration, ProviderMetadata, FlowContext,
      * AuthorizationRequestOptions)} returns, so the same TLS and PKCE {@code S256} checks apply to the
-     * authorization endpoint. When the AS advertises no PAR endpoint the call is refused before any HTTP
-     * request; it never falls back to a front-channel request.
+     * authorization endpoint, followed by one {@code resource} parameter per effective resource indicator.
+     * When the AS advertises no PAR endpoint the call is refused before any HTTP request; it never falls
+     * back to a front-channel request.
      *
      * @param metadata             the resolved provider metadata; must not be {@code null}
      * @param clientAuthentication the client authentication to present at the PAR endpoint; must not be

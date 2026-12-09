@@ -66,7 +66,8 @@ them. The entry points that take options are:
 
 | `AuthorizationRequestBuilder.parameters(configuration, metadata, context, options)`
 | Returns the validated request parameters as an unmodifiable, insertion-ordered map — exactly the
-  names and values the matching `build` call emits, after the same endpoint and PKCE `S256` checks.
+  names and values the matching `build` call emits except the repeated `resource` parameters, after the
+  same endpoint and PKCE `S256` checks.
 | `AuthorizationCodeFlow.authorize(metadata, options)`
 | Builds the front-channel authorization URL with the options applied. With `DEFAULTS` the URL is the
   one `authorize(metadata)` builds.
@@ -113,7 +114,8 @@ authorization parameters off the browser and tamper-proof.
 
 `AuthorizationCodeFlow.authorizePushed(metadata, clientAuthentication, options)` is the opt-in
 pushed path of the built-in flow (xref:../requirements.adoc#CLIENT-18[CLIENT-18]). It mints the flow
-context, pushes exactly the parameters `AuthorizationRequestBuilder.parameters(...)` returns — so the
+context, pushes the parameters `AuthorizationRequestBuilder.parameters(...)` returns, followed by the
+`resource` parameters (xref:#_resource_indicators[]) — so the
 authorization-endpoint TLS check and the PKCE `S256` check apply as on the front channel — and returns a redirect to
 the authorization endpoint that carries only `client_id` and the issued `request_uri`. When the AS
 advertises no `pushed_authorization_request_endpoint` the call is refused with
