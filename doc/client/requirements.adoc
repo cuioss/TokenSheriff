@@ -930,8 +930,9 @@ endpoints use. A query is allowed. A list MUST hold at most `MAX_RESOURCES` (16)
 duplicate. The configured list is checked when the configuration is built and, under Quarkus, at
 application startup; a per-call list is checked before any request is built, against the
 configuration's `allowInsecureHttp`. Every refusal is an `IllegalArgumentException` (under Quarkus an
-`IllegalStateException` naming `sheriff.client.resources`) that names the zero-based entry index and a
-fixed reason and MUST NOT echo the refused value.
+`IllegalStateException` naming `sheriff.client.resources`) that MUST NOT echo a refused value. A
+refused or repeated entry is named by its zero-based index and a fixed reason; a refusal of the list as
+a whole — more than 16 entries, or an empty per-call list — names no entry.
 
 *`invalid_target` is a typed refusal and never retried.* A `4xx` token-endpoint answer whose RFC 6749
 §5.2 body names exactly `invalid_target` MUST be raised as `InvalidTargetException`, a

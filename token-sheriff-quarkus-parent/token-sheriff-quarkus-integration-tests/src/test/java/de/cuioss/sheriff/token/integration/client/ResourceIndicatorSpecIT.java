@@ -35,8 +35,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Resource indicators (RFC 8707) on the token requests, driven through the production client engine
- * against the real Keycloak container — no hand-rolled token request.
+ * Resource indicators (RFC 8707, requirement {@code CLIENT-34}) on the token requests, driven through
+ * the production client engine against the real Keycloak container — no hand-rolled token request.
  * <p>
  * Two legs are covered:
  * <ul>
@@ -54,8 +54,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>
  * The multi-value wire form (one {@code resource} parameter per entry, RFC 8707 §2) is pinned by
  * {@code ResourceIndicatorWireFormatTest} in the client module, together with parameter name, order and
- * encoding. Keycloak refuses any repeated request parameter outright with HTTP 400 {@code invalid_request},
- * so against this server the observable contract for the two-resource case is a plain
+ * encoding. Keycloak refuses the request that carries two {@code resource} parameters with HTTP 400, so
+ * against this server the observable contract for the two-resource case is a plain
  * {@link TransportException} naming status 400 — never an {@link InvalidTargetException}.
  */
 @DisplayName("Resource indicators against real Keycloak")
@@ -82,22 +82,21 @@ class ResourceIndicatorSpecIT extends BaseIntegrationTest {
 
     /**
      * Two configured resources go on the wire as two {@code resource} parameters (pinned by
-     * {@code ResourceIndicatorWireFormatTest}). Keycloak does not implement RFC 8707 and rejects any
-     * duplicated request parameter with HTTP 400 {@code invalid_request}; that refusal must surface as a
-     * plain {@link TransportException}, never as the typed {@link InvalidTargetException}.
+     * {@code ResourceIndicatorWireFormatTest}). Keycloak does not implement RFC 8707 and answers this
+     * request with HTTP 400; that refusal must surface as a plain {@link TransportException}, never as
+     * the typed {@link InvalidTargetException}.
      */
     @Test
-    @DisplayName("Keycloak does not implement RFC 8707 and refuses a repeated request parameter "
-            + "with HTTP 400 invalid_request")
+    @DisplayName("Keycloak does not implement RFC 8707 and refuses two resource parameters with HTTP 400")
     void shouldSurfaceKeycloakRefusalOfRepeatedResourceParameterAsPlainTransportException() {
         TransportException thrown = assertThrows(TransportException.class,
                 () -> obtainClientCredentialsToken(List.of(RESOURCE, SECOND_RESOURCE)),
-                "Keycloak refuses repeated request parameters, so two resources must not yield a token");
+                "Keycloak refuses two resource parameters, so two resources must not yield a token");
         LOGGER.debug("two-resource refusal: %s", thrown.getMessage());
 
         assertAll("Keycloak refusal of repeated resource parameters",
                 () -> assertFalse(thrown instanceof InvalidTargetException,
-                        "a generic invalid_request 400 must never be classified as invalid_target"),
+                        "a 400 that does not name invalid_target must never be classified as it"),
                 () -> assertNotNull(thrown.getMessage(), "the refusal must carry a detail message"),
                 () -> assertTrue(thrown.getMessage().contains("400"),
                         "the refusal must name HTTP status 400, was: " + thrown.getMessage()));

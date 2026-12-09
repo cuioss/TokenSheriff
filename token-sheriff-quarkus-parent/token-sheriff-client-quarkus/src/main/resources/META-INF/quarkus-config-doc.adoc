@@ -43,7 +43,8 @@ sheriff.client.client-secret=${MY_SERVICE_CLIENT_SECRET}
 NOTE: `sheriff.client.resources` is empty by default, and then no `resource` parameter is sent and
 every request is unchanged. The list is checked at application startup, before the first request: a
 refused entry, a duplicate or more than 16 entries fails the start with an `IllegalStateException`
-that names `sheriff.client.resources` and the zero-based entry index, never the value
+that names `sheriff.client.resources` and never the value. For a refused or duplicate entry it also
+names the zero-based entry index
 (xref:../../../../../../doc/adr/0026-Orphaned_or_unresolvable_extension_configuration_fails_startup_instead_of_being_ignored.adoc[ADR-0026]).
 A per-call list passed through the Java API (`AuthorizationRequestOptions`, the four-argument
 `RefreshFlow.refresh`) replaces this list for that call; the `client_credentials` request always uses

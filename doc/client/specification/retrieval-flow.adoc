@@ -174,8 +174,9 @@ rule the front-channel endpoints use. A query is allowed. A list holds at most
 `ResourceIndicatorValidator.MAX_RESOURCES` (16) entries and no exact duplicate. The configured list is
 validated when the `ClientConfiguration` is built; a per-call options list is checked structurally
 when the options are built and re-checked against the configuration's `allowInsecureHttp` before any
-request is built. A refusal is an `IllegalArgumentException` naming the zero-based entry index and a
-fixed reason, never the value.
+request is built. A refusal is an `IllegalArgumentException` that never echoes a value: a refused or
+repeated entry is named by its zero-based index and a fixed reason, while a list over the bound or an
+empty per-call list names no entry.
 
 *Byte-identical default.* With no resource configured and none passed, no `resource` parameter is sent
 and every request is byte-identical to the request without this capability: every flow calls the

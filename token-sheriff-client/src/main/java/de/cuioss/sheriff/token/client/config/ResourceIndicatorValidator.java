@@ -55,9 +55,9 @@ import java.util.function.Function;
  * configuration they are later used with and are re-checked against it through
  * {@link #refusal(String, boolean)} before any request is built.
  * <p>
- * Every refusal is one of the fixed texts declared here. None echoes the refused value, and a list
- * refusal names the zero-based entry index instead of the entry; no refusal carries a cause whose
- * message could echo the value either. The class is stateless and safe for concurrent use.
+ * A refusal of one value is one of the fixed texts declared here, and a list refusal caused by one
+ * entry adds its zero-based index; a list over the bound is refused with the bound and the entry count.
+ * No refusal echoes a value or carries a cause whose message could. The class is stateless and safe for concurrent use.
  *
  * @see <a href="https://www.rfc-editor.org/rfc/rfc8707#section-2">RFC 8707 §2</a>
  * @since 1.0
@@ -172,8 +172,8 @@ public final class ResourceIndicatorValidator {
      * @return an immutable copy of the list, in the given order
      * @throws NullPointerException     if {@code resources} is {@code null}
      * @throws IllegalArgumentException if the list holds more than {@link #MAX_RESOURCES} entries, an
-     *                                  entry is refused or repeats an earlier one; the message names the
-     *                                  entry index, never the entry
+     *                                  entry is refused or repeats an earlier one; the message never
+     *                                  holds an entry, and names the entry index when one entry is at fault
      */
     public static List<String> validateResources(List<String> resources, boolean allowInsecureHttp) {
         return validate(resources, resource -> refusal(resource, allowInsecureHttp));
@@ -187,8 +187,8 @@ public final class ResourceIndicatorValidator {
      * @return an immutable copy of the list, in the given order
      * @throws NullPointerException     if {@code resources} is {@code null}
      * @throws IllegalArgumentException if the list holds more than {@link #MAX_RESOURCES} entries, an
-     *                                  entry is refused or repeats an earlier one; the message names the
-     *                                  entry index, never the entry
+     *                                  entry is refused or repeats an earlier one; the message never
+     *                                  holds an entry, and names the entry index when one entry is at fault
      */
     public static List<String> validateStructure(List<String> resources) {
         return validate(resources, ResourceIndicatorValidator::structuralRefusal);

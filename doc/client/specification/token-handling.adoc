@@ -120,8 +120,8 @@ xref:retrieval-flow.adoc#_resource_indicators[Retrieval & flow — resource indi
   configured list — they replace it and are never merged with it — with the scopes handled as by the
   three-argument overload. The resources are validated before any request through
   `ResourceIndicatorValidator` against the configuration's `allowInsecureHttp`; an empty list, an invalid
-  value, more than 16 entries or a duplicate is refused with an `IllegalArgumentException` that names the
-  entry index, never the value. This is how one refresh token is redeemed for several audiences in turn:
+  value, more than 16 entries or a duplicate is refused with an `IllegalArgumentException` that never
+  names a value; for a refused or duplicate entry it names the entry index. This is how one refresh token is redeemed for several audiences in turn:
   each call names its own resource. Rotation still applies to every call: when the authorization server
   rotates the presented refresh token, the next call presents the successor it returned.
 * The lifecycle manager calls only the two-argument `refresh`; the per-call overload is for a caller that
