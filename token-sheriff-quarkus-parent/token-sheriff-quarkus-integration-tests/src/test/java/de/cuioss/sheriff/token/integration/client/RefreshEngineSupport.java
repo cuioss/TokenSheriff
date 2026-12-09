@@ -39,6 +39,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.*;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -79,6 +80,18 @@ final class RefreshEngineSupport {
      * and the prefix of the {@code .well-known} document discovery fetches.
      */
     static final String ISSUER = KeycloakUrlSupport.EXTERNAL_BASE + REALM_PATH;
+
+    /** Name of the realm whose service-account client the client-credentials specs address. */
+    static final String INTEGRATION_REALM = "integration";
+
+    /** Issuer the {@code integration} realm advertises; also its {@code .well-known} prefix. */
+    static final String INTEGRATION_ISSUER = KeycloakUrlSupport.EXTERNAL_BASE + "/realms/" + INTEGRATION_REALM;
+
+    /** The service-account client of {@link #INTEGRATION_REALM}. */
+    static final String INTEGRATION_CLIENT_ID = "integration-client";
+
+    /** Shared secret of {@link #INTEGRATION_CLIENT_ID}. */
+    static final String INTEGRATION_CLIENT_SECRET = "integration-secret";
 
     /** Client the discovery round trip is configured under; discovery itself is unauthenticated. */
     private static final String DISCOVERY_CLIENT_ID = "integration-client";
@@ -173,7 +186,34 @@ final class RefreshEngineSupport {
      */
     static ClientConfiguration clientConfiguration(String clientId, @Nullable String clientSecret,
             ClientAuthMethod authMethod) {
-        return clientConfiguration(ISSUER, clientId, clientSecret, authMethod);
+        return clientConfiguration(ISSUER, clientId, clientSecret, authMethod, List.of());
+    }
+
+    /**
+     * @param clientId     the realm client to authenticate as
+     * @param clientSecret the client's shared secret
+     * @param resources    the RFC 8707 resource indicators the configuration names on every request, in
+     *                     request order
+     * @return a {@code client_secret_basic} configuration bound to the {@code client-engine} realm's
+     *         issuer identity, carrying the chain-validating trust material and {@code resources}
+     */
+    static ClientConfiguration clientConfiguration(String clientId, String clientSecret, List<String> resources) {
+        return clientConfiguration(ISSUER, clientId, clientSecret, ClientAuthMethod.CLIENT_SECRET_BASIC,
+                resources);
+    }
+
+    /**
+     * @param clientId     the client of the {@code integration} realm
+     * @param clientSecret the client's shared secret
+     * @param resources    the RFC 8707 resource indicators the configuration names on every request, in
+     *                     request order
+     * @return a {@code client_secret_basic} configuration bound to the {@code integration} realm's issuer,
+     *         carrying the chain-validating trust material and {@code resources}
+     */
+    static ClientConfiguration integrationClientConfiguration(String clientId, String clientSecret,
+            List<String> resources) {
+        return clientConfiguration(INTEGRATION_ISSUER, clientId, clientSecret, ClientAuthMethod.CLIENT_SECRET_BASIC,
+                resources);
     }
 
     /**
@@ -183,7 +223,7 @@ final class RefreshEngineSupport {
      */
     static ClientConfiguration singleUseClientConfiguration(String clientId, String clientSecret) {
         return clientConfiguration(SINGLE_USE_ISSUER, clientId, clientSecret,
-                ClientAuthMethod.CLIENT_SECRET_BASIC);
+                ClientAuthMethod.CLIENT_SECRET_BASIC, List.of());
     }
 
     /**
@@ -193,12 +233,13 @@ final class RefreshEngineSupport {
      * @param clientId     the realm client to authenticate as
      * @param clientSecret the client's shared secret, or {@code null} for the key-based methods
      * @param authMethod   the client-authentication method the configuration declares
+     * @param resources    the RFC 8707 resource indicators to configure, in request order; empty for none
      * @return the configuration, carrying the chain-validating trust material and the loopback egress
      *         opt-in, since the test JVM reaches the host-mapped Keycloak on {@code localhost}
      */
     private static ClientConfiguration clientConfiguration(String issuer, String clientId,
-            @Nullable String clientSecret, ClientAuthMethod authMethod) {
-        return ClientConfiguration.builder()
+            @Nullable String clientSecret, ClientAuthMethod authMethod, List<String> resources) {
+        ClientConfiguration.ClientConfigurationBuilder builder = ClientConfiguration.builder()
                 .issuer(issuer)
                 .clientId(clientId)
                 .clientSecret(clientSecret)
@@ -207,8 +248,9 @@ final class RefreshEngineSupport {
                 .scope("profile")
                 .scope("email")
                 .sslContext(chainValidatingSslContext())
-                .allowLoopbackEgress(true)
-                .build();
+                .allowLoopbackEgress(true);
+        resources.forEach(builder::resource);
+        return builder.build();
     }
 
     /**
@@ -242,6 +284,14 @@ final class RefreshEngineSupport {
     }
 
     /**
+     * @return a private copy of the {@code integration} realm's discovered metadata, resolved through
+     *         the same mechanism as {@link #discoveredProviderMetadata()}
+     */
+    static ProviderMetadata integrationProviderMetadata() {
+        return discoveredProviderMetadata(INTEGRATION_ISSUER, INTEGRATION_CLIENT_ID, INTEGRATION_CLIENT_SECRET);
+    }
+
+    /**
      * Discovery documents already resolved, keyed by issuer — one entry per realm this support
      * addresses. A failed resolution stores nothing, so a later call retries rather than serving a
      * cached failure.
@@ -259,7 +309,7 @@ final class RefreshEngineSupport {
     private static ProviderMetadata discoveredProviderMetadata(String issuer, String clientId,
             String clientSecret) {
         return DISCOVERED.computeIfAbsent(issuer, key -> new DiscoveryResolver(
-                clientConfiguration(key, clientId, clientSecret, ClientAuthMethod.CLIENT_SECRET_BASIC))
+                clientConfiguration(key, clientId, clientSecret, ClientAuthMethod.CLIENT_SECRET_BASIC, List.of()))
                 .resolve()).copy();
     }
 
@@ -285,6 +335,14 @@ final class RefreshEngineSupport {
      */
     static TokenValidator singleUseTokenValidator() {
         return tokenValidator(SINGLE_USE_ISSUER, singleUseProviderMetadata().jwksUri);
+    }
+
+    /**
+     * @return a validator for the {@code integration} realm, over that realm's own
+     *         discovery-advertised JWKS endpoint
+     */
+    static TokenValidator integrationTokenValidator() {
+        return tokenValidator(INTEGRATION_ISSUER, integrationProviderMetadata().jwksUri);
     }
 
     /**
