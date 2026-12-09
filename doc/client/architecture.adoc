@@ -261,12 +261,24 @@ Existing `catch` clauses, `assertThrows` assertions and `@throws` contracts stay
 | Refused scope (`invalid_scope`)
 | `InvalidScopeException`, a `TransportException`
 
+| Refused resource indicator (RFC 8707 `invalid_target`)
+| `InvalidTargetException`, a `TransportException`
+
 | Refused refresh-token family (reuse, revoked family)
 | `RefreshTokenFamilyRevokedException`, a subtype of the protocol exception the family raised before
 |===
 
 Before adding an overload the production path would prefer, establish whether the existing method is
 overridable and whether anything overrides it, test doubles included (`AGENTS.md` § Code Standards).
+
+The RFC 8707 resource lists (xref:requirements.adoc#CLIENT-34[CLIENT-34]) carry new *input*, not a
+signal on an outcome, and so arrive through new overloads — `TokenEndpointClient.requestToken` with a
+resource list, `ParClient.pushAuthorizationRequest` with a resource list and
+`RefreshFlow.refresh(metadata, refreshToken, scopes, resources)`. The flows call a resource-bearing
+overload only when the effective list is non-empty; with no resource configured or passed they keep
+calling the existing entry points, so every existing override governs that path unchanged. A subclass
+that overrides only the four-argument `requestToken` is not reached by a request that carries
+resources (xref:specification/retrieval-flow.adoc#_resource_indicators[resource indicators]).
 
 == [[_null_safety_posture]] Null-safety posture
 

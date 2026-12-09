@@ -892,6 +892,67 @@ fixed text, so a caller validating a key pair reuses it instead of copying it.
 
 * Source: https://www.rfc-editor.org/rfc/rfc7517#section-4[RFC 7517 §4] (JWK format), https://www.rfc-editor.org/rfc/rfc7518#section-6[RFC 7518 §6] (key-type members, private members), https://www.rfc-editor.org/rfc/rfc7638[RFC 7638] (thumbprint), https://www.rfc-editor.org/rfc/rfc8037[RFC 8037] (OKP).
 
+== Resource-indicator requirements
+
+_Extends the authorization and token requests of xref:#_retrieval_flow_requirements[Retrieval & flow]
+and the refresh of xref:#CLIENT-22[]. See
+xref:specification/retrieval-flow.adoc#_resource_indicators[Retrieval & flow — resource indicators] and
+xref:specification/token-handling.adoc#_refresh_resource_indicators[Token handling — resource indicators on the refresh request]._
+
+[#CLIENT-34]
+=== CLIENT-34: RFC 8707 resource indicators on the authorization and token requests
+
+The engine MUST let a caller name the protected resources a token is requested for, as RFC 8707
+resource indicators.
+
+*Configured and per-call lists.* A client configuration MAY carry an ordered resource list
+(`ClientConfiguration.resources`, builder method `resource(...)`; under Quarkus
+`sheriff.client.resources`), empty by default. A caller MAY name a per-call list for one authorization
+request (`AuthorizationRequestOptions.resources`, xref:#CLIENT-18[]) and for one refresh
+(`RefreshFlow.refresh(metadata, refreshToken, scopes, resources)`, xref:#CLIENT-22[]), so one refresh
+token can be redeemed for several resources in turn. A per-call list MUST replace the configured list
+for that call and MUST NOT be merged with it; an empty per-call list MUST be refused — a caller that
+wants the configured list names none.
+
+*Five request kinds.* The effective list MUST be sent on the authorization URL, the pushed
+authorization request (xref:#CLIENT-10[]), the authorization-code token request, the refresh request
+and the `client_credentials` request, each value as its own `resource` parameter, percent-encoded, in
+list order and after the other parameters. The code exchange MUST send the list the authorization
+request was built with, carried in the flow context, so the two requests name the same resources; a
+step-up re-authorization (xref:#CLIENT-12[]) carries its own list the same way. The
+`client_credentials` request sends the configured list only.
+
+*Validation.* Every value MUST pass the one rule `ResourceIndicatorValidator` applies (RFC 8707 §2):
+not `null` or blank, printable ASCII without whitespace or control characters (checked before the value
+is parsed), an absolute URI with a host and no fragment, and the `https` scheme — `http` only when
+`allowInsecureHttp` is set, applied through the same `EndpointSchemePolicy` rule the front-channel
+endpoints use. A query is allowed. A list MUST hold at most `MAX_RESOURCES` (16) entries and no exact
+duplicate. The configured list is checked when the configuration is built and, under Quarkus, at
+application startup; a per-call list is checked before any request is built, against the
+configuration's `allowInsecureHttp`. Every refusal is an `IllegalArgumentException` (under Quarkus an
+`IllegalStateException` naming `sheriff.client.resources`) that names the zero-based entry index and a
+fixed reason and MUST NOT echo the refused value.
+
+*`invalid_target` is a typed refusal and never retried.* A `4xx` token-endpoint answer whose RFC 6749
+§5.2 body names exactly `invalid_target` MUST be raised as `InvalidTargetException`, a
+`TransportException` subtype
+(xref:../adr/0006-A_cross-cutting_signal_on_a_public_subclassable_method_rides_subtype_exceptions_never_a_preferred_overload.adoc[ADR-0006]),
+carrying the sanitised `error_description`; any `5xx`, any other code and an unparseable body stay a
+plain `TransportException`. The answer MUST be recognised before the DPoP nonce retry, so it is never
+retried, and a refused refresh MUST classify as scope-refused: the session is kept and no retry is owed
+(xref:../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
+
+*Byte-identical default.* With no resource configured and none passed, every request MUST be
+byte-identical to the request the engine sends without this capability, and every flow MUST keep
+calling the existing overridable entry points.
+
+*Exclusions.* The engine performs *no* client-side audience check of a returned access token against
+the requested resources — the resource server owns that check (xref:#CLIENT-20[]). Resources are *not*
+part of any per-resource token caching in the server-side lifecycle. The `client_credentials` grant has
+no per-call resource override.
+
+* Source: https://www.rfc-editor.org/rfc/rfc8707[RFC 8707] (§2 `resource` parameter and `invalid_target`), https://www.rfc-editor.org/rfc/rfc6749#section-5.2[RFC 6749 §5.2] (error response), https://www.rfc-editor.org/rfc/rfc9126[RFC 9126] (PAR), xref:threat-model.adoc#T-PARAM-INTEGRITY[T-PARAM-INTEGRITY], xref:threat-model.adoc#T-REFRESH-REFUSAL[T-REFRESH-REFUSAL].
+
 == Traceability
 
 Each requirement is threat-driven (xref:threat-model.adoc[threat model]), reflected in the
@@ -933,6 +994,7 @@ sourced xref:best-practices.adoc[best-practices] checklist, and realized in a sp
 | CLIENT-31 | T-STEPUP, T-CHALLENGE-INJECTION (each field value lexed on its own, strict refusal) | step-up-and-logout
 | CLIENT-32 | T-CLIENT-CRED (bounded, strictly parsed key material from bytes, typed refusals) | xref:specification/test-strategy.adoc#_traceability[test-strategy]
 | CLIENT-33 | T-TOKEN-REPLAY (one JWK member map for the published key and its thumbprint), T-CLIENT-CRED (no private-key member published) | xref:specification/test-strategy.adoc#_traceability[test-strategy]
+| CLIENT-34 | T-PARAM-INTEGRITY (validated, separately encoded `resource` values), T-REFRESH-REFUSAL (`invalid_target` is scope-refused, never retried) | retrieval-flow, token-handling
 |===
 
 [#former-identifiers]

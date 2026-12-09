@@ -79,9 +79,13 @@ The client engine:
   block and, in the built-in authorization-code flow, as the opt-in pushed path
   `AuthorizationCodeFlow.authorizePushed`, whose redirect carries only `client_id` and
   `request_uri`; it refuses, and never falls back to a front-channel request, when the AS
-  advertises no PAR endpoint. The plain `authorize` entry points do not push.
-| https://www.rfc-editor.org/rfc/rfc9126[RFC 9126], https://openid.net/specs/fapi-2_0-security-profile.html[FAPI 2.0], https://www.rfc-editor.org/rfc/rfc9700#section-2.1[RFC 9700 §2.1]
-| xref:requirements.adoc#CLIENT-10[CLIENT-10], xref:requirements.adoc#CLIENT-18[CLIENT-18]
+  advertises no PAR endpoint. The plain `authorize` entry points do not push. An RFC 8707
+  `resource` value is validated before it is placed on any request — an absolute `https` URI with
+  a host and no fragment (`http` only under `allowInsecureHttp`), printable ASCII only, at most 16 per request, no duplicate — and is sent
+  as its own percent-encoded `resource` parameter, so a value can add no other parameter to the
+  authorization URL, the pushed request or a token request.
+| https://www.rfc-editor.org/rfc/rfc9126[RFC 9126], https://openid.net/specs/fapi-2_0-security-profile.html[FAPI 2.0], https://www.rfc-editor.org/rfc/rfc9700#section-2.1[RFC 9700 §2.1], https://www.rfc-editor.org/rfc/rfc8707#section-2[RFC 8707 §2]
+| xref:requirements.adoc#CLIENT-10[CLIENT-10], xref:requirements.adoc#CLIENT-18[CLIENT-18], xref:requirements.adoc#CLIENT-34[CLIENT-34]
 
 | [[T-MIXUP]]T-MIXUP
 | *Mix-up attack (multiple authorization servers).* With more than one AS configured, an
@@ -384,9 +388,10 @@ cost: the engine does not guess how to read a response that does not follow its 
   `401` `unauthorized_client` — is raised as `ClientAuthenticationFailedException` and is
   pre-redemption, so a misconfigured client secret cannot end a session
   (xref:specification/token-handling.adoc#_refresh_refusal_classification[Token handling § Refresh-refusal classification]).
-  *Scope-refused* — a `4xx` naming exactly `invalid_scope`, raised as `InvalidScopeException` with
-  a sanitised `error_description` — keeps the session, revokes and clears nothing, schedules no
-  retry and logs no `WARN`. *Credential-rejected* (`4xx` `invalid_grant`) attempts a clear and
+  *Scope-refused* — a `4xx` naming exactly `invalid_scope`, raised as `InvalidScopeException`, or
+  exactly the RFC 8707 `invalid_target`, raised as `InvalidTargetException`, each with a sanitised
+  `error_description` — keeps the session, revokes and clears nothing, schedules no retry and logs
+  no `WARN`; both are recognised before any DPoP nonce retry, so neither is ever retried. *Credential-rejected* (`4xx` `invalid_grant`) attempts a clear and
   revokes nothing. *Redeemed* quarantines when the presented token was burned. The quarantine on a
   rotated refresh covers every post-redemption refusal of the lifecycle manager: a freshly issued
   access token that fails client-side validation, a broader scope under
@@ -396,8 +401,8 @@ cost: the engine does not guess how to read a response that does not follow its 
   when the server rotated the refresh token. Every typed refusal is recognised by an allow-list of
   exact shapes; any other code, any `5xx` and an absent, oversize, unparseable or duplicate-member
   body stay a plain `TransportException`, and no body text reaches an exception message unsanitised.
-| https://www.rfc-editor.org/rfc/rfc6749#section-5.2[RFC 6749 §5.2], https://www.rfc-editor.org/rfc/rfc9700#section-4.14[RFC 9700 §4.14]
-| xref:requirements.adoc#CLIENT-22[CLIENT-22]
+| https://www.rfc-editor.org/rfc/rfc6749#section-5.2[RFC 6749 §5.2], https://www.rfc-editor.org/rfc/rfc8707#section-2[RFC 8707 §2], https://www.rfc-editor.org/rfc/rfc9700#section-4.14[RFC 9700 §4.14]
+| xref:requirements.adoc#CLIENT-22[CLIENT-22], xref:requirements.adoc#CLIENT-34[CLIENT-34]
 
 | [[T-SCOPE-DRIFT]]T-SCOPE-DRIFT
 | *Undetected granted-scope drift.* The authorization server grants a scope set other than the
@@ -466,7 +471,7 @@ integration suite covers only threats reproducible against real providers:
 | T-CLIENT-CRED | `TokenDispatcher` asserts the configured client-auth method; secret-in-URL and non-TLS attempts are not made.
 | T-TOKEN-REPLAY / T-CONSTRAINT-LOSS | `TokenDispatcher` issues DPoP / mTLS-bound responses; the binding is preserved through storage/refresh. Under DPoP a `Bearer`-typed response and a JWT access token whose `cnf.jkt` is absent or differs from the proof-key thumbprint are rejected at issuance.
 | T-LOGOUT | No dispatcher: the engine makes no end-session HTTP call. The tests assert the end-session redirect it builds (`id_token_hint`, exact `post_logout_redirect_uri`, `state`); revocation of held tokens is covered by the revocation and lifecycle tests.
-| T-REFRESH-REFUSAL | The token-endpoint, refresh-flow, classification and lifecycle tests drive the typed error codes and non-matching error bodies (other codes, `5xx`, duplicate member, oversize, and for `invalid_scope` control characters in `error_description`) and assert the typed exception, the classification and the session disposition.
+| T-REFRESH-REFUSAL | The token-endpoint, refresh-flow, classification and lifecycle tests drive the typed error codes and non-matching error bodies (other codes, `5xx`, duplicate member, oversize, and for `invalid_scope` control characters in `error_description`) and assert the typed exception, the classification and the session disposition; an `invalid_target` answer carrying a `DPoP-Nonce` header is asserted to reach the server exactly once.
 | T-REFRESH-THEFT | `TokenDispatcher` refresh mode drives rotation; a reused rotated token is refused as reuse and revocation of the replayed token and its successor is attempted.
 | T-REFRESH-IDENTITY | `TokenDispatcher` refresh mode returns an access token carrying a substituted `sub`; the refresh is refused and, since the dispatcher has already rotated, the session asserted quarantined. A matched positive control — a refresh whose `sub` matches — is asserted to be accepted and to rotate the bundle, so deleting the guard turns a test red rather than merely leaving one green. `RefreshResultVerifierAdversarialTest` drives the published verifier directly with substituted-subject, substituted-issuer, `alg=none`, expired, unsigned and wrong-audience refreshed ID tokens and a subject-less access token under a bound subject; each is refused and classified `REDEEMED`.
 | T-DISCOVERY-STALE | `CachingDiscoveryResolverAdversarialTest` serves another issuer, a cleartext endpoint inside an `https` document, an oversized body and a non-JSON media type on refresh; each is refused and the cached document keeps being served within grace. A stampede of concurrent callers after TTL expiry reaches the server once; the stale-policy tests assert fail-closed expiry and the minimum refresh interval.
