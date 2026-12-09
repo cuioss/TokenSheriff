@@ -37,7 +37,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 
-import java.io.IOException;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -179,7 +178,7 @@ class IdTokenContentTest implements ShouldHandleObjectContracts<IdTokenContent> 
 
         @Test
         @DisplayName("Expose a groups JSON array of an ID token built through TokenBuilder")
-        void shouldExposeGroupsOfIdTokenBuiltThroughTokenBuilder() throws IOException {
+        void shouldExposeGroupsOfIdTokenBuiltThroughTokenBuilder() throws Exception {
             String body = """
                     {"iss":"test-issuer","sub":"user-1","aud":["client"],\
                     "groups":["Domain Admins","sales,emea","dev"]}""";
