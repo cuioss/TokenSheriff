@@ -104,6 +104,8 @@ public class AuthorizationRequestBuilder {
     private static final String PARAM_PROMPT = "prompt";
     private static final String PARAM_RESOURCE = "resource";
 
+    private static final String OPTIONS_NOT_NULL = "options must not be null";
+
     /**
      * Builds the authorization request URL for the given flow context, with the configured scopes and
      * {@code response_mode=form_post}.
@@ -162,7 +164,7 @@ public class AuthorizationRequestBuilder {
      */
     public String build(ClientConfiguration configuration, ProviderMetadata metadata, FlowContext context,
             AuthorizationRequestOptions options) {
-        Objects.requireNonNull(options, "options must not be null");
+        Objects.requireNonNull(options, OPTIONS_NOT_NULL);
         String authorizationEndpoint = validatedEndpoint(configuration, metadata, context);
         List<String> resources = resources(configuration, options);
         // The query goes in front of any #fragment, or state, nonce and PKCE would never reach the AS.
@@ -190,7 +192,7 @@ public class AuthorizationRequestBuilder {
      */
     public final List<String> resources(ClientConfiguration configuration, AuthorizationRequestOptions options) {
         Objects.requireNonNull(configuration, "configuration must not be null");
-        Objects.requireNonNull(options, "options must not be null");
+        Objects.requireNonNull(options, OPTIONS_NOT_NULL);
         return options.effectiveResources(configuration);
     }
 
@@ -220,7 +222,7 @@ public class AuthorizationRequestBuilder {
      */
     public Map<String, String> parameters(ClientConfiguration configuration, ProviderMetadata metadata,
             FlowContext context, AuthorizationRequestOptions options) {
-        Objects.requireNonNull(options, "options must not be null");
+        Objects.requireNonNull(options, OPTIONS_NOT_NULL);
         validatedEndpoint(configuration, metadata, context);
         return assemble(configuration, context, options);
     }

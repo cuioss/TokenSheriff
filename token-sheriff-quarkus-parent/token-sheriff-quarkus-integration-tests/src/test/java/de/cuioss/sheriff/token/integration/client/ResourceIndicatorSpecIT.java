@@ -25,6 +25,7 @@ import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.integration.BaseIntegrationTest;
 import de.cuioss.sheriff.token.integration.TestRealm;
+import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.tools.logging.CuiLogger;
 import org.junit.jupiter.api.DisplayName;
@@ -110,37 +111,43 @@ class ResourceIndicatorSpecIT extends BaseIntegrationTest {
 
         ClientConfiguration configuration =
                 RefreshEngineSupport.clientConfiguration(FAST_CLIENT_ID, FAST_CLIENT_SECRET, List.of());
-        RefreshFlow refreshFlow = RefreshEngineSupport.refreshFlow(configuration,
-                RefreshEngineSupport.accessTokenBridge(RefreshEngineSupport.tokenValidator()));
+        // The validator schedules cache eviction that only close() stops, so it lives for this flow only.
+        try (TokenValidator validator = RefreshEngineSupport.tokenValidator()) {
+            RefreshFlow refreshFlow = RefreshEngineSupport.refreshFlow(configuration,
+                    RefreshEngineSupport.accessTokenBridge(validator));
 
-        RotationResult rotation = assertDoesNotThrow(
-                () -> refreshFlow.refresh(RefreshEngineSupport.discoveredProviderMetadata(),
-                        acquired.refreshToken(), REFRESH_SCOPES, List.of(RESOURCE)),
-                "Keycloak must accept or ignore a per-call resource on the refresh, never refuse it with "
-                        + "invalid_target");
-        LOGGER.debug("refresh with resource rotated=%s", rotation.rotated());
+            RotationResult rotation = assertDoesNotThrow(
+                    () -> refreshFlow.refresh(RefreshEngineSupport.discoveredProviderMetadata(),
+                            acquired.refreshToken(), REFRESH_SCOPES, List.of(RESOURCE)),
+                    "Keycloak must accept or ignore a per-call resource on the refresh, never refuse it with "
+                            + "invalid_target");
+            LOGGER.debug("refresh with resource rotated=%s", rotation.rotated());
 
-        assertAll("refresh with a per-call resource",
-                () -> assertTrue(rotation.rotated(), "the AS must issue a rotated token"),
-                () -> assertNotEquals(acquired.refreshToken(), rotation.refreshToken(),
-                        "the rotated refresh token must differ from the redeemed one"),
-                () -> assertEquals(RefreshEngineSupport.ISSUER, rotation.accessToken().getIssuer(),
-                        "the validated access token must carry the realm's issuer identity"));
+            assertAll("refresh with a per-call resource",
+                    () -> assertTrue(rotation.rotated(), "the AS must issue a rotated token"),
+                    () -> assertNotEquals(acquired.refreshToken(), rotation.refreshToken(),
+                            "the rotated refresh token must differ from the redeemed one"),
+                    () -> assertEquals(RefreshEngineSupport.ISSUER, rotation.accessToken().getIssuer(),
+                            "the validated access token must carry the realm's issuer identity"));
+        }
     }
 
     /**
      * Runs the production client-credentials flow for the {@code integration} realm's service-account
-     * client with {@code resources} configured.
+     * client with {@code resources} configured. The validator is closed once the token request and its
+     * validation are done, so its cache-eviction scheduling never outlives the flow.
      */
     private static AccessTokenContent obtainClientCredentialsToken(List<String> resources) {
         ClientConfiguration configuration = RefreshEngineSupport.integrationClientConfiguration(
                 RefreshEngineSupport.INTEGRATION_CLIENT_ID, RefreshEngineSupport.INTEGRATION_CLIENT_SECRET,
                 resources);
-        TokenValidationBridge bridge =
-                RefreshEngineSupport.accessTokenBridge(RefreshEngineSupport.integrationTokenValidator());
-        ClientCredentialsFlow flow = new ClientCredentialsFlow(configuration, new TokenEndpointClient(configuration),
-                bridge, RefreshEngineSupport.clientAuthentication(configuration));
-        return flow.obtainToken(RefreshEngineSupport.integrationProviderMetadata());
+        try (TokenValidator validator = RefreshEngineSupport.integrationTokenValidator()) {
+            TokenValidationBridge bridge = RefreshEngineSupport.accessTokenBridge(validator);
+            ClientCredentialsFlow flow = new ClientCredentialsFlow(configuration,
+                    new TokenEndpointClient(configuration), bridge,
+                    RefreshEngineSupport.clientAuthentication(configuration));
+            return flow.obtainToken(RefreshEngineSupport.integrationProviderMetadata());
+        }
     }
 
     private static void assertIssuedByIntegrationRealm(AccessTokenContent token) {

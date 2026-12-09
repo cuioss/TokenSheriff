@@ -311,29 +311,7 @@ public class TokenEndpointClient {
             }
         }
         if (!HttpStatusFamily.isSuccess(response.statusCode())) {
-            if (clientAuthenticationFailed(response)) {
-                // Status and fixed text only, exactly as below: no AS-controlled value is interpolated
-                // (CWE-117).
-                throw new ClientAuthenticationFailedException(
-                        "Token endpoint refused the client authentication with HTTP "
-                                + response.statusCode() + " (RFC 6749 §5.2 'invalid_client')");
-            }
-            if (credentialRejected(response)) {
-                // The detail message is composed from the observed status and fixed text only: no part
-                // of the AS-controlled error body is interpolated into it (CWE-117), which is what
-                // keeps this exception free of AS-controlled state.
-                throw new CredentialRejectedException(
-                        "Token endpoint rejected the presented credential with HTTP "
-                                + response.statusCode() + " (RFC 6749 §5.2 'invalid_grant')");
-            }
-            if (scopeRefused(response)) {
-                throw scopeRefusal(response);
-            }
-            if (targetRefused(response)) {
-                throw targetRefusal(response);
-            }
-            throw new TransportException(
-                    "Token endpoint returned unexpected HTTP status " + response.statusCode());
+            throw unsuccessfulResponseFailure(response);
         }
         if (!JsonResponseMediaType.isJson(response.headers())) {
             // After a success status the grant is already redeemed: post-redemption failure.
@@ -343,6 +321,42 @@ public class TokenEndpointClient {
         TokenResponse tokenResponse = parse(response.body());
         verifySenderConstraint(tokenResponse, senderConstraint);
         return tokenResponse;
+    }
+
+    /**
+     * Classifies the final non-success response — the one left after any DPoP nonce retry — and returns
+     * the failure the caller throws. The checks run in a fixed order: a failed client authentication, a
+     * rejected credential, a refused scope, a refused resource indicator, and otherwise a plain
+     * {@link TransportException}. Every message carries the observed status and fixed text only: no
+     * AS-controlled value is interpolated into it (CWE-117).
+     *
+     * @param response the non-success response to classify
+     * @return the exception that reports the response; never {@code null}
+     */
+    private TransportException unsuccessfulResponseFailure(HttpResponse<String> response) {
+        if (clientAuthenticationFailed(response)) {
+            // Status and fixed text only, exactly as below: no AS-controlled value is interpolated
+            // (CWE-117).
+            return new ClientAuthenticationFailedException(
+                    "Token endpoint refused the client authentication with HTTP "
+                            + response.statusCode() + " (RFC 6749 §5.2 'invalid_client')");
+        }
+        if (credentialRejected(response)) {
+            // The detail message is composed from the observed status and fixed text only: no part
+            // of the AS-controlled error body is interpolated into it (CWE-117), which is what
+            // keeps this exception free of AS-controlled state.
+            return new CredentialRejectedException(
+                    "Token endpoint rejected the presented credential with HTTP "
+                            + response.statusCode() + " (RFC 6749 §5.2 'invalid_grant')");
+        }
+        if (scopeRefused(response)) {
+            return scopeRefusal(response);
+        }
+        if (targetRefused(response)) {
+            return targetRefusal(response);
+        }
+        return new TransportException(
+                "Token endpoint returned unexpected HTTP status " + response.statusCode());
     }
 
     /**
