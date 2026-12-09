@@ -656,7 +656,8 @@ an isolated-component or server-capability test alone does not qualify the row a
   `StepUpChallengeRoundTripTest`: `BearerChallenge.insufficientUserAuthentication()` output parses
   back to the same `acr_values` and `max_age` through `parse(String)` and through
   `WwwAuthenticateParser` plus `parseChallenge`, escapes and the 8192-character bound included, and
-  a challenge the builder refuses is one both paths refuse. `BearerChallengeUserAuthenticationTest`:
+  the builder-refused blank-constraint, missing-constraint and oversized-header challenges are
+  refused by both paths. `BearerChallengeUserAuthenticationTest`:
   the builder with `acr_values` only, `max_age` only, both and neither (refused), control characters
   refused, quote and backslash escaped, a negative `max_age` and a value over `MAX_LENGTH` refused,
   and the stable attribute order
