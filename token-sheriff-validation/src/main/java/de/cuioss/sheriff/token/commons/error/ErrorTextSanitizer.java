@@ -344,7 +344,10 @@ public final class ErrorTextSanitizer {
      */
     private static void appendCauseElement(StringBuilder rendered, Throwable throwable) {
         String simpleName = throwable.getClass().getSimpleName();
-        rendered.append(simpleName.isEmpty() ? throwable.getClass().getName() : simpleName);
+        // A class name is normally a Java identifier, but a generated class (a proxy, a bytecode-built
+        // type) can carry any character; escape it like the message so the line cannot be forged.
+        rendered.append(escapePreservingUnicode(
+                simpleName.isEmpty() ? throwable.getClass().getName() : simpleName, MAX_LENGTH, TRUNCATION_MARKER));
         String message = throwable.getMessage();
         if (message != null) {
             rendered.append(": ").append(escapePreservingUnicode(message, MAX_LENGTH, TRUNCATION_MARKER));
