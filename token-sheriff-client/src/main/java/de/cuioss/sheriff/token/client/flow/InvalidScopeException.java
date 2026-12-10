@@ -34,8 +34,8 @@ import java.util.Optional;
  * {@code 5xx} even when it carries this code, and an unparseable, absent, oversize or duplicate-member
  * body, which is an unknown and never a match, stay a plain {@link TransportException}. Another error
  * code keeps its own typed mapping where it has one, and is a plain {@link TransportException}
- * otherwise. Those other mappings are decided on the final answer, the one left after any DPoP nonce
- * retry; this code is recognised before that retry.
+ * otherwise. Except for {@code invalid_target}, which like this code is recognised before the DPoP
+ * nonce retry, those mappings are decided on the final answer, the one left after any such retry.
  * <p>
  * It is <strong>not</strong> a redemption and it says nothing about the presented grant: the server
  * judged the requested scope before it applied any grant, so no new token was issued and the client has
