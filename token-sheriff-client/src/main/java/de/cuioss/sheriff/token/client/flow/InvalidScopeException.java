@@ -30,9 +30,11 @@ import java.util.Optional;
  * <p>
  * <strong>The recognition rule is an allow-list of one exact shape.</strong> This type is raised for a
  * non-success response only when the status is a client error ({@code 4xx}) and the RFC 6749 §5.2 body
- * names exactly the error code {@code invalid_scope}. Every other shape keeps raising a plain
- * {@link TransportException}: any {@code 5xx} even when it carries this code, any other code, and an
- * unparseable, absent, oversize or duplicate-member body, which is an unknown and never a match.
+ * names exactly the error code {@code invalid_scope}. No other shape raises this type: any
+ * {@code 5xx} even when it carries this code, and an unparseable, absent, oversize or duplicate-member
+ * body, which is an unknown and never a match, stay a plain {@link TransportException}. Another error
+ * code keeps its own typed mapping where it has one, and is a plain {@link TransportException}
+ * otherwise.
  * <p>
  * It is <strong>not</strong> a redemption and it says nothing about the presented grant: the server
  * judged the requested scope before it applied any grant, so no new token was issued and the client has

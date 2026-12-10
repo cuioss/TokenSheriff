@@ -70,9 +70,10 @@ public final class ClientRuntimeConfig {
     public static final String SCOPES = PREFIX + ".scopes";
 
     /**
-     * The RFC 8707 resource indicators this client names on every authorization and token request, as a
-     * comma-separated list. Property: {@code sheriff.client.resources}. Optional; empty by default, in
-     * which case no {@code resource} parameter is sent.
+     * The RFC 8707 resource indicators this client names on its authorization and token requests, as a
+     * comma-separated list. Property: {@code sheriff.client.resources}. Optional; empty by default. A
+     * per-call list passed through the Java API replaces this one for that request, so with an empty
+     * property a {@code resource} parameter is sent only where a call passes its own list.
      * <p>
      * The values are sent in the configured order, one {@code resource} parameter per entry. Each entry
      * must be an absolute {@code https} URI without user-info or fragment ({@code http} only when

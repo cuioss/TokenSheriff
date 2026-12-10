@@ -40,8 +40,8 @@ sheriff.client.client-secret=${MY_SERVICE_CLIENT_SECRET}
 |`sheriff.client.resources` |String (csv) |— (none) |RFC 8707 resource indicators sent as `resource` parameters on the authorization, PAR, authorization-code, refresh and `client_credentials` requests, one parameter per entry in the configured order. Each entry must be an absolute `https` URI with a host, no user-info and no fragment (`http` only with `sheriff.client.allow-insecure-http=true`), printable ASCII without whitespace; at most 16 entries and no duplicate. An invalid value fails application startup (see NOTE below)
 |===
 
-NOTE: `sheriff.client.resources` is empty by default, and then no `resource` parameter is sent and
-every request is unchanged. The list is checked at application startup, before the first request: a
+NOTE: `sheriff.client.resources` is empty by default. A `resource` parameter is then sent only where a
+Java API call passes its own list; every other request is unchanged. The list is checked at application startup, before the first request: a
 refused entry, a duplicate or more than 16 entries fails the start with an `IllegalStateException`
 that names `sheriff.client.resources` and never the value. For a refused or duplicate entry it also
 names the zero-based entry index

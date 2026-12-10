@@ -532,7 +532,8 @@ public class TokenEndpointClient {
      * answers {@code false}: {@code unauthorized_client} on any other status (a {@code 403} is an
      * authenticated client refused a grant type), any {@code 5xx} whatever its body, and every body
      * {@link #errorCode} reports as unknown. A refusal answering {@code false} here falls through to the
-     * {@link #credentialRejected} check and otherwise to a plain {@link TransportException}.
+     * other typed refusals — {@link #credentialRejected}, the scope and the resource refusal — and
+     * otherwise ends as a plain {@link TransportException}.
      */
     private boolean clientAuthenticationFailed(HttpResponse<String> response) {
         int status = response.statusCode();
