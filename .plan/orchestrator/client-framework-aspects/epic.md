@@ -327,6 +327,12 @@ claims did not hold.
   `TokenValidator` a test builds); five discarded as recurrences; six held (plan-marshall-owned). Nothing emitted: PLAN-03,
   PLAN-04 and PLAN-05 to PLAN-10 wait for `cleanup`.
 
+- 2026-12-10 — **All plan-marshall findings moved to the plan-marshall repository (operator).** Its `lessons-routing`
+  inbox holds them on `main` (cuioss/plan-marshall#2127) as `client-framework-aspects-033` to `-072`: the 13 held messages
+  (archived here), the 19 `plan-marshall:*` lessons of this repository's store (removed here, tombstones kept) and 8
+  tooling findings from this epic's landings that had no message. The 2026-11-24 standing rule applies unchanged: a
+  finding about a bundle this repository does not own is routed there, not held.
+
 ## Consumer hand-off notes
 
 Nothing here is staged. Each note goes to the consumer's own repository once the named release exists.
@@ -478,21 +484,6 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   non-numeric or overflowing `max_age`, so verification accepts any authentication age. **PLAN-02 L3-2:** the back-channel
   logout IT delivers logout tokens over plain HTTP against `AGENTS.md:518`; the operator has not been asked that on its own.
   Minors and the missing parity test (PLAN-02 L2-1) are in the landing records.
-- **Thirteen candidate lessons for plan-marshall are held in `inbox/` (2026-12-10).** Six more since 2026-12-09:
-  `step-up-binding-backchannel-selector-001.md`, `-002.md` and `plan-11-resource-indicators-001.md`, `-002.md`, `-004.md`,
-  `-005.md` (script-call rejections). The first seven, from PLAN-18:
-  `challenge-parser-and-key-material-seams-001.md` (a deliverable that adds requirement ids names every document that
-  enumerates the range) and `-002.md` (a documentation deliverable declares the documentation module), both for
-  `plan-marshall:phase-3-outline`. From PLAN-19: `sanitiser-hardening-and-json-escaping-001.md` (a rebase onto a moved
-  `main` invalidates a delete-or-rename consumer sweep and per-deliverable build results; owner: the finalize rebase
-  step and the verification-freshness check), `-003.md` (a change to a shared sanitiser contract sweeps Javadoc text that
-  lists the old set, not only the in-scope callers; `phase-3-outline`) and `-004.md` (plan documents write invisible
-  characters as visible escapes or code points; `phase-3-outline`). From PLAN-01: `plan-01-adr-session-and-bff-modules-002.md` (a
-  question heading naming several concerns must be settled for each by its body; ADR authoring) and `-005.md` (a path-filtered
-  `git log` cannot prove "only X changed"; compare every changed path between the two refs). The lessons store here refuses them as a wrong-store
-  filing, and filing with `--allow-foreign-store` was denied. Needs the operator: file them here anyway, or route them to
-  plan-marshall through the `lessons` verb as on 2026-12-08 (the 2026-11-24 precedent filed twelve into that repository's
-  `lessons-routing` inbox). They stay `live` in the inbox until then, so every drain lists them again; retire when consumed.
 
 Digest of the settled entries (`history.md:312-367`):
 
