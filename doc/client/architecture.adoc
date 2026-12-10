@@ -258,10 +258,10 @@ Existing `catch` clauses, `assertThrows` assertions and `@throws` contracts stay
 | Refused client authentication at the token endpoint
 | `ClientAuthenticationFailedException`, a `TransportException`
 
-| Refused scope (`invalid_scope`)
+| Refused scope at the token endpoint (`invalid_scope`)
 | `InvalidScopeException`, a `TransportException`
 
-| Refused resource indicator (RFC 8707 `invalid_target`)
+| Refused resource indicator at the token endpoint (RFC 8707 `invalid_target`)
 | `InvalidTargetException`, a `TransportException`
 
 | Refused refresh-token family (reuse, revoked family)

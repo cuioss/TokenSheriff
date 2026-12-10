@@ -36,7 +36,9 @@ import java.util.Optional;
  * mappings of their own keep them: {@code invalid_scope} raises {@link InvalidScopeException},
  * {@code invalid_grant} raises {@link CredentialRejectedException}, and the client-authentication
  * refusals ({@code invalid_client}, or {@code unauthorized_client} on HTTP {@code 401}) raise
- * {@link ClientAuthenticationFailedException}.
+ * {@link ClientAuthenticationFailedException}. Except for {@code invalid_scope}, which like this code
+ * is recognised before the DPoP nonce retry, these are decided on the final answer, the one left after
+ * any such retry.
  * <p>
  * <strong>It is never retried.</strong> The token endpoint client classifies this answer before the DPoP
  * {@code use_dpop_nonce} retry, exactly as it classifies {@code invalid_scope}: the answer depends on the
