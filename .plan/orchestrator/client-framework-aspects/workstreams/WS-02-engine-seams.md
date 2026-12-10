@@ -26,10 +26,10 @@ when CLIENT-31 to CLIENT-35 are implemented, documented, tested and released.
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-02-step-up-binding-and-backchannel-selector | staged | CLIENT-34, CLIENT-35 (narrowed to the selector), ID-token groups accessor |
-| PLAN-03-pending-authorization-store | staged | CLIENT-31 |
-| PLAN-04-refresh-disposition-and-logout-step | staged | CLIENT-32, CLIENT-33 |
-| PLAN-11-resource-indicators | staged | RFC 8707 `resource` on every authorization/token request (next free CLIENT id); ADR-independent |
+| PLAN-02-step-up-binding-and-backchannel-selector | shipped (#986) | CLIENT-34, CLIENT-35 (narrowed to the selector), ID-token groups accessor |
+| PLAN-03-pending-authorization-store | staged | planned as CLIENT-31, now taken; needs a new id |
+| PLAN-04-refresh-disposition-and-logout-step | staged | planned as CLIENT-32 and -33, both taken; needs new ids |
+| PLAN-11-resource-indicators | shipped (#987) | RFC 8707 `resource` on every authorization/token request (CLIENT-36); ADR-independent |
 
 ## Sequencing and Surface Notes
 

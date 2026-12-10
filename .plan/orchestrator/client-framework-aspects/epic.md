@@ -33,7 +33,8 @@ refresh, session bounds and per-source fairness, all of which API Sheriff harden
 This epic gives Token Sheriff those framework aspects, so that no consumer re-implements a protocol or
 session rule:
 
-- **Part A:** five engine seams in `token-sheriff-client` (CLIENT-31 to CLIENT-35).
+- **Part A:** five engine seams in `token-sheriff-client` (planned as CLIENT-31 to CLIENT-35; CLIENT-34 and -35 shipped,
+  the other three need new ids, see Open Defects).
 - **Part B:** a framework-neutral `token-sheriff-session` module.
 - **Part C:** a Quarkus extension, `token-sheriff-bff-quarkus`.
 
@@ -57,12 +58,12 @@ claims did not hold.
 - **WS-05 documentation baseline: complete.** PLAN-12 (#952), PLAN-15 (#954), PLAN-13 (#956) and PLAN-14 (#975,
   2026-12-07, `landings/PLAN-14.md`) have shipped and are archived. CLIENT now runs 1..30 and the guard enforces all three
   prefixes. On 2026-12-07 the analyze verb re-grounded the staged specs through the map (19→24, 26→30, 27→18, 28→26,
-  29→19, 30→27). The planned CLIENT-31..36 are still the next free ids and keep their numbers.
+  29→19, 30→27). The planned CLIENT-31..36 were the next free ids then. All six are taken since 2026-12-10; the next free id is CLIENT-37.
   History of the three landings: `history.md:54-75`.
   - PLAN-14 and PLAN-18/PLAN-19 edit the same client sources (`flow/StepUpChallengeParser.java`,
     `flow/InsufficientScopeChallengeParser.java`, `dpop/`, `auth/PemKeyPairLoader.java`, `internal/JsonEscaper.java`;
     `corpus cross-check`, 2026-12-07). PLAN-18 and PLAN-19 therefore declare `Depends on: PLAN-14`.
-- **Release 0.9.11 progress (2026-12-09):** shipped PLAN-14 (#975), PLAN-16 (#977), PLAN-17 (#978, ADR-0032),
+- **Release 0.9.11 progress (2026-12-10):** shipped PLAN-14 (#975), PLAN-16 (#977), PLAN-17 (#978, ADR-0032),
   PLAN-18 (#980, `landings/PLAN-18.md`), PLAN-19 (#982, `landings/PLAN-19.md`), PLAN-02 (#986, `landings/PLAN-02.md`) and PLAN-11 (#987, `landings/PLAN-11.md`);
   nothing of the 0.9.11 set is left (2026-12-10). PLAN-01 (ADR-0033, #983, `landings/PLAN-01.md`) shipped
   in the same window, so Parts A (the staged seams PLAN-03, PLAN-04) and B / C (PLAN-05 to PLAN-10) are unblocked by it, but
@@ -83,11 +84,9 @@ claims did not hold.
   `RequirementIdIntegrityTest`: xref targets, file kinds swept, the `resolveRepositoryRoot` fall-through, the 713-line size)
   and deliverable 7 (the `doc/commons/requirements.adoc:334` sub-id sentence). It overlaps PLAN-14 on the guard file, so
   it starts from PLAN-14's version. Room left: 3 deliverables.
-- **PLAN-01:** docs-only; it settles the ADR. **Every Part B and Part C spec (PLAN-05 to PLAN-10)
-  depends on it.** After it lands, re-ground those specs against the accepted ADR with `cleanup` before
-  emitting them. The operator chose to stage everything now, knowing the ADR may reshape B and C.
-- **PLAN-03, PLAN-04:** each waits for PLAN-01. PLAN-03 needs the pending-login defaults (5 or 10
-  minutes; question 9.5); PLAN-04 needs the access-token-at-logout rule (question 9.2).
+- **PLAN-01 shipped (ADR-0033, #983).** Re-ground PLAN-05 to PLAN-10 against the accepted ADR with `cleanup` before
+  emitting them.
+- **PLAN-03, PLAN-04:** no longer wait for the ADR; they wait for `cleanup` to renumber their requirement ids.
 - **PLAN-05 to PLAN-07:** the new module `token-sheriff-session/` does not exist yet, so the surface
   reader reports its entries as unresolved. The gate cannot see overlaps between these three inside the
   new module, so they are sequenced by their `Depends on:` lines rather than by the disjointness gate.
@@ -342,7 +341,7 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
     note that Audit Notary's copy is stale.
   - ⚠ **Known staleness (PLAN-13 landed 2026-11-24 for COMMONS and VALIDATION; PLAN-14 landed 2026-12-07 for CLIENT, PR #975):**
     that file's ids (CLIENT-26, -27, -29, VALIDATION-13.4/13.5) and its `doc/` paths are stale: old CLIENT-26, -27 and -29
-    are now CLIENT-30, -18 and -19. The planned CLIENT-31..36 are unaffected (CLIENT now runs 1..30). Update it from the
+    are now CLIENT-30, -18 and -19. CLIENT ran 1..30 then; since 2026-12-10 CLIENT-31..36 are taken and the next free id is CLIENT-37. Update it from the
     "Former identifiers" tables. API Sheriff's references to Token Sheriff ids translate the same way.
 
 - **Audit Notary, deletable against 0.9.10 now:**
@@ -375,7 +374,8 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   § subject comparison (:415) and destroy-then-bind (:516). CLIENT-34 (PLAN-02) gives it the
   constant-time primitive.
 - **API Sheriff and Audit Notary, resource indicators (PLAN-11, #987, `landings/PLAN-11.md`):** `resource` is configured per
-  client and overridden per call. ⚠ A session authorized with a per-call list is refreshed by `TokenLifecycleManager` with the
+  client and overridden per call on authorization and refresh only; the client-credentials grant takes the configured list
+  and has no per-call override. ⚠ A session authorized with a per-call list is refreshed by `TokenLifecycleManager` with the
   configured list (PLAN-11 L3-1). Keycloak does not implement RFC 8707. A refused PAR stays a plain `TransportException`.
 - **API Sheriff, step-up (PLAN-02, #986):** ⚠ `StepUpChallengeParser` drops a non-numeric or overflowing `max_age` silently, and
   treats a blank `acr_values` as no constraint (PLAN-02 L1-1, L3-1). Read this before deleting `sessionSatisfiesChallenge`.
@@ -454,7 +454,7 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   are `undecidable`. A docs-only epic plan will hit the same gate every time. Kept for one cycle as a record, then archived at the
   next `condense`.
 - **The staged corpus cites requirement ids that are taken (PLAN-01 landing, L1-1, 2026-12-09).** CLIENT-31, -32 and -33 belong
-  to PLAN-18 (#980); the highest id is CLIENT-33. Stale in: PLAN-03 (CLIENT-31), PLAN-04 (CLIENT-32, CLIENT-33), PLAN-06
+  to PLAN-18 (#980); the highest id is CLIENT-36. Stale in: PLAN-03 (CLIENT-31), PLAN-04 (CLIENT-32, CLIENT-33), PLAN-06
   (consumes CLIENT-32, -33), PLAN-08 and PLAN-09 (cite CLIENT-31), WS-01, WS-02 and the Part A line of this file. CLIENT-34 and
   CLIENT-35 shipped with PLAN-02 and CLIENT-36 with PLAN-11 (2026-12-10), so the next free id is CLIENT-37. Do not emit PLAN-03,
   PLAN-04 or PLAN-05 to PLAN-10 until `cleanup` renumbers them (lesson `2026-12-09-13-002`).
