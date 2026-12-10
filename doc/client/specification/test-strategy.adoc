@@ -715,7 +715,8 @@ an isolated-component or server-capability test alone does not qualify the row a
 | `ResourceIndicatorValidatorTest` and `ClientConfigurationResourceTest`: the value and list rules,
   with no refusal echoing a value. `ResourceIndicatorWireFormatTest`: the `resource` parameters on
   all five request kinds, the per-call replacement, and the existing entry points without a
-  resource. `RefreshFlowResourceOverrideTest`: the refresh overload.
+  resource. `StepUpHandlerPushedTest`: the resources on a pushed step-up.
+  `RefreshFlowResourceOverrideTest`: the refresh overload.
   `ResourceIndicatorInjectionAttackDatabaseTest`: the injection cases.
   `TokenEndpointClientErrorMappingTest`: `invalid_target` typed and not retried.
   `TokenSheriffClientResourceConfigTest`: the Quarkus mapping and boot refusal

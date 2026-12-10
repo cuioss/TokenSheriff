@@ -1014,13 +1014,15 @@ a whole — more than 16 entries, or an empty per-call list — names no entry.
 §5.2 body names exactly `invalid_target` MUST be raised as `InvalidTargetException`, a
 `TransportException` subtype
 (xref:../adr/0006-A_cross-cutting_signal_on_a_public_subclassable_method_rides_subtype_exceptions_never_a_preferred_overload.adoc[ADR-0006]),
-carrying the sanitised `error_description`. Any `5xx`, any otherwise unrecognised code and an
-unparseable body stay a plain `TransportException`; the codes with typed mappings of their own keep
-them — `invalid_scope` raises `InvalidScopeException`, `invalid_grant` raises
-`CredentialRejectedException`, and the client-authentication refusals (`invalid_client`, or
-`unauthorized_client` on HTTP 401) raise `ClientAuthenticationFailedException`. The answer MUST be
-recognised before the DPoP nonce retry, so it is never retried, and a refused refresh MUST classify
-as scope-refused: the session is kept and no retry is owed
+carrying the sanitised `error_description`. The codes with typed mappings of their own keep them:
+`invalid_scope` raises `InvalidScopeException` and, like `invalid_target`, is recognised before the
+DPoP nonce retry; `invalid_grant` raises `CredentialRejectedException`, and the client-authentication
+refusals (`invalid_client`, or `unauthorized_client` on HTTP 401) raise
+`ClientAuthenticationFailedException`, both judged on the final answer, the one left after any DPoP
+nonce retry. A final `5xx`, any otherwise unrecognised code and an unparseable body stay a plain
+`TransportException`. An `invalid_target` answer MUST be recognised before the DPoP nonce retry, so it
+is never retried, and a refused refresh MUST classify as scope-refused: the session is kept and no
+retry is owed
 (xref:../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
 
 *Byte-identical default.* With no resource configured and none passed, every request MUST be

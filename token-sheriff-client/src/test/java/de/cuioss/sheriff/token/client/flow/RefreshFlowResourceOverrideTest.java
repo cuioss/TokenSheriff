@@ -34,6 +34,7 @@ import de.cuioss.test.mockwebserver.URIBuilder;
 import lombok.Getter;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -73,16 +74,22 @@ class RefreshFlowResourceOverrideTest {
     private final TokenDispatcher moduleDispatcher = new TokenDispatcher();
 
     private TestTokenHolder holder;
+    private TokenValidator validator;
     private TokenValidationBridge bridge;
 
     @BeforeEach
     void setUp() {
         holder = TestTokenGenerators.accessTokens().next();
-        TokenValidator validator = TokenValidator.builder().issuerConfig(holder.getIssuerConfig()).build();
+        validator = TokenValidator.builder().issuerConfig(holder.getIssuerConfig()).build();
         bridge = new TokenValidationBridge(validator);
         moduleDispatcher.reset();
         moduleDispatcher.respondWith(TokenDispatcher.tokenResponse(holder.getRawToken(),
                 Generators.letterStrings(20, 40).next(), null, 300));
+    }
+
+    @AfterEach
+    void tearDown() {
+        validator.close();
     }
 
     private static ClientConfiguration config(boolean allowInsecureHttp) {

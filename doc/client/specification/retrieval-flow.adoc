@@ -157,7 +157,7 @@ percent-encoded `resource` parameter, in list order, after the other parameters:
   configuration or the per-call options. A subclass that overrides `build` without calling
   `super.build` must add the parameters itself, or the URL lacks them while the code exchange still
   sends them.
-| Pushed authorization request (`authorizePushed`)
+| Pushed authorization request (`authorizePushed`, step-up `initiatePushed`)
 | The effective list, appended to the PAR body after the parameters `parameters(...)` returns, through
   the `ParClient.pushAuthorizationRequest` overload that takes a resource list.
 | Authorization-code token request (`exchange`)

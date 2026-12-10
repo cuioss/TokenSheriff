@@ -37,6 +37,7 @@ import de.cuioss.test.mockwebserver.URIBuilder;
 import lombok.Getter;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -87,6 +88,7 @@ class ResourceIndicatorWireFormatTest {
 
     private TestTokenHolder accessHolder;
     private TestTokenHolder idHolder;
+    private TokenValidator validator;
     private TokenValidationBridge accessBridge;
     private IdTokenValidationBridge idBridge;
 
@@ -94,10 +96,15 @@ class ResourceIndicatorWireFormatTest {
     void setUp() {
         accessHolder = TestTokenGenerators.accessTokens().next();
         idHolder = TestTokenGenerators.idTokens().next();
-        TokenValidator validator = TokenValidator.builder().issuerConfig(accessHolder.getIssuerConfig()).build();
+        validator = TokenValidator.builder().issuerConfig(accessHolder.getIssuerConfig()).build();
         accessBridge = new TokenValidationBridge(validator);
         idBridge = new IdTokenValidationBridge(validator);
         moduleDispatcher.reset();
+    }
+
+    @AfterEach
+    void tearDown() {
+        validator.close();
     }
 
     private static ClientConfiguration config(List<String> resources) {
