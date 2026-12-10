@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-11",
+  "slug": "resource-indicators",
+  "workstream": "WS-02",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "plan-11-resource-indicators",
+  "pr": "987",
+  "landing": "landings/PLAN-11.md",
+  "seq": 11
+}
