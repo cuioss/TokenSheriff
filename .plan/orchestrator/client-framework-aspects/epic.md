@@ -63,7 +63,8 @@ claims did not hold.
     `flow/InsufficientScopeChallengeParser.java`, `dpop/`, `auth/PemKeyPairLoader.java`, `internal/JsonEscaper.java`;
     `corpus cross-check`, 2026-12-07). PLAN-18 and PLAN-19 therefore declare `Depends on: PLAN-14`.
 - **Release 0.9.11 progress (2026-12-09):** shipped PLAN-14 (#975), PLAN-16 (#977), PLAN-17 (#978, ADR-0032),
-  PLAN-18 (#980, `landings/PLAN-18.md`), PLAN-19 (#982, `landings/PLAN-19.md`); left: PLAN-02, PLAN-11. PLAN-01 (ADR-0033, #983, `landings/PLAN-01.md`) shipped
+  PLAN-18 (#980, `landings/PLAN-18.md`), PLAN-19 (#982, `landings/PLAN-19.md`), PLAN-02 (#986, `landings/PLAN-02.md`) and PLAN-11 (#987, `landings/PLAN-11.md`);
+  nothing of the 0.9.11 set is left (2026-12-10). PLAN-01 (ADR-0033, #983, `landings/PLAN-01.md`) shipped
   in the same window, so Parts A (the staged seams PLAN-03, PLAN-04) and B / C (PLAN-05 to PLAN-10) are unblocked by it, but
   their specs need the corrections listed under Open Defects first.
 - **Release 0.9.11 (operator, 2026-12-07).** The next release ships PLAN-14, PLAN-16, PLAN-17, PLAN-18, PLAN-19,
@@ -85,14 +86,8 @@ claims did not hold.
 - **PLAN-01:** docs-only; it settles the ADR. **Every Part B and Part C spec (PLAN-05 to PLAN-10)
   depends on it.** After it lands, re-ground those specs against the accepted ADR with `cleanup` before
   emitting them. The operator chose to stage everything now, knowing the ADR may reshape B and C.
-- **PLAN-02:** independent of the ADR, because no open question touches step-up binding or the
-  back-channel selector. It can run beside PLAN-01 under scope 2.
 - **PLAN-03, PLAN-04:** each waits for PLAN-01. PLAN-03 needs the pending-login defaults (5 or 10
   minutes; question 9.5); PLAN-04 needs the access-token-at-logout rule (question 9.2).
-- **PLAN-11:** independent of the ADR, like PLAN-02, so it may run before PLAN-01 lands. It shares the
-  flow tests, `requirements.adoc`, the specification documents and the test mapping with PLAN-02 to
-  PLAN-04, so expect the operator overlap question at `next` and run it in sequence with them. It is
-  staged last but is not gated behind Parts B and C.
 - **PLAN-05 to PLAN-07:** the new module `token-sheriff-session/` does not exist yet, so the surface
   reader reports its entries as unresolved. The gate cannot see overlaps between these three inside the
   new module, so they are sequenced by their `Depends on:` lines rather than by the disjointness gate.
@@ -327,6 +322,12 @@ claims did not hold.
   (generic, plan-marshall-owned). PLAN-02 to PLAN-04 and PLAN-05 to PLAN-10 are NOT emitted by this drain: their specs carry the
   stale ids and want the re-grounding `cleanup` performs.
 
+- 2026-12-10 — **PLAN-02 shipped (#986, `15ba1337`, CLIENT-34 and CLIENT-35) and PLAN-11 shipped (#987, `45c1fd0c`, CLIENT-36);
+  inbox drained.** Neither has a blocker. Layer-3 defects went to the operator (see Open Defects). Candidate lessons:
+  `2026-12-10-05-001` (anchor requirement ids before citing them), `-002` (IT fixture cleanup ownership), `-003` (close every
+  `TokenValidator` a test builds); five discarded as recurrences; six held (plan-marshall-owned). Nothing emitted: PLAN-03,
+  PLAN-04 and PLAN-05 to PLAN-10 wait for `cleanup`.
+
 ## Consumer hand-off notes
 
 Nothing here is staged. Each note goes to the consumer's own repository once the named release exists.
@@ -373,6 +374,11 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   Confirm or refute at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/reserved/CallbackEndpoint.java`
   § subject comparison (:415) and destroy-then-bind (:516). CLIENT-34 (PLAN-02) gives it the
   constant-time primitive.
+- **API Sheriff and Audit Notary, resource indicators (PLAN-11, #987, `landings/PLAN-11.md`):** `resource` is configured per
+  client and overridden per call. ⚠ A session authorized with a per-call list is refreshed by `TokenLifecycleManager` with the
+  configured list (PLAN-11 L3-1). Keycloak does not implement RFC 8707. A refused PAR stays a plain `TransportException`.
+- **API Sheriff, step-up (PLAN-02, #986):** ⚠ `StepUpChallengeParser` drops a non-numeric or overflowing `max_age` silently, and
+  treats a blank `acr_values` as no constraint (PLAN-02 L1-1, L3-1). Read this before deleting `sessionSatisfiesChallenge`.
 - **API Sheriff, deletable once PLAN-02 and PLAN-04 are released** (findings from `consumer-seams-0-9-11`, 2026-12-07):
   - `BffRuntimeProducer.sessionSatisfiesChallenge` → PLAN-02 deliverable 1. This also closes the gateway's looser
     rules: a blank `acr_values` and no skew.
@@ -450,8 +456,8 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
 - **The staged corpus cites requirement ids that are taken (PLAN-01 landing, L1-1, 2026-12-09).** CLIENT-31, -32 and -33 belong
   to PLAN-18 (#980); the highest id is CLIENT-33. Stale in: PLAN-03 (CLIENT-31), PLAN-04 (CLIENT-32, CLIENT-33), PLAN-06
   (consumes CLIENT-32, -33), PLAN-08 and PLAN-09 (cite CLIENT-31), WS-01, WS-02 and the Part A line of this file. CLIENT-34 and
-  CLIENT-35 (PLAN-02, and PLAN-06 / PLAN-07 where they use them) are still free. Do not emit PLAN-03, PLAN-04 or PLAN-05 to
-  PLAN-10 until `cleanup` renumbers them to the next free ids (lesson `2026-12-09-13-002`). PLAN-02 and PLAN-11 are not affected.
+  CLIENT-35 shipped with PLAN-02 and CLIENT-36 with PLAN-11 (2026-12-10), so the next free id is CLIENT-37. Do not emit PLAN-03,
+  PLAN-04 or PLAN-05 to PLAN-10 until `cleanup` renumbers them (lesson `2026-12-09-13-002`).
 - **ADR-0033 layer-3 defects, reported to the operator (PLAN-01 landing, 2026-12-09).** The default plan profile stages a fix only
   on the operator's word. **L3-1 (major):** the Q8 exemption of the `form_post` callback from the `Origin` / `Sec-Fetch-Site`
   check rests on the session-bound `state` check, but the ADR decides no browser binding for the pending-login record (no cookie,
@@ -462,7 +468,19 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   attributes never decided, the Q8 / Q11 token-delivery contradiction, `TokenStore` as a shared-store SPI against Q7, the
   single-consumer test applied to one module only, a log-range decision that does not match `LogMessages.adoc` (one prefix per
   module), and the unnamed host of the pending-login store's threat. Details with `file:line` in `landings/PLAN-01.md`.
-- **Seven candidate lessons for plan-marshall are held in `inbox/` (2026-12-09).** From PLAN-18:
+- **PLAN-02 landing came in incomplete (`step-up-binding-backchannel-selector-006.md`, missing `unresolved_review_threads`,
+  `review_body_findings_total`, `review_body_findings_handled`, `sonar_open_new_issues`; 2026-12-10).** Settled by re-reads:
+  `review-gate` 0 / 0 / 0; SonarCloud 0 open issues and 0 hotspots at `68b4ab99`. CodeRabbit never reviewed the fix commits.
+  Kept for one cycle, then archived at the next `condense`.
+- **Layer-3 defects of PLAN-02 and PLAN-11, reported to the operator (2026-12-10).** Staged only on the operator's word.
+  **PLAN-11 L3-1 (major):** `TokenLifecycleManager.java:845` refreshes with the configured resources, not the ones the session
+  was authorized with. **PLAN-02 L3-1 (major, pre-existing parser behaviour):** `StepUpChallengeParser.java:125-135` drops a
+  non-numeric or overflowing `max_age`, so verification accepts any authentication age. **PLAN-02 L3-2:** the back-channel
+  logout IT delivers logout tokens over plain HTTP against `AGENTS.md:518`; the operator has not been asked that on its own.
+  Minors and the missing parity test (PLAN-02 L2-1) are in the landing records.
+- **Thirteen candidate lessons for plan-marshall are held in `inbox/` (2026-12-10).** Six more since 2026-12-09:
+  `step-up-binding-backchannel-selector-001.md`, `-002.md` and `plan-11-resource-indicators-001.md`, `-002.md`, `-004.md`,
+  `-005.md` (script-call rejections). The first seven, from PLAN-18:
   `challenge-parser-and-key-material-seams-001.md` (a deliverable that adds requirement ids names every document that
   enumerates the range) and `-002.md` (a documentation deliverable declares the documentation module), both for
   `plan-marshall:phase-3-outline`. From PLAN-19: `sanitiser-hardening-and-json-escaping-001.md` (a rebase onto a moved
