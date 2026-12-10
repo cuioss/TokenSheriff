@@ -36,7 +36,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Resource indicators (RFC 8707, requirement {@code CLIENT-34}) on the token requests, driven through
+ * Resource indicators (RFC 8707, requirement {@code CLIENT-36}) on the token requests, driven through
  * the production client engine against the real Keycloak container — no hand-rolled token request.
  * <p>
  * Two legs are covered:

@@ -9,7 +9,7 @@
 
 _Realizes xref:../requirements.adoc#CLIENT-20[CLIENT-20]–xref:../requirements.adoc#CLIENT-25[CLIENT-25]
 and xref:../requirements.adoc#CLIENT-26[CLIENT-26], and the refresh part of
-xref:../requirements.adoc#CLIENT-34[CLIENT-34].
+xref:../requirements.adoc#CLIENT-36[CLIENT-36].
 See xref:../threat-model.adoc[Threat Model], xref:../best-practices.adoc[Best Practices] and
 xref:../architecture.adoc[Architecture]._
 
@@ -110,7 +110,7 @@ token, so its reuse history adds no credential material to the heap.
 == [[_refresh_resource_indicators]] Resource indicators on the refresh request
 
 The refresh request carries RFC 8707 `resource` parameters like every other token request
-(xref:../requirements.adoc#CLIENT-34[CLIENT-34],
+(xref:../requirements.adoc#CLIENT-36[CLIENT-36],
 xref:retrieval-flow.adoc#_resource_indicators[Retrieval & flow — resource indicators]):
 
 * `refresh(metadata, refreshToken)` and `refresh(metadata, refreshToken, scopes)` send the configured

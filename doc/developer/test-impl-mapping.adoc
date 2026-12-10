@@ -93,7 +93,8 @@ renderer), `InboundErrorNormalizerTest`
 `ValidationContextTest`
 
 |`validation.domain.token`
-|`AccessTokenContentTest`, `BaseTokenContentTest`, `IdTokenContentTest`,
+|`AccessTokenContentTest`, `BaseTokenContentTest`, `IdTokenContentTest` (including the ID-token
+`groups` accessor),
 `MinimalTokenContentTest`, `RawClaimsTest`, `TokenContentTest`, `UnvalidatedRefreshTokenTest`
 
 |`validation.dpop`
@@ -211,10 +212,10 @@ refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthTest`,
 
 |`config`
 |`BackChannelOriginValidatorTest`, `ClientConfigurationResourceTest` (the configured resource list,
-`CLIENT-34`), `ClientConfigurationScopeValidationTest`, `ClientConfigurationTest`,
+`CLIENT-36`), `ClientConfigurationScopeValidationTest`, `ClientConfigurationTest`,
 `ClientConfigurationTransportTest`, `EndpointSchemePolicyTest` (the scheme policy, which lives in
 `config` so the resource-indicator rule can share it), `ResourceIndicatorValidatorTest` (the RFC 8707
-§2 rule, the list bound and the no-echo refusals, `CLIENT-34`)
+§2 rule, the list bound and the no-echo refusals, `CLIENT-36`)
 
 |`discovery`
 |`CachingDiscoveryResolverAdversarialTest`, `CachingDiscoveryResolverFailureHandlingTest`,
@@ -244,14 +245,17 @@ refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthTest`,
 `RefreshResultVerifierTest`, `ResourceIndicatorInjectionAttackDatabaseTest`,
 `ResourceIndicatorWireFormatTest`,
 `StepUpChallengeAttackDatabaseTest`, `StepUpChallengeParserTest`, `StepUpChallengeRoundTripTest`,
-`StepUpHandlerOptionsTest`, `StepUpHandlerTest`, `StepUpResultVerifierTest`,
+`StepUpHandlerOptionsTest`, `StepUpHandlerPushedTest` (pushed step-up initiation, `CLIENT-34`),
+`StepUpHandlerTest`, `StepUpResultVerifierStoredSessionTest` (stored-session verification,
+`CLIENT-34`), `StepUpResultVerifierSubjectBindingTest` (subject-bound verification, `CLIENT-34`),
+`StepUpResultVerifierTest`,
 `TokenEndpointClientDpopBindingTest`, `TokenEndpointClientErrorMappingTest`,
 `TokenEndpointClientRequestRefusalTest`, `TokenEndpointClientScopeNonceTest`,
 `TokenEndpointClientTest`, `WiredFlowHttpsTest`, `WiredFlowNegativePathIT`,
 `WwwAuthenticateParserTest`. The multi-challenge `WWW-Authenticate` parsing of `CLIENT-31` is
 covered by `WwwAuthenticateParserTest`, `ParsedChallengeParserMethodsTest`,
 `MultiChallengeStepUpAcceptanceTest` and `StepUpChallengeRoundTripTest`. The RFC 8707 resource
-indicators of `CLIENT-34` are covered by `AuthorizationRequestOptionsTest` (the per-call override),
+indicators of `CLIENT-36` are covered by `AuthorizationRequestOptionsTest` (the per-call override),
 `ResourceIndicatorWireFormatTest` (the `resource` parameter on all five request kinds, its order and the
 replace-not-merge override), `RefreshFlowResourceOverrideTest` (the per-call refresh overload),
 `ResourceIndicatorInjectionAttackDatabaseTest` (parameter-smuggling and injection payloads),
@@ -279,7 +283,8 @@ unpaired-surrogate cases of the widened escape set); JSON string escaping is tes
 `TokenLifecycleManagerFamilyEvictionTest`, `TokenStoreTest`
 
 |`logout`
-|`EndSessionFlowTest`, `LogoutOpenRedirectTest`, `PostLogoutRedirectAttackDatabaseTest`
+|`BackChannelLogoutHandlerTest` (back-channel logout session selector, `CLIENT-35`),
+`EndSessionFlowTest`, `LogoutOpenRedirectTest`, `PostLogoutRedirectAttackDatabaseTest`
 
 |`token`
 |`IdTokenValidationBridgeTest`, `RefreshAdversarialTest`, `RefreshConcurrencyTest`,
@@ -428,7 +433,7 @@ Package prefix: `de.cuioss.sheriff.token.client.quarkus`.
 |`ClientExceptionMapperTest`, `TokenSheriffClientDiscoveryCacheTest`,
 `TokenSheriffClientDiscoveryCacheValidationTest`, `TokenSheriffClientProducerEgressTest`,
 `TokenSheriffClientProducerTest`, `TokenSheriffClientResourceConfigTest` (the
-`sheriff.client.resources` mapping and its startup refusal, `CLIENT-34`)
+`sheriff.client.resources` mapping and its startup refusal, `CLIENT-36`)
 
 |`config`
 |No test class of its own; `ClientConfigMapper` is exercised directly by the nested
@@ -582,7 +587,7 @@ application and identity provider. Package prefix: `de.cuioss.sheriff.token.inte
 |Client: PAR
 |`ParSpecIT`, `PushedAuthorizationFlowSpecIT` (`client`)
 
-|Client: RFC 8707 resource indicators (`CLIENT-34`)
+|Client: RFC 8707 resource indicators (`CLIENT-36`)
 |`ResourceIndicatorSpecIT` (`client`): Keycloak accepts or ignores a single `resource` on the
 `client_credentials` request and a per-call `resource` on the refresh request; it refuses repeated
 `resource` parameters with a generic HTTP 400, which surfaces as a plain `TransportException`, not as
@@ -592,10 +597,12 @@ application and identity provider. Package prefix: `de.cuioss.sheriff.token.inte
 |`MixUpSpecIT` (`client`)
 
 |Client: step-up and `insufficient_scope` challenges
-|`StepUpSpecIT`, `InsufficientScopeChallengeSpecIT` (`client`)
+|`StepUpSpecIT`, `PushedStepUpSpecIT` (pushed step-up initiation, `CLIENT-34`),
+`InsufficientScopeChallengeSpecIT` (`client`)
 
 |Client: logout
-|`LogoutSpecIT` (`client`)
+|`LogoutSpecIT`, `BackChannelLogoutSpecIT` (back-channel logout session selector, `CLIENT-35`)
+(`client`)
 
 |Client: UserInfo
 |`UserInfoSpecIT` (`client`)
@@ -611,8 +618,8 @@ application and identity provider. Package prefix: `de.cuioss.sheriff.token.inte
 |===
 
 Support classes that are not specifications: `BaseIntegrationTest`, `TestConstants`,
-`TestProviders` and `TestRealm` (root package), `FormPostSupport`, `KeycloakAdminSupport`,
-`KeycloakUrlSupport` and `RefreshEngineSupport` (`client`), and `DpopProofHelper`
+`TestProviders` and `TestRealm` (root package), `BackChannelLogoutReceiver`, `FormPostSupport`,
+`KeycloakAdminSupport`, `KeycloakUrlSupport` and `RefreshEngineSupport` (`client`), and `DpopProofHelper`
 (`security`).
 
 Two further integration tests run inside the modules themselves: `WiredFlowNegativePathIT`

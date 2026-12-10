@@ -113,4 +113,24 @@ public final class IdTokenContent extends BaseTokenContent {
                 .map(ClaimValue::getOriginalString);
     }
 
+    /**
+     * Gets the groups from the token claims.
+     * <p>
+     * The "groups" claim is a common but not standardized claim used for group-based access control.
+     * The value comes from the default {@link ClaimName#GROUPS} mapping
+     * ({@link de.cuioss.sheriff.token.validation.domain.claim.mapper.JsonCollectionMapper}): each element
+     * of a JSON array is kept whole, so an element containing a space or a comma is not split. A custom
+     * claim mapper configured on the issuer for {@code groups} replaces that default mapping.
+     * <p>
+     * The contract is identical to {@link AccessTokenContent#getGroups()}.
+     *
+     * @return an insertion-ordered Set of group strings, or an empty set if the groups claim is not present
+     */
+    public Set<String> getGroups() {
+        return getClaimOption(ClaimName.GROUPS)
+                .map(ClaimValue::getAsList)
+                .<Set<String>>map(list -> new LinkedHashSet<>(list))
+                .orElse(Set.of());
+    }
+
 }

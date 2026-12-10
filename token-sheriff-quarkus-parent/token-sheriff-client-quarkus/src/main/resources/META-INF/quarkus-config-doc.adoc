@@ -52,7 +52,7 @@ it. An authorization server that refuses a resource answers `invalid_target`. Fr
 that surfaces as `InvalidTargetException` and is never retried; a refused pushed authorization request
 surfaces as a plain `TransportException`. The client performs no audience check of the issued
 token against these values — the resource server owns that check. See
-xref:../../../../../../doc/client/requirements.adoc#CLIENT-34[CLIENT-34].
+xref:../../../../../../doc/client/requirements.adoc#CLIENT-36[CLIENT-36].
 
 NOTE: Every discovery and back-channel call — discovery, token, PAR, userinfo, revocation — passes a
 host-address egress policy on the URL *actually contacted*, that is after the

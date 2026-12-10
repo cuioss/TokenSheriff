@@ -86,7 +86,7 @@ The client engine:
   as its own percent-encoded `resource` parameter, so a value can add no other parameter to the
   authorization URL, the pushed request or a token request.
 | https://www.rfc-editor.org/rfc/rfc9126[RFC 9126], https://openid.net/specs/fapi-2_0-security-profile.html[FAPI 2.0], https://www.rfc-editor.org/rfc/rfc9700#section-2.1[RFC 9700 §2.1], https://www.rfc-editor.org/rfc/rfc8707#section-2[RFC 8707 §2]
-| xref:requirements.adoc#CLIENT-10[CLIENT-10], xref:requirements.adoc#CLIENT-18[CLIENT-18], xref:requirements.adoc#CLIENT-34[CLIENT-34]
+| xref:requirements.adoc#CLIENT-10[CLIENT-10], xref:requirements.adoc#CLIENT-18[CLIENT-18], xref:requirements.adoc#CLIENT-36[CLIENT-36]
 
 | [[T-MIXUP]]T-MIXUP
 | *Mix-up attack (multiple authorization servers).* With more than one AS configured, an
@@ -403,7 +403,7 @@ cost: the engine does not guess how to read a response that does not follow its 
   exact shapes; any other code, any `5xx` and an absent, oversize, unparseable or duplicate-member
   body stay a plain `TransportException`, and no body text reaches an exception message unsanitised.
 | https://www.rfc-editor.org/rfc/rfc6749#section-5.2[RFC 6749 §5.2], https://www.rfc-editor.org/rfc/rfc8707#section-2[RFC 8707 §2], https://www.rfc-editor.org/rfc/rfc9700#section-4.14[RFC 9700 §4.14]
-| xref:requirements.adoc#CLIENT-22[CLIENT-22], xref:requirements.adoc#CLIENT-34[CLIENT-34]
+| xref:requirements.adoc#CLIENT-22[CLIENT-22], xref:requirements.adoc#CLIENT-36[CLIENT-36]
 
 | [[T-SCOPE-DRIFT]]T-SCOPE-DRIFT
 | *Undetected granted-scope drift.* The authorization server grants a scope set other than the

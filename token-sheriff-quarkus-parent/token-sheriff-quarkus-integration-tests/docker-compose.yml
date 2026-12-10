@@ -56,7 +56,7 @@ services:
       - QUARKUS_HTTP_ACCESS_LOG_CATEGORY=io.quarkus.http.access-log
     networks:
       - jwt-integration
-    
+
     # Health check to ensure Keycloak is ready before dependent services start
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && exec 3<&-"]
@@ -64,6 +64,31 @@ services:
       timeout: 3s
       retries: 12
       start_period: 30s
+
+  # Back-channel logout sink for BackChannelLogoutSpecIT (test scope only). Keycloak POSTs each logout
+  # token to http://backchannel-sink:8080/cgi-bin/logout?client=<clientId> inside the compose network;
+  # the test JVM reads the captured tokens back through the loopback-only port 1081. The sink is
+  # BusyBox httpd with one CGI script (src/main/docker/backchannel-sink/cgi-bin/logout), run from the
+  # Prometheus image above because that image already ships a BusyBox with httpd. Plain HTTP is the
+  # test-scope exception the module README states: the sink holds real logout tokens of test sessions,
+  # keeps them on tmpfs only and is published on 127.0.0.1 only.
+  backchannel-sink:
+    image: prom/prometheus:v3.6.0
+    entrypoint: ["/bin/busybox", "httpd", "-f", "-p", "8080", "-h", "/www"]
+    ports:
+      - "127.0.0.1:1081:8080"  # Read-back of captured logout tokens, loopback only
+    volumes:
+      - ./src/main/docker/backchannel-sink:/www:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1m
+    networks:
+      - jwt-integration
+    restart: unless-stopped
 
   token-sheriff-integration-tests:
     # Use separate Dockerfiles for different variants

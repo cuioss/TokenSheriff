@@ -271,7 +271,7 @@ Existing `catch` clauses, `assertThrows` assertions and `@throws` contracts stay
 Before adding an overload the production path would prefer, establish whether the existing method is
 overridable and whether anything overrides it, test doubles included (`AGENTS.md` § Code Standards).
 
-The RFC 8707 resource lists (xref:requirements.adoc#CLIENT-34[CLIENT-34]) carry new *input*, not a
+The RFC 8707 resource lists (xref:requirements.adoc#CLIENT-36[CLIENT-36]) carry new *input*, not a
 signal on an outcome, and so arrive through new overloads — `TokenEndpointClient.requestToken` with a
 resource list, `ParClient.pushAuthorizationRequest` with a resource list and
 `RefreshFlow.refresh(metadata, refreshToken, scopes, resources)`. The flows call a resource-bearing

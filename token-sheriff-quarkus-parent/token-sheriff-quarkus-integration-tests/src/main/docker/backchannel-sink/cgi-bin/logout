@@ -1,0 +1,38 @@
+#!/bin/sh
+# Back-channel logout sink for BackChannelLogoutSpecIT (test scope only, see the module README).
+#
+# Served by BusyBox httpd in the compose service `backchannel-sink`. The client the request belongs to
+# is named by the query string `client=<clientId>`.
+#   POST  stores the request body (the form `logout_token=...` Keycloak sends) as one line for the client.
+#   GET   answers every line stored for the client, oldest first.
+# The store lives on the container's tmpfs and is gone when the container stops. No token is logged.
+
+store=/tmp/backchannel
+client=${QUERY_STRING#client=}
+client=${client%%&*}
+client=$(printf '%s' "$client" | tr -cd 'A-Za-z0-9-')
+
+if [ -z "$client" ]; then
+    printf 'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n'
+    exit 0
+fi
+
+case "$REQUEST_METHOD" in
+    POST)
+        body=$(head -c "${CONTENT_LENGTH:-0}" | tr -d '\r\n')
+        if ! { mkdir -p "$store" && printf '%s\n' "$body" >> "$store/$client"; }; then
+            printf 'HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n'
+            exit 0
+        fi
+        printf 'Content-Type: text/plain\r\n\r\n'
+        ;;
+    GET)
+        printf 'Content-Type: text/plain\r\n\r\n'
+        if [ -f "$store/$client" ]; then
+            cat "$store/$client"
+        fi
+        ;;
+    *)
+        printf 'HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n'
+        ;;
+esac

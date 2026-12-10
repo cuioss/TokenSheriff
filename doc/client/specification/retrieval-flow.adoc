@@ -8,7 +8,7 @@
 == Overview
 
 _Realizes xref:../requirements.adoc#CLIENT-1[CLIENT-1]–xref:../requirements.adoc#CLIENT-11[CLIENT-11],
-xref:../requirements.adoc#CLIENT-14[CLIENT-14], xref:../requirements.adoc#CLIENT-15[CLIENT-15], xref:../requirements.adoc#CLIENT-18[CLIENT-18], xref:../requirements.adoc#CLIENT-19[CLIENT-19] and xref:../requirements.adoc#CLIENT-34[CLIENT-34]. See xref:../threat-model.adoc[Threat Model],
+xref:../requirements.adoc#CLIENT-14[CLIENT-14], xref:../requirements.adoc#CLIENT-15[CLIENT-15], xref:../requirements.adoc#CLIENT-18[CLIENT-18], xref:../requirements.adoc#CLIENT-19[CLIENT-19] and xref:../requirements.adoc#CLIENT-36[CLIENT-36]. See xref:../threat-model.adoc[Threat Model],
 xref:../best-practices.adoc[Best Practices] and xref:../architecture.adoc[Architecture]._
 
 This specification covers the net-new aspect the client capability owns: the
@@ -48,7 +48,7 @@ The engine constructs a single authorization request as a confidential client
 | `acr_values` / `max_age` | Optional step-up parameters (xref:step-up-and-logout.adoc[step-up spec], xref:../requirements.adoc#CLIENT-12[CLIENT-12]).
 | `scope` | The configured scopes (incl. `openid` for OIDC), or a per-call scope override validated by the same scope-token rule; an empty override is refused (xref:../requirements.adoc#CLIENT-18[CLIENT-18]). Omitted when no scope is configured or overridden.
 | `prompt` | Optional, per call: one of `none`, `login`, `consent`, `select_account`; not sent without the option (xref:../requirements.adoc#CLIENT-18[CLIENT-18]).
-| `resource` | Optional, repeated: one parameter per entry of the configured resource list, or of a per-call list that replaces it; not sent when neither is set (xref:#_resource_indicators[], xref:../requirements.adoc#CLIENT-34[CLIENT-34]).
+| `resource` | Optional, repeated: one parameter per entry of the configured resource list, or of a per-call list that replaces it; not sent when neither is set (xref:#_resource_indicators[], xref:../requirements.adoc#CLIENT-36[CLIENT-36]).
 |===
 
 === [[_per_call_authorization_request_options]] Per-call authorization-request options
@@ -133,7 +133,7 @@ call (xref:../architecture.adoc#_owned_back_channel_http[owned back-channel HTTP
 === [[_resource_indicators]] Resource indicators (RFC 8707)
 
 A caller names the protected resources a token is requested for as RFC 8707 resource indicators
-(xref:../requirements.adoc#CLIENT-34[CLIENT-34]). The *configured* list is
+(xref:../requirements.adoc#CLIENT-36[CLIENT-36]). The *configured* list is
 `ClientConfiguration.resources` (builder method `resource(...)`, under Quarkus
 `sheriff.client.resources`), empty by default. A *per-call* list is
 `AuthorizationRequestOptions.resources` for one authorization request, and the `resources` argument

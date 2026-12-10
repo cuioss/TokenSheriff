@@ -15,9 +15,17 @@
  */
 package de.cuioss.sheriff.token.validation.domain.token;
 
+import com.dslplatform.json.DslJson;
+import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
+import de.cuioss.sheriff.token.commons.transport.ParserConfig;
+import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
+import de.cuioss.sheriff.token.validation.json.JwtHeader;
+import de.cuioss.sheriff.token.validation.json.MapRepresentation;
+import de.cuioss.sheriff.token.validation.pipeline.DecodedJwt;
+import de.cuioss.sheriff.token.validation.pipeline.TokenBuilder;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import de.cuioss.sheriff.token.validation.test.junit.TestTokenSource;
@@ -25,6 +33,7 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import de.cuioss.test.valueobjects.junit5.contracts.ShouldHandleObjectContracts;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 
@@ -125,6 +134,71 @@ class IdTokenContentTest implements ShouldHandleObjectContracts<IdTokenContent> 
         Optional<String> email = idTokenContent.getEmail();
 
         assertTrue(email.isEmpty(), "Email should be empty");
+    }
+
+    @Nested
+    @DisplayName("Groups accessor")
+    class GroupsTests {
+
+        @Test
+        @DisplayName("Return an empty set when the groups claim is absent")
+        void shouldReturnEmptyGroupsWhenAbsent() {
+            var idTokenContent = new IdTokenContent(new HashMap<>(), SAMPLE_TOKEN);
+
+            Set<String> groups = idTokenContent.getGroups();
+
+            assertTrue(groups.isEmpty(), "Groups should be empty when the claim is absent");
+        }
+
+        @ParameterizedTest
+        @TestTokenSource(value = TokenType.ID_TOKEN, count = 2)
+        @DisplayName("Return a multi-element groups array in its original order")
+        void shouldReturnGroupsInOrder(TestTokenHolder tokenHolder) {
+            List<String> expected = List.of("zeta", "alpha", "mid");
+            tokenHolder.withClaim(ClaimName.GROUPS.getName(), ClaimValue.forList(expected.toString(), expected));
+            var idTokenContent = new IdTokenContent(tokenHolder.getClaims(), tokenHolder.getRawToken());
+
+            Set<String> groups = idTokenContent.getGroups();
+
+            assertEquals(expected, new ArrayList<>(groups), "Groups should keep the array order");
+        }
+
+        @Test
+        @DisplayName("Keep group elements containing spaces and commas whole")
+        void shouldKeepGroupElementsWhole() {
+            List<String> expected = List.of("Domain Admins", "sales,emea", "/org/team a,b");
+            Map<String, ClaimValue> claims = new HashMap<>();
+            claims.put(ClaimName.GROUPS.getName(), ClaimValue.forList(expected.toString(), expected));
+            var idTokenContent = new IdTokenContent(claims, SAMPLE_TOKEN);
+
+            Set<String> groups = idTokenContent.getGroups();
+
+            assertEquals(expected, new ArrayList<>(groups), "Each group element should be kept whole");
+        }
+
+        @Test
+        @DisplayName("Expose a groups JSON array of an ID token built through TokenBuilder")
+        void shouldExposeGroupsOfIdTokenBuiltThroughTokenBuilder() throws Exception {
+            String body = """
+                    {"iss":"test-issuer","sub":"user-1","aud":["client"],\
+                    "groups":["Domain Admins","sales,emea","dev"]}""";
+            DslJson<Object> dslJson = ParserConfig.builder().build().getDslJson();
+            var header = new JwtHeader(null, null, null, null, null, null, null, null, null, null);
+            var decodedJwt = new DecodedJwt(header, MapRepresentation.fromJson(dslJson, body), null,
+                    new String[]{"", "", ""}, "raw-id-token");
+            var issuerConfig = IssuerConfig.builder()
+                    .issuerIdentifier("test-issuer")
+                    .jwksContent("{\"keys\":[]}")
+                    .audienceValidationDisabled(true)
+                    .build();
+            var tokenBuilder = new TokenBuilder(issuerConfig, new SecurityEventCounter());
+
+            Optional<IdTokenContent> idToken = tokenBuilder.createIdToken(decodedJwt);
+
+            assertTrue(idToken.isPresent(), "TokenBuilder should build the ID token");
+            assertEquals(List.of("Domain Admins", "sales,emea", "dev"), new ArrayList<>(idToken.get().getGroups()),
+                    "Groups mapped through the default ClaimName.GROUPS mapping should be exposed whole and in order");
+        }
     }
 
     @Override
