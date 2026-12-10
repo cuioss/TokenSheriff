@@ -34,6 +34,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -61,6 +62,7 @@ public class ParClient {
     private static final String CONTENT_TYPE = "Content-Type";
     private static final String FORM_URLENCODED = "application/x-www-form-urlencoded";
     private static final String FAILURE_CONTEXT = "PAR request failed";
+    private static final String PARAM_RESOURCE = "resource";
 
     private final DslJson<Object> dslJson;
     private final int maxContentSize;
@@ -96,8 +98,36 @@ public class ParClient {
     public ParResponse pushAuthorizationRequest(String parEndpoint,
             Map<String, String> authorizationParameters,
             ClientAuthentication clientAuthentication) {
+        return pushAuthorizationRequest(parEndpoint, authorizationParameters, List.of(), clientAuthentication);
+    }
+
+    /**
+     * Pushes the given authorization parameters together with RFC 8707 resource indicators and returns
+     * the AS-issued {@code request_uri}.
+     * <p>
+     * The body carries the parameters exactly as
+     * {@link #pushAuthorizationRequest(String, Map, ClientAuthentication)} sends them, followed by one
+     * {@code resource} parameter per entry, in list order. Client authentication decorates the
+     * single-valued parameters only. The three-argument form delegates here with an empty list, which
+     * yields the unchanged body.
+     *
+     * @param parEndpoint             the absolute PAR endpoint URL (from discovery); must be TLS unless
+     *                                {@link ClientConfiguration#allowInsecureHttp} is set
+     * @param authorizationParameters the single-valued authorization request parameters to push
+     * @param resources               the already validated resource indicators, in request order; must
+     *                                not be {@code null}
+     * @param clientAuthentication    the client authentication strategy to present; must not be
+     *                                {@code null}
+     * @return the normalized PAR response carrying the {@code request_uri}
+     * @throws TransportException as {@link #pushAuthorizationRequest(String, Map, ClientAuthentication)}
+     * @since 1.0
+     */
+    public ParResponse pushAuthorizationRequest(String parEndpoint,
+            Map<String, String> authorizationParameters, List<String> resources,
+            ClientAuthentication clientAuthentication) {
         Objects.requireNonNull(parEndpoint, "parEndpoint must not be null");
         Objects.requireNonNull(authorizationParameters, "authorizationParameters must not be null");
+        Objects.requireNonNull(resources, "resources must not be null");
         Objects.requireNonNull(clientAuthentication, "clientAuthentication must not be null");
 
         HttpHandler handler = backChannel.validatedHandler(parEndpoint, FAILURE_CONTEXT);
@@ -108,7 +138,7 @@ public class ParClient {
 
         HttpRequest.Builder requestBuilder = handler.requestBuilder()
                 .setHeader(CONTENT_TYPE, FORM_URLENCODED)
-                .POST(HttpRequest.BodyPublishers.ofString(FormEncoder.encode(form)));
+                .POST(HttpRequest.BodyPublishers.ofString(FormEncoder.encode(form, PARAM_RESOURCE, resources)));
         headers.forEach(requestBuilder::setHeader);
 
         HttpClient client = backChannel.sharedClient(handler);

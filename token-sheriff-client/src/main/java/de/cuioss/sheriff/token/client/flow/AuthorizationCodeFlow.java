@@ -32,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -62,6 +63,14 @@ import java.util.function.Supplier;
  * </ul>
  * {@code response_mode=form_post} stays the default on every entry point. {@link ResponseMode#QUERY}
  * is an explicit opt-in that re-opens {@code T-URL-LEAK} and leaves the mitigation to the caller.
+ * <p>
+ * <strong>Resource indicators (RFC 8707):</strong> every entry point names the effective resources —
+ * the per-call {@link AuthorizationRequestOptions#getResources() resources}, else the configured ones —
+ * as {@code resource} parameters on the authorization URL or the pushed request, and records them on the
+ * minted {@link FlowContext}; {@link #exchange} sends the recorded list on the authorization-code token
+ * request (the configured list for a context that records none, as one a caller built itself does; a
+ * {@link StepUpHandler} context records its own). With no resource the flow calls the existing entry
+ * points unchanged.
  * <p>
  * Only validated tokens are returned — a successful HTTP exchange alone is never trusted
  * ({@code CLIENT-20}).
@@ -176,7 +185,7 @@ public class AuthorizationCodeFlow {
      */
     public AuthorizationRedirect authorize(ProviderMetadata metadata) {
         Objects.requireNonNull(metadata, MSG_METADATA_NULL);
-        FlowContext context = FlowContext.create(requireRedirectUri());
+        FlowContext context = mintContext(AuthorizationRequestOptions.DEFAULTS);
         String url = authorizationRequestBuilder.build(configuration, metadata, context);
         return new AuthorizationRedirect(url, context);
     }
@@ -193,7 +202,8 @@ public class AuthorizationCodeFlow {
      * @param metadata the resolved provider metadata; must not be {@code null}
      * @param options  the per-call options; must not be {@code null}
      * @return the authorization redirect (URL + flow context to persist)
-     * @throws IllegalArgumentException if the client declares no redirect URI
+     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     *                                  {@code http} and the configuration does not allow insecure http
      * @throws ClientProtocolException  if the AS advertises no authorization endpoint, the endpoint is
      *                                  not a TLS URL, or the AS advertises no PKCE {@code S256}
      * @since 1.0
@@ -201,7 +211,7 @@ public class AuthorizationCodeFlow {
     public AuthorizationRedirect authorize(ProviderMetadata metadata, AuthorizationRequestOptions options) {
         Objects.requireNonNull(metadata, MSG_METADATA_NULL);
         Objects.requireNonNull(options, "options must not be null");
-        FlowContext context = FlowContext.create(requireRedirectUri());
+        FlowContext context = mintContext(options);
         String url = authorizationRequestBuilder.build(configuration, metadata, context, options);
         return new AuthorizationRedirect(url, context);
     }
@@ -211,11 +221,12 @@ public class AuthorizationCodeFlow {
      * the authorization parameters to the AS over the authenticated back channel, and returns a redirect
      * URL that carries only {@code client_id} and the issued {@code request_uri}.
      * <p>
-     * The pushed parameters are exactly the ones
+     * The pushed parameters are the ones
      * {@link AuthorizationRequestBuilder#parameters(ClientConfiguration, ProviderMetadata, FlowContext,
      * AuthorizationRequestOptions)} returns, so the same TLS and PKCE {@code S256} checks apply to the
-     * authorization endpoint. When the AS advertises no PAR endpoint the call is refused before any HTTP
-     * request; it never falls back to a front-channel request.
+     * authorization endpoint, followed by one {@code resource} parameter per effective resource indicator.
+     * When the AS advertises no PAR endpoint the call is refused before any HTTP request; it never falls
+     * back to a front-channel request.
      *
      * @param metadata             the resolved provider metadata; must not be {@code null}
      * @param clientAuthentication the client authentication to present at the PAR endpoint; must not be
@@ -223,7 +234,8 @@ public class AuthorizationCodeFlow {
      * @param options              the per-call options; must not be {@code null}
      * @return the authorization redirect (URL carrying {@code client_id} and {@code request_uri} + flow
      *         context to persist)
-     * @throws IllegalArgumentException if the client declares no redirect URI
+     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     *                                  {@code http} and the configuration does not allow insecure http
      * @throws PushedAuthorizationEndpointMissingException if the AS advertises no PAR endpoint; raised
      *                                  before any HTTP request
      * @throws ClientProtocolException  if the AS advertises no authorization endpoint, a non-TLS
@@ -242,7 +254,7 @@ public class AuthorizationCodeFlow {
         Objects.requireNonNull(metadata, MSG_METADATA_NULL);
         Objects.requireNonNull(clientAuthentication, "clientAuthentication must not be null");
         Objects.requireNonNull(options, "options must not be null");
-        return pushAuthorizationRequest(configuration, metadata, () -> FlowContext.create(requireRedirectUri()),
+        return pushAuthorizationRequest(configuration, metadata, () -> mintContext(options),
                 authorizationRequestBuilder, parClient, clientAuthentication, options);
     }
 
@@ -253,13 +265,15 @@ public class AuthorizationCodeFlow {
      * <p>
      * The PAR endpoint is looked up first, so a missing endpoint is refused before the flow context is
      * minted and before any HTTP request; there is no fallback to a front-channel request. The context
-     * is then minted, the parameters are built and pushed, and the returned URL carries only
-     * {@code client_id} and the issued {@code request_uri}.
+     * is then minted, the parameters are built and pushed together with one {@code resource} parameter
+     * per resource indicator the context records, and the returned URL carries only {@code client_id}
+     * and the issued {@code request_uri}.
      *
      * @param configuration               the client configuration; must not be {@code null}
      * @param metadata                    the resolved provider metadata; must not be {@code null}
-     * @param contextFactory              mints the flow context once the PAR endpoint is known to exist;
-     *                                    must not be {@code null}
+     * @param contextFactory              mints the flow context once the PAR endpoint is known to exist,
+     *                                    recording the effective resource indicators on it; must not be
+     *                                    {@code null}
      * @param authorizationRequestBuilder the builder producing the pushed parameters; must not be
      *                                    {@code null}
      * @param parClient                   the PAR transport; must not be {@code null}
@@ -290,6 +304,7 @@ public class AuthorizationCodeFlow {
         FlowContext context = contextFactory.get();
         Map<String, String> parameters = authorizationRequestBuilder.parameters(configuration, metadata, context,
                 options);
+        List<String> resources = context.resources().orElseThrow();
         // parameters(...) has already refused metadata without an authorization endpoint (or with a
         // non-TLS one) with a ClientProtocolException, so the endpoint is present here. The guard below
         // names a broken invariant — an override of parameters(...) that skipped that check — and is
@@ -297,7 +312,11 @@ public class AuthorizationCodeFlow {
         String authorizationEndpoint = metadata.getAuthorizationEndpoint()
                 .orElseThrow(() -> new IllegalStateException(
                         "parameters(...) returned without verifying the authorization endpoint"));
-        ParResponse parResponse = parClient.pushAuthorizationRequest(parEndpoint, parameters, clientAuthentication);
+        // With no resource the existing three-argument push is the one called, so the default request
+        // is byte-identical; the repeated resource parameters need the list-bearing overload.
+        ParResponse parResponse = resources.isEmpty()
+                ? parClient.pushAuthorizationRequest(parEndpoint, parameters, clientAuthentication)
+                : parClient.pushAuthorizationRequest(parEndpoint, parameters, resources, clientAuthentication);
         Map<String, String> redirectParameters = new LinkedHashMap<>();
         redirectParameters.put(PARAM_CLIENT_ID, configuration.getClientId());
         redirectParameters.put(PARAM_REQUEST_URI, parResponse.requestUri);
@@ -305,8 +324,19 @@ public class AuthorizationCodeFlow {
         return new AuthorizationRedirect(url, context);
     }
 
-    private String requireRedirectUri() {
-        return requireRedirectUri(configuration);
+    /**
+     * Mints the flow context of an authorization request and records on it the resource indicators the
+     * request names, so the code exchange later names the same resources.
+     *
+     * @param options the per-call options of the request
+     * @return the new flow context
+     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     *                                  {@code http} and the configuration does not allow insecure http
+     */
+    private FlowContext mintContext(AuthorizationRequestOptions options) {
+        String redirectUri = requireRedirectUri(configuration);
+        List<String> resources = authorizationRequestBuilder.resources(configuration, options);
+        return FlowContext.create(redirectUri).withResources(resources);
     }
 
     /**
@@ -374,12 +404,19 @@ public class AuthorizationCodeFlow {
         Map<String, String> headers = new HashMap<>();
         clientAuthentication.decorate(form, headers);
 
+        // The code exchange names the resources the authorization request was built with (RFC 8707
+        // §2.2), or the configured ones for a context no flow of this engine minted.
+        List<String> resources = context.resources().orElseGet(configuration::getResources);
+
         // Route through the constraint-bearing overload so a DPoP/mTLS-requiring AS can bind the
         // initial code redemption; a null senderConstraint preserves the plain-bearer exchange.
         // The one-shot use_dpop_nonce retry the 4-arg overload implements applies only when a DPoP
         // senderConstraint is supplied — it never fires for the null-senderConstraint plain-bearer path.
-        TokenResponse tokenResponse = tokenEndpointClient.requestToken(tokenEndpoint, form, headers,
-                senderConstraint);
+        // With no resource the existing 4-arg overload is the one called, so the default request is
+        // byte-identical and an override of it still governs it.
+        TokenResponse tokenResponse = resources.isEmpty()
+                ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, senderConstraint)
+                : tokenEndpointClient.requestToken(tokenEndpoint, form, resources, headers, senderConstraint);
         AccessTokenContent accessToken = accessTokenBridge.validateAccessToken(tokenResponse.accessToken);
 
         if (tokenResponse.idToken == null || tokenResponse.idToken.isBlank()) {

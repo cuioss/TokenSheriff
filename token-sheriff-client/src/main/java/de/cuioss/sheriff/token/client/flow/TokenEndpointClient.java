@@ -43,6 +43,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -71,8 +72,8 @@ import java.util.function.Function;
  * response, a {@code 5xx} the server returned after processing the request, an unrecognized error — can
  * follow a refresh-token rotation, because a token request is a non-idempotent {@code POST}: the
  * server-side outcome is unknown. Only the typed pre-redemption refusals ({@link InvalidScopeException},
- * {@link ClientAuthenticationFailedException}, {@link CredentialRejectedException}) carry the server's
- * answer that it did not redeem the grant.
+ * {@link InvalidTargetException}, {@link ClientAuthenticationFailedException},
+ * {@link CredentialRejectedException}) carry the server's answer that it did not redeem the grant.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -86,6 +87,7 @@ public class TokenEndpointClient {
     private static final String HTTP_POST = "POST";
     private static final String DPOP_NONCE_HEADER = "DPoP-Nonce";
     private static final String FAILURE_CONTEXT = "Token endpoint request failed";
+    private static final String PARAM_RESOURCE = "resource";
 
     /** Marker for "no status line was received", outside every HTTP status family. */
     private static final int NO_STATUS = -1;
@@ -155,7 +157,8 @@ public class TokenEndpointClient {
      *         {@link CredentialRejectedException} subtype when the authorization server declared the
      *         presented credential invalid, the {@link ClientAuthenticationFailedException} subtype when
      *         it refused the client's own authentication, the {@link InvalidScopeException} subtype when
-     *         it refused the requested scope, and the {@link RedeemedResponseException} subtype when the
+     *         it refused the requested scope, the {@link InvalidTargetException} subtype when it refused a
+     *         requested resource indicator, and the {@link RedeemedResponseException} subtype when the
      *         response was successful but its body could not be parsed — see
      *         {@link #requestToken(String, Map, Map, SenderConstraint)}
      * @throws IllegalArgumentException if the HTTP client refuses the request before sending it — a
@@ -179,8 +182,8 @@ public class TokenEndpointClient {
      * authorization server rejects the first attempt with a {@code use_dpop_nonce} challenge — a
      * non-success status carrying a {@code DPoP-Nonce} response header (RFC 9449 §8) — the nonce is
      * echoed into a fresh proof and the request is retried once, rather than surfacing the recoverable
-     * challenge as an opaque transport failure. An {@code invalid_scope} answer is terminal and is never
-     * retried with a nonce, whatever headers it carries. mTLS constraints add no header (the binding is
+     * challenge as an opaque transport failure. An {@code invalid_scope} or {@code invalid_target} answer
+     * is terminal and is never retried with a nonce, whatever headers it carries. mTLS constraints add no header (the binding is
      * transport-level) and never trigger a nonce retry.
      *
      * @param tokenEndpoint    the absolute token endpoint URL (from discovery); must be TLS unless
@@ -194,13 +197,19 @@ public class TokenEndpointClient {
      *         nonce retry where applicable). The {@link RedeemedResponseException} subtype described
      *         below means the grant was redeemed. A plain {@link TransportException} makes no claim
      *         about the server-side outcome: a lost response or a {@code 5xx} can follow a
-     *         refresh-token rotation, so the grant may or may not have been consumed. Only the three
-     *         typed refusals {@link InvalidScopeException}, {@link ClientAuthenticationFailedException}
-     *         and {@link CredentialRejectedException} guarantee that the server did not redeem the
-     *         grant. Four narrower subtypes carry the distinctions a caller may need to
+     *         refresh-token rotation, so the grant may or may not have been consumed. Only the four
+     *         typed refusals {@link InvalidScopeException}, {@link InvalidTargetException},
+     *         {@link ClientAuthenticationFailedException} and {@link CredentialRejectedException}
+     *         guarantee that the server did not redeem the grant. Five narrower subtypes carry the
+     *         distinctions a caller may need to
      *         act on: {@link InvalidScopeException} when the non-success status is a {@code 4xx} whose
      *         RFC 6749 §5.2 body names exactly {@code invalid_scope}, so the server refused the requested
      *         scope before applying any grant and repeating the request will not change the answer — any
+     *         {@code 5xx} carrying that code stays a plain {@link TransportException};
+     *         {@link InvalidTargetException} when the non-success status is a {@code 4xx} whose
+     *         RFC 6749 §5.2 body names exactly the RFC 8707 code {@code invalid_target}, so the server
+     *         refused a requested resource indicator before applying any grant; like
+     *         {@code invalid_scope} it is classified before the nonce retry and never retried, and any
      *         {@code 5xx} carrying that code stays a plain {@link TransportException};
      *         {@link ClientAuthenticationFailedException} when the non-success status is
      *         a {@code 4xx} whose RFC 6749 §5.2 body names {@code invalid_client}, or exactly
@@ -224,8 +233,8 @@ public class TokenEndpointClient {
      *         truncated inside a string escape — never escapes as an unchecked exception: after a
      *         success status it is a {@link RedeemedResponseException}, and as a non-success error
      *         body it is an unknown error code, so the failure is a plain {@link TransportException}
-     *         and never a {@link CredentialRejectedException}, {@link ClientAuthenticationFailedException}
-     *         or {@link InvalidScopeException}. A non-success error body whose top-level JSON object
+     *         and never a {@link CredentialRejectedException}, {@link ClientAuthenticationFailedException},
+     *         {@link InvalidScopeException} or {@link InvalidTargetException}. A non-success error body whose top-level JSON object
      *         repeats a member name is likewise an unknown error code, never any of those subtypes.
      *         A response whose {@code Content-Type} lines do not all carry {@code application/json}
      *         (parameters such as {@code charset} allowed) is never parsed as JSON: after a success
@@ -239,23 +248,61 @@ public class TokenEndpointClient {
             Map<String, String> formParameters,
             Map<String, String> requestHeaders,
             @Nullable SenderConstraint senderConstraint) {
+        return requestToken(tokenEndpoint, formParameters, List.of(), requestHeaders, senderConstraint);
+    }
+
+    /**
+     * Performs a form-encoded {@code POST} to the token endpoint that names RFC 8707 resource indicators,
+     * attaching a DPoP proof when a sender-constraint is supplied, and normalizes the response.
+     * <p>
+     * The body carries the form parameters exactly as
+     * {@link #requestToken(String, Map, Map, SenderConstraint)} sends them, followed by one
+     * {@code resource} parameter per entry, in list order. The body is encoded once and reused unchanged
+     * for a DPoP {@code use_dpop_nonce} retry. Response handling, the nonce retry and every exception are
+     * exactly those of the four-argument form, which delegates here with an empty list.
+     * <p>
+     * The flows of this engine call this overload only when a resource list is present, so an override
+     * of the four-argument method is not reached by a resource-bearing request.
+     *
+     * @param tokenEndpoint    the absolute token endpoint URL (from discovery); must be TLS unless
+     *                         {@link ClientConfiguration#allowInsecureHttp} is set
+     * @param formParameters   the single-valued form-encoded request body parameters
+     * @param resources        the already validated resource indicators, in request order; must not be
+     *                         {@code null}, may be empty
+     * @param requestHeaders   additional request headers (e.g. an {@code Authorization} header)
+     * @param senderConstraint the DPoP/mTLS sender-constraint to apply, or {@code null} for a plain
+     *                         bearer-token request
+     * @return the normalized token response
+     * @throws TransportException       as {@link #requestToken(String, Map, Map, SenderConstraint)}
+     * @throws IllegalArgumentException as {@link #requestToken(String, Map, Map, SenderConstraint)}
+     * @since 1.0
+     */
+    public TokenResponse requestToken(String tokenEndpoint,
+            Map<String, String> formParameters,
+            List<String> resources,
+            Map<String, String> requestHeaders,
+            @Nullable SenderConstraint senderConstraint) {
         Objects.requireNonNull(tokenEndpoint, "tokenEndpoint must not be null");
         Objects.requireNonNull(formParameters, "formParameters must not be null");
+        Objects.requireNonNull(resources, "resources must not be null");
         Objects.requireNonNull(requestHeaders, "requestHeaders must not be null");
 
         HttpHandler handler = backChannel.validatedHandler(tokenEndpoint, FAILURE_CONTEXT);
         HttpClient client = clientSource.apply(handler);
-        String body = FormEncoder.encode(formParameters);
+        String body = FormEncoder.encode(formParameters, PARAM_RESOURCE, resources);
         String targetUri = handler.getUri().toString();
 
         HttpResponse<String> response = send(handler, client, body,
                 proofHeaders(targetUri, requestHeaders, senderConstraint, null));
         if (!HttpStatusFamily.isSuccess(response.statusCode())) {
-            // An invalid_scope answer is terminal and is classified before any nonce retry: the nonce
-            // retry exists for use_dpop_nonce only, and retrying a scope refusal could turn it into a
-            // transport failure of the retry, which would be reported as PRE_REDEMPTION.
+            // An invalid_scope or invalid_target answer is terminal and is classified before any nonce
+            // retry: the nonce retry exists for use_dpop_nonce only, and retrying a request refusal could
+            // turn it into a transport failure of the retry, which would be reported as PRE_REDEMPTION.
             if (scopeRefused(response)) {
                 throw scopeRefusal(response);
+            }
+            if (targetRefused(response)) {
+                throw targetRefusal(response);
             }
             Optional<String> nonce = dpopNonceChallenge(response, senderConstraint);
             if (nonce.isPresent()) {
@@ -264,26 +311,7 @@ public class TokenEndpointClient {
             }
         }
         if (!HttpStatusFamily.isSuccess(response.statusCode())) {
-            if (clientAuthenticationFailed(response)) {
-                // Status and fixed text only, exactly as below: no AS-controlled value is interpolated
-                // (CWE-117).
-                throw new ClientAuthenticationFailedException(
-                        "Token endpoint refused the client authentication with HTTP "
-                                + response.statusCode() + " (RFC 6749 §5.2 'invalid_client')");
-            }
-            if (credentialRejected(response)) {
-                // The detail message is composed from the observed status and fixed text only: no part
-                // of the AS-controlled error body is interpolated into it (CWE-117), which is what
-                // keeps this exception free of AS-controlled state.
-                throw new CredentialRejectedException(
-                        "Token endpoint rejected the presented credential with HTTP "
-                                + response.statusCode() + " (RFC 6749 §5.2 'invalid_grant')");
-            }
-            if (scopeRefused(response)) {
-                throw scopeRefusal(response);
-            }
-            throw new TransportException(
-                    "Token endpoint returned unexpected HTTP status " + response.statusCode());
+            throw unsuccessfulResponseFailure(response);
         }
         if (!JsonResponseMediaType.isJson(response.headers())) {
             // After a success status the grant is already redeemed: post-redemption failure.
@@ -296,6 +324,42 @@ public class TokenEndpointClient {
     }
 
     /**
+     * Classifies the final non-success response — the one left after any DPoP nonce retry — and returns
+     * the failure the caller throws. The checks run in a fixed order: a failed client authentication, a
+     * rejected credential, a refused scope, a refused resource indicator, and otherwise a plain
+     * {@link TransportException}. Every message carries the observed status and fixed text only: no
+     * AS-controlled value is interpolated into it (CWE-117).
+     *
+     * @param response the non-success response to classify
+     * @return the exception that reports the response; never {@code null}
+     */
+    private TransportException unsuccessfulResponseFailure(HttpResponse<String> response) {
+        if (clientAuthenticationFailed(response)) {
+            // Status and fixed text only, exactly as below: no AS-controlled value is interpolated
+            // (CWE-117).
+            return new ClientAuthenticationFailedException(
+                    "Token endpoint refused the client authentication with HTTP "
+                            + response.statusCode() + " (RFC 6749 §5.2 'invalid_client')");
+        }
+        if (credentialRejected(response)) {
+            // The detail message is composed from the observed status and fixed text only: no part
+            // of the AS-controlled error body is interpolated into it (CWE-117), which is what
+            // keeps this exception free of AS-controlled state.
+            return new CredentialRejectedException(
+                    "Token endpoint rejected the presented credential with HTTP "
+                            + response.statusCode() + " (RFC 6749 §5.2 'invalid_grant')");
+        }
+        if (scopeRefused(response)) {
+            return scopeRefusal(response);
+        }
+        if (targetRefused(response)) {
+            return targetRefusal(response);
+        }
+        return new TransportException(
+                "Token endpoint returned unexpected HTTP status " + response.statusCode());
+    }
+
+    /**
      * Builds the typed refusal for an {@code invalid_scope} answer. Status and fixed text only in the
      * message (CWE-117); the error_description travels on the exception, sanitized by its constructor
      * (ADR-0022), never the raw body.
@@ -305,6 +369,18 @@ public class TokenEndpointClient {
                 "Token endpoint refused the requested scope with HTTP "
                         + response.statusCode() + " (RFC 6749 §5.2 'invalid_scope')",
                 InvalidScopeException.ERROR_CODE, errorDescription(response.body()));
+    }
+
+    /**
+     * Builds the typed refusal for an {@code invalid_target} answer (RFC 8707). Status and fixed text only
+     * in the message (CWE-117); the error_description travels on the exception, sanitized by its
+     * constructor (ADR-0022), never the raw body.
+     */
+    private InvalidTargetException targetRefusal(HttpResponse<String> response) {
+        return new InvalidTargetException(
+                "Token endpoint refused the requested resource with HTTP "
+                        + response.statusCode() + " (RFC 8707 'invalid_target')",
+                InvalidTargetException.ERROR_CODE, errorDescription(response.body()));
     }
 
     /**
@@ -436,8 +512,8 @@ public class TokenEndpointClient {
      * <p>
      * It is evaluated after {@link #clientAuthenticationFailed}: a failed client authentication is
      * reported as {@link ClientAuthenticationFailedException}, which says nothing about the presented
-     * grant, and the allow-lists of the two — and of {@link #scopeRefused}, evaluated after both — share
-     * no error code, so none ever shadows another.
+     * grant, and the allow-lists of the two — and of {@link #scopeRefused} and {@link #targetRefused},
+     * evaluated after both — share no error code, so none ever shadows another.
      */
     private boolean credentialRejected(HttpResponse<String> response) {
         if (!HttpStatusFamily.isClientError(response.statusCode())) {
@@ -456,7 +532,8 @@ public class TokenEndpointClient {
      * answers {@code false}: {@code unauthorized_client} on any other status (a {@code 403} is an
      * authenticated client refused a grant type), any {@code 5xx} whatever its body, and every body
      * {@link #errorCode} reports as unknown. A refusal answering {@code false} here falls through to the
-     * {@link #credentialRejected} check and otherwise to a plain {@link TransportException}.
+     * other typed refusals — {@link #credentialRejected}, the scope and the resource refusal — and
+     * otherwise ends as a plain {@link TransportException}.
      */
     private boolean clientAuthenticationFailed(HttpResponse<String> response) {
         int status = response.statusCode();
@@ -474,14 +551,41 @@ public class TokenEndpointClient {
      * The predicate is an <strong>allow-list of exactly one error code</strong>: the status is a client
      * error ({@code 4xx}) and the RFC 6749 §5.2 {@code error} member is exactly
      * {@value InvalidScopeException#ERROR_CODE}. Any {@code 5xx} whatever its body, any other code, and
-     * every body {@link #errorCode} reports as unknown answer {@code false} and stay a plain
-     * {@link TransportException}. The three allow-lists share no error code, so none shadows another.
+     * every body {@link #errorCode} reports as unknown answer {@code false}. A response answering
+     * {@code false} here is not thereby a plain {@link TransportException}: another code keeps its own
+     * typed mapping, and only an otherwise unrecognised code ends as a plain {@link TransportException}.
+     * The four allow-lists — this one, {@link #targetRefused},
+     * {@link #clientAuthenticationFailed} and {@link #credentialRejected} — share no error code, so none
+     * shadows another, and they share no implementation either: each predicate reads the error code on
+     * its own.
      */
     private boolean scopeRefused(HttpResponse<String> response) {
         if (!HttpStatusFamily.isClientError(response.statusCode())) {
             return false;
         }
         return InvalidScopeException.ERROR_CODE.equals(errorCode(response));
+    }
+
+    /**
+     * Whether the authorization server refused a requested RFC 8707 resource indicator rather than the
+     * client, the grant or the scope.
+     * <p>
+     * The predicate is an <strong>allow-list of exactly one error code</strong>: the status is a client
+     * error ({@code 4xx}) and the RFC 6749 §5.2 {@code error} member is exactly
+     * {@value InvalidTargetException#ERROR_CODE}. Any {@code 5xx} whatever its body, any other code, and
+     * every body {@link #errorCode} reports as unknown answer {@code false}. A response answering
+     * {@code false} here is not thereby a plain {@link TransportException}: another code keeps its own
+     * typed mapping, and only an otherwise unrecognised code ends as a plain {@link TransportException}.
+     * It is tested next to {@link #scopeRefused}, before the DPoP nonce retry
+     * and again after it, so the refusal is never retried. The four allow-lists share no error code, so
+     * none shadows another, and they share no implementation either: each predicate reads the error code
+     * on its own.
+     */
+    private boolean targetRefused(HttpResponse<String> response) {
+        if (!HttpStatusFamily.isClientError(response.statusCode())) {
+            return false;
+        }
+        return InvalidTargetException.ERROR_CODE.equals(errorCode(response));
     }
 
     /**
@@ -492,7 +596,7 @@ public class TokenEndpointClient {
      *
      * @return the raw description, or {@code null} when the member is absent, JSON {@code null}, not a
      *         string, or the body cannot be walked; the caller hands it to
-     *         {@link InvalidScopeException}, which sanitizes it
+     *         {@link InvalidScopeException} or {@link InvalidTargetException}, which sanitizes it
      */
     @Nullable
     private String errorDescription(String body) {

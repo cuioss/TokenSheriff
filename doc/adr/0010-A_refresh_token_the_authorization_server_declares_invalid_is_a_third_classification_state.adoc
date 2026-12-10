@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: A refused refresh is classified into three states, not two — pre-redemption, credential-rejected, and redeemed — because a credential the authorization server declared invalid is neither a transient fault nor a redemption; an amendment adds a fourth, scope-refused (invalid_scope), which keeps the session and owes no retry
+// summary: A refused refresh is classified into three states, not two — pre-redemption, credential-rejected, and redeemed — because a credential the authorization server declared invalid is neither a transient fault nor a redemption; an amendment adds a fourth, scope-refused (invalid_scope), which keeps the session and owes no retry; a later amendment files RFC 8707 invalid_target (InvalidTargetException) under scope-refused
 // tags: oauth, refresh-token, fail-closed, session-lifecycle, client
 // affects: token-sheriff-client
 // supersedes: 5
@@ -60,7 +60,8 @@ bundle keeps its family); an empty or unreadable store is cleared.
 The recognition rule for credential-rejected is an allow-list of exactly one code: a `4xx` status, a
 body that parses as an RFC 6749 §5.2 error response, and `error` exactly `invalid_grant`. Every other
 shape stays pre-redemption, including a `5xx` carrying `invalid_grant`, except the separately
-allow-listed `invalid_scope` on a `4xx`, which the scope-refused amendment below classifies. The rule is
+allow-listed `invalid_scope` and `invalid_target` on a `4xx`, which the scope-refused amendments below
+classify. The rule is
 applied to the response the exchange ends on, after the one DPoP nonce retry: a non-success answer
 carrying a `DPoP-Nonce` header is retried once, so a `5xx` answered by a `4xx` `invalid_grant` on the
 retry is credential-rejected. The fail-safe direction is to
@@ -83,6 +84,23 @@ session is kept, nothing is revoked or cleared, and — unlike pre-redemption �
 `WARN` is logged, because the same request gets the same answer. The order from least to most the
 server did is pre-redemption, scope-refused, credential-rejected, redeemed. The family refusal never
 maps to scope-refused.
+
+=== Amendment: a refused resource indicator is scope-refused
+
+RFC 8707 §2 `invalid_target` on a `4xx` classifies as *scope-refused*, carried by
+`InvalidTargetException`, a `TransportException` subtype next to `InvalidScopeException`. It is argued
+as one more code, on the same grounds: the server judged a requested resource indicator before applying
+any grant, so it says nothing about the presented credential, and the same request gets the same
+answer. The disposition is the scope-refused one unchanged — the session is kept, nothing is revoked or
+cleared, no retry is owed and no `WARN` is logged — so no new kind is introduced and the lifecycle's
+dispatch is untouched. The recognition rule is its own allow-list of exactly one shape (a `4xx`, a
+body that parses as an RFC 6749 §5.2 error response, and `error` exactly `invalid_target`); a `5xx`
+carrying the code stays pre-redemption. Like `invalid_scope` it is recognised before the DPoP nonce
+retry, so it is never retried, and the `error_description` is carried only after the commons sanitiser.
+
+Rejected: classifying `invalid_target` as credential-rejected (it does not name the presented
+credential and would destroy a working session over a resource the caller chose) or as
+pre-redemption (it would owe a retry whose answer cannot change).
 
 Rejected throughout: clearing on every non-success (destroys healthy sessions); folding
 credential-rejected into redeemed (invents a revocation target); an optional verdict instead of a total
@@ -117,5 +135,6 @@ and the *Refresh* row of § Server-side token lifecycle.
 * xref:0022-A_flow_context_is_single-use_and_untrusted_text_is_sanitised_by_one_commons-layer_utility.adoc[ADR-0022] — the
   sanitiser applied to `error_description`
 * xref:../client/threat-model.adoc[Client threat model] — post-redemption quarantine control
-* https://www.rfc-editor.org/rfc/rfc6749#section-5.2[RFC 6749 §5.2] and
+* https://www.rfc-editor.org/rfc/rfc6749#section-5.2[RFC 6749 §5.2],
+  https://www.rfc-editor.org/rfc/rfc8707#section-2[RFC 8707 §2] and
   https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2[RFC 9110 §9.2.2]

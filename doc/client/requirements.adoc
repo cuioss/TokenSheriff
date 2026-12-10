@@ -432,8 +432,10 @@ entry points send.
 
 *Ordered, immutable parameter map.* The engine MUST expose the validated parameters of an
 authorization request as an unmodifiable map whose iteration order is the order the request is
-emitted in (`AuthorizationRequestBuilder.parameters`). The map is built by the same checks as the
-front-channel URL — an advertised TLS authorization endpoint and PKCE `S256`
+emitted in (`AuthorizationRequestBuilder.parameters`). The one exception is the repeated RFC 8707
+`resource` parameters (xref:#CLIENT-36[]): a single-valued map cannot carry them, so they are not part
+of the map and `AuthorizationRequestBuilder.resources` returns them. The map is built by the same
+checks as the front-channel URL — an advertised TLS authorization endpoint and PKCE `S256`
 (xref:#CLIENT-2[]) — and an absent optional parameter is omitted, never present with an empty value.
 
 *Closed-set `response_mode`.* The request MUST carry `response_mode=form_post` by default
@@ -963,6 +965,77 @@ The handler is thread-safe because the validator is.
 
 * Source: https://openid.net/specs/openid-connect-backchannel-1_0.html#LogoutToken[OpenID Connect Back-Channel Logout 1.0 §2.4] (logout token, `sid`, `sub`), https://openid.net/specs/openid-connect-backchannel-1_0.html#Validation[OpenID Connect Back-Channel Logout 1.0 §2.6] (validation, replay), xref:../validation/requirements.adoc#VALIDATION-10.4[VALIDATION-10.4], xref:../validation/requirements.adoc#VALIDATION-10.5[VALIDATION-10.5].
 
+== Resource-indicator requirements
+
+_Extends the authorization and token requests of xref:#_retrieval_flow_requirements[Retrieval & flow]
+and the refresh of xref:#CLIENT-22[]. See
+xref:specification/retrieval-flow.adoc#_resource_indicators[Retrieval & flow — resource indicators] and
+xref:specification/token-handling.adoc#_refresh_resource_indicators[Token handling — resource indicators on the refresh request]._
+
+[#CLIENT-36]
+=== CLIENT-36: RFC 8707 resource indicators on the authorization and token requests
+
+The engine MUST let a caller name the protected resources a token is requested for, as RFC 8707
+resource indicators.
+
+*Configured and per-call lists.* A client configuration MAY carry an ordered resource list
+(`ClientConfiguration.resources`, builder method `resource(...)`; under Quarkus
+`sheriff.client.resources`), empty by default. A caller MAY name a per-call list for one authorization
+request (`AuthorizationRequestOptions.resources`, xref:#CLIENT-18[]) and for one refresh
+(`RefreshFlow.refresh(metadata, refreshToken, scopes, resources)`, xref:#CLIENT-22[]), so one refresh
+token can be redeemed for several resources in turn. A per-call list MUST replace the configured list
+for that call and MUST NOT be merged with it; an empty per-call list MUST be refused — a caller that
+wants the configured list names none.
+
+*Five request kinds.* The effective list MUST be sent on the authorization URL, the pushed
+authorization request (xref:#CLIENT-10[]), the authorization-code token request, the refresh request
+and the `client_credentials` request, each value as its own `resource` parameter, percent-encoded, in
+list order and after the other parameters. For an authorization request the engine's flows start, the
+code exchange MUST send the list that request was built with, carried in the flow context, so the two
+requests name the same resources; a step-up re-authorization (xref:#CLIENT-12[]) carries its own list
+the same way. A caller that composes the request itself, from `AuthorizationRequestBuilder.build` and a
+context of the public `FlowContext.create(...)` factories, records no list: the exchange then sends the
+configured one, so such a caller MUST NOT pass per-call resources to `build`. The `client_credentials`
+request sends the configured list only.
+
+*Validation.* Every value MUST pass the one rule `ResourceIndicatorValidator` applies (RFC 8707 §2):
+not `null` or blank, printable ASCII without whitespace or control characters (checked before the value
+is parsed), an absolute URI with a host, no user-info and no fragment, and the `https` scheme —
+`http` only when `allowInsecureHttp` is set. The host and scheme rules are those of
+`EndpointSchemePolicy`, which the front-channel endpoints use. A query is allowed. A list MUST hold at most `MAX_RESOURCES` (16) entries and no exact
+duplicate. The configured list is checked when the configuration is built and, under Quarkus, at
+application startup; a per-call list is checked before any request is built, against the
+configuration's `allowInsecureHttp`. Every refusal is an `IllegalArgumentException` (under Quarkus an
+`IllegalStateException` naming `sheriff.client.resources`) that MUST NOT echo a refused value. A
+refused or repeated entry is named by its zero-based index and a fixed reason; a refusal of the list as
+a whole — more than 16 entries, or an empty per-call list — names no entry.
+
+*`invalid_target` is a typed refusal and never retried.* A `4xx` token-endpoint answer whose RFC 6749
+§5.2 body names exactly `invalid_target` MUST be raised as `InvalidTargetException`, a
+`TransportException` subtype
+(xref:../adr/0006-A_cross-cutting_signal_on_a_public_subclassable_method_rides_subtype_exceptions_never_a_preferred_overload.adoc[ADR-0006]),
+carrying the sanitised `error_description`. The codes with typed mappings of their own keep them:
+`invalid_scope` raises `InvalidScopeException` and, like `invalid_target`, is recognised before the
+DPoP nonce retry; `invalid_grant` raises `CredentialRejectedException`, and the client-authentication
+refusals (`invalid_client`, or `unauthorized_client` on HTTP 401) raise
+`ClientAuthenticationFailedException`, both judged on the final answer, the one left after any DPoP
+nonce retry. A final `5xx`, any otherwise unrecognised code and an unparseable body stay a plain
+`TransportException`. An `invalid_target` answer MUST be recognised before the DPoP nonce retry, so it
+is never retried, and a refused refresh MUST classify as scope-refused: the session is kept and no
+retry is owed
+(xref:../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
+
+*Byte-identical default.* With no resource configured and none passed, every request MUST be
+byte-identical to the request the engine sends without this capability, and every flow MUST keep
+calling the existing overridable entry points.
+
+*Exclusions.* The engine performs *no* client-side audience check of a returned access token against
+the requested resources — the resource server owns that check (xref:#CLIENT-20[]). Resources are *not*
+part of any per-resource token caching in the server-side lifecycle. The `client_credentials` grant has
+no per-call resource override.
+
+* Source: https://www.rfc-editor.org/rfc/rfc8707[RFC 8707] (§2 `resource` parameter and `invalid_target`), https://www.rfc-editor.org/rfc/rfc6749#section-5.2[RFC 6749 §5.2] (error response), https://www.rfc-editor.org/rfc/rfc9126[RFC 9126] (PAR), xref:threat-model.adoc#T-PARAM-INTEGRITY[T-PARAM-INTEGRITY], xref:threat-model.adoc#T-REFRESH-REFUSAL[T-REFRESH-REFUSAL].
+
 == Traceability
 
 Each requirement is threat-driven (xref:threat-model.adoc[threat model]), reflected in the
@@ -1006,6 +1079,7 @@ sourced xref:best-practices.adoc[best-practices] checklist, and realized in a sp
 | CLIENT-33 | T-TOKEN-REPLAY (one JWK member map for the published key and its thumbprint), T-CLIENT-CRED (no private-key member published) | xref:specification/test-strategy.adoc#_traceability[test-strategy]
 | CLIENT-34 | T-STEPUP (step-up bound to the session's own subject, stored-session checks fail closed), T-PARAM-INTEGRITY (pushed step-up initiation) | step-up-and-logout, xref:specification/test-strategy.adoc#_traceability[test-strategy]
 | CLIENT-35 | T-LOGOUT (logout token mapped to the sessions it ends, refusals passed through, replay guarded by the validator) | step-up-and-logout, xref:specification/test-strategy.adoc#_traceability[test-strategy]
+| CLIENT-36 | T-PARAM-INTEGRITY (validated, separately encoded `resource` values), T-REFRESH-REFUSAL (`invalid_target` is scope-refused, never retried) | retrieval-flow, token-handling
 |===
 
 [#former-identifiers]

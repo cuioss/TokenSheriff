@@ -155,6 +155,24 @@ class StepUpHandlerPushedTest {
     }
 
     @Test
+    @DisplayName("Should push each per-call resource and record the list on the context (CLIENT-36)")
+    void shouldPushResourcesAndRecordThem(URIBuilder uriBuilder, MockWebServer server) throws Exception {
+        var configuration = config();
+        var resources = List.of("https://api-a.example.com", "https://api-b.example.com");
+        var options = AuthorizationRequestOptions.builder().resources(resources).build();
+
+        var request = handler.initiatePushed(configuration, metadata(uriBuilder), challenge(), auth(configuration),
+                options);
+
+        var pushed = ResourceIndicatorWireFormatTest.formPairs(server.takeRequest());
+        assertAll("pushed step-up resources",
+                () -> assertEquals(resources, ResourceIndicatorWireFormatTest.resourceValues(pushed),
+                        "each resource was pushed as its own parameter, in order"),
+                () -> assertEquals(Optional.of(resources), request.context().resources(),
+                        "the context records them for the elevated code exchange"));
+    }
+
+    @Test
     @DisplayName("Should redirect with exactly client_id and request_uri, form-encoded")
     void shouldRedirectWithReferenceOnly(URIBuilder uriBuilder) {
         var configuration = config();

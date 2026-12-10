@@ -8,7 +8,7 @@
 == Overview
 
 _Realizes xref:../requirements.adoc#CLIENT-1[CLIENT-1]–xref:../requirements.adoc#CLIENT-11[CLIENT-11],
-xref:../requirements.adoc#CLIENT-14[CLIENT-14], xref:../requirements.adoc#CLIENT-15[CLIENT-15], xref:../requirements.adoc#CLIENT-18[CLIENT-18] and xref:../requirements.adoc#CLIENT-19[CLIENT-19]. See xref:../threat-model.adoc[Threat Model],
+xref:../requirements.adoc#CLIENT-14[CLIENT-14], xref:../requirements.adoc#CLIENT-15[CLIENT-15], xref:../requirements.adoc#CLIENT-18[CLIENT-18], xref:../requirements.adoc#CLIENT-19[CLIENT-19] and xref:../requirements.adoc#CLIENT-36[CLIENT-36]. See xref:../threat-model.adoc[Threat Model],
 xref:../best-practices.adoc[Best Practices] and xref:../architecture.adoc[Architecture]._
 
 This specification covers the net-new aspect the client capability owns: the
@@ -48,13 +48,14 @@ The engine constructs a single authorization request as a confidential client
 | `acr_values` / `max_age` | Optional step-up parameters (xref:step-up-and-logout.adoc[step-up spec], xref:../requirements.adoc#CLIENT-12[CLIENT-12]).
 | `scope` | The configured scopes (incl. `openid` for OIDC), or a per-call scope override validated by the same scope-token rule; an empty override is refused (xref:../requirements.adoc#CLIENT-18[CLIENT-18]). Omitted when no scope is configured or overridden.
 | `prompt` | Optional, per call: one of `none`, `login`, `consent`, `select_account`; not sent without the option (xref:../requirements.adoc#CLIENT-18[CLIENT-18]).
+| `resource` | Optional, repeated: one parameter per entry of the configured resource list, or of a per-call list that replaces it; not sent when neither is set (xref:#_resource_indicators[], xref:../requirements.adoc#CLIENT-36[CLIENT-36]).
 |===
 
 === [[_per_call_authorization_request_options]] Per-call authorization-request options
 
 `AuthorizationRequestOptions` carries the per-call options — a scope override, the
-`response_mode` (`ResponseMode.FORM_POST`, the default, or `ResponseMode.QUERY`) and a `prompt`
-(`Prompt`). The options are immutable and validated when they are built; they apply to one call and
+`response_mode` (`ResponseMode.FORM_POST`, the default, or `ResponseMode.QUERY`), a `prompt`
+(`Prompt`) and a resource-list override (xref:#_resource_indicators[]). The options are immutable and validated when they are built; they apply to one call and
 never change the shared `ClientConfiguration`
 (xref:../requirements.adoc#CLIENT-18[CLIENT-18]). `AuthorizationRequestOptions.DEFAULTS` sets none of
 them. The entry points that take options are:
@@ -65,7 +66,8 @@ them. The entry points that take options are:
 
 | `AuthorizationRequestBuilder.parameters(configuration, metadata, context, options)`
 | Returns the validated request parameters as an unmodifiable, insertion-ordered map — exactly the
-  names and values the matching `build` call emits, after the same endpoint and PKCE `S256` checks.
+  names and values the matching `build` call emits except the repeated `resource` parameters, after the
+  same endpoint and PKCE `S256` checks.
 | `AuthorizationCodeFlow.authorize(metadata, options)`
 | Builds the front-channel authorization URL with the options applied. With `DEFAULTS` the URL is the
   one `authorize(metadata)` builds.
@@ -80,13 +82,19 @@ them. The entry points that take options are:
 | Refreshes with the given scopes as the `scope` parameter and as the reconciliation baseline
   (xref:token-handling.adoc[token handling]). The two-argument `refresh(metadata, refreshToken)` uses
   the configured scopes as both and is the one entry point the lifecycle calls.
+| `RefreshFlow.refresh(metadata, refreshToken, scopes, resources)`
+| Refreshes as the three-argument scopes overload does, sending the given resources in place of the
+  configured list (xref:#_resource_indicators[], xref:token-handling.adoc#_refresh_resource_indicators[token handling]).
 |===
 
 The request parameters are emitted in this order: `max_age`, `scope`, `acr_values`,
 `response_type`, `redirect_uri`, `state`, `code_challenge_method`, `nonce`, `client_id`,
 `code_challenge`, `response_mode`, followed by the opt-in `prompt`. An absent optional parameter
 (`max_age`, `scope`, `acr_values`, `prompt`) is omitted, so a request with
-`AuthorizationRequestOptions.DEFAULTS` carries no `prompt`.
+`AuthorizationRequestOptions.DEFAULTS` carries no `prompt`. The front-channel URL appends one
+`resource` parameter per effective resource after these; the map `parameters(...)` returns is
+single-valued and carries no `resource` entry — `AuthorizationRequestBuilder.resources(configuration,
+options)` returns the effective list separately (xref:#_resource_indicators[]).
 
 The three-argument `AuthorizationRequestBuilder.build(configuration, metadata, context)` delegates
 to the four-argument `build` with `AuthorizationRequestOptions.DEFAULTS`, so a subclass that
@@ -106,7 +114,8 @@ authorization parameters off the browser and tamper-proof.
 
 `AuthorizationCodeFlow.authorizePushed(metadata, clientAuthentication, options)` is the opt-in
 pushed path of the built-in flow (xref:../requirements.adoc#CLIENT-18[CLIENT-18]). It mints the flow
-context, pushes exactly the parameters `AuthorizationRequestBuilder.parameters(...)` returns — so the
+context, pushes the parameters `AuthorizationRequestBuilder.parameters(...)` returns, followed by the
+`resource` parameters (xref:#_resource_indicators[]) — so the
 authorization-endpoint TLS check and the PKCE `S256` check apply as on the front channel — and returns a redirect to
 the authorization endpoint that carries only `client_id` and the issued `request_uri`. When the AS
 advertises no `pushed_authorization_request_endpoint` the call is refused with
@@ -120,6 +129,72 @@ front channel, whether or not the AS advertises a PAR endpoint. A caller that ne
 makes it mandatory — calls the pushed path, or composes `ParClient` itself and builds the redirect
 from the returned `request_uri`. The PAR request travels the same owned back channel as every other
 call (xref:../architecture.adoc#_owned_back_channel_http[owned back-channel HTTP]).
+
+=== [[_resource_indicators]] Resource indicators (RFC 8707)
+
+A caller names the protected resources a token is requested for as RFC 8707 resource indicators
+(xref:../requirements.adoc#CLIENT-36[CLIENT-36]). The *configured* list is
+`ClientConfiguration.resources` (builder method `resource(...)`, under Quarkus
+`sheriff.client.resources`), empty by default. A *per-call* list is
+`AuthorizationRequestOptions.resources` for one authorization request, and the `resources` argument
+of `RefreshFlow.refresh(metadata, refreshToken, scopes, resources)` for one refresh
+(xref:token-handling.adoc#_refresh_resource_indicators[token handling]). A per-call list *replaces* the configured list
+for that call and is never merged with it; an empty per-call list is refused, so a caller that wants
+the configured list names none.
+
+*Where the parameter is sent.* The effective list — the per-call list when one is given, otherwise the
+configured one — is sent on every request that asks for a token, each entry as its own
+percent-encoded `resource` parameter, in list order, after the other parameters:
+
+[cols="1,3", options="header"]
+|===
+| Request | Resources sent
+
+| Authorization URL (`authorize`, step-up `initiate`)
+| The effective list of the call's options, as `AuthorizationRequestBuilder.resources(...)` returns it.
+  The four-argument `build` appends it, and the flow context records the same list. `resources(...)` is
+  `final`, so no subclass can substitute an unvalidated list; a caller changes it through the
+  configuration or the per-call options. A subclass that overrides `build` without calling
+  `super.build` must add the parameters itself, or the URL lacks them while the code exchange still
+  sends them.
+| Pushed authorization request (`authorizePushed`, step-up `initiatePushed`)
+| The effective list, appended to the PAR body after the parameters `parameters(...)` returns, through
+  the `ParClient.pushAuthorizationRequest` overload that takes a resource list.
+| Authorization-code token request (`exchange`)
+| The list the flow context recorded when the authorization request was built, so the code exchange
+  names the same resources as the authorization or step-up request that issued the code. A context a
+  caller created through the public `FlowContext.create(...)` factories records none, and then the
+  configured list is sent.
+| Refresh request
+| The configured list, or the per-call list of the four-argument refresh overload
+  (xref:token-handling.adoc#_refresh_resource_indicators[token handling]).
+| `client_credentials` request
+| The configured list only; there is no per-call override.
+|===
+
+*Validation.* Every value passes `ResourceIndicatorValidator` (RFC 8707 §2): not `null` or blank,
+printable ASCII without whitespace or control characters, checked before the value is parsed, an
+absolute URI with a host, no user-info and no fragment, and the `https` scheme — `http` only when
+`allowInsecureHttp` is set. The host and scheme rules are those of `EndpointSchemePolicy`
+(`de.cuioss.sheriff.token.client.config`), which the front-channel endpoints use. A query is allowed. A list holds at most
+`ResourceIndicatorValidator.MAX_RESOURCES` (16) entries and no exact duplicate. The configured list is
+validated when the `ClientConfiguration` is built; a per-call options list is checked structurally
+when the options are built and re-checked against the configuration's `allowInsecureHttp` before any
+request is built. A refusal is an `IllegalArgumentException` that never echoes a value: a refused or
+repeated entry is named by its zero-based index and a fixed reason, while a list over the bound or an
+empty per-call list names no entry.
+
+*Byte-identical default.* With no resource configured and none passed, no `resource` parameter is sent
+and every request is byte-identical to the request without this capability: every flow calls the
+existing overridable entry points — the four-argument `build`, the three-argument
+`ParClient.pushAuthorizationRequest` and the four-argument `TokenEndpointClient.requestToken`. The
+resource-bearing overloads are called only when the effective list is non-empty, so a subclass that
+overrides only the four-argument `requestToken` is not reached by a resource-bearing token request.
+
+*Refusal.* An `invalid_target` answer from the token endpoint is raised as `InvalidTargetException` and
+never retried (xref:token-handling.adoc#_refresh_refusal_classification[Token handling § Refresh-refusal classification]).
+The engine performs no client-side audience check of the returned access token against the requested
+resources — the resource server owns that check — and keeps no per-resource token cache.
 
 == The callback and code exchange
 

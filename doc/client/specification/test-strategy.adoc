@@ -710,6 +710,18 @@ an isolated-component or server-capability test alone does not qualify the row a
   compose service `backchannel-sink`, and `BackChannelLogoutReceiver` reads them back; a `sid` token selects the ended session by `sid`, a `sub`-only token selects
   the user's sessions by `sub`, the same token handed in twice is refused as `REPLAYED`, and a
   handler expecting another audience refuses the Keycloak-signed token as `AUDIENCE` | all
+
+| xref:../requirements.adoc#CLIENT-36[CLIENT-36] | T-PARAM-INTEGRITY, T-REFRESH-REFUSAL
+| `ResourceIndicatorValidatorTest` and `ClientConfigurationResourceTest`: the value and list rules,
+  with no refusal echoing a value. `ResourceIndicatorWireFormatTest`: the `resource` parameters on
+  all five request kinds, the per-call replacement, and the existing entry points without a
+  resource. `StepUpHandlerPushedTest`: the resources on a pushed step-up.
+  `RefreshFlowResourceOverrideTest`: the refresh overload.
+  `ResourceIndicatorInjectionAttackDatabaseTest`: the injection cases.
+  `TokenEndpointClientErrorMappingTest`: `invalid_target` typed and not retried.
+  `TokenSheriffClientResourceConfigTest`: the Quarkus mapping and boot refusal
+| `ResourceIndicatorSpecIT`: Keycloak, which does not implement RFC 8707, takes one resource and
+  refuses two with HTTP 400 | all
 |===
 
 == Per-increment definition of done (test view)

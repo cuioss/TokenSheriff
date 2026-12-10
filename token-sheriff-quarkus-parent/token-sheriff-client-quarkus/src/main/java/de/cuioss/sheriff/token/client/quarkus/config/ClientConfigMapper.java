@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.client.quarkus.config;
 
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
+import de.cuioss.sheriff.token.client.config.ResourceIndicatorValidator;
 import de.cuioss.sheriff.token.client.discovery.CachingDiscoveryResolver;
 import de.cuioss.sheriff.token.client.discovery.DiscoveryResolver;
 import org.eclipse.microprofile.config.Config;
@@ -78,9 +79,11 @@ public final class ClientConfigMapper {
      *                                  {@code keycloak:8080} or {@code [::1]:443}, or surrounding
      *                                  whitespace (entries are not trimmed; the engine
      *                                  {@link ClientConfiguration} rejects them at build time; the
-     *                                  allow-list refusal names the entry index, never the entry). Empty
-     *                                  CSV elements are dropped by the configuration reader before this
-     *                                  mapping runs
+     *                                  allow-list refusal names the entry index, never the entry), or
+     *                                  when {@link ClientRuntimeConfig#RESOURCES} holds an entry the
+     *                                  engine refuses — {@link #validateResources(Config)} reports that
+     *                                  case at startup first. Empty CSV elements are dropped by the
+     *                                  configuration reader before this mapping runs
      */
     public static ClientConfiguration map(Config config) {
         String issuer = requiredValue(config, ClientRuntimeConfig.ISSUER);
@@ -111,6 +114,7 @@ public final class ClientConfigMapper {
         config.getOptionalValue(ClientRuntimeConfig.BACK_CHANNEL_ORIGIN, String.class)
                 .ifPresent(builder::backChannelOrigin);
         resolveScopes(config).forEach(builder::scope);
+        resolveResources(config).forEach(builder::resource);
         config.getOptionalValues(ClientRuntimeConfig.ALLOWED_EGRESS_HOSTS, String.class)
                 .orElse(List.of())
                 .forEach(builder::allowedEgressHost);
@@ -312,5 +316,37 @@ public final class ClientConfigMapper {
 
     private static List<String> resolveScopes(Config config) {
         return config.getOptionalValues(ClientRuntimeConfig.SCOPES, String.class).orElse(List.of());
+    }
+
+    private static List<String> resolveResources(Config config) {
+        return config.getOptionalValues(ClientRuntimeConfig.RESOURCES, String.class).orElse(List.of());
+    }
+
+    /**
+     * Rejects a {@link ClientRuntimeConfig#RESOURCES} value the engine would refuse, at application
+     * startup rather than on the first injection (ADR-0026). The configured list is checked by
+     * {@link ResourceIndicatorValidator#validateResources(List, boolean)} against the configured
+     * {@link ClientRuntimeConfig#ALLOW_INSECURE_HTTP} value — the single rule the engine itself applies
+     * when the {@link ClientConfiguration} is built. A configuration without the property passes.
+     * <p>
+     * The refusal names the property, and the zero-based entry index when one entry is at fault, never
+     * the refused value, so a value that is not meant to be logged does not reach the startup failure.
+     *
+     * @param config the MicroProfile config to inspect; must not be {@code null}
+     * @throws IllegalStateException naming {@link ClientRuntimeConfig#RESOURCES}, when an entry is
+     *                               refused or repeats an earlier one, or the list holds more than
+     *                               {@value ResourceIndicatorValidator#MAX_RESOURCES} entries
+     */
+    public static void validateResources(Config config) {
+        boolean allowInsecureHttp = config.getOptionalValue(ClientRuntimeConfig.ALLOW_INSECURE_HTTP, Boolean.class)
+                .orElse(Boolean.FALSE);
+        try {
+            ResourceIndicatorValidator.validateResources(resolveResources(config), allowInsecureHttp);
+        } catch (IllegalArgumentException e) {
+            // The validator's message is fixed text, with an index or a count, and never holds a value.
+            throw new IllegalStateException("Token-Sheriff client property '" + ClientRuntimeConfig.RESOURCES
+                    + "' is invalid: " + e.getMessage() + ". Change '" + ClientRuntimeConfig.RESOURCES
+                    + "' to a comma-separated list of absolute https URIs without user-info or fragment.", e);
+        }
     }
 }

@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.client.flow;
 
 import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
+import de.cuioss.sheriff.token.client.config.ResourceIndicatorValidator;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
@@ -100,7 +101,10 @@ import java.util.Set;
  * requested scope (RFC 6749 §5.2 {@code invalid_scope}) is raised as {@link InvalidScopeException} and
  * classified {@link RefreshFailureClassification.Kind#SCOPE_REFUSED}: no new token was issued and the
  * client has no evidence that the presented token was rotated, but repeating the request will not change
- * the answer.
+ * the answer. A {@code 4xx} refusing a requested RFC 8707 resource indicator ({@code invalid_target}) is
+ * raised as {@link InvalidTargetException} and classified {@link RefreshFailureClassification.Kind#SCOPE_REFUSED}
+ * as well: the server judged the request, not the credential, so the session is kept and no retry is
+ * owed.
  * <p>
  * The signal rides on the exception rather than on a separate observer argument deliberately:
  * {@link #refresh(ProviderMetadata, String)} stays the one overridable entry point on this
@@ -180,7 +184,9 @@ public class RefreshFlow {
      * granted-scope delta.
      * <p>
      * The request carries the configured {@link ClientConfiguration#getScopes() scopes}, and they are
-     * the baseline the granted scope is reconciled against. This is the one entry point
+     * the baseline the granted scope is reconciled against. It names the configured
+     * {@link ClientConfiguration#getResources() resources} (RFC 8707), one {@code resource} parameter
+     * per entry; with none configured it sends none. This is the one entry point
      * {@link de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager} calls and the overridable
      * entry point of this type. It does not route through
      * {@link #refresh(ProviderMetadata, String, List)}, so a subclass that overrides only that overload
@@ -196,8 +202,10 @@ public class RefreshFlow {
      * @throws de.cuioss.sheriff.token.commons.error.TransportException if the token request fails —
      *         thrown as the {@link CredentialRejectedException} subtype when the authorization server
      *         declared the presented refresh token invalid (RFC 6749 §5.2 {@code invalid_grant} on a
-     *         {@code 4xx}), and as the {@link InvalidScopeException} subtype when it refused the requested
-     *         scope ({@code invalid_scope} on a {@code 4xx})
+     *         {@code 4xx}), as the {@link InvalidScopeException} subtype when it refused the requested
+     *         scope ({@code invalid_scope} on a {@code 4xx}), and as the {@link InvalidTargetException}
+     *         subtype when it refused a requested resource indicator (RFC 8707 {@code invalid_target} on
+     *         a {@code 4xx})
      * @throws de.cuioss.sheriff.token.validation.exception.TokenValidationException if the returned
      *         token fails validation
      * @throws ClientProtocolException if the granted scope is broader than the requested scope and
@@ -205,7 +213,7 @@ public class RefreshFlow {
      *         lenient posture — thrown as the {@link RedeemedScopeRefusalException} subtype
      */
     public RotationResult refresh(ProviderMetadata metadata, String refreshToken) {
-        return redeem(metadata, refreshToken, configuration.getScopes());
+        return redeem(metadata, refreshToken, configuration.getScopes(), configuration.getResources());
     }
 
     /**
@@ -217,8 +225,9 @@ public class RefreshFlow {
      * a grant that equals them is {@link ScopeDelta#EQUAL} even when it differs from the configured
      * scopes. The scopes are validated by the same scope-token rule as the configured scopes
      * ({@link ClientConfiguration#validateScopes(List)}); the shared {@link ClientConfiguration} is not
-     * changed. Every other behaviour — rotation, validation, sanitisation and the strict-posture
-     * refusal — is that of {@link #refresh(ProviderMetadata, String)}.
+     * changed. The configured resources are named as by {@link #refresh(ProviderMetadata, String)}.
+     * Every other behaviour — rotation, validation, sanitisation and the strict-posture refusal — is
+     * that of {@link #refresh(ProviderMetadata, String)}.
      *
      * @param metadata     the resolved provider metadata carrying the token endpoint; must not be
      *                     {@code null}
@@ -239,20 +248,77 @@ public class RefreshFlow {
      * @since 1.0
      */
     public RotationResult refresh(ProviderMetadata metadata, String refreshToken, List<String> scopes) {
+        return redeem(metadata, refreshToken, perCallScopes(scopes), configuration.getResources());
+    }
+
+    /**
+     * Exchanges a refresh token for a freshly validated access token, requesting the given scopes and
+     * naming the given RFC 8707 resource indicators instead of the configured ones for this call only.
+     * <p>
+     * This overload lets one refresh token obtain access tokens for several audiences, one call per
+     * resource set: each call sends one {@code resource} parameter per entry, in list order, and the
+     * given list replaces the configured {@link ClientConfiguration#getResources() resources}; it is not
+     * merged with them. The scopes are handled exactly as by
+     * {@link #refresh(ProviderMetadata, String, List)}. Rotation still applies to the presented token:
+     * when the authorization server rotates it, the result carries the successor, and the next call —
+     * for whichever audience — must present that successor.
+     * <p>
+     * The engine adds no client-side audience check of the issued token and caches no token per
+     * resource; the resource server remains the enforcement point for the audience.
+     *
+     * @param metadata     the resolved provider metadata carrying the token endpoint; must not be
+     *                     {@code null}
+     * @param refreshToken the refresh token to redeem; must not be {@code null} or blank
+     * @param scopes       the scopes to request for this call, in request order; must not be
+     *                     {@code null} or empty and must hold one scope-token per entry
+     * @param resources    the resource indicators to name for this call, in request order; must not be
+     *                     {@code null} or empty, at most {@value ResourceIndicatorValidator#MAX_RESOURCES}
+     *                     entries, each an absolute {@code https} URI without user-info or fragment ({@code http} only
+     *                     when the configuration allows insecure http), without repeats
+     * @return the rotation result, as for {@link #refresh(ProviderMetadata, String, List)}
+     * @throws IllegalArgumentException if {@code scopes} is invalid as for
+     *         {@link #refresh(ProviderMetadata, String, List)}, or {@code resources} is empty or holds an
+     *         invalid entry; the message never holds a refused value, and names the entry index when one
+     *         entry is at fault
+     * @throws de.cuioss.sheriff.token.commons.error.TransportException as for
+     *         {@link #refresh(ProviderMetadata, String)}
+     * @throws de.cuioss.sheriff.token.validation.exception.TokenValidationException if the returned
+     *         token fails validation
+     * @throws ClientProtocolException if the granted scope is broader than {@code scopes} and
+     *         {@code ClientConfiguration.strictScopeReconciliation} is enabled — thrown as the
+     *         {@link RedeemedScopeRefusalException} subtype
+     * @since 1.0
+     */
+    public RotationResult refresh(ProviderMetadata metadata, String refreshToken, List<String> scopes,
+            List<String> resources) {
+        List<String> requestedScopes = perCallScopes(scopes);
+        List<String> requestedResources = ResourceIndicatorValidator.validateResources(resources,
+                configuration.isAllowInsecureHttp());
+        if (requestedResources.isEmpty()) {
+            throw new IllegalArgumentException("per-call resources must not be empty; "
+                    + "use refresh(metadata, refreshToken, scopes) to name the configured resources");
+        }
+        return redeem(metadata, refreshToken, requestedScopes, requestedResources);
+    }
+
+    private static List<String> perCallScopes(List<String> scopes) {
         List<String> requestedScopes = ClientConfiguration.validateScopes(scopes);
         if (requestedScopes.isEmpty()) {
             throw new IllegalArgumentException("per-call scopes must not be empty; "
                     + "use refresh(metadata, refreshToken) to request the configured scopes");
         }
-        return redeem(metadata, refreshToken, requestedScopes);
+        return requestedScopes;
     }
 
     /**
      * Performs the refresh exchange for the given requested scopes, which are both the {@code scope}
-     * request parameter and the reconciliation baseline. An empty list sends no {@code scope}
-     * parameter and reconciles to {@link ScopeDelta#UNDECLARED}.
+     * request parameter and the reconciliation baseline, naming the given resource indicators. An empty
+     * scope list sends no {@code scope} parameter and reconciles to {@link ScopeDelta#UNDECLARED}; an
+     * empty resource list sends no {@code resource} parameter and takes the four-argument
+     * {@link TokenEndpointClient#requestToken(String, Map, Map, SenderConstraint)} call.
      */
-    private RotationResult redeem(ProviderMetadata metadata, String refreshToken, List<String> requestedScopes) {
+    private RotationResult redeem(ProviderMetadata metadata, String refreshToken, List<String> requestedScopes,
+            List<String> requestedResources) {
         Objects.requireNonNull(metadata, "metadata must not be null");
         Objects.requireNonNull(refreshToken, "refreshToken must not be null");
         if (refreshToken.isBlank()) {
@@ -276,7 +342,9 @@ public class RefreshFlow {
         // carries no redemption state and the presented token is left in use — except for the one
         // non-2xx shape the server attributed to the credential itself, raised as
         // CredentialRejectedException. It is deliberately not caught: classify sorts both by type alone.
-        TokenResponse tokenResponse = tokenEndpointClient.requestToken(tokenEndpoint, form, headers,
+        TokenResponse tokenResponse = requestedResources.isEmpty()
+                ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, senderConstraint)
+                : tokenEndpointClient.requestToken(tokenEndpoint, form, requestedResources, headers,
                 senderConstraint);
 
         // Rotation is resolved BEFORE the client-side checks below, because each of them can refuse the
@@ -311,7 +379,8 @@ public class RefreshFlow {
      * see {@link RefreshFailureClassification}.
      * <p>
      * <strong>What it covers, and nothing else:</strong> a failure raised by
-     * {@link #refresh(ProviderMetadata, String)} or {@link #refresh(ProviderMetadata, String, List)}, a
+     * {@link #refresh(ProviderMetadata, String)}, {@link #refresh(ProviderMetadata, String, List)} or
+     * {@link #refresh(ProviderMetadata, String, List, List)}, a
      * refusal raised by {@link RefreshResultVerifier} over the returned result — a
      * {@link RedeemedValidationRefusalException} or a {@link RedeemedIdentityRefusalException}, each
      * classified {@link RefreshFailureClassification.Kind#REDEEMED} by the redemption it carries — and a
@@ -332,8 +401,10 @@ public class RefreshFlow {
      * {@link CredentialRejectedException}, a {@code 4xx} the authorization server attributed to the
      * presented credential itself, which redeemed nothing but leaves the credential dead;
      * {@link InvalidScopeException}, a {@code 4xx} refusal of the requested scope raised before any grant
-     * was applied, mapped to {@link RefreshFailureClassification.Kind#SCOPE_REFUSED} ahead of the
-     * {@code TransportException} fallback so it is never read as a transient pre-redemption fault; and
+     * was applied, and {@link InvalidTargetException}, a {@code 4xx} refusal of a requested RFC 8707
+     * resource indicator raised at the same point, both mapped to
+     * {@link RefreshFailureClassification.Kind#SCOPE_REFUSED} ahead of the {@code TransportException}
+     * fallback so neither is ever read as a transient pre-redemption fault; and
      * {@link RefreshTokenFamilyRevokedException}, the family's reuse or already-revoked refusal.
      * <p>
      * The family refusal never classifies as pre-redemption, and which session-ending kind it gets
@@ -374,7 +445,7 @@ public class RefreshFlow {
         if (failure instanceof CredentialRejectedException) {
             return RefreshFailureClassification.credentialRejected();
         }
-        if (failure instanceof InvalidScopeException) {
+        if (failure instanceof InvalidScopeException || failure instanceof InvalidTargetException) {
             return RefreshFailureClassification.scopeRefused();
         }
         if (failure instanceof RefreshTokenFamilyRevokedException revokedFamily) {

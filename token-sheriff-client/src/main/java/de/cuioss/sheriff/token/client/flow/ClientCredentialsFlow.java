@@ -27,6 +27,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -109,6 +110,10 @@ public class ClientCredentialsFlow {
 
     /**
      * Obtains and validates an access token via the {@code client_credentials} grant.
+     * <p>
+     * The request names the configured {@link ClientConfiguration#getResources() resources} (RFC 8707),
+     * one {@code resource} parameter per entry in configured order; with none configured it sends none.
+     * There is no per-call override.
      *
      * @param metadata the resolved provider metadata carrying the token endpoint; must not be
      *                 {@code null}
@@ -131,8 +136,12 @@ public class ClientCredentialsFlow {
         Map<String, String> headers = new HashMap<>();
         clientAuthentication.decorate(form, headers);
 
-        TokenResponse tokenResponse = tokenEndpointClient.requestToken(tokenEndpoint, form, headers,
-                senderConstraint);
+        // With no configured resource the existing four-argument call is the one made, so the default
+        // request is byte-identical and an override of it still governs it.
+        List<String> resources = configuration.getResources();
+        TokenResponse tokenResponse = resources.isEmpty()
+                ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, senderConstraint)
+                : tokenEndpointClient.requestToken(tokenEndpoint, form, resources, headers, senderConstraint);
         LOGGER.debug("Obtained client_credentials token for client '%s'", configuration.getClientId());
 
         return validationBridge.validateAccessToken(tokenResponse.accessToken);

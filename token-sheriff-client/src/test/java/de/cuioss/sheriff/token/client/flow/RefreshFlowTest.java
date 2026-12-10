@@ -158,6 +158,45 @@ class RefreshFlowTest {
     }
 
     @Test
+    @DisplayName("Should classify an InvalidTargetException as SCOPE_REFUSED with no redemption")
+    void shouldClassifyInvalidTargetAsScopeRefused() {
+        var refusal = new InvalidTargetException("Token endpoint refused the requested resource with HTTP 400",
+                InvalidTargetException.ERROR_CODE, null);
+
+        RefreshFailureClassification classification = RefreshFlow.classify(refusal);
+
+        assertAll("a refused resource is the scope-refused situation",
+                () -> assertEquals(RefreshFailureClassification.Kind.SCOPE_REFUSED, classification.kind(),
+                        "the server judged the request, not the credential"),
+                () -> assertNull(classification.redemption(), "nothing was redeemed"));
+    }
+
+    @Test
+    @DisplayName("Should surface an invalid_target refusal after exactly one request, classified SCOPE_REFUSED")
+    void shouldSurfaceInvalidTargetAsScopeRefused(URIBuilder uriBuilder) {
+        String description = Generators.letterStrings(8, 24).next();
+        moduleDispatcher.respondWith(400,
+                "{\"error\":\"invalid_target\",\"error_description\":\"" + description + "\"}");
+        var flow = flow(configWithScopes("openid"));
+        var metadata = metadata(uriBuilder);
+        String presented = Generators.letterStrings(20, 40).next();
+        List<String> scopes = List.of("openid");
+        List<String> resources = List.of("https://rs.example/api");
+
+        InvalidTargetException thrown = assertThrows(InvalidTargetException.class,
+                () -> flow.refresh(metadata, presented, scopes, resources),
+                "a refused resource must reach the caller as the typed refusal, not a generic transport failure");
+
+        RefreshFailureClassification classification = RefreshFlow.classify(thrown);
+        assertAll("the resource refusal is non-retryable and redeemed nothing",
+                () -> assertEquals(RefreshFailureClassification.Kind.SCOPE_REFUSED, classification.kind()),
+                () -> assertNull(classification.redemption(), "nothing was redeemed"),
+                () -> assertEquals(InvalidTargetException.ERROR_CODE, thrown.getErrorCode()),
+                () -> assertEquals(description, thrown.getErrorDescription().orElseThrow()));
+        moduleDispatcher.assertCallsAnswered(1);
+    }
+
+    @Test
     @DisplayName("Should surface an absurd expires_in as an unknown lifetime rather than trusting it")
     void shouldCapAbsurdExpiresIn(URIBuilder uriBuilder) {
         long beyondCap = PLAUSIBLE_LIFETIME_CAP_SECONDS + Generators.integers(1, 1_000_000).next();

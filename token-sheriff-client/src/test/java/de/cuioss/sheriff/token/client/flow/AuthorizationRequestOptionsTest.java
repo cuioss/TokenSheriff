@@ -15,6 +15,9 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
+import de.cuioss.sheriff.token.client.config.ClientConfiguration;
+import de.cuioss.sheriff.token.client.config.ResourceIndicatorValidator;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
@@ -30,6 +33,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -68,7 +72,8 @@ class AuthorizationRequestOptionsTest {
             assertAll("defaults",
                     () -> assertNull(defaults.getScopes(), "no scope override"),
                     () -> assertEquals(ResponseMode.FORM_POST, defaults.getResponseMode(), "form_post"),
-                    () -> assertNull(defaults.getPrompt(), "no prompt"));
+                    () -> assertNull(defaults.getPrompt(), "no prompt"),
+                    () -> assertNull(defaults.getResources(), "no resource override"));
         }
 
         @Test
@@ -169,6 +174,152 @@ class AuthorizationRequestOptionsTest {
 
             assertThrows(UnsupportedOperationException.class, () -> scopes.add("admin"),
                     "the scope list cannot be changed through the getter");
+        }
+    }
+
+    @Nested
+    @DisplayName("Resource override")
+    class ResourceOverride {
+
+        /** A distinctive host part, so an echo of the refused value in a message is detectable. */
+        private static final String MARKER_HOST = "rs-marker-7f3a.example";
+
+        private ClientConfiguration configuration(boolean allowInsecureHttp, String... resources) {
+            return ClientConfiguration.builder()
+                    .issuer("https://" + Generators.letterStrings(3, 12).next() + ".example.com")
+                    .clientId(Generators.nonBlankStrings().next())
+                    .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
+                    .clientSecret(Generators.nonBlankStrings().next())
+                    .allowInsecureHttp(allowInsecureHttp)
+                    .resources(List.of(resources))
+                    .build();
+        }
+
+        @Test
+        @DisplayName("Should refuse an empty resource override")
+        void shouldRefuseEmptyOverride() {
+            var optionsBuilder = AuthorizationRequestOptions.builder().resources(List.of());
+
+            var exception = assertThrows(IllegalArgumentException.class, optionsBuilder::build,
+                    "an empty override is refused like an empty scope override");
+
+            assertEquals("a resource override must not be empty; omit it to name the configured resources",
+                    exception.getMessage());
+        }
+
+        // The display name carries the index only: the variants hold control characters that must not
+        // reach a test report.
+        @ParameterizedTest(name = "refuses variant #{index}")
+        @MethodSource("de.cuioss.sheriff.token.client.config.ResourceIndicatorValidatorTest#structurallyInvalidValues")
+        @DisplayName("Should refuse a structurally invalid resource override without echoing it")
+        void shouldRefuseInvalidOverride(String value, String expectedReason) {
+            var optionsBuilder = AuthorizationRequestOptions.builder()
+                    .resources(List.of("https://first.example/api", value));
+
+            var exception = assertThrows(IllegalArgumentException.class, optionsBuilder::build,
+                    "an invalid resource override never reaches a request");
+
+            assertAll("refusal",
+                    () -> assertEquals("resources entry 1 is refused: " + expectedReason, exception.getMessage()),
+                    () -> assertFalse(exception.getMessage().contains(MARKER_HOST), "the value does not appear"));
+        }
+
+        @Test
+        @DisplayName("Should refuse a duplicate or over-long resource override")
+        void shouldRefuseDuplicateAndOverLongOverride() {
+            String value = "https://" + MARKER_HOST + "/api";
+            var duplicate = AuthorizationRequestOptions.builder().resources(List.of(value, value));
+            var overLong = AuthorizationRequestOptions.builder().resources(IntStream
+                    .rangeClosed(0, ResourceIndicatorValidator.MAX_RESOURCES)
+                    .mapToObj(i -> "https://rs" + i + ".example/api")
+                    .toList());
+
+            var duplicateRefusal = assertThrows(IllegalArgumentException.class, duplicate::build);
+            var overLongRefusal = assertThrows(IllegalArgumentException.class, overLong::build);
+
+            assertAll("list rules",
+                    () -> assertEquals("resources entry 1 is refused: a resource indicator must not repeat an earlier entry",
+                            duplicateRefusal.getMessage()),
+                    () -> assertFalse(duplicateRefusal.getMessage().contains(MARKER_HOST), "the value does not appear"),
+                    () -> assertEquals("resources must hold at most 16 entries, but held 17",
+                            overLongRefusal.getMessage()));
+        }
+
+        @Test
+        @DisplayName("Should accept a structurally valid http override at construction")
+        void shouldAcceptHttpOverrideAtConstruction() {
+            List<String> resources = List.of("http://" + MARKER_HOST + "/api");
+
+            var options = AuthorizationRequestOptions.builder().resources(resources).build();
+
+            assertEquals(resources, options.getResources(),
+                    "the options do not know allowInsecureHttp; the scheme opt-in is checked later");
+        }
+
+        @Test
+        @DisplayName("Should copy the input collection defensively and expose an unmodifiable list")
+        void shouldCopyDefensively() {
+            List<String> input = new ArrayList<>(List.of("https://a.example/api", "https://b.example/api"));
+            var options = AuthorizationRequestOptions.builder().resources(input).build();
+
+            input.set(0, "https://other.example/api");
+            List<String> resources = options.getResources();
+
+            assertAll("immutable copy",
+                    () -> assertEquals(List.of("https://a.example/api", "https://b.example/api"), resources,
+                            "a later change to the caller's list does not reach the options"),
+                    () -> assertThrows(UnsupportedOperationException.class,
+                            () -> resources.add("https://c.example/api"),
+                            "the resource list cannot be changed through the getter"));
+        }
+
+        @Test
+        @DisplayName("Should use the configured resources when no override is set")
+        void shouldUseConfiguredResourcesByDefault() {
+            var configuration = configuration(false, "https://a.example/api", "https://b.example/api");
+
+            assertEquals(List.of("https://a.example/api", "https://b.example/api"),
+                    AuthorizationRequestOptions.DEFAULTS.effectiveResources(configuration),
+                    "the configured list in configured order");
+        }
+
+        @Test
+        @DisplayName("Should resolve to no resource when neither the call nor the configuration names one")
+        void shouldResolveToEmpty() {
+            assertEquals(List.of(), AuthorizationRequestOptions.DEFAULTS.effectiveResources(configuration(false)));
+        }
+
+        @Test
+        @DisplayName("Should replace the configured resources with the override, never merging them")
+        void shouldReplaceNotMerge() {
+            var configuration = configuration(false, "https://configured.example/api");
+            var options = AuthorizationRequestOptions.builder()
+                    .resources(List.of("https://call-b.example/api", "https://call-a.example/api"))
+                    .build();
+
+            assertEquals(List.of("https://call-b.example/api", "https://call-a.example/api"),
+                    options.effectiveResources(configuration),
+                    "the per-call list alone, in its own order");
+        }
+
+        @Test
+        @DisplayName("Should refuse an http override when the configuration does not allow insecure http")
+        void shouldRefuseHttpOverrideWithoutOptIn() {
+            String httpValue = "http://" + MARKER_HOST + "/api";
+            var options = AuthorizationRequestOptions.builder().resources(List.of(httpValue)).build();
+            var optedOut = configuration(false);
+
+            var exception = assertThrows(IllegalArgumentException.class,
+                    () -> options.effectiveResources(optedOut),
+                    "the scheme opt-in is re-checked before any request is built");
+
+            assertAll("http override",
+                    () -> assertEquals("resources entry 0 is refused: "
+                            + "a resource indicator must be a TLS (https) URI unless insecure http is allowed",
+                            exception.getMessage()),
+                    () -> assertFalse(exception.getMessage().contains(MARKER_HOST), "the value does not appear"),
+                    () -> assertEquals(List.of(httpValue), options.effectiveResources(configuration(true)),
+                            "accepted when the configuration allows insecure http"));
         }
     }
 

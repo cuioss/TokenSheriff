@@ -59,10 +59,12 @@ import java.time.InstantSource;
  * {@link #clientConfiguration()} producer only demands the configuration when a consumer actually
  * injects an engine bean, so an application that has this extension on the classpath but does not use
  * the client never fails at startup — {@link ClientConfigMapper#isConfigured(Config)} guards the
- * required-property check. The one check that does run at startup is the discovery cache
- * configuration check: an orphaned {@code sheriff.client.discovery-cache.*} property, an enabled
- * cache without a TTL, or an invalid value fails the start (ADR-0026). It reads the configuration
- * only and creates no client bean.
+ * required-property check. The two checks that do run at startup are the discovery cache
+ * configuration check — an orphaned {@code sheriff.client.discovery-cache.*} property, an enabled
+ * cache without a TTL, or an invalid value fails the start — and the resource-indicator check — a
+ * {@code sheriff.client.resources} list the engine would refuse fails the start, naming the property
+ * (and the entry index when one entry is at fault) but never a value (ADR-0026). Both read the configuration only and create no
+ * client bean.
  * <p>
  * The opt-in {@link CachingDiscoveryResolver} is produced alongside the plain
  * {@link DiscoveryResolver}, which stays the default and is unchanged. It is available only when
@@ -194,18 +196,23 @@ public class TokenSheriffClientProducer {
     }
 
     /**
-     * Validates the discovery cache properties at application startup, so an orphaned
-     * {@code sheriff.client.discovery-cache.*} property, an enabled cache without a TTL, or an invalid
-     * value (one that does not parse as a duration or breaks a rule of
-     * {@link CachingDiscoveryResolver#checkSettings}) fails the start instead of being silently
-     * ignored or failing on first use (ADR-0026). Only the configuration is read; no client bean is
-     * created and the produced beans stay lazy.
+     * Validates the discovery cache properties and the configured resource indicators at application
+     * startup, so an orphaned {@code sheriff.client.discovery-cache.*} property, an enabled cache
+     * without a TTL, an invalid cache value (one that does not parse as a duration or breaks a rule of
+     * {@link CachingDiscoveryResolver#checkSettings}), or a {@code sheriff.client.resources} entry the
+     * engine would refuse fails the start instead of being silently ignored or failing on first use
+     * (ADR-0026). Only the configuration is read; no client bean is created and the produced beans stay
+     * lazy.
      *
      * @param event the startup event
-     * @throws IllegalStateException when the discovery cache configuration is inconsistent or invalid
+     * @throws IllegalStateException when the discovery cache configuration is inconsistent or invalid,
+     *                               or when {@link ClientRuntimeConfig#RESOURCES} holds a refused entry
+     *                               — the refusal names the property, and the entry index when one entry is
+     *                               at fault, never the value
      */
-    void validateDiscoveryCacheOnStartup(@Observes StartupEvent event) {
+    void validateConfigurationOnStartup(@Observes StartupEvent event) {
         ClientConfigMapper.validateDiscoveryCache(config);
+        ClientConfigMapper.validateResources(config);
     }
 
     /**

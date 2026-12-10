@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -35,7 +36,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   <li>{@code nonce} — the value bound into the ID token to defend against replay;</li>
  *   <li>the {@link PkceChallenge} — whose secret verifier is redeemed at the token endpoint;</li>
  *   <li>the exact {@code redirect_uri} the request was issued for;</li>
- *   <li>an optional {@code acr_values} request for RFC 9470 step-up.</li>
+ *   <li>an optional {@code acr_values} request for RFC 9470 step-up;</li>
+ *   <li>for a context a flow minted, the RFC 8707 resource indicators the authorization request was
+ *       built with, so the code exchange names the same resources. The list is immutable and not
+ *       secret; a context created through a public {@code create(...)} factory records none.</li>
  * </ul>
  * The secret fields — {@code state}, {@code nonce}, the PKCE verifier — and the request parameters
  * are immutable; the secrets are never logged.
@@ -62,16 +66,18 @@ public final class FlowContext {
     private final PkceChallenge pkceChallenge;
     private final @Nullable String acrValues;
     private final @Nullable Integer maxAge;
+    private final @Nullable List<String> resources;
     private final AtomicBoolean consumed = new AtomicBoolean(false);
 
     private FlowContext(String state, String nonce, String redirectUri, PkceChallenge pkceChallenge,
-            @Nullable String acrValues, @Nullable Integer maxAge) {
+            @Nullable String acrValues, @Nullable Integer maxAge, @Nullable List<String> resources) {
         this.state = state;
         this.nonce = nonce;
         this.redirectUri = redirectUri;
         this.pkceChallenge = pkceChallenge;
         this.acrValues = acrValues;
         this.maxAge = maxAge;
+        this.resources = resources;
     }
 
     /**
@@ -110,7 +116,25 @@ public final class FlowContext {
         if (redirectUri.isBlank()) {
             throw new IllegalArgumentException("redirectUri must not be blank");
         }
-        return new FlowContext(randomToken(), randomToken(), redirectUri, PkceChallenge.generate(), acrValues, maxAge);
+        return new FlowContext(randomToken(), randomToken(), redirectUri, PkceChallenge.generate(), acrValues, maxAge,
+                null);
+    }
+
+    /**
+     * Returns a copy of this context that records the RFC 8707 resource indicators the authorization
+     * request was built with, so the later code exchange names the same resources. The copy carries
+     * the same {@code state}, {@code nonce}, PKCE pair, redirect URI and step-up parameters; it is meant
+     * to be taken by a flow right after minting the context and before handing it out, so only the copy
+     * is ever used.
+     *
+     * @param effectiveResources the effective resource list of the authorization request; must not be
+     *                           {@code null}, may be empty
+     * @return a new context recording an immutable copy of the list
+     */
+    FlowContext withResources(List<String> effectiveResources) {
+        Objects.requireNonNull(effectiveResources, "effectiveResources must not be null");
+        return new FlowContext(state, nonce, redirectUri, pkceChallenge, acrValues, maxAge,
+                List.copyOf(effectiveResources));
     }
 
     /**
@@ -153,6 +177,14 @@ public final class FlowContext {
      */
     public Optional<Integer> maxAge() {
         return Optional.ofNullable(maxAge);
+    }
+
+    /**
+     * @return the RFC 8707 resource indicators the authorization request was built with, if a flow
+     *         recorded them; empty for a context created through a public {@code create(...)} factory
+     */
+    Optional<List<String>> resources() {
+        return Optional.ofNullable(resources);
     }
 
     /**
