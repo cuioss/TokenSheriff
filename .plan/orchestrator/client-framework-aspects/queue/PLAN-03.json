@@ -2,9 +2,9 @@
   "id": "PLAN-03",
   "slug": "pending-authorization-store",
   "workstream": "WS-02",
-  "status": "staged",
+  "status": "running",
   "lane": "plan-marshall",
-  "plan_marshall_plan_id": "",
+  "plan_marshall_plan_id": "pending-authorization-store",
   "pr": "",
   "landing": "",
   "seq": 3
