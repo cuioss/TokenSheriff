@@ -57,6 +57,13 @@ Organized by package under `de.cuioss.sheriff.token.client`:
   (`RevocationClient`, RFC 7009) via `TokenLifecycleManager`.
 * *Logout* (`logout`) — RP-initiated logout / `end_session` (`EndSessionFlow`) with
   exact-match `post_logout_redirect_uri` validation (`PostLogoutRedirectValidator`).
+* *Pending authorizations* (`pending`) — a bounded, browser-bound store for the `FlowContext` of a
+  started login between redirect and callback (`PendingAuthorizationStore` with
+  `InMemoryPendingAuthorizationStore`, `CLIENT-37`): a random reference, a single-use `take` that
+  requires the binding value the application keeps in a cookie on the starting browser, per-source
+  own-oldest eviction, a visible refusal at the total bound (`PendingAuthorizationStoreSaturatedException`)
+  for a source below its own bound, and validated limits (`PendingAuthorizationLimits`). It is a seam for the session and BFF layers
+  and handles no cookie, HTTP or session type itself.
 
 The engine drives its own OIDC/OAuth back channel — discovery, token, PAR, userinfo and
 revocation through `BackChannelHttp` — on the upstream `cui-http` library, guarded by its own

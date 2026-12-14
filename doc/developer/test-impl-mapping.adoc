@@ -287,6 +287,14 @@ unpaired-surrogate cases of the widened escape set); JSON string escaping is tes
 |`BackChannelLogoutHandlerTest` (back-channel logout session selector, `CLIENT-35`),
 `EndSessionFlowTest`, `LogoutOpenRedirectTest`, `PostLogoutRedirectAttackDatabaseTest`
 
+|`pending`
+|`InMemoryPendingAuthorizationStoreBoundsTest` (per-source eviction, refusal at the total bound,
+expiry purge, the once-per-episode saturation `WARN`; `CLIENT-37`, T-PENDING-EXHAUSTION),
+`InMemoryPendingAuthorizationStoreConcurrencyTest` (one winner per record, the total bound under
+concurrent starts, take against eviction; `CLIENT-37`), `InMemoryPendingAuthorizationStoreTest`
+(reference, single-use browser-bound take, release, expiry; `CLIENT-37`, T-LOGIN-CSRF),
+`PendingAuthorizationLimitsTest` (defaults, floors and ceilings; `CLIENT-37`)
+
 |`token`
 |`IdTokenValidationBridgeTest`, `RefreshAdversarialTest`, `RefreshConcurrencyTest`,
 `RefreshFamilyReseedTest`, `RefreshIdTokenValidationQuarantineTest`,
@@ -492,7 +500,8 @@ These tests check the code base as a whole rather than one package.
 
 |Native-image metadata of the client (`CLIENT-30`)
 |token-sheriff-client
-|`ClientNativeReflectionMetadataTest`, `ClientNativeRuntimeInitializationTest`
+|`ClientNativeReflectionMetadataTest`, `ClientNativeRuntimeInitializationTest` (its non-vacuity check
+names `FlowContext`, `PkceChallenge` and `InMemoryPendingAuthorizationStore`, `CLIENT-37`)
 
 |Surefire fork groups
 |token-sheriff-validation-quarkus

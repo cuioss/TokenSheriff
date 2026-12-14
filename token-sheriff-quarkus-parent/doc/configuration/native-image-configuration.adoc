@@ -38,8 +38,8 @@ builds alike — no manual `reflect-config.json` entries are required in consumi
 
 The `token-sheriff-client` jar ships its own metadata the same way, under
 `META-INF/native-image/de.cuioss.sheriff.token/token-sheriff-client/`: the generated DslJson
-converters and the types they serve are registered for reflection, and `FlowContext` and
-`PkceChallenge` are initialized at run time. GraalVM auto-detects it, so a consumer of the client
+converters and the types they serve are registered for reflection, and `FlowContext`,
+`PkceChallenge` and `InMemoryPendingAuthorizationStore` are initialized at run time. GraalVM auto-detects it, so a consumer of the client
 engine needs no application-side `reflect-config.json` entry, with or without the client Quarkus
 extension. The contract is specified as `CLIENT-30` in
 xref:../../../doc/client/requirements.adoc#CLIENT-30[Client Requirements].

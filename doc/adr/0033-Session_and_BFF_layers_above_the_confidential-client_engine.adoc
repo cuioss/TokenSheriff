@@ -118,7 +118,8 @@ unless they name another directory; line numbers are those of the tag.
 * *Former hypothesis — no per-source pending-login fairness: confirmed.* No total or per-source bound on
   pending logins exists in `CodeAuthenticationMechanism.java`. The reason is structural: the pending state lives
   in the browser, so there is no server-side store for one source to exhaust. Fairness becomes a question only
-  for a server-side pending store, which is what the session module's pending-login store introduces.
+  for a server-side pending store, which is what the engine seam in `token-sheriff-client`
+  (xref:../client/requirements.adoc#CLIENT-37[CLIENT-37]) introduces.
 * With the default token-state manager the session itself lives in the cookie, so there is no total or
   per-subject session bound to configure.
 
@@ -213,6 +214,12 @@ destroyed before either call.
 *Decision.* The defaults follow API Sheriff: a pending login lives 5 minutes; each source may hold 256 pending
 logins and the store 10,000 in total. All three are configurable within limits that the requirement for the pending-login store states.
 
+*Amendment (operator decision, 2026-12-14).* That requirement is
+xref:../client/requirements.adoc#CLIENT-37[CLIENT-37]. The pending-login store is an engine seam in
+`token-sheriff-client` (`PendingAuthorizationStore`), not a part of the session module, and CLIENT-37
+states its limits: lifetime 1 to 15 minutes, per source 1 to 10,000 and at most the total, total 100 to
+100,000.
+
 *Rationale.* API Sheriff's values are the ones hardened against a threat (its threat BFF-20, numbered in API Sheriff's threat model, and ADR-0085,
 which evicts a source's own oldest record and refuses only at saturation). Five minutes covers an interactive
 login and keeps the window for a stale pending record short. A consumer that needs longer, as Audit Notary's
@@ -301,6 +308,14 @@ enabled. A request that fails the check leaves the session in place. This applie
 only. Back-channel logout is sent by the identity provider, not by a browser, and need not carry `Origin` or
 `Sec-Fetch-Site`; it arrives on a separate receiver path that is accepted only after it validates the signed
 logout token, and the browser-header check does not apply to it.
+
+*Amendment (operator decision, 2026-12-14).* The callback's exemption from the `Origin` /
+`Sec-Fetch-Site` check holds only because the pending login is bound to the browser that started it
+(xref:../client/requirements.adoc#CLIENT-37[CLIENT-37]). The `state` check alone does not give that: it
+proves the callback answers a request this server started, not that the same browser presents it. The
+pending record is therefore bound to a value held in a cookie on the starting browser and is handed out
+only when the callback carries the same value. That cookie is `SameSite=Lax` for `response_mode=query`
+and `SameSite=None; Secure` for `form_post`, whose callback is a cross-site `POST`.
 
 *Rationale.* The header check stops cross-site requests from current browsers without client code, and it is
 what API Sheriff runs today. The optional token serves a consumer that wants a second, independent proof, as

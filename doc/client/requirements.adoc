@@ -790,8 +790,8 @@ xref:specification/test-strategy.adoc[Test strategy].
 The `token-sheriff-client` jar MUST carry its own GraalVM native-image metadata under
 `META-INF/native-image/de.cuioss.sheriff.token/token-sheriff-client/`: it registers every generated
 `_*_DslJsonConverter` and the `@CompiledJson` type it serves for reflection, and initializes every
-class holding a static `SecureRandom` — or any other `Random` — (today `FlowContext` and
-`PkceChallenge`) at run time, so a seeded generator is never frozen into the image heap and no
+class holding a static `SecureRandom` — or any other `Random` — (today `FlowContext`,
+`PkceChallenge` and `InMemoryPendingAuthorizationStore`) at run time, so a seeded generator is never frozen into the image heap and no
 consumer needs a native-image workaround of its own. The metadata travels in the jar rather than in
 a Quarkus `@BuildStep` because a jar resource set reaches every consumer — Quarkus applications with
 or without the client Quarkus extension, and bare GraalVM builds alike — while a `@BuildStep` reaches
@@ -1036,6 +1036,64 @@ no per-call resource override.
 
 * Source: https://www.rfc-editor.org/rfc/rfc8707[RFC 8707] (§2 `resource` parameter and `invalid_target`), https://www.rfc-editor.org/rfc/rfc6749#section-5.2[RFC 6749 §5.2] (error response), https://www.rfc-editor.org/rfc/rfc9126[RFC 9126] (PAR), xref:threat-model.adoc#T-PARAM-INTEGRITY[T-PARAM-INTEGRITY], xref:threat-model.adoc#T-REFRESH-REFUSAL[T-REFRESH-REFUSAL].
 
+== Pending-authorization requirements
+
+_An engine seam for the session and BFF layers above the engine
+(xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]): it
+holds the flow context of an authorization request between the redirect and the callback._
+
+[#CLIENT-37]
+=== CLIENT-37: Bounded, browser-bound pending-authorization store
+
+The engine MUST publish a store for unfinished logins, `PendingAuthorizationStore` with the default
+implementation `InMemoryPendingAuthorizationStore`, that keeps the `FlowContext` of a started
+authorization request until its callback returns.
+
+*Store contract.* `put(sourceKey, binding, context)` MUST return an opaque reference of at least 128
+bits from `SecureRandom`, encoded URL-safe. `take(reference, binding)` MUST be atomic and single-use:
+exactly one caller receives the context, and an unknown, expired or already taken reference yields
+nothing. `release(reference)` MUST free the place of a start whose authorization request failed, for
+example a refused pushed authorization request.
+
+*Browser binding.* Every record MUST be bound to the browser that started the login. `put` MUST require
+a non-blank binding value, and there is no unbound `put` or `take`. `take` MUST compare the presented
+value with the stored one in constant time; a wrong, blank or missing value is refused and does not
+consume the record. The application binds the record to a value held in a cookie that the browser
+sends on the callback request. For `response_mode=query`, a top-level `GET`, a `SameSite=Lax` cookie
+suffices; for `form_post`, the engine default, the callback is a cross-site `POST`, so the cookie MUST
+be `SameSite=None; Secure`.
+
+*Bounds.* Before a bound applies, expired entries MUST be purged. A source key at its per-source bound
+MUST lose its own oldest entry, and no other source's. At the total bound a new start of a source below
+its per-source bound MUST be refused visibly, with `PendingAuthorizationStoreSaturatedException`, and
+the logins already started MUST be kept; a start is never dropped silently. A source at its per-source
+bound is not refused at the total bound, because the new start replaces its own oldest entry.
+
+*Limits.* The three limits MUST be configurable only within the floors and ceilings below
+(`PendingAuthorizationLimits`); an out-of-range value, or a per-source bound above the total bound,
+MUST fail at construction and is never clamped.
+
+[cols="1,1,1,1", options="header"]
+|===
+| Limit | Default | Floor | Ceiling
+
+| Lifetime | 5 minutes | 1 minute | 15 minutes
+| Per source | 256 | 1 | 10,000, and at most the total
+| Total | 10,000 | 100 | 100,000
+|===
+
+*Logging.* A refused start MUST log `TokenSheriffClient-117` (`PENDING_AUTHORIZATION_STORE_SATURATED`)
+at `WARN` once per saturation episode: on the episode's first refused `put`. Later
+refusals in the same episode log at `DEBUG` only. The episode ends at the next successful `put` that
+takes a free place; a `put` that only replaces the source key's own oldest entry MUST NOT end it. No
+record carries a source key, reference or binding value.
+
+*Exclusions.* The store handles no cookie, HTTP or session type: the source key and the binding value
+are opaque inputs the application derives. Consuming the store at the BFF edge is not part of the
+engine.
+
+* Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] (Q3 limits, Q8 browser binding), https://www.rfc-editor.org/rfc/rfc9700#section-4.7[RFC 9700 §4.7] (CSRF), xref:threat-model.adoc#T-PENDING-EXHAUSTION[T-PENDING-EXHAUSTION], xref:threat-model.adoc#T-LOGIN-CSRF[T-LOGIN-CSRF].
+
 == Traceability
 
 Each requirement is threat-driven (xref:threat-model.adoc[threat model]), reflected in the
@@ -1080,6 +1138,7 @@ sourced xref:best-practices.adoc[best-practices] checklist, and realized in a sp
 | CLIENT-34 | T-STEPUP (step-up bound to the session's own subject, stored-session checks fail closed), T-PARAM-INTEGRITY (pushed step-up initiation) | step-up-and-logout, xref:specification/test-strategy.adoc#_traceability[test-strategy]
 | CLIENT-35 | T-LOGOUT (logout token mapped to the sessions it ends, refusals passed through, replay guarded by the validator) | step-up-and-logout, xref:specification/test-strategy.adoc#_traceability[test-strategy]
 | CLIENT-36 | T-PARAM-INTEGRITY (validated, separately encoded `resource` values), T-REFRESH-REFUSAL (`invalid_target` is scope-refused, never retried) | retrieval-flow, token-handling
+| CLIENT-37 | T-PENDING-EXHAUSTION (per-source own-oldest eviction, visible refusal at the total bound), T-LOGIN-CSRF (record bound to the starting browser) | xref:specification/retrieval-flow.adoc#_pending_authorization_store[retrieval-flow (pending-authorization store)]
 |===
 
 [#former-identifiers]
