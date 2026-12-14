@@ -232,6 +232,11 @@ to stop it being chosen wrongly — here `refreshToken = null`, a silent drop. A
 transitional form is refused as well, because it keeps that value reachable for as long as it
 exists. The refusal does not apply to an overload whose default is always correct, such as an empty
 collection, an identity transform or an inert default.
+Source compatibility is not the acceptance test for a transitional form: a form that lets every
+existing caller recompile unchanged also leaves every caller's behaviour unexamined, and examining
+each construction site is what the breaking change is for. A deprecation window does not narrow the
+exposure either, it only dates it: a silent drop surfaces late and far from the site that caused it,
+so a drop constructed during the window can appear long after the window has closed.
 
 == [[_pending_authorization_store]] Pending-authorization store
 
