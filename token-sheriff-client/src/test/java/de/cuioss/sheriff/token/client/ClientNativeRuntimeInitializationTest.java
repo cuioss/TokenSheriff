@@ -57,6 +57,8 @@ class ClientNativeRuntimeInitializationTest {
 
     private static final String FLOW_CONTEXT = "de.cuioss.sheriff.token.client.flow.FlowContext";
     private static final String PKCE_CHALLENGE = "de.cuioss.sheriff.token.client.flow.PkceChallenge";
+    private static final String PENDING_AUTHORIZATION_STORE =
+            "de.cuioss.sheriff.token.client.pending.InMemoryPendingAuthorizationStore";
 
     @Test
     @DisplayName("Should initialize exactly the classes holding a static Random at run time")
@@ -85,7 +87,9 @@ class ClientNativeRuntimeInitializationTest {
                 () -> assertTrue(holders.contains(FLOW_CONTEXT),
                         "Enumeration should contain " + FLOW_CONTEXT + ": " + holders),
                 () -> assertTrue(holders.contains(PKCE_CHALLENGE),
-                        "Enumeration should contain " + PKCE_CHALLENGE + ": " + holders));
+                        "Enumeration should contain " + PKCE_CHALLENGE + ": " + holders),
+                () -> assertTrue(holders.contains(PENDING_AUTHORIZATION_STORE),
+                        "Enumeration should contain " + PENDING_AUTHORIZATION_STORE + ": " + holders));
     }
 
     @Test
