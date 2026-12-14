@@ -287,6 +287,19 @@ public final class ClientLogMessages {
                 .identifier(118)
                 .template("Saving the rotated tokens of the refresh for session '%s' failed; the session is ended and the rotated token is revoked at the authorization server (RFC 7009) best effort")
                 .build();
+
+        /**
+         * The logout step ({@code LogoutStep}) failed to revoke a token at the authorization server. The
+         * session was already destroyed locally, so the logout continues and nothing is thrown. Fires
+         * once per logout-step instance, on its first revocation failure; later failures of the same
+         * instance log at {@code DEBUG} only. The record names the RFC 7009 token type hint and the
+         * cause's exception class only, never a token value.
+         */
+        public static final LogRecord LOGOUT_REVOCATION_FAILED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(119)
+                .template("Revoking the %s at the authorization server (RFC 7009) failed during logout (%s); the session was already destroyed locally, so the logout continues and later revocation failures log at DEBUG only")
+                .build();
     }
 
     /**
