@@ -1278,8 +1278,9 @@ public class TokenLifecycleManager {
 
     /**
      * Whether the store holds a bundle whose refresh token is none of {@code ownRefreshTokens}; the
-     * caller holds the session's grant lock. Fails closed: a store that throws on the read reports
-     * {@code false}, so the caller clears.
+     * caller holds the session's grant lock. A held bundle with no refresh token is a newer grant too:
+     * every exchange presents a refresh token, so a bundle without one was stored after the exchange
+     * started. Fails closed: a store that throws on the read reports {@code false}, so the caller clears.
      */
     private boolean holdsNewerGrant(String sessionId, List<String> ownRefreshTokens) {
         Optional<StoredToken> held;
@@ -1296,7 +1297,12 @@ public class TokenLifecycleManager {
                     maskSessionId(sessionId));
             return false;
         }
-        return held.isPresent() && !ownRefreshTokens.contains(held.get().refreshToken());
+        if (held.isEmpty()) {
+            return false;
+        }
+        // ownRefreshTokens is an immutable List.of list, whose contains rejects null: test for null first.
+        String heldRefreshToken = held.get().refreshToken();
+        return heldRefreshToken == null || !ownRefreshTokens.contains(heldRefreshToken);
     }
 
     /**

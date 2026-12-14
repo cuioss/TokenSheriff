@@ -179,6 +179,26 @@ class RefreshDispositionManagerTest extends RefreshTestSupport {
         assertKeptUntouched(manager);
     }
 
+    @Test
+    @DisplayName("CREDENTIAL_REJECTED after a newer grant without a refresh token: the grant is kept, the refusal reaches the caller")
+    void credentialRejectedSparesNewerGrantWithoutRefreshToken() {
+        StoredToken newerGrant = bearerBundle(null, null);
+        TokenLifecycleManager manager = managerHolding(ScriptedStore.storingBeforeSecondRead(newerGrant));
+        getModuleDispatcher().respondWith(400, "{\"error\":\"invalid_grant\"}");
+
+        assertThrows(TransportException.class, () -> refresh(manager),
+                "the refusal itself reaches the caller, not a failure of the clear");
+
+        StoredToken kept = manager.get(session).orElseThrow();
+        assertAll(
+                () -> assertNull(kept.refreshToken(), "the newer grant holds no refresh token"),
+                () -> assertEquals(newerGrant.accessToken(), kept.accessToken(), "the newer grant is kept"),
+                () -> assertFalse(revocationClient.revokedAny(), "nothing is revoked"));
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO,
+                ClientLogMessages.INFO.REFUSED_REFRESH_KEPT_NEWER_GRANT.resolveIdentifierString());
+        assertNoTokenLogged();
+    }
+
     // --- deliberate change A: the session was removed while the exchange was in flight ---
 
     @Test
@@ -302,6 +322,27 @@ class RefreshDispositionManagerTest extends RefreshTestSupport {
     }
 
     @Test
+    @DisplayName("Save failure after a newer grant without a refresh token: the grant is kept, the failure rethrown")
+    void saveFailureSparesNewerGrantWithoutRefreshToken() {
+        StoredToken newerGrant = bearerBundle(null, null);
+        var saveFailure = new UncheckedIOException(new IOException("simulated store write failure"));
+        TokenLifecycleManager manager = managerHolding(ScriptedStore.failingApply(saveFailure, false, newerGrant));
+        respondRotating(successor);
+
+        var thrown = assertThrows(UncheckedIOException.class, () -> refresh(manager));
+
+        StoredToken kept = manager.get(session).orElseThrow();
+        assertAll(
+                () -> assertSame(saveFailure, thrown, "the save failure itself is rethrown"),
+                () -> assertNull(kept.refreshToken(), "the newer grant holds no refresh token"),
+                () -> assertEquals(newerGrant.accessToken(), kept.accessToken(), "the newer grant is kept"),
+                () -> assertTrue(revocationClient.revoked(successor), "the unsaved successor is still revoked"));
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO,
+                ClientLogMessages.INFO.REFUSED_REFRESH_KEPT_NEWER_GRANT.resolveIdentifierString());
+        assertNoTokenLogged();
+    }
+
+    @Test
     @DisplayName("Save failure without rotation: the session is kept, nothing is revoked, failure rethrown")
     void saveFailureWithoutRotationKeepsSession() {
         var saveFailure = new UncheckedIOException(new IOException("simulated store write failure"));
@@ -418,13 +459,16 @@ class RefreshDispositionManagerTest extends RefreshTestSupport {
     /**
      * An in-memory {@link TokenStore} whose {@link #update} runs a scripted situation around the apply:
      * the session removed first (optionally re-logged in after the apply), or a save that fails (optionally
-     * after landing, or after a newer login stored its grant). {@link #remove} can be made to fail too.
+     * after landing, or after a newer login stored its grant). {@link #retrieve} can store a newer login
+     * just before the fail-closed clear reads the store, and {@link #remove} can be made to fail too.
      */
     private static final class ScriptedStore implements TokenStore {
 
         private final InMemoryTokenStore delegate = new InMemoryTokenStore();
         private final UpdateScript script;
         private @Nullable RuntimeException removeFailure;
+        private @Nullable StoredToken storeBeforeSecondRead;
+        private int reads;
 
         ScriptedStore() {
             this((store, sessionId, updater) -> store.update(sessionId, updater));
@@ -432,6 +476,16 @@ class RefreshDispositionManagerTest extends RefreshTestSupport {
 
         private ScriptedStore(UpdateScript script) {
             this.script = script;
+        }
+
+        /**
+         * {@code newerLogin} is stored just before the second read: after the refresh captured the held
+         * token, before the fail-closed clear compares the stored bundle against it.
+         */
+        static ScriptedStore storingBeforeSecondRead(StoredToken newerLogin) {
+            var store = new ScriptedStore();
+            store.storeBeforeSecondRead = newerLogin;
+            return store;
         }
 
         /** The session is removed before the apply; {@code reLogin}, when given, is stored after it. */
@@ -469,6 +523,10 @@ class RefreshDispositionManagerTest extends RefreshTestSupport {
 
         @Override
         public Optional<StoredToken> retrieve(String sessionId) {
+            reads++;
+            if (reads == 2 && storeBeforeSecondRead != null) {
+                delegate.store(sessionId, storeBeforeSecondRead);
+            }
             return delegate.retrieve(sessionId);
         }
 
