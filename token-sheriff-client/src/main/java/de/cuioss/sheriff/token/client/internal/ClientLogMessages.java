@@ -272,7 +272,7 @@ public final class ClientLogMessages {
         public static final LogRecord PENDING_AUTHORIZATION_STORE_SATURATED = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(117)
-                .template("Pending-authorization store reached its total bound of %s; new logins are refused while the started logins are kept")
+                .template("Pending-authorization store reached its total bound of %s; new logins of sources below their own bound are refused")
                 .build();
     }
 

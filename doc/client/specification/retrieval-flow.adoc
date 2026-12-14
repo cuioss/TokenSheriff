@@ -309,7 +309,14 @@ cookie sets it the same way, or `take` receives no reference and every login fai
 
 The limits are a `PendingAuthorizationLimits` record — lifetime 5 minutes (1 to 15), 256 per source
 key (1 to 10,000, at most the total) and 10,000 in total (100 to 100,000); an out-of-range value fails
-at construction and is never clamped. A `put` applies them in this order:
+at construction and is never clamped.
+
+The per-source bound holds only against a source key a client cannot change at will, for example the
+client address as a trusted proxy reports it. A key taken from something the client can drop or replace,
+such as a pre-session cookie, gives every request a new source, so one client can fill the store up to
+the total bound (xref:../threat-model.adoc#T-PENDING-EXHAUSTION[T-PENDING-EXHAUSTION]).
+
+A `put` applies the limits in this order:
 
 . The new record's expiry instant is computed before any record or place is touched. When the clock
   cannot represent it, the `put` fails and the store is left unchanged: no record is evicted and no

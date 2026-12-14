@@ -29,6 +29,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -192,14 +193,25 @@ class InMemoryPendingAuthorizationStoreTest {
     }
 
     @Test
-    @DisplayName("Should work with the default limits and the system clock")
+    @DisplayName("Should apply the default per-source and total bounds when constructed without limits")
     void shouldWorkWithDefaults() {
         var defaultStore = new InMemoryPendingAuthorizationStore();
         FlowContext context = FlowContext.create(REDIRECT_URI);
 
-        String reference = defaultStore.put(SOURCE, BINDING, context);
+        String oldest = defaultStore.put(SOURCE, BINDING, context);
+        String second = defaultStore.put(SOURCE, BINDING, context);
+        // 255 more make 257 starts of one source against its default bound of 256
+        IntStream.range(0, 255).forEach(start -> defaultStore.put(SOURCE, BINDING, context));
+        // 9,744 starts of other sources fill the default total bound of 10,000
+        IntStream.range(0, 9_744).forEach(start -> defaultStore.put("other-" + start % 100, BINDING, context));
 
-        assertSame(context, defaultStore.take(reference, BINDING).orElseThrow(), "the default store hands out");
+        assertAll("default limits",
+                () -> assertThrows(PendingAuthorizationStoreSaturatedException.class,
+                        () -> defaultStore.put("late-source", BINDING, context), "refused at the default total bound"),
+                () -> assertTrue(defaultStore.take(oldest, BINDING).isEmpty(),
+                        "evicted at the default per-source bound"),
+                () -> assertSame(context, defaultStore.take(second, BINDING).orElseThrow(),
+                        "the second record is still held"));
     }
 
     @Test

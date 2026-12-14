@@ -41,8 +41,10 @@ import java.util.concurrent.locks.ReentrantLock;
  * The default, in-memory {@link PendingAuthorizationStore} ({@code CLIENT-37}).
  * <p>
  * <strong>Reference.</strong> Each record is stored under 32 bytes from a {@link SecureRandom},
- * encoded base64url without padding. The reference names the record only; it grants nothing without
- * the binding value.
+ * encoded base64url without padding. The reference names the record only: {@code take} hands out
+ * nothing without the binding value. {@code release} checks no binding value, so whoever supplies the
+ * reference to it removes the record; an application passes only a reference its own {@code put}
+ * returned.
  * <p>
  * <strong>Binding.</strong> Only the SHA-256 digest of the binding value's UTF-16 code units is kept;
  * hashing the code units rather than a charset encoding keeps an unpaired surrogate distinct, so two

@@ -50,8 +50,13 @@ import java.util.Optional;
  * below its own bound is refused with {@link PendingAuthorizationStoreSaturatedException} and the logins
  * already started are kept. Expired entries are purged before a bound applies.
  * <p>
- * The store handles no cookie, HTTP or session type: the source key (for example a client address or
- * a pre-session identifier) and the binding value are opaque strings the application derives.
+ * <strong>The source key must not be the client's to choose.</strong> The per-source bound holds only
+ * against a key a client cannot change at will, for example its address as a trusted proxy reports it.
+ * A key taken from something the client can drop or replace, such as a pre-session cookie, gives every
+ * request a new source, so one client can fill the store up to the total bound.
+ * <p>
+ * The store handles no cookie, HTTP or session type: the source key and the binding value are opaque
+ * strings the application derives.
  * Implementations are thread-safe.
  *
  * @since 1.0
