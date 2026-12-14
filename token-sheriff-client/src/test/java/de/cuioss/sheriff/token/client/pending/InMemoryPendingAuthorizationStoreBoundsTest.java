@@ -36,8 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * The bounds of {@link InMemoryPendingAuthorizationStore} ({@code CLIENT-37}, {@code T-PENDING-EXHAUSTION}):
  * per-source eviction of the source's own oldest entry, the visible refusal at the total bound that keeps
  * every started login, expiry purge before a bound applies, release after a failed start and the
- * once-per-episode saturation WARN. The limits sit at their floors so the bounds are reached with few
- * entries.
+ * once-per-episode saturation WARN. The limits are small so the bounds are reached with few entries.
  */
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 @DisplayName("InMemoryPendingAuthorizationStore bounds")

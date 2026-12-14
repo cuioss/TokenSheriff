@@ -70,8 +70,10 @@ public interface PendingAuthorizationStore {
      * @throws NullPointerException                        if an argument is {@code null}
      * @throws IllegalArgumentException                    if {@code sourceKey} or {@code binding} is
      *                                                     blank
-     * @throws PendingAuthorizationStoreSaturatedException if the store is at its total bound; every
-     *                                                     stored record is kept
+     * @throws PendingAuthorizationStoreSaturatedException if the store is at its total bound and the
+     *                                                     source is below its own bound; every stored
+     *                                                     record is kept. A source at its own bound is
+     *                                                     not refused: its oldest record is replaced
      */
     String put(String sourceKey, String binding, FlowContext context);
 

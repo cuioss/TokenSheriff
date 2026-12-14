@@ -259,7 +259,8 @@ unchanged by it.
 | Call | Behaviour
 
 | `put(sourceKey, binding, context)`
-| Called right after the flow mints the context. Stores it under a fresh reference — 32 bytes from
+| Called once the application holds the context, before it redirects the browser. Stores it under a
+  fresh reference — 32 bytes from
   `SecureRandom`, base64url without padding — and returns the reference, which the application sends to
   the browser, for example in a cookie. The source key and the binding
   value must not be `null` or blank.
@@ -272,7 +273,10 @@ unchanged by it.
 | Called when the authorization request itself failed after `put` — for example a pushed authorization
   request the server refused (xref:#_pushed_authorization_requests[]). Frees the record and its place in
   the total bound. It checks no binding value, so the application passes only the reference its own
-  `put` returned while starting the login, never one read from a request.
+  `put` returned while starting the login, never one read from a request. `authorizePushed` and
+  `StepUpHandler.initiatePushed` push the request before they return the context, so on those paths a
+  refused push leaves nothing to store or release; `release` serves a caller that stores the context
+  before its own request to the authorization server.
 |===
 
 === Browser binding and cookie rules

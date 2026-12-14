@@ -735,7 +735,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   total bound never exceeded by concurrent starts, at most one owner when a take races an eviction, a
   source at its own bound never refused while other sources compete for the full store.
   `ClientNativeRuntimeInitializationTest`: the store is run-time initialized
-| — (an engine seam with no OP interaction; it is consumed by the session and BFF layers) | all
+| — (an engine seam with no OP interaction; it is intended for the session and BFF layers) | all
 |===
 
 == Per-increment definition of done (test view)

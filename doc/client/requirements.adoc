@@ -1064,9 +1064,10 @@ suffices; for `form_post`, the engine default, the callback is a cross-site `POS
 be `SameSite=None; Secure`.
 
 *Bounds.* Before a bound applies, expired entries MUST be purged. A source key at its per-source bound
-MUST lose its own oldest entry, and no other source's. At the total bound a new start MUST be refused
-visibly, with `PendingAuthorizationStoreSaturatedException`, and the logins already started MUST be
-kept; a start is never dropped silently.
+MUST lose its own oldest entry, and no other source's. At the total bound a new start of a source below
+its per-source bound MUST be refused visibly, with `PendingAuthorizationStoreSaturatedException`, and
+the logins already started MUST be kept; a start is never dropped silently. A source at its per-source
+bound is not refused at the total bound, because the new start replaces its own oldest entry.
 
 *Limits.* The three limits MUST be configurable only within the floors and ceilings below
 (`PendingAuthorizationLimits`); an out-of-range value, or a per-source bound above the total bound,
