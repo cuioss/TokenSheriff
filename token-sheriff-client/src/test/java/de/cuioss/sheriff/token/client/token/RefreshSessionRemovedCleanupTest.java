@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
 import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
+import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
@@ -56,7 +57,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@link RevocationClient#revoke} is contained on this path: the caller, and a caller that joined the
  * in-flight refresh, receive empty, and the failure is logged at DEBUG with the masked session id and the
  * exception class name only. Its message is never logged, because a custom store or client may put a token
- * in it.
+ * in it. The failures the cleanup absorbs itself — a {@link TransportException} from a best-effort
+ * revocation, and a store that cannot be read before the fail-closed clear — are logged the same way.
  *
  * @since 1.0
  */
@@ -131,6 +133,43 @@ class RefreshSessionRemovedCleanupTest extends RefreshDispositionTestSupport {
                 () -> assertTrue(refreshed.isEmpty(), "a terminated session yields no refreshed bundle"),
                 () -> assertTrue(failingClient.attempted(presented), "the still-live presented token revocation was attempted"));
         assertCleanupFailureLoggedSafely(revokeFailure);
+    }
+
+    @Test
+    @DisplayName("Revocation client throws a TransportException carrying a secret: only its class name is logged")
+    void transportFailureOfRevocationLogsClassNameOnly() {
+        var transportFailure = new TransportException(secret);
+        var failingClient = new FailingRevocationClient(config, transportFailure);
+        TokenLifecycleManager manager = managerHolding(ScriptedTokenStore.removingBeforeApply(null));
+        respondRotating(successor);
+
+        Optional<StoredToken> refreshed = assertDoesNotThrow(
+                () -> manager.refresh(session, metadata, flow, failingClient, idBridge, clientAuth(config)),
+                "a best-effort revocation failure does not escape");
+
+        assertAll(
+                () -> assertTrue(refreshed.isEmpty(), "a terminated session yields no refreshed bundle"),
+                () -> assertTrue(failingClient.attempted(successor), "the successor revocation was attempted"),
+                () -> assertTrue(manager.get(session).isEmpty(), "the clear still ran after the failed revocation"));
+        assertCleanupFailureLoggedSafely(transportFailure);
+    }
+
+    @Test
+    @DisplayName("Store read fails before the fail-closed clear: only its class name is logged, the clear still runs")
+    void failingStoreReadBeforeClearLogsClassNameOnly() {
+        var readFailure = new IllegalStateException(secret);
+        var store = ScriptedTokenStore.removingBeforeApply(null);
+        TokenLifecycleManager manager = managerHolding(store);
+        store.failReadsAfterNextWith(readFailure);
+        respondRotating(successor);
+
+        Optional<StoredToken> refreshed = assertDoesNotThrow(() -> refresh(manager),
+                "an unreadable store before the clear does not escape");
+
+        assertAll(
+                () -> assertTrue(refreshed.isEmpty(), "a terminated session yields no refreshed bundle"),
+                () -> assertTrue(revocationClient.revoked(successor), "the successor revocation ran before the clear"));
+        assertCleanupFailureLoggedSafely(readFailure);
     }
 
     @Test

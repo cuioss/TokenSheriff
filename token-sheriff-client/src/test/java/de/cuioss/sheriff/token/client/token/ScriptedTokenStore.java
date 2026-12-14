@@ -27,7 +27,8 @@ import java.util.function.UnaryOperator;
  * An in-memory {@link TokenStore} whose {@link #update} runs a scripted situation around the apply of a
  * wired refresh: the session removed first (optionally re-logged in after the apply), or a save that fails
  * (optionally after landing, or after a newer login stored its grant). {@link #retrieve} can store a newer
- * login just before the fail-closed clear reads the store, and {@link #remove} can be made to fail too.
+ * login just before the fail-closed clear reads the store, or be made to fail on that read, and
+ * {@link #remove} can be made to fail too.
  * <p>
  * The script intercepts the one {@link TokenStore#update} the apply performs, so no timing assumption is
  * involved. Shared by the wired disposition test classes.
@@ -39,6 +40,8 @@ final class ScriptedTokenStore implements TokenStore {
     private final InMemoryTokenStore delegate = new InMemoryTokenStore();
     private final UpdateScript script;
     private @Nullable RuntimeException removeFailure;
+    private @Nullable RuntimeException retrievalFailure;
+    private int readsBeforeFailure;
     private @Nullable StoredToken storeBeforeSecondRead;
     private int reads;
 
@@ -96,8 +99,24 @@ final class ScriptedTokenStore implements TokenStore {
         this.removeFailure = failure;
     }
 
+    /**
+     * The next {@link #retrieve} still succeeds and every one after it throws {@code failure}: the
+     * refresh's own capture reads the held token, and the read the fail-closed clear makes before it
+     * removes the session fails.
+     */
+    void failReadsAfterNextWith(RuntimeException failure) {
+        this.retrievalFailure = failure;
+        this.readsBeforeFailure = 1;
+    }
+
     @Override
     public Optional<StoredToken> retrieve(String sessionId) {
+        if (retrievalFailure != null) {
+            if (readsBeforeFailure == 0) {
+                throw retrievalFailure;
+            }
+            readsBeforeFailure--;
+        }
         reads++;
         if (reads == 2 && storeBeforeSecondRead != null) {
             delegate.store(sessionId, storeBeforeSecondRead);

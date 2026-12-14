@@ -1148,9 +1148,10 @@ public class TokenLifecycleManager {
             try {
                 revocationClient.revoke(endpoint, orphanedSuccessor, REFRESH_TOKEN_TYPE_HINT, clientAuthentication);
             } catch (TransportException revocationFailure) {
-                // Best-effort: the newer grant is already in place and must be returned regardless.
-                LOGGER.debug(revocationFailure, "RFC 7009 revocation of an orphaned successor failed: %s",
-                        revocationFailure.getMessage());
+                // Best-effort: the newer grant is already in place and must be returned regardless. Only
+                // the class name is logged: an overriding client may put a token in the message.
+                LOGGER.debug("RFC 7009 revocation of an orphaned successor failed: %s",
+                        revocationFailure.getClass().getName());
             }
         });
     }
@@ -1343,9 +1344,10 @@ public class TokenLifecycleManager {
                         } catch (TransportException revocationFailure) {
                             // Revocation is best-effort: a failed AS revocation must not stop the
                             // client-side fail-closed store clear below, must not stop the remaining
-                            // targets, and must not mask the original refusal to the caller.
-                            LOGGER.debug(revocationFailure, "RFC 7009 revocation on fail-closed clear failed: %s",
-                                    revocationFailure.getMessage());
+                            // targets, and must not mask the original refusal to the caller. Only the
+                            // class name is logged: an overriding client may put a token in the message.
+                            LOGGER.debug("RFC 7009 revocation on fail-closed clear failed: %s",
+                                    revocationFailure.getClass().getName());
                         }
                     }
                 });
@@ -1419,9 +1421,10 @@ public class TokenLifecycleManager {
             // Deliberate broad catch: TokenStore is an SPI and its retrieve declares no throws, so there
             // is no declared thrower to narrow against and any unchecked failure is possible here.
             // Whatever it is, it is not evidence that a newer grant replaced the refused one, so the
-            // caller clears.
-            LOGGER.debug(unreadable, "Store read before a fail-closed clear failed for session %s; clearing",
-                    maskSessionId(sessionId));
+            // caller clears. Only the class name is logged, never the message or the throwable: a custom
+            // store may put a token in either.
+            LOGGER.debug("Store read before a fail-closed clear failed for session %s; clearing: %s",
+                    maskSessionId(sessionId), unreadable.getClass().getName());
             return false;
         }
         if (held.isEmpty()) {
