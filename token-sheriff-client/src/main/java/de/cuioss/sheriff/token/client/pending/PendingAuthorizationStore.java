@@ -46,9 +46,9 @@ import java.util.Optional;
  * it.
  * <p>
  * <strong>Bounds.</strong> The store is bounded per source key and in total. A source at its bound
- * loses its own oldest entry; at the total bound a new start is refused with
- * {@link PendingAuthorizationStoreSaturatedException} and the logins already started are kept. Expired
- * entries are purged before a bound applies.
+ * loses its own oldest entry, also when the store is full; at the total bound a new start of a source
+ * below its own bound is refused with {@link PendingAuthorizationStoreSaturatedException} and the logins
+ * already started are kept. Expired entries are purged before a bound applies.
  * <p>
  * The store handles no cookie, HTTP or session type: the source key (for example a client address or
  * a pre-session identifier) and the binding value are opaque strings the application derives.

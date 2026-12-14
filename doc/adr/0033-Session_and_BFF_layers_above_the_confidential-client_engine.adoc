@@ -363,10 +363,6 @@ switches them on without new code.
 * API Sheriff's threats BFF-20 and BFF-21 (identifiers in API Sheriff's threat model, not requirement
   identifiers of the new `BFF-*` prefix) move into the `doc/bff/` threat model, which cites their API Sheriff
   identifiers; the gateway-specific threats stay in API Sheriff.
-* The pending-login exhaustion threat (BFF-20) is already recorded as
-  xref:../client/threat-model.adoc#T-PENDING-EXHAUSTION[T-PENDING-EXHAUSTION] in the client threat model,
-  because the store that mitigates it is an engine seam. The `doc/bff/` threat model refers to that entry
-  and does not record the threat a second time.
 
 *Rationale.* Separate prefixes and documentation sets keep each module's requirements, threats and log
 identifiers with the artifact that implements them, and keep `CLIENT-*` for the engine. Moving only the two

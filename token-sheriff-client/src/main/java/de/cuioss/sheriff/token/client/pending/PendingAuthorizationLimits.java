@@ -37,8 +37,8 @@ import java.util.Objects;
  * @param lifetime     how long a pending login stays takeable after it was stored
  * @param maxPerSource the number of pending logins one source key may hold; at this bound the source's
  *                     own oldest entry is evicted
- * @param maxTotal     the number of pending logins the store holds in total; at this bound a new start
- *                     is refused and the started logins are kept
+ * @param maxTotal     the number of pending logins the store holds in total; at this bound a new start of
+ *                     a source below {@code maxPerSource} is refused and the started logins are kept
  * @since 1.0
  */
 public record PendingAuthorizationLimits(Duration lifetime, int maxPerSource, int maxTotal) {
