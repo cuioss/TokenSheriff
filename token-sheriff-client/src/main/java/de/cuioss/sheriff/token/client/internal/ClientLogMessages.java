@@ -260,6 +260,19 @@ public final class ClientLogMessages {
                 .identifier(116)
                 .template("Cached discovery metadata for issuer '%s' expired while refreshes kept failing (%s); failing closed")
                 .build();
+
+        /**
+         * A pending-authorization store ({@code CLIENT-37}) reached its total bound and refused a new
+         * login; the logins already started are kept. Fires once per saturation episode, on the first
+         * refused {@code put} after a successful one; later refusals in the same episode log at
+         * {@code DEBUG} only, and the episode ends at the next successful {@code put}. The record
+         * carries the total bound only, never a source key, reference or binding value.
+         */
+        public static final LogRecord PENDING_AUTHORIZATION_STORE_SATURATED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(117)
+                .template("Pending-authorization store reached its total bound of %s; new logins are refused while the started logins are kept")
+                .build();
     }
 
     /**
