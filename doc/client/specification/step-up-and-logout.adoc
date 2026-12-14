@@ -239,11 +239,14 @@ unregistered `post_logout_redirect_uri`; `EndSessionFlow.verifyPostLogoutState` 
 
 === Revoking held tokens
 
-Logout is not complete until the tokens the engine holds are revoked, so a logout does not
-leave live tokens behind. The engine revokes the access and refresh tokens through its *own*
-`RevocationClient` back-channel call (RFC 7009, on the `cui-http` transport, `COMMONS-8`) and
-clears them from the server-side lifecycle
-(xref:token-handling.adoc[token handling], xref:../requirements.adoc#CLIENT-22[CLIENT-22]).
+A logout always removes the held tokens locally: they are cleared from the server-side lifecycle
+(xref:token-handling.adoc[token handling], xref:../requirements.adoc#CLIENT-22[CLIENT-22]) before
+any call to the authorization server, so the session is gone whatever that server answers.
+Revocation at the authorization server is best effort. The engine asks to revoke the access and
+refresh tokens through its *own* `RevocationClient` back-channel call (RFC 7009, on the `cui-http`
+transport, `COMMONS-8`), but a token can stay live there when that call fails, or when the provider
+advertises no `revocation_endpoint`, in which case nothing is sent
+(xref:#_logout_step[The logout step]).
 
 === [[_logout_step]] The logout step
 

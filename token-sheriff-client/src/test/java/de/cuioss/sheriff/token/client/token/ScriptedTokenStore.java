@@ -44,7 +44,7 @@ final class ScriptedTokenStore implements TokenStore {
 
     /** A store whose update simply applies the transform. */
     ScriptedTokenStore() {
-        this((store, sessionId, updater) -> store.update(sessionId, updater));
+        this(TokenStore::update);
     }
 
     /** A store whose update runs {@code script} against the in-memory delegate. */
