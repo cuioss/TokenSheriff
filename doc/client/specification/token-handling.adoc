@@ -464,11 +464,13 @@ this client requested, and reports the outcome on `RotationResult`
 * `RotationResult.grantedScope` — the raw `scope` value the server returned, or `null` when it
   omitted the parameter. `null` does *not* mean "no scope was granted": RFC 6749 §5.1 defines an
   omitted `scope` as *identical to the requested scope*, so an absent value means "as requested".
-* `RotationResult.grantedScopes()` — the same value as a set: `grantedScope` split on runs of
-  whitespace (the RFC 6749 §3.3 delimiter) into an unmodifiable set of scope tokens, or
-  `Optional.empty()` when the server omitted the parameter. An omitted scope is therefore
-  distinguishable from a granted empty set, and a caller that needs the granted scopes as a set
-  does not re-split the raw value itself.
+* `RotationResult.grantedScopes()` — the same value as a set: `grantedScope` split into an
+  unmodifiable set of scope tokens, or `Optional.empty()` when the server omitted the parameter. An
+  omitted scope is therefore distinguishable from a granted empty set, and a caller that needs the
+  granted scopes as a set does not re-split the raw value itself. RFC 6749 §3.3 delimits scope
+  tokens with a single space; reading a granted value, this library is more lenient and splits on
+  any run of ASCII whitespace after trimming, so a doubled space or a tab yields no empty token.
+  The reconciliation below splits by the same rule.
 
 * `RotationResult.scopeDelta` — how the granted set relates to the requested set; never `null`.
 * `ClientConfiguration.strictScopeReconciliation` — opt-in, defaults to `false`.

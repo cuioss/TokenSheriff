@@ -65,7 +65,7 @@ import java.util.Objects;
  * {@link Kind#PRE_REDEMPTION} or {@link Kind#SCOPE_REFUSED}.
  * <p>
  * The four are mutually exclusive and exhaustive. What each one owes the session is published in
- * {@code de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition}. A caller dispatching on
+ * {@link de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition}. A caller dispatching on
  * {@link #kind()} itself should use a switch <em>expression</em>, which the compiler checks for
  * exhaustiveness: a switch statement over an enum is not checked, so without a failing default arm a
  * further state added later would fall through silently to the session-preserving default.
@@ -88,11 +88,12 @@ public record RefreshFailureClassification(Kind kind, @Nullable RefreshRedemptio
      * the most that the authorization server did with the presented credential.
      * <p>
      * <strong>Mirrored in the disposition table and the specification.</strong> Each constant selects a
-     * row of {@code de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition}, and the constants and
+     * row of {@link de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition}, and the constants and
      * their disposition are reproduced as the refusal-kind and disposition tables in
      * {@code doc/client/specification/token-handling.adoc}. Those tables are hand-authored, not
      * generated: adding, removing or renaming a constant here requires updating
-     * {@code RefreshDisposition} and both tables in the same change, or the specification goes silently
+     * {@link de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition} and both tables in the same
+     * change, or the specification goes silently
      * stale.
      *
      * @since 1.0

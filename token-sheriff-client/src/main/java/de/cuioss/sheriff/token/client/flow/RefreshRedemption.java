@@ -147,7 +147,7 @@ public record RefreshRedemption(@Nullable String rotatedRefreshToken, boolean ro
      * The successor for {@link #rotated(String)}, the presented token for {@link #notRotated()}, and
      * nothing for {@link #rotationUnknown()}: the presented token is presumed burned there and no successor
      * is known. This is the single answer the published refresh disposition table
-     * ({@code de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition}) gives for its redeemed rows.
+     * ({@link de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition}) gives for its redeemed rows.
      *
      * @param presented the refresh token the exchange presented; must not be {@code null} or blank
      * @return the surviving refresh token, or {@link Optional#empty()} when rotation is unknown

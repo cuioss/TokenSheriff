@@ -462,7 +462,8 @@ Two engine seams that Q2 and Q5 depend on are now built in `token-sheriff-client
   (xref:../client/requirements.adoc#CLIENT-39[CLIENT-39]). It takes the bundle the session layer has
   already removed from its store, revokes the refresh token and then the access token best effort, never
   throws on a revocation failure and builds the end-session redirect when one is possible. The session
-  module's logout calls it instead of carrying the rule itself.
+  module does not exist yet; when it is built, its logout will call this step instead of carrying the
+  rule itself.
 
 * *The refresh disposition Q5 reuses is published as one table*, `RefreshDisposition` in the `lifecycle`
   package (xref:../client/requirements.adoc#CLIENT-38[CLIENT-38]), so a session that drives `RefreshFlow`

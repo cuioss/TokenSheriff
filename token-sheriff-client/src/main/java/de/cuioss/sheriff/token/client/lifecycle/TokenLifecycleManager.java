@@ -674,8 +674,11 @@ public class TokenLifecycleManager {
      *                                must not be {@code null}
      * @param refreshFlow             the refresh-token exchange; must not be {@code null}
      * @param revocationClient        the RFC 7009 revocation client used for the best-effort revocations a
-     *                                refused refresh makes (the replayed token and successor on reuse, the
-     *                                rotated successor on a quarantine); must not be {@code null}
+     *                                refresh makes when it fails — after a refused exchange (the replayed
+     *                                token and successor on reuse, the rotated successor on a quarantine)
+     *                                and after a successful exchange whose result could not be written
+     *                                (the successor after a failed save, the live token when the session
+     *                                was removed in flight); must not be {@code null}
      * @param idTokenValidationBridge the ID-token validation bridge for the §12.2 consistency check;
      *                                must not be {@code null}
      * @param clientAuthentication    the client authentication to present on revocation; must not be
@@ -1221,8 +1224,8 @@ public class TokenLifecycleManager {
 
     /**
      * Attempts to revoke every named credential at the authorization server (best-effort, in the given
-     * order, and only when the provider advertises a revocation endpoint) and then fails the refused
-     * session closed through {@link #clearRefusedSession}, so the client-side clear runs whether or not the
+     * order, and only when the provider advertises a revocation endpoint) and then fails the session
+     * closed through {@link #clearRefusedSession}, so the client-side clear runs whether or not the
      * AS revocations succeed. An empty list means no revocable credential is known — the clear still runs,
      * and nothing is attempted.
      * <p>
@@ -1233,7 +1236,7 @@ public class TokenLifecycleManager {
      * <p>
      * Only a {@link TransportException} is swallowed. An unchecked exception from a revocation call
      * propagates after the clear has run, and one from {@link TokenStore#remove} propagates out of the
-     * clear; either replaces the refusal the caller was about to rethrow.
+     * clear; either replaces the failure the caller was about to rethrow.
      */
     private void revokeAndClearFailClosed(String sessionId, List<String> ownRefreshTokens,
             ProviderMetadata metadata, List<String> revocationTargets, RevocationClient revocationClient,
@@ -1268,25 +1271,27 @@ public class TokenLifecycleManager {
     }
 
     /**
-     * The single fail-closed clear of a refused {@link #refresh} exchange: drops the session's store entry
-     * and rotation family — unless the store now holds a bundle whose refresh token is none of the
-     * exchange's own.
+     * The single fail-closed clear of a failed {@link #refresh}: drops the session's store entry and
+     * rotation family — unless the store now holds a bundle whose refresh token is none of the exchange's
+     * own. It runs after a refused exchange, and also after a successful exchange whose result could not
+     * be written to the session (a failed save, or a session removed while the exchange was in flight);
+     * the name and the {@code TokenSheriffClient-3} record it logs predate the second use.
      * <p>
-     * The exchange released the session's grant lock before it presented {@code presentedRefreshToken},
-     * so a re-login may have stored a newer grant while the refused exchange was in flight. Clearing
-     * unconditionally would delete that grant and force the user to log in a second time. The clear
-     * therefore runs under the grant lock and compares the presented refresh token — the same compare the
-     * {@link #applyRefresh} compare-and-set uses. When the store holds a bundle with a different refresh
-     * token, that bundle and its family are left untouched and the decision is logged.
+     * The exchange released the session's grant lock before it presented its refresh token, so a
+     * re-login may have stored a newer grant while the exchange was in flight. Clearing unconditionally
+     * would delete that grant and force the user to log in a second time. The clear therefore runs under
+     * the grant lock and compares refresh tokens — the same compare the {@link #applyRefresh}
+     * compare-and-set uses. When the store holds a bundle with a refresh token that is none of
+     * {@code ownRefreshTokens}, that bundle and its family are left untouched and the decision is logged.
      * <p>
      * <strong>The spare compares the refresh token only.</strong> It does not check recency: any stored
      * bundle whose refresh token is not one of {@code ownRefreshTokens} is spared, so a superseded token
      * stored during an in-flight refresh is spared too and keeps its family. When the store cannot be
-     * read, the clear is attempted: an unreadable store is never evidence that the refused credential has
-     * gone. An empty store is cleared too, which also drops a family that outlived its token.
+     * read, the clear is attempted: an unreadable store is never evidence that the exchange's credential
+     * has gone. An empty store is cleared too, which also drops a family that outlived its token.
      *
-     * @param sessionId        the refused session; never {@code null}
-     * @param ownRefreshTokens the refresh tokens that belong to the refused exchange: the presented token,
+     * @param sessionId        the session to clear; never {@code null}
+     * @param ownRefreshTokens the refresh tokens that belong to the exchange: the presented token,
      *                         and after a failed save also the rotated successor a partly landed save may
      *                         have stored; never {@code null} or empty
      */

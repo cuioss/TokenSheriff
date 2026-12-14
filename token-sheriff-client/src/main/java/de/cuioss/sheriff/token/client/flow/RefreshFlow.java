@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.client.internal.LogSanitizer;
+import de.cuioss.sheriff.token.client.internal.ScopeTokens;
 import de.cuioss.sheriff.token.client.token.RefreshTokenFamilyRevokedException;
 import de.cuioss.sheriff.token.client.token.RotationResult;
 import de.cuioss.sheriff.token.client.token.RotationResult.ScopeDelta;
@@ -33,7 +34,6 @@ import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -125,11 +125,8 @@ public class RefreshFlow {
     private static final String PARAM_REFRESH_TOKEN = "refresh_token";
     private static final String PARAM_SCOPE = "scope";
 
-    /** The {@code scope} response parameter is a space-delimited list (RFC 6749 §3.3). */
+    /** The {@code scope} parameter is a space-delimited list (RFC 6749 §3.3); used to render one. */
     private static final String SCOPE_DELIMITER = " ";
-
-    /** Splits a granted {@code scope} value on any run of whitespace. */
-    private static final String SCOPE_SPLIT_PATTERN = "\\s+";
 
     private final ClientConfiguration configuration;
     private final TokenEndpointClient tokenEndpointClient;
@@ -490,7 +487,7 @@ public class RefreshFlow {
         if (requestedScopes.isEmpty() || grantedScope == null || grantedScope.isBlank()) {
             return ScopeDelta.UNDECLARED;
         }
-        Set<String> granted = new HashSet<>(Arrays.asList(grantedScope.trim().split(SCOPE_SPLIT_PATTERN)));
+        Set<String> granted = ScopeTokens.split(grantedScope);
         Set<String> requested = new HashSet<>(requestedScopes);
         if (granted.equals(requested)) {
             return ScopeDelta.EQUAL;

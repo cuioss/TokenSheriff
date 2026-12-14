@@ -60,19 +60,23 @@ public final class ClientLogMessages {
                 .build();
 
         /**
-         * A refused refresh exchange did not clear the session, because the store held a bundle with a
-         * refresh token different from the refused one: typically a newer grant (a re-login or step-up)
-         * stored while the exchange was in flight, but the guard compares the refresh token only and does
-         * not check recency. The refusal still propagated unless a revocation call threw an unchecked
-         * exception, which replaces it. Any revocation the refused path makes had already been attempted,
-         * only when the provider advertises a revocation endpoint, and it may have failed (an
-         * {@code invalid_grant} refusal attempts none); only the fail-closed store and rotation-family
-         * clear was skipped, so the stored bundle stays usable.
+         * A fail-closed clear after a refresh did not clear the session, because the store held a bundle
+         * with a refresh token the refresh did not present or produce: typically a newer grant (a
+         * re-login or step-up) stored while the exchange was in flight, but the guard compares refresh
+         * tokens only and does not check recency. The clear follows either a refused exchange or a
+         * successful one whose result could not be written to the session — the session was removed
+         * while the exchange was in flight, or saving the refreshed bundle failed — so the record does
+         * not imply that the authorization server refused anything. The failure of the refresh still
+         * propagated unless a revocation call threw an unchecked exception, which replaces it. Any
+         * revocation the path makes had already been attempted, only when the provider advertises a
+         * revocation endpoint, and it may have failed (an {@code invalid_grant} refusal attempts none);
+         * only the fail-closed store and rotation-family clear was skipped, so the stored bundle stays
+         * usable.
          */
         public static final LogRecord REFUSED_REFRESH_KEPT_NEWER_GRANT = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(3)
-                .template("Refused refresh for session '%s' left the store untouched: a newer grant was stored while the exchange was in flight, so it and its rotation family are kept")
+                .template("Refresh clear for session '%s' left the store untouched: a newer grant was stored while the exchange was in flight, so it and its rotation family are kept")
                 .build();
 
         /**

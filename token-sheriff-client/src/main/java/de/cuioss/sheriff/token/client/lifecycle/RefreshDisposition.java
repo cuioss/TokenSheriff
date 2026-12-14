@@ -84,7 +84,11 @@ import java.util.Optional;
  */
 public final class RefreshDisposition {
 
-    /** Whether the session survives the event. */
+    /**
+     * Whether the session survives the event.
+     *
+     * @since 1.0
+     */
     public enum SessionFate {
 
         /** The session keeps the bundle it holds; nothing is cleared. */
@@ -94,7 +98,11 @@ public final class RefreshDisposition {
         ENDED
     }
 
-    /** Which refresh token is revoked at the authorization server, best effort. */
+    /**
+     * Which refresh token is revoked at the authorization server, best effort.
+     *
+     * @since 1.0
+     */
     public enum RevocationTarget {
 
         /** No revocation is attempted. */
@@ -107,7 +115,11 @@ public final class RefreshDisposition {
         SUCCESSOR
     }
 
-    /** At which level the event is logged. */
+    /**
+     * At which level the event is logged.
+     *
+     * @since 1.0
+     */
     public enum LogLevel {
 
         /** Nothing is logged. */
@@ -137,10 +149,15 @@ public final class RefreshDisposition {
      * @param kind             what happened to the write; never {@code null}
      * @param rotatedSuccessor the successor the authorization server issued, or {@code null} when it did not
      *                         rotate; never blank
+     * @since 1.0
      */
     public record WriteOutcome(Kind kind, @Nullable String rotatedSuccessor) {
 
-        /** What happened to the write. */
+        /**
+         * What happened to the write.
+         *
+         * @since 1.0
+         */
         public enum Kind {
 
             /** Saving the refreshed bundle failed with an unchecked exception. */

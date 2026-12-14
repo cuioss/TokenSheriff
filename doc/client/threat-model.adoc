@@ -420,7 +420,9 @@ cost: the engine does not guess how to read a response that does not follow its 
   xref:requirements.adoc#CLIENT-38[CLIENT-38]). The same table disposes of a successful refresh whose
   result cannot be written: a session removed during the refresh ends with its live refresh token
   revoked best effort, and a failed save after a rotation ends the session with the successor
-  revoked best effort, so neither leaves a live refresh token unrevoked at the authorization server.
+  revoked best effort, so neither leaves a refresh token that no session holds without an attempt to
+  revoke it. The attempt is best effort: with no advertised `revocation_endpoint`, or one that fails,
+  the token stays live at the authorization server until it expires (residual risk).
   *Pre-redemption* (a connection failure, a `5xx`, an unrecognised `4xx`) keeps the session; the
   client keeps the presented token locally, but the server may already have rotated it after a
   connection failure or a `5xx`. A failed client authentication — `4xx` `invalid_client`, or exactly

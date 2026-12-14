@@ -15,16 +15,13 @@
  */
 package de.cuioss.sheriff.token.client.token;
 
+import de.cuioss.sheriff.token.client.internal.ScopeTokens;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /**
  * The outcome of an OAuth 2.0 {@code refresh_token} exchange
@@ -82,9 +79,6 @@ public record RotationResult(AccessTokenContent accessToken, String refreshToken
 String idToken, long accessTokenExpiresInSeconds, boolean rotated,
 @Nullable
 String grantedScope, ScopeDelta scopeDelta) {
-
-    /** Runs of whitespace, the RFC 6749 §3.3 scope-token delimiter. */
-    private static final Pattern SCOPE_DELIMITER = Pattern.compile("\\s+");
 
     /**
      * How the scope the authorization server granted relates to the scope this client requested.
@@ -150,12 +144,17 @@ String grantedScope, ScopeDelta scopeDelta) {
     }
 
     /**
-     * The granted scope as a set of scope tokens: {@link #grantedScope()} split on runs of whitespace,
-     * the RFC 6749 §3.3 delimiter.
+     * The granted scope as a set of scope tokens, in first-seen order without duplicates.
+     * <p>
+     * RFC 6749 §3.3 delimits scope tokens with a single space. Reading {@link #grantedScope()}, this
+     * library is more lenient: it trims the value and splits it on any run of ASCII whitespace, so a
+     * doubled space or a tab yields no empty token. The refresh flow reconciles the granted scope by the
+     * same rule.
      * <p>
      * An absent {@code scope} parameter yields {@link Optional#empty()}, which stays distinguishable from
      * an empty set: RFC 6749 §5.1 reads an omitted {@code scope} as "as requested", the case
-     * {@link ScopeDelta#UNDECLARED} reports. A present but empty or blank value yields an empty set.
+     * {@link ScopeDelta#UNDECLARED} reports. A present value that is empty or holds only ASCII whitespace
+     * yields an empty set.
      *
      * @return the unmodifiable set of granted scope tokens, or {@link Optional#empty()} when the
      *         authorization server omitted the {@code scope} parameter
@@ -164,12 +163,7 @@ String grantedScope, ScopeDelta scopeDelta) {
         if (grantedScope == null) {
             return Optional.empty();
         }
-        String trimmed = grantedScope.strip();
-        if (trimmed.isEmpty()) {
-            return Optional.of(Set.of());
-        }
-        return Optional.of(Collections.unmodifiableSet(
-                new LinkedHashSet<>(Arrays.asList(SCOPE_DELIMITER.split(trimmed)))));
+        return Optional.of(ScopeTokens.split(grantedScope));
     }
 
     /**
