@@ -274,6 +274,19 @@ public final class ClientLogMessages {
                 .identifier(117)
                 .template("Pending-authorization store reached its total bound of %s; new logins of sources below their own bound are refused")
                 .build();
+
+        /**
+         * A refresh the authorization server had rotated could not be saved: writing the refreshed bundle
+         * failed with an unchecked exception. The presented token is burned at the AS and the rotated one
+         * was not kept, so the session is ended and revocation of the rotated token is attempted (best
+         * effort: only when the provider advertises a revocation endpoint, and a request that is made may
+         * fail). The record names the masked session id only, never a token value.
+         */
+        public static final LogRecord REFRESH_PERSIST_FAILED_QUARANTINE = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(118)
+                .template("Saving the rotated tokens of the refresh for session '%s' failed; the session is ended and the rotated token is revoked at the authorization server (RFC 7009) best effort")
+                .build();
     }
 
     /**
