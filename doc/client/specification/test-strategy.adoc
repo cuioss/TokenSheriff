@@ -802,13 +802,9 @@ complementary — no one of them subsumes another.
 | Gate | Scope | Fails the build when | Runs in CI
 
 | *Default-lane scoped gate*
-| The refresh-path classes only, named one by one in the `refresh-path-coverage-check` execution:
-  `flow.RefreshFlow`, `flow.RefreshRedemption`, `flow.RefreshFailureClassification`,
-  `flow.CredentialRejectedException`, `flow.RedeemedResponseException`,
-  `flow.RedeemedScopeRefusalException`, `flow.RedeemedValidationRefusalException`,
-  `flow.RedeemedIdentityRefusalException`, `flow.RefreshResultVerifier`, `token.RotationResult`,
-  `token.RefreshTokenFamily`, `token.RefreshTokenFamilyRevokedException`,
-  `lifecycle.RefreshScheduler`, `lifecycle.InMemoryTokenStore`, `lifecycle.RefreshDisposition`
+| The refresh-path classes only: exactly the classes named one by one in the `<includes>` list of
+  the `refresh-path-coverage-check` execution in `token-sheriff-client/pom.xml`. That list is the
+  single source of the scope; it is not repeated here.
 | Any one of those classes drops below `BRANCH >= 0.80` or `INSTRUCTION >= 0.90`
 | *Yes* — bound in the always-active `<build><plugins>` section of
   `token-sheriff-client/pom.xml`, so it needs no profile flag
@@ -833,7 +829,8 @@ total refresh-path coverage wipeout still clears the bundle floor. The blind spo
 *granularity*, not threshold — hence a per-class rule over a named class list. The scoped gate and
 the SonarCloud gate answer different questions and neither replaces the other.
 
-*The scoped gate is not a module-wide quality bar.* It deliberately measures only the refresh-path classes listed above. The
+*The scoped gate is not a module-wide quality bar.* It deliberately measures only the
+refresh-path classes named in the `<includes>` list of the `refresh-path-coverage-check` execution. The
 module-wide instruments remain the SonarCloud new-code gate and the opt-in `-Pcoverage` bundle
 rule; other classes in the module carry their own, lower coverage and are out of this gate's scope
 by design.
