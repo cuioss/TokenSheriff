@@ -51,7 +51,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>
  * <strong>Bounds and concurrency.</strong> Records sit in a {@link ConcurrentHashMap}; each source key
  * keeps its own insertion-ordered queue behind its own lock, and there is no global lock. A
- * {@code put} first purges the source's expired entries. At the per-source bound it then evicts the
+ * {@code put} first computes the new record's expiry instant, before it touches any record or slot, so
+ * a {@code put} whose expiry the clock cannot represent fails and leaves the store unchanged. It then
+ * purges the source's expired entries. At the per-source bound it evicts the
  * source's own oldest entry and hands that entry's total slot to the new record; below the bound it
  * reserves a total slot with a compare-and-set that never counts past the total bound. When no slot is
  * free it purges expired entries store-wide and tries once more, and only then refuses the start with
@@ -113,10 +115,12 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
         Objects.requireNonNull(context, "context must not be null");
         byte[] bindingDigest = digest(binding);
         Instant now = clock.instant();
-        Optional<String> stored = storeInSource(sourceKey, bindingDigest, context, now);
+        // Computed before any record or slot is touched: if it throws, the store is unchanged.
+        Instant expiresAt = now.plus(limits.lifetime());
+        Optional<String> stored = storeInSource(sourceKey, bindingDigest, context, now, expiresAt);
         if (stored.isEmpty()) {
             purgeExpiredStoreWide(now);
-            stored = storeInSource(sourceKey, bindingDigest, context, now);
+            stored = storeInSource(sourceKey, bindingDigest, context, now, expiresAt);
         }
         return stored.orElseThrow(this::refuse);
     }
@@ -155,13 +159,13 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
      * removal is skipped, and the next call to {@code computeIfAbsent} yields its replacement.
      */
     private Optional<String> storeInSource(String sourceKey, byte[] bindingDigest, FlowContext context,
-            Instant now) {
+            Instant now, Instant expiresAt) {
         while (true) {
             SourceQueue queue = sources.computeIfAbsent(sourceKey, key -> new SourceQueue());
             queue.lock.lock();
             try {
                 if (!queue.retired) {
-                    return storeUnderLock(queue, sourceKey, bindingDigest, context, now);
+                    return storeUnderLock(queue, sourceKey, bindingDigest, context, now, expiresAt);
                 }
             } finally {
                 queue.lock.unlock();
@@ -175,7 +179,7 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
      * Runs under the source's lock.
      */
     private Optional<String> storeUnderLock(SourceQueue queue, String sourceKey, byte[] bindingDigest,
-            FlowContext context, Instant now) {
+            FlowContext context, Instant now, Instant expiresAt) {
         purgeExpired(queue, now);
         if (!evictOwnOldest(queue)) {
             if (!reserveSlot()) {
@@ -185,8 +189,7 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
             // Only a free slot ends a saturation episode; replacing an own entry leaves the store as full.
             saturated.set(false);
         }
-        PendingRecord pending = new PendingRecord(newReference(), sourceKey, bindingDigest, context,
-                now.plus(limits.lifetime()));
+        PendingRecord pending = new PendingRecord(newReference(), sourceKey, bindingDigest, context, expiresAt);
         records.put(pending.reference, pending);
         queue.records.addLast(pending);
         return Optional.of(pending.reference);

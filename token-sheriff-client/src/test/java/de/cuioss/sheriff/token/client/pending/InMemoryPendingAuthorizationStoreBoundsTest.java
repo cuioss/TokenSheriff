@@ -24,6 +24,7 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -152,6 +153,34 @@ class InMemoryPendingAuthorizationStoreBoundsTest {
                         "an expired entry is gone after the next put")),
                 () -> assertTrue(store.take(live, BINDING).isPresent(), "the live login is not evicted"),
                 () -> assertTrue(store.take(fresh, BINDING).isPresent(), "the new entry is stored"));
+    }
+
+    @Test
+    @DisplayName("Should leave the store unchanged when the expiry of a new login cannot be represented")
+    void shouldLeaveStoreUnchangedWhenExpiryOverflows() {
+        var nearEnd = new InMemoryPendingAuthorizationStoreTest.MutableClock(Instant.MAX.minusSeconds(60));
+        var store = new InMemoryPendingAuthorizationStore(new PendingAuthorizationLimits(LIFETIME, 1, MAX_TOTAL),
+                nearEnd);
+        var context = FlowContext.create(REDIRECT_URI);
+        String first = store.put("source-a", BINDING, context);
+        nearEnd.advance(Duration.ofSeconds(59));
+
+        assertAll("a put whose expiry overflows fails",
+                () -> assertThrows(DateTimeException.class, () -> store.put("source-a", BINDING, context),
+                        "at the per-source bound"),
+                () -> assertThrows(DateTimeException.class, () -> store.put("source-b", BINDING, context),
+                        "below the per-source bound"));
+
+        assertSame(context, store.take(first, BINDING).orElseThrow(), "the live login is not evicted");
+        nearEnd.advance(Duration.ofSeconds(-60));
+        assertDoesNotThrow(() -> fillDistinctSources(store, MAX_TOTAL),
+                "the failed puts left no total slot reserved, so the whole total bound is still free");
+    }
+
+    private static void fillDistinctSources(InMemoryPendingAuthorizationStore store, int sources) {
+        for (int i = 0; i < sources; i++) {
+            store.put("source-" + i, BINDING, FlowContext.create(REDIRECT_URI));
+        }
     }
 
     @Test
