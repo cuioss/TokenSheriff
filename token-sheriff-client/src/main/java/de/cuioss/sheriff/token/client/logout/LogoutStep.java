@@ -126,8 +126,10 @@ public class LogoutStep {
      * Revokes one token and reports, never raises, a failure. The catch is deliberately broad: besides
      * the documented {@code TransportException}, an overriding {@code RevocationClient#revoke} may throw
      * any unchecked exception, and none of them may abort a logout whose local part is already done.
+     * The catch names {@link RuntimeException}, not {@code Throwable} or {@code Error}, so no Sonar rule
+     * needs suppressing; like the module's other deliberate broad catches it is marked for the rewrite
+     * tool only.
      */
-    @SuppressWarnings("java:S1181") // deliberate broad catch: a revocation failure never aborts logout
     private void revokeBestEffort(ProviderMetadata metadata, String token, String tokenTypeHint,
             ClientAuthentication auth) {
         try {
@@ -156,7 +158,7 @@ public class LogoutStep {
         try {
             String redirect = endSessionFlow.buildLogoutRedirect(endSessionEndpoint.get(), idToken,
                     postLogoutRedirectUri, effectiveState);
-            return new LogoutResult(Optional.of(redirect), Optional.of(effectiveState));
+            return new LogoutResult(redirect, effectiveState);
         } catch (ClientProtocolException | IllegalArgumentException e) {
             LOGGER.debug("End-session redirect could not be built: %s", e.getClass().getName());
             return LogoutResult.none();
@@ -165,25 +167,20 @@ public class LogoutStep {
 
     /**
      * The outcome of a {@link LogoutStep#logout} call.
+     * <p>
+     * Both components are optional and, following ADR-0014, typed {@link Nullable} and carry
+     * {@code null} when absent; no {@link Optional} is stored. A result either carries both values or
+     * neither: the state is reported exactly when a redirect was built.
      *
-     * @param redirect the end-session redirect URL, or empty when none was built
+     * @param redirect the end-session redirect URL, or {@code null} when none was built
      * @param state    the logout {@code state} the redirect carries — the supplied or the generated one —
-     *                 or empty when no redirect was built
+     *                 or {@code null} when no redirect was built
      * @since 1.0
      */
-    public record LogoutResult(Optional<String> redirect, Optional<String> state) {
-
-        /**
-         * @param redirect the end-session redirect URL, or empty; must not be {@code null}
-         * @param state    the logout state the redirect carries, or empty; must not be {@code null}
-         */
-        public LogoutResult {
-            Objects.requireNonNull(redirect, "redirect must not be null");
-            Objects.requireNonNull(state, "state must not be null");
-        }
+    public record LogoutResult(@Nullable String redirect, @Nullable String state) {
 
         private static LogoutResult none() {
-            return new LogoutResult(Optional.empty(), Optional.empty());
+            return new LogoutResult(null, null);
         }
 
         /**
@@ -194,8 +191,8 @@ public class LogoutStep {
          */
         @Override
         public String toString() {
-            return "LogoutResult[redirect=" + (redirect.isPresent() ? "<redacted>" : "empty")
-                    + ", state=" + (state.isPresent() ? "<redacted>" : "empty") + "]";
+            return "LogoutResult[redirect=" + (redirect != null ? "<redacted>" : "empty")
+                    + ", state=" + (state != null ? "<redacted>" : "empty") + "]";
         }
     }
 }

@@ -282,8 +282,9 @@ LogoutStep.LogoutResult result =
   unregistered redirect URI, a non-TLS endpoint, a blank value — yields no redirect and a `DEBUG` line,
   never an exception.
 
-`LogoutResult` carries `redirect()` and `state()`, both `Optional`: both present when a redirect was
-built, both empty otherwise. The caller sends the browser to the redirect, binds the reported state to
+`LogoutResult` is a record of `redirect()` and `state()`, both `@Nullable String` components (ADR-0014:
+an optional record component carries `null`, never a stored `Optional`): both set when a redirect was
+built, both `null` otherwise. Its `toString` shows only whether each value is present, never the value. The caller sends the browser to the redirect, binds the reported state to
 the browser session and checks it on the way back with `EndSessionFlow.verifyPostLogoutState`. A `null`
 removed bundle, metadata or client authentication is refused with a `NullPointerException`. The step is
 thread-safe; its only mutable state is the failure latch, and that latch is per instance, so a long-lived

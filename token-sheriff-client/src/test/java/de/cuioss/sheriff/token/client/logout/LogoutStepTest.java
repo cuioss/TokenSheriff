@@ -112,7 +112,7 @@ class LogoutStepTest {
                 () -> assertTrue(first.contains("token_type_hint=refresh_token"), "first hint: refresh_token"),
                 () -> assertTrue(second.contains("token=" + accessToken), "the access token goes second"),
                 () -> assertTrue(second.contains("token_type_hint=access_token"), "second hint: access_token"),
-                () -> assertTrue(result.redirect().isPresent(), "the redirect is still built"));
+                () -> assertNotNull(result.redirect(), "the redirect is still built"));
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, LogoutStep.class);
     }
 
@@ -140,7 +140,7 @@ class LogoutStepTest {
 
         assertAll("failed revocation",
                 () -> assertEquals(2, server.getRequestCount(), "the second revocation is not skipped"),
-                () -> assertTrue(result.redirect().isPresent(), "a revocation failure does not drop the redirect"));
+                () -> assertNotNull(result.redirect(), "a revocation failure does not drop the redirect"));
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, WARN_119);
         LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG, "failed again");
         assertNoTokenLogged();
@@ -189,7 +189,7 @@ class LogoutStepTest {
         LogoutResult result = step().logout(bundle(), metadata, auth(), REGISTERED_REDIRECT, null);
 
         assertEquals(0, server.getRequestCount(), "no revocation request may be sent");
-        assertTrue(result.redirect().isPresent(), "the redirect does not depend on revocation");
+        assertNotNull(result.redirect(), "the redirect does not depend on revocation");
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, LogoutStep.class);
     }
 
@@ -234,11 +234,13 @@ class LogoutStepTest {
     void shouldReportGeneratedState() {
         LogoutResult result = step().logout(bundle(), metadata, auth(), REGISTERED_REDIRECT, null);
 
-        String state = result.state().orElseThrow();
+        String state = result.state();
+        String redirect = result.redirect();
+        assertNotNull(state, "a generated state is reported");
+        assertNotNull(redirect, "the redirect is built");
         assertAll("generated state",
                 () -> assertTrue(state.matches("[A-Za-z0-9_-]{43}"), "a base64url 32-byte state: " + state),
-                () -> assertTrue(result.redirect().orElseThrow().contains("state=" + state),
-                        "the redirect carries the reported state"),
+                () -> assertTrue(redirect.contains("state=" + state), "the redirect carries the reported state"),
                 () -> assertDoesNotThrow(() -> endSessionFlow.verifyPostLogoutState(state, state),
                         "the reported state is the one to verify on the way back"));
     }
@@ -250,10 +252,11 @@ class LogoutStepTest {
 
         LogoutResult result = step().logout(bundle(), metadata, auth(), REGISTERED_REDIRECT, supplied);
 
+        String redirect = result.redirect();
+        assertNotNull(redirect, "the redirect is built");
         assertAll("supplied state",
-                () -> assertEquals(Optional.of(supplied), result.state(), "the supplied state is reported"),
-                () -> assertTrue(result.redirect().orElseThrow().contains("state=" + supplied),
-                        "the redirect carries the supplied state"));
+                () -> assertEquals(supplied, result.state(), "the supplied state is reported"),
+                () -> assertTrue(redirect.contains("state=" + supplied), "the redirect carries the supplied state"));
     }
 
     @Test
@@ -263,10 +266,24 @@ class LogoutStepTest {
 
         String rendered = result.toString();
 
+        String state = result.state();
+        assertNotNull(state, "a state is reported with the redirect");
         assertAll("redaction",
                 () -> assertFalse(rendered.contains(idToken), "the ID token in the redirect must not be rendered"),
-                () -> assertFalse(rendered.contains(result.state().orElseThrow()), "the state must not be rendered"),
+                () -> assertFalse(rendered.contains(state), "the state must not be rendered"),
                 () -> assertTrue(rendered.contains("<redacted>"), "the values' presence stays visible"));
+    }
+
+    @Test
+    @DisplayName("Should hold absent values as null components and render them as empty")
+    void shouldHoldAbsentValuesAsNull() {
+        LogoutResult result = step().logout(bundle(), metadata, auth(), null, null);
+
+        assertAll("no redirect, no state",
+                () -> assertEquals(new LogoutResult(null, null), result,
+                        "an absent redirect and state are null components, not stored containers"),
+                () -> assertEquals("LogoutResult[redirect=empty, state=empty]", result.toString(),
+                        "absence stays visible in the string form"));
     }
 
     @Test
@@ -285,11 +302,7 @@ class LogoutStepTest {
                 () -> assertThrows(NullPointerException.class,
                         () -> step.logout(bundle, null, clientAuth, null, null)),
                 () -> assertThrows(NullPointerException.class,
-                        () -> step.logout(bundle, metadata, null, null, null)),
-                () -> assertThrows(NullPointerException.class,
-                        () -> new LogoutResult(null, Optional.empty())),
-                () -> assertThrows(NullPointerException.class,
-                        () -> new LogoutResult(Optional.empty(), null)));
+                        () -> step.logout(bundle, metadata, null, null, null)));
     }
 
     private LogoutStep step() {
@@ -310,8 +323,8 @@ class LogoutStepTest {
 
     private static void assertNoRedirect(LogoutResult result) {
         assertAll("no redirect",
-                () -> assertTrue(result.redirect().isEmpty(), "no redirect may be built"),
-                () -> assertTrue(result.state().isEmpty(), "no state is reported without a redirect"));
+                () -> assertNull(result.redirect(), "no redirect may be built"),
+                () -> assertNull(result.state(), "no state is reported without a redirect"));
     }
 
     /** No captured record, at any level, carries the access, refresh or ID token. */

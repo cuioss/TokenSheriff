@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.integration.client;
 import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
+import de.cuioss.sheriff.token.client.flow.CredentialRejectedException;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;
 import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
@@ -113,7 +114,7 @@ class LogoutStepSpecIT extends BaseIntegrationTest {
         LogoutStep.LogoutResult result = logoutStep.logout(bundle, RefreshEngineSupport.integrationProviderMetadata(),
                 clientAuthentication, POST_LOGOUT_REDIRECT_URI, suppliedState);
 
-        assertEquals(suppliedState, result.state().orElse(null),
+        assertEquals(suppliedState, result.state(),
                 "the result must report the supplied state, not a generated one");
         assertBothRevokedSuccessfully(bundle);
         assertRefreshTokenRefused(bundle);
@@ -136,7 +137,7 @@ class LogoutStepSpecIT extends BaseIntegrationTest {
                                 + " failure of the first does not skip it"),
                 () -> assertEquals(2, revocationClient.recordedFailureCount(),
                         "both attempts must have genuinely failed — otherwise the failure branch is untested"),
-                () -> assertTrue(result.redirect().isPresent(),
+                () -> assertNotNull(result.redirect(),
                         "a revocation failure must not cost the end-session redirect"));
         assertRedirectAnswered(result);
     }
@@ -152,8 +153,8 @@ class LogoutStepSpecIT extends BaseIntegrationTest {
         assertBothRevokedSuccessfully(bundle);
         assertRefreshTokenRefused(bundle);
         assertAll("no redirect without a redirect URI",
-                () -> assertTrue(result.redirect().isEmpty(), "no redirect may be built without a redirect URI"),
-                () -> assertTrue(result.state().isEmpty(), "no state is reported when no redirect was built"));
+                () -> assertNull(result.redirect(), "no redirect may be built without a redirect URI"),
+                () -> assertNull(result.state(), "no state is reported when no redirect was built"));
     }
 
     /**
@@ -182,7 +183,12 @@ class LogoutStepSpecIT extends BaseIntegrationTest {
     }
 
     /**
-     * The server-side proof of the refresh-token revocation: Keycloak refuses a refresh with it.
+     * The server-side proof of the refresh-token revocation: Keycloak refuses a refresh with it as
+     * {@code invalid_grant} (RFC 6749 §5.2), which the production flow raises as
+     * {@link CredentialRejectedException}. Asserting that narrower type, rather than any
+     * {@link TransportException}, keeps a client-authentication failure, a wrong endpoint, a {@code 5xx} or a
+     * connection error from passing as proof: only a server that judged the refresh token and declared it
+     * invalid produces it.
      */
     private void assertRefreshTokenRefused(StoredToken bundle) {
         RefreshFlow refreshFlow = RefreshEngineSupport.refreshFlow(configuration,
@@ -190,8 +196,8 @@ class LogoutStepSpecIT extends BaseIntegrationTest {
         ProviderMetadata metadata = RefreshEngineSupport.integrationProviderMetadata();
         String refreshToken = bundle.refreshToken();
         assertNotNull(refreshToken, "the bundle carries a refresh token");
-        assertThrows(TransportException.class, () -> refreshFlow.refresh(metadata, refreshToken),
-                "Keycloak must refuse a refresh with the refresh token the logout revoked");
+        assertThrows(CredentialRejectedException.class, () -> refreshFlow.refresh(metadata, refreshToken),
+                "Keycloak must refuse a refresh with the refresh token the logout revoked as invalid_grant");
     }
 
     /**
@@ -200,10 +206,10 @@ class LogoutStepSpecIT extends BaseIntegrationTest {
      * reported state passes the session-bound state check.
      */
     private void assertRedirectAnswered(LogoutStep.LogoutResult result) throws Exception {
-        String redirect = result.redirect().orElseThrow(
-                () -> new AssertionError("the logout must return an end-session redirect"));
-        String state = result.state().orElseThrow(
-                () -> new AssertionError("a returned redirect must come with the state it carries"));
+        String redirect = result.redirect();
+        String state = result.state();
+        assertNotNull(redirect, "the logout must return an end-session redirect");
+        assertNotNull(state, "a returned redirect must come with the state it carries");
 
         HttpResponse<String> response = get(redirect);
 
