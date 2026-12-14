@@ -301,7 +301,9 @@ concurrent starts, take against eviction; `CLIENT-37`), `InMemoryPendingAuthoriz
 |`token`
 |`IdTokenValidationBridgeTest`, `RefreshAdversarialTest`, `RefreshConcurrencyTest`,
 `RefreshDispositionManagerTest` (the lifecycle manager carrying out the disposition table,
-including both write outcomes, `CLIENT-38`), `RefreshFamilyReseedTest`,
+including both write outcomes, `CLIENT-38`), `RefreshSaveFailureManagerTest` (a failed save
+reaching joining callers as itself, and a store `IllegalStateException` told apart from the binding
+refusal, `CLIENT-38`), `RefreshFamilyReseedTest`,
 `RefreshIdTokenValidationQuarantineTest`, `RefreshInFlightFailureTest`,
 `RefreshPostRedemptionQuarantineTest`, `RotationResultTest` (including `grantedScopes()`),
 `RotationReuseDetectionTest`, `SubBindingValidatorTest`, `TokenResponseTest`,

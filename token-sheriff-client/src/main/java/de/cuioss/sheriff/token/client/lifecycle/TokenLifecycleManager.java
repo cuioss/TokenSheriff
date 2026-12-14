@@ -130,14 +130,18 @@ import java.util.concurrent.locks.ReentrantLock;
  *       orphaned-successor path. A caller that moves a bundle to a new session id by removing and
  *       re-storing it while a refresh of the old id is in flight therefore sees that token revoked.</li>
  *   <li><em>Saving the refreshed bundle failed</em> — {@link #applyRefresh} threw an unchecked exception
- *       other than {@link IllegalStateException} and {@link RefreshTokenFamilyRevokedException}, which is
- *       reuse and is handled as such. When the authorization server rotated, the presented
+ *       other than the identity or sender-constraint binding refusal of {@link StoredToken#refreshed} and
+ *       {@link RefreshTokenFamilyRevokedException}, which is reuse and is handled as such. An
+ *       {@link IllegalStateException} the {@link TokenStore} throws itself is a failed save too. When the
+ *       authorization server rotated, the presented
  *       token is burned and the successor was not kept, so {@code TokenSheriffClient-118} is logged, the
  *       successor is revoked best effort and a clear is attempted that also removes a bundle holding the
  *       successor (a save that partly landed) while still sparing one holding any other token. When it did
  *       not rotate, the stored bundle is still usable and nothing is revoked or cleared. The original
- *       exception is rethrown unless the cleanup throws, and a store that also fails on removal keeps its
- *       entry.</li>
+ *       exception is rethrown unless the cleanup throws; the cleanup failure then propagates carrying the
+ *       save failure as {@linkplain Throwable#getSuppressed() suppressed}, and a store that also fails on
+ *       removal keeps its entry. A caller that joined the in-flight refresh receives the same
+ *       exception.</li>
  * </ul>
  * <p>
  * <strong>Logout is fail-closed with no stale-read window.</strong> {@link #revokeAndClear} performs a
@@ -628,12 +632,18 @@ public class TokenLifecycleManager {
      *       successor is revoked when the server rotated, otherwise the presented token, and a clear is
      *       attempted; the method then returns empty. A caller that moves a bundle to a new session id by
      *       removing and re-storing it during the refresh sees that token revoked.</li>
-     *   <li>The save failed with an unchecked exception other than {@link IllegalStateException} and
-     *       {@link RefreshTokenFamilyRevokedException} (reuse, handled as above): after a
+     *   <li>The save failed with an unchecked exception other than the binding refusal of
+     *       {@link StoredToken#refreshed} (handled as above) and {@link RefreshTokenFamilyRevokedException}
+     *       (reuse, handled as above); an {@link IllegalStateException} the {@link TokenStore} throws itself
+     *       is such a failure: after a
      *       rotation the successor is revoked, {@code TokenSheriffClient-118} is logged and a clear is
      *       attempted that also removes a stored bundle holding the successor; without a rotation nothing
-     *       is revoked or cleared. The save failure is rethrown, subject to the cleanup bound below.</li>
+     *       is revoked or cleared. The save failure is rethrown, subject to the cleanup bound below; when
+     *       the cleanup throws, its exception carries the save failure as
+     *       {@linkplain Throwable#getSuppressed() suppressed}.</li>
      * </ul>
+     * A caller that joined the in-flight refresh receives exactly the exception the leading caller
+     * receives, whatever its type.
      * Every revocation is best-effort and is attempted only when the provider advertises a revocation
      * endpoint. A redemption whose response could not be parsed names no successor and so revokes nothing.
      * What the paths that revoke or clear share is the disposition: the revocations are attempted, then a
@@ -720,7 +730,10 @@ public class TokenLifecycleManager {
      *                               family is attempted — so the caller must re-authenticate rather than
      *                               retry, and the exception is preserved only when that cleanup
      *                               completes without an uncaught exception; when it had not rotated,
-     *                               nothing is revoked or cleared and the stored bundle stays usable
+     *                               nothing is revoked or cleared and the stored bundle stays usable.
+     *                               An {@code IllegalStateException} the token store throws while saving
+     *                               the refreshed bundle is not such a refusal: it is a failed save and is
+     *                               handled as one (see above)
      */
     public Optional<StoredToken> refresh(String sessionId, ProviderMetadata metadata,
             RefreshFlow refreshFlow, RevocationClient revocationClient,
@@ -743,20 +756,21 @@ public class TokenLifecycleManager {
                     idTokenValidationBridge, clientAuthentication);
             mine.complete(refreshed);
             return refreshed;
-        } catch (TokenSheriffException | IllegalStateException failure) {
-            // Narrowed against the throwers doRefresh declares: TokenSheriffException and
-            // IllegalStateException. ClientProtocolException — the third declared thrower — is a
-            // subclass of TokenSheriffException and is therefore already covered; naming it as a
-            // separate multi-catch alternative would not compile.
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException failure) {
+            // Deliberate broad catch: a joining caller must receive exactly what the leading caller
+            // receives, and doRefresh rethrows more than its declared refusals — a failed save rethrows
+            // whatever unchecked exception the TokenStore SPI raised, and an unchecked exception from a
+            // revocation call or from TokenStore.remove replaces the refusal. Narrowing this catch would
+            // hand those joiners the substitute completion below instead of the real failure.
             mine.completeExceptionally(failure);
             throw failure;
         } finally {
-            // Defensive completion, and the reason the catch below may be narrowed at all: a
-            // throwable outside the narrowed set would otherwise leave mine uncompleted while a
-            // joining caller is already blocked on it in awaitInFlight, hanging that caller
-            // indefinitely. CompletableFuture completion is idempotent, so this is a no-op on the
-            // normal path and on the narrowed-catch path — it only fires for an escape the catch
-            // does not name.
+            // Defensive completion for an Error, the one throwable the catch above does not name: it
+            // would otherwise leave mine uncompleted while a joining caller is already blocked on it in
+            // awaitInFlight, hanging that caller indefinitely. CompletableFuture completion is
+            // idempotent, so this is a no-op on the normal path and on the catch path.
             mine.completeExceptionally(new IllegalStateException(
                     "refresh terminated without completing the single-flight future"));
             inFlight.remove(sessionId, mine);
@@ -961,7 +975,10 @@ public class TokenLifecycleManager {
         try {
             applied = applyRefresh(sessionId, presentedRefreshToken, rotation.accessToken().getRawToken(),
                     rotation.refreshToken(), refreshedExpiry, null, refreshedSubject, refreshedIdToken);
-        } catch (IllegalStateException rejected) {
+        } catch (BindingRefusalException rejected) {
+            // Only the binding refusal StoredToken.refreshed raises inside the atomic transform. Any
+            // other IllegalStateException — a custom TokenStore may throw one for a closed connection,
+            // possibly after the bundle was written — is a failed save and is handled below.
             if (rotation.rotated()) {
                 quarantineRejectedRotation(sessionId, presentedRefreshToken, metadata, rotation.refreshToken(),
                         revocationClient, clientAuthentication);
@@ -980,14 +997,26 @@ public class TokenLifecycleManager {
         catch (RuntimeException persistFailure) {
             // Deliberate broad catch: applyRefresh is public and overridable and writes through the
             // TokenStore SPI, whose update declares no throws, so any other unchecked failure is a failed
-            // save. IllegalStateException is the binding refusal and the family refusal is reuse, both
-            // handled above. The table decides what the unwritten result owes the session; the failure
-            // itself is rethrown.
+            // save — an IllegalStateException from the store included. Only the binding refusal and the
+            // family refusal, which is reuse, are handled above. The table decides what the unwritten
+            // result owes the session; the failure itself is rethrown.
             RefreshDisposition.WriteOutcome persistFailed =
                     RefreshDisposition.WriteOutcome.persistFailed(rotatedSuccessor(rotation));
-            applyDisposition(RefreshDisposition.dispose(persistFailed), sessionId, presentedRefreshToken,
-                    ownRefreshTokens(presentedRefreshToken, persistFailed.rotatedSuccessor()), metadata,
-                    revocationClient, clientAuthentication);
+            try {
+                applyDisposition(RefreshDisposition.dispose(persistFailed), sessionId, presentedRefreshToken,
+                        ownRefreshTokens(presentedRefreshToken, persistFailed.rotatedSuccessor()), metadata,
+                        revocationClient, clientAuthentication);
+            }
+            // cui-rewrite:disable InvalidExceptionUsageRecipe
+            catch (RuntimeException cleanupFailure) {
+                // The cleanup failure replaces the save failure, as on every other path; attaching the
+                // save failure keeps the original cause of the failed save from being lost. A store that
+                // rethrows one instance on both calls cannot suppress an exception into itself.
+                if (cleanupFailure != persistFailure) {
+                    cleanupFailure.addSuppressed(persistFailure);
+                }
+                throw cleanupFailure;
+            }
             throw persistFailure;
         }
         if (applied.isEmpty()) {

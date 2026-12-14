@@ -1165,12 +1165,17 @@ authorization server with no session holding it.
   session id by removing and re-storing it during a refresh of the old id therefore sees that token
   revoked.
 
-* *Save failed.* When saving the refreshed bundle fails with an unchecked exception other than
-  `IllegalStateException` (the binding refusal) and `RefreshTokenFamilyRevokedException` (the family's
-  reuse refusal, handled as reuse below), a rotated exchange MUST log `TokenSheriffClient-118`, revoke the successor best
-  effort and attempt a clear that also removes a stored bundle holding the successor (a save that partly
-  landed) while sparing one that holds any other token; an exchange that did not rotate MUST revoke and
-  clear nothing. The save failure MUST be rethrown unless the cleanup throws.
+* *Save failed.* When saving the refreshed bundle fails with an unchecked exception other than the
+  identity or sender-constraint binding refusal `StoredToken.refreshed` raises inside the apply and
+  `RefreshTokenFamilyRevokedException` (the family's reuse refusal, handled as reuse below), a rotated
+  exchange MUST log `TokenSheriffClient-118`, revoke the successor best effort and attempt a clear that also
+  removes a stored bundle holding the successor (a save that partly landed) while sparing one that holds
+  any other token; an exchange that did not rotate MUST revoke and clear nothing. An
+  `IllegalStateException` the `TokenStore` throws itself MUST take this row: only the binding refusal,
+  which reaches the caller as an `IllegalStateException` too, keeps its own path. The save failure MUST be
+  rethrown unless the cleanup throws; when the cleanup throws, its exception MUST carry the save failure
+  as suppressed. A caller that joined the in-flight refresh MUST receive the same exception as the caller
+  that led it.
 
 The refreshed-ID-token, binding and reuse refusals keep their own paths and are not rows of this table. That
 includes a reuse refusal raised by `applyRefresh`, which MUST be handled as reuse and not as a failed save.

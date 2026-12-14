@@ -166,13 +166,15 @@ public record StoredToken(String accessToken, @Nullable String refreshToken, @Nu
     public StoredToken refreshed(String newAccessToken, @Nullable String newRefreshToken,
             @Nullable Instant newExpiresAt, @Nullable ConstraintBinding refreshedBinding,
             @Nullable String refreshedSubject, @Nullable String newIdToken) {
+        // Both refusals are raised as BindingRefusalException, an IllegalStateException the lifecycle
+        // manager can tell apart from a store failure of the same type thrown out of TokenStore.update.
         if (constraintBinding != null && !constraintBinding.equals(refreshedBinding)) {
-            throw new IllegalStateException(
+            throw new BindingRefusalException(
                     "refreshed token is no longer bound to the stored sender-constraint key; "
                             + "refusing to preserve a stale cnf binding on a downgraded token");
         }
         if (subject != null && !subjectsMatch(subject, refreshedSubject)) {
-            throw new IllegalStateException(
+            throw new BindingRefusalException(
                     "refreshed token names a different principal than the session is bound to; "
                             + "refusing to re-point a live session at another subject");
         }

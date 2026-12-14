@@ -288,14 +288,19 @@ at the authorization server with no session holding it:
   new session id by removing and re-storing it while a refresh of the old id is in flight therefore sees
   that token revoked.
 
-* *Save failed.* `applyRefresh` threw an unchecked exception other than `IllegalStateException` (which is
-  the binding refusal, not a save failure) and `RefreshTokenFamilyRevokedException` (which is reuse: the
-  replayed token and then the successor are revoked, as for any reuse detected in `refresh()`). After a rotation the presented token is burned and the
+* *Save failed.* `applyRefresh` threw an unchecked exception other than the identity or sender-constraint
+  binding refusal `StoredToken.refreshed` raises inside the apply (which is not a save failure; it reaches
+  the caller as an `IllegalStateException`) and `RefreshTokenFamilyRevokedException` (which is reuse: the
+  replayed token and then the successor are revoked, as for any reuse detected in `refresh()`). An
+  `IllegalStateException` the `TokenStore` throws itself — a closed connection, say, possibly after the
+  bundle was written — is a save failure and takes this row. After a rotation the presented token is burned and the
   successor was not kept, so `TokenSheriffClient-118` is logged, the successor is revoked and a clear is
   attempted that also removes a stored bundle holding the successor (a save that partly landed) while
   sparing one that holds any other token. Without a rotation the stored bundle is still usable, and
-  nothing is revoked or cleared. The save failure is rethrown unless the cleanup throws, and a store that
-  also fails on removal keeps its entry.
+  nothing is revoked or cleared. The save failure is rethrown unless the cleanup throws; the cleanup
+  failure then carries the save failure as suppressed, and a store that also fails on removal keeps its
+  entry. A caller that joined the in-flight refresh receives the same exception as the caller that led
+  it.
 
 *A deliberate difference from API Sheriff.* API Sheriff ends the session and revokes the presented token
 on a redemption that did not burn it (its ADR-0046). This table keeps the session and revokes nothing in

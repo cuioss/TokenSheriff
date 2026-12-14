@@ -748,7 +748,10 @@ an isolated-component or server-capability test alone does not qualify the row a
   `TokenLifecycleManager`, the preserved refusal rows, a session removed during the refresh (the
   successor or the presented token revoked, a newer grant spared) and a failed save (after a rotation
   `TokenSheriffClient-118`, the successor revoked and a partly landed save cleared; without a rotation
-  nothing revoked or cleared; the save failure rethrown)
+  nothing revoked or cleared; the save failure rethrown, or carried as suppressed by a failing cleanup).
+  `RefreshSaveFailureManagerTest`: a caller joining a refresh whose save fails receives that same
+  failure, an `IllegalStateException` thrown by the store takes the save-failed row (also after a
+  partly landed save), and the binding refusal keeps its `TokenSheriffClient-112` row
 | — (the refusal paths against Keycloak stay with `RefreshErrorPathSpecIT`; the write outcomes need a
   failing or emptied store, which a real OP cannot cause) | all
 
