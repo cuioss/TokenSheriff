@@ -271,7 +271,8 @@ unchanged by it.
 | `release(reference)`
 | Called when the authorization request itself failed after `put` — for example a pushed authorization
   request the server refused (xref:#_pushed_authorization_requests[]). Frees the record and its place in
-  the total bound.
+  the total bound. It checks no binding value, so the application passes only the reference its own
+  `put` returned while starting the login, never one read from a request.
 |===
 
 === Browser binding and cookie rules
@@ -282,6 +283,11 @@ it. The store closes that gap: every record is bound to a value the application 
 the starting browser, and `take` refuses the record unless the callback request carries the same
 value. The store keeps only the SHA-256 digest of the value and compares digests with
 `MessageDigest.isEqual`, in constant time.
+
+The binding is only as strong as the value, which the store cannot judge. The application generates it
+from a `SecureRandom` for the starting browser, never derives it from something another party knows or
+can guess (a client address, a user agent, the reference), and keeps it in an `HttpOnly`, `Secure`
+cookie, preferably with the `__Host-` name prefix so that a sibling host cannot plant it.
 
 The cookie must reach the callback request:
 
@@ -297,15 +303,19 @@ key (1 to 10,000, at most the total) and 10,000 in total (100 to 100,000); an ou
 at construction and is never clamped. A `put` applies them in this order:
 
 . The source key's own expired records are purged.
-. While the source key holds its bound, its own oldest record is evicted; no other source key loses one.
-. A place in the total bound is reserved by compare-and-set, so concurrent starts never exceed it.
+. A source key at its bound has its own oldest record evicted, and the new record takes over that
+  record's place in the total bound, so a concurrent start cannot claim it in between. No other source
+  key loses a record.
+. A source key below its bound reserves a place in the total bound by compare-and-set, so concurrent
+  starts never exceed it.
 . When no place is free, expired records are purged store-wide and the reservation is tried once more.
 . When there is still no place, the start is refused with `PendingAuthorizationStoreSaturatedException`
   (an `IllegalStateException`); every login already started is kept.
 
 Each source key has its own lock and there is no global lock. Every removal — take, release, eviction,
 expiry — is a conditional removal of the expected record, so a take racing an eviction of the same
-record has at most one winner, and each removal frees exactly one place.
+record has at most one winner. A take, release or expiry frees exactly one place; an eviction passes
+its place on to the record that replaces it.
 
 === Clock and logging
 

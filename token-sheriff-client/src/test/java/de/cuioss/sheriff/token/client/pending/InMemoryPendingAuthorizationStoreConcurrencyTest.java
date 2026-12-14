@@ -151,6 +151,43 @@ class InMemoryPendingAuthorizationStoreConcurrencyTest {
                 () -> assertTrue(store.take(reference, BINDING).isEmpty(), "the record is gone either way"));
     }
 
+    @RepeatedTest(5)
+    @DisplayName("Should never refuse a source at its own bound while other sources compete for the full store")
+    void shouldKeepEvictedSlotForTheEvictingSource() throws Exception {
+        var store = store(1);
+        FlowContext context = FlowContext.create(REDIRECT_URI);
+        for (int i = 0; i < PendingAuthorizationLimits.MIN_MAX_TOTAL; i++) {
+            store.put("source-" + i, BINDING, context);
+        }
+        int attempts = 500;
+        List<Callable<Integer>> racers = new ArrayList<>();
+        for (int t = 0; t < THREADS / 2; t++) {
+            String atItsBound = "source-" + t;
+            String newcomer = "newcomer-" + t;
+            racers.add(() -> refusals(store, atItsBound, context, attempts));
+            racers.add(() -> attempts - refusals(store, newcomer, context, attempts));
+        }
+
+        List<Integer> results = race(racers);
+
+        assertAll("a full store under competing starts",
+                () -> assertEquals(0, results.stream().mapToInt(Integer::intValue).sum(),
+                        "a source at its bound is never refused and a newcomer never takes its place"));
+    }
+
+    /** Starts {@code attempts} logins for one source and returns how many of them were refused. */
+    private static int refusals(PendingAuthorizationStore store, String source, FlowContext context, int attempts) {
+        int refused = 0;
+        for (int i = 0; i < attempts; i++) {
+            try {
+                store.put(source, BINDING, context);
+            } catch (PendingAuthorizationStoreSaturatedException expected) {
+                refused++;
+            }
+        }
+        return refused;
+    }
+
     @Test
     @DisplayName("Should keep per-source bounds independent under concurrent starts from many sources")
     void shouldKeepPerSourceBoundsUnderConcurrency() throws Exception {

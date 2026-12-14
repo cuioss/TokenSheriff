@@ -51,13 +51,14 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>
  * <strong>Bounds and concurrency.</strong> Records sit in a {@link ConcurrentHashMap}; each source key
  * keeps its own insertion-ordered queue behind its own lock, and there is no global lock. A
- * {@code put} first purges the source's expired entries, then evicts the source's own oldest entries
- * until it is below the per-source bound, then reserves a total slot with a compare-and-set that never
- * counts past the total bound. When no slot is free it purges expired entries store-wide and tries once
- * more, and only then refuses the start with {@link PendingAuthorizationStoreSaturatedException},
- * keeping every stored record. Every removal — take, release, eviction or expiry — is one conditional
- * map removal of the expected record, so exactly one caller wins a record, and each removal releases
- * exactly one reserved slot.
+ * {@code put} first purges the source's expired entries. At the per-source bound it then evicts the
+ * source's own oldest entry and hands that entry's total slot to the new record; below the bound it
+ * reserves a total slot with a compare-and-set that never counts past the total bound. When no slot is
+ * free it purges expired entries store-wide and tries once more, and only then refuses the start with
+ * {@link PendingAuthorizationStoreSaturatedException}, keeping every stored record. Every removal —
+ * take, release, eviction or expiry — is one conditional map removal of the expected record, so exactly
+ * one caller wins a record. A take, release or expiry releases exactly one reserved slot; an eviction
+ * passes its slot on to the record that replaces it.
  * <p>
  * <strong>Logging.</strong> A refused start logs
  * {@link ClientLogMessages.WARN#PENDING_AUTHORIZATION_STORE_SATURATED} once per saturation episode and
@@ -168,16 +169,14 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
     }
 
     /**
-     * Purges the source's expired entries, evicts its oldest entries until it is below the per-source
-     * bound and stores the record if a total slot is free. Runs under the source's lock.
+     * Purges the source's expired entries and stores the record if it can get a total slot: the one of
+     * the source's own oldest record when the source is at its per-source bound, a free one otherwise.
+     * Runs under the source's lock.
      */
     private Optional<String> storeUnderLock(SourceQueue queue, String sourceKey, byte[] bindingDigest,
             FlowContext context, Instant now) {
         purgeExpired(queue, now);
-        while (queue.records.size() >= limits.maxPerSource()) {
-            removeUnderLock(queue, queue.records.getFirst());
-        }
-        if (!reserveSlot()) {
+        if (!evictOwnOldest(queue) && !reserveSlot()) {
             retireIfEmpty(queue, sourceKey);
             return Optional.empty();
         }
@@ -187,6 +186,22 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
         queue.records.addLast(pending);
         saturated.set(false);
         return Optional.of(pending.reference);
+    }
+
+    /**
+     * At the per-source bound, evicts the source's oldest record and keeps its total slot reserved for
+     * the record about to be stored. The slot is never released in between, so a concurrent start of
+     * another source cannot claim it and get this source refused after it lost a login. Runs under the
+     * source's lock.
+     *
+     * @return {@code true} if the slot of an evicted record was taken over
+     */
+    private boolean evictOwnOldest(SourceQueue queue) {
+        if (queue.records.size() < limits.maxPerSource()) {
+            return false;
+        }
+        PendingRecord oldest = queue.records.removeFirst();
+        return records.remove(oldest.reference, oldest);
     }
 
     private boolean reserveSlot() {

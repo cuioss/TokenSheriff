@@ -732,7 +732,8 @@ an isolated-component or server-capability test alone does not qualify the row a
   eviction per source, refusal at the total bound with every started login kept, expiry purge before
   either bound, a slot freed by `release` and by `take`, `TokenSheriffClient-117` once per saturation
   episode. `InMemoryPendingAuthorizationStoreConcurrencyTest`: one winner among concurrent takers, the
-  total bound never exceeded by concurrent starts, at most one owner when a take races an eviction.
+  total bound never exceeded by concurrent starts, at most one owner when a take races an eviction, a
+  source at its own bound never refused while other sources compete for the full store.
   `ClientNativeRuntimeInitializationTest`: the store is run-time initialized
 | — (an engine seam with no OP interaction; it is consumed by the session and BFF layers) | all
 |===

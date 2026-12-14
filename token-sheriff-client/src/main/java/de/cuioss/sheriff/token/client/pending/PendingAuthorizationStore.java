@@ -34,8 +34,15 @@ import java.util.Optional;
  * {@code response_mode=query}, a top-level {@code GET}, a {@code SameSite=Lax} cookie suffices; for
  * {@code form_post}, the engine default, the callback is a cross-site {@code POST}, so the cookie must
  * be {@code SameSite=None; Secure}. A wrong value is refused and does not consume the record, so a
- * party that learned a reference can neither complete nor burn another browser's login. The
- * {@code state} check alone does not give that binding.
+ * party that learned a reference can neither complete nor, through {@code take}, burn another browser's
+ * login. The {@code state} check alone does not give that binding.
+ * <p>
+ * <strong>The binding value is a secret.</strong> The store cannot judge the value it is given, so the
+ * binding is only as strong as that value: generate it from a {@link java.security.SecureRandom} for
+ * the starting browser, never derive it from something another party knows or can guess (a client
+ * address, a user agent, the reference itself), and keep it in a cookie marked {@code HttpOnly} and
+ * {@code Secure}, preferably with the {@code __Host-} name prefix so that a sibling host cannot plant
+ * it.
  * <p>
  * <strong>Bounds.</strong> The store is bounded per source key and in total. A source at its bound
  * loses its own oldest entry; at the total bound a new start is refused with
@@ -84,6 +91,10 @@ public interface PendingAuthorizationStore {
     /**
      * Frees the place of a start whose authorization request failed, for example a refused pushed
      * authorization request.
+     * <p>
+     * No binding is checked: whoever can call this with a reference removes that record. Pass only a
+     * reference the application itself obtained from {@code put} while starting the login, never one
+     * read from a request.
      *
      * @param reference the reference {@link #put(String, String, FlowContext)} returned
      * @return {@code true} if a record was removed; {@code false} if the reference was unknown or
