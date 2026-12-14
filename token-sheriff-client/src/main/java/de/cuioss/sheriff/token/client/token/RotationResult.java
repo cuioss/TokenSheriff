@@ -18,7 +18,13 @@ package de.cuioss.sheriff.token.client.token;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * The outcome of an OAuth 2.0 {@code refresh_token} exchange
@@ -76,6 +82,9 @@ public record RotationResult(AccessTokenContent accessToken, String refreshToken
 String idToken, long accessTokenExpiresInSeconds, boolean rotated,
 @Nullable
 String grantedScope, ScopeDelta scopeDelta) {
+
+    /** Runs of whitespace, the RFC 6749 §3.3 scope-token delimiter. */
+    private static final Pattern SCOPE_DELIMITER = Pattern.compile("\\s+");
 
     /**
      * How the scope the authorization server granted relates to the scope this client requested.
@@ -138,6 +147,29 @@ String grantedScope, ScopeDelta scopeDelta) {
             throw new IllegalArgumentException("refreshToken must not be blank");
         }
         Objects.requireNonNull(scopeDelta, "scopeDelta must not be null");
+    }
+
+    /**
+     * The granted scope as a set of scope tokens: {@link #grantedScope()} split on runs of whitespace,
+     * the RFC 6749 §3.3 delimiter.
+     * <p>
+     * An absent {@code scope} parameter yields {@link Optional#empty()}, which stays distinguishable from
+     * an empty set: RFC 6749 §5.1 reads an omitted {@code scope} as "as requested", the case
+     * {@link ScopeDelta#UNDECLARED} reports. A present but empty or blank value yields an empty set.
+     *
+     * @return the unmodifiable set of granted scope tokens, or {@link Optional#empty()} when the
+     *         authorization server omitted the {@code scope} parameter
+     */
+    public Optional<Set<String>> grantedScopes() {
+        if (grantedScope == null) {
+            return Optional.empty();
+        }
+        String trimmed = grantedScope.strip();
+        if (trimmed.isEmpty()) {
+            return Optional.of(Set.of());
+        }
+        return Optional.of(Collections.unmodifiableSet(
+                new LinkedHashSet<>(Arrays.asList(SCOPE_DELIMITER.split(trimmed)))));
     }
 
     /**

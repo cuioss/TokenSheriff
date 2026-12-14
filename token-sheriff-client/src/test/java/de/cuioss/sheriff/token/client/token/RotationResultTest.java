@@ -20,8 +20,12 @@ import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -38,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@code StoredToken} and {@code RotationResult} together; it is deliberately not duplicated here.
  */
 @EnableGeneratorController
-@DisplayName("RotationResult fail-closed construction guards")
+@DisplayName("RotationResult fail-closed construction guards and the granted-scope set")
 class RotationResultTest {
 
     private static AccessTokenContent accessToken() {
@@ -87,5 +91,57 @@ class RotationResultTest {
                         "a rotation result without a refresh token must be rejected"),
                 () -> assertEquals("scopeDelta must not be null", missingScopeDelta.getMessage(),
                         "the rejection must name the offending component"));
+    }
+
+    @Test
+    @DisplayName("Should split several granted scopes into an unmodifiable set")
+    void shouldSplitSeveralGrantedScopes() {
+        String first = Generators.letterStrings(3, 10).next();
+        String second = first + "x";
+        String third = first + "y";
+
+        Set<String> scopes = withGrantedScope(first + " " + second + " " + third).grantedScopes().orElseThrow();
+
+        assertAll("several scopes",
+                () -> assertEquals(Set.of(first, second, third), scopes, "each scope token is one member"),
+                () -> assertThrows(UnsupportedOperationException.class, () -> scopes.add("extra"),
+                        "the set must be unmodifiable"));
+    }
+
+    @Test
+    @DisplayName("Should treat runs of whitespace, including leading and trailing, as one delimiter")
+    void shouldSplitOnRunsOfWhitespace() {
+        String first = Generators.letterStrings(3, 10).next();
+        String second = first + "z";
+
+        Optional<Set<String>> scopes = withGrantedScope("  " + first + " \t\n  " + second + "   ").grantedScopes();
+
+        assertEquals(Optional.of(Set.of(first, second)), scopes, "no empty scope token may appear");
+    }
+
+    @Test
+    @DisplayName("Should yield an empty set for an empty or blank granted scope")
+    void shouldYieldEmptySetForEmptyScope() {
+        assertAll("present but empty",
+                () -> assertEquals(Optional.of(Set.of()), withGrantedScope("").grantedScopes(),
+                        "an empty scope string is an empty set"),
+                () -> assertEquals(Optional.of(Set.of()), withGrantedScope("  \t ").grantedScopes(),
+                        "a blank scope string is an empty set"));
+    }
+
+    @Test
+    @DisplayName("Should yield empty, not an empty set, when the authorization server omitted the scope")
+    void shouldYieldEmptyForAbsentScope() {
+        RotationResult result = withGrantedScope(null);
+
+        assertAll("absent scope",
+                () -> assertTrue(result.grantedScopes().isEmpty(),
+                        "an omitted scope means 'as requested' and must stay distinguishable from no scope"),
+                () -> assertNull(result.grantedScope(), "the raw component is unchanged"));
+    }
+
+    private static RotationResult withGrantedScope(@Nullable String grantedScope) {
+        return new RotationResult(accessToken(), refreshToken(), null, 300L, false, grantedScope,
+                grantedScope == null ? ScopeDelta.UNDECLARED : ScopeDelta.EQUAL);
     }
 }

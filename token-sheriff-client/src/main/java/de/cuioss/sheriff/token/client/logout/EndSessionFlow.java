@@ -22,6 +22,8 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -65,8 +67,19 @@ public class EndSessionFlow {
 
     private static final String ENDPOINT_LABEL = "end_session_endpoint";
 
+    /** Entropy of a generated logout {@code state}: 32 bytes, the strength {@code FlowContext} uses. */
+    private static final int STATE_ENTROPY_BYTES = 32;
+    private static final Base64.Encoder BASE64_URL = Base64.getUrlEncoder().withoutPadding();
+
     private final PostLogoutRedirectValidator redirectValidator;
     private final boolean allowInsecureHttp;
+
+    /**
+     * The generator behind {@link #generateState()}. An instance field rather than a static holder, so
+     * no {@link SecureRandom} is seeded at native-image build time and the class needs no run-time
+     * initialization entry.
+     */
+    private final SecureRandom secureRandom = new SecureRandom();
 
     /**
      * Creates an https-only flow: an {@code end_session_endpoint} that is not a TLS URL is refused.
@@ -89,6 +102,21 @@ public class EndSessionFlow {
     public EndSessionFlow(PostLogoutRedirectValidator redirectValidator, boolean allowInsecureHttp) {
         this.redirectValidator = Objects.requireNonNull(redirectValidator, "redirectValidator must not be null");
         this.allowInsecureHttp = allowInsecureHttp;
+    }
+
+    /**
+     * Generates a fresh logout {@code state} to bind to the session before
+     * {@link #buildLogoutRedirect} and to check with {@link #verifyPostLogoutState} on the way back.
+     * <p>
+     * The value carries 32 bytes from {@link SecureRandom}, encoded base64url without padding — the same
+     * strength and encoding as the authorization-flow {@code state}.
+     *
+     * @return a new, unguessable logout state; never {@code null} or blank
+     */
+    public String generateState() {
+        byte[] entropy = new byte[STATE_ENTROPY_BYTES];
+        secureRandom.nextBytes(entropy);
+        return BASE64_URL.encodeToString(entropy);
     }
 
     /**

@@ -26,6 +26,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
@@ -61,6 +63,44 @@ class EndSessionFlowTest {
                 () -> assertTrue(url.contains("post_logout_redirect_uri=" + urlEncode(REGISTERED_REDIRECT)),
                         "carries the exact post_logout_redirect_uri"),
                 () -> assertTrue(url.contains("state=" + urlEncode(state)), "carries the session-bound state"));
+    }
+
+    @Test
+    @DisplayName("Should generate a non-blank, URL-safe logout state of 32 bytes of entropy")
+    void shouldGenerateUrlSafeState() {
+        String state = flow.generateState();
+
+        assertAll("generated state",
+                () -> assertFalse(state.isBlank(), "the state must not be blank"),
+                () -> assertTrue(state.matches("[A-Za-z0-9_-]+"),
+                        "the state must be base64url without padding: " + state),
+                () -> assertEquals(32, Base64.getUrlDecoder().decode(state).length,
+                        "the state carries 32 bytes of entropy"));
+    }
+
+    @Test
+    @DisplayName("Should generate a distinct logout state on every call")
+    void shouldGenerateDistinctStates() {
+        Set<String> states = new HashSet<>();
+        for (int i = 0; i < 32; i++) {
+            states.add(flow.generateState());
+        }
+
+        assertEquals(32, states.size(), "no generated state may repeat");
+    }
+
+    @Test
+    @DisplayName("Should accept a generated state in the logout redirect and verify it on the way back")
+    void shouldAcceptGeneratedState() {
+        String idTokenHint = Generators.letterStrings(30, 60).next();
+        String state = flow.generateState();
+
+        String url = flow.buildLogoutRedirect(END_SESSION_ENDPOINT, idTokenHint, REGISTERED_REDIRECT, state);
+
+        assertAll("generated state round trip",
+                () -> assertTrue(url.contains("state=" + urlEncode(state)), "the generated state is sent"),
+                () -> assertDoesNotThrow(() -> flow.verifyPostLogoutState(state, state),
+                        "the echoed generated state verifies"));
     }
 
     @Test
