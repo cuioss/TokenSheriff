@@ -91,6 +91,22 @@ class InMemoryPendingAuthorizationStoreTest {
                 () -> assertSame(context, taken.orElseThrow(), "the record survives the refusal"));
     }
 
+    @Test
+    @DisplayName("Should tell apart bindings that differ only in an unpaired surrogate")
+    void shouldRefuseBindingWithDifferentUnpairedSurrogate() {
+        FlowContext context = FlowContext.create(REDIRECT_URI);
+        String reference = store.put(SOURCE, "\uD800", context);
+
+        Optional<FlowContext> otherSurrogate = store.take(reference, "\uD801");
+        Optional<FlowContext> replacement = store.take(reference, "?");
+        Optional<FlowContext> taken = store.take(reference, "\uD800");
+
+        assertAll("unpaired surrogates",
+                () -> assertTrue(otherSurrogate.isEmpty(), "another unpaired surrogate is refused"),
+                () -> assertTrue(replacement.isEmpty(), "the encoder's replacement character is refused"),
+                () -> assertSame(context, taken.orElseThrow(), "the same unpaired surrogate is accepted"));
+    }
+
     @ParameterizedTest(name = "value ''{0}''")
     @ValueSource(strings = {"", " ", "\t"})
     @DisplayName("Should refuse a put with a blank source key or binding")

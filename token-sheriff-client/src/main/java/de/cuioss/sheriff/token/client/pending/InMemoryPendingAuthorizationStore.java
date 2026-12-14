@@ -20,7 +20,6 @@ import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -45,7 +44,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * encoded base64url without padding. The reference names the record only; it grants nothing without
  * the binding value.
  * <p>
- * <strong>Binding.</strong> Only the SHA-256 digest of the UTF-8 binding value is kept. {@code take}
+ * <strong>Binding.</strong> Only the SHA-256 digest of the binding value's UTF-16 code units is kept;
+ * hashing the code units rather than a charset encoding keeps an unpaired surrogate distinct, so two
+ * different values never share a digest. {@code take}
  * compares the digest of the presented value with {@link MessageDigest#isEqual(byte[], byte[])}, so
  * neither the content nor the length of the stored value leaks through timing.
  * <p>
@@ -296,12 +297,24 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
         return BASE64_URL.encodeToString(entropy);
     }
 
+    /**
+     * Hashes the UTF-16 code units of the binding value, high byte first. Unlike a charset encoder, this
+     * keeps an unpaired surrogate as it is instead of replacing it, so two different values never share
+     * a digest input.
+     */
     private static byte[] digest(String binding) {
+        MessageDigest sha256;
         try {
-            return MessageDigest.getInstance(DIGEST_ALGORITHM).digest(binding.getBytes(StandardCharsets.UTF_8));
+            sha256 = MessageDigest.getInstance(DIGEST_ALGORITHM);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is not available", e);
         }
+        for (int i = 0; i < binding.length(); i++) {
+            char unit = binding.charAt(i);
+            sha256.update((byte) (unit >>> Byte.SIZE));
+            sha256.update((byte) unit);
+        }
+        return sha256.digest();
     }
 
     private static void requireNonBlank(String value, String name) {

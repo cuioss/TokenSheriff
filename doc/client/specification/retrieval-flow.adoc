@@ -282,7 +282,9 @@ request this server started; it does not prove that the browser presenting it is
 it. The store closes that gap: every record is bound to a value the application keeps in a cookie on
 the starting browser, and `take` refuses the record unless the callback request carries the same
 value. The store keeps only the SHA-256 digest of the value and compares digests with
-`MessageDigest.isEqual`, in constant time.
+`MessageDigest.isEqual`, in constant time. The digest is taken over the value's UTF-16 code units, not
+over a charset encoding: an encoder replaces an unpaired surrogate with a substitute character, which
+would let two different values share one digest.
 
 The binding is only as strong as the value, which the store cannot judge. The application generates it
 from a `SecureRandom` for the starting browser, never derives it from something another party knows or
