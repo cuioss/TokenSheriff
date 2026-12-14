@@ -60,7 +60,7 @@ class ScopeTokensTest {
     @Test
     @DisplayName("Should keep non-ASCII whitespace inside the token rather than split on it")
     void shouldNotSplitOnNonAsciiWhitespace() {
-        assertEquals(Set.of("openid profile"), ScopeTokens.split("openid profile"),
+        assertEquals(Set.of("openid\u2003profile"), ScopeTokens.split("openid\u2003profile"),
                 "U+2003 is not a delimiter");
     }
 }

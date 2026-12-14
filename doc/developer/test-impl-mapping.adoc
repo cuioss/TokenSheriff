@@ -275,7 +275,8 @@ replace-not-merge override), `StepUpHandlerPushedTest` (the resources on a pushe
 `BackChannelOriginMappingTest`, `BackChannelOriginRoutingTest`,
 `ClientLogMessagesIdentifierTest`, `EndpointQueryTest`, `FormEncoderTest`,
 `JsonResponseMediaTypeTest`, `LogSanitizerTest` (including the format-character and
-unpaired-surrogate cases of the widened escape set); JSON string escaping is tested by
+unpaired-surrogate cases of the widened escape set), `ScopeTokensTest` (the granted-scope split
+rule); JSON string escaping is tested by
 `JsonStringEscaperTest` in token-sheriff-validation (`validation.util`)
 
 |`lifecycle`
@@ -303,7 +304,8 @@ concurrent starts, take against eviction; `CLIENT-37`), `InMemoryPendingAuthoriz
 `RefreshDispositionManagerTest` (the lifecycle manager carrying out the disposition table,
 including both write outcomes, `CLIENT-38`), `RefreshSaveFailureManagerTest` (a failed save
 reaching joining callers as itself, and a store `IllegalStateException` told apart from the binding
-refusal, `CLIENT-38`), `RefreshFamilyReseedTest`,
+refusal, `CLIENT-38`), `RefreshSessionRemovedCleanupTest` (a session removed while its refresh was
+in flight returns empty even when the cleanup fails, `CLIENT-38`), `RefreshFamilyReseedTest`,
 `RefreshIdTokenValidationQuarantineTest`, `RefreshInFlightFailureTest`,
 `RefreshPostRedemptionQuarantineTest`, `RotationResultTest` (including `grantedScopes()`),
 `RotationReuseDetectionTest`, `SubBindingValidatorTest`, `TokenResponseTest`,

@@ -472,13 +472,21 @@ Two engine seams that Q2 and Q5 depend on are now built in `token-sheriff-client
 * *`TokenLifecycleManager.refresh` changes in three deliberate cases.* The first two are rows of that
   table. When the session was removed while a successful exchange was in flight, the live refresh token
   — the successor after a rotation, the presented token otherwise — is now revoked best effort and a
-  clear attempted. When saving the refreshed bundle fails after a rotation, `TokenSheriffClient-118` is
+  clear attempted; `refresh` still returns empty, even when that cleanup fails, so an unchecked exception
+  from the store's removal or from an overriding revocation client is contained on this path and logged
+  at debug level by its class name only. When saving the refreshed bundle fails after a rotation, `TokenSheriffClient-118` is
   logged, the successor is revoked best effort and a clear attempted; the save failure is still
   rethrown. The third is not a row of the table: when `applyRefresh` refuses the redemption as reuse, the
   refusal now takes the reuse path. The reuse warning is logged, the presented token and then the
   successor (after a rotation) are revoked best effort, and the session is cleared; the refusal is still
   rethrown. Before, all three cases left a live refresh token at the authorization server unrevoked: the
   reuse refusal passed straight through and nothing was revoked.
+
+* *A caller that joins an in-flight refresh now receives the leading caller's own exception instance.*
+  Whatever unchecked exception the leading caller's `refresh` throws — a refusal, a save failure, or a
+  cleanup failure that replaced either — a caller that joined the same in-flight refresh receives that
+  very instance, not a wrapper and not its cause. Only when the leading caller fails with an `Error` does
+  a joining caller receive an `IllegalStateException` stating that the refresh did not complete.
 
 * *API Sheriff's handling of a redemption that did not burn the presented token is not adopted.* Its
   ADR-0046 ends the session and revokes the presented token in that case. The engine keeps the session

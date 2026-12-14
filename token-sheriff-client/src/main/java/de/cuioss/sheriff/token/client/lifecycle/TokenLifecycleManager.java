@@ -75,7 +75,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * clear of the store entry and the session's
  * {@link de.cuioss.sheriff.token.client.token.RefreshTokenFamily} is attempted, forcing re-authentication
  * unless the clear spares a stored bundle with a different refresh token, typically a newer grant (see
- * {@link #clearRefusedSession}). Restoring the presented
+ * {@link #clearUnlessNewerGrant}). Restoring the presented
  * token instead would leave the client holding a
  * credential the AS has already invalidated, turning a local refusal into a remote failure on the very
  * next refresh. A refusal on a <em>non-rotated</em> redemption needs none of this: the AS answered
@@ -127,7 +127,11 @@ import java.util.concurrent.locks.ReentrantLock;
  *       presented token when it did not — and a fail-closed clear is attempted, which still spares a newer
  *       grant. A newer grant the compare-and-set yielded to is not a terminated session: it keeps the
  *       orphaned-successor path. A caller that moves a bundle to a new session id by removing and
- *       re-storing it while a refresh of the old id is in flight therefore sees that token revoked.</li>
+ *       re-storing it while a refresh of the old id is in flight therefore sees that token revoked.
+ *       {@link #refresh} returns empty here, to a joining caller as well, even when this cleanup fails:
+ *       an unchecked exception from {@link TokenStore#remove} or from an overriding
+ *       {@link RevocationClient#revoke} is contained on this path only and logged at debug level with the
+ *       masked session id and the exception class name, never its message.</li>
  *   <li><em>Saving the refreshed bundle failed</em> — {@link #applyRefresh} threw an unchecked exception
  *       other than the identity or sender-constraint binding refusal of {@link StoredToken#refreshed} and
  *       {@link RefreshTokenFamilyRevokedException}, which is reuse and is handled as such. An
@@ -238,7 +242,7 @@ public class TokenLifecycleManager {
      * apply completed. It holds the stripe across its atomic update <em>and</em> its fail-closed reuse
      * teardown, because the store releases its key lock before that teardown runs: without the stripe a
      * concurrent {@code store} could write a new grant in between, and the teardown would clear it. The
-     * fail-closed teardown of a refused {@link #refresh} exchange ({@link #clearRefusedSession}) holds the
+     * fail-closed teardown of a refused {@link #refresh} exchange ({@link #clearUnlessNewerGrant}) holds the
      * stripe for the same reason, around its compare against the presented token and its clear.
      * <p>
      * A fixed array indexed by the session id's hash, rather than a per-session map, keeps memory
@@ -630,8 +634,11 @@ public class TokenLifecycleManager {
      * <ul>
      *   <li>The session was removed while the exchange was in flight (the apply found no bundle): the
      *       successor is revoked when the server rotated, otherwise the presented token, and a clear is
-     *       attempted; the method then returns empty. A caller that moves a bundle to a new session id by
-     *       removing and re-storing it during the refresh sees that token revoked.</li>
+     *       attempted; the method then returns empty, and so does it for a joining caller. It returns empty
+     *       even when that cleanup fails: an unchecked exception from {@link TokenStore#remove} or from
+     *       {@code revocationClient} is contained on this path and logged at debug level with the masked
+     *       session id and the exception class name only, never its message. A caller that moves a bundle to
+     *       a new session id by removing and re-storing it during the refresh sees that token revoked.</li>
      *   <li>The save failed with an unchecked exception other than the binding refusal of
      *       {@link StoredToken#refreshed} (handled as above) and {@link RefreshTokenFamilyRevokedException}
      *       (reuse, handled as above); an {@link IllegalStateException} the {@link TokenStore} throws itself
@@ -655,11 +662,14 @@ public class TokenLifecycleManager {
      * read, a clear is attempted. The compare runs under the session's grant lock, so it is exact against
      * {@link #store}.
      * <p>
-     * The refusal reaches the caller unchanged only when that cleanup completes. A transport failure of a
-     * revocation is swallowed (logged at debug level) and stops neither the next revocation nor the clear,
-     * but an unchecked exception from a revocation call, or from {@link TokenStore#remove}, propagates in
-     * place of the refusal: the clear still runs after the former, while after the latter the bundle and
-     * its family stay stored. A refusal that triggers no revocation and no clear is unaffected.
+     * The refusal or the save failure reaches the caller unchanged only when that cleanup completes. A
+     * transport failure of a revocation is swallowed (logged at debug level) and stops neither the next
+     * revocation nor the clear, but an unchecked exception from a revocation call, or from
+     * {@link TokenStore#remove}, propagates in place of the refusal or the save failure: the clear still runs
+     * after the former, while after the latter the bundle and its family stay stored. A refusal that
+     * triggers no revocation and no clear is unaffected. The one exception is a session removed while the
+     * exchange was in flight: there is no refusal to replace, so such a cleanup failure is contained and the
+     * method returns empty, as stated above.
      * <p>
      * This coordinator refreshes plain-bearer sessions; it applies the refreshed material with no
      * {@code cnf} binding, so a sender-constrained stored bundle fails closed (a downgrade rather than
@@ -679,7 +689,9 @@ public class TokenLifecycleManager {
      *                                token and successor on reuse, the rotated successor on a quarantine)
      *                                and after a successful exchange whose result could not be written
      *                                (the successor after a failed save, the live token when the session
-     *                                was removed in flight); must not be {@code null}
+     *                                was removed in flight). An unchecked exception it throws propagates,
+     *                                except on the removed-session path, where it is contained and the
+     *                                method returns empty; must not be {@code null}
      * @param idTokenValidationBridge the ID-token validation bridge for the §12.2 consistency check;
      *                                must not be {@code null}
      * @param clientAuthentication    the client authentication to present on revocation; must not be
@@ -1030,10 +1042,8 @@ public class TokenLifecycleManager {
             // while the exchange was in flight. A newer grant the compare-and-set yielded to is returned,
             // not empty, so it never reaches this branch. The clear compares the presented token only,
             // so a grant stored after the apply is still spared.
-            applyDisposition(RefreshDisposition.dispose(
-                            RefreshDisposition.WriteOutcome.sessionTerminated(rotatedSuccessor(rotation))),
-                    sessionId, presentedRefreshToken, List.of(presentedRefreshToken), metadata, revocationClient,
-                    clientAuthentication);
+            disposeTerminatedSession(sessionId, presentedRefreshToken, rotatedSuccessor(rotation), metadata,
+                    revocationClient, clientAuthentication);
             return applied;
         }
         if (rotation.rotated()
@@ -1042,6 +1052,43 @@ public class TokenLifecycleManager {
                     clientAuthentication);
         }
         return applied;
+    }
+
+    /**
+     * Carries out the table row for a session removed while its exchange was in flight: revokes the live
+     * refresh token best effort and attempts the fail-closed clear.
+     * <p>
+     * <strong>A cleanup failure is contained here, on this path only.</strong> {@link #refresh} returns
+     * empty for a removed session, so an unchecked exception from {@link TokenStore#remove} or from an
+     * overriding {@link RevocationClient#revoke} must not escape in its place: the session the caller asked
+     * about is gone either way. The failure is logged at DEBUG with the masked session id and the exception
+     * class name only — never its message or the throwable, because a custom store or client may put a
+     * token in either. Every other path lets a cleanup failure propagate.
+     *
+     * @param sessionId             the session that was removed; never {@code null}
+     * @param presentedRefreshToken the refresh token the exchange presented; never {@code null}
+     * @param rotatedSuccessor      the successor the authorization server rotated to, or {@code null} when
+     *                              it did not rotate
+     * @param metadata              the provider metadata used for the revocation call; never {@code null}
+     * @param revocationClient      the client used for best-effort revocation; never {@code null}
+     * @param clientAuthentication  the authentication presented on the revocation call; never {@code null}
+     */
+    private void disposeTerminatedSession(String sessionId, String presentedRefreshToken,
+            @Nullable String rotatedSuccessor, ProviderMetadata metadata, RevocationClient revocationClient,
+            ClientAuthentication clientAuthentication) {
+        try {
+            RefreshDisposition.WriteOutcome terminated =
+                    RefreshDisposition.WriteOutcome.sessionTerminated(rotatedSuccessor);
+            applyDisposition(RefreshDisposition.dispose(terminated), sessionId, presentedRefreshToken,
+                    List.of(presentedRefreshToken), metadata, revocationClient, clientAuthentication);
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException cleanupFailure) {
+            // Deliberate broad catch: TokenStore.remove and an overriding RevocationClient.revoke declare no
+            // unchecked type to narrow against. Only the class name is logged; see the Javadoc above.
+            LOGGER.debug("Cleanup of session %s, removed while its refresh was in flight, failed: %s",
+                    maskSessionId(sessionId), cleanupFailure.getClass().getName());
+        }
     }
 
     /**
@@ -1088,7 +1135,7 @@ public class TokenLifecycleManager {
      * {@link #quarantineRejectedRotation} only when the exchange rotated the refresh token and otherwise
      * leave the session untouched; a detected reuse is handled by {@link #revokeReusedFamily}. What the
      * paths share is the disposition they end in, {@link #revokeAndClearFailClosed} and then
-     * {@link #clearRefusedSession}.
+     * {@link #clearUnlessNewerGrant}.
      *
      * @param refusedExchange       the refusal the exchange raised; never {@code null}
      * @param sessionId             the session whose disposition is being decided; never {@code null}
@@ -1201,7 +1248,7 @@ public class TokenLifecycleManager {
      * best-effort: only when the provider advertises a revocation endpoint, and the request may fail)
      * and a clear of both the store entry and the rotation family is attempted, forcing
      * re-authentication unless the clear spares a stored bundle with a different refresh token,
-     * typically a newer grant ({@link #clearRefusedSession}). Callers reach this method only when the
+     * typically a newer grant ({@link #clearUnlessNewerGrant}). Callers reach this method only when the
      * exchange rotated the refresh token; a refusal after a non-rotating redemption never gets here.
      * <p>
      * These three causes are not the complete set of causes of the {@code TokenSheriffClient-112}
@@ -1228,7 +1275,7 @@ public class TokenLifecycleManager {
     /**
      * Attempts to revoke every named credential at the authorization server (best-effort, in the given
      * order, and only when the provider advertises a revocation endpoint) and then fails the session
-     * closed through {@link #clearRefusedSession}, so the client-side clear runs whether or not the
+     * closed through {@link #clearUnlessNewerGrant}, so the client-side clear runs whether or not the
      * AS revocations succeed. An empty list means no revocable credential is known — the clear still runs,
      * and nothing is attempted.
      * <p>
@@ -1239,7 +1286,8 @@ public class TokenLifecycleManager {
      * <p>
      * Only a {@link TransportException} is swallowed. An unchecked exception from a revocation call
      * propagates after the clear has run, and one from {@link TokenStore#remove} propagates out of the
-     * clear; either replaces the failure the caller was about to rethrow.
+     * clear; either replaces the failure the caller was about to rethrow. Only
+     * {@link #disposeTerminatedSession}, which has no failure to rethrow, contains it.
      */
     private void revokeAndClearFailClosed(String sessionId, List<String> ownRefreshTokens,
             ProviderMetadata metadata, List<String> revocationTargets, RevocationClient revocationClient,
@@ -1269,7 +1317,7 @@ public class TokenLifecycleManager {
             // told had been destroyed. Running the clear in a finally keeps the guarantee unconditional
             // while leaving propagation unchanged: TransportException stays caught and best-effort,
             // anything else still reaches the caller, only now after the clear has run.
-            clearRefusedSession(sessionId, ownRefreshTokens);
+            clearUnlessNewerGrant(sessionId, ownRefreshTokens);
         }
     }
 
@@ -1277,8 +1325,8 @@ public class TokenLifecycleManager {
      * The single fail-closed clear of a failed {@link #refresh}: drops the session's store entry and
      * rotation family — unless the store now holds a bundle whose refresh token is none of the exchange's
      * own. It runs after a refused exchange, and also after a successful exchange whose result could not
-     * be written to the session (a failed save, or a session removed while the exchange was in flight);
-     * the name and the {@code TokenSheriffClient-3} record it logs predate the second use.
+     * be written to the session (a failed save, or a session removed while the exchange was in flight).
+     * The {@code TokenSheriffClient-3} record it logs when it spares a bundle covers both uses.
      * <p>
      * The exchange released the session's grant lock before it presented its refresh token, so a
      * re-login may have stored a newer grant while the exchange was in flight. Clearing unconditionally
@@ -1298,7 +1346,7 @@ public class TokenLifecycleManager {
      *                         and after a failed save also the rotated successor a partly landed save may
      *                         have stored; never {@code null} or empty
      */
-    private void clearRefusedSession(String sessionId, List<String> ownRefreshTokens) {
+    private void clearUnlessNewerGrant(String sessionId, List<String> ownRefreshTokens) {
         ReentrantLock grantLock = grantLockFor(sessionId);
         grantLock.lock();
         try {

@@ -1163,7 +1163,11 @@ authorization server with no session holding it.
   MUST be attempted, which still spares a newer grant. A newer grant the compare-and-set yielded to is not
   a removed session and keeps the orphaned-successor path. A caller that moves a bundle to a new
   session id by removing and re-storing it during a refresh of the old id therefore sees that token
-  revoked.
+  revoked. `refresh` MUST return empty on this path, to the caller and to a caller that joined the
+  in-flight refresh, even when that cleanup fails: an unchecked exception from `TokenStore.remove` or from
+  an overriding `RevocationClient.revoke` MUST be contained on this path and logged at `DEBUG` with the
+  masked session id and the exception class name only, never its message or the throwable, because a
+  custom store or client may put a token in either. On every other path a cleanup failure propagates.
 
 * *Save failed.* When saving the refreshed bundle fails with an unchecked exception other than the
   identity or sender-constraint binding refusal `StoredToken.refreshed` raises inside the apply and

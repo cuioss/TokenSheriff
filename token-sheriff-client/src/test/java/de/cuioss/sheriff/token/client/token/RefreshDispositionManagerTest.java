@@ -49,15 +49,15 @@ import static org.junit.jupiter.api.Assertions.*;
  * The wired contract of {@link TokenLifecycleManager} carrying out the published
  * {@link RefreshDisposition} table.
  * <p>
- * Two groups of cases are pinned. The <em>preserved edges</em> are the four refusal kinds raised inside
- * the exchange — redeemed (with a successor, with rotation unknown, without rotation), credential
- * rejected, pre-redemption and scope refused — and each must behave exactly as before the manager read
- * them off the table. The <em>deliberate changes</em> are the two outcomes of a successful exchange whose
- * result cannot be written: the session was removed while the exchange was in flight, and the save
- * failed. Before the table those left a live refresh token at the authorization server unrevoked; each
- * case below that asserts a revocation on those paths fails against that earlier behaviour. How a failed
- * save reaches joining callers, and how it is told apart from a binding refusal, is pinned by
- * {@link RefreshSaveFailureManagerTest}.
+ * Two groups of cases are pinned. The first group covers the four refusal kinds raised inside the
+ * exchange — redeemed (with a successor, with rotation unknown, without rotation), credential rejected,
+ * pre-redemption and scope refused: each ends or keeps the session, revokes and logs exactly as its row
+ * states. The second group covers the two outcomes of a successful exchange whose result cannot be
+ * written — the session was removed while the exchange was in flight, and the save failed: each revokes
+ * the refresh token that is still live at the authorization server with no session holding it, as its row
+ * states. How a failed save reaches joining callers, and how it is told apart from a binding refusal, is
+ * pinned by {@link RefreshSaveFailureManagerTest}; a removed session whose cleanup fails is pinned by
+ * {@link RefreshSessionRemovedCleanupTest}.
  * <p>
  * The store-side situations are produced by a {@link ScriptedTokenStore} that intercepts the one
  * {@code TokenStore#update} the apply performs, so no timing assumption is involved. Debug logging is
@@ -76,7 +76,7 @@ class RefreshDispositionManagerTest extends RefreshDispositionTestSupport {
         initDispositionFixture(uriBuilder);
     }
 
-    // --- preserved edges: refusals raised inside the exchange ---
+    // --- refusals raised inside the exchange ---
 
     @Test
     @DisplayName("REDEEMED with a successor: the session is cleared and the successor revoked")
@@ -177,7 +177,7 @@ class RefreshDispositionManagerTest extends RefreshDispositionTestSupport {
         assertNoTokenLogged();
     }
 
-    // --- deliberate change A: the session was removed while the exchange was in flight ---
+    // --- the session was removed while the exchange was in flight ---
 
     @Test
     @DisplayName("Session removed during a rotating refresh: returns empty and revokes the successor")
@@ -243,7 +243,7 @@ class RefreshDispositionManagerTest extends RefreshDispositionTestSupport {
                 () -> assertTrue(manager.get(session).isEmpty(), "nothing is written"));
     }
 
-    // --- deliberate change B: saving the refreshed bundle failed ---
+    // --- saving the refreshed bundle failed ---
 
     @Test
     @DisplayName("Save failure after rotation: WARN 118, successor revoked, session cleared, failure rethrown")

@@ -745,14 +745,17 @@ an isolated-component or server-capability test alone does not qualify the row a
   the presented token, a `null` or blank presented token refused, a blank successor refused, and the
   string forms carrying no token. `RefreshRedemptionTest`: the surviving token of a rotated, a
   non-rotated and an unverifiable redemption. `RefreshDispositionManagerTest`: on the wired
-  `TokenLifecycleManager`, the preserved refusal rows, a session removed during the refresh (the
+  `TokenLifecycleManager`, the refusal rows, a session removed during the refresh (the
   successor or the presented token revoked, a newer grant spared) and a failed save (after a rotation
   `TokenSheriffClient-118`, the successor revoked and a partly landed save cleared; without a rotation
   nothing revoked or cleared; the save failure rethrown, or carried as suppressed by a failing cleanup).
   `RefreshSaveFailureManagerTest`: a caller joining a refresh whose save fails receives that same
   failure instance, a `CompletionException` included, an `IllegalStateException` thrown by the store
   takes the save-failed row (also after a partly landed save), and the binding refusal keeps its
-  `TokenSheriffClient-112` row
+  `TokenSheriffClient-112` row. `RefreshSessionRemovedCleanupTest`: a session removed during the
+  refresh still returns empty, to the leading and to a joining caller, when the store's removal or an
+  overriding revocation client throws during the cleanup, and the failure is logged at `DEBUG` by its
+  class name only, with neither its message nor the throwable
 | — (the refusal paths against Keycloak stay with `RefreshErrorPathSpecIT`; the write outcomes need a
   failing or emptied store, which a real OP cannot cause) | all
 
@@ -762,7 +765,9 @@ an isolated-component or server-capability test alone does not qualify the row a
   first failure of an instance logged as `TokenSheriffClient-119` and later ones at `DEBUG` only, an
   unchecked exception of an overriding `revoke` caught, no token in any log record, no call without a revocation endpoint, the redirect built only with an end-session
   endpoint, an ID token and a redirect URI, the supplied or a generated state reported, an unbuildable
-  redirect yielding none, and `null` arguments refused. `EndSessionFlowTest`: `generateState()` gives
+  redirect yielding none (an unregistered redirect URI, and a blank supplied state after both tokens
+  were revoked), no refresh revocation and no `WARN` for a blank stored refresh token, and `null`
+  arguments refused. `EndSessionFlowTest`: `generateState()` gives
   distinct base64url values of 32 bytes
 | `LogoutStepSpecIT`: Keycloak revokes both tokens and then refuses a refresh with the revoked
   refresh token; it answers the end-session redirect with a `302` to the post-logout redirect URI

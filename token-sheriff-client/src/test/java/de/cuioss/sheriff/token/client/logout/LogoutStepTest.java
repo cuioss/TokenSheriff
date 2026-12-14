@@ -42,6 +42,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.Optional;
 import java.util.Set;
@@ -128,6 +130,21 @@ class LogoutStepTest {
     }
 
     @Test
+    @DisplayName("Should revoke only the access token, and log no WARN, when the stored refresh token is blank")
+    void shouldRevokeOnlyAccessTokenWithBlankRefreshToken(MockWebServer server) throws Exception {
+        var bundle = new StoredToken(accessToken, " ", idToken, null, null, null);
+
+        step().logout(bundle, metadata, auth(), null, null);
+
+        assertEquals(1, server.getRequestCount(), "a blank refresh token is not sent for revocation");
+        String only = body(server.takeRequest());
+        assertAll("access token only",
+                () -> assertTrue(only.contains("token=" + accessToken), "the access token is revoked"),
+                () -> assertTrue(only.contains("token_type_hint=access_token"), "with the access_token hint"));
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, LogoutStep.class);
+    }
+
+    @Test
     @DisplayName("Should not throw on a revocation failure, attempt both tokens and log WARN 119 once")
     void shouldReportRevocationFailureWithoutThrowing(MockWebServer server) {
         moduleDispatcher.status(400);
@@ -193,26 +210,55 @@ class LogoutStepTest {
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, LogoutStep.class);
     }
 
-    @Test
-    @DisplayName("Should build no redirect when the provider advertises no end-session endpoint")
-    void shouldBuildNoRedirectWithoutEndSessionEndpoint() {
-        metadata.endSessionEndpoint = null;
+    /** The one input a no-redirect case withholds; every other redirect input is present. */
+    enum MissingRedirectInput {
+        END_SESSION_ENDPOINT("the provider advertises no end-session endpoint"),
+        ID_TOKEN("the bundle carries no ID token"),
+        REDIRECT_URI("no post-logout redirect URI is given");
 
-        assertNoRedirect(step().logout(bundle(), metadata, auth(), REGISTERED_REDIRECT, null));
+        private final String description;
+
+        MissingRedirectInput(String description) {
+            this.description = description;
+        }
+
+        @Override
+        public String toString() {
+            return description;
+        }
+    }
+
+    @ParameterizedTest(name = "Should build no redirect when {0}")
+    @EnumSource(MissingRedirectInput.class)
+    @DisplayName("Should build no redirect when one redirect input is missing")
+    void shouldBuildNoRedirectWhenAnInputIsMissing(MissingRedirectInput missing) {
+        if (missing == MissingRedirectInput.END_SESSION_ENDPOINT) {
+            metadata.endSessionEndpoint = null;
+        }
+        var bundle = missing == MissingRedirectInput.ID_TOKEN
+                ? new StoredToken(accessToken, refreshToken, null, null, null, null)
+                : bundle();
+        @Nullable String redirectUri = missing == MissingRedirectInput.REDIRECT_URI ? null : REGISTERED_REDIRECT;
+
+        assertNoRedirect(step().logout(bundle, metadata, auth(), redirectUri, null));
     }
 
     @Test
-    @DisplayName("Should build no redirect when the bundle carries no ID token")
-    void shouldBuildNoRedirectWithoutIdToken() {
-        var bundle = new StoredToken(accessToken, refreshToken, null, null, null, null);
+    @DisplayName("Should revoke both tokens and build no redirect, without throwing, for a blank state")
+    void shouldBuildNoRedirectForBlankState(MockWebServer server) {
+        var step = step();
+        var bundle = bundle();
+        var clientAuth = auth();
 
-        assertNoRedirect(step().logout(bundle, metadata, auth(), REGISTERED_REDIRECT, null));
-    }
+        LogoutResult result = assertDoesNotThrow(
+                () -> step.logout(bundle, metadata, clientAuth, REGISTERED_REDIRECT, " "));
 
-    @Test
-    @DisplayName("Should build no redirect when no post-logout redirect URI is given")
-    void shouldBuildNoRedirectWithoutRedirectUri() {
-        assertNoRedirect(step().logout(bundle(), metadata, auth(), null, null));
+        assertNoRedirect(result);
+        assertEquals(2, server.getRequestCount(), "both tokens are revoked before the redirect is attempted");
+        LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG,
+                IllegalArgumentException.class.getName());
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, LogoutStep.class);
+        assertNoTokenLogged();
     }
 
     @Test
