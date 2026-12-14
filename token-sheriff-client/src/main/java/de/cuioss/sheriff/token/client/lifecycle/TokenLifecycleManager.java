@@ -923,10 +923,45 @@ public class TokenLifecycleManager {
             throw refusedExchange;
         }
 
+        // The ID token is verified before the family is advanced, and the family is advanced before the
+        // apply; each step's refusal path is kept with its step in the helper it calls.
+        String refreshedIdToken = verifyRefreshedIdToken(sessionId, presentedRefreshToken, rotation, metadata,
+                revocationClient, idTokenValidationBridge, clientAuthentication);
+        advanceFamily(family, sessionId, presentedRefreshToken, rotation, metadata, revocationClient,
+                clientAuthentication);
+        Optional<StoredToken> applied = applyRotation(sessionId, presentedRefreshToken, rotation, refreshedIdToken,
+                metadata, revocationClient, clientAuthentication);
+        if (applied.isEmpty()) {
+            // The exchange succeeded but the store held no bundle to apply it to: the session was removed
+            // while the exchange was in flight. A newer grant the compare-and-set yielded to is returned,
+            // not empty, so it never reaches this branch. The clear compares the presented token only,
+            // so a grant stored after the apply is still spared.
+            disposeTerminatedSession(sessionId, presentedRefreshToken, rotatedSuccessor(rotation), metadata,
+                    revocationClient, clientAuthentication);
+            return applied;
+        }
+        if (rotation.rotated()
+                && !rotation.refreshToken().equals(applied.get().refreshToken())) {
+            revokeOrphanedSuccessor(sessionId, metadata, rotation.refreshToken(), revocationClient,
+                    clientAuthentication);
+        }
+        return applied;
+    }
+
+    /**
+     * Verifies the refreshed ID token of a successful exchange through {@link RefreshResultVerifier} and,
+     * on a refusal, quarantines the session when the exchange rotated the refresh token before the carried
+     * original refusal is rethrown. The family has not been advanced when this runs.
+     *
+     * @return the refreshed ID token, or {@code null} when the exchange returned none
+     */
+    private @Nullable String verifyRefreshedIdToken(String sessionId, String presentedRefreshToken,
+            RotationResult rotation, ProviderMetadata metadata, RevocationClient revocationClient,
+            IdTokenValidationBridge idTokenValidationBridge, ClientAuthentication clientAuthentication) {
         // The refreshed ID token is checked BEFORE the family is advanced, so a refusal here can never
         // leave a half-applied rotation behind. The check is the public RefreshResultVerifier, with no
         // bound subject: the subject binding keeps running in StoredToken.refreshed inside the atomic
-        // store transform below (ADR-0007). Two refusals are possible, each carried by the verifier: the
+        // store transform applyRotation runs (ADR-0007). Two refusals are possible, each carried by the verifier: the
         // ID token fails the validation pipeline (signature, iss, aud, exp / iat — a
         // RedeemedValidationRefusalException carrying the bridge's TokenValidationException), or it
         // validates but is inconsistent with the refreshed access token (OIDC Core §12.2 — a
@@ -936,7 +971,7 @@ public class TokenLifecycleManager {
         // whether the AS rotated: when it did not, the presented refresh token is still valid, so the
         // refusal propagates with the family and the store left untouched. When it did, the AS has
         // already burned the presented token, so keeping it would leave the session holding a dead
-        // credential — the same defect the post-transform quarantine below closes. The session is
+        // credential — the same defect the post-transform quarantine in applyRotation closes. The session is
         // therefore quarantined fail-closed on the rotated successor. The family has not been advanced
         // at this point, and quarantineRejectedRotation does not assume it was: it attempts to revoke the
         // rotated token (only when the provider advertises a revocation endpoint) and attempts to clear
@@ -944,9 +979,8 @@ public class TokenLifecycleManager {
         // rotate, nothing runs and the original refusal is rethrown unchanged. When it did, the original
         // refusal is rethrown unchanged only if that cleanup completes: an unchecked exception from a
         // revocation call or from TokenStore.remove replaces it.
-        String refreshedIdToken;
         try {
-            refreshedIdToken = RefreshResultVerifier.verify(rotation, idTokenValidationBridge, null);
+            return RefreshResultVerifier.verify(rotation, idTokenValidationBridge, null);
         } catch (RedeemedValidationRefusalException | RedeemedIdentityRefusalException refusedIdToken) {
             if (rotation.rotated()) {
                 quarantineRejectedRotation(sessionId, presentedRefreshToken, metadata, rotation.refreshToken(),
@@ -954,7 +988,16 @@ public class TokenLifecycleManager {
             }
             throw carriedRefusal(refusedIdToken);
         }
+    }
 
+    /**
+     * Advances the captured rotation family to the rotated successor when the exchange rotated the refresh
+     * token, and does nothing when it did not. A refusal of the advance is reuse: the reused family is
+     * revoked and cleared through {@link #revokeReusedFamily} and the refusal is rethrown.
+     */
+    private void advanceFamily(RefreshTokenFamily family, String sessionId, String presentedRefreshToken,
+            RotationResult rotation, ProviderMetadata metadata, RevocationClient revocationClient,
+            ClientAuthentication clientAuthentication) {
         if (rotation.rotated()) {
             try {
                 family.rotate(presentedRefreshToken, rotation.refreshToken());
@@ -968,14 +1011,28 @@ public class TokenLifecycleManager {
                 throw reuse;
             }
         }
+    }
 
+    /**
+     * Applies a verified rotation to the session through {@link #applyRefresh}, as a compare-and-set
+     * against the presented refresh token, and handles the three ways the apply can fail: the binding
+     * refusal (quarantine when the exchange rotated), the family's reuse refusal (revoke the reused family)
+     * and any other unchecked failure, which is a failed save carried out through the
+     * {@link RefreshDisposition} table. Each failure is rethrown, unless the cleanup replaces it.
+     *
+     * @return the applied bundle, the newer grant the compare-and-set yielded to, or
+     *         {@link Optional#empty()} when the session was removed while the exchange was in flight
+     */
+    private Optional<StoredToken> applyRotation(String sessionId, String presentedRefreshToken,
+            RotationResult rotation, @Nullable String refreshedIdToken, ProviderMetadata metadata,
+            RevocationClient revocationClient, ClientAuthentication clientAuthentication) {
         Instant refreshedExpiry = rotation.accessTokenExpiresInSeconds() > 0
                 ? Instant.now().plusSeconds(rotation.accessTokenExpiresInSeconds())
                 : null;
 
         // The principal the refreshed access token names, handed to the transform so a session already
         // bound to a subject refuses a refresh that names a different one. It is read from the same
-        // validated access token the §12.2 consistency check above uses.
+        // validated access token the §12.2 consistency check in verifyRefreshedIdToken uses.
         String refreshedSubject = rotation.accessToken().getSubject().orElse(null);
 
         // When the store write below is refused — the identity or sender-constraint binding check
@@ -987,11 +1044,10 @@ public class TokenLifecycleManager {
         //
         // The apply goes through the public, overridable applyRefresh (ADR-0006) and is a
         // compare-and-set against the presented token, passed as the base: its atomic transform writes
-        // only while the store still holds presentedRefreshToken. The family was already rotated above,
-        // so applyRefresh's own advance is a no-op here and never double-advances.
-        Optional<StoredToken> applied;
+        // only while the store still holds presentedRefreshToken. The family was already rotated by
+        // advanceFamily, so applyRefresh's own advance is a no-op here and never double-advances.
         try {
-            applied = applyRefresh(sessionId, presentedRefreshToken, rotation.accessToken().getRawToken(),
+            return applyRefresh(sessionId, presentedRefreshToken, rotation.accessToken().getRawToken(),
                     rotation.refreshToken(), refreshedExpiry, null, refreshedSubject, refreshedIdToken);
         } catch (BindingRefusalException rejected) {
             // Only the binding refusal StoredToken.refreshed raises inside the atomic transform. Any
@@ -1037,21 +1093,6 @@ public class TokenLifecycleManager {
             }
             throw persistFailure;
         }
-        if (applied.isEmpty()) {
-            // The exchange succeeded but the store held no bundle to apply it to: the session was removed
-            // while the exchange was in flight. A newer grant the compare-and-set yielded to is returned,
-            // not empty, so it never reaches this branch. The clear compares the presented token only,
-            // so a grant stored after the apply is still spared.
-            disposeTerminatedSession(sessionId, presentedRefreshToken, rotatedSuccessor(rotation), metadata,
-                    revocationClient, clientAuthentication);
-            return applied;
-        }
-        if (rotation.rotated()
-                && !rotation.refreshToken().equals(applied.get().refreshToken())) {
-            revokeOrphanedSuccessor(sessionId, metadata, rotation.refreshToken(), revocationClient,
-                    clientAuthentication);
-        }
-        return applied;
     }
 
     /**
@@ -1131,9 +1172,10 @@ public class TokenLifecycleManager {
      * <p>
      * This is not the one dispatch for every refusal after redemption. It covers refusals raised inside
      * the exchange only. A refreshed ID token that fails pipeline validation or is inconsistent, or a
-     * binding check that refuses the apply, is handled in {@code doRefresh}'s own catches, which call
-     * {@link #quarantineRejectedRotation} only when the exchange rotated the refresh token and otherwise
-     * leave the session untouched; a detected reuse is handled by {@link #revokeReusedFamily}. What the
+     * binding check that refuses the apply, is handled in the catches of {@link #verifyRefreshedIdToken}
+     * and {@link #applyRotation}, which call {@link #quarantineRejectedRotation} only when the exchange
+     * rotated the refresh token and otherwise leave the session untouched; a detected reuse is handled by
+     * {@link #revokeReusedFamily}. What the
      * paths share is the disposition they end in, {@link #revokeAndClearFailClosed} and then
      * {@link #clearUnlessNewerGrant}.
      *
