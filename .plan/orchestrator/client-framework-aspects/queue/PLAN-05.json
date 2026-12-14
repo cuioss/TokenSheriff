@@ -2,9 +2,9 @@
   "id": "PLAN-05",
   "slug": "session-module-core",
   "workstream": "WS-03",
-  "status": "staged",
+  "status": "running",
   "lane": "plan-marshall",
-  "plan_marshall_plan_id": "",
+  "plan_marshall_plan_id": "session-module-core",
   "pr": "",
   "landing": "",
   "seq": 5

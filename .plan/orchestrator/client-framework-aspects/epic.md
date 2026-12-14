@@ -33,8 +33,8 @@ refresh, session bounds and per-source fairness, all of which API Sheriff harden
 This epic gives Token Sheriff those framework aspects, so that no consumer re-implements a protocol or
 session rule:
 
-- **Part A:** five engine seams in `token-sheriff-client` (planned as CLIENT-31 to CLIENT-35; CLIENT-34 and -35 shipped,
-  the other three need new ids, see Open Defects).
+- **Part A:** five engine seams in `token-sheriff-client` (CLIENT-34, -35 and, for the pending-authorization store,
+  -37 shipped; the refresh disposition table and the logout step are staged and take the next free ids from CLIENT-38).
 - **Part B:** a framework-neutral `token-sheriff-session` module.
 - **Part C:** a Quarkus extension, `token-sheriff-bff-quarkus`.
 
@@ -84,9 +84,14 @@ claims did not hold.
   `RequirementIdIntegrityTest`: xref targets, file kinds swept, the `resolveRepositoryRoot` fall-through, the 713-line size)
   and deliverable 7 (the `doc/commons/requirements.adoc:334` sub-id sentence). It overlaps PLAN-14 on the guard file, so
   it starts from PLAN-14's version. Room left: 3 deliverables.
-- **PLAN-01 shipped (ADR-0033, #983).** Re-ground PLAN-05 to PLAN-10 against the accepted ADR with `cleanup` before
-  emitting them.
-- **PLAN-03, PLAN-04:** no longer wait for the ADR; they wait for `cleanup` to renumber their requirement ids.
+- **Cleanup of 2026-12-14:** PLAN-03 to PLAN-10 were re-grounded at `2b1f0996` against ADR-0033 (61 claims stamped,
+  stale requirement ids replaced, the browser-bound pending login added to PLAN-03, PLAN-08 and PLAN-09; PLAN-03 also
+  amends ADR-0033).
+- **PLAN-03** shipped 2026-12-14 (#995, `CLIENT-37`, `landings/PLAN-03.md`). **PLAN-04** is unblocked by it.
+- **Release 0.9.11 is not tagged yet (latest tag 0.9.10, 2026-12-14)** and `main` now carries PLAN-03, which was
+  planned for a later release: a 0.9.11 cut from `main` includes it.
+- **PLAN-10:** ⛔ before it is emitted the operator decides one conflict: ADR-0033's CI mitigation lets only the BFF
+  login IT join the integration-test module, while the spec's suite is wider. The spec header states it.
 - **PLAN-05 to PLAN-07:** the new module `token-sheriff-session/` does not exist yet, so the surface
   reader reports its entries as unresolved. The gate cannot see overlaps between these three inside the
   new module, so they are sequenced by their `Depends on:` lines rather than by the disjointness gate.
@@ -333,6 +338,15 @@ claims did not hold.
   tooling findings from this epic's landings that had no message. The 2026-11-24 standing rule applies unchanged: a
   finding about a bundle this repository does not own is routed there, not held.
 
+- 2026-12-14 — **PLAN-03 candidate lessons disposed (14 messages from `pending-authorization-store`).**
+  - Routed to `/home/oliver/git/plan-marshall`'s `lessons-routing` inbox under the 2026-11-24 standing rule
+    (uncommitted there until that repository's own `land`): `-001` → `client-framework-aspects-073`, `-002` → `-074`,
+    `-003` → `-075`, `-007` → `-076`, `-010` → `-077`, `-011` → `-078`, `-012` → `-079`, `-013` → `-080`,
+    `-014` → `-081`.
+  - Promoted to this repository's lessons store (component `token-sheriff-client`): `-004` → `2026-12-14-14-001`,
+    `-005` → `2026-12-14-14-002`, `-006` → `2026-12-14-14-003`, `-008` → `2026-12-14-14-004`.
+  - Discarded: `-009` (the `put` contract omitted a case; recurrence of `2026-12-08-08-002`).
+
 ## Consumer hand-off notes
 
 Nothing here is staged. Each note goes to the consumer's own repository once the named release exists.
@@ -369,6 +383,9 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   `IdTokenClaimProjection` (650 lines) and their tests are replaced by SESSION-10. The gateway keeps only
   its reserved-path registration and renders SESSION-10's framework-neutral outcome in its own pipeline.
   The `oidc.user_info.*` keys map onto SESSION-10's configuration.
+- **API Sheriff and Audit Notary, pending logins (PLAN-03, #995), once a release carries `CLIENT-37`:**
+  `bff/pending/` and `LoginTransactions` → `PendingAuthorizationStore`. ⚠ The application supplies the source key
+  (IPv6 as its /64) and a secret binding value in a cookie (`SameSite=None; Secure` for `form_post`).
 - **Audit Notary, after Part C:** `web/SessionResource` shrinks to a `SessionViewContributor` (rights,
   pseudonym, first-login flag). The polled session view then stops renewing the session.
 - **API Sheriff, later:** move onto `token-sheriff-session` once Part B is released. ADRs 0018, 0043,
@@ -436,34 +453,11 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   - API Sheriff ledger `api-sheriff-tokensheriff-dedup/epic.md:80`.
   Not this epic's write. **Due since 2026-12-09: PLAN-01 merged (#983) and the number is fixed at 0033.** Re-point them
   through each repository's own plan or ledger; add the item to the Audit Notary hand-off note. Retire when both are re-pointed.
-- **PLAN-14 landing came in incomplete (`renumber-client-requirements-006`, missing `unresolved_review_threads`,
-  `review_body_findings_total`, `review_body_findings_handled`).** The manifest had no review-gate step, so the lane
-  wrote `unknown` for all three. Settled by the post-merge `runbook_lane review-gate --pr-number 975` re-read
-  (0 / 0 / 0, `merge_allowed`). Kept for one cycle as a record, then archived at the next `condense`.
-- **PLAN-18 landing came in incomplete (`challenge-parser-and-key-material-seams-009.md`, missing
-  `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`; 2026-12-09).** The lifecycle
-  publishes no `review-gate` facts, so the lane wrote `unknown` for all three. Settled by the `runbook_lane review-gate
-  --pr-number 980` re-read on 2026-12-09 (0 / 0 / 0, `merge_allowed`, `all_handled`); `review_body_findings_handled` was not
-  re-verified against `finding:` lines (a lifecycle plan has no progress file). The merge head's Sonar figure is the PR
-  head's (`5ea3fe14`, 0), not re-read. Kept for one cycle as a record, then archived at the next `condense`.
-- **PLAN-19 landing came in incomplete (`sanitiser-hardening-and-json-escaping-008.md`, missing
-  `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, `sonar_open_new_issues`;
-  2026-12-09).** The lifecycle publishes none of the four, so the lane wrote `unknown`. Settled for the first three by
-  the `runbook_lane review-gate --pr-number 982` re-read at 13:34Z (0 / 0 / 0, `merge_allowed`, `all_handled`);
-  `review_body_findings_handled` was not re-verified (the plan's progress file is gone), and the review bodies themselves
-  named 3 and 1 findings, all dispositioned on their threads before the merge. The Sonar figure is the lane's own
-  narrative (0 new-code issues), not re-read. Kept for one cycle as a record, then archived at the next `condense`.
-- **PLAN-01 landing came in incomplete (`plan-01-adr-session-and-bff-modules-006.md`, missing `sonar_open_new_issues`;
-  2026-12-09).** The docs-only PR is path-filtered out of `build / sonar-build`, so Sonar holds no analysis of #983 and the
-  `sonar-roundtrip` step was recorded `skipped` on the operator's selection. The figure is unmeasurable, not zero. The three
-  review facts were re-read (0 / 0 / 0): `unresolved_review_threads` agrees, and the body-finding counts (the landing's 3 / 3)
-  are `undecidable`. A docs-only epic plan will hit the same gate every time. Kept for one cycle as a record, then archived at the
-  next `condense`.
-- **The staged corpus cites requirement ids that are taken (PLAN-01 landing, L1-1, 2026-12-09).** CLIENT-31, -32 and -33 belong
-  to PLAN-18 (#980); the highest id is CLIENT-36. Stale in: PLAN-03 (CLIENT-31), PLAN-04 (CLIENT-32, CLIENT-33), PLAN-06
-  (consumes CLIENT-32, -33), PLAN-08 and PLAN-09 (cite CLIENT-31), WS-01, WS-02 and the Part A line of this file. CLIENT-34 and
-  CLIENT-35 shipped with PLAN-02 and CLIENT-36 with PLAN-11 (2026-12-10), so the next free id is CLIENT-37. Do not emit PLAN-03,
-  PLAN-04 or PLAN-05 to PLAN-10 until `cleanup` renumbers them (lesson `2026-12-09-13-002`).
+  [keep: owed_outside — two other repositories still cite the old ADR number]
+
+> ↪ Archived to history.md § "Incomplete landing records of PLAN-01, PLAN-02, PLAN-14, PLAN-18 and PLAN-19 (retired 2026-12-14)" — each record was settled by a re-read and kept its one cycle
+> ↪ Archived to history.md § "Stale requirement ids in the staged corpus (PLAN-01 landing, resolved 2026-12-14)" — the specs of PLAN-03, PLAN-04, PLAN-06, PLAN-08 and PLAN-09 were renumbered by cleanup
+
 - **ADR-0033 layer-3 defects, reported to the operator (PLAN-01 landing, 2026-12-09).** The default plan profile stages a fix only
   on the operator's word. **L3-1 (major):** the Q8 exemption of the `form_post` callback from the `Origin` / `Sec-Fetch-Site`
   check rests on the session-bound `state` check, but the ADR decides no browser binding for the pending-login record (no cookie,
@@ -474,16 +468,25 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   attributes never decided, the Q8 / Q11 token-delivery contradiction, `TokenStore` as a shared-store SPI against Q7, the
   single-consumer test applied to one module only, a log-range decision that does not match `LogMessages.adoc` (one prefix per
   module), and the unnamed host of the pending-login store's threat. Details with `file:line` in `landings/PLAN-01.md`.
-- **PLAN-02 landing came in incomplete (`step-up-binding-backchannel-selector-006.md`, missing `unresolved_review_threads`,
-  `review_body_findings_total`, `review_body_findings_handled`, `sonar_open_new_issues`; 2026-12-10).** Settled by re-reads:
-  `review-gate` 0 / 0 / 0; SonarCloud 0 open issues and 0 hotspots at `68b4ab99`. CodeRabbit never reviewed the fix commits.
-  Kept for one cycle, then archived at the next `condense`.
+  **Operator decision (2026-12-14):** for L3-1, amend the ADR and the specs. The requirement is in PLAN-03, PLAN-08 and
+  PLAN-09. PLAN-03 landed the ADR-0033 amendment (#995), which also settles the pending-login store's home (L3-9); L3-1
+  and L3-9 are closed. L3-2 to L3-8 stay unstaged.
+  [keep: open_item — L3-2 to L3-8 are undecided]
+- **Login cancellation at the callback (PLAN-03 landing L3-1, 2026-12-14, minor).** `take` consumes the pending login on
+  reference and binding alone, before `state` is checked, so a cross-site page can cancel a login in flight. Not
+  documented, and the API cannot check `state` first. Bears on PLAN-08. Also minor: the saturation `WARN` recurs per
+  freed slot, and each refused start scans the whole store. Details in `landings/PLAN-03.md`.
+  [keep: open_item — waits for the operator's word]
+- **Incomplete landing record of PLAN-03** (`pending-authorization-store-015.md`): `unresolved_review_threads`,
+  `review_body_findings_total` and `_handled` were `unknown`; a `review-gate` re-read on 2026-12-14 gives 0 / 0 / 0.
+  Settled; retire at the next cleanup.
 - **Layer-3 defects of PLAN-02 and PLAN-11, reported to the operator (2026-12-10).** Staged only on the operator's word.
   **PLAN-11 L3-1 (major):** `TokenLifecycleManager.java:845` refreshes with the configured resources, not the ones the session
   was authorized with. **PLAN-02 L3-1 (major, pre-existing parser behaviour):** `StepUpChallengeParser.java:125-135` drops a
   non-numeric or overflowing `max_age`, so verification accepts any authentication age. **PLAN-02 L3-2:** the back-channel
   logout IT delivers logout tokens over plain HTTP against `AGENTS.md:518`; the operator has not been asked that on its own.
   Minors and the missing parity test (PLAN-02 L2-1) are in the landing records.
+  [keep: open_item — waits for the operator's word]
 
 Digest of the settled entries (`history.md:312-367`):
 
@@ -546,6 +549,7 @@ checked (PLAN-16 claim verdict).
 
   Trigger to revisit the parked items: the gateway spike (stage 1) lands, or a second native consumer
   appears.
+  [keep: open_item — parked items with their own revisit trigger]
 - **Java baseline stays 21** (operator question, 2026-11-23).
   - **Why:** nifi-extensions uses `token-sheriff-validation` (plus its `generators` test-jar) and runs
     inside NiFi. The official `apache/nifi` image ships JDK 21: `docker run apache/nifi:2.8.0 java

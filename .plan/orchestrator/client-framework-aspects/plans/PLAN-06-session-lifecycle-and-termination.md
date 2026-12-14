@@ -4,8 +4,10 @@ epic: client-framework-aspects
 workstream: WS-03
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
-> ⛔ This spec was staged BEFORE ADR-0033 (PLAN-01) was accepted, so re-ground it against the merged
-> ADR at outline. Wherever the ADR decides differently, the ADR wins and the plan re-scopes.
+> Re-grounded on ADR-0033 and `2b1f0996` (2026-12-14). Wherever the ADR decides differently from this
+> spec, the ADR wins. The "disposition table" and "logout step" below are PLAN-04's two new engine
+> requirements; their ids are whatever PLAN-04 allocated (not CLIENT-32 and -33, which are now other
+> requirements).
 
 ## Objective
 
@@ -13,11 +15,11 @@ Add to `token-sheriff-session` the operations that end or renew a session.
 
 - **SESSION-4.** A completed login ends the session whose handle the browser presented, before it
   creates the new one.
-- **SESSION-5.** Refresh near expiry, one refresh per session at a time, with back-off. The disposition
-  follows the published CLIENT-32 table (PLAN-04). Groups and identity values are taken from a refreshed
-  ID token when there is one.
-- **SESSION-6.** RP-initiated logout destroys the session first and then runs the CLIENT-33 logout step
-  (PLAN-04). A back-channel logout ends the sessions the CLIENT-35 selector names (PLAN-02) and revokes
+- **SESSION-5.** Refresh near expiry, with back-off, through `TokenLifecycleManager` (ADR-0033 Q5),
+  which already does single-flight and applies the disposition table. Groups and identity values are
+  taken from a refreshed ID token when there is one.
+- **SESSION-6.** RP-initiated logout destroys the session first and then runs the logout step
+  (PLAN-04), which revokes the refresh token, then the access token. A back-channel logout ends the sessions the CLIENT-35 selector names (PLAN-02) and revokes
   nothing. The store is per process; a boot notice states this, as ADR-0033 decides.
 - **SESSION-7.** Every end of a session publishes one framework-neutral event carrying the session
   identity and the cause: logout, back-channel, expiry, bound, replaced by a login, or refresh.
@@ -29,16 +31,20 @@ cause enum of SESSION-7 is new design: API Sheriff's listener has no cause.
 
 ## Deliverables
 
-1. **SESSION-4 and SESSION-6 termination paths.** Login-replaces-session, RP-initiated logout over
-   CLIENT-33, back-channel termination over the CLIENT-35 selector, and the per-process boot notice.
+1. **SESSION-4 and SESSION-6 termination paths.** Login-replaces-session, RP-initiated logout over the
+   logout step, back-channel termination over the shipped CLIENT-35 selector
+   (`BackChannelLogoutHandler`; extract only the session lookup and ending from API Sheriff's
+   `BackchannelLogoutReceiver`, never token validation), and the per-process boot notice.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-null-safety, pm-dev-java-cui:cui-logging
    - Persona: implementer
 2. **SESSION-5 refresh coordination.**
-   - Single-flight per session; a bounded back-off map (API Sheriff caps it at 10,000 entries); a bounded
-     number of concurrent revocations (API Sheriff: 64).
-   - The disposition comes from the CLIENT-32 table, never a local switch. Identity values are taken
-     from the refreshed ID token, which must have passed `RefreshResultVerifier` with the session's
-     subject bound.
+   - Refresh through `TokenLifecycleManager.refresh`, with `StoredToken.subject` set to the session's
+     `sub`, which is what binds the refreshed ID token. No second single-flight, disposition or
+     revocation path in the module.
+   - The module adds a bounded back-off map (API Sheriff caps it at 10,000 entries). When a refresh
+     clears the `TokenStore` entry, it ends the session and publishes the SESSION-7 event.
+   - `refresh()` is plain-bearer only, so a DPoP session (ADR-0033 Q9) fails closed: at outline, state
+     the DPoP route (`applyRefresh` with the binding) or exclude DPoP sessions explicitly.
    - The scope-driven refresh leg is API Sheriff's gateway concern; leave it out.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-null-safety, pm-dev-java-cui:cui-logging
    - Persona: implementer
@@ -65,8 +71,8 @@ cause enum of SESSION-7 is new design: API Sheriff's listener has no cause.
 - `./mvnw -pl token-sheriff-session -am verify` is green.
 - SESSION-4 to SESSION-7 are covered by tests that fail at the PLAN-05 merge commit, where these
   operations do not exist.
-- The module consumes CLIENT-32, CLIENT-33 and CLIENT-35 rather than re-implementing them: no
-  `switch` over `RefreshFailureClassification.Kind` in the module.
+- The module consumes the disposition table, the logout step and CLIENT-35 rather than re-implementing
+  them: no `switch` over `RefreshFailureClassification.Kind` in the module.
 - The pull request's open Sonar read at the head lists zero new-code issues and zero hotspots left to
   review, with the rules left open named. A failed read is recorded as `unknown`, never as `0`.
 
@@ -84,17 +90,17 @@ cause enum of SESSION-7 is new design: API Sheriff's listener has no cause.
 ## Claim Labels
 
 - OBSERVED: API Sheriff's refresh coordinator implements single-flight (`inFlight` map), a 5 s back-off (`PRE_REDEMPTION_RETRY_BACKOFF`), `MAX_BACKOFF_ENTRIES = 10_000`, and `MAX_CONCURRENT_REVOCATIONS = 64` — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/refresh/TokenRefreshCoordinator.java` § lines 206-232 (leaf report).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `TokenRefreshCoordinator.java` § `inFlight` l.344; PRE_REDEMPTION_RETRY_BACKOFF=5s l.284; MAX_BACKOFF_ENTRIES=10_000 l.303; MAX_CONCURRENT_REVOCATIONS=64 l.310 (lines drifted from 206-232)
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: TokenRefreshCoordinator inFlight, 5 s, 10000, 64
 - OBSERVED: API Sheriff's `SessionEndListener` has only `sessionEnded(String sessionId)` — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/session/SessionEndListener.java` § line 40 (orchestrator grep 2026-11-23).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `SessionEndListener.java` l.40 declares only `void sessionEnded(String sessionId)`
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: SessionEndListener.sessionEnded(String) only
 - OBSERVED: API Sheriff's callback destroys the presented session before binding the new one — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/reserved/CallbackEndpoint.java` § lines 516-518 (leaf report).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `CallbackEndpoint.java` Javadoc l.123-132; `sessionBinding.destroy(previous.get())` l.697 before `bind` l.702 (drifted from 516-518)
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: CallbackEndpoint destroys previous then binds
 - OBSERVED: Audit Notary never refreshes and does not end the browser's previous session on login — read at `Audit-Notary/audit-notary/src/main/java/de/cuioss/notary/audit/security/LoginService.java` § `complete` (leaf report).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary `LoginService.complete` l.203-228 takes no presented session and never ends one; no refresh path
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: LoginService.complete takes no presented session; no refresh
 - HYPOTHESIS: CLIENT-32, CLIENT-33 and CLIENT-35 have landed in the shapes PLAN-02 and PLAN-04 specify — confirm/refute at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/` and `.../logout/` § the published types (verify-at-outline).
-  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: the CLIENT-32/33/35 shapes are specified by PLAN-02/PLAN-04, which have not landed
+  - verdict: contradicted | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: yes | evidence: CLIENT-35 landed, PLAN-04 types have not, CLIENT-32/33 are now other requirements; spec re-scoped
 - Verify-first clause: re-ground against the merged ADR-0033 and the landed PLAN-02 and PLAN-04 before scoping.
-  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause against ADR-0032 and landed PLAN-02/PLAN-04; not a code claim
+  - verdict: unverifiable | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: instruction, not a code claim
 
 ## Expected Surface
 
