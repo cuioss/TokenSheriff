@@ -32,9 +32,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.Optional;
 import java.util.logging.LogRecord;
 
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Shared fixture for the wired test classes that pin how {@link TokenLifecycleManager} carries out the
