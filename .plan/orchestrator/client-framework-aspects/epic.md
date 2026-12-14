@@ -33,8 +33,8 @@ refresh, session bounds and per-source fairness, all of which API Sheriff harden
 This epic gives Token Sheriff those framework aspects, so that no consumer re-implements a protocol or
 session rule:
 
-- **Part A:** five engine seams in `token-sheriff-client` (CLIENT-34 and -35 shipped; the pending-authorization
-  store, the refresh disposition table and the logout step are staged and take the next free ids from CLIENT-37).
+- **Part A:** five engine seams in `token-sheriff-client` (CLIENT-34, -35 and, for the pending-authorization store,
+  -37 shipped; the refresh disposition table and the logout step are staged and take the next free ids from CLIENT-38).
 - **Part B:** a framework-neutral `token-sheriff-session` module.
 - **Part C:** a Quarkus extension, `token-sheriff-bff-quarkus`.
 
@@ -87,7 +87,9 @@ claims did not hold.
 - **Cleanup of 2026-12-14:** PLAN-03 to PLAN-10 were re-grounded at `2b1f0996` against ADR-0033 (61 claims stamped,
   stale requirement ids replaced, the browser-bound pending login added to PLAN-03, PLAN-08 and PLAN-09; PLAN-03 also
   amends ADR-0033).
-- **PLAN-03, PLAN-04:** ready. They share several files, so run one after the other.
+- **PLAN-03** shipped 2026-12-14 (#995, `CLIENT-37`, `landings/PLAN-03.md`). **PLAN-04** is unblocked by it.
+- **Release 0.9.11 is not tagged yet (latest tag 0.9.10, 2026-12-14)** and `main` now carries PLAN-03, which was
+  planned for a later release: a 0.9.11 cut from `main` includes it.
 - **PLAN-10:** ⛔ before it is emitted the operator decides one conflict: ADR-0033's CI mitigation lets only the BFF
   login IT join the integration-test module, while the spec's suite is wider. The spec header states it.
 - **PLAN-05 to PLAN-07:** the new module `token-sheriff-session/` does not exist yet, so the surface
@@ -336,6 +338,15 @@ claims did not hold.
   tooling findings from this epic's landings that had no message. The 2026-11-24 standing rule applies unchanged: a
   finding about a bundle this repository does not own is routed there, not held.
 
+- 2026-12-14 — **PLAN-03 candidate lessons disposed (14 messages from `pending-authorization-store`).**
+  - Routed to `/home/oliver/git/plan-marshall`'s `lessons-routing` inbox under the 2026-11-24 standing rule
+    (uncommitted there until that repository's own `land`): `-001` → `client-framework-aspects-073`, `-002` → `-074`,
+    `-003` → `-075`, `-007` → `-076`, `-010` → `-077`, `-011` → `-078`, `-012` → `-079`, `-013` → `-080`,
+    `-014` → `-081`.
+  - Promoted to this repository's lessons store (component `token-sheriff-client`): `-004` → `2026-12-14-14-001`,
+    `-005` → `2026-12-14-14-002`, `-006` → `2026-12-14-14-003`, `-008` → `2026-12-14-14-004`.
+  - Discarded: `-009` (the `put` contract omitted a case; recurrence of `2026-12-08-08-002`).
+
 ## Consumer hand-off notes
 
 Nothing here is staged. Each note goes to the consumer's own repository once the named release exists.
@@ -372,6 +383,9 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   `IdTokenClaimProjection` (650 lines) and their tests are replaced by SESSION-10. The gateway keeps only
   its reserved-path registration and renders SESSION-10's framework-neutral outcome in its own pipeline.
   The `oidc.user_info.*` keys map onto SESSION-10's configuration.
+- **API Sheriff and Audit Notary, pending logins (PLAN-03, #995), once a release carries `CLIENT-37`:**
+  `bff/pending/` and `LoginTransactions` → `PendingAuthorizationStore`. ⚠ The application supplies the source key
+  (IPv6 as its /64) and a secret binding value in a cookie (`SameSite=None; Secure` for `form_post`).
 - **Audit Notary, after Part C:** `web/SessionResource` shrinks to a `SessionViewContributor` (rights,
   pseudonym, first-login flag). The polled session view then stops renewing the session.
 - **API Sheriff, later:** move onto `token-sheriff-session` once Part B is released. ADRs 0018, 0043,
@@ -455,9 +469,17 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   single-consumer test applied to one module only, a log-range decision that does not match `LogMessages.adoc` (one prefix per
   module), and the unnamed host of the pending-login store's threat. Details with `file:line` in `landings/PLAN-01.md`.
   **Operator decision (2026-12-14):** for L3-1, amend the ADR and the specs. The requirement is in PLAN-03, PLAN-08 and
-  PLAN-09; PLAN-03 carries the ADR-0033 amendment, which also settles the pending-login store's home (L3-9). L3-2 to
-  L3-8 stay unstaged.
-  [keep: open_item — the ADR amendment has not landed and L3-2 to L3-8 are undecided]
+  PLAN-09. PLAN-03 landed the ADR-0033 amendment (#995), which also settles the pending-login store's home (L3-9); L3-1
+  and L3-9 are closed. L3-2 to L3-8 stay unstaged.
+  [keep: open_item — L3-2 to L3-8 are undecided]
+- **Login cancellation at the callback (PLAN-03 landing L3-1, 2026-12-14, minor).** `take` consumes the pending login on
+  reference and binding alone, before `state` is checked, so a cross-site page can cancel a login in flight. Not
+  documented, and the API cannot check `state` first. Bears on PLAN-08. Also minor: the saturation `WARN` recurs per
+  freed slot, and each refused start scans the whole store. Details in `landings/PLAN-03.md`.
+  [keep: open_item — waits for the operator's word]
+- **Incomplete landing record of PLAN-03** (`pending-authorization-store-015.md`): `unresolved_review_threads`,
+  `review_body_findings_total` and `_handled` were `unknown`; a `review-gate` re-read on 2026-12-14 gives 0 / 0 / 0.
+  Settled; retire at the next cleanup.
 - **Layer-3 defects of PLAN-02 and PLAN-11, reported to the operator (2026-12-10).** Staged only on the operator's word.
   **PLAN-11 L3-1 (major):** `TokenLifecycleManager.java:845` refreshes with the configured resources, not the ones the session
   was authorized with. **PLAN-02 L3-1 (major, pre-existing parser behaviour):** `StepUpChallengeParser.java:125-135` drops a

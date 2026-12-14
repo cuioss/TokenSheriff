@@ -12,7 +12,7 @@ Publish two rules that each consumer re-derived, so that a session layer applies
 re-inventing them.
 
 Both are new requirements and take the next two free `CLIENT-*` ids at implementation time
-(`CLIENT-1..36` are taken at `2b1f0996`, and PLAN-03 takes one more). Below they are called the
+(`CLIENT-1..37` are taken at `cc2274c9`; PLAN-03 shipped `CLIENT-37`). Below they are called the
 **disposition table** and the **logout step**.
 
 **The disposition table publishes the refresh disposition.** It is a table mapping each
