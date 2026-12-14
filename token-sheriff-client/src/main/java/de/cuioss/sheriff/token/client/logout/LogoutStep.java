@@ -132,7 +132,9 @@ public class LogoutStep {
             ClientAuthentication auth) {
         try {
             revocationClient.revokeIfSupported(metadata, token, tokenTypeHint, auth);
-        } catch (RuntimeException e) {
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException e) {
             if (revocationFailureReported.compareAndSet(false, true)) {
                 LOGGER.warn(ClientLogMessages.WARN.LOGOUT_REVOCATION_FAILED, tokenTypeHint, e.getClass().getName());
             } else {

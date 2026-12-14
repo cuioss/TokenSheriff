@@ -263,15 +263,15 @@ public final class RefreshDisposition {
         return switch (outcome.kind()) {
             case PERSIST_FAILED -> rotated != null
                     ? new RefreshDisposition(SessionFate.ENDED, RevocationTarget.SUCCESSOR, LogLevel.WARN,
-                            ClientLogMessages.WARN.REFRESH_PERSIST_FAILED_QUARANTINE, rotated, Survivor.SUCCESSOR,
-                            null)
+                    ClientLogMessages.WARN.REFRESH_PERSIST_FAILED_QUARANTINE, rotated, Survivor.SUCCESSOR,
+                    null)
                     : new RefreshDisposition(SessionFate.KEPT, RevocationTarget.NONE, LogLevel.DEBUG, null, null,
-                            Survivor.PRESENTED, null);
+                    Survivor.PRESENTED, null);
             case SESSION_TERMINATED -> rotated != null
                     ? new RefreshDisposition(SessionFate.ENDED, RevocationTarget.SUCCESSOR, LogLevel.DEBUG, null,
-                            rotated, Survivor.SUCCESSOR, null)
+                    rotated, Survivor.SUCCESSOR, null)
                     : new RefreshDisposition(SessionFate.ENDED, RevocationTarget.PRESENTED, LogLevel.DEBUG, null,
-                            null, Survivor.PRESENTED, null);
+                    null, Survivor.PRESENTED, null);
         };
     }
 

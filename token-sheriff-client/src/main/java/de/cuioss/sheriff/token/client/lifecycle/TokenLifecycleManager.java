@@ -33,6 +33,7 @@ import de.cuioss.sheriff.token.commons.error.TokenSheriffException;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.tools.logging.CuiLogger;
+import de.cuioss.tools.logging.LogRecord;
 import org.jspecify.annotations.Nullable;
 
 import java.io.Serial;
@@ -1080,7 +1081,10 @@ public class TokenLifecycleManager {
             List<String> ownRefreshTokens, ProviderMetadata metadata, RevocationClient revocationClient,
             ClientAuthentication clientAuthentication) {
         switch (disposition.logLevel()) {
-            case WARN -> LOGGER.warn(disposition.logRecord().orElseThrow(), maskSessionId(sessionId));
+            case WARN -> {
+                LogRecord warnRecord = disposition.logRecord().orElseThrow();
+                LOGGER.warn(warnRecord, maskSessionId(sessionId));
+            }
             case DEBUG -> LOGGER.debug("Refresh disposition for session %s: %s", maskSessionId(sessionId),
                     disposition);
             case NONE -> {
