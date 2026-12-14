@@ -185,5 +185,17 @@ public class LogoutStep {
         private static LogoutResult none() {
             return new LogoutResult(Optional.empty(), Optional.empty());
         }
+
+        /**
+         * Renders the result without its values: the redirect URL carries the ID token as
+         * {@code id_token_hint} and the session-bound {@code state}, so only their presence is shown.
+         *
+         * @return a redacted string representation carrying no token or state value
+         */
+        @Override
+        public String toString() {
+            return "LogoutResult[redirect=" + (redirect.isPresent() ? "<redacted>" : "empty")
+                    + ", state=" + (state.isPresent() ? "<redacted>" : "empty") + "]";
+        }
     }
 }

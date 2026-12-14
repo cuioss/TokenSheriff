@@ -257,6 +257,19 @@ class LogoutStepTest {
     }
 
     @Test
+    @DisplayName("Should render neither the ID token nor the state in the result's string form")
+    void shouldRedactResultInToString() {
+        LogoutResult result = step().logout(bundle(), metadata, auth(), REGISTERED_REDIRECT, null);
+
+        String rendered = result.toString();
+
+        assertAll("redaction",
+                () -> assertFalse(rendered.contains(idToken), "the ID token in the redirect must not be rendered"),
+                () -> assertFalse(rendered.contains(result.state().orElseThrow()), "the state must not be rendered"),
+                () -> assertTrue(rendered.contains("<redacted>"), "the values' presence stays visible"));
+    }
+
+    @Test
     @DisplayName("Should reject null construction and logout arguments")
     void shouldRejectNullArguments() {
         var revocationClient = new RevocationClient(config);

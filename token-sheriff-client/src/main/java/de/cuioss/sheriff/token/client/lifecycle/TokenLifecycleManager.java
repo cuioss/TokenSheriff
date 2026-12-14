@@ -130,7 +130,8 @@ import java.util.concurrent.locks.ReentrantLock;
  *       orphaned-successor path. A caller that moves a bundle to a new session id by removing and
  *       re-storing it while a refresh of the old id is in flight therefore sees that token revoked.</li>
  *   <li><em>Saving the refreshed bundle failed</em> — {@link #applyRefresh} threw an unchecked exception
- *       other than {@link IllegalStateException}. When the authorization server rotated, the presented
+ *       other than {@link IllegalStateException} and {@link RefreshTokenFamilyRevokedException}, which is
+ *       reuse and is handled as such. When the authorization server rotated, the presented
  *       token is burned and the successor was not kept, so {@code TokenSheriffClient-118} is logged, the
  *       successor is revoked best effort and a clear is attempted that also removes a bundle holding the
  *       successor (a save that partly landed) while still sparing one holding any other token. When it did
@@ -627,7 +628,8 @@ public class TokenLifecycleManager {
      *       successor is revoked when the server rotated, otherwise the presented token, and a clear is
      *       attempted; the method then returns empty. A caller that moves a bundle to a new session id by
      *       removing and re-storing it during the refresh sees that token revoked.</li>
-     *   <li>The save failed with an unchecked exception other than {@link IllegalStateException}: after a
+     *   <li>The save failed with an unchecked exception other than {@link IllegalStateException} and
+     *       {@link RefreshTokenFamilyRevokedException} (reuse, handled as above): after a
      *       rotation the successor is revoked, {@code TokenSheriffClient-118} is logged and a clear is
      *       attempted that also removes a stored bundle holding the successor; without a rotation nothing
      *       is revoked or cleared. The save failure is rethrown, subject to the cleanup bound below.</li>
@@ -965,13 +967,22 @@ public class TokenLifecycleManager {
                         revocationClient, clientAuthentication);
             }
             throw rejected;
+        } catch (RefreshTokenFamilyRevokedException reuse) {
+            // applyRefresh's own family advance refused the redemption as a replay (a stale re-store of a
+            // superseded token landed during the exchange). That is reuse, not a failed save, so it takes
+            // the reuse path and no row of the disposition table. applyRefresh has already cleared the
+            // session and, having no revocation client, leaves revoking to this caller.
+            revokeReusedFamily(sessionId, metadata, presentedRefreshToken, rotatedSuccessor(rotation),
+                    revocationClient, clientAuthentication);
+            throw reuse;
         }
         // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException persistFailure) {
             // Deliberate broad catch: applyRefresh is public and overridable and writes through the
-            // TokenStore SPI, whose update declares no throws, so any unchecked failure is a failed save.
-            // IllegalStateException is the binding refusal above and is not a save failure. The table
-            // decides what the unwritten result owes the session; the failure itself is rethrown.
+            // TokenStore SPI, whose update declares no throws, so any other unchecked failure is a failed
+            // save. IllegalStateException is the binding refusal and the family refusal is reuse, both
+            // handled above. The table decides what the unwritten result owes the session; the failure
+            // itself is rethrown.
             RefreshDisposition.WriteOutcome persistFailed =
                     RefreshDisposition.WriteOutcome.persistFailed(rotatedSuccessor(rotation));
             applyDisposition(RefreshDisposition.dispose(persistFailed), sessionId, presentedRefreshToken,

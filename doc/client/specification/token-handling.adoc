@@ -289,7 +289,8 @@ at the authorization server with no session holding it:
   that token revoked.
 
 * *Save failed.* `applyRefresh` threw an unchecked exception other than `IllegalStateException` (which is
-  the binding refusal, not a save failure). After a rotation the presented token is burned and the
+  the binding refusal, not a save failure) and `RefreshTokenFamilyRevokedException` (which is reuse: the
+  replayed token and then the successor are revoked, as for any reuse detected in `refresh()`). After a rotation the presented token is burned and the
   successor was not kept, so `TokenSheriffClient-118` is logged, the successor is revoked and a clear is
   attempted that also removes a stored bundle holding the successor (a save that partly landed) while
   sparing one that holds any other token. Without a rotation the stored bundle is still usable, and

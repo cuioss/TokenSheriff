@@ -1171,7 +1171,8 @@ authorization server with no session holding it.
   landed) while sparing one that holds any other token; an exchange that did not rotate MUST revoke and
   clear nothing. The save failure MUST be rethrown unless the cleanup throws.
 
-The refreshed-ID-token, binding and reuse refusals keep their own paths and are not rows of this table.
+The refreshed-ID-token, binding and reuse refusals keep their own paths and are not rows of this table. That
+includes a reuse refusal raised by `applyRefresh`, which MUST be handled as reuse and not as a failed save.
 
 *A deliberate difference from API Sheriff.* API Sheriff ends the session and revokes the presented token
 on a redemption that did not burn it (its ADR-0046). The table MUST NOT adopt that: a redemption that did

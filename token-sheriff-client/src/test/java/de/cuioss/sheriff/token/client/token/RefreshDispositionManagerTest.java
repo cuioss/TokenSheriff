@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.client.token;
 
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
+import de.cuioss.sheriff.token.client.dpop.ConstraintBinding;
 import de.cuioss.sheriff.token.client.flow.InvalidScopeException;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
@@ -46,6 +47,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.logging.LogRecord;
@@ -329,6 +331,42 @@ class RefreshDispositionManagerTest extends RefreshTestSupport {
                 () -> assertEquals(presented, manager.get(session).orElseThrow().refreshToken(),
                         "a store that cannot remove keeps its entry"),
                 () -> assertTrue(revocationClient.revoked(successor), "the revocation ran before the clear"));
+    }
+
+    // --- a family refusal from the apply is reuse, not a failed save ---
+
+    @Test
+    @DisplayName("Reuse refused by the apply: both tokens revoked and reuse logged, not WARN 118")
+    void reuseRefusedByApplyIsNotASaveFailure() {
+        String newerRefreshToken = Generators.letterStrings(41, 50).next();
+        var manager = new TokenLifecycleManager(new ScriptedStore(), new RefreshScheduler()) {
+            @Override
+            public Optional<StoredToken> applyRefresh(String sessionId, @Nullable String baseRefreshToken,
+                    String newAccessToken, @Nullable String newRefreshToken, @Nullable Instant newExpiresAt,
+                    @Nullable ConstraintBinding refreshedBinding, @Nullable String refreshedSubject,
+                    @Nullable String newIdToken) {
+                // A newer grant supersedes the presented token, then a stale re-store brings it back.
+                store(sessionId, bearerBundle(newerRefreshToken, null));
+                store(sessionId, bearerBundle(presented, null));
+                return super.applyRefresh(sessionId, baseRefreshToken, newAccessToken, newRefreshToken,
+                        newExpiresAt, refreshedBinding, refreshedSubject, newIdToken);
+            }
+        };
+        manager.store(session, bearerBundle(presented, null));
+        respondRotating(successor);
+
+        assertThrows(RefreshTokenFamilyRevokedException.class, () -> refresh(manager));
+
+        String persistFailedId = ClientLogMessages.WARN.REFRESH_PERSIST_FAILED_QUARANTINE.resolveIdentifierString();
+        assertAll(
+                () -> assertTrue(manager.get(session).isEmpty(), "the session is cleared"),
+                () -> assertTrue(revocationClient.revoked(presented), "the replayed token is revoked"),
+                () -> assertTrue(revocationClient.revoked(successor), "the successor is revoked"),
+                () -> assertTrue(TestLoggerFactory.getTestHandler().getRecords().stream()
+                                .noneMatch(logRecord -> String.valueOf(logRecord.getMessage()).contains(persistFailedId)),
+                        "reuse is not reported as a failed save"));
+        assertWarn(ClientLogMessages.WARN.REFRESH_REUSE_REVOCATION.resolveIdentifierString());
+        assertNoTokenLogged();
     }
 
     // --- helpers ---
