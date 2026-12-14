@@ -58,7 +58,7 @@ class InMemoryPendingAuthorizationStoreConcurrencyTest {
 
     private static InMemoryPendingAuthorizationStore store(int maxPerSource) {
         return new InMemoryPendingAuthorizationStore(new PendingAuthorizationLimits(
-                PendingAuthorizationLimits.DEFAULT_LIFETIME, maxPerSource, PendingAuthorizationLimits.MIN_MAX_TOTAL),
+                        PendingAuthorizationLimits.DEFAULT_LIFETIME, maxPerSource, PendingAuthorizationLimits.MIN_MAX_TOTAL),
                 Clock.systemUTC());
     }
 
@@ -171,7 +171,7 @@ class InMemoryPendingAuthorizationStoreConcurrencyTest {
         List<List<String>> perSource = race(starters);
 
         perSource.forEach(stored -> assertAll("one source",
-                () -> assertTrue(store.take(stored.get(0), BINDING).isEmpty(), "oldest evicted"),
+                () -> assertTrue(store.take(stored.getFirst(), BINDING).isEmpty(), "oldest evicted"),
                 () -> assertTrue(store.take(stored.get(1), BINDING).isEmpty(), "next oldest evicted"),
                 () -> assertTrue(store.take(stored.get(2), BINDING).isPresent(), "second newest kept"),
                 () -> assertTrue(store.take(stored.get(3), BINDING).isPresent(), "newest kept")));

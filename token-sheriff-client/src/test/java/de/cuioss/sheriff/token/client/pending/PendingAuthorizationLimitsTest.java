@@ -58,8 +58,8 @@ class PendingAuthorizationLimitsTest {
     @DisplayName("Should state the CLIENT-37 floors and ceilings")
     void shouldStateFloorsAndCeilings() {
         assertAll("bounds",
-                () -> assertEquals(Duration.ofMinutes(1), MIN_LIFETIME, "lifetime floor"),
-                () -> assertEquals(Duration.ofMinutes(15), MAX_LIFETIME, "lifetime ceiling"),
+                () -> assertEquals(1, MIN_LIFETIME.toMinutes(), "lifetime floor"),
+                () -> assertEquals(15, MAX_LIFETIME.toMinutes(), "lifetime ceiling"),
                 () -> assertEquals(1, MIN_MAX_PER_SOURCE, "per-source floor"),
                 () -> assertEquals(10_000, MAX_MAX_PER_SOURCE, "per-source ceiling"),
                 () -> assertEquals(100, MIN_MAX_TOTAL, "total floor"),

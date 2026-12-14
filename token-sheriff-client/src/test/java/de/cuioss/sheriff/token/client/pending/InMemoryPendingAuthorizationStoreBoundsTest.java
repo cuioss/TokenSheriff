@@ -77,7 +77,7 @@ class InMemoryPendingAuthorizationStoreBoundsTest {
         String newer = store.put("source-a", BINDING, FlowContext.create(REDIRECT_URI));
 
         assertAll("per-source eviction order",
-                () -> assertTrue(store.take(own.get(0), BINDING).isEmpty(), "the oldest entry is evicted first"),
+                () -> assertTrue(store.take(own.getFirst(), BINDING).isEmpty(), "the oldest entry is evicted first"),
                 () -> assertTrue(store.take(own.get(1), BINDING).isEmpty(), "then the next oldest"),
                 () -> assertTrue(store.take(own.get(2), BINDING).isPresent(), "the youngest older entry is kept"),
                 () -> assertTrue(store.take(newest, BINDING).isPresent(), "the first new entry is stored"),
