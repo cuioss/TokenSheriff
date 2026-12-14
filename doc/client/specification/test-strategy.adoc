@@ -247,7 +247,9 @@ test asserts rejection:
 | xref:../threat-model.adoc#T-LOGOUT[T-LOGOUT]
 | No dispatcher: the engine makes no end-session HTTP call. The tests assert the end-session
   redirect it builds (`id_token_hint`, the exact registered `post_logout_redirect_uri`,
-  `state`); the revocation of held tokens is covered by the revocation and lifecycle tests.
+  `state`); the revocation of held tokens is covered by the revocation and lifecycle tests, and
+  `LogoutStepTest` drives the logout step against a revocation endpoint that refuses every request:
+  the logout completes, both revocations are attempted and no token value is logged.
 
 | xref:../threat-model.adoc#T-REFRESH-IDENTITY[T-REFRESH-IDENTITY]
 | `RefreshResultVerifierAdversarialTest` drives refreshed ID tokens carrying a substituted `sub`, a
@@ -736,6 +738,32 @@ an isolated-component or server-capability test alone does not qualify the row a
   source at its own bound never refused while other sources compete for the full store.
   `ClientNativeRuntimeInitializationTest`: the store is run-time initialized
 | — (an engine seam with no OP interaction; it is intended for the session and BFF layers) | all
+
+| xref:../requirements.adoc#CLIENT-38[CLIENT-38] | T-REFRESH-REFUSAL, T-REFRESH-THEFT
+| `RefreshDispositionTest`: every row of the table — session fate, revocation target, surviving token
+  and log record — for each refusal kind and both write outcomes, the token to revoke resolved against
+  the presented token, a `null` or blank presented token refused, a blank successor refused, and the
+  string forms carrying no token. `RefreshRedemptionTest`: the surviving token of a rotated, a
+  non-rotated and an unverifiable redemption. `RefreshDispositionManagerTest`: on the wired
+  `TokenLifecycleManager`, the preserved refusal rows, a session removed during the refresh (the
+  successor or the presented token revoked, a newer grant spared) and a failed save (after a rotation
+  `TokenSheriffClient-118`, the successor revoked and a partly landed save cleared; without a rotation
+  nothing revoked or cleared; the save failure rethrown)
+| — (the refusal paths against Keycloak stay with `RefreshErrorPathSpecIT`; the write outcomes need a
+  failing or emptied store, which a real OP cannot cause) | all
+
+| xref:../requirements.adoc#CLIENT-39[CLIENT-39] | T-LOGOUT
+| `LogoutStepTest`: the refresh token revoked before the access token with their hints, no refresh
+  revocation for a bundle without one, a failure of the first revocation not skipping the second, the
+  first failure of an instance logged as `TokenSheriffClient-119` and later ones at `DEBUG` only, an
+  unchecked exception of an overriding `revoke` caught, no token in any log record, no call without a revocation endpoint, the redirect built only with an end-session
+  endpoint, an ID token and a redirect URI, the supplied or a generated state reported, an unbuildable
+  redirect yielding none, and `null` arguments refused. `EndSessionFlowTest`: `generateState()` gives
+  distinct base64url values of 32 bytes
+| `LogoutStepSpecIT`: Keycloak revokes both tokens and then refuses a refresh with the revoked
+  refresh token; it answers the end-session redirect with a `302` to the post-logout redirect URI
+  carrying the generated or supplied state; a failing revocation endpoint still yields a completed
+  logout with its redirect; no redirect URI yields no redirect | all
 |===
 
 == Per-increment definition of done (test view)
@@ -765,8 +793,13 @@ complementary — no one of them subsumes another.
 | Gate | Scope | Fails the build when | Runs in CI
 
 | *Default-lane scoped gate*
-| The five refresh-path classes only: `flow.RefreshFlow`, `token.RotationResult`,
-  `token.RefreshTokenFamily`, `lifecycle.RefreshScheduler`, `lifecycle.InMemoryTokenStore`
+| The refresh-path classes only, named one by one in the `refresh-path-coverage-check` execution:
+  `flow.RefreshFlow`, `flow.RefreshRedemption`, `flow.RefreshFailureClassification`,
+  `flow.CredentialRejectedException`, `flow.RedeemedResponseException`,
+  `flow.RedeemedScopeRefusalException`, `flow.RedeemedValidationRefusalException`,
+  `flow.RedeemedIdentityRefusalException`, `flow.RefreshResultVerifier`, `token.RotationResult`,
+  `token.RefreshTokenFamily`, `token.RefreshTokenFamilyRevokedException`,
+  `lifecycle.RefreshScheduler`, `lifecycle.InMemoryTokenStore`, `lifecycle.RefreshDisposition`
 | Any one of those classes drops below `BRANCH >= 0.80` or `INSTRUCTION >= 0.90`
 | *Yes* — bound in the always-active `<build><plugins>` section of
   `token-sheriff-client/pom.xml`, so it needs no profile flag
@@ -791,7 +824,7 @@ total refresh-path coverage wipeout still clears the bundle floor. The blind spo
 *granularity*, not threshold — hence a per-class rule over a named class list. The scoped gate and
 the SonarCloud gate answer different questions and neither replaces the other.
 
-*The scoped gate is not a module-wide quality bar.* It deliberately measures five classes. The
+*The scoped gate is not a module-wide quality bar.* It deliberately measures only the refresh-path classes listed above. The
 module-wide instruments remain the SonarCloud new-code gate and the opt-in `-Pcoverage` bundle
 rule; other classes in the module carry their own, lower coverage and are out of this gate's scope
 by design.

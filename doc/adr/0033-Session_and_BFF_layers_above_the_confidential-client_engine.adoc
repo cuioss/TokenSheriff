@@ -454,6 +454,33 @@ the 1.0 release, or as soon as one fires:
   round trip per seam fix, while the seams are still being designed. It stays the documented path once a
   trigger fires.
 
+=== Follow-up (2026-12-14): the logout step and the refresh disposition table
+
+Two engine seams that Q2 and Q5 depend on are now built in `token-sheriff-client`:
+
+* *The engine seam of Q2's logout step is `LogoutStep`* in the `logout` package
+  (xref:../client/requirements.adoc#CLIENT-39[CLIENT-39]). It takes the bundle the session layer has
+  already removed from its store, revokes the refresh token and then the access token best effort, never
+  throws on a revocation failure and builds the end-session redirect when one is possible. The session
+  module's logout calls it instead of carrying the rule itself.
+
+* *The refresh disposition Q5 reuses is published as one table*, `RefreshDisposition` in the `lifecycle`
+  package (xref:../client/requirements.adoc#CLIENT-38[CLIENT-38]), so a session that drives `RefreshFlow`
+  itself applies the same dispositions as `TokenLifecycleManager`.
+
+* *`TokenLifecycleManager.refresh` changes in two deliberate cases*, both rows of that table. When the
+  session was removed while a successful exchange was in flight, the live refresh token — the successor
+  after a rotation, the presented token otherwise — is now revoked best effort and a clear attempted.
+  When saving the refreshed bundle fails after a rotation, `TokenSheriffClient-118` is logged, the
+  successor is revoked best effort and a clear attempted; the save failure is still rethrown. Before,
+  both cases left a live refresh token at the authorization server unrevoked.
+
+* *API Sheriff's handling of a redemption that did not burn the presented token is not adopted.* Its
+  ADR-0046 ends the session and revokes the presented token in that case. The engine keeps the session
+  and revokes nothing, because the presented token is still usable
+  (xref:0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
+  API Sheriff moving onto the session module (Q5) therefore takes on this difference.
+
 == Consequences
 
 === Positive

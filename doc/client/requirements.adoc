@@ -1094,6 +1094,135 @@ engine.
 
 * Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] (Q3 limits, Q8 browser binding), https://www.rfc-editor.org/rfc/rfc9700#section-4.7[RFC 9700 §4.7] (CSRF), xref:threat-model.adoc#T-PENDING-EXHAUSTION[T-PENDING-EXHAUSTION], xref:threat-model.adoc#T-LOGIN-CSRF[T-LOGIN-CSRF].
 
+== Refresh-disposition and logout-step requirements
+
+_Engine seams for the session and BFF layers above the engine
+(xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]): what a
+refused or unwritable refresh owes the session, and the logout step that revokes a removed session's
+tokens. See xref:specification/token-handling.adoc#_refresh_disposition[Token handling — refresh
+disposition table] and xref:specification/step-up-and-logout.adoc#_logout_step[Step-up & logout —
+the logout step]._
+
+[#CLIENT-38]
+=== CLIENT-38: Published refresh disposition table
+
+The engine MUST publish what a refused or unwritable refresh owes the session as one public, immutable
+table, `RefreshDisposition`, so a caller that drives `RefreshFlow` itself — a session layer or a
+gateway — applies the dispositions the lifecycle manager (xref:#CLIENT-22[]) applies instead of
+re-deriving them. A row MUST answer four questions for one input: whether the session is kept or ended
+(`SessionFate`), which refresh token is revoked best effort (`RevocationTarget`: none, the presented
+token or the successor), which refresh token is still live at the authorization server before that
+revocation (the surviving token), and what is logged (nothing, `DEBUG`, or `WARN` with the catalogued
+record).
+
+*Inputs.* `dispose(RefreshFailureClassification)` MUST select the row for a refused exchange, as
+`RefreshFlow.classify` decides it. `dispose(WriteOutcome)` MUST select the row for a successful exchange
+whose result could not be written to the session: `WriteOutcome.persistFailed(successor)` when saving
+the refreshed bundle failed, and `WriteOutcome.sessionTerminated(successor)` when the session was
+removed while the exchange was in flight, each with the rotated successor, or `null` when the
+authorization server did not rotate. `tokenToRevoke(presented)` and `survivingRefreshToken(presented)`
+MUST resolve the concrete tokens for the refresh token the exchange presented, and MUST refuse a `null`
+or blank presented token.
+
+*Rows.* The table MUST hold exactly these rows:
+
+[cols="2,1,1,1,1", options="header"]
+|===
+| Input | Session | Revoke | Surviving token | Log
+
+| `PRE_REDEMPTION` | kept | none | presented | `DEBUG`
+| `SCOPE_REFUSED` | kept | none | presented | `DEBUG`
+| `CREDENTIAL_REJECTED` | ended | none | none | `WARN` `TokenSheriffClient-114`
+| `REDEEMED`, rotated | ended | successor | successor | `WARN` `TokenSheriffClient-112`
+| `REDEEMED`, rotation unknown | ended | none | none | `WARN` `TokenSheriffClient-113`
+| `REDEEMED`, not rotated | kept | none | presented | nothing
+| Save failed, rotated | ended | successor | successor | `WARN` `TokenSheriffClient-118`
+| Save failed, not rotated | kept | none | presented | `DEBUG`
+| Session already removed, rotated | ended | successor | successor | `DEBUG`
+| Session already removed, not rotated | ended | presented | presented | `DEBUG`
+|===
+
+The `REDEEMED` rows MUST take their surviving token from
+`RefreshRedemption.survivingRefreshToken(presented)` — the successor when rotated, the presented token
+when not rotated, none when rotation is unknown — so that answer has one home.
+
+*Exhaustive dispatch.* The dispatch over `RefreshFailureClassification.Kind` MUST be exhaustive: a further
+constant fails to compile, and a separately compiled constant fails at run time with a `MatchException`
+instead of falling through to a row that keeps the session. Adding, removing or renaming a `Kind` constant
+MUST update, in the same change, the table and the refusal-kind and disposition tables of the
+xref:specification/token-handling.adoc#_refresh_refusal_classification[token-handling specification].
+
+*Use by the lifecycle manager.* `TokenLifecycleManager.refresh` MUST carry out the row of every refusal
+raised inside the exchange and of both write outcomes, and MUST keep no refusal dispatch of its own. The
+two write-outcome rows are deliberate: each revokes a refresh token that would otherwise stay live at the
+authorization server with no session holding it.
+
+* *Session removed during the refresh.* When the exchange succeeded but the session was removed while it
+  was in flight, the live refresh token the exchange left behind MUST be revoked best effort — the
+  successor when the authorization server rotated, otherwise the presented token — and a fail-closed clear
+  MUST be attempted, which still spares a newer grant. A newer grant the compare-and-set yielded to is not
+  a removed session and keeps the orphaned-successor path. A caller that moves a bundle to a new
+  session id by removing and re-storing it during a refresh of the old id therefore sees that token
+  revoked.
+
+* *Save failed.* When saving the refreshed bundle fails with an unchecked exception other than
+  `IllegalStateException`, a rotated exchange MUST log `TokenSheriffClient-118`, revoke the successor best
+  effort and attempt a clear that also removes a stored bundle holding the successor (a save that partly
+  landed) while sparing one that holds any other token; an exchange that did not rotate MUST revoke and
+  clear nothing. The save failure MUST be rethrown unless the cleanup throws.
+
+The refreshed-ID-token, binding and reuse refusals keep their own paths and are not rows of this table.
+
+*A deliberate difference from API Sheriff.* API Sheriff ends the session and revokes the presented token
+on a redemption that did not burn it (its ADR-0046). The table MUST NOT adopt that: a redemption that did
+not rotate leaves the presented token usable, so the session is kept and nothing is revoked
+(xref:../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
+
+*No token rendered.* A log record of the table and the `RefreshDisposition` and `WriteOutcome` string
+forms MUST NOT carry a token value; the string forms show only whether a successor is known. The table MUST expose no type of the engine's `internal` package.
+
+* Source: https://www.rfc-editor.org/rfc/rfc6749#section-6[RFC 6749 §6] (a new refresh token is optional), https://www.rfc-editor.org/rfc/rfc7009[RFC 7009], https://www.rfc-editor.org/rfc/rfc9700#section-4.14[RFC 9700 §4.14], xref:../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010], xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] (Q5), xref:threat-model.adoc#T-REFRESH-REFUSAL[T-REFRESH-REFUSAL], xref:threat-model.adoc#T-REFRESH-THEFT[T-REFRESH-THEFT].
+
+[#CLIENT-39]
+=== CLIENT-39: Logout step
+
+The engine MUST publish the logout step that
+xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q2 decides,
+`LogoutStep(RevocationClient, EndSessionFlow)`, so a session layer ends a session at the authorization
+server without re-implementing it. `logout(removed, metadata, auth, postLogoutRedirectUri, state)` MUST
+return a `LogoutResult` carrying the redirect, when one was built, and the state it carries.
+
+*Destroy locally first.* The step MUST take the `StoredToken` the caller has already removed from its
+store, so the local session is gone before any network call is made and nothing the step does, or fails
+to do, keeps it alive.
+
+*Refresh token first, then access token, best effort.* The step MUST revoke the refresh token, when the
+bundle carries a non-blank one, with the RFC 7009 hint `refresh_token`, and then the access token with the
+hint `access_token`, each through `RevocationClient.revokeIfSupported` (xref:#CLIENT-27[]). The two
+revocations MUST be independent: a failure of the first does not skip the second. Nothing is sent when the
+provider advertises no `revocation_endpoint`.
+
+*Never throws on a revocation failure.* A failed revocation MUST NOT propagate: the step catches the
+`TransportException` and any other unchecked exception an overriding `revoke` throws. The first failure of
+a step instance MUST log `TokenSheriffClient-119` at `WARN`; every later failure of the same instance logs
+at `DEBUG` only, through one latch per instance. A `null` removed bundle, metadata or client
+authentication MUST be refused with a `NullPointerException`.
+
+*Redirect or none.* The step MUST build the end-session redirect only when the metadata advertises an
+`end_session_endpoint`, the bundle carries an ID token and a post-logout redirect URI is given, through the
+unchanged `EndSessionFlow.buildLogoutRedirect` (xref:#CLIENT-13[]). The redirect MUST carry the supplied
+`state`, or, when none is supplied, one from `EndSessionFlow.generateState()` — 32 bytes from
+`SecureRandom`, base64url without padding — and the result MUST report the state used, so the caller binds
+it to the session and checks it with `EndSessionFlow.verifyPostLogoutState`. A redirect that cannot be
+built — an unregistered redirect URI, a non-TLS endpoint, a blank value — MUST yield no redirect and a
+`DEBUG` line, never an exception.
+
+*No token logged.* A log record or message of the step MUST NOT carry a token value: a revocation
+failure names the token type hint and the exception class only. The step is thread-safe; its only mutable state is
+the failure latch.
+
+* Source: https://www.rfc-editor.org/rfc/rfc7009[RFC 7009], https://openid.net/specs/openid-connect-rpinitiated-1_0.html[OpenID Connect RP-Initiated Logout 1.0], xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] (Q2), xref:../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010] (the engine's refresh-token handling the step ends), xref:threat-model.adoc#T-LOGOUT[T-LOGOUT].
+
 == Traceability
 
 Each requirement is threat-driven (xref:threat-model.adoc[threat model]), reflected in the
@@ -1139,6 +1268,8 @@ sourced xref:best-practices.adoc[best-practices] checklist, and realized in a sp
 | CLIENT-35 | T-LOGOUT (logout token mapped to the sessions it ends, refusals passed through, replay guarded by the validator) | step-up-and-logout, xref:specification/test-strategy.adoc#_traceability[test-strategy]
 | CLIENT-36 | T-PARAM-INTEGRITY (validated, separately encoded `resource` values), T-REFRESH-REFUSAL (`invalid_target` is scope-refused, never retried) | retrieval-flow, token-handling
 | CLIENT-37 | T-PENDING-EXHAUSTION (per-source own-oldest eviction, visible refusal at the total bound), T-LOGIN-CSRF (record bound to the starting browser) | xref:specification/retrieval-flow.adoc#_pending_authorization_store[retrieval-flow (pending-authorization store)]
+| CLIENT-38 | T-REFRESH-REFUSAL (one published row per refusal kind and write outcome, exhaustive dispatch), T-REFRESH-THEFT (the live successor revoked when the session ends) | xref:specification/token-handling.adoc#_refresh_disposition[token-handling (refresh disposition table)]
+| CLIENT-39 | T-LOGOUT (session destroyed locally first, refresh then access token revoked best effort, no token logged) | xref:specification/step-up-and-logout.adoc#_logout_step[step-up-and-logout (logout step)]
 |===
 
 [#former-identifiers]

@@ -279,13 +279,16 @@ unpaired-surrogate cases of the widened escape set); JSON string escaping is tes
 `JsonStringEscaperTest` in token-sheriff-validation (`validation.util`)
 
 |`lifecycle`
-|`ConstraintPreservationTest`, `RevocationClientTest`, `StorageIsolationTest`,
+|`ConstraintPreservationTest`, `RefreshDispositionTest` (every row of the published refresh
+disposition table, `CLIENT-38`), `RevocationClientTest`, `StorageIsolationTest`,
 `StoredTokenTest`, `TokenLifecycleManagerApplyRefreshTest`,
 `TokenLifecycleManagerFamilyEvictionTest`, `TokenStoreTest`
 
 |`logout`
 |`BackChannelLogoutHandlerTest` (back-channel logout session selector, `CLIENT-35`),
-`EndSessionFlowTest`, `LogoutOpenRedirectTest`, `PostLogoutRedirectAttackDatabaseTest`
+`EndSessionFlowTest` (including the generated logout state), `LogoutOpenRedirectTest`,
+`LogoutStepTest` (best-effort revocation, the `WARN` latch and the redirect of the logout step,
+`CLIENT-39`), `PostLogoutRedirectAttackDatabaseTest`
 
 |`pending`
 |`InMemoryPendingAuthorizationStoreBoundsTest` (per-source eviction, refusal at the total bound,
@@ -297,8 +300,10 @@ concurrent starts, take against eviction; `CLIENT-37`), `InMemoryPendingAuthoriz
 
 |`token`
 |`IdTokenValidationBridgeTest`, `RefreshAdversarialTest`, `RefreshConcurrencyTest`,
-`RefreshFamilyReseedTest`, `RefreshIdTokenValidationQuarantineTest`,
-`RefreshInFlightFailureTest`, `RefreshPostRedemptionQuarantineTest`, `RotationResultTest`,
+`RefreshDispositionManagerTest` (the lifecycle manager carrying out the disposition table,
+including both write outcomes, `CLIENT-38`), `RefreshFamilyReseedTest`,
+`RefreshIdTokenValidationQuarantineTest`, `RefreshInFlightFailureTest`,
+`RefreshPostRedemptionQuarantineTest`, `RotationResultTest` (including `grantedScopes()`),
 `RotationReuseDetectionTest`, `SubBindingValidatorTest`, `TokenResponseTest`,
 `UserInfoClientMalformedResponseTest`, `UserInfoClientTest`
 
@@ -518,7 +523,8 @@ with floors `BRANCH >= 0.80` and `INSTRUCTION >= 0.90`
 It sits in the module's always-active `<build><plugins>`, because the CI lane is an externally owned
 reusable workflow that cannot pass a profile flag. The `<includes>` list is the authoritative set of
 guarded classes and is maintained by hand, in dotted FQCN form (a nested class is `Outer.Inner`, never
-`Outer$Inner`).
+`Outer$Inner`). The published refresh disposition table, `lifecycle.RefreshDisposition`
+(`CLIENT-38`), is on the list: it decides what every refused or unwritable refresh owes the session.
 
 An include entry that matches no class makes the rule evaluate zero classes and report success
 (JaCoCo's `BundleChecker` invokes no limit), so a green build is no evidence the rule is bound.
@@ -611,8 +617,10 @@ application and identity provider. Package prefix: `de.cuioss.sheriff.token.inte
 `InsufficientScopeChallengeSpecIT` (`client`)
 
 |Client: logout
-|`LogoutSpecIT`, `BackChannelLogoutSpecIT` (back-channel logout session selector, `CLIENT-35`)
-(`client`)
+|`LogoutSpecIT`, `BackChannelLogoutSpecIT` (back-channel logout session selector, `CLIENT-35`),
+`LogoutStepSpecIT` (the logout step against real Keycloak: both tokens revoked, the revoked refresh
+token refused on a later refresh, the redirect answered with a `302` carrying the reported state,
+`CLIENT-39`) (`client`)
 
 |Client: UserInfo
 |`UserInfoSpecIT` (`client`)

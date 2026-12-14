@@ -9,7 +9,8 @@
 
 _Realizes xref:../requirements.adoc#CLIENT-12[CLIENT-12], xref:../requirements.adoc#CLIENT-13[CLIENT-13],
 xref:../requirements.adoc#CLIENT-17[CLIENT-17], xref:../requirements.adoc#CLIENT-31[CLIENT-31],
-xref:../requirements.adoc#CLIENT-34[CLIENT-34] and xref:../requirements.adoc#CLIENT-35[CLIENT-35].
+xref:../requirements.adoc#CLIENT-34[CLIENT-34], xref:../requirements.adoc#CLIENT-35[CLIENT-35] and
+xref:../requirements.adoc#CLIENT-39[CLIENT-39].
 See xref:../threat-model.adoc[Threat Model], xref:../best-practices.adoc[Best Practices] and
 xref:../architecture.adoc[Architecture]._
 
@@ -229,8 +230,12 @@ The engine drives the `end_session_endpoint` with:
 
 | `id_token_hint` | The held ID token, identifying the session to end.
 | `post_logout_redirect_uri` | A *pre-registered* value matched by *exact string comparison* — never pattern / prefix, to prevent an open redirect.
-| `state` | Session-bound, verified on return, as on the authorization request.
+| `state` | Session-bound, verified on return, as on the authorization request. `EndSessionFlow.generateState()` supplies one: 32 bytes from an instance `SecureRandom`, base64url-encoded without padding — the strength of the authorization-request `state`.
 |===
+
+`EndSessionFlow.buildLogoutRedirect` builds the redirect from these three values and refuses an
+unregistered `post_logout_redirect_uri`; `EndSessionFlow.verifyPostLogoutState` checks the returned
+`state` against the one bound to the session.
 
 === Revoking held tokens
 
@@ -239,6 +244,50 @@ leave live tokens behind. The engine revokes the access and refresh tokens throu
 `RevocationClient` back-channel call (RFC 7009, on the `cui-http` transport, `COMMONS-8`) and
 clears them from the server-side lifecycle
 (xref:token-handling.adoc[token handling], xref:../requirements.adoc#CLIENT-22[CLIENT-22]).
+
+=== [[_logout_step]] The logout step
+
+`LogoutStep` (package `logout`) is the published step a session layer calls to end a session at the
+authorization server (xref:../requirements.adoc#CLIENT-39[CLIENT-39],
+xref:../../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q2). It is
+built over a `RevocationClient` and an `EndSessionFlow`:
+
+[source,java]
+----
+LogoutStep step = new LogoutStep(revocationClient, endSessionFlow);
+LogoutStep.LogoutResult result =
+        step.logout(removed, metadata, clientAuthentication, postLogoutRedirectUri, state);
+----
+
+. *Destroy locally first.* `removed` is the `StoredToken` the caller has already taken out of its
+  store, for example with `TokenStore.remove`. The session is gone before the step makes any network
+  call, so nothing the step does, or fails to do, keeps it alive.
+
+. *Refresh token, then access token.* The step revokes the refresh token, when the bundle carries a
+  non-blank one, with the token type hint `refresh_token`, and then the access token with the hint
+  `access_token`, each through `RevocationClient.revokeIfSupported`. With no advertised
+  `revocation_endpoint` nothing is sent. Revoking the refresh token first means the call that ends the
+  grant is attempted even when the second one fails.
+
+. *Best effort, never thrown.* Each revocation runs on its own: a failure of the first does not skip the
+  second. The step catches the `TransportException` and any other unchecked exception an overriding
+  `revoke` throws. The first failure of a step instance logs `TokenSheriffClient-119` at `WARN`; every
+  later failure of the same instance logs at `DEBUG` only. A failure names the token type hint and the
+  exception class, never a token value.
+
+. *Redirect or none.* The step builds the end-session redirect through
+  `EndSessionFlow.buildLogoutRedirect` only when the metadata advertises an `end_session_endpoint`, the
+  bundle carries an ID token and `postLogoutRedirectUri` is given. It uses the supplied `state`, or one
+  from `EndSessionFlow.generateState()` when `state` is `null`. A redirect that cannot be built — an
+  unregistered redirect URI, a non-TLS endpoint, a blank value — yields no redirect and a `DEBUG` line,
+  never an exception.
+
+`LogoutResult` carries `redirect()` and `state()`, both `Optional`: both present when a redirect was
+built, both empty otherwise. The caller sends the browser to the redirect, binds the reported state to
+the browser session and checks it on the way back with `EndSessionFlow.verifyPostLogoutState`. A `null`
+removed bundle, metadata or client authentication is refused with a `NullPointerException`. The step is
+thread-safe; its only mutable state is the failure latch, and that latch is per instance, so a long-lived
+step reports one `WARN` for a failing revocation endpoint instead of one per logout.
 
 === Boundary: receivers are the BFF's concern
 
@@ -320,7 +369,9 @@ re-driven `acr` / `auth_time` verification. The session seams are covered by
 `StepUpResultVerifierSubjectBindingTest`, `StepUpResultVerifierStoredSessionTest` and
 `StepUpHandlerPushedTest`, and against a real Keycloak by `PushedStepUpSpecIT`; the back-channel
 logout selector by `BackChannelLogoutHandlerTest`, and against logout tokens Keycloak signs and
-delivers by `BackChannelLogoutSpecIT`. The full unit + integration coverage and the
+delivers by `BackChannelLogoutSpecIT`; the logout step by `LogoutStepTest`, and against a real
+Keycloak, which refuses a refresh with the revoked refresh token and answers the redirect, by
+`LogoutStepSpecIT`. The full unit + integration coverage and the
 `CLIENT-N` → threat → test traceability are specified in xref:test-strategy.adoc[Test strategy].
 
 == See also
