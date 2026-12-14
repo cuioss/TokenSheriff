@@ -22,7 +22,6 @@ import de.cuioss.sheriff.token.client.flow.RedeemedIdentityRefusalException;
 import de.cuioss.sheriff.token.client.flow.RedeemedValidationRefusalException;
 import de.cuioss.sheriff.token.client.flow.RefreshFailureClassification;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;
-import de.cuioss.sheriff.token.client.flow.RefreshRedemption;
 import de.cuioss.sheriff.token.client.flow.RefreshResultVerifier;
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
@@ -89,8 +88,10 @@ import java.util.concurrent.locks.ReentrantLock;
  * requested under the opt-in strict posture, or the successful response cannot be parsed at all — and
  * every one of those reaches {@link #refresh} before any {@link RotationResult} exists, so rotation
  * cannot be read off a result. The discriminator is instead
- * {@link RefreshFlow#classify(Throwable)}, which sorts every refusal into one of four dispositions
- * this class dispatches on in a switch that ends in a failing default arm:
+ * {@link RefreshFlow#classify(Throwable)}, which sorts every refusal into one of four kinds; this class
+ * does not decide what a kind owes the session itself but reads the row of the published
+ * {@link RefreshDisposition} table — whether the session is kept or ended, which token is revoked and
+ * what is logged — and carries it out:
  * <ul>
  *   <li>{@link RefreshFailureClassification.Kind#REDEEMED} — the server consumed the grant. The
  *       carried {@link de.cuioss.sheriff.token.client.flow.RefreshRedemption} says whether the
@@ -115,6 +116,26 @@ import java.util.concurrent.locks.ReentrantLock;
  *       and the client has no evidence that the presented token was rotated, so the session is kept;
  *       nothing is revoked or cleared, no retry is scheduled and no
  *       {@code WARN} is logged, because repeating the request would get the same answer.</li>
+ * </ul>
+ * <p>
+ * <strong>A successful exchange whose result cannot be written is dispatched through the same
+ * table</strong> ({@link RefreshDisposition.WriteOutcome}):
+ * <ul>
+ *   <li><em>The session was removed while the exchange was in flight</em> — {@link #applyRefresh} found no
+ *       bundle and returned empty. The session is over, so the live refresh token the exchange left
+ *       behind is revoked best effort — the successor when the authorization server rotated, the
+ *       presented token when it did not — and a fail-closed clear is attempted, which still spares a newer
+ *       grant. A newer grant the compare-and-set yielded to is not a terminated session: it keeps the
+ *       orphaned-successor path. A caller that moves a bundle to a new session id by removing and
+ *       re-storing it while a refresh of the old id is in flight therefore sees that token revoked.</li>
+ *   <li><em>Saving the refreshed bundle failed</em> — {@link #applyRefresh} threw an unchecked exception
+ *       other than {@link IllegalStateException}. When the authorization server rotated, the presented
+ *       token is burned and the successor was not kept, so {@code TokenSheriffClient-118} is logged, the
+ *       successor is revoked best effort and a clear is attempted that also removes a bundle holding the
+ *       successor (a save that partly landed) while still sparing one holding any other token. When it did
+ *       not rotate, the stored bundle is still usable and nothing is revoked or cleared. The original
+ *       exception is rethrown unless the cleanup throws, and a store that also fails on removal keeps its
+ *       entry.</li>
  * </ul>
  * <p>
  * <strong>Logout is fail-closed with no stale-read window.</strong> {@link #revokeAndClear} performs a
@@ -597,6 +618,19 @@ public class TokenLifecycleManager {
      *   <li>A refusal before the server processed the request, or a refusal of the requested scope
      *       ({@code invalid_scope}) before any grant was applied, leaves the session untouched.</li>
      * </ul>
+     * The refusals raised inside the exchange are dispatched through the published
+     * {@link RefreshDisposition} table rather than a switch of this class's own. The same table decides
+     * what a successful exchange owes the session when its result cannot be written:
+     * <ul>
+     *   <li>The session was removed while the exchange was in flight (the apply found no bundle): the
+     *       successor is revoked when the server rotated, otherwise the presented token, and a clear is
+     *       attempted; the method then returns empty. A caller that moves a bundle to a new session id by
+     *       removing and re-storing it during the refresh sees that token revoked.</li>
+     *   <li>The save failed with an unchecked exception other than {@link IllegalStateException}: after a
+     *       rotation the successor is revoked, {@code TokenSheriffClient-118} is logged and a clear is
+     *       attempted that also removes a stored bundle holding the successor; without a rotation nothing
+     *       is revoked or cleared. The save failure is rethrown, subject to the cleanup bound below.</li>
+     * </ul>
      * Every revocation is best-effort and is attempted only when the provider advertises a revocation
      * endpoint. A redemption whose response could not be parsed names no successor and so revokes nothing.
      * What the paths that revoke or clear share is the disposition: the revocations are attempted, then a
@@ -634,7 +668,7 @@ public class TokenLifecycleManager {
      * @param clientAuthentication    the client authentication to present on revocation; must not be
      *                                {@code null}
      * @return the refreshed stored bundle, or {@link Optional#empty()} when no refreshable bundle is
-     *         held
+     *         held or the session was removed while the exchange was in flight
      * @throws de.cuioss.sheriff.token.commons.error.ClientProtocolException if refresh-token reuse is
      *                               detected (revoking the replayed token and its successor is
      *                               attempted best-effort and a clear of the store is attempted first;
@@ -931,7 +965,31 @@ public class TokenLifecycleManager {
             }
             throw rejected;
         }
-        if (rotation.rotated() && applied.isPresent()
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException persistFailure) {
+            // Deliberate broad catch: applyRefresh is public and overridable and writes through the
+            // TokenStore SPI, whose update declares no throws, so any unchecked failure is a failed save.
+            // IllegalStateException is the binding refusal above and is not a save failure. The table
+            // decides what the unwritten result owes the session; the failure itself is rethrown.
+            RefreshDisposition.WriteOutcome persistFailed =
+                    RefreshDisposition.WriteOutcome.persistFailed(rotatedSuccessor(rotation));
+            applyDisposition(RefreshDisposition.dispose(persistFailed), sessionId, presentedRefreshToken,
+                    ownRefreshTokens(presentedRefreshToken, persistFailed.rotatedSuccessor()), metadata,
+                    revocationClient, clientAuthentication);
+            throw persistFailure;
+        }
+        if (applied.isEmpty()) {
+            // The exchange succeeded but the store held no bundle to apply it to: the session was removed
+            // while the exchange was in flight. A newer grant the compare-and-set yielded to is returned,
+            // not empty, so it never reaches this branch. The clear compares the presented token only,
+            // so a grant stored after the apply is still spared.
+            applyDisposition(RefreshDisposition.dispose(
+                            RefreshDisposition.WriteOutcome.sessionTerminated(rotatedSuccessor(rotation))),
+                    sessionId, presentedRefreshToken, List.of(presentedRefreshToken), metadata, revocationClient,
+                    clientAuthentication);
+            return applied;
+        }
+        if (rotation.rotated()
                 && !rotation.refreshToken().equals(applied.get().refreshToken())) {
             revokeOrphanedSuccessor(sessionId, metadata, rotation.refreshToken(), revocationClient,
                     clientAuthentication);
@@ -967,15 +1025,10 @@ public class TokenLifecycleManager {
      * <p>
      * A refusal raised INSIDE the exchange reaches the caller before any {@code RotationResult} exists,
      * so rotation cannot be read off a result here. {@link RefreshFlow#classify} is the single place the
-     * four situations are told apart, and the {@code default} arm below is a real runtime guard rather
-     * than dead defensive code. An earlier revision of this comment claimed the compiler enforced
-     * exhaustiveness because the arms use arrow labels; that is wrong. Under JLS SE21 §14.11.1 an enum
-     * is a <em>legacy</em> selector type, and a switch STATEMENT is enhanced — and so exhaustiveness-checked
-     * — only when it carries a pattern label, a {@code null} label, or a non-legacy selector. Arrow labels
-     * govern fall-through between arms, not exhaustiveness. Without the {@code default} arm a fourth
-     * {@code Kind} would therefore compile, take no lifecycle action, and fall through to the caller's
-     * rethrow — silently leaving the session in whatever state it was already in, which is the failure
-     * mode this dispatch exists to close.
+     * four situations are told apart, and {@link RefreshDisposition#dispose(RefreshFailureClassification)}
+     * is the single place each is given its row: kept or ended, which token is revoked, what is logged.
+     * That dispatch is an exhaustive switch expression, so a further {@code Kind} does not compile until
+     * the table gives it a row. This method only carries the row out through {@link #applyDisposition}.
      * <p>
      * This method decides the disposition only; it never rethrows the refusal. The refusal is rethrown by
      * the caller so the control-flow contract {@code doRefresh}'s callers rely on stays unchanged. That
@@ -1002,44 +1055,62 @@ public class TokenLifecycleManager {
             String presentedRefreshToken, ProviderMetadata metadata, RevocationClient revocationClient,
             ClientAuthentication clientAuthentication) {
         RefreshFailureClassification classification = RefreshFlow.classify(refusedExchange);
-        switch (classification.kind()) {
-            case REDEEMED -> {
-                // The server consumed the grant. Only a redemption that BURNED the presented token
-                // quarantines: a redeemed-but-not-rotated exchange (RFC 6749 §6 permits omitting a
-                // new refresh token) leaves the presented token usable.
-                RefreshRedemption redemption = Objects.requireNonNull(classification.redemption(),
-                        "a REDEEMED classification carries the redemption it was raised under");
-                if (redemption.presentedTokenBurned()) {
-                    quarantineRedeemedRefresh(sessionId, presentedRefreshToken, metadata, redemption,
-                            revocationClient, clientAuthentication);
-                }
+        applyDisposition(RefreshDisposition.dispose(classification), sessionId, presentedRefreshToken,
+                List.of(presentedRefreshToken), metadata, revocationClient, clientAuthentication);
+    }
+
+    /**
+     * Carries out one row of the published {@link RefreshDisposition} table: logs the row's record, and
+     * when the row ends the session attempts the revocation the row names (best effort) and then the
+     * fail-closed clear through {@link #revokeAndClearFailClosed}. A row that keeps the session revokes
+     * nothing and clears nothing — the table has no row that keeps a session while revoking one of its
+     * tokens.
+     *
+     * @param disposition           the row to carry out; never {@code null}
+     * @param sessionId             the session the row applies to; never {@code null}
+     * @param presentedRefreshToken the refresh token the exchange presented, from which the row derives
+     *                              the token to revoke; never {@code null}
+     * @param ownRefreshTokens      the refresh tokens the clear treats as this exchange's own: a stored
+     *                              bundle holding any other token is spared; never {@code null} or empty
+     * @param metadata              the provider metadata used for any revocation call; never {@code null}
+     * @param revocationClient      the client used for best-effort revocation; never {@code null}
+     * @param clientAuthentication  the authentication presented on a revocation call; never {@code null}
+     */
+    private void applyDisposition(RefreshDisposition disposition, String sessionId, String presentedRefreshToken,
+            List<String> ownRefreshTokens, ProviderMetadata metadata, RevocationClient revocationClient,
+            ClientAuthentication clientAuthentication) {
+        switch (disposition.logLevel()) {
+            case WARN -> LOGGER.warn(disposition.logRecord().orElseThrow(), maskSessionId(sessionId));
+            case DEBUG -> LOGGER.debug("Refresh disposition for session %s: %s", maskSessionId(sessionId),
+                    disposition);
+            case NONE -> {
+                // The row is silent: a redemption that did not rotate leaves a usable session behind.
             }
-            // The server never redeemed anything, so there is no successor — but it declared the
-            // presented token invalid, so keeping the session would leave the caller holding a dead
-            // credential no retry revives.
-            case CREDENTIAL_REJECTED -> quarantineRejectedCredential(sessionId, presentedRefreshToken, metadata,
-                    revocationClient, clientAuthentication);
-            // The failure carries no sign that the server processed the grant (connection failure,
-            // DNS failure, 5xx), so the presented refresh token is kept locally. The server may
-            // still have rotated it before the answer was lost; the client cannot tell. Clearing
-            // the session here would destroy a possibly working one over a transient fault.
-            case PRE_REDEMPTION -> LOGGER.debug(
-                    "Refresh refused before the authorization server processed the grant; "
-                            + "leaving the session intact");
-            // The server refused the requested scope (invalid_scope) before applying any grant: no new
-            // token was issued and nothing shows that the presented refresh token was rotated, so the
-            // session is kept. The refusal is not transient, so no retry back-off is scheduled; it is an
-            // expected answer, not a WARN.
-            case SCOPE_REFUSED -> LOGGER.debug(
-                    "Refresh refused over the requested scope before the grant was applied; "
-                            + "leaving the session intact and scheduling no retry");
-            // Unreachable while Kind has exactly the four constants above, and deliberately kept:
-            // this switch is NOT compiler-exhaustive (see the Javadoc), so a further Kind would
-            // otherwise take no disposition at all. Failing loud beats silently preserving a session
-            // whose credential state nothing decided.
-            default -> throw new IllegalStateException(
-                    "unhandled refresh failure classification: " + classification.kind());
         }
+        if (disposition.sessionFate() == RefreshDisposition.SessionFate.ENDED) {
+            revokeAndClearFailClosed(sessionId, ownRefreshTokens, metadata,
+                    revocationTargets(disposition.tokenToRevoke(presentedRefreshToken).orElse(null)),
+                    revocationClient, clientAuthentication);
+        }
+    }
+
+    /**
+     * @return the rotated successor of {@code rotation}, or {@code null} when the authorization server did
+     *         not rotate the refresh token
+     */
+    private static @Nullable String rotatedSuccessor(RotationResult rotation) {
+        return rotation.rotated() ? rotation.refreshToken() : null;
+    }
+
+    /**
+     * @return the refresh tokens a clear after a failed save treats as this exchange's own: the presented
+     *         token and, when the authorization server rotated, the successor a partly landed save may
+     *         have stored
+     */
+    private static List<String> ownRefreshTokens(String presentedRefreshToken, @Nullable String rotatedSuccessor) {
+        return rotatedSuccessor == null
+                ? List.of(presentedRefreshToken)
+                : List.of(presentedRefreshToken, rotatedSuccessor);
     }
 
     /**
@@ -1063,7 +1134,7 @@ public class TokenLifecycleManager {
         List<String> revocationTargets = rotatedSuccessor == null
                 ? List.of(reusedToken)
                 : List.of(reusedToken, rotatedSuccessor);
-        revokeAndClearFailClosed(sessionId, reusedToken, metadata, revocationTargets, revocationClient,
+        revokeAndClearFailClosed(sessionId, List.of(reusedToken), metadata, revocationTargets, revocationClient,
                 clientAuthentication);
     }
 
@@ -1084,66 +1155,15 @@ public class TokenLifecycleManager {
      * exchange rotated the refresh token; a refusal after a non-rotating redemption never gets here.
      * <p>
      * These three causes are not the complete set of causes of the {@code TokenSheriffClient-112}
-     * warning this method logs: {@link #quarantineRedeemedRefresh} logs it too, for refusals raised
-     * inside the token exchange. {@code LogMessages.adoc} lists the complete set.
+     * warning this method logs: the {@link RefreshDisposition} rows for a rotated redemption refused
+     * inside the token exchange log it too. {@code LogMessages.adoc} lists the complete set.
      */
     private void quarantineRejectedRotation(String sessionId, String presentedRefreshToken,
             ProviderMetadata metadata, String rotatedToken, RevocationClient revocationClient,
             ClientAuthentication clientAuthentication) {
         LOGGER.warn(ClientLogMessages.WARN.REFRESH_IDENTITY_REJECTED_QUARANTINE, maskSessionId(sessionId));
-        revokeAndClearFailClosed(sessionId, presentedRefreshToken, metadata, revocationTargets(rotatedToken),
+        revokeAndClearFailClosed(sessionId, List.of(presentedRefreshToken), metadata, revocationTargets(rotatedToken),
                 revocationClient, clientAuthentication);
-    }
-
-    /**
-     * Fails a session closed after the authorization server redeemed the presented refresh token but
-     * {@link RefreshFlow#refresh} then refused the exchange — the freshly issued access token failed
-     * client-side validation, the granted scope was broader than requested under the opt-in strict
-     * posture, or the successful response could not be parsed at all.
-     * <p>
-     * The disposition follows what is actually known about rotation, and never invents a token to
-     * revoke. When the authorization server issued a successor, revoking that successor is attempted
-     * (RFC 7009, best-effort: only when the provider advertises a revocation endpoint, and the request
-     * may fail) and a clear of the session attempted, exactly as the post-transform quarantine does; this
-     * is logged as {@code TokenSheriffClient-112}. When the
-     * response was unparseable, no successor exists on this side and rotation is not computable even in
-     * principle: the presented token is presumed burned, so a clear of the store entry and rotation
-     * family is attempted, but no revocation is attempted because there is no token to name in it; this
-     * is logged as {@code TokenSheriffClient-113}.
-     */
-    private void quarantineRedeemedRefresh(String sessionId, String presentedRefreshToken,
-            ProviderMetadata metadata, RefreshRedemption redemption, RevocationClient revocationClient,
-            ClientAuthentication clientAuthentication) {
-        String rotatedToken = redemption.rotatedRefreshToken();
-        if (rotatedToken == null) {
-            LOGGER.warn(ClientLogMessages.WARN.REFRESH_REDEMPTION_UNVERIFIABLE_QUARANTINE,
-                    maskSessionId(sessionId));
-        } else {
-            LOGGER.warn(ClientLogMessages.WARN.REFRESH_IDENTITY_REJECTED_QUARANTINE, maskSessionId(sessionId));
-        }
-        revokeAndClearFailClosed(sessionId, presentedRefreshToken, metadata, revocationTargets(rotatedToken),
-                revocationClient, clientAuthentication);
-    }
-
-    /**
-     * Fails a session closed after the authorization server refused the presented refresh token as
-     * invalid (RFC 6749 §5.2 {@code invalid_grant} on a client-error status).
-     * <p>
-     * Nothing was redeemed on this path and nothing was rotated, so <strong>no revocation is
-     * attempted</strong>: there is no successor to name in one, and the presented token is precisely
-     * the credential the server has just told us it no longer honours. What remains is the client-side
-     * fail-closed clear — a clear of the store entry and the rotation family is attempted, forcing
-     * re-authentication unless it spares a stored bundle with a different refresh token, typically a
-     * newer grant — because a session left holding a credential
-     * the server has declared dead is a session that fails on its very next refresh with no way to
-     * recover.
-     */
-    private void quarantineRejectedCredential(String sessionId, String presentedRefreshToken,
-            ProviderMetadata metadata, RevocationClient revocationClient,
-            ClientAuthentication clientAuthentication) {
-        LOGGER.warn(ClientLogMessages.WARN.REFRESH_CREDENTIAL_REJECTED_QUARANTINE, maskSessionId(sessionId));
-        revokeAndClearFailClosed(sessionId, presentedRefreshToken, metadata, List.of(), revocationClient,
-                clientAuthentication);
     }
 
     /**
@@ -1171,7 +1191,7 @@ public class TokenLifecycleManager {
      * propagates after the clear has run, and one from {@link TokenStore#remove} propagates out of the
      * clear; either replaces the refusal the caller was about to rethrow.
      */
-    private void revokeAndClearFailClosed(String sessionId, String presentedRefreshToken,
+    private void revokeAndClearFailClosed(String sessionId, List<String> ownRefreshTokens,
             ProviderMetadata metadata, List<String> revocationTargets, RevocationClient revocationClient,
             ClientAuthentication clientAuthentication) {
         try {
@@ -1199,13 +1219,14 @@ public class TokenLifecycleManager {
             // told had been destroyed. Running the clear in a finally keeps the guarantee unconditional
             // while leaving propagation unchanged: TransportException stays caught and best-effort,
             // anything else still reaches the caller, only now after the clear has run.
-            clearRefusedSession(sessionId, presentedRefreshToken);
+            clearRefusedSession(sessionId, ownRefreshTokens);
         }
     }
 
     /**
      * The single fail-closed clear of a refused {@link #refresh} exchange: drops the session's store entry
-     * and rotation family — unless the store now holds a bundle whose refresh token is not the refused one.
+     * and rotation family — unless the store now holds a bundle whose refresh token is none of the
+     * exchange's own.
      * <p>
      * The exchange released the session's grant lock before it presented {@code presentedRefreshToken},
      * so a re-login may have stored a newer grant while the refused exchange was in flight. Clearing
@@ -1215,19 +1236,21 @@ public class TokenLifecycleManager {
      * token, that bundle and its family are left untouched and the decision is logged.
      * <p>
      * <strong>The spare compares the refresh token only.</strong> It does not check recency: any stored
-     * bundle whose refresh token is not {@code presentedRefreshToken} is spared, so a superseded token
+     * bundle whose refresh token is not one of {@code ownRefreshTokens} is spared, so a superseded token
      * stored during an in-flight refresh is spared too and keeps its family. When the store cannot be
      * read, the clear is attempted: an unreadable store is never evidence that the refused credential has
      * gone. An empty store is cleared too, which also drops a family that outlived its token.
      *
-     * @param sessionId             the refused session; never {@code null}
-     * @param presentedRefreshToken the refresh token the refused exchange presented; never {@code null}
+     * @param sessionId        the refused session; never {@code null}
+     * @param ownRefreshTokens the refresh tokens that belong to the refused exchange: the presented token,
+     *                         and after a failed save also the rotated successor a partly landed save may
+     *                         have stored; never {@code null} or empty
      */
-    private void clearRefusedSession(String sessionId, String presentedRefreshToken) {
+    private void clearRefusedSession(String sessionId, List<String> ownRefreshTokens) {
         ReentrantLock grantLock = grantLockFor(sessionId);
         grantLock.lock();
         try {
-            if (holdsNewerGrant(sessionId, presentedRefreshToken)) {
+            if (holdsNewerGrant(sessionId, ownRefreshTokens)) {
                 LOGGER.info(ClientLogMessages.INFO.REFUSED_REFRESH_KEPT_NEWER_GRANT, maskSessionId(sessionId));
                 return;
             }
@@ -1239,11 +1262,11 @@ public class TokenLifecycleManager {
     }
 
     /**
-     * Whether the store holds a bundle whose refresh token is not {@code presentedRefreshToken}; the
+     * Whether the store holds a bundle whose refresh token is none of {@code ownRefreshTokens}; the
      * caller holds the session's grant lock. Fails closed: a store that throws on the read reports
      * {@code false}, so the caller clears.
      */
-    private boolean holdsNewerGrant(String sessionId, String presentedRefreshToken) {
+    private boolean holdsNewerGrant(String sessionId, List<String> ownRefreshTokens) {
         Optional<StoredToken> held;
         try {
             held = tokenStore.retrieve(sessionId);
@@ -1258,7 +1281,7 @@ public class TokenLifecycleManager {
                     maskSessionId(sessionId));
             return false;
         }
-        return held.isPresent() && !presentedRefreshToken.equals(held.get().refreshToken());
+        return held.isPresent() && !ownRefreshTokens.contains(held.get().refreshToken());
     }
 
     /**
