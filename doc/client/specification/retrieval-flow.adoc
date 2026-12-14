@@ -303,12 +303,16 @@ key (1 to 10,000, at most the total) and 10,000 in total (100 to 100,000); an ou
 at construction and is never clamped. A `put` applies them in this order:
 
 . The source key's own expired records are purged.
+
 . A source key at its bound has its own oldest record evicted, and the new record takes over that
   record's place in the total bound, so a concurrent start cannot claim it in between. No other source
   key loses a record.
+
 . A source key below its bound reserves a place in the total bound by compare-and-set, so concurrent
   starts never exceed it.
+
 . When no place is free, expired records are purged store-wide and the reservation is tried once more.
+
 . When there is still no place, the start is refused with `PendingAuthorizationStoreSaturatedException`
   (an `IllegalStateException`); every login already started is kept.
 
