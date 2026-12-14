@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Optional;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -70,7 +71,23 @@ class RefreshSaveFailureManagerTest extends RefreshDispositionTestSupport {
     @Test
     @DisplayName("A caller joining a refresh whose save fails receives the same save failure")
     void joiningCallerReceivesTheSaveFailure() throws Exception {
-        var saveFailure = new UncheckedIOException(new IOException("simulated store write failure"));
+        assertJoinerReceivesTheLeadersFailure(
+                new UncheckedIOException(new IOException("simulated store write failure")));
+    }
+
+    @Test
+    @DisplayName("A save failing with a CompletionException reaches a joining caller as itself, not as its cause")
+    void joiningCallerReceivesTheCompletionExceptionItself() throws Exception {
+        // What a TokenStore that calls join() while saving raises.
+        assertJoinerReceivesTheLeadersFailure(new CompletionException(
+                new UncheckedIOException(new IOException("simulated asynchronous store write failure"))));
+    }
+
+    /**
+     * Fails the leading caller's save with {@code saveFailure} once a second caller has joined the in-flight
+     * refresh, and asserts that both callers receive that very instance.
+     */
+    private void assertJoinerReceivesTheLeadersFailure(RuntimeException saveFailure) throws Exception {
         var leaderInApply = new CountDownLatch(1);
         var joined = new CountDownLatch(1);
         var store = new ScriptedTokenStore((delegate, sessionId, updater) -> {
@@ -92,8 +109,8 @@ class RefreshSaveFailureManagerTest extends RefreshDispositionTestSupport {
             Future<Optional<StoredToken>> leader = leaderThread.submit(() -> refresh(manager));
             assertTrue(leaderInApply.await(WAIT_SECONDS, TimeUnit.SECONDS), "the leading caller reaches the save");
 
-            var joinerFailure = assertThrows(UncheckedIOException.class, () -> refresh(manager),
-                    "the joining caller receives the save failure, not a substitute");
+            var joinerFailure = assertThrows(RuntimeException.class, () -> refresh(manager),
+                    "the joining caller receives the save failure");
             var leaderFailure = assertThrows(ExecutionException.class,
                     () -> leader.get(WAIT_SECONDS, TimeUnit.SECONDS));
 

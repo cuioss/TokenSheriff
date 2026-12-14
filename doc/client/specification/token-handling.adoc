@@ -299,8 +299,9 @@ at the authorization server with no session holding it:
   sparing one that holds any other token. Without a rotation the stored bundle is still usable, and
   nothing is revoked or cleared. The save failure is rethrown unless the cleanup throws; the cleanup
   failure then carries the save failure as suppressed, and a store that also fails on removal keeps its
-  entry. A caller that joined the in-flight refresh receives the same exception as the caller that led
-  it.
+  entry. A caller that joined the in-flight refresh receives the same exception instance as the caller
+  that led it; when the leading caller fails with an `Error`, a joining caller receives an
+  `IllegalStateException` instead.
 
 *A deliberate difference from API Sheriff.* API Sheriff ends the session and revokes the presented token
 on a redemption that did not burn it (its ADR-0046). This table keeps the session and revokes nothing in

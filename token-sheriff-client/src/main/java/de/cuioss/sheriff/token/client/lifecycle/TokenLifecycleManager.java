@@ -49,7 +49,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -141,7 +140,8 @@ import java.util.concurrent.locks.ReentrantLock;
  *       exception is rethrown unless the cleanup throws; the cleanup failure then propagates carrying the
  *       save failure as {@linkplain Throwable#getSuppressed() suppressed}, and a store that also fails on
  *       removal keeps its entry. A caller that joined the in-flight refresh receives the same
- *       exception.</li>
+ *       exception instance (see {@link #refresh} for a leading caller that fails with an
+ *       {@link Error}).</li>
  * </ul>
  * <p>
  * <strong>Logout is fail-closed with no stale-read window.</strong> {@link #revokeAndClear} performs a
@@ -642,8 +642,9 @@ public class TokenLifecycleManager {
      *       the cleanup throws, its exception carries the save failure as
      *       {@linkplain Throwable#getSuppressed() suppressed}.</li>
      * </ul>
-     * A caller that joined the in-flight refresh receives exactly the exception the leading caller
-     * receives, whatever its type.
+     * A caller that joined the in-flight refresh receives the very exception instance the leading caller
+     * receives. The one case that differs is a leading caller failing with an {@link Error}: a joining
+     * caller then receives an {@link IllegalStateException} stating that the refresh did not complete.
      * Every revocation is best-effort and is attempted only when the provider advertises a revocation
      * endpoint. A redemption whose response could not be parsed names no successor and so revokes nothing.
      * What the paths that revoke or clear share is the disposition: the revocations are attempted, then a
@@ -736,7 +737,9 @@ public class TokenLifecycleManager {
      *                               nothing is revoked or cleared and the stored bundle stays usable.
      *                               An {@code IllegalStateException} the token store throws while saving
      *                               the refreshed bundle is not such a refusal: it is a failed save and is
-     *                               handled as one (see above)
+     *                               handled as one (see above). A caller that joined an in-flight refresh
+     *                               receives this exception type as well when the leading caller failed
+     *                               with an {@link Error}
      */
     public Optional<StoredToken> refresh(String sessionId, ProviderMetadata metadata,
             RefreshFlow refreshFlow, RevocationClient revocationClient,
@@ -1352,14 +1355,14 @@ public class TokenLifecycleManager {
 
     private static Optional<StoredToken> awaitInFlight(
             CompletableFuture<Optional<StoredToken>> inFlightRotation) {
-        try {
-            return inFlightRotation.join();
-        } catch (CompletionException completion) {
-            if (completion.getCause() instanceof RuntimeException runtime) {
-                throw runtime;
-            }
-            throw completion;
+        // handle() is given the instance the leading caller completed the future with. join() on the future
+        // itself wraps that instance in a CompletionException, except when it already is one, so unwrapping
+        // its cause cannot tell a wrapper from the leading caller's own failure.
+        Throwable failure = inFlightRotation.handle((refreshed, raised) -> raised).join();
+        if (failure instanceof RuntimeException leaderFailure) {
+            throw leaderFailure;
         }
+        return inFlightRotation.join();
     }
 
     /**

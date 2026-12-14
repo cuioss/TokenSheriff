@@ -1174,8 +1174,9 @@ authorization server with no session holding it.
   `IllegalStateException` the `TokenStore` throws itself MUST take this row: only the binding refusal,
   which reaches the caller as an `IllegalStateException` too, keeps its own path. The save failure MUST be
   rethrown unless the cleanup throws; when the cleanup throws, its exception MUST carry the save failure
-  as suppressed. A caller that joined the in-flight refresh MUST receive the same exception as the caller
-  that led it.
+  as suppressed. A caller that joined the in-flight refresh MUST receive the same exception instance as the
+  caller that led it; when the leading caller fails with an `Error`, a joining caller receives an
+  `IllegalStateException` instead.
 
 The refreshed-ID-token, binding and reuse refusals keep their own paths and are not rows of this table. That
 includes a reuse refusal raised by `applyRefresh`, which MUST be handled as reuse and not as a failed save.
