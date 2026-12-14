@@ -4,8 +4,12 @@ epic: client-framework-aspects
 workstream: WS-04
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
-> ⛔ This spec was staged BEFORE ADR-0033 (PLAN-01) was accepted. If the ADR rejects Part C, the
-> orchestrator retires this spec. Otherwise re-ground it against the merged ADR at outline.
+> Re-grounded on ADR-0033 and `2b1f0996` (2026-12-14). ADR-0033 Q1 accepted the extension.
+>
+> ⛔ **Open before this plan is emitted (operator decision).** ADR-0033's binding CI mitigation says only
+> the BFF login integration test joins the integration-test module. The suite below also covers logout,
+> back-channel logout, CSRF, `503`, session-info and step-up. Either the suite is narrowed or the
+> mitigation is amended.
 
 ## Objective
 
@@ -24,7 +28,8 @@ The integration tests run against Keycloak in `token-sheriff-quarkus-integration
   polls leaving the idle deadline unchanged;
 - one step-up into the same session.
 
-The same flows must pass with the integration-test application built as a native image. The user
+CI runs the integration tests against the native container only (there is no JVM lane), so these flows
+are proven against a native image. The user
 documentation, written for a consumer like Audit Notary, explains the configuration, the hooks, and what
 the application still owns.
 
@@ -32,7 +37,9 @@ the application still owns.
 
 1. **Integration-test wiring.** The new runtime artifact at compile scope and the deployment artifact at
    test scope in `token-sheriff-quarkus-integration-tests/pom.xml`; a protected test resource; the
-   Keycloak realm additions (a client with back-channel logout and an `acr` step-up level).
+   Keycloak realm additions. Reuse `KeycloakAdminSupport.createBackChannelLogoutClient` and the
+   runtime-client pattern of `BackChannelLogoutSpecIT` (the new client points at the application, not at
+   the capturing sink); add an `acr.loa.map` for step-up.
    - Skills: pm-dev-java:junit-integration, pm-dev-java:java-quarkus
    - Persona: integration-tester
 2. **The IT suite** for the flows in the Objective, using the existing integration-test conventions
@@ -40,16 +47,16 @@ the application still owns.
    - Skills: pm-dev-java:junit-integration, pm-dev-java-cui:cui-http-testing
    - Persona: integration-tester
 3. **Native proof.** The same IT suite passes against the native build of the integration-test
-   application, so the extension's own native registration (PLAN-08) is proven. This also discharges the
-   epic Watch "native build on a real consumer" for the client jar's `reflect-config.json`.
+   application, so the extension's own native registration (PLAN-08) is proven.
    - Skills: pm-dev-java:java-quarkus, pm-dev-java:junit-integration
    - Persona: integration-tester
 4. **User documentation** in the `doc/bff/` set:
    - a getting-started guide;
-   - a configuration reference for `sheriff.bff.*`, generated with `quarkus-config-doc` if the project
-     does that for the other extensions;
-   - the hooks (`ReturnAddressPolicy`, `SessionAugmentor`, `StepUpRequirement`);
-   - the session-ended listener for closing long-lived connections;
+   - a configuration reference for `sheriff.bff.*`, generated with `quarkus-config-doc` as the client
+     and validation extensions do;
+   - the hooks (`ReturnAddressPolicy`, `SessionAugmentor`, `StepUpRequirement`, `SessionViewContributor`);
+   - the session module's SESSION-7 listener for closing long-lived connections (the extension exposes
+     no CDI event for it unless PLAN-09 adds one);
    - "what stays in your application" (addendum §7);
    - the per-process limitation.
    - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation
@@ -57,7 +64,7 @@ the application still owns.
 
 **Done when:**
 
-- The new ITs pass in JVM and native mode in CI: they are new and fail at the PLAN-09 merge commit.
+- The new ITs pass in CI against the native container: they are new and fail at the PLAN-09 merge commit.
 - The existing integration tests hold at `9c242518` and after.
 - The user documentation is linked from `doc/README.adoc`.
 - The pull request's open Sonar read at the head lists zero new-code issues and zero hotspots left to
@@ -77,13 +84,13 @@ the application still owns.
 ## Claim Labels
 
 - OBSERVED: the integration-test module and an e2e Playwright module exist under the quarkus parent — read at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/` and `token-sheriff-quarkus-parent/e-2-e-playwright/` § directory listing (orchestrator ls 2026-11-23).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `token-sheriff-quarkus-integration-tests/` and `e-2-e-playwright/` exist under token-sheriff-quarkus-parent
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: quarkus-parent integration-tests and e-2-e-playwright modules
 - OBSERVED: Audit Notary's ITs against Keycloak cover cookie flags, logout, CSRF and the return address — read at `Audit-Notary/integration-tests/src/test/java/` § `WebLoginIT`, `LogoutIT`, `CsrfIT`, `ReturnAddressIT` (leaf report). They are the model for the flows, not code to copy.
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary integration tests WebLoginIT LogoutIT CsrfIT ReturnAddressIT exist
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary WebLoginIT LogoutIT CsrfIT ReturnAddressIT
 - HYPOTHESIS: the integration tests already run a Keycloak realm that can be extended with a back-channel logout client and an `acr` level — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/` § the realm import file (verify-at-outline).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Keycloak realm imports in `token-sheriff-quarkus-integration-tests/src/main/docker/keycloak/`; no back-channel logout URL or acr mapping yet
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Keycloak realm files exist without acr map or backchannel url
 - HYPOTHESIS: the integration-test application is already built natively in CI — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/pom.xml` § native profile (verify-at-outline).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: integration-tests workflow runs `verify -Pmulti-idp-tests`; profile (pom.xml l.417) includes `build-native-if-needed` (l.488)
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: integration-tests workflow builds native
 
 ## Expected Surface
 

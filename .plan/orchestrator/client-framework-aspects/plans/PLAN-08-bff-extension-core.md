@@ -4,9 +4,8 @@ epic: client-framework-aspects
 workstream: WS-04
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
-> ⛔ This spec was staged BEFORE ADR-0033 (PLAN-01) was accepted. If the ADR rejects Part C (for example
-> in favour of the Quarkus OIDC extension in web-app mode), the orchestrator retires this spec and does
-> not emit it. Otherwise re-ground it against the merged ADR at outline.
+> Re-grounded on ADR-0033 and `2b1f0996` (2026-12-14). ADR-0033 Q1 accepted the extension. Wherever the
+> ADR decides differently from this spec, the ADR wins.
 
 ## Objective
 
@@ -14,12 +13,14 @@ Create the Quarkus extension pair `token-sheriff-bff-quarkus` (runtime) and
 `token-sheriff-bff-quarkus-deployment`, on top of `token-sheriff-session`, with the browser-facing core.
 
 - **BFF-1, endpoints.** Login start, callback, logout, back-channel logout and step-up, under a
-  configurable root (default `/auth`). The callback answers with a same-origin page that navigates to
-  the checked return address, not with a `302`, so a `SameSite=Strict` session cookie also works.
+  configurable root (default `/auth`). The session cookie defaults to `SameSite=Lax` and the callback
+  answers `302` to the checked return address; with the documented `Strict` opt-in it answers a
+  same-origin page that navigates on (ADR-0033 Q4).
 - **BFF-9, session-info endpoint (the logged-in sentinel).** The browser client polls one configurable
   path to learn whether it is logged in and who the user is.
   - It returns a curated view of the validated ID-token claims, capped by an operator allowlist and with
-    a default view, plus the session metadata `expires_at`, `auth_time` and `acr`.
+    a default view, plus the session metadata `expires_at`, `auth_time` and `acr`, and the anti-CSRF
+    token when that optional token is enabled.
   - Claims keep their native JSON types. Raw tokens never appear in it.
   - Without a session it answers `401` problem JSON, never a redirect. A request for a claim outside the
     allowlist is answered `403`.
@@ -36,11 +37,15 @@ Create the Quarkus extension pair `token-sheriff-bff-quarkus` (runtime) and
   view comes from the application through the PLAN-09 hook, which adapts SESSION-10's contributor SPI to
   CDI.
 - **BFF-2, cookies.** All are `__Host-`, `HttpOnly` and `Secure`. The pending-login cookie is
-  `SameSite=Lax` and taken once. The session cookie's `SameSite` value is configurable, with the
-  ADR-0033 default. Any response that sets or clears one of them is `Cache-Control: no-store`, applied
+  `SameSite=Lax` and taken once. It carries the browser-binding value of the PLAN-03 store (ADR-0033
+  L3-1): the callback takes the pending record only with that value, and a callback without the cookie
+  is refused. The session cookie's `SameSite` defaults to `Lax`; `Strict` is a documented opt-in. Any response that sets or clears one of them is `Cache-Control: no-store`, applied
   centrally.
 - **BFF-3, flow defaults.** `response_mode=query` through `ResponseMode.QUERY` (CLIENT-18), PKCE `S256`
-  and PAR. DPoP and `private_key_jwt` per ADR-0033. The pending-login store is CLIENT-31 (PLAN-03).
+  and PAR. This explicitly overrides the engine's default `form_post`, so the callback is a top-level
+  `GET` that carries the `Lax` pending-login cookie; the extension owns the URL-leak mitigation that
+  CLIENT-18 leaves to the caller. DPoP and `private_key_jwt` are opt-in (ADR-0033 Q9). The
+  pending-login store is PLAN-03's.
 - **BFF-8, configuration** under `sheriff.bff.*`. Every limit is checked at boot. A key whose feature is
   absent fails the start (Token Sheriff's boot-validation posture). The extension registers its own
   classes for the native image.
@@ -68,7 +73,9 @@ shipped behaviour; API Sheriff has no Quarkus example to extract from.
 3. **BFF-1 endpoints and BFF-2 cookies**:
    - login start (pending store, `503` with `Retry-After` when full, `502` when the provider is
      unusable);
-   - callback (a same-origin navigation page), logout (POST, over SESSION-6), back-channel (over
+   - callback (`302`; the navigation page only with `SameSite=Strict`), logout (`POST` only, never
+     `GET`, over SESSION-6; its ADR-0033 Q8 check lands with BFF-4 in PLAN-09, with no release in
+     between), back-channel (over
      SESSION-6; `404` when the binding cannot destroy on the provider's behalf), step-up start and
      return (over SESSION-8);
    - central `no-store` on every response that sets or clears a cookie;
@@ -82,8 +89,10 @@ shipped behaviour; API Sheriff has no Quarkus example to extract from.
    jar (CLIENT-30).
    - Skills: pm-dev-java:java-quarkus
    - Persona: implementer
-5. **Tests.** `QuarkusUnitTest`-style deployment tests for the configuration refusals and the build steps,
-   and runtime unit tests for the cookie attributes, the callback page and the `503`/`502` answers. For
+5. **Tests.** `QuarkusExtensionTest`-style deployment tests, tagged `quarkus-boot`, for the
+   configuration refusals and the build steps, and runtime unit tests for the cookie attributes, the
+   `302` callback, the `Strict` navigation page, a callback without the pending-login cookie, and the
+   `503`/`502` answers. For
    the session-info endpoint the tests are edge tests only: the configured path is served; `401`, `403`
    and `no-store` reach the HTTP response unchanged; a misconfigured default view fails boot. SESSION-10's
    own behaviour is tested in PLAN-07, never re-tested here.
@@ -106,13 +115,17 @@ shipped behaviour; API Sheriff has no Quarkus example to extract from.
 - ⛔ **Repository-placement mitigations (ADR-0033 question 12).**
   - The extension is an opt-in artifact on the reactor's one version.
   - It joins the integration-test module only through the BFF login ITs (PLAN-10), and stays out of
-    `e2e-tests.yml`'s explicit `-pl` list.
+    `e2e-tests.yml`'s explicit `-pl` list. That list includes the integration tests with `-am`, so once
+    PLAN-10 adds the dependency the new modules are built in e2e anyway: accept or exclude that
+    explicitly.
+  - ArchUnit boundaries: client and validation never depend on session or BFF code, and the BFF uses no
+    internal engine packages. The BOM documentation states that all modules share one version.
   - Its Quarkus-boot tests run in the quarkus-boot surefire fork group.
   - Record main PR CI time before and after this plan in the PR, so the "PR CI above about 20 minutes"
     split-out trigger is measured, not guessed.
   - Each PR stays at 100 files or fewer.
-- No `quarkus-oidc` dependency. If ADR-0033 chose it, this spec is retired, not adapted.
-- Problem bodies follow COMMONS-10 (RFC 9457). Never log a token, handle or cookie value.
+- No `quarkus-oidc` dependency (ADR-0033 Q1).
+- Problem bodies follow COMMONS-11 (RFC 9457). Never log a token, handle or cookie value.
 - Build and test with Maven through the project's build skill.
 - Sonar: an open finding is fixed in a pushed commit, or DISMISSED ONLY ON THE OPERATOR'S SELECTION,
   recorded as `operator-selected: {issue-key}: {reason}` and transmitted through
@@ -122,23 +135,23 @@ shipped behaviour; API Sheriff has no Quarkus example to extract from.
 ## Claim Labels
 
 - OBSERVED: `token-sheriff-quarkus-parent` holds runtime/deployment pairs for validation and client, plus `token-sheriff-quarkus-integration-tests` and `e-2-e-playwright` — read at `token-sheriff-quarkus-parent/` § directory listing (orchestrator ls 2026-11-23).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `token-sheriff-quarkus-parent/` holds client-quarkus(+deployment), validation-quarkus(+deployment), quarkus-integration-tests, e-2-e-playwright
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: quarkus-parent modules
 - OBSERVED: the quarkus-parent's `dependencyManagement` imports `quarkus-bom` before `token-sheriff-bom`, and the order is load-bearing — read at `token-sheriff-quarkus-parent/pom.xml` § lines 62-75 (leaf report; project memory).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `token-sheriff-quarkus-parent/pom.xml` l.38 ORDER IS LOAD-BEARING; quarkus-bom import before token-sheriff-bom (l.62-75)
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: pom ORDER IS LOAD-BEARING, quarkus-bom before token-sheriff-bom
 - OBSERVED: the client jar ships its own `reflect-config.json` for the engine's DSL-JSON converters — read at `token-sheriff-client/src/main/resources/META-INF/native-image/de.cuioss.sheriff.token/token-sheriff-client/reflect-config.json` § 8 converter entries (orchestrator grep).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: client `META-INF/native-image/.../reflect-config.json` has 8 `_*_DslJsonConverter` entries (l.3-31) plus 8 model types
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: client reflect-config.json converter entries
 - OBSERVED: Audit Notary's callback is a meta-refresh page, its full-store answer is `503 TOO_MANY_LOGINS` with `Retry-After: 60`, and the provider failure is `502` — read at `Audit-Notary/audit-notary/src/main/java/de/cuioss/notary/audit/web/AuthResource.java` § lines 89-124 (leaf report).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary `AuthResource.java` l.85-90 503 TOO_MANY_LOGINS with Retry-After 60; l.88-91 502; l.137-141 meta refresh page
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary AuthResource 503 Retry-After 60, 502, meta refresh
 - OBSERVED: neither consumer uses `quarkus-oidc` — read at `API-Sheriff/pom.xml` and `Audit-Notary/pom.xml` § dependencies (leaf reports).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: no `quarkus-oidc` in any pom.xml of API-Sheriff or Audit-Notary
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: no quarkus-oidc artifact in either consumer
 - OBSERVED: API Sheriff's `UserInfoEndpoint` resolves the session without recording access, caps disclosure with an operator allowlist, answers `401` problem JSON (never a redirect) and `403` for a disallowed claim, and sets `no-store` on every answer — read at `API-Sheriff/api-sheriff/src/main/java/de/cuioss/sheriff/gateway/bff/reserved/UserInfoEndpoint.java` § class Javadoc and lines 143, 191; config keys `oidc.user_info.path`, `allowed_claims` and `default_view` at `API-Sheriff/doc/configuration/authentication-and-oidc.adoc` § lines 590-603 (orchestrator read 2026-11-23).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `UserInfoEndpoint.java` l.62-72 allowlist, 401 never redirect, 403, no-store; l.147 resolve only; keys `user_info.*` in `authentication-and-oidc.adoc` l.704-717 (drifted from 590-603)
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: UserInfoEndpoint and authentication-and-oidc.adoc keys
 - HYPOTHESIS: SESSION-10 (PLAN-07) has landed as a framework-neutral component with a configuration and an outcome type the extension can wrap — confirm/refute at `token-sheriff-session/` § the session-info view type (verify-at-outline).
-  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: hypothesis about a future state: `token-sheriff-session/` does not exist at cedbcc06 because PLAN-07 is staged, not landed; settled at outline (the dependency on PLAN-07 gates it)
+  - verdict: unverifiable | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: token-sheriff-session not built
 - HYPOTHESIS: the client deployment module's build steps are generated by `quarkus-extension-processor`, so no handwritten `quarkus-build-steps.list` is needed — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus-deployment/pom.xml` § `annotationProcessorPaths` (verify-at-outline).
-  - verdict: corroborated | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: `token-sheriff-client-quarkus-deployment/pom.xml` l.72-81 annotationProcessorPaths has quarkus-extension-processor; no handwritten build-steps list
+  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: client deployment pom uses quarkus-extension-processor
 - Verify-first clause: re-ground against the merged ADR-0033 (questions 1, 4, 9 and 10) and the landed PLAN-03 and PLAN-07.
-  - verdict: unverifiable | checked_at: cedbcc06 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause against ADR-0032 and landed PLAN-03/PLAN-07; not a code claim
+  - verdict: unverifiable | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause; PLAN-03 and PLAN-07 not landed
 
 ## Expected Surface
 
@@ -146,6 +159,8 @@ shipped behaviour; API Sheriff has no Quarkus example to extract from.
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus-deployment/` — new deployment module (verify-at-outline)
 - OBSERVED: `token-sheriff-quarkus-parent/pom.xml`
 - OBSERVED: `bom/pom.xml`
+- OBSERVED: `doc/LogMessages.adoc`
+- OBSERVED: `doc/developer/test-impl-mapping.adoc`
 
 ## Dependencies and Sequencing
 

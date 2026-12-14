@@ -32,6 +32,6 @@ is released with its own requirement set and threat-model entries.
 
 ## Sequencing and Surface Notes
 
-- All three depend on PLAN-01. Their specs are re-grounded against the accepted ADR before emission.
+- All three depend on PLAN-01 (shipped). Their specs were re-grounded on ADR-0033 on 2026-12-14.
 - Strictly sequential: the new module directory is unresolved for the surface reader until it exists,
   so the gate cannot see overlaps inside it.

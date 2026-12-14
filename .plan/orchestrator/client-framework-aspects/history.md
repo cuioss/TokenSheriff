@@ -430,3 +430,41 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   refresh persist checks presence only. SESSION-3 `persist` must decide whether it compares and sets.
   Re-check at PLAN-05 outline.
 <!-- end-condense-generation: 1 -->
+
+## Incomplete landing records of PLAN-01, PLAN-02, PLAN-14, PLAN-18 and PLAN-19 (retired 2026-12-14)
+
+- **PLAN-14 landing came in incomplete (`renumber-client-requirements-006`, missing `unresolved_review_threads`,
+  `review_body_findings_total`, `review_body_findings_handled`).** The manifest had no review-gate step, so the lane
+  wrote `unknown` for all three. Settled by the post-merge `runbook_lane review-gate --pr-number 975` re-read
+  (0 / 0 / 0, `merge_allowed`). Kept for one cycle as a record, then archived at the next `condense`.
+- **PLAN-18 landing came in incomplete (`challenge-parser-and-key-material-seams-009.md`, missing
+  `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`; 2026-12-09).** The lifecycle
+  publishes no `review-gate` facts, so the lane wrote `unknown` for all three. Settled by the `runbook_lane review-gate
+  --pr-number 980` re-read on 2026-12-09 (0 / 0 / 0, `merge_allowed`, `all_handled`); `review_body_findings_handled` was not
+  re-verified against `finding:` lines (a lifecycle plan has no progress file). The merge head's Sonar figure is the PR
+  head's (`5ea3fe14`, 0), not re-read. Kept for one cycle as a record, then archived at the next `condense`.
+- **PLAN-19 landing came in incomplete (`sanitiser-hardening-and-json-escaping-008.md`, missing
+  `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, `sonar_open_new_issues`;
+  2026-12-09).** The lifecycle publishes none of the four, so the lane wrote `unknown`. Settled for the first three by
+  the `runbook_lane review-gate --pr-number 982` re-read at 13:34Z (0 / 0 / 0, `merge_allowed`, `all_handled`);
+  `review_body_findings_handled` was not re-verified (the plan's progress file is gone), and the review bodies themselves
+  named 3 and 1 findings, all dispositioned on their threads before the merge. The Sonar figure is the lane's own
+  narrative (0 new-code issues), not re-read. Kept for one cycle as a record, then archived at the next `condense`.
+- **PLAN-01 landing came in incomplete (`plan-01-adr-session-and-bff-modules-006.md`, missing `sonar_open_new_issues`;
+  2026-12-09).** The docs-only PR is path-filtered out of `build / sonar-build`, so Sonar holds no analysis of #983 and the
+  `sonar-roundtrip` step was recorded `skipped` on the operator's selection. The figure is unmeasurable, not zero. The three
+  review facts were re-read (0 / 0 / 0): `unresolved_review_threads` agrees, and the body-finding counts (the landing's 3 / 3)
+  are `undecidable`. A docs-only epic plan will hit the same gate every time. Kept for one cycle as a record, then archived at the
+  next `condense`.
+- **PLAN-02 landing came in incomplete (`step-up-binding-backchannel-selector-006.md`, missing `unresolved_review_threads`,
+  `review_body_findings_total`, `review_body_findings_handled`, `sonar_open_new_issues`; 2026-12-10).** Settled by re-reads:
+  `review-gate` 0 / 0 / 0; SonarCloud 0 open issues and 0 hotspots at `68b4ab99`. CodeRabbit never reviewed the fix commits.
+  Kept for one cycle, then archived at the next `condense`.
+
+## Stale requirement ids in the staged corpus (PLAN-01 landing, resolved 2026-12-14)
+
+- **The staged corpus cites requirement ids that are taken (PLAN-01 landing, L1-1, 2026-12-09).** CLIENT-31, -32 and -33 belong
+  to PLAN-18 (#980); the highest id is CLIENT-36. Stale in: PLAN-03 (CLIENT-31), PLAN-04 (CLIENT-32, CLIENT-33), PLAN-06
+  (consumes CLIENT-32, -33), PLAN-08 and PLAN-09 (cite CLIENT-31), WS-01, WS-02 and the Part A line of this file. CLIENT-34 and
+  CLIENT-35 shipped with PLAN-02 and CLIENT-36 with PLAN-11 (2026-12-10), so the next free id is CLIENT-37. Do not emit PLAN-03,
+  PLAN-04 or PLAN-05 to PLAN-10 until `cleanup` renumbers them (lesson `2026-12-09-13-002`).
