@@ -52,8 +52,10 @@ import java.util.Optional;
  * <p>
  * <strong>The source key must not be the client's to choose.</strong> The per-source bound holds only
  * against a key a client cannot change at will, for example its address as a trusted proxy reports it.
- * A key taken from something the client can drop or replace, such as a pre-session cookie, gives every
- * request a new source, so one client can fill the store up to the total bound.
+ * An IPv6 client is commonly assigned a whole {@code /64} and can send from any address in it, so for
+ * IPv6 the key is that prefix, not the full address. A key taken from something the client can drop or
+ * replace, such as a pre-session cookie, gives every request a new source, so one client can fill the
+ * store up to the total bound.
  * <p>
  * The store handles no cookie, HTTP or session type: the source key and the binding value are opaque
  * strings the application derives.
