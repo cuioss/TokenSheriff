@@ -367,7 +367,7 @@ integration test proves the engine's refusals still hold inside the native execu
   subtype of it (a `SecureRandom` field included), and asserts that the `--initialize-at-run-time`
   argument of the shipped `native-image.properties` lists exactly that set. A generator held in a
   field of another declared type, such as `Object`, is not detected. Its non-vacuity check asserts
-  the enumeration finds `FlowContext` and `PkceChallenge`.
+  the enumeration finds `FlowContext`, `PkceChallenge` and `InMemoryPendingAuthorizationStore`.
 * `ClientNativeImageSpecIT` runs against the native executable of
   `token-sheriff-quarkus-integration-tests` and calls the `ClientEngineNativeEndpoint` probes, which
   drive the production `TokenEndpointClient` from `src/main`: a Keycloak `invalid_grant` answer is
@@ -722,6 +722,19 @@ an isolated-component or server-capability test alone does not qualify the row a
   `TokenSheriffClientResourceConfigTest`: the Quarkus mapping and boot refusal
 | `ResourceIndicatorSpecIT`: Keycloak, which does not implement RFC 8707, takes one resource and
   refuses two with HTTP 400 | all
+
+| xref:../requirements.adoc#CLIENT-37[CLIENT-37] | T-PENDING-EXHAUSTION, T-LOGIN-CSRF
+| `PendingAuthorizationLimitsTest`: the defaults, every floor and ceiling accepted unchanged, one step
+  beyond each refused naming the field, a per-source bound above the total refused, no value clamped.
+  `InMemoryPendingAuthorizationStoreTest`: a URL-safe reference of at least 128 bits, a single-use
+  `take`, a wrong, blank or missing binding refused without consuming the record, `release`, expiry at
+  the lifetime driven by a test clock. `InMemoryPendingAuthorizationStoreBoundsTest`: own-oldest
+  eviction per source, refusal at the total bound with every started login kept, expiry purge before
+  either bound, a slot freed by `release` and by `take`, `TokenSheriffClient-117` once per saturation
+  episode. `InMemoryPendingAuthorizationStoreConcurrencyTest`: one winner among concurrent takers, the
+  total bound never exceeded by concurrent starts, at most one owner when a take races an eviction.
+  `ClientNativeRuntimeInitializationTest`: the store is run-time initialized
+| — (an engine seam with no OP interaction; it is consumed by the session and BFF layers) | all
 |===
 
 == Per-increment definition of done (test view)

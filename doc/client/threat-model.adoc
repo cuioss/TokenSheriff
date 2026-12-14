@@ -14,8 +14,9 @@ Threat model for the `client` capability — the server-side confidential-client
 *retrieves tokens* and drives the OAuth 2.0 / OpenID Connect *flows*. Its threats are the
 *acquisition and flow* threats: authorization-code injection, mix-up between multiple
 authorization servers, callback CSRF, redirect-URI abuse, weak client credentials, token
-replay, insufficient authentication assurance, logout that leaves tokens live, and stale or
-poisoned cached discovery metadata — plus the
+replay, insufficient authentication assurance, logout that leaves tokens live, stale or
+poisoned cached discovery metadata, exhaustion of the server-side pending-login store, and login
+CSRF that completes another browser's pending login — plus the
 server-side *token-lifecycle* threats of refresh-token theft, audience confusion,
 sender-constraint loss, a substituted principal on refresh, and undetected granted-scope drift.
 
@@ -261,6 +262,32 @@ The client engine:
   and a zero grace period closes it.
 | https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationValidation[OIDC Discovery 1.0 §4.3], https://www.rfc-editor.org/rfc/rfc9700#section-2.6[RFC 9700 §2.6]
 | xref:requirements.adoc#CLIENT-19[CLIENT-19]
+
+| [[T-PENDING-EXHAUSTION]]T-PENDING-EXHAUSTION
+| *Pending-login store exhaustion.* One source starts logins it never finishes until the server-side
+  store of pending logins is full, so every other source is locked out of logging in.
+| Bound the store per source and in total (`PendingAuthorizationLimits`). A source at its per-source
+  bound loses its own oldest pending login, never another source's. At the total bound a new start is
+  refused visibly with `PendingAuthorizationStoreSaturatedException` and every started login is kept,
+  and the refusal is logged at `WARN` once per saturation episode. A short lifetime (5 minutes by
+  default, at most 15) limits how long a record holds a place, and expired records are purged before
+  either bound applies. The per-source bound only helps when the application derives the source key
+  from something an attacker cannot vary at will.
+| xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q3; API Sheriff threat BFF-20 (cited, not restated)
+| xref:requirements.adoc#CLIENT-37[CLIENT-37]
+
+| [[T-LOGIN-CSRF]]T-LOGIN-CSRF
+| *Login CSRF through a pending login.* An attacker starts a login, then gets the victim's browser to
+  deliver the callback, so the victim ends up in a session of the attacker's account, or the attacker's
+  browser completes a login the victim started. The `state` check alone does not stop this: `state`
+  proves the callback answers a request this server started, not that the same browser started it.
+| Bind every pending record to the starting browser: `put` requires a binding value the application
+  keeps in a cookie on that browser, and `take` hands the record out only when the callback request
+  presents the same value, compared in constant time. A wrong or missing value is refused and does not
+  consume the record. The cookie must reach the callback: `SameSite=Lax` suffices for
+  `response_mode=query`, while `form_post`, the engine default, needs `SameSite=None; Secure`.
+| https://www.rfc-editor.org/rfc/rfc9700#section-4.7[RFC 9700 §4.7], xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q8
+| xref:requirements.adoc#CLIENT-37[CLIENT-37]
 |===
 
 [NOTE]
@@ -477,6 +504,8 @@ integration suite covers only threats reproducible against real providers:
 | T-REFRESH-IDENTITY | `TokenDispatcher` refresh mode returns an access token carrying a substituted `sub`; the refresh is refused and, since the dispatcher has already rotated, the session asserted quarantined. A matched positive control — a refresh whose `sub` matches — is asserted to be accepted and to rotate the bundle, so deleting the guard turns a test red rather than merely leaving one green. `RefreshResultVerifierAdversarialTest` drives the published verifier directly with substituted-subject, substituted-issuer, `alg=none`, expired, unsigned and wrong-audience refreshed ID tokens and a subject-less access token under a bound subject; each is refused and classified `REDEEMED`.
 | T-DISCOVERY-STALE | `CachingDiscoveryResolverAdversarialTest` serves another issuer, a cleartext endpoint inside an `https` document, an oversized body and a non-JSON media type on refresh; each is refused and the cached document keeps being served within grace. A stampede of concurrent callers after TTL expiry reaches the server once; the stale-policy tests assert fail-closed expiry and the minimum refresh interval.
 | T-SCOPE-DRIFT | `TokenDispatcher` refresh mode returns broadened, narrowed, equal and absent `scope` values; each is asserted to resolve to the matching `scopeDelta`, and the broadened case is asserted accepted-and-`WARN`-logged in the default posture and refused with `ClientProtocolException` under `strictScopeReconciliation`.
+| T-PENDING-EXHAUSTION | No dispatcher: the store makes no HTTP call. `InMemoryPendingAuthorizationStoreBoundsTest` fills one source to its bound and asserts its own oldest records are evicted while another source's are kept, fills the store to its total bound and asserts the next start is refused with every started login still takeable, and asserts the saturation `WARN` once per episode; `InMemoryPendingAuthorizationStoreConcurrencyTest` asserts concurrent starts never store more than the total bound.
+| T-LOGIN-CSRF | No dispatcher. `InMemoryPendingAuthorizationStoreTest` presents a wrong, blank and missing binding value and asserts each is refused while the record survives for the right value; `InMemoryPendingAuthorizationStoreConcurrencyTest` asserts a record goes to exactly one of many concurrent takers.
 | T-IDTOKEN-INTEGRITY / T-AUD-CONFUSION | `TokenDispatcher` / `UserInfoDispatcher` emit tampered claims and `sub` mismatches; validation pipeline rejects; userinfo `sub` binding enforced.
 | T-SSRF-ADVERTISED | The `de.cuioss.http.security` attack-database corpora are driven through the back-channel egress-path validation; traversal / injection / encoding-evasion advertised paths are refused before any fetch, and a non-TLS endpoint is refused per client. With a back-channel origin configured, a same-origin endpoint is asserted retargeted with path and query kept, a foreign-origin endpoint is asserted contacted unchanged, and a traversal path on a retargeted endpoint is still refused. `DiscoveryAdversarialTest` asserts that an `https` issuer's document advertising an `http://` endpoint is refused, one case per endpoint field, and that a discovery response with a `text/html`, `text/plain`, `application/jrd+json` or absent `Content-Type`, or with a second, conflicting `Content-Type` line in either order, is refused; all-`https` endpoints, `application/json; charset=UTF-8` and two `application/json` lines are the positive controls. A `302` from the discovery endpoint is refused as an unexpected status and its target is never contacted. `BackChannelEgressPolicyTest` maps the mock server onto a disallowed address for each endpoint kind (discovery, token, PAR, userinfo, revocation) and asserts it is never contacted, with the back-channel origin and the explicit opt-in cases. The header line-break attack class (CR, LF, CRLF, obs-fold, NUL) is driven through every response header the client reads for a security decision, and the token, PAR and userinfo `Content-Type` and quoted `expires_in` cases are refused.
 |===

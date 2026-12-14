@@ -1090,7 +1090,7 @@ No record carries a source key, reference or binding value.
 are opaque inputs the application derives. Consuming the store at the BFF edge is not part of the
 engine.
 
-* Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] (Q3 limits, Q8 browser binding), https://www.rfc-editor.org/rfc/rfc9700#section-4.7[RFC 9700 §4.7] (CSRF).
+* Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] (Q3 limits, Q8 browser binding), https://www.rfc-editor.org/rfc/rfc9700#section-4.7[RFC 9700 §4.7] (CSRF), xref:threat-model.adoc#T-PENDING-EXHAUSTION[T-PENDING-EXHAUSTION], xref:threat-model.adoc#T-LOGIN-CSRF[T-LOGIN-CSRF].
 
 == Traceability
 
@@ -1136,6 +1136,7 @@ sourced xref:best-practices.adoc[best-practices] checklist, and realized in a sp
 | CLIENT-34 | T-STEPUP (step-up bound to the session's own subject, stored-session checks fail closed), T-PARAM-INTEGRITY (pushed step-up initiation) | step-up-and-logout, xref:specification/test-strategy.adoc#_traceability[test-strategy]
 | CLIENT-35 | T-LOGOUT (logout token mapped to the sessions it ends, refusals passed through, replay guarded by the validator) | step-up-and-logout, xref:specification/test-strategy.adoc#_traceability[test-strategy]
 | CLIENT-36 | T-PARAM-INTEGRITY (validated, separately encoded `resource` values), T-REFRESH-REFUSAL (`invalid_target` is scope-refused, never retried) | retrieval-flow, token-handling
+| CLIENT-37 | T-PENDING-EXHAUSTION (per-source own-oldest eviction, visible refusal at the total bound), T-LOGIN-CSRF (record bound to the starting browser) | xref:specification/retrieval-flow.adoc#_pending_authorization_store[retrieval-flow (pending-authorization store)]
 |===
 
 [#former-identifiers]
