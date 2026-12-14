@@ -330,7 +330,7 @@ Expiry is decided by a `java.time.Clock` passed to the constructor (`Clock.syste
 so a test moves time without sleeping. A record expires once the clock reaches its start time plus the
 lifetime.
 
-The first refused `put` after a successful one logs `TokenSheriffClient-117`
+The first refused `put` of a saturation episode logs `TokenSheriffClient-117`
 (`PENDING_AUTHORIZATION_STORE_SATURATED`) at `WARN`, naming the total bound; later refusals of the same
 saturation episode log at `DEBUG`. The next successful `put` that takes a free place ends the episode; a
 `put` that only replaces the source key's own oldest record leaves it open. No log record names a source
