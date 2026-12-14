@@ -62,12 +62,26 @@ body that parses as an RFC 6749 §5.2 error response, and `error` exactly `inval
 shape stays pre-redemption, including a `5xx` carrying `invalid_grant`, except the separately
 allow-listed `invalid_scope` and `invalid_target` on a `4xx`, which the scope-refused amendments below
 classify. The rule is
-applied to the response the exchange ends on, after the one DPoP nonce retry: a non-success answer
-carrying a `DPoP-Nonce` header is retried once, so a `5xx` answered by a `4xx` `invalid_grant` on the
-retry is credential-rejected. The fail-safe direction is to
-preserve the session, and widening the list is a decision argued one code at a time. The library's
-own dispatch of a refused exchange ends in a failing `default` arm, so a further state fails loudly
-instead of falling through to the session-preserving default.
+applied to the response the exchange ends on, after the one DPoP nonce retry. `TokenEndpointClient`
+retries a non-success answer exactly once, and only when all of these hold:
+
+* the request carries a sender constraint whose method is DPoP;
+
+* the answer is not a `4xx` naming `invalid_scope` or `invalid_target`: those two are classified before
+  the retry and are never retried;
+
+* the answer carries a `DPoP-Nonce` header whose first value is non-blank and free of `CR`, `LF` and
+  `NUL`; a value carrying one of them is never echoed into a proof.
+
+The error code is not consulted beyond the two exclusions, so a `5xx` carrying a usable `DPoP-Nonce`
+is retried too, and a `5xx` answered by a `4xx` `invalid_grant` on the retry is credential-rejected. A
+bearer-only client and an mTLS-constrained client get no retry. Without a retry the first answer is
+classified as it stands, and an answer the exchange ends on with a `5xx` stays pre-redemption. The
+fail-safe direction is to preserve the session, and widening the list is a decision argued one code at
+a time. The library's own dispatch of a refused exchange is the published `RefreshDisposition` table,
+whose `switch` expression over the states is exhaustive, so a further state does not compile until it
+is given a row instead of falling through to the session-preserving default
+(xref:../client/requirements.adoc#CLIENT-38[CLIENT-38]).
 
 === Amendment: a refresh-token family refusal maps onto the existing states
 

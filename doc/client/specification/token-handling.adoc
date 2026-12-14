@@ -137,9 +137,27 @@ xref:retrieval-flow.adoc#_resource_indicators[Retrieval & flow — resource indi
 `RefreshFlow.classify` maps a refusal to one of four kinds, mutually exclusive and exhaustive, ordered
 from the least to the most the server did with the presented credential
 (xref:../../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
-Its documented domain is exactly two sources: refusals raised inside the refresh exchange, and the
-refresh-token family refusal. Callers classify through this one entry point rather than enumerating
-exception types.
+Its documented domain has three sources:
+
+* the refusals raised inside the refresh exchange (`RefreshFlow.refresh` and the token-endpoint call
+  beneath it);
+
+* the refresh-token family refusal (`RefreshTokenFamilyRevokedException`);
+
+* the refusals of the published `RefreshResultVerifier` (xref:#_refresh_result_verifier[]): a refreshed
+  ID token that fails pipeline validation or is inconsistent with the refreshed access token, and a
+  refused subject binding. Each carries the redemption state of the exchange it checked and classifies
+  as `REDEEMED`, so a caller that drives `RefreshFlow` and the verifier itself quarantines exactly when
+  the refresh token rotated.
+
+Callers classify through this one entry point rather than enumerating exception types.
+
+This table mirrors `RefreshFailureClassification.Kind` in
+`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFailureClassification.java`,
+whose Javadoc points back here. It is hand-authored rather than generated, like the `ScopeDelta`
+table (xref:#_scope_reconciliation[]), so a constant added, removed or renamed there must be reflected
+in the same change here, in the disposition table (xref:#_refresh_disposition[]) and in
+`RefreshDisposition`.
 
 [cols="1,2,3", options="header"]
 |===
