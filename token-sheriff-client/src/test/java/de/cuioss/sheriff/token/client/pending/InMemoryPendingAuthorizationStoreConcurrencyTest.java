@@ -188,6 +188,32 @@ class InMemoryPendingAuthorizationStoreConcurrencyTest {
         return refused;
     }
 
+    @RepeatedTest(5)
+    @DisplayName("Should keep a new login takeable while a take empties its source's queue")
+    void shouldNotStoreIntoARetiredQueue() throws Exception {
+        var store = store(PendingAuthorizationLimits.MIN_MAX_TOTAL);
+        FlowContext context = FlowContext.create(REDIRECT_URI);
+        List<Callable<Integer>> logins = new ArrayList<>();
+        for (int t = 0; t < 2; t++) {
+            logins.add(() -> lostLogins(store, "source-a", context, 2000));
+        }
+
+        List<Integer> lost = race(logins);
+
+        assertEquals(0, lost.stream().mapToInt(Integer::intValue).sum(), "every started login is takeable");
+    }
+
+    /** Starts and at once takes {@code attempts} logins and returns how many of them were not there. */
+    private static int lostLogins(PendingAuthorizationStore store, String source, FlowContext context, int attempts) {
+        int lost = 0;
+        for (int i = 0; i < attempts; i++) {
+            if (store.take(store.put(source, BINDING, context), BINDING).isEmpty()) {
+                lost++;
+            }
+        }
+        return lost;
+    }
+
     @Test
     @DisplayName("Should keep per-source bounds independent under concurrent starts from many sources")
     void shouldKeepPerSourceBoundsUnderConcurrency() throws Exception {

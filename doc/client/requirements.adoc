@@ -1083,8 +1083,9 @@ MUST fail at construction and is never clamped.
 
 *Logging.* A refused start MUST log `TokenSheriffClient-117` (`PENDING_AUTHORIZATION_STORE_SATURATED`)
 at `WARN` once per saturation episode: on the first refused `put` after a successful one. Later
-refusals in the same episode log at `DEBUG` only, and the episode ends at the next successful `put`.
-No record carries a source key, reference or binding value.
+refusals in the same episode log at `DEBUG` only. The episode ends at the next successful `put` that
+takes a free place; a `put` that only replaces the source key's own oldest entry MUST NOT end it. No
+record carries a source key, reference or binding value.
 
 *Exclusions.* The store handles no cookie, HTTP or session type: the source key and the binding value
 are opaque inputs the application derives. Consuming the store at the BFF edge is not part of the

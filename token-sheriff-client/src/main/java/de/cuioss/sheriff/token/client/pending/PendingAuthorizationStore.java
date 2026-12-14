@@ -33,7 +33,8 @@ import java.util.Optional;
  * The application derives that value from a cookie the browser sends on the callback request. For
  * {@code response_mode=query}, a top-level {@code GET}, a {@code SameSite=Lax} cookie suffices; for
  * {@code form_post}, the engine default, the callback is a cross-site {@code POST}, so the cookie must
- * be {@code SameSite=None; Secure}. A wrong value is refused and does not consume the record, so a
+ * be {@code SameSite=None; Secure}; a cookie that carries the reference needs the same setting, or
+ * {@code take} receives no reference. A wrong value is refused and does not consume the record, so a
  * party that learned a reference can neither complete nor, through {@code take}, burn another browser's
  * login. The {@code state} check alone does not give that binding.
  * <p>

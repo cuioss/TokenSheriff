@@ -135,6 +135,26 @@ class InMemoryPendingAuthorizationStoreBoundsTest {
     }
 
     @Test
+    @DisplayName("Should purge an expired entry behind a live one after the clock stepped back")
+    void shouldPurgeExpiredBehindALiveEntry() {
+        var store = store(MAX_PER_SOURCE);
+        var context = FlowContext.create(REDIRECT_URI);
+        Duration step = Duration.ofSeconds(60);
+        String live = store.put("source-a", BINDING, context);
+        clock.advance(step.negated());
+        List<String> expired = fill(store, "source-a", MAX_PER_SOURCE - 1);
+        clock.advance(LIFETIME.plus(step.dividedBy(2)));
+
+        String fresh = store.put("source-a", BINDING, context);
+
+        assertAll("expiry, not insertion order, decides what is purged",
+                () -> expired.forEach(reference -> assertFalse(store.release(reference),
+                        "an expired entry is gone after the next put")),
+                () -> assertTrue(store.take(live, BINDING).isPresent(), "the live login is not evicted"),
+                () -> assertTrue(store.take(fresh, BINDING).isPresent(), "the new entry is stored"));
+    }
+
+    @Test
     @DisplayName("Should free a total slot when a failed start is released")
     void shouldFreeSlotOnRelease() {
         var store = store(MAX_TOTAL);
@@ -187,5 +207,19 @@ class InMemoryPendingAuthorizationStoreBoundsTest {
                                 "names the total bound: " + warning.getMessage()),
                         () -> assertFalse(warning.getMessage().contains("source-"), "names no source key"),
                         () -> assertFalse(warning.getMessage().contains(BINDING), "names no binding"))));
+    }
+
+    @Test
+    @DisplayName("Should keep one saturation episode while a source only replaces its own entries")
+    void shouldNotEndSaturationByEviction() {
+        var store = store(MAX_TOTAL);
+        fill(store, "source-a", MAX_TOTAL);
+        var context = FlowContext.create(REDIRECT_URI);
+        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.put("source-b", BINDING, context));
+
+        store.put("source-a", BINDING, context);
+        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.put("source-b", BINDING, context));
+
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, SATURATED);
     }
 }

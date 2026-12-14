@@ -62,8 +62,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>
  * <strong>Logging.</strong> A refused start logs
  * {@link ClientLogMessages.WARN#PENDING_AUTHORIZATION_STORE_SATURATED} once per saturation episode and
- * at {@code DEBUG} after that; the next successful {@code put} ends the episode. No log record names a
- * reference, binding value or source key.
+ * at {@code DEBUG} after that. The episode ends at the next successful {@code put} that takes a free
+ * slot; a {@code put} that only replaces the source's own oldest entry leaves it open. No log record
+ * names a reference, binding value or source key.
  * <p>
  * The store lives in process memory; an application running several instances needs a shared
  * implementation of its own.
@@ -176,15 +177,18 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
     private Optional<String> storeUnderLock(SourceQueue queue, String sourceKey, byte[] bindingDigest,
             FlowContext context, Instant now) {
         purgeExpired(queue, now);
-        if (!evictOwnOldest(queue) && !reserveSlot()) {
-            retireIfEmpty(queue, sourceKey);
-            return Optional.empty();
+        if (!evictOwnOldest(queue)) {
+            if (!reserveSlot()) {
+                retireIfEmpty(queue, sourceKey);
+                return Optional.empty();
+            }
+            // Only a free slot ends a saturation episode; replacing an own entry leaves the store as full.
+            saturated.set(false);
         }
         PendingRecord pending = new PendingRecord(newReference(), sourceKey, bindingDigest, context,
                 now.plus(limits.lifetime()));
         records.put(pending.reference, pending);
         queue.records.addLast(pending);
-        saturated.set(false);
         return Optional.of(pending.reference);
     }
 
@@ -251,16 +255,19 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
         return false;
     }
 
+    /**
+     * Removes every expired record of the queue. The whole queue is scanned: after the clock stepped
+     * back, an expired record sits behind a live one. Runs under the source's lock.
+     */
     private void purgeExpired(SourceQueue queue, Instant now) {
-        Iterator<PendingRecord> oldestFirst = queue.records.iterator();
-        while (oldestFirst.hasNext()) {
-            PendingRecord pending = oldestFirst.next();
-            if (!pending.isExpiredAt(now)) {
-                return;
-            }
-            oldestFirst.remove();
-            if (records.remove(pending.reference, pending)) {
-                reserved.decrementAndGet();
+        Iterator<PendingRecord> stored = queue.records.iterator();
+        while (stored.hasNext()) {
+            PendingRecord pending = stored.next();
+            if (pending.isExpiredAt(now)) {
+                stored.remove();
+                if (records.remove(pending.reference, pending)) {
+                    reserved.decrementAndGet();
+                }
             }
         }
     }

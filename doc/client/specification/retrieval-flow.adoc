@@ -296,6 +296,9 @@ The cookie must reach the callback request:
   cross-site `POST` from the authorization server; a `Lax` or `Strict` cookie is not sent, so the
   binding cookie must be `SameSite=None; Secure`.
 
+The same applies to any other cookie the callback needs: an application that keeps the reference in a
+cookie sets it the same way, or `take` receives no reference and every login fails.
+
 === Bounds, eviction and refusal
 
 The limits are a `PendingAuthorizationLimits` record — lifetime 5 minutes (1 to 15), 256 per source
@@ -329,8 +332,9 @@ lifetime.
 
 The first refused `put` after a successful one logs `TokenSheriffClient-117`
 (`PENDING_AUTHORIZATION_STORE_SATURATED`) at `WARN`, naming the total bound; later refusals of the same
-saturation episode log at `DEBUG`, and the next successful `put` ends the episode. No log record names a
-source key, a reference or a binding value.
+saturation episode log at `DEBUG`. The next successful `put` that takes a free place ends the episode; a
+`put` that only replaces the source key's own oldest record leaves it open. No log record names a source
+key, a reference or a binding value.
 
 The in-memory store lives in one process. An application running several instances, or one that must
 keep started logins across a restart, supplies its own implementation of the interface.
