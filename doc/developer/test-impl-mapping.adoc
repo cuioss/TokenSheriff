@@ -323,6 +323,35 @@ Fixtures that are not test classes: `NativeImageClassScanner` (root package),
 (`hardening`), `RawHttpServer` and `StubHttpClient` (`internal`) and `RefreshTestSupport` (`token`).
 `RawHttpServerTest` (`internal`) checks the `RawHttpServer` fixture, not production code.
 
+[#session]
+== token-sheriff-session
+
+The opt-in, framework-neutral session module above the client engine
+(xref:../session/architecture.adoc[Session Architecture]).
+
+Package prefix: `de.cuioss.sheriff.token.session`.
+
+[cols="1,3",options="header"]
+|===
+|Production package |Test classes
+
+|`session`
+|`ServerSessionBindingTest` (bind, the `persist` outcomes, re-issue, every end path clearing the
+session's tokens, a token write for an ended session refused, the boot messages; `SESSION-1`,
+`SESSION-3`), `SessionConfigurationTest`, `SessionDeadlineTest` (the inclusive absolute and idle
+deadlines, the recorded access, lazy eviction and the sweep on a mutable clock; `SESSION-2`),
+`SessionHandleTest`, `SessionRecordTest`
+
+|`session.internal`
+|`InMemorySessionStoreTest` (the logout indexes, the total and per-subject bounds, handle re-issue
+and the end reports; `SESSION-1`), `SessionLogMessagesIdentifierTest`
+|===
+
+`token-sheriff-session/pom.xml` binds the `session-lifecycle-coverage-check` execution: a JaCoCo `check`
+rule with element `CLASS` over `internal.InMemorySessionStore`, `ServerSessionBinding` and
+`SessionHandle`, with floors `BRANCH >= 0.80` and `INSTRUCTION >= 0.90`, in the same form as the
+xref:#refresh-path-coverage-gate[refresh-path coverage gate] of the client.
+
 [#validation-quarkus]
 == token-sheriff-validation-quarkus
 
@@ -492,12 +521,18 @@ These tests check the code base as a whole rather than one package.
 |Architecture and source-scan rules
 |token-sheriff-validation
 |`CommonsLayeringTest`, `DocumentedPackagePatternTest`, `DslJsonTruncatedEscapeGuardTest`,
+`SessionDependencyDirectionTest` (validation and commons never depend on the session module),
 `UncheckedThrowBoundaryTest` (test package `architecture`)
 
 |Architecture boundaries of the client
 |token-sheriff-client
-|`ClientArchitectureTest`, `CommonsTransportReuseTest`, `RefreshPathCoverageGuardTest`
-(test package `client.boundary`)
+|`ClientArchitectureTest` (including the rule that the engine never depends on the session module),
+`CommonsTransportReuseTest`, `RefreshPathCoverageGuardTest` (test package `client.boundary`)
+
+|Architecture boundaries of the session module
+|token-sheriff-session
+|`SessionArchitectureTest` (framework-agnostic, no `..internal..` package of client or validation,
+slices free of cycles)
 
 |Log sanitisation and log message identifiers
 |token-sheriff-validation
