@@ -69,7 +69,7 @@ class ServerSessionBindingTest {
 
     private ServerSessionBinding binding(int maxSessions, int maxSessionsPerSubject) {
         return new ServerSessionBinding(SessionConfiguration.builder()
-                .maxSessions(maxSessions).maxSessionsPerSubject(maxSessionsPerSubject).build(),
+                        .maxSessions(maxSessions).maxSessionsPerSubject(maxSessionsPerSubject).build(),
                 tokenLifecycleManager, CLOCK);
     }
 

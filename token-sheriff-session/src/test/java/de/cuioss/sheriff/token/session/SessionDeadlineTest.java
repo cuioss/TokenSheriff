@@ -54,7 +54,7 @@ class SessionDeadlineTest {
     private final MutableClock clock = new MutableClock(T0);
     private final RecordingTokenStore tokenStore = new RecordingTokenStore();
     private final ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.builder()
-            .lifetime(LIFETIME).idleTimeout(IDLE_TIMEOUT).build(),
+                    .lifetime(LIFETIME).idleTimeout(IDLE_TIMEOUT).build(),
             new TokenLifecycleManager(tokenStore, new RefreshScheduler()), clock);
 
     /** A clock the test moves by hand. */

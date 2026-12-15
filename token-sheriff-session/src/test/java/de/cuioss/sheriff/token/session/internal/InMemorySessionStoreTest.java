@@ -747,7 +747,7 @@ class InMemorySessionStoreTest {
 
             assertEquals(List.of("by-end", "by-sid", "by-sub", "lazy", "swept", "older", "filler1"),
                     listener.ended(), "end, endAll by sid and by sub, lazy eviction, sweep, per-subject and "
-                            + "creation sweep each report their session once");
+                    + "creation sweep each report their session once");
         }
 
         @Test

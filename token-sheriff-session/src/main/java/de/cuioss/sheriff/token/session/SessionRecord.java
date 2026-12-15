@@ -55,13 +55,13 @@ import java.util.Objects;
  */
 @Builder
 public record SessionRecord(
-        String iss,
-        String sub,
-        @Nullable String sid,
-        @Nullable String acr,
-        List<String> amr,
-        @Nullable Instant authTime,
-        List<String> groups) {
+String iss,
+String sub,
+@Nullable String sid,
+@Nullable String acr,
+List<String> amr,
+@Nullable Instant authTime,
+List<String> groups) {
 
     /**
      * Rejects absent mandatory components and copies both lists.
