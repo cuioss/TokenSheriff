@@ -94,10 +94,18 @@ public final class SessionEntry {
     }
 
     /**
+     * The idle deadline saturates at {@link Instant#MAX}: a last access so late that adding the idle timeout
+     * would pass the end of the time line yields {@link Instant#MAX} instead of failing, so a session that
+     * was accepted at creation stays evaluable after any later access. The absolute deadline is checked
+     * independently and is not affected.
+     *
      * @param idleTimeout the idle timeout in force
      * @return the instant the session expires when no further access is recorded
      */
     public Instant idleDeadline(Duration idleTimeout) {
+        if (idleTimeout.compareTo(Duration.between(lastAccess, Instant.MAX)) >= 0) {
+            return Instant.MAX;
+        }
         return lastAccess.plus(idleTimeout);
     }
 

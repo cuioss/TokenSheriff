@@ -26,14 +26,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Pins the {@link SessionConfiguration} contract ({@code SESSION-1}, {@code SESSION-2}): every limit left
  * unset takes its ADR-0033 Q4 default (1 hour, 30 minutes, 10,000, 10), every set limit is kept as given,
- * and a non-positive limit or an idle timeout longer than the lifetime is refused naming the limit — never
- * clamped.
+ * and a non-positive limit, a duration longer than {@link SessionConfiguration#MAX_DURATION} or an idle
+ * timeout longer than the lifetime is refused naming the limit — never clamped.
  */
 @EnableGeneratorController
 @DisplayName("SessionConfiguration")
@@ -133,6 +134,20 @@ class SessionConfigurationTest implements ShouldImplementEqualsAndHashCode<Sessi
                     () -> assertEquals(1, configuration.getMaxSessions()),
                     () -> assertEquals(1, configuration.getMaxSessionsPerSubject()));
         }
+
+        @Test
+        @DisplayName("Should accept the longest representable lifetime and idle timeout")
+        void shouldAcceptLongestRepresentableDurations() {
+            SessionConfiguration configuration = SessionConfiguration.builder()
+                    .lifetime(SessionConfiguration.MAX_DURATION).idleTimeout(SessionConfiguration.MAX_DURATION)
+                    .build();
+
+            assertAll("longest durations",
+                    () -> assertEquals(SessionConfiguration.MAX_DURATION, configuration.getLifetime()),
+                    () -> assertEquals(SessionConfiguration.MAX_DURATION, configuration.getIdleTimeout()),
+                    () -> assertEquals(Instant.MAX, Instant.EPOCH.plus(configuration.getLifetime()),
+                            "the longest lifetime still yields a deadline from the epoch"));
+        }
     }
 
     @Nested
@@ -198,6 +213,40 @@ class SessionConfigurationTest implements ShouldImplementEqualsAndHashCode<Sessi
 
             assertTrue(exception.getMessage().startsWith("idleTimeout must not exceed lifetime"),
                     exception.getMessage());
+        }
+
+        @Test
+        @DisplayName("Should reject a lifetime that cannot produce a session deadline")
+        void shouldRejectUnrepresentableLifetime() {
+            SessionConfiguration.SessionConfigurationBuilder builder = SessionConfiguration.builder()
+                    .lifetime(Duration.ofSeconds(Long.MAX_VALUE));
+
+            IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, builder::build);
+
+            assertTrue(exception.getMessage().startsWith("lifetime must not exceed"), exception.getMessage());
+        }
+
+        @Test
+        @DisplayName("Should reject a lifetime one nanosecond above the longest representable duration")
+        void shouldRejectLifetimeJustAboveMaxDuration() {
+            SessionConfiguration.SessionConfigurationBuilder builder = SessionConfiguration.builder()
+                    .lifetime(SessionConfiguration.MAX_DURATION.plusNanos(1));
+
+            IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, builder::build);
+
+            assertTrue(exception.getMessage().startsWith("lifetime must not exceed"), exception.getMessage());
+        }
+
+        @Test
+        @DisplayName("Should reject an idle timeout that cannot produce a session deadline")
+        void shouldRejectUnrepresentableIdleTimeout() {
+            SessionConfiguration.SessionConfigurationBuilder builder = SessionConfiguration.builder()
+                    .lifetime(SessionConfiguration.MAX_DURATION)
+                    .idleTimeout(Duration.ofSeconds(Long.MAX_VALUE));
+
+            IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, builder::build);
+
+            assertTrue(exception.getMessage().startsWith("idleTimeout must not exceed"), exception.getMessage());
         }
 
         @Test

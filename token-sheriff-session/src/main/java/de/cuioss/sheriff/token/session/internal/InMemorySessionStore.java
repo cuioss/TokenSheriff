@@ -28,6 +28,7 @@ import org.jspecify.annotations.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -67,10 +68,10 @@ import java.util.function.Supplier;
  * <p>
  * <strong>Deadlines.</strong> A session is expired at or after the earlier of its absolute deadline (its
  * creation plus the configured lifetime) and its idle deadline (its last access plus the idle timeout).
- * Expired sessions are evicted lazily by {@link #resolve}, {@link #recordAccess}, {@link #reissue} and
- * {@link #replaceIfCurrent} and by {@link #sweep}, which the caller schedules; the store starts no thread
- * and no timer. Only {@link #recordAccess} moves the last access, and only forward; no write moves the
- * absolute deadline.
+ * Expired sessions are evicted lazily by {@link #resolve}, {@link #recordAccess}, {@link #reissue},
+ * {@link #replaceIfCurrent} and {@link #isLiveAt} and by {@link #sweep}, which the caller schedules; the
+ * store starts no thread and no timer. Only {@link #recordAccess} moves the last access, and only forward;
+ * no write moves the absolute deadline.
  * <p>
  * <strong>Writes that keep the session.</strong> {@link #replaceIfCurrent} replaces a session's record
  * only while the stored record still equals the caller's basis, and {@link #reissue} replaces the record
@@ -79,10 +80,11 @@ import java.util.function.Supplier;
  * last access, and neither creates a session.
  * <p>
  * <strong>Ended sessions are reported.</strong> Every way a session ends — {@link #end}, {@link #endAll},
- * the lazy eviction in {@link #resolve}, {@link #recordAccess}, {@link #reissue} and
- * {@link #replaceIfCurrent}, {@link #sweep}, and the bound handling of {@link #create}, {@link #reissue}
- * and {@link #replaceIfCurrent} — reports its internal id to the {@link SessionEndListener} exactly once,
- * after the store monitor has been left, also when the operation then throws. A successful replace, a
+ * the lazy eviction in {@link #resolve}, {@link #recordAccess}, {@link #reissue},
+ * {@link #replaceIfCurrent} and {@link #isLiveAt}, {@link #sweep}, and the bound handling of
+ * {@link #create}, {@link #reissue} and {@link #replaceIfCurrent} — reports its internal id to the
+ * {@link SessionEndListener} exactly once, after the store monitor has been left, also when the operation
+ * then throws. A successful replace, a
  * successful re-issue and a recorded access report nothing for their own session: it lives on.
  * <p>
  * <strong>Thread safety.</strong> One monitor — the store instance — guards the primary map, the handle
@@ -100,6 +102,9 @@ public final class InMemorySessionStore {
 
     private static final String DIGEST_ALGORITHM = "SHA-256";
     private static final Base64.Encoder DIGEST_ENCODER = Base64.getEncoder().withoutPadding();
+
+    private static final String INTERNAL_SESSION_ID_REQUIRED = "internalSessionId must not be null";
+    private static final String NOW_REQUIRED = "now must not be null";
 
     private final Duration lifetime;
     private final Duration idleTimeout;
@@ -142,7 +147,9 @@ public final class InMemorySessionStore {
      * <p>
      * The per-subject bound is applied first, then the total bound (see the class documentation). A refused
      * creation ends nothing: the store never holds more than its total bound, so a creation that ended any
-     * session has freed the slot the new one takes.
+     * session has freed the slot the new one takes. The absolute deadline is computed before either bound
+     * is applied, so a creation whose deadline lies past {@link Instant#MAX} is refused without ending any
+     * session.
      *
      * @param internalSessionId the new session's internal id, never {@code null}
      * @param sessionRecord     the new session's record, never {@code null}
@@ -153,18 +160,23 @@ public final class InMemorySessionStore {
      *                                          after sweeping expired ones
      * @throws IllegalStateException            if the internal id is already held, or the handle already
      *                                          resolves to a session
+     * @throws DateTimeException                if {@code now} plus the lifetime lies past {@link Instant#MAX}
      */
     public SessionEntry create(String internalSessionId, SessionRecord sessionRecord, SessionHandle handle,
             Instant now) {
-        Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
+        Objects.requireNonNull(internalSessionId, INTERNAL_SESSION_ID_REQUIRED);
         Objects.requireNonNull(sessionRecord, "sessionRecord must not be null");
-        Objects.requireNonNull(now, "now must not be null");
+        Objects.requireNonNull(now, NOW_REQUIRED);
         String handleDigest = digest(handle);
-        return announcingEnds(() -> createLocked(internalSessionId, sessionRecord, handleDigest, now));
+        // Computed before the monitor is taken: a deadline that cannot be represented refuses the creation
+        // before any bound handling has ended another session.
+        Instant absoluteDeadline = now.plus(lifetime);
+        return announcingEnds(
+                () -> createLocked(internalSessionId, sessionRecord, handleDigest, absoluteDeadline, now));
     }
 
     private SessionEntry createLocked(String internalSessionId, SessionRecord sessionRecord, String handleDigest,
-            Instant now) {
+            Instant absoluteDeadline, Instant now) {
         // Refused before anything is ended: internal ids and handles are 256 random bits, so neither
         // check is reachable by chance, and a refused creation must not cost another session.
         if (byId.containsKey(internalSessionId)) {
@@ -186,7 +198,7 @@ public final class InMemorySessionStore {
             }
         }
         SessionEntry entry = new SessionEntry(internalSessionId, sessionRecord, handleDigest, nextCreationOrder++,
-                now.plus(lifetime), now);
+                absoluteDeadline, now);
         store(entry);
         return entry;
     }
@@ -229,7 +241,7 @@ public final class InMemorySessionStore {
      * @return the entry, or empty when the handle resolves to no live session
      */
     public Optional<SessionEntry> resolve(SessionHandle handle, Instant now) {
-        Objects.requireNonNull(now, "now must not be null");
+        Objects.requireNonNull(now, NOW_REQUIRED);
         String handleDigest = digest(handle);
         return announcingEnds(() -> {
             String internalSessionId = idByHandleDigest.get(handleDigest);
@@ -285,9 +297,9 @@ public final class InMemorySessionStore {
      */
     public boolean reissue(String internalSessionId, SessionRecord replacement, SessionHandle newHandle,
             Instant now) {
-        Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
+        Objects.requireNonNull(internalSessionId, INTERNAL_SESSION_ID_REQUIRED);
         Objects.requireNonNull(replacement, "replacement must not be null");
-        Objects.requireNonNull(now, "now must not be null");
+        Objects.requireNonNull(now, NOW_REQUIRED);
         String newHandleDigest = digest(newHandle);
         return announcingEnds(() -> {
             SessionEntry entry = byId.get(internalSessionId);
@@ -319,7 +331,7 @@ public final class InMemorySessionStore {
      *         expired session
      */
     public boolean recordAccess(SessionHandle handle, Instant now) {
-        Objects.requireNonNull(now, "now must not be null");
+        Objects.requireNonNull(now, NOW_REQUIRED);
         String handleDigest = digest(handle);
         return announcingEnds(() -> {
             String internalSessionId = idByHandleDigest.get(handleDigest);
@@ -358,10 +370,10 @@ public final class InMemorySessionStore {
      */
     public ReplaceOutcome replaceIfCurrent(String internalSessionId, SessionRecord basis,
             SessionRecord replacement, Instant now) {
-        Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
+        Objects.requireNonNull(internalSessionId, INTERNAL_SESSION_ID_REQUIRED);
         Objects.requireNonNull(basis, "basis must not be null");
         Objects.requireNonNull(replacement, "replacement must not be null");
-        Objects.requireNonNull(now, "now must not be null");
+        Objects.requireNonNull(now, NOW_REQUIRED);
         return announcingEnds(() -> {
             SessionEntry entry = byId.get(internalSessionId);
             if (entry == null) {
@@ -398,7 +410,7 @@ public final class InMemorySessionStore {
      * @return the entry that was held, or empty when the session was not held
      */
     public Optional<SessionEntry> end(String internalSessionId) {
-        Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
+        Objects.requireNonNull(internalSessionId, INTERNAL_SESSION_ID_REQUIRED);
         return announcingEnds(() -> {
             SessionEntry entry = byId.get(internalSessionId);
             if (entry == null) {
@@ -420,8 +432,8 @@ public final class InMemorySessionStore {
         Objects.requireNonNull(selector, "selector must not be null");
         return announcingEnds(() -> {
             Set<String> internalIds = switch (selector) {
-                case BySession bySession -> bySid.get(new IndexKey(bySession.issuer(), bySession.sessionId()));
-                case BySubject bySubject -> bySub.get(new IndexKey(bySubject.issuer(), bySubject.subject()));
+                case BySession(String issuer, String sessionId) -> bySid.get(new IndexKey(issuer, sessionId));
+                case BySubject(String issuer, String subject) -> bySub.get(new IndexKey(issuer, subject));
             };
             if (internalIds == null) {
                 return 0;
@@ -439,7 +451,7 @@ public final class InMemorySessionStore {
      * @return the number of sessions ended
      */
     public int sweep(Instant now) {
-        Objects.requireNonNull(now, "now must not be null");
+        Objects.requireNonNull(now, NOW_REQUIRED);
         return announcingEnds(() -> sweepLocked(now));
     }
 
@@ -461,8 +473,32 @@ public final class InMemorySessionStore {
      * @return {@code true} while the session is held
      */
     public synchronized boolean isHeld(String internalSessionId) {
-        Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
+        Objects.requireNonNull(internalSessionId, INTERNAL_SESSION_ID_REQUIRED);
         return byId.containsKey(internalSessionId);
+    }
+
+    /**
+     * Whether the store holds the session as a live session at {@code now}. A session expired at
+     * {@code now} is evicted and reported, as {@link #resolve} does, and counts as not live.
+     *
+     * @param internalSessionId the session's internal id, never {@code null}
+     * @param now               the instant to evaluate the deadlines at, never {@code null}
+     * @return {@code true} while the session is held and not expired at {@code now}
+     */
+    public boolean isLiveAt(String internalSessionId, Instant now) {
+        Objects.requireNonNull(internalSessionId, INTERNAL_SESSION_ID_REQUIRED);
+        Objects.requireNonNull(now, NOW_REQUIRED);
+        return announcingEnds(() -> {
+            SessionEntry entry = byId.get(internalSessionId);
+            if (entry == null) {
+                return false;
+            }
+            if (entry.isExpiredAt(now, idleTimeout)) {
+                endInternal(internalSessionId);
+                return false;
+            }
+            return true;
+        });
     }
 
     /**

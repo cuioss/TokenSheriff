@@ -22,6 +22,7 @@ import lombok.ToString;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
+import java.time.Instant;
 
 /**
  * The validated limits of the session layer ({@code SESSION-1}, {@code SESSION-2}).
@@ -39,8 +40,9 @@ import java.time.Duration;
  *   <tr><td>{@code maxSessionsPerSubject}</td><td>10</td><td>live sessions one subject holds; at this
  *       bound a new session of the subject ends its oldest one</td></tr>
  * </table>
- * A non-positive value, or an idle timeout longer than the lifetime, is refused at construction with an
- * {@link IllegalArgumentException} naming the limit. A value is never clamped.
+ * A non-positive value, a duration longer than {@link #MAX_DURATION}, or an idle timeout longer than the
+ * lifetime, is refused at construction with an {@link IllegalArgumentException} naming the limit. A value is
+ * never clamped.
  * <p>
  * Instances are immutable and thread-safe.
  *
@@ -63,6 +65,13 @@ public final class SessionConfiguration {
     /** The default number of live sessions one subject holds (ADR-0033 Q4). */
     public static final int DEFAULT_MAX_SESSIONS_PER_SUBJECT = 10;
 
+    /**
+     * The longest lifetime or idle timeout accepted: the span from the epoch to {@link Instant#MAX}. A longer
+     * duration cannot produce a session deadline for any instant from the epoch on, so it is refused here
+     * rather than making every creation fail.
+     */
+    public static final Duration MAX_DURATION = Duration.between(Instant.EPOCH, Instant.MAX);
+
     /** How long a session lives after its creation, whatever its activity. */
     private final Duration lifetime;
 
@@ -83,14 +92,14 @@ public final class SessionConfiguration {
      * @param maxSessions           the total bound, {@code null} for {@link #DEFAULT_MAX_SESSIONS}
      * @param maxSessionsPerSubject the per-subject bound, {@code null} for
      *                              {@link #DEFAULT_MAX_SESSIONS_PER_SUBJECT}
-     * @throws IllegalArgumentException if a limit is not positive, or if the idle timeout exceeds the
-     *                                  lifetime
+     * @throws IllegalArgumentException if a limit is not positive, if a duration exceeds
+     *                                  {@link #MAX_DURATION}, or if the idle timeout exceeds the lifetime
      */
     @Builder
     private SessionConfiguration(@Nullable Duration lifetime, @Nullable Duration idleTimeout,
             @Nullable Integer maxSessions, @Nullable Integer maxSessionsPerSubject) {
-        this.lifetime = requirePositive(lifetime == null ? DEFAULT_LIFETIME : lifetime, "lifetime");
-        this.idleTimeout = requirePositive(idleTimeout == null ? DEFAULT_IDLE_TIMEOUT : idleTimeout,
+        this.lifetime = requireRepresentable(lifetime == null ? DEFAULT_LIFETIME : lifetime, "lifetime");
+        this.idleTimeout = requireRepresentable(idleTimeout == null ? DEFAULT_IDLE_TIMEOUT : idleTimeout,
                 "idleTimeout");
         this.maxSessions = requirePositive(maxSessions == null ? DEFAULT_MAX_SESSIONS : maxSessions,
                 "maxSessions");
@@ -111,9 +120,13 @@ public final class SessionConfiguration {
         return builder().build();
     }
 
-    private static Duration requirePositive(Duration value, String name) {
+    private static Duration requireRepresentable(Duration value, String name) {
         if (value.isZero() || value.isNegative()) {
             throw new IllegalArgumentException(name + " must be positive, but was " + value);
+        }
+        if (value.compareTo(MAX_DURATION) > 0) {
+            throw new IllegalArgumentException("%s must not exceed %s, but was %s".formatted(name, MAX_DURATION,
+                    value));
         }
         return value;
     }

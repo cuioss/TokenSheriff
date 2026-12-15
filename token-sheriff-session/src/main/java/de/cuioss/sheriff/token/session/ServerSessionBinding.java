@@ -50,8 +50,10 @@ import java.util.function.BooleanSupplier;
  * <p>
  * <strong>Token writes are ordered against session end.</strong> {@code TokenLifecycleManager.store}
  * writes unconditionally, so tokens for a session are written only through {@link #storeTokens}: it takes
- * the session's lock — one stripe of a fixed array, indexed by the internal id — checks inside it that the
- * store still holds the session, and only then calls {@code TokenLifecycleManager.store}. Every way a
+ * the session's lock — one stripe of a fixed array, indexed by the internal id — checks inside it, against
+ * a fresh instant of the clock, that the store still holds the session and that it has not expired, and
+ * only then calls {@code TokenLifecycleManager.store}. A session found expired there is evicted like any
+ * other expired session. Every way a
  * session ends removes it from the store first; the store then reports the end after it has left its
  * monitor, and the binding takes the same session lock around {@code TokenLifecycleManager.revokeAndClear},
  * which clears the session's {@code TokenStore} entry and rotation family. Either the end removed the
@@ -201,7 +203,11 @@ public final class ServerSessionBinding implements SessionBinding {
             return false;
         }
         String internalSessionId = entry.get().internalSessionId();
-        return tokenCustody.storeWhileHeld(internalSessionId, token, () -> sessionStore.isHeld(internalSessionId));
+        // Re-checked under the session lock against a fresh instant: a session that ended or expired since
+        // the lookup above gets no tokens. An expiry found here is evicted and reported after the store
+        // monitor has been left; the report clears under the same, reentrant, session lock.
+        return tokenCustody.storeWhileHeld(internalSessionId, token,
+                () -> sessionStore.isLiveAt(internalSessionId, clock.instant()));
     }
 
     @Override

@@ -35,7 +35,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -383,7 +382,8 @@ class InMemorySessionStoreTest {
             assertAll("reclaiming creation",
                     () -> assertEquals(1, store.size(), "both expired sessions released their slots"),
                     () -> assertTrue(store.resolve(admitted, EXPIRY).isPresent()),
-                    () -> assertEquals(Set.of("dead1", "dead2"), Set.copyOf(listener.ended())));
+                    () -> assertEquals(List.of("dead1", "dead2"), listener.ended().stream().sorted().toList(),
+                            "each expired session reported exactly once, in any order"));
         }
 
         @Test
@@ -425,10 +425,13 @@ class InMemorySessionStoreTest {
             create(store, "s1", sessionRecord("sub1", null), LATER);
             create(store, "dead", sessionRecord("sub2", null), T0);
 
-            boolean reissued = store.reissue("s1", sessionRecord("sub1", null), SessionHandle.generate(random), T0);
+            // At EXPIRY s1 is live and its neighbour has expired, so a sweep would show in the size.
+            boolean reissued = store.reissue("s1", sessionRecord("sub1", null), SessionHandle.generate(random),
+                    EXPIRY);
 
             assertTrue(reissued, "a re-issue consumes no slot");
             assertEquals(2, store.size(), "the expired neighbour still holds its slot");
+            assertEquals(List.of(), listener.ended(), "nothing was swept");
         }
     }
 
@@ -644,7 +647,7 @@ class InMemorySessionStoreTest {
             SessionHandle second = create(store, "s2", sessionRecord("sub", null), T0.plusSeconds(1));
             SessionHandle reissued = SessionHandle.generate(random);
             assertTrue(store.reissue("s1", sessionRecord("sub", "sid1"), reissued, T0), "precondition: s1 re-issued last");
-            assertTrue(store.resolve(reissued, T0.plusSeconds(2)).isPresent(), "precondition: s1 resolved last");
+            assertTrue(store.recordAccess(reissued, T0.plusSeconds(2)), "precondition: s1 accessed last");
 
             create(store, "s3", sessionRecord("sub", null), T0.plusSeconds(3));
 
@@ -709,9 +712,10 @@ class InMemorySessionStoreTest {
             SessionHandle other = create(store, "b1", sessionRecord("sub-b", null), T0);
             SessionRecord oneTooMany = sessionRecord("sub-a", null);
             SessionHandle refusedHandle = SessionHandle.generate(random);
+            Instant refusedAt = T0.plusSeconds(1);
 
             assertThrows(SessionCapacityExceededException.class,
-                    () -> store.create("a2", oneTooMany, refusedHandle, T0.plusSeconds(1)));
+                    () -> store.create("a2", oneTooMany, refusedHandle, refusedAt));
 
             assertAll("nothing ended",
                     () -> assertTrue(store.resolve(own, T0.plusSeconds(2)).isPresent()),

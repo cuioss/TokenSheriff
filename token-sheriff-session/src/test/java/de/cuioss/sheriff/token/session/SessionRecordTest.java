@@ -19,6 +19,7 @@ import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.valueobjects.junit5.contracts.ShouldImplementEqualsAndHashCode;
 import de.cuioss.test.valueobjects.junit5.contracts.ShouldImplementToString;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.lang.reflect.RecordComponent;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -113,12 +115,59 @@ class SessionRecordTest implements ShouldImplementEqualsAndHashCode<SessionRecor
         @Test
         @DisplayName("Should carry no token, session id, deadline or scope component")
         void shouldCarryNoTokenMaterial() {
-            List<String> components = Arrays.stream(SessionRecord.class.getRecordComponents())
-                    .map(component -> component.getName())
-                    .toList();
-
-            assertEquals(List.of("iss", "sub", "sid", "acr", "amr", "authTime", "groups"), components,
+            assertEquals(List.of("iss", "sub", "sid", "acr", "amr", "authTime", "groups"), declaredComponents(),
                     "token material, the internal id and the deadlines are store-side, never record components");
+        }
+
+        @Test
+        @DisplayName("Should declare exactly sid, acr and authTime as nullable")
+        void shouldDeclareOptionalComponentsNullable() {
+            assertEquals(List.of("sid", "acr", "authTime"), nullableComponents(),
+                    "the optional claims are the @Nullable components; every other one is mandatory");
+        }
+    }
+
+    /** The names of the record's components, in declaration order, read from the declaration itself. */
+    private static List<String> declaredComponents() {
+        return Arrays.stream(SessionRecord.class.getRecordComponents())
+                .map(RecordComponent::getName)
+                .toList();
+    }
+
+    /** The names of the components the declaration marks {@link Nullable}, in declaration order. */
+    private static List<String> nullableComponents() {
+        return Arrays.stream(SessionRecord.class.getRecordComponents())
+                .filter(component -> component.getAnnotatedType().isAnnotationPresent(Nullable.class))
+                .map(RecordComponent::getName)
+                .toList();
+    }
+
+    /** The names of the components the declaration does not mark {@link Nullable}, in declaration order. */
+    private static List<String> mandatoryComponents() {
+        List<String> nullable = nullableComponents();
+        return declaredComponents().stream().filter(name -> !nullable.contains(name)).toList();
+    }
+
+    private static List<String> namesOf(Stream<Arguments> cases) {
+        return cases.map(arguments -> (String) arguments.get()[0]).toList();
+    }
+
+    @Nested
+    @DisplayName("Coverage of the declaration")
+    class DeclarationCoverage {
+
+        @Test
+        @DisplayName("Should reject the absence of every mandatory component the declaration has")
+        void shouldCoverEveryMandatoryComponent() {
+            assertEquals(mandatoryComponents(), namesOf(NullHandling.missingMandatoryComponents()),
+                    "a mandatory component added to SessionRecord needs its own null-rejection case");
+        }
+
+        @Test
+        @DisplayName("Should compare every component the declaration has")
+        void shouldCoverEveryComponentInEquality() {
+            assertEquals(declaredComponents(), namesOf(Equality.singleComponentChanges()),
+                    "a component added to SessionRecord needs its own equality case");
         }
     }
 

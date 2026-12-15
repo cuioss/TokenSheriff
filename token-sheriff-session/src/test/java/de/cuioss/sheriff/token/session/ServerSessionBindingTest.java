@@ -30,9 +30,13 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -102,6 +106,69 @@ class ServerSessionBindingTest {
 
         long heldCount() {
             return storedIds.stream().filter(id -> retrieve(id).isPresent()).count();
+        }
+    }
+
+    /** A UTC clock a test moves forward by hand. */
+    static final class MutableClock extends Clock {
+
+        private Instant now;
+
+        MutableClock(Instant start) {
+            this.now = start;
+        }
+
+        void advance(Duration by) {
+            now = now.plus(by);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            throw new UnsupportedOperationException("fixed to UTC");
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+
+    /**
+     * A UTC clock that answers the given instants in order, one per call, and repeats the last one once
+     * they are used up — so a test can place an instant between two reads inside one binding call.
+     */
+    static final class SequencedClock extends Clock {
+
+        private final Deque<Instant> instants;
+        private Instant last;
+
+        SequencedClock(Instant... instants) {
+            this.instants = new ArrayDeque<>(List.of(instants));
+            this.last = instants[0];
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            throw new UnsupportedOperationException("fixed to UTC");
+        }
+
+        @Override
+        public synchronized Instant instant() {
+            Instant next = instants.poll();
+            if (next != null) {
+                last = next;
+            }
+            return last;
         }
     }
 
@@ -254,13 +321,19 @@ class ServerSessionBindingTest {
         @Test
         @DisplayName("Should not be superseded by a reissue that kept the record or by a recorded access")
         void shouldNotBeSupersededByRecordKeepingWrites() {
-            ServerSessionBinding binding = binding();
+            MutableClock clock = new MutableClock(CLOCK.instant());
+            ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
+                    tokenLifecycleManager, clock);
             SessionRecord original = sessionRecord("sub1", "sid1");
             SessionHandle handle = binding.bind(original);
             ResolvedSession basis = binding.resolve(handle).orElseThrow();
             SessionHandle reissued = binding.reissue(basis, original).orElseThrow();
+            clock.advance(Duration.ofMinutes(1));
             assertTrue(binding.recordAccess(reissued));
 
+            ResolvedSession accessed = binding.resolve(reissued).orElseThrow();
+            assertTrue(accessed.idleDeadline().isAfter(basis.idleDeadline()),
+                    "precondition: the recorded access moved the idle deadline");
             assertEquals(PersistOutcome.WRITTEN, binding.persist(basis, sessionRecord("sub1", "sid2")));
         }
 
@@ -353,6 +426,40 @@ class ServerSessionBindingTest {
             StoredToken late = token("late");
             assertFalse(binding.storeTokens(handle, late));
             assertTrue(tokenStore.storedIds.isEmpty(), "no TokenStore entry is written");
+        }
+
+        @Test
+        @DisplayName("Should refuse a token write for a session that expired after its lookup, and end it")
+        void shouldRecheckDeadlineInsideTheSessionLock() {
+            Instant bound = CLOCK.instant();
+            Duration idleTimeout = SessionConfiguration.defaults().getIdleTimeout();
+            // The bind and the lookup in storeTokens see a live session; the re-check under the session lock
+            // reads the clock again and finds the idle deadline passed.
+            SequencedClock clock = new SequencedClock(bound, bound, bound.plus(idleTimeout));
+            ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
+                    tokenLifecycleManager, clock);
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+
+            boolean stored = binding.storeTokens(handle, token("late"));
+
+            assertAll("expired between lookup and write",
+                    () -> assertFalse(stored),
+                    () -> assertTrue(tokenStore.storedIds.isEmpty(), "no TokenStore entry is written"),
+                    () -> assertTrue(binding.resolve(handle).isEmpty(), "the expired session was evicted"));
+        }
+
+        @Test
+        @DisplayName("Should write tokens for a session still live at the re-check")
+        void shouldWriteWhileLiveAtRecheck() {
+            Instant bound = CLOCK.instant();
+            Duration idleTimeout = SessionConfiguration.defaults().getIdleTimeout();
+            SequencedClock clock = new SequencedClock(bound, bound, bound.plus(idleTimeout).minusNanos(1));
+            ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
+                    tokenLifecycleManager, clock);
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+
+            assertTrue(binding.storeTokens(handle, token("at1")));
+            assertEquals(1, tokenStore.heldCount());
         }
 
         @Test
