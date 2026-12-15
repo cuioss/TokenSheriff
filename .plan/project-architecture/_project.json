@@ -105,10 +105,10 @@
       }
     },
     "token-sheriff-session": {
-      "description": "",
+      "description": "Framework-neutral server-side session lifecycle core for the BFF pattern. Holds the session record and a bounded in-memory store with absolute and idle deadlines, lazy eviction plus an explicit sweep, per-subject and total bounds, and the server-mode binding that creates a session on bind, only replaces it on persist so a logout wins, and clears the session tokens on every end. No HTTP, Quarkus, CDI or Servlet types; opt-in on top of token-sheriff-client.",
       "generation": {
         "by": "architecture",
-        "tree_sha": "aae364a2446ba98eda240027eadf74ecfce09f0399a587a40da9000fa130d198"
+        "tree_sha": "0679d26188c3a9c717be24abf541e909a8eca81993d8d041d8b9c068aa3fa553"
       }
     },
     "token-sheriff-validation": {

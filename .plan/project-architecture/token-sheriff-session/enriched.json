@@ -2,19 +2,62 @@
   "best_practices": [],
   "generation": {
     "by": "architecture",
-    "tree_sha": "aae364a2446ba98eda240027eadf74ecfce09f0399a587a40da9000fa130d198"
+    "tree_sha": "0679d26188c3a9c717be24abf541e909a8eca81993d8d041d8b9c068aa3fa553"
   },
   "insights": [],
   "internal_dependencies": [],
   "key_dependencies": [],
   "key_dependencies_reasoning": "",
-  "key_packages": {},
-  "purpose": "",
-  "purpose_reasoning": "",
-  "responsibility": "",
-  "responsibility_reasoning": "",
-  "skills_by_profile": {},
-  "skills_by_profile_reasoning": "",
+  "key_packages": {
+    "token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session": {
+      "description": "Public session API: SessionRecord, the re-issuable SessionHandle, SessionConfiguration with its validated limits, the SessionBinding seam and its ServerSessionBinding implementation, plus the PersistOutcome and ResolvedSession results."
+    },
+    "token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/internal": {
+      "description": "Internal store mechanics: the bounded InMemorySessionStore with its handle, subject and creation-order indexes, SessionEntry, the SessionEndListener end-report seam, and the module log messages (TokenSheriffSession identifier range)."
+    }
+  },
+  "purpose": "library",
+  "purpose_reasoning": "jar packaging, pure-Java opt-in library depending only on token-sheriff-client and token-sheriff-validation",
+  "responsibility": "Framework-neutral server-side session lifecycle core for the BFF pattern. Holds the session record and a bounded in-memory store with absolute and idle deadlines, lazy eviction plus an explicit sweep, per-subject and total bounds, and the server-mode binding that creates a session on bind, only replaces it on persist so a logout wins, and clears the session tokens on every end. No HTTP, Quarkus, CDI or Servlet types; opt-in on top of token-sheriff-client.",
+  "responsibility_reasoning": "Read the module source tree: SessionRecord, SessionConfiguration, ServerSessionBinding and the internal InMemorySessionStore, SessionEntry and SessionEndListener implement SESSION-1..3 per ADR-0033",
+  "skills_by_profile": {
+    "implementation": {
+      "defaults": [
+        "plan-marshall:persona-plan-marshall-agent",
+        "plan-marshall:ref-code-quality",
+        "pm-dev-java:java-core",
+        "pm-dev-java-cui:cui-logging",
+        "plan-marshall:build-server-client"
+      ]
+    },
+    "module_testing": {
+      "defaults": [
+        "plan-marshall:persona-plan-marshall-agent",
+        "plan-marshall:ref-code-quality",
+        "plan-marshall:persona-module-tester",
+        "pm-dev-java:java-core",
+        "pm-dev-java:junit-core",
+        "pm-dev-java-cui:cui-logging",
+        "plan-marshall:build-server-client"
+      ]
+    },
+    "quality": {
+      "defaults": [
+        "plan-marshall:persona-plan-marshall-agent",
+        "plan-marshall:ref-code-quality",
+        "pm-dev-java:java-core",
+        "pm-dev-java:javadoc",
+        "pm-dev-java-cui:cui-logging"
+      ]
+    },
+    "security": {
+      "defaults": [
+        "pm-dev-java-cui:cui-logging",
+        "pm-dev-java-cui:cui-http"
+      ]
+    }
+  },
+  "skills_by_profile_reasoning": "Same Java library profile as the sibling token-sheriff-client module",
   "tips": [],
   "type": "module"
 }
