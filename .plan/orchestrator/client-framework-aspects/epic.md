@@ -33,9 +33,9 @@ refresh, session bounds and per-source fairness, all of which API Sheriff harden
 This epic gives Token Sheriff those framework aspects, so that no consumer re-implements a protocol or
 session rule:
 
-- **Part A:** five engine seams in `token-sheriff-client` (CLIENT-34, -35 and, for the pending-authorization store,
-  -37 shipped; the refresh disposition table and the logout step are staged and take the next free ids from CLIENT-38).
-- **Part B:** a framework-neutral `token-sheriff-session` module.
+- **Part A:** five engine seams in `token-sheriff-client`, all shipped: CLIENT-34, -35, -37 (the pending-authorization
+  store), -38 (the refresh disposition table) and -39 (the logout step). The next free id is CLIENT-40.
+- **Part B:** a framework-neutral `token-sheriff-session` module (SESSION-1 to SESSION-3 shipped with PLAN-05, #998).
 - **Part C:** a Quarkus extension, `token-sheriff-bff-quarkus`.
 
 A decision record (ADR-0033) gates Parts B and C. It must weigh the Quarkus OIDC extension in web-app
@@ -87,15 +87,21 @@ claims did not hold.
 - **Cleanup of 2026-12-14:** PLAN-03 to PLAN-10 were re-grounded at `2b1f0996` against ADR-0033 (61 claims stamped,
   stale requirement ids replaced, the browser-bound pending login added to PLAN-03, PLAN-08 and PLAN-09; PLAN-03 also
   amends ADR-0033).
-- **PLAN-03** shipped 2026-12-14 (#995, `CLIENT-37`, `landings/PLAN-03.md`). **PLAN-04** is unblocked by it.
-- **Release 0.9.11 is not tagged yet (latest tag 0.9.10, 2026-12-14)** and `main` now carries PLAN-03, which was
-  planned for a later release: a 0.9.11 cut from `main` includes it.
+- **PLAN-03** shipped 2026-12-14 (#995, `CLIENT-37`, `landings/PLAN-03.md`).
+- **PLAN-04** shipped 2026-12-15 (#997, `CLIENT-38` and `CLIENT-39`, `landings/PLAN-04.md`), with four named behaviour changes in
+  `TokenLifecycleManager.refresh` (PR body, ADR-0033 follow-up).
+- **PLAN-05** shipped 2026-12-15 (#998, `SESSION-1` to `SESSION-3`, `landings/PLAN-05.md`): the module `token-sheriff-session/`
+  exists and the BOM manages it as opt-in. **PLAN-06 and PLAN-07 are unblocked by it.**
+- **Release 0.9.11 is not tagged yet (latest tag 0.9.10, 2026-12-14)** and `main` now carries PLAN-03, PLAN-04 and PLAN-05, which
+  were planned for a later release: a 0.9.11 cut from `main` includes all three, the new module among them.
 - **PLAN-10:** ⛔ before it is emitted the operator decides one conflict: ADR-0033's CI mitigation lets only the BFF
   login IT join the integration-test module, while the spec's suite is wider. The spec header states it.
-- **PLAN-05 to PLAN-07:** the new module `token-sheriff-session/` does not exist yet, so the surface
-  reader reports its entries as unresolved. The gate cannot see overlaps between these three inside the
-  new module, so they are sequenced by their `Depends on:` lines rather than by the disjointness gate.
-  Never run two of them in parallel.
+- **PLAN-06 and PLAN-07:** the module `token-sheriff-session/` exists since #998, but the gate still cannot see overlaps between
+  these two (and PLAN-05's finished files) inside the new module, so they are sequenced by their `Depends on:` lines
+  rather than by the disjointness gate. Never run two of them in parallel. Before PLAN-06 is emitted, the operator sees the
+  PLAN-05 findings that bear on it (see Open Defects): `reissue` is presence-only (L3-1), a snapshot of a retired handle
+  can still re-issue (L3-2), a subject-changing write ends the new subject's sessions (L3-3), and `end(handle)` can throw
+  after the session is gone (lesson `2026-12-15-17-008`).
 - **PLAN-08 to PLAN-10:** run strictly in order, for the same reason; they resolve inside
   `token-sheriff-quarkus-parent/`.
 
@@ -347,6 +353,38 @@ claims did not hold.
     `-005` → `2026-12-14-14-002`, `-006` → `2026-12-14-14-003`, `-008` → `2026-12-14-14-004`.
   - Discarded: `-009` (the `put` contract omitted a case; recurrence of `2026-12-08-08-002`).
 
+- 2026-12-15 — **PLAN-04 (#997) and PLAN-05 (#998) landings reconciled** (`landings/PLAN-04.md`, `landings/PLAN-05.md`; rows
+  stamped `shipped`, PR 997 and 998; each analysed by one read-only leaf, every `checked` point re-read where the landing
+  records it). Neither has a blocker or a major.
+  - **PLAN-04:** `CLIENT-38` and `CLIENT-39` are taken, the next free id is `CLIENT-40`. The leaf rated the unguarded
+    refusal-kind table major; the orchestrator rated it minor, because deliverable 6 itself allows "a same-change update" and the
+    Done-when's "guarded against" is the spec's own inconsistency (L1-2). Five layer-3 minors reported to the operator.
+  - **PLAN-05:** six layer-3 minors reported to the operator; L3-1 and L3-3 bear on PLAN-06 and PLAN-07.
+  - **Candidate lessons disposed (24 messages).** Routed to `/home/oliver/git/plan-marshall`'s `lessons-routing` inbox under the
+    2026-11-24 standing rule (uncommitted there until that repository's own `land`): `refresh-disposition-logout-step-003`
+    to `-006` merged → `client-framework-aspects-082`, the JMH post-merge wait recurring in the PLAN-04 landing narrative →
+    `-083`, `session-module-core-001` to `-004` → `-084` to `-087`. Promoted to this repository's store:
+    `refresh-disposition-logout-step-002` → `2026-12-15-17-001`, `-008` (with `-009`) → `-002`, `-010` → `-003`, `-011` → `-004`,
+    `-016` → `-005`, `-017` → `-006` (component `token-sheriff-quarkus-integration-tests`), `-018` → `-007`;
+    `session-module-core-005` → `-008` (component `token-sheriff-session`). Discarded: `-001` (no rule), `-007`, `-014`,
+    `-015`, `-019` (recurrences of `2026-12-08-08-002`, `2026-11-15-11-001`, `2026-11-19-21-001`), `-012` (caught by the review
+    that cites ADR-0014), `-013` (settled in the plan).
+  - **Cleanup (2026-12-15).** PLAN-06 and PLAN-07 were re-grounded at `16c6d8c7` (header notes: the shipped handle-level
+    `SessionBinding`, the internal end seam without a cause, `end` can throw, the three open PLAN-05 findings; PLAN-06 claim 4
+    persisted `corroborated`; PLAN-07's cookie-level seam must not reuse the name `SessionBinding`; both Expected Surface
+    entries for the module are now `OBSERVED`). The other claims rest on other repositories or unchanged code and stay stamped
+    at `2b1f0996` (stale by surface touch, none blocking). Two entries relocated to `history.md`: the PLAN-03 incomplete
+    landing record and the compare-and-set persist Watch (positive account: `InMemorySessionStore.replaceIfCurrent`, #998).
+    Cross-check: no duplicate and no overlap with live plans. Restart-check: `not_ready` for the uncommitted ledger (committed
+    in this turn) and the plan-marshall registry pin (that repository's own).
+  - **handle-open (2026-12-15), threshold 90 (knob).** One item decided: the incomplete landing records of PLAN-04 and PLAN-05
+    (retire on the positive account of the `review-gate` re-reads). Every other open item stays open and goes to the operator,
+    one per turn. Checked on the way: the external ADR-0032 citations are still present in Audit Notary
+    (`01-access.adoc:30,491,507`, `authentication-and-identity.adoc:228,341`) and in API Sheriff's ledger.
+  - **For the operator, not decided here:** the merge queue builds the squash message from the PR body, so a squash commit
+    carries the bot summary and a stale co-author trailer (`-084`). The finalize standard's remedy is a repository default
+    message through `ci repo`, a repository-wide setting that needs the operator's word.
+
 ## Consumer hand-off notes
 
 Nothing here is staged. Each note goes to the consumer's own repository once the named release exists.
@@ -388,6 +426,11 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   (IPv6 as its /64) and a secret binding value in a cookie (`SameSite=None; Secure` for `form_post`).
 - **Audit Notary, after Part C:** `web/SessionResource` shrinks to a `SessionViewContributor` (rights,
   pseudonym, first-login flag). The polled session view then stops renewing the session.
+- **API Sheriff and Audit Notary, the session core (PLAN-05, #998, `landings/PLAN-05.md`), once a release carries it:** the module
+  is opt-in (BOM comment only). ⚠ `end(handle)` surfaces a failed token clear as an `IllegalStateException` after the session is
+  gone, also for an already-expired session; `persist` reports written, gone or superseded, but `reissue` replaces on presence
+  alone (PLAN-05 L3-1); a write that changes the subject ends the new subject's oldest sessions (L3-3); the default clock is the
+  wall clock.
 - **API Sheriff, later:** move onto `token-sheriff-session` once Part B is released. ADRs 0018, 0043,
   0046, 0058 and 0080 are amended, never deleted. Threats BFF-20 and BFF-21 move to the new threat
   model as the ADR decides.
@@ -408,7 +451,11 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   - The step-up PAR sequence in `ScopedEngineFlows.stepUp` and `pushedRedirect` → PLAN-02 deliverable 6. This
     unblocks the change its PR #663 held back.
   - `TokenRefreshCoordinator.refreshedActiveScopes` and `liveRefreshToken`, and `RpInitiatedLogout.newState` →
-    PLAN-04 deliverables 1 and 7.
+    PLAN-04 deliverables 1 and 7 (shipped, #997, `CLIENT-38` and `CLIENT-39`; deletable once a release carries them).
+    ⚠ Read first: the table keeps the session and revokes nothing when a redemption did not burn the presented token, where
+    API Sheriff's ADR-0046 ends it and revokes (a named, deliberate difference). The logout step's WARN latch is one flag per
+    step instance, not one per failure reason as `RpInitiatedLogout` latches (PLAN-04 L3-1). `RotationResult.toString()` prints
+    `grantedScope` unsanitized (predates the plan).
 - **API Sheriff, deletable once 0.9.11 is released** (PLAN-18, #980, `landings/PLAN-18.md`):
   - The private challenge lexer and re-render in `bff/challenge/UpstreamChallenge` → `WwwAuthenticateParser` plus the
     `parseChallenge` entry points of `StepUpChallengeParser` and `InsufficientScopeChallengeParser`. ⚠ The library's
@@ -477,9 +524,7 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   documented, and the API cannot check `state` first. Bears on PLAN-08. Also minor: the saturation `WARN` recurs per
   freed slot, and each refused start scans the whole store. Details in `landings/PLAN-03.md`.
   [keep: open_item — waits for the operator's word]
-- **Incomplete landing record of PLAN-03** (`pending-authorization-store-015.md`): `unresolved_review_threads`,
-  `review_body_findings_total` and `_handled` were `unknown`; a `review-gate` re-read on 2026-12-14 gives 0 / 0 / 0.
-  Settled; retire at the next cleanup.
+> ↪ Archived to history.md § "Incomplete landing record of PLAN-03 (retired 2026-12-15)" — settled by a `review-gate` re-read (0 / 0 / 0) and kept its one cycle
 - **Layer-3 defects of PLAN-02 and PLAN-11, reported to the operator (2026-12-10).** Staged only on the operator's word.
   **PLAN-11 L3-1 (major):** `TokenLifecycleManager.java:845` refreshes with the configured resources, not the ones the session
   was authorized with. **PLAN-02 L3-1 (major, pre-existing parser behaviour):** `StepUpChallengeParser.java:125-135` drops a
@@ -487,6 +532,35 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   logout IT delivers logout tokens over plain HTTP against `AGENTS.md:518`; the operator has not been asked that on its own.
   Minors and the missing parity test (PLAN-02 L2-1) are in the landing records.
   [keep: open_item — waits for the operator's word]
+- **Layer-3 defects of PLAN-04 (#997), reported to the operator (2026-12-15, all minor).** `landings/PLAN-04.md`. **L3-1:** the logout
+  WARN latch is one never-reset flag per `LogoutStep` instance (`LogoutStep.java:138-145`), so an outage hours after the first
+  failure logs at DEBUG only; the spec and `step-up-and-logout.adoc` state it. **L3-2:** a cleanup failure after a session
+  was removed mid-refresh is logged at DEBUG by class name only (`TokenLifecycleManager.java:1118-1131`), so a live refresh token can
+  stay at the authorization server with nothing above DEBUG. **L3-3:** a session re-stored under a new id during a non-rotating
+  refresh gets its valid token revoked (`:1124`, documented in `CLIENT-38`; not re-read). **L3-4:** the three keep-session rows
+  share one DEBUG line (`:1220-1230`). **L3-5:** a joining caller rethrows the leader's own exception instance, one `Throwable`
+  across threads (`:1450-1460`); no test pins the `IllegalStateException` after a leader `Error`. Layer 2: `CLIENT-38` and
+  `CLIENT-39` are missing from `best-practices.adoc` (the third landing in a row, after `CLIENT-26` to `-36` and `-37`); the
+  refusal-kind table in `token-handling.adoc` is not guarded by a test (the spec allows a note); the unknown-kind edge has no
+  runtime test and cites an operator acceptance no file records; `LogoutStepSpecIT.java:221` and `EndSessionFlowTest.java:102`,
+  `:276` compare the state with itself. Staged only on the operator's word.
+  [keep: open_item — waits for the operator's word]
+- **Layer-3 defects of PLAN-05 (#998), reported to the operator (2026-12-15, all minor).** `landings/PLAN-05.md`. **L3-1:** `reissue`
+  replaces on presence alone (`InMemorySessionStore.java:292-318`), so a step-up from a stale snapshot overwrites a newer record,
+  while `T-STALE-RECORD` is listed as mitigated and names `persist` only. **L3-2:** a snapshot of a handle a re-issue already
+  retired can still re-issue (`ServerSessionBinding.java:318-330`). **L3-3:** a subject-changing write ends the new subject's
+  oldest sessions, against `threat-model.adoc:77-78` and `architecture.adoc:133-134`. **L3-4:** each `bind` refused at a full store
+  scans up to 10,000 entries under the one monitor (`:188-196`, `:466-474`). **L3-5:** `SESSION_TOTALS_BY_MANAGER` only grows
+  (`ServerSessionBinding.java:117`, `:168-172`), so `TokenSheriffSession-100` can fire with no live binding. **L3-6:**
+  `session_slices_are_free_of_cycles` matches one slice and cannot fail, yet `architecture.adoc:276-277` cites it
+  (`SessionArchitectureTest.java:64-67`). L3-1 and L3-3 bear on PLAN-06 and PLAN-07. Staged only on the operator's word.
+  [keep: open_item — waits for the operator's word]
+- **Incomplete landing records of PLAN-04 and PLAN-05** (`refresh-disposition-logout-step-020.md`: `effort` unknown;
+  `session-module-core-006.md`: `effort`, `review_body_findings_total` and `_handled` unknown). A `review-gate` re-read on
+  2026-12-15 gives 0 / 0 / 0 for both pull requests and nothing contradicts either landing; the PLAN-04 body count (7, by hand) is
+  undecidable against it. Settled; retire at the next cleanup.
+  [decided: handle-open 2026-12-15, confidence 95 over threshold 90 — settled on the positive account of the two `review-gate`
+  re-reads; see Decisions 2026-12-15 (handle-open)]
 
 Digest of the settled entries (`history.md:312-367`):
 
@@ -571,9 +645,7 @@ checked (PLAN-16 claim verdict).
     engine paths; a dependency must stay out of validation's supply chain; main PR CI exceeds about
     20 minutes; or a distinct maintainer or security-advisory process is wanted.
   - When one fires, stage a promotion plan (move the module directories, add a new BOM).
-- **Compare-and-set persist** (carried over from `api-sheriff-seams` history item 8): API Sheriff's
-  refresh persist checks presence only. SESSION-3 `persist` must decide whether it compares and sets.
-  Re-check at PLAN-05 outline.
+> ↪ Archived to history.md § "Compare-and-set persist (Watch, retired 2026-12-15)" — PLAN-05 decided it: `persist` compares and sets (`InMemorySessionStore.replaceIfCurrent`, `PersistOutcome.SUPERSEDED`, #998); the presence-only `reissue` that remains is PLAN-05 L3-1 under Open Defects
 
 (Watches carried verbatim from `history.md:368-431`.)
 

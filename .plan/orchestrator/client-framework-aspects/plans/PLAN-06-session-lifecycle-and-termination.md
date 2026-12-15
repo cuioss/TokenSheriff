@@ -5,9 +5,27 @@ workstream: WS-03
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
 > Re-grounded on ADR-0033 and `2b1f0996` (2026-12-14). Wherever the ADR decides differently from this
-> spec, the ADR wins. The "disposition table" and "logout step" below are PLAN-04's two new engine
-> requirements; their ids are whatever PLAN-04 allocated (not CLIENT-32 and -33, which are now other
-> requirements).
+> spec, the ADR wins. The "disposition table" and "logout step" below are PLAN-04's two engine
+> requirements, shipped in #997 as `CLIENT-38` (`lifecycle/RefreshDisposition`) and `CLIENT-39`
+> (`logout/LogoutStep`).
+>
+> **Re-grounded 2026-12-15 at `16c6d8c7`, after PLAN-04 and PLAN-05 shipped** (`landings/PLAN-04.md`,
+> `landings/PLAN-05.md`). What is already on `main` and is consumed, not rebuilt:
+> - `token-sheriff-session` exists: `SessionBinding` (a handle-level seam: `resolve`, `recordAccess`, `persist`,
+>   `reissue`, `end(handle)`, `endAll(LogoutSessionSelector)`, `sweep`), `ServerSessionBinding`, `SessionRecord`,
+>   `SessionHandle`, `PersistOutcome` and the in-memory store. Deliverable 1's back-channel path is
+>   `endAll(selector)` over CLIENT-35; it needs no second lookup-and-end path.
+> - The store already reports every ended session once, on an INTERNAL seam, `internal/SessionEndListener`
+>   (`sessionEnded(String internalSessionId)`, no cause), which the token custody uses to clear tokens. SESSION-7's
+>   public listener SPI with a cause enum is therefore an extension of that seam, not a second one: the cause has to
+>   reach it from every end path (logout, back-channel, expiry, bound, replaced by a login, refresh).
+> - `end(handle)` surfaces a failed token clear as an `IllegalStateException` after the session is already gone, also for
+>   an already-expired session (PLAN-05, lesson `2026-12-15-17-008`). The logout path in deliverable 1 and the tests in
+>   deliverable 4 must expect it.
+> - Open findings of PLAN-05 that bear on this plan, waiting for the operator's word (see `epic.md` Open Defects):
+>   `reissue` replaces on presence alone (L3-1), a snapshot of a retired handle can still re-issue (L3-2), and a
+>   subject-changing write ends the new subject's oldest sessions (L3-3). The refresh path of deliverable 2 writes
+>   through `persist`/`reissue`, so it meets all three.
 
 ## Objective
 
@@ -97,15 +115,15 @@ cause enum of SESSION-7 is new design: API Sheriff's listener has no cause.
   - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: CallbackEndpoint destroys previous then binds
 - OBSERVED: Audit Notary never refreshes and does not end the browser's previous session on login — read at `Audit-Notary/audit-notary/src/main/java/de/cuioss/notary/audit/security/LoginService.java` § `complete` (leaf report).
   - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: LoginService.complete takes no presented session; no refresh
-- HYPOTHESIS: CLIENT-32, CLIENT-33 and CLIENT-35 have landed in the shapes PLAN-02 and PLAN-04 specify — confirm/refute at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/` and `.../logout/` § the published types (verify-at-outline).
-  - verdict: contradicted | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: yes | evidence: CLIENT-35 landed, PLAN-04 types have not, CLIENT-32/33 are now other requirements; spec re-scoped
+- HYPOTHESIS: CLIENT-35, CLIENT-38 and CLIENT-39 have landed in the shapes PLAN-02 and PLAN-04 specify — confirm/refute at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/` and `.../logout/` § the published types (verify-at-outline).
+  - verdict: corroborated | checked_at: 16c6d8c7885e613e02fb802ce58c2276f2e3023e | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: CLIENT-38 lifecycle/RefreshDisposition and CLIENT-39 logout/LogoutStep (#997), CLIENT-35 BackChannelLogoutHandler and LogoutSessionSelector are on main at 16c6d8c7
 - Verify-first clause: re-ground against the merged ADR-0033 and the landed PLAN-02 and PLAN-04 before scoping.
   - verdict: unverifiable | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: instruction, not a code claim
 
 ## Expected Surface
 
-- HYPOTHESIS: `token-sheriff-session/` — module source and tests (verify-at-outline)
-- HYPOTHESIS: `doc/session/` — documentation set (verify-at-outline)
+- OBSERVED: `token-sheriff-session/` — module source and tests (exists since #998)
+- OBSERVED: `doc/session/` — documentation set (exists since #998)
 - OBSERVED: `doc/developer/test-impl-mapping.adoc`
 - OBSERVED: `doc/LogMessages.adoc`
 

@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-04",
+  "slug": "refresh-disposition-and-logout-step",
+  "workstream": "WS-02",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "refresh-disposition-logout-step",
+  "pr": "997",
+  "landing": "landings/PLAN-04.md",
+  "seq": 4
+}
