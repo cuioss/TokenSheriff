@@ -468,3 +468,15 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   (consumes CLIENT-32, -33), PLAN-08 and PLAN-09 (cite CLIENT-31), WS-01, WS-02 and the Part A line of this file. CLIENT-34 and
   CLIENT-35 shipped with PLAN-02 and CLIENT-36 with PLAN-11 (2026-12-10), so the next free id is CLIENT-37. Do not emit PLAN-03,
   PLAN-04 or PLAN-05 to PLAN-10 until `cleanup` renumbers them (lesson `2026-12-09-13-002`).
+
+## Incomplete landing record of PLAN-03 (retired 2026-12-15)
+
+- **Incomplete landing record of PLAN-03** (`pending-authorization-store-015.md`): `unresolved_review_threads`,
+  `review_body_findings_total` and `_handled` were `unknown`; a `review-gate` re-read on 2026-12-14 gives 0 / 0 / 0.
+  Settled; retire at the next cleanup.
+
+## Compare-and-set persist (Watch, retired 2026-12-15)
+
+- **Compare-and-set persist** (carried over from `api-sheriff-seams` history item 8): API Sheriff's
+  refresh persist checks presence only. SESSION-3 `persist` must decide whether it compares and sets.
+  Re-check at PLAN-05 outline.

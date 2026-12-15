@@ -2,10 +2,10 @@
   "id": "PLAN-05",
   "slug": "session-module-core",
   "workstream": "WS-03",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "session-module-core",
-  "pr": "",
-  "landing": "",
+  "pr": "998",
+  "landing": "landings/PLAN-05.md",
   "seq": 5
 }

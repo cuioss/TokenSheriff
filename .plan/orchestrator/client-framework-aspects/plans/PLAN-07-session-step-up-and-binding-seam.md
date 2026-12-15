@@ -6,6 +6,19 @@ workstream: WS-03
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
 > Re-grounded on ADR-0033 and `2b1f0996` (2026-12-14). Wherever the ADR decides differently from this
 > spec, the ADR wins.
+>
+> **Re-grounded 2026-12-15 at `16c6d8c7`, after PLAN-04 and PLAN-05 shipped** (`landings/PLAN-05.md`). The module already
+> ships a type named `SessionBinding` and a `ServerSessionBinding`, and they are NOT the seam this plan describes:
+> - PLAN-05's `SessionBinding` is a HANDLE-level seam (`resolve`, `recordAccess`, `persist`, `reissue`, `end(handle)`,
+>   `endAll(LogoutSessionSelector)`, `sweep`), with no cookie in it. SESSION-9's "raw `Cookie` header in, `Set-Cookie` out"
+>   seam is still unbuilt, and it must not reuse the name `SessionBinding`: pick the name at outline and layer it over the
+>   shipped seam.
+> - Deliverable 2's bullets "handle re-issue keeps the identity" and "destroys by the CLIENT-35 `LogoutSessionSelector`" are
+>   already `reissue` and `endAll(selector)`; consume them.
+> - Deliverable 1's "update never creates a session and re-issues the handle" is `reissue`, shipped in SESSION-3. It replaces
+>   on presence alone (PLAN-05 L3-1), so a step-up resolved before a refresh can overwrite the newer record; the finding waits
+>   for the operator's word (see `epic.md` Open Defects) and decides whether SESSION-8 compares first.
+> - `end(handle)` can throw a failed token clear after the session is gone (lesson `2026-12-15-17-008`).
 
 ## Objective
 
@@ -136,8 +149,8 @@ verification.
 
 ## Expected Surface
 
-- HYPOTHESIS: `token-sheriff-session/` — module source and tests (verify-at-outline)
-- HYPOTHESIS: `doc/session/` — documentation set (verify-at-outline)
+- OBSERVED: `token-sheriff-session/` — module source and tests (exists since #998)
+- OBSERVED: `doc/session/` — documentation set (exists since #998)
 - OBSERVED: `doc/developer/test-impl-mapping.adoc`
 - HYPOTHESIS: `doc/LogMessages.adoc` — if this plan adds log records (verify-at-outline)
 

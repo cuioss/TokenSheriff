@@ -4,27 +4,22 @@
 
 ## START HERE
 
-**Resume anchor**: RESTART HERE (2026-12-14). PLAN-03 shipped (#995, CLIENT-37, landings/PLAN-03.md). PLAN-05 (session-module-core) is RUNNING. PLAN-04 is emitted and awaits the operator's launch. Next: analyze each landing. 0.9.11 is not tagged yet (latest 0.9.10) and main carries PLAN-03, planned for a later release; cutting it is the operator's act, then write the hand-off note to API Sheriff's epic api-sheriff-tokensheriff-dedup. Before PLAN-10 is emitted the operator decides: ADR-0033 lets only the BFF login IT join the integration-test module, the spec suite is wider. Waiting on the operator, nothing staged without their word: PLAN-03 L3-1 (login cancellation, bears on PLAN-08), PLAN-03 ADR candidate, PLAN-11 L3-1, PLAN-02 L3-1, L3-2 and L2-1, ADR-0033 L3-2..L3-8, PLAN-19 L3-1. plan-marshall findings 073-081 sit uncommitted in that repository's lessons-routing inbox until its own land.
+**Resume anchor**: RESTART HERE (2026-12-15). PLAN-04 (#997) and PLAN-05 (#998) shipped and archived; nothing is running. PLAN-06 is the one plan the gate admits (PLAN-07 waits for it); its command was emitted and the operator confirms the start. Before PLAN-06 is launched the operator hears PLAN-05 L3-1 to L3-3 (reissue is presence-only, a retired handle's snapshot can re-issue, a subject change ends the new subject's sessions): they bear on SESSION-5 and SESSION-8. 0.9.11 is not tagged yet (latest 0.9.10) and main carries PLAN-03, PLAN-04 and PLAN-05 (the session module, opt-in), planned for a later release; cutting it is the operator's act, then write the hand-off note to API Sheriff's epic api-sheriff-tokensheriff-dedup. Operator decisions open: before PLAN-10 is emitted, ADR-0033 lets only the BFF login IT join the integration-test module while the spec suite is wider; a repository default squash-commit message through ci repo (the merge queue copies the PR body and stale trailers); the PLAN-03 ADR candidate. Waiting on the operator, nothing staged without their word: PLAN-03 L3-1 (login cancellation, bears on PLAN-08), PLAN-04 L3-1 to L3-5 and the best-practices checklist gap (third recurrence), PLAN-05 L3-1 to L3-6, PLAN-11 L3-1, PLAN-02 L3-1, L3-2 and L2-1, ADR-0033 L3-2 to L3-8, PLAN-19 L3-1. handle-open decided one item and presents the rest one per turn. plan-marshall findings 073-087 sit uncommitted in that repository's lessons-routing inbox until its own land.
 **Phase**: orchestrating
-**Archived**: 12 rows in queue/archive/, 12 files in plans/archive/ and 3 charters in workstreams/archive/
-**Running**:
-- PLAN-05 (WS-03) — plan=session-module-core
+**Archived**: 14 rows in queue/archive/, 14 files in plans/archive/ and 4 charters in workstreams/archive/
 **Queue** (staged, in order):
-1. PLAN-04 (WS-02)
-2. PLAN-06 (WS-03)
-3. PLAN-07 (WS-03)
-4. PLAN-08 (WS-04)
-5. PLAN-09 (WS-04)
-6. PLAN-10 (WS-04)
+1. PLAN-06 (WS-03)
+2. PLAN-07 (WS-03)
+3. PLAN-08 (WS-04)
+4. PLAN-09 (WS-04)
+5. PLAN-10 (WS-04)
 
 ## Ordered Queue
 
 | # | Plan | Workstream | Status | Surface (expected) | Lane |
 |---|------|------------|--------|--------------------|------|
-| 1 | PLAN-04 | WS-02 | staged | doc/LogMessages.adoc; doc/adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc; doc/client/requirements.adoc; doc/client/specification/step-up-and-logout.adoc; doc/client/specification/test-strategy.adoc; doc/client/specification/token-handling.adoc; doc/client/threat-model.adoc; doc/developer/test-impl-mapping.adoc; token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFailureClassification.java; token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshRedemption.java; token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/ClientLogMessages.java; token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/RefreshDisposition.java; token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java; token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/logout/EndSessionFlow.java; token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/logout/LogoutStep.java; token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/RotationResult.java; token-sheriff-client/src/main/resources/META-INF/native-image/de.cuioss.sheriff.token/token-sheriff-client/native-image.properties; token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/RefreshRedemptionTest.java; token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/lifecycle/; token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/logout/; token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/token/ | plan-marshall |
-| 2 | PLAN-05 | WS-03 | running | bom/pom.xml; doc/LogMessages.adoc; doc/README.adoc; doc/client/architecture.adoc; doc/client/threat-model.adoc; doc/developer/test-impl-mapping.adoc; doc/session/; pom.xml; token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/boundary/ClientArchitectureTest.java; token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/architecture/ | plan-marshall |
-| 3 | PLAN-06 | WS-03 | staged | doc/LogMessages.adoc; doc/developer/test-impl-mapping.adoc; doc/session/ | plan-marshall |
-| 4 | PLAN-07 | WS-03 | staged | doc/LogMessages.adoc; doc/developer/test-impl-mapping.adoc; doc/session/ | plan-marshall |
-| 5 | PLAN-08 | WS-04 | staged | bom/pom.xml; doc/LogMessages.adoc; doc/developer/test-impl-mapping.adoc; token-sheriff-quarkus-parent/pom.xml; token-sheriff-quarkus-parent/token-sheriff-bff-quarkus-deployment/; token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/ | plan-marshall |
-| 6 | PLAN-09 | WS-04 | staged | doc/LogMessages.adoc; doc/README.adoc; doc/bff/; doc/developer/test-impl-mapping.adoc; token-sheriff-quarkus-parent/token-sheriff-bff-quarkus-deployment/; token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/; token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/architecture/RequirementIdSources.java | plan-marshall |
-| 7 | PLAN-10 | WS-04 | staged | doc/README.adoc; doc/bff/; token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/ | plan-marshall |
+| 1 | PLAN-06 | WS-03 | staged | doc/LogMessages.adoc; doc/developer/test-impl-mapping.adoc; doc/session/; token-sheriff-session/ | plan-marshall |
+| 2 | PLAN-07 | WS-03 | staged | doc/LogMessages.adoc; doc/developer/test-impl-mapping.adoc; doc/session/; token-sheriff-session/ | plan-marshall |
+| 3 | PLAN-08 | WS-04 | staged | bom/pom.xml; doc/LogMessages.adoc; doc/developer/test-impl-mapping.adoc; token-sheriff-quarkus-parent/pom.xml; token-sheriff-quarkus-parent/token-sheriff-bff-quarkus-deployment/; token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/ | plan-marshall |
+| 4 | PLAN-09 | WS-04 | staged | doc/LogMessages.adoc; doc/README.adoc; doc/bff/; doc/developer/test-impl-mapping.adoc; token-sheriff-quarkus-parent/token-sheriff-bff-quarkus-deployment/; token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/; token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/architecture/RequirementIdSources.java | plan-marshall |
+| 5 | PLAN-10 | WS-04 | staged | doc/README.adoc; doc/bff/; token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/ | plan-marshall |
