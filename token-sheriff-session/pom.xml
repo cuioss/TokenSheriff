@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>de.cuioss.sheriff.token</groupId>
+        <artifactId>token-sheriff-parent</artifactId>
+        <version>0.9.11-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>token-sheriff-session</artifactId>
+    <packaging>jar</packaging>
+    <name>Token-Sheriff Session</name>
+    <description>Opt-in, framework-neutral session layer above the Token-Sheriff client engine
+        (ADR-0033): an immutable session record without raw tokens, a re-issuable random handle, a
+        per-process store bounded in total and per subject, absolute and idle deadlines, and bind/persist
+        semantics behind a server-mode binding seam. Tokens stay in the client engine's
+        TokenLifecycleManager. Pure Java, no framework dependency.
+    </description>
+
+    <properties>
+        <maven.jar.plugin.automatic.module.name>de.cuioss.sheriff.token.session</maven.jar.plugin.automatic.module.name>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>de.cuioss.sheriff.token</groupId>
+                <artifactId>token-sheriff-bom</artifactId>
+                <version>${project.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!-- The compile classpath is deliberately limited to the client engine, validation (which also
+             carries the commons base layer), cui-java-tools, Lombok and JSpecify. No cui-http and no
+             DSL-JSON: the session layer drives no back channel and parses no JSON of its own. -->
+        <dependency>
+            <groupId>de.cuioss.sheriff.token</groupId>
+            <artifactId>token-sheriff-client</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>de.cuioss.sheriff.token</groupId>
+            <artifactId>token-sheriff-validation</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>de.cuioss</groupId>
+            <artifactId>cui-java-tools</artifactId>
+        </dependency>
+        <!-- Lombok for immutable value objects and builders. -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+        </dependency>
+        <!-- JSpecify nullability annotations (transitive from validation; declared for direct use). -->
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+        </dependency>
+
+        <!-- Unit testing -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-params</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Value-object contract tests. -->
+        <dependency>
+            <groupId>de.cuioss.test</groupId>
+            <artifactId>cui-test-value-objects</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Test data generators. -->
+        <dependency>
+            <groupId>de.cuioss.test</groupId>
+            <artifactId>cui-test-generator</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- JUL log assertions for LogRecord coverage. -->
+        <dependency>
+            <groupId>de.cuioss.test</groupId>
+            <artifactId>cui-test-juli-logger</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- ArchUnit: enforce the session module boundary (framework-agnostic, published client and
+             validation packages only, cycle-free slices). -->
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${version.lombok}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                    <release>21</release>
+                </configuration>
+            </plugin>
+            <!-- Re-attach the JaCoCo agent to the unit-test tier on the DEFAULT lane, for the same reason
+                 as token-sheriff-client: cui-java-parent configures Surefire with a literal
+                 <argLine>-Xms64m -Xmx1024m</argLine>, which REPLACES rather than extends the argLine
+                 property jacoco:prepare-agent sets at initialize, so without this the unit tests run
+                 un-instrumented and the always-active coverage check below would grade empty data.
+                 @{argLine} is Surefire's late-replacement syntax: it resolves after prepare-agent has run.
+                 This module has no integration tier, so no Failsafe binding is declared. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>@{argLine} -Xms64m -Xmx1024m</argLine>
+                </configuration>
+            </plugin>
+            <!-- Session-lifecycle coverage gate (ADR-0003), bound to the always-active lane (NOT a
+                 profile) for the same reason as the client's refresh-path gate: the CI Maven lane is
+                 delegated to an external reusable workflow that this repository cannot hand a -P flag.
+
+                 Why element=CLASS: the module-wide BUNDLE rule inherited from cui-java-parent cannot see
+                 a single-class regression in the classes that decide when a session exists and ends.
+                 The rule therefore names the session lifecycle classes one by one.
+
+                 Why the include entries are dotted FQCNs: jacoco matches an element=CLASS rule against
+                 the DOTTED qualified class name, never the VM slash form. A misspelled or not-yet-existing
+                 entry is NOT an error: jacoco simply never evaluates a limit for it and reports "All
+                 coverage checks have been met" — a FALSE GREEN. No wildcards.
+
+                 Binding requirement — a green build is NOT evidence this rule fires. Every edit to this
+                 include list MUST be discharged by a negative control: disable the tests covering the
+                 listed class, run `clean verify` (with clean: target/jacoco.exec is appended to across
+                 invocations, so a run without clean merges the previous coverage and proves nothing),
+                 confirm the build turns RED naming that class with a BRANCH/INSTRUCTION violation, then
+                 restore the tests and confirm green again. Only the red run proves the entry binds. -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>session-lifecycle-coverage-check</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <rule>
+                                    <element>CLASS</element>
+                                    <includes>
+                                        <include>de.cuioss.sheriff.token.session.internal.InMemorySessionStore</include>
+                                        <include>de.cuioss.sheriff.token.session.ServerSessionBinding</include>
+                                        <include>de.cuioss.sheriff.token.session.SessionHandle</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.80</minimum>
+                                        </limit>
+                                        <limit>
+                                            <counter>INSTRUCTION</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.90</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>
