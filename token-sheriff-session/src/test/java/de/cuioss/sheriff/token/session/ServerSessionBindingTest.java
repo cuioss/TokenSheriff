@@ -509,9 +509,9 @@ class ServerSessionBindingTest {
             assertEquals(2, shared.size(), "precondition: two stripes hold two sessions each");
             // Stripe A holds the first re-issued session and the session the second re-issue ends; stripe B
             // holds the second re-issued session and the session the first re-issue ends.
-            BoundSession first = shared.get(0).get(0);
-            BoundSession endedBySecond = shared.get(0).get(1);
-            BoundSession second = shared.get(1).get(0);
+            BoundSession first = shared.getFirst().getFirst();
+            BoundSession endedBySecond = shared.getFirst().get(1);
+            BoundSession second = shared.get(1).getFirst();
             BoundSession endedByFirst = shared.get(1).get(1);
             ResolvedSession firstBasis = binding.resolve(first.handle()).orElseThrow();
             ResolvedSession secondBasis = binding.resolve(second.handle()).orElseThrow();
@@ -728,7 +728,7 @@ class ServerSessionBindingTest {
                     () -> assertEquals(IllegalStateException.class, failure.getClass(),
                             "the JDK type itself, no module-specific subtype"),
                     () -> assertEquals(ServerSessionBinding.CLEAR_FAILED_MESSAGE
-                                    + IllegalStateException.class.getName(), failure.getMessage(),
+                            + IllegalStateException.class.getName(), failure.getMessage(),
                             "the failure class is named, after the session-ended prefix"),
                     () -> assertFalse(failure.getMessage().contains("at-secret"), "the failure message is not"),
                     () -> assertNull(failure.getCause(), "the failure is not attached"),
