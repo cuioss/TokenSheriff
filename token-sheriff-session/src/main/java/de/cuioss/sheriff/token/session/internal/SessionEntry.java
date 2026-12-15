@@ -1,0 +1,135 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.session.internal;
+
+import de.cuioss.sheriff.token.session.SessionRecord;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Objects;
+
+/**
+ * One session as the {@link InMemorySessionStore} holds it: the {@link SessionRecord} plus the
+ * store-side state that is deliberately not a component of the record — the internal session id, the
+ * digest of the current handle, the order in which the session was created, its absolute deadline and
+ * its last access.
+ * <p>
+ * An entry is immutable. A write that keeps the session — a handle re-issue, for example — stores a new
+ * entry derived from the previous one, which keeps the internal id, the creation order, the absolute
+ * deadline and the last access. An entry handed out by the store is therefore a consistent snapshot of
+ * the session at the moment it was read.
+ * <p>
+ * {@link #toString()} names neither the internal id nor the handle digest nor any claim value.
+ *
+ * @since 1.0
+ */
+public final class SessionEntry {
+
+    private final String internalSessionId;
+    private final SessionRecord sessionRecord;
+    private final String handleDigest;
+    private final long creationOrder;
+    private final Instant absoluteDeadline;
+    private final Instant lastAccess;
+
+    SessionEntry(String internalSessionId, SessionRecord sessionRecord, String handleDigest, long creationOrder,
+            Instant absoluteDeadline, Instant lastAccess) {
+        this.internalSessionId = Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
+        this.sessionRecord = Objects.requireNonNull(sessionRecord, "sessionRecord must not be null");
+        this.handleDigest = Objects.requireNonNull(handleDigest, "handleDigest must not be null");
+        this.creationOrder = creationOrder;
+        this.absoluteDeadline = Objects.requireNonNull(absoluteDeadline, "absoluteDeadline must not be null");
+        this.lastAccess = Objects.requireNonNull(lastAccess, "lastAccess must not be null");
+    }
+
+    /**
+     * @return the internal session id: the key of the session's tokens in the client engine, never
+     *         handed to the browser
+     */
+    public String internalSessionId() {
+        return internalSessionId;
+    }
+
+    /**
+     * @return the session's record
+     */
+    public SessionRecord sessionRecord() {
+        return sessionRecord;
+    }
+
+    /**
+     * @return the position of the session in the store's creation order; a smaller value was created
+     *         earlier, and every write that keeps the session keeps it
+     */
+    public long creationOrder() {
+        return creationOrder;
+    }
+
+    /**
+     * @return the instant the session's lifetime ends, whatever its activity
+     */
+    public Instant absoluteDeadline() {
+        return absoluteDeadline;
+    }
+
+    /**
+     * @return the instant of the session's last recorded access; its creation instant until an access is
+     *         recorded
+     */
+    public Instant lastAccess() {
+        return lastAccess;
+    }
+
+    /**
+     * @param idleTimeout the idle timeout in force
+     * @return the instant the session expires when no further access is recorded
+     */
+    public Instant idleDeadline(Duration idleTimeout) {
+        return lastAccess.plus(idleTimeout);
+    }
+
+    /**
+     * Whether the session is expired at {@code now}: at or after the earlier of its absolute deadline and
+     * its idle deadline. Both deadlines are inclusive of the boundary.
+     *
+     * @param now         the instant to evaluate at
+     * @param idleTimeout the idle timeout in force
+     * @return {@code true} if the session is expired
+     */
+    public boolean isExpiredAt(Instant now, Duration idleTimeout) {
+        return !now.isBefore(absoluteDeadline) || !now.isBefore(idleDeadline(idleTimeout));
+    }
+
+    /** @return the digest of the session's current handle, the key of the store's handle map */
+    String handleDigest() {
+        return handleDigest;
+    }
+
+    /**
+     * @return a copy of this entry holding {@code replacement} under {@code newHandleDigest}, keeping the
+     *         internal id, the creation order, the absolute deadline and the last access
+     */
+    SessionEntry reissued(SessionRecord replacement, String newHandleDigest) {
+        return new SessionEntry(internalSessionId, replacement, newHandleDigest, creationOrder, absoluteDeadline,
+                lastAccess);
+    }
+
+    @Override
+    public String toString() {
+        return "SessionEntry[creationOrder=" + creationOrder + ", absoluteDeadline=" + absoluteDeadline
+                + ", lastAccess=" + lastAccess + "]";
+    }
+}

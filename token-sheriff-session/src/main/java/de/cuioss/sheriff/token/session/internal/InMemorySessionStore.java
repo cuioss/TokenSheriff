@@ -1,0 +1,481 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.session.internal;
+
+import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector;
+import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySession;
+import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySubject;
+import de.cuioss.sheriff.token.session.SessionCapacityExceededException;
+import de.cuioss.sheriff.token.session.SessionConfiguration;
+import de.cuioss.sheriff.token.session.SessionHandle;
+import de.cuioss.sheriff.token.session.SessionRecord;
+import de.cuioss.tools.logging.CuiLogger;
+import org.jspecify.annotations.Nullable;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Supplier;
+
+/**
+ * The per-process session store ({@code SESSION-1}), bounded in total and per subject.
+ * <p>
+ * <strong>Maps.</strong> Sessions are keyed by their internal session id in a primary map. A handle map
+ * resolves the digest of a session's current {@link SessionHandle} to that id, so the raw handle is never
+ * a map key. Two secondary indexes resolve {@code (iss, sid)} and {@code (iss, sub)} to the ids they name —
+ * the keys of the client engine's {@code LogoutSessionSelector.BySession} and {@code BySubject} — so a
+ * back-channel logout finds its sessions without scanning the primary map. Every removal goes through one
+ * internal seam that drops the handle and both index entries with the session, so a removed session
+ * never leaves a handle or an index entry behind; a re-issue whose replacement record carries a different
+ * {@code sid} or {@code sub} is re-indexed through the same seam, so a stale key can no longer reach it.
+ * <p>
+ * <strong>Bounds.</strong> A {@link #create} applies the per-subject bound first: it drops the subject's
+ * expired sessions, then ends the subject's oldest live sessions — oldest by creation order, whatever
+ * their last access — until the new session fits. Only then does it apply the total bound: at the bound
+ * it sweeps expired sessions once and re-tests, and only a store still full of live sessions refuses
+ * with {@link SessionCapacityExceededException}. A subject at its own bound is therefore admitted at a full
+ * store (its oldest session ends), while a subject below its bound at a full store of live sessions is
+ * refused without anything being ended. No write other than a creation ends another session.
+ * <p>
+ * <strong>Deadlines.</strong> A session is expired at or after the earlier of its absolute deadline (its
+ * creation plus the configured lifetime) and its idle deadline (its last access plus the idle timeout).
+ * Expired sessions are evicted lazily by {@link #resolve} and by {@link #sweep}, which the caller
+ * schedules; the store starts no thread and no timer.
+ * <p>
+ * <strong>Ended sessions are reported.</strong> Every way a session ends — {@link #end}, {@link #endAll},
+ * the lazy eviction in {@link #resolve}, {@link #sweep}, and the bound handling of {@link #create} —
+ * reports its internal id to the {@link SessionEndListener} exactly once, after the store monitor has been
+ * left, also when the operation then throws. A re-issue reports nothing: the session lives on.
+ * <p>
+ * <strong>Thread safety.</strong> One monitor — the store instance — guards the primary map, the handle
+ * map and both indexes, so every bound check, sweep, insert, eviction, re-issue and index update is a
+ * single critical section and no check-then-act window exists between them. The listener never runs
+ * under the monitor.
+ * <p>
+ * This class is not API; the published seam of the session layer is the session binding.
+ *
+ * @since 1.0
+ */
+public final class InMemorySessionStore {
+
+    private static final CuiLogger LOGGER = new CuiLogger(InMemorySessionStore.class);
+
+    private static final String DIGEST_ALGORITHM = "SHA-256";
+    private static final Base64.Encoder DIGEST_ENCODER = Base64.getEncoder().withoutPadding();
+
+    private final Duration lifetime;
+    private final Duration idleTimeout;
+    private final int maxSessions;
+    private final int maxSessionsPerSubject;
+    private final SessionEndListener sessionEndListener;
+
+    private final Map<String, SessionEntry> byId = new HashMap<>();
+    private final Map<String, String> idByHandleDigest = new HashMap<>();
+    private final Map<IndexKey, Set<String>> bySid = new HashMap<>();
+    private final Map<IndexKey, Set<String>> bySub = new HashMap<>();
+
+    /** The creation order of the next new session; read and advanced under the store monitor. */
+    private long nextCreationOrder;
+
+    /**
+     * The sessions the operation in progress has ended and not yet reported; filled and drained under the
+     * store monitor, so it is empty whenever the monitor is free.
+     */
+    private final List<String> endedSessions = new ArrayList<>();
+
+    /**
+     * @param configuration      the limits the store enforces, never {@code null}
+     * @param sessionEndListener told of every session the store ends, after the store monitor has been
+     *                           left; it must not call back into the store and must not throw
+     */
+    public InMemorySessionStore(SessionConfiguration configuration, SessionEndListener sessionEndListener) {
+        Objects.requireNonNull(configuration, "configuration must not be null");
+        this.sessionEndListener = Objects.requireNonNull(sessionEndListener, "sessionEndListener must not be null");
+        this.lifetime = configuration.getLifetime();
+        this.idleTimeout = configuration.getIdleTimeout();
+        this.maxSessions = configuration.getMaxSessions();
+        this.maxSessionsPerSubject = configuration.getMaxSessionsPerSubject();
+    }
+
+    /**
+     * Stores a new session. Its absolute deadline is {@code now} plus the lifetime; {@code now} is its
+     * first access.
+     * <p>
+     * The per-subject bound is applied first, then the total bound (see the class documentation). The
+     * sessions a creation ends on its way are reported to the listener also when it is then refused.
+     *
+     * @param internalSessionId the new session's internal id, never {@code null}
+     * @param sessionRecord     the new session's record, never {@code null}
+     * @param handle            the new session's handle, never {@code null}
+     * @param now               the creation instant, never {@code null}
+     * @return the stored entry
+     * @throws SessionCapacityExceededException if the store still holds its total bound of live sessions
+     *                                          after sweeping expired ones
+     * @throws IllegalStateException            if the internal id is already held, or the handle already
+     *                                          resolves to a session
+     */
+    public SessionEntry create(String internalSessionId, SessionRecord sessionRecord, SessionHandle handle,
+            Instant now) {
+        Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
+        Objects.requireNonNull(sessionRecord, "sessionRecord must not be null");
+        Objects.requireNonNull(now, "now must not be null");
+        String handleDigest = digest(handle);
+        return announcingEnds(() -> createLocked(internalSessionId, sessionRecord, handleDigest, now));
+    }
+
+    private SessionEntry createLocked(String internalSessionId, SessionRecord sessionRecord, String handleDigest,
+            Instant now) {
+        // Refused before anything is ended: internal ids and handles are 256 random bits, so neither
+        // check is reachable by chance, and a refused creation must not cost another session.
+        if (byId.containsKey(internalSessionId)) {
+            throw new IllegalStateException("internal session id is already held");
+        }
+        if (idByHandleDigest.containsKey(handleDigest)) {
+            throw new IllegalStateException("handle already resolves to another session");
+        }
+        // The subject's own bound first: a session of the same subject ended here frees the slot the
+        // new one takes, so the total-bound test below cannot refuse a subject at its own bound.
+        endOldestSessionsOf(IndexKey.subject(sessionRecord), now);
+        if (byId.size() >= maxSessions) {
+            // Expired sessions hold their slots until something reclaims them; reaching the bound is the
+            // trigger. A store still at the bound after one sweep is full of live sessions, and refusing
+            // is the fail-closed answer.
+            sweepLocked(now);
+            if (byId.size() >= maxSessions) {
+                throw new SessionCapacityExceededException(maxSessions);
+            }
+        }
+        SessionEntry entry = new SessionEntry(internalSessionId, sessionRecord, handleDigest, nextCreationOrder++,
+                now.plus(lifetime), now);
+        store(entry);
+        return entry;
+    }
+
+    /**
+     * Makes room for one more session of the subject: drops the subject's expired sessions, then ends its
+     * oldest live sessions by creation order until it holds fewer than the per-subject bound. Callers hold
+     * the store monitor.
+     */
+    private void endOldestSessionsOf(IndexKey subject, Instant now) {
+        Set<String> internalIds = bySub.get(subject);
+        if (internalIds == null || internalIds.size() < maxSessionsPerSubject) {
+            return;
+        }
+        List<SessionEntry> live = new ArrayList<>();
+        for (String internalSessionId : List.copyOf(internalIds)) {
+            // Every indexed id is held: the index is maintained by the same seam as the primary map.
+            SessionEntry entry = byId.get(internalSessionId);
+            if (entry.isExpiredAt(now, idleTimeout)) {
+                endInternal(internalSessionId);
+            } else {
+                live.add(entry);
+            }
+        }
+        live.sort(Comparator.comparingLong(SessionEntry::creationOrder));
+        int surplus = live.size() - maxSessionsPerSubject + 1;
+        for (int index = 0; index < surplus; index++) {
+            endInternal(live.get(index).internalSessionId());
+        }
+        if (surplus > 0) {
+            LOGGER.debug("Ended %s oldest session(s) of a subject at its per-subject bound of %s", surplus,
+                    maxSessionsPerSubject);
+        }
+    }
+
+    /**
+     * Looks a session up by its handle, evicting it when it is expired at {@code now}.
+     *
+     * @param handle the presented handle, never {@code null}
+     * @param now    the instant to evaluate the deadlines at, never {@code null}
+     * @return the entry, or empty when the handle resolves to no live session
+     */
+    public Optional<SessionEntry> resolve(SessionHandle handle, Instant now) {
+        Objects.requireNonNull(now, "now must not be null");
+        String handleDigest = digest(handle);
+        return announcingEnds(() -> {
+            String internalSessionId = idByHandleDigest.get(handleDigest);
+            if (internalSessionId == null) {
+                return Optional.empty();
+            }
+            // Every registered handle names a held session: store() and removeInternal() change both maps together.
+            SessionEntry entry = byId.get(internalSessionId);
+            if (entry.isExpiredAt(now, idleTimeout)) {
+                endInternal(entry.internalSessionId());
+                return Optional.empty();
+            }
+            return Optional.of(entry);
+        });
+    }
+
+    /**
+     * Lists the sessions an issuer's {@code sid} names — the sessions a {@code BySession} logout ends.
+     *
+     * @param iss the issuer, never {@code null}
+     * @param sid the issuer's session id, never {@code null}
+     * @return the held entries in creation order, possibly empty
+     */
+    public synchronized List<SessionEntry> findBySession(String iss, String sid) {
+        return entriesOf(bySid.get(new IndexKey(iss, sid)));
+    }
+
+    /**
+     * Lists the sessions of an issuer's subject — the sessions a {@code BySubject} logout ends.
+     *
+     * @param iss the issuer, never {@code null}
+     * @param sub the subject, never {@code null}
+     * @return the held entries in creation order, possibly empty
+     */
+    public synchronized List<SessionEntry> findBySubject(String iss, String sub) {
+        return entriesOf(bySub.get(new IndexKey(iss, sub)));
+    }
+
+    /**
+     * Replaces a session's record and its handle in one step, keeping its internal id, creation order,
+     * absolute deadline and last access. The previous handle resolves nothing from here on. Nothing is
+     * written when the session is not held, so a re-issue in flight while the session ended does not
+     * bring it back. A re-issue is not an end and is not reported.
+     *
+     * @param internalSessionId the session's internal id, never {@code null}
+     * @param replacement       the record to hold from now on, never {@code null}
+     * @param newHandle         the handle to resolve the session by from now on, never {@code null}
+     * @return {@code true} if the session was held and re-issued
+     * @throws IllegalStateException if {@code newHandle} already resolves to another session
+     */
+    public boolean reissue(String internalSessionId, SessionRecord replacement, SessionHandle newHandle) {
+        Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
+        Objects.requireNonNull(replacement, "replacement must not be null");
+        String newHandleDigest = digest(newHandle);
+        synchronized (this) {
+            SessionEntry entry = byId.get(internalSessionId);
+            if (entry == null) {
+                return false;
+            }
+            String owner = idByHandleDigest.get(newHandleDigest);
+            if (owner != null && !owner.equals(internalSessionId)) {
+                throw new IllegalStateException("handle already resolves to another session");
+            }
+            store(entry.reissued(replacement, newHandleDigest));
+            return true;
+        }
+    }
+
+    /**
+     * Ends one session.
+     *
+     * @param internalSessionId the session's internal id, never {@code null}
+     * @return the entry that was held, or empty when the session was not held
+     */
+    public Optional<SessionEntry> end(String internalSessionId) {
+        Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
+        return announcingEnds(() -> {
+            SessionEntry entry = byId.get(internalSessionId);
+            if (entry == null) {
+                return Optional.empty();
+            }
+            endInternal(internalSessionId);
+            return Optional.of(entry);
+        });
+    }
+
+    /**
+     * Ends every session a back-channel logout selector names: the sessions of the issuer's {@code sid}
+     * for {@code BySession}, the sessions of the issuer's {@code sub} for {@code BySubject}.
+     *
+     * @param selector the selector, never {@code null}
+     * @return the number of sessions ended
+     */
+    public int endAll(LogoutSessionSelector selector) {
+        Objects.requireNonNull(selector, "selector must not be null");
+        return announcingEnds(() -> {
+            Set<String> internalIds = switch (selector) {
+                case BySession bySession -> bySid.get(new IndexKey(bySession.issuer(), bySession.sessionId()));
+                case BySubject bySubject -> bySub.get(new IndexKey(bySubject.issuer(), bySubject.subject()));
+            };
+            if (internalIds == null) {
+                return 0;
+            }
+            List<String> snapshot = List.copyOf(internalIds);
+            snapshot.forEach(this::endInternal);
+            return snapshot.size();
+        });
+    }
+
+    /**
+     * Ends every session expired at {@code now}.
+     *
+     * @param now the instant to evaluate the deadlines at, never {@code null}
+     * @return the number of sessions ended
+     */
+    public int sweep(Instant now) {
+        Objects.requireNonNull(now, "now must not be null");
+        return announcingEnds(() -> sweepLocked(now));
+    }
+
+    private int sweepLocked(Instant now) {
+        // Collected first: ending a session removes it from the map this reads.
+        List<String> expired = byId.values().stream()
+                .filter(entry -> entry.isExpiredAt(now, idleTimeout))
+                .map(SessionEntry::internalSessionId)
+                .toList();
+        expired.forEach(this::endInternal);
+        return expired.size();
+    }
+
+    /**
+     * Whether the store holds the session at this moment. An expired session nothing has evicted yet is
+     * still held.
+     *
+     * @param internalSessionId the session's internal id, never {@code null}
+     * @return {@code true} while the session is held
+     */
+    public synchronized boolean isHeld(String internalSessionId) {
+        Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
+        return byId.containsKey(internalSessionId);
+    }
+
+    /**
+     * @return the number of sessions held, expired ones nothing has evicted yet included
+     */
+    public synchronized int size() {
+        return byId.size();
+    }
+
+    /**
+     * Runs {@code underMonitor} under the store monitor and, after the monitor has been left, reports
+     * every session that operation ended to the listener — also when the operation throws.
+     */
+    private <T> T announcingEnds(Supplier<T> underMonitor) {
+        List<String> ended = new ArrayList<>();
+        try {
+            synchronized (this) {
+                try {
+                    return underMonitor.get();
+                } finally {
+                    ended.addAll(endedSessions);
+                    endedSessions.clear();
+                }
+            }
+        } finally {
+            ended.forEach(sessionEndListener::sessionEnded);
+        }
+    }
+
+    /**
+     * Stores {@code entry}, replacing any entry held under its internal id together with that entry's
+     * handle and index entries, and indexes it. Callers hold the store monitor.
+     */
+    private void store(SessionEntry entry) {
+        String internalSessionId = entry.internalSessionId();
+        // The previous entry may carry a different sid or sub; it leaves through the same seam as every
+        // removal, so its stale keys and its handle no longer reach the session.
+        removeInternal(internalSessionId);
+        byId.put(internalSessionId, entry);
+        idByHandleDigest.put(entry.handleDigest(), internalSessionId);
+        SessionRecord sessionRecord = entry.sessionRecord();
+        index(bySub, IndexKey.subject(sessionRecord), internalSessionId);
+        String sid = sessionRecord.sid();
+        if (sid != null) {
+            index(bySid, new IndexKey(sessionRecord.iss(), sid), internalSessionId);
+        }
+    }
+
+    /**
+     * Removes a session that has ended and notes it for the listener. Callers hold the store monitor.
+     */
+    private void endInternal(String internalSessionId) {
+        if (byId.containsKey(internalSessionId)) {
+            removeInternal(internalSessionId);
+            endedSessions.add(internalSessionId);
+        }
+    }
+
+    /**
+     * Removes a session's entry, handle and index entries without noting an end. Callers hold the store
+     * monitor.
+     */
+    private void removeInternal(String internalSessionId) {
+        SessionEntry entry = byId.remove(internalSessionId);
+        if (entry == null) {
+            return;
+        }
+        idByHandleDigest.remove(entry.handleDigest());
+        SessionRecord sessionRecord = entry.sessionRecord();
+        deindex(bySub, IndexKey.subject(sessionRecord), internalSessionId);
+        String sid = sessionRecord.sid();
+        if (sid != null) {
+            deindex(bySid, new IndexKey(sessionRecord.iss(), sid), internalSessionId);
+        }
+    }
+
+    private List<SessionEntry> entriesOf(@Nullable Set<String> internalIds) {
+        if (internalIds == null) {
+            return List.of();
+        }
+        return internalIds.stream()
+                .map(byId::get)
+                .sorted(Comparator.comparingLong(SessionEntry::creationOrder))
+                .toList();
+    }
+
+    private static void index(Map<IndexKey, Set<String>> index, IndexKey key, String internalSessionId) {
+        index.computeIfAbsent(key, unused -> new LinkedHashSet<>()).add(internalSessionId);
+    }
+
+    private static void deindex(Map<IndexKey, Set<String>> index, IndexKey key, String internalSessionId) {
+        Set<String> internalIds = index.get(key);
+        if (internalIds == null) {
+            return;
+        }
+        internalIds.remove(internalSessionId);
+        if (internalIds.isEmpty()) {
+            index.remove(key);
+        }
+    }
+
+    /**
+     * The SHA-256 digest of the handle's value, the key of the handle map: equal handles have equal
+     * values, so they share a digest, and the raw handle is never held as a key.
+     */
+    private static String digest(SessionHandle handle) {
+        Objects.requireNonNull(handle, "handle must not be null");
+        try {
+            MessageDigest sha256 = MessageDigest.getInstance(DIGEST_ALGORITHM);
+            return DIGEST_ENCODER.encodeToString(sha256.digest(handle.value().getBytes(StandardCharsets.US_ASCII)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available", e);
+        }
+    }
+
+    /** An index key: an issuer and a {@code sid} or a {@code sub} of that issuer. */
+    private record IndexKey(String iss, String value) {
+
+        private static IndexKey subject(SessionRecord sessionRecord) {
+            return new IndexKey(sessionRecord.iss(), sessionRecord.sub());
+        }
+    }
+}
