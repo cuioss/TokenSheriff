@@ -162,7 +162,7 @@ class SessionConfigurationTest implements ShouldImplementEqualsAndHashCode<Sessi
 
         private ServerSessionBinding bindingWith(Duration duration) {
             return new ServerSessionBinding(SessionConfiguration.builder()
-                    .lifetime(duration).idleTimeout(duration).build(),
+                            .lifetime(duration).idleTimeout(duration).build(),
                     new TokenLifecycleManager(new RecordingTokenStore(), new RefreshScheduler()), Clock.systemUTC());
         }
 
