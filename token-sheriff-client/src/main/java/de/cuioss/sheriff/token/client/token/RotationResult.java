@@ -15,10 +15,13 @@
  */
 package de.cuioss.sheriff.token.client.token;
 
+import de.cuioss.sheriff.token.client.internal.ScopeTokens;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * The outcome of an OAuth 2.0 {@code refresh_token} exchange
@@ -138,6 +141,29 @@ String grantedScope, ScopeDelta scopeDelta) {
             throw new IllegalArgumentException("refreshToken must not be blank");
         }
         Objects.requireNonNull(scopeDelta, "scopeDelta must not be null");
+    }
+
+    /**
+     * The granted scope as a set of scope tokens, in first-seen order without duplicates.
+     * <p>
+     * RFC 6749 §3.3 delimits scope tokens with a single space. Reading {@link #grantedScope()}, this
+     * library is more lenient: it trims the value and splits it on any run of ASCII whitespace, so a
+     * doubled space or a tab yields no empty token. The refresh flow reconciles the granted scope by the
+     * same rule.
+     * <p>
+     * An absent {@code scope} parameter yields {@link Optional#empty()}, which stays distinguishable from
+     * an empty set: RFC 6749 §5.1 reads an omitted {@code scope} as "as requested", the case
+     * {@link ScopeDelta#UNDECLARED} reports. A present value that is empty or holds only ASCII whitespace
+     * yields an empty set.
+     *
+     * @return the unmodifiable set of granted scope tokens, or {@link Optional#empty()} when the
+     *         authorization server omitted the {@code scope} parameter
+     */
+    public Optional<Set<String>> grantedScopes() {
+        if (grantedScope == null) {
+            return Optional.empty();
+        }
+        return Optional.of(ScopeTokens.split(grantedScope));
     }
 
     /**

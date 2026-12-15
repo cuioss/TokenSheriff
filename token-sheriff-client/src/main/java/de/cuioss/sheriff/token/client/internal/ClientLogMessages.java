@@ -60,19 +60,23 @@ public final class ClientLogMessages {
                 .build();
 
         /**
-         * A refused refresh exchange did not clear the session, because the store held a bundle with a
-         * refresh token different from the refused one: typically a newer grant (a re-login or step-up)
-         * stored while the exchange was in flight, but the guard compares the refresh token only and does
-         * not check recency. The refusal still propagated unless a revocation call threw an unchecked
-         * exception, which replaces it. Any revocation the refused path makes had already been attempted,
-         * only when the provider advertises a revocation endpoint, and it may have failed (an
-         * {@code invalid_grant} refusal attempts none); only the fail-closed store and rotation-family
-         * clear was skipped, so the stored bundle stays usable.
+         * A fail-closed clear after a refresh did not clear the session, because the store held a bundle
+         * with a refresh token the refresh did not present or produce: typically a newer grant (a
+         * re-login or step-up) stored while the exchange was in flight, but the guard compares refresh
+         * tokens only and does not check recency. The clear follows either a refused exchange or a
+         * successful one whose result could not be written to the session — the session was removed
+         * while the exchange was in flight, or saving the refreshed bundle failed — so the record does
+         * not imply that the authorization server refused anything. The failure of the refresh still
+         * propagated unless a revocation call threw an unchecked exception, which replaces it. Any
+         * revocation the path makes had already been attempted, only when the provider advertises a
+         * revocation endpoint, and it may have failed (an {@code invalid_grant} refusal attempts none);
+         * only the fail-closed store and rotation-family clear was skipped, so the stored bundle stays
+         * usable.
          */
         public static final LogRecord REFUSED_REFRESH_KEPT_NEWER_GRANT = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(3)
-                .template("Refused refresh for session '%s' left the store untouched: a newer grant was stored while the exchange was in flight, so it and its rotation family are kept")
+                .template("Refresh clear for session '%s' left the store untouched: a newer grant was stored while the exchange was in flight, so it and its rotation family are kept")
                 .build();
 
         /**
@@ -273,6 +277,32 @@ public final class ClientLogMessages {
                 .prefix(PREFIX)
                 .identifier(117)
                 .template("Pending-authorization store reached its total bound of %s; new logins of sources below their own bound are refused")
+                .build();
+
+        /**
+         * A refresh the authorization server had rotated could not be saved: writing the refreshed bundle
+         * failed with an unchecked exception. The presented token is burned at the AS and the rotated one
+         * was not kept, so the session is ended and revocation of the rotated token is attempted (best
+         * effort: only when the provider advertises a revocation endpoint, and a request that is made may
+         * fail). The record names the masked session id only, never a token value.
+         */
+        public static final LogRecord REFRESH_PERSIST_FAILED_QUARANTINE = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(118)
+                .template("Saving the rotated tokens of the refresh for session '%s' failed; the session is ended and the rotated token is revoked at the authorization server (RFC 7009) best effort")
+                .build();
+
+        /**
+         * The logout step ({@code LogoutStep}) failed to revoke a token at the authorization server. The
+         * session was already destroyed locally, so the logout continues and nothing is thrown. Fires
+         * once per logout-step instance, on its first revocation failure; later failures of the same
+         * instance log at {@code DEBUG} only. The record names the RFC 7009 token type hint and the
+         * cause's exception class only, never a token value.
+         */
+        public static final LogRecord LOGOUT_REVOCATION_FAILED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(119)
+                .template("Revoking the %s at the authorization server (RFC 7009) failed during logout (%s); the session was already destroyed locally, so the logout continues and later revocation failures log at DEBUG only")
                 .build();
     }
 

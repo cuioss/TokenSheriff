@@ -268,23 +268,43 @@
                      cannot see a single-class refresh-path regression.
 
                      The numbers below are stated so the next reader can RE-DERIVE them rather than trust
-                     them. Measured 2026-09-08 from token-sheriff-client/target/site/jacoco/jacoco.xml on
-                     this branch (cui-quarkus-parent 1.7.2 / cui-java-parent 1.7.2). Bundle counters:
-                       INSTRUCTION  7279 covered / 7689 total = 0.9467
-                       BRANCH        590 covered /  670 total = 0.8806
+                     them. Measured 2026-12-14 from token-sheriff-client/target/site/jacoco/jacoco.xml after
+                     a `clean verify -pl token-sheriff-client -am` on this branch with every test enabled
+                     (build log maven-2026-12-14-230943.log, 5771 tests). Bundle counters:
+                       INSTRUCTION 15635 covered / 16109 total = 0.9706
+                       BRANCH       1543 covered /  1667 total = 0.9256
                      Slack is how much COVERED code may vanish before the bundle floor is breached,
                      i.e. covered - ceil(floor x total):
-                       INSTRUCTION  7279 - ceil(0.80 x 7689) = 7279 - 6152 = 1127 covered instructions
-                       BRANCH        590 - ceil(0.80 x  670) =  590 -  536 =   54 covered branches
+                       INSTRUCTION 15635 - ceil(0.80 x 16109) = 15635 - 12888 = 2747 covered instructions
+                       BRANCH       1543 - ceil(0.80 x  1667) =  1543 -  1334 =  209 covered branches
                      Re-measure both lines whenever this comment is touched; they are a snapshot, not a
                      constant, and the floors must be re-read from the parent rather than copied from here.
 
-                     The 11 classes listed below hold 800 covered instructions and 83 covered branches
-                     between them. So a TOTAL refresh-path wipeout is caught by the bundle rule on BRANCH
-                     (83 > 54) and missed entirely on INSTRUCTION (800 < 1127). An earlier form of this comment justified the per-class rule by claiming a total wipeout passed the bundle outright; on the measurement above that claim is half expired, and it is no longer the reason this gate earns its keep. The live justification is the SINGLE-CLASS case. flow.RefreshFlow alone carries 322 covered instructions and 35 of its 36 covered branches. 322 < 1127 and 35 < 54, so deleting every test that covers RefreshFlow passes the inherited bundle gate SILENTLY on BOTH limits. The blind spot is granularity, not threshold — hence a per-class rule scoped to the refresh-path classes listed below. Note on flow.CredentialRejectedException: it measures 4 INSTRUCTION and 0 BRANCH, so its BRANCH limit cannot bind — the same all-zero reasoning used below to exclude RedeemedRefreshFailure. Its INSTRUCTION limit does bind, so the entry is thin but not vacuous. Only a negative control shows that; a green build never can.
+                     The 15 classes listed below hold 1515 covered instructions and 167 covered branches
+                     between them (same report). So a TOTAL refresh-path wipeout passes the bundle rule on
+                     BOTH limits (167 < 209 branches, 1515 < 2747 instructions) — the bundle has grown faster
+                     than the refresh path, so the per-class rule is now the only gate that sees even a total
+                     wipeout. The SINGLE-CLASS case is the sharper one: flow.RefreshFlow alone carries 411
+                     covered instructions and 49 of its 50 branches. 411 < 2747 and 49 < 209, so deleting
+                     every test that covers RefreshFlow passes the inherited bundle gate SILENTLY on BOTH limits. The blind spot is granularity, not threshold — hence a per-class rule scoped to the refresh-path classes listed below. Note on flow.CredentialRejectedException: it measures 4 INSTRUCTION and 0 BRANCH, so its BRANCH limit cannot bind — the same all-zero reasoning used below to exclude RedeemedRefreshFailure. Its INSTRUCTION limit does bind, so the entry is thin but not vacuous. Only a negative control shows that; a green build never can.
                      token.RefreshTokenFamilyRevokedException has the same shape (no branch in any of its
                      members, so only INSTRUCTION binds); its negative control — its dedicated tests
                      disabled, `clean verify` — went RED naming it at 0.76 < 0.90 instructions.
+                     lifecycle.RefreshDisposition is reached by more than its own test: the wired manager
+                     tests drive TokenLifecycleManager through RefreshDisposition.dispose. Its earlier
+                     negative control excluded RefreshDispositionTest only, when that was the one test
+                     reaching the class. It was re-run with the four test classes that name it excluded,
+                     RefreshDispositionTest
+                     together with its @Nested classes (the trailing * matters: excluding the outer class
+                     alone still runs the nested ones), `clean verify -pl token-sheriff-client -am
+                     -Dtest=!RefreshDispositionTest*,!RefreshDispositionManagerTest*,
+                     !RefreshSaveFailureManagerTest*,!RefreshSessionRemovedCleanupTest*` (one argument,
+                     wrapped here). It went RED naming lifecycle.RefreshDisposition, and no other class, at
+                     0.38 branches and 0.53 instructions (build log maven-2026-12-14-230546.log). The
+                     ratios are not 0.00 because other wired refresh tests still reach the class; this
+                     exclusion removes the tests that name it, not every test that executes it. With the
+                     tests restored the same `clean verify` went green (maven-2026-12-14-230943.log); that
+                     run's jacoco.xml reports 26 of 26 branches and 254 of 254 instructions for the class.
 
                      Why the include entries are dotted FQCNs: jacoco matches an element=CLASS rule against
                      JavaNames.getQualifiedClassName(vmName), i.e. the DOTTED name (nested classes render as
@@ -321,9 +341,10 @@
                      considered and rejected: a @RefreshPath marker annotation, which would add a new
                      public production API purely to feed a build gate; and pattern-derived entries such
                      as `..flow.Refresh*` / `..flow.Redeemed*`, which are incomplete — they miss
-                     token.RotationResult, token.RefreshTokenFamily, lifecycle.RefreshScheduler and
-                     lifecycle.InMemoryTokenStore, all of which are on the refresh path but named and
-                     packaged outside that shape. Fourteen explicit dotted FQCNs, no wildcards.
+                     token.RotationResult, token.RefreshTokenFamily, lifecycle.RefreshScheduler,
+                     lifecycle.InMemoryTokenStore and lifecycle.RefreshDisposition, all of which are on the
+                     refresh path but named and packaged outside that shape. Fifteen explicit dotted FQCNs,
+                     no wildcards.
 
                      Why token.TokenErrorResponse is deliberately NOT in the list, even though the
                      credential-rejected classification parses through it: adding it would make "Token"
@@ -373,6 +394,7 @@
                                         <include>de.cuioss.sheriff.token.client.token.RefreshTokenFamilyRevokedException</include>
                                         <include>de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler</include>
                                         <include>de.cuioss.sheriff.token.client.lifecycle.InMemoryTokenStore</include>
+                                        <include>de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition</include>
                                     </includes>
                                     <limits>
                                         <limit>

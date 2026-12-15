@@ -20,6 +20,8 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.Optional;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 @EnableGeneratorController
@@ -110,6 +112,44 @@ class RefreshRedemptionTest {
                         "a known rotation carrying no successor is the legitimate RFC 6749 §6 reuse outcome"),
                 () -> assertEquals(RefreshRedemption.rotationUnknown(), new RefreshRedemption(null, false),
                         "an undetermined rotation carrying no successor is the fail-closed state"));
+    }
+
+    @Test
+    @DisplayName("Should name the successor as the surviving refresh token of a rotated redemption")
+    void shouldSurviveAsSuccessorWhenRotated() {
+        String presented = Generators.letterStrings(20, 30).next();
+        String successor = Generators.letterStrings(31, 40).next();
+
+        assertEquals(Optional.of(successor), RefreshRedemption.rotated(successor).survivingRefreshToken(presented),
+                "the presented token is burned, so only the successor is still live");
+    }
+
+    @Test
+    @DisplayName("Should name the presented token as the surviving refresh token of a non-rotated redemption")
+    void shouldSurviveAsPresentedWhenNotRotated() {
+        String presented = Generators.letterStrings(20, 40).next();
+
+        assertEquals(Optional.of(presented), RefreshRedemption.notRotated().survivingRefreshToken(presented),
+                "a server that reused the presented token left it live");
+    }
+
+    @Test
+    @DisplayName("Should name no surviving refresh token when rotation is unknown")
+    void shouldNameNoSurvivorWhenRotationIsUnknown() {
+        String presented = Generators.letterStrings(20, 40).next();
+
+        assertEquals(Optional.empty(), RefreshRedemption.rotationUnknown().survivingRefreshToken(presented),
+                "the presented token is presumed burned and no successor is known");
+    }
+
+    @Test
+    @DisplayName("Should reject a null or blank presented token when resolving the surviving refresh token")
+    void shouldRejectUnusablePresentedToken() {
+        RefreshRedemption redemption = RefreshRedemption.notRotated();
+
+        assertAll("presented token",
+                () -> assertThrows(NullPointerException.class, () -> redemption.survivingRefreshToken(null)),
+                () -> assertThrows(IllegalArgumentException.class, () -> redemption.survivingRefreshToken("  ")));
     }
 
     @Test

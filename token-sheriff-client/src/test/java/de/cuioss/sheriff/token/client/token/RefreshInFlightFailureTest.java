@@ -67,12 +67,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * The cases live here rather than in {@code RefreshAdversarialTest} so neither class grows past the
  * project's 500-line test-class guideline; both consume the shared {@link RefreshTestSupport} fixture.
  * <p>
- * <strong>Coverage note.</strong> {@code awaitInFlight} carries two rethrow branches — the
- * {@code RuntimeException} cause rethrown directly, and a {@code CompletionException} rethrown when
- * the cause is not a {@code RuntimeException}. Only the first is exercised here, because the second is
- * unreachable through the public API: the in-flight future is completed exceptionally from a
- * {@code catch (RuntimeException)} block alone, so its cause is a {@code RuntimeException} by
- * construction. The second branch is defensive residue, not a behaviour a test can pin.
+ * That the joining caller receives the leading caller's very exception instance, a
+ * {@code CompletionException} included, is pinned by {@code RefreshSaveFailureManagerTest}.
  *
  * @since 1.0
  */
@@ -188,7 +184,7 @@ class RefreshInFlightFailureTest extends RefreshTestSupport {
                     () -> assertEquals(TransportException.class, leader.get(AWAIT_SECONDS, TimeUnit.SECONDS),
                             "the leading caller surfaces the transport failure"),
                     () -> assertEquals(TransportException.class, joiner.get(AWAIT_SECONDS, TimeUnit.SECONDS),
-                            "the joining caller is rethrown the leader's failure, unwrapped from CompletionException"),
+                            "the joining caller is rethrown the leader's failure, not a CompletionException around it"),
                     () -> assertEquals(1, getModuleDispatcher().getCallCounter(),
                             "the joining caller must join the in-flight rotation, never redeem the token itself"));
         } finally {

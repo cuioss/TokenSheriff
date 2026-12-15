@@ -8,8 +8,8 @@
 == Overview
 
 _Realizes xref:../requirements.adoc#CLIENT-20[CLIENT-20]–xref:../requirements.adoc#CLIENT-25[CLIENT-25]
-and xref:../requirements.adoc#CLIENT-26[CLIENT-26], and the refresh part of
-xref:../requirements.adoc#CLIENT-36[CLIENT-36].
+and xref:../requirements.adoc#CLIENT-26[CLIENT-26], the refresh part of
+xref:../requirements.adoc#CLIENT-36[CLIENT-36], and xref:../requirements.adoc#CLIENT-38[CLIENT-38].
 See xref:../threat-model.adoc[Threat Model], xref:../best-practices.adoc[Best Practices] and
 xref:../architecture.adoc[Architecture]._
 
@@ -74,8 +74,8 @@ Retrieved tokens are held *server-side* and never returned to the browser in usa
 | Stage | Rule
 
 | *Store* | Held server-side; the BFF binding shape (server-side store or encrypted cookie) is the application's choice (xref:#_bff_groundwork_non_preclusion[]). Storage is minimal and protected at rest. The stored bundle records the principal the session was established for (`StoredToken.subject`), which is what xref:#_refresh_identity_binding[] compares against. Storing a *new grant* for a live session (a re-login or step-up) *reseeds* the session's refresh-token rotation family: the successor family starts at the new refresh token and remembers as superseded the old family's current token plus the superseded tokens the old family still holds, up to the history bound described in the warning below. Re-storing the family's current token or a remembered superseded one leaves the family unchanged, so a stale re-store is still reuse on the next refresh.
-| *Refresh* | Access tokens are refreshed with `refresh_token`; *refresh-token rotation* is applied, and a detected reuse of a rotated token marks the client-side rotation family revoked and, in the lifecycle manager's own `refresh()`, makes the client attempt to revoke, best-effort, *the replayed token and then the successor* the authorization server issued on that exchange; a server that revokes family-wide drops the whole family on the first of the two (xref:../threat-model.adoc#T-REFRESH-THEFT[T-REFRESH-THEFT]). A refresh applied from outside the lifecycle manager (`applyRefresh`) advances the family as well, and fails the session closed when the family refuses the advance as reuse: it clears the session, revokes nothing, and leaves revoking the rotated successor to the caller. Every `applyRefresh` call names the refresh token its result was derived from (the *base* token) and is a compare-and-set against it: when the store no longer holds that base token — typically because a newer grant was stored after the result was derived — nothing is written, the family is not advanced, and the newer bundle is returned unchanged, so a late result can never overwrite a newer grant. A refresh that races a re-login *yields to the newer grant*: when its exchange succeeds, its result is discarded without a reuse verdict, the newer grant stays stored, and the orphaned rotated successor is revoked best-effort (RFC 7009). When its exchange is refused instead, the refusal still propagates (subject to the cleanup-failure qualification at the end of this row), but no single rule decides what else happens; each refusal revokes and clears on its own terms. An `invalid_grant` has no revocation target (nothing was redeemed and nothing rotated), so it revokes nothing and a clear is attempted. A quarantined redemption — a refusal raised inside the exchange after the server issued a rotated successor, because the freshly issued access token fails client-side validation or `strictScopeReconciliation` rejects a broader granted scope, logged as `TokenSheriffClient-112` (an unparseable success response is `TokenSheriffClient-113` instead and names no successor) — revokes the successor when the response named one and a clear is attempted; a redemption that did not burn the presented token revokes and clears nothing. A refreshed ID token that fails pipeline validation, an inconsistent refreshed ID token or a refused binding revokes the rotated successor and attempts a clear only when the authorization server rotated the refresh token; when it did not, nothing is revoked and the session is left untouched. A reuse detected in `refresh()` revokes the replayed token and then the successor, and a clear is attempted. A refusal for which the client has no evidence that the server processed the grant (a connection failure, a `5xx`, or an unrecognised `4xx`) leaves the session untouched; the client keeps the presented token locally, but after a connection failure or a `5xx` the server may already have rotated it, and the next refresh is then refused (xref:../../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]). A failed client authentication — a `4xx` `invalid_client`, or exactly `401` `unauthorized_client` — is raised as `ClientAuthenticationFailedException` and is handled the same way: the server refused the client before it looked at the grant, so the session is kept (xref:#_refresh_refusal_classification[]). A refused scope — a `4xx` whose RFC 6749 §5.2 body names exactly `invalid_scope` — is raised as `InvalidScopeException`, which carries the error code and a sanitised `error_description`, and classifies as `SCOPE_REFUSED`: the server judged the requested scope before applying any grant, so the session is kept, nothing is revoked or cleared, no retry is scheduled and no `WARN` is logged, because the same request would get the same answer. A refused resource — a `4xx` whose body names exactly the RFC 8707 `invalid_target` — is raised as `InvalidTargetException`, carrying the same two values, and is handled exactly like a refused scope (xref:#_refresh_resource_indicators[]). Any other `4xx` code, any `5xx` and an unparseable, absent, oversize or duplicate-member error body stay a plain `TransportException`. Every revocation is best-effort: it is attempted only when the provider advertises a revocation endpoint (otherwise no request is made), and a request that is made may fail. What the paths that revoke or clear share is the disposition: the revocations are attempted, then the fail-closed clear of the store entry and the rotation family is attempted, and that clear spares any stored bundle whose refresh token differs from the one that exchange presented, with no recency check: a bundle with a different refresh token, typically a newer grant stored in the meantime, is kept with its family. An empty store, or one that cannot be read, is cleared: the clear is attempted. The original refusal is preserved only when the cleanup completes without an uncaught exception: a transport failure of a revocation is swallowed and stops neither the next revocation nor the clear, but an unchecked exception from a revocation call, or from the store's removal, propagates in place of the refusal (the clear still runs after the former; after the latter the bundle and its family stay stored). A refusal that triggers no revocation and no clear is unaffected. The compare is taken under the session's grant lock, so it is exact against the lifecycle manager's own `store`. The access-token lifetime is taken from the plausibility-capped `expires_in`, so an absent, non-positive or absurd value means "no known expiry"; `expires_in` must be a JSON number, and a quoted value such as `"3600"` makes the whole token response malformed. A token response must also carry `application/json` on every `Content-Type` line: a refused success response is treated as an unparseable redemption, and a refused error body as an unrecognised error code. The refresh additionally enforces the session-identity binding (xref:#_refresh_identity_binding[]) and reconciles the granted scope (xref:#_scope_reconciliation[]).
-| *Revoke* | Tokens are revoked through the engine's own `RevocationClient` back-channel call (RFC 7009, on the `cui-http` transport, `COMMONS-8`) on logout (xref:step-up-and-logout.adoc[step-up & logout]) and, as the Refresh row describes, on a refused refresh that leaves a credential to name or a refresh that yields to a newer grant and orphans its successor; this list is not exhaustive of every refusal kind, which differ in what they revoke. On refresh-token reuse detected in the lifecycle manager's own `refresh()` the client revokes the replayed token and then the successor, not "the family" as such (a reuse detected by `applyRefresh` revokes nothing: that method has no revocation client and leaves the successor to its caller); a server that revokes family-wide takes the family down on the first (xref:../threat-model.adoc#T-REFRESH-THEFT[T-REFRESH-THEFT]). A refresh whose redemption the client then refuses revokes the rotated successor (the causes are those the Refresh row lists for a quarantined redemption, plus the refreshed-ID-token and binding refusals below); an `invalid_grant` refusal has no revocation target, and a refreshed-ID-token (pipeline-validation failure or inconsistency) or binding refusal revokes nothing when the refresh token did not rotate. Every such revocation is best-effort and attempted only when the provider advertises a revocation endpoint (otherwise no request is made, and a request that is made may fail): a transport failure of one is logged at debug level and stops neither the next revocation nor the clear.
+| *Refresh* | Access tokens are refreshed with `refresh_token`; *refresh-token rotation* is applied, and a detected reuse of a rotated token marks the client-side rotation family revoked and, in the lifecycle manager's own `refresh()`, makes the client attempt to revoke, best-effort, *the replayed token and then the successor* the authorization server issued on that exchange; a server that revokes family-wide drops the whole family on the first of the two (xref:../threat-model.adoc#T-REFRESH-THEFT[T-REFRESH-THEFT]). A refresh applied from outside the lifecycle manager (`applyRefresh`) advances the family as well, and fails the session closed when the family refuses the advance as reuse: it clears the session, revokes nothing, and leaves revoking the rotated successor to the caller. Every `applyRefresh` call names the refresh token its result was derived from (the *base* token) and is a compare-and-set against it: when the store no longer holds that base token — typically because a newer grant was stored after the result was derived — nothing is written, the family is not advanced, and the newer bundle is returned unchanged, so a late result can never overwrite a newer grant. A refresh that races a re-login *yields to the newer grant*: when its exchange succeeds, its result is discarded without a reuse verdict, the newer grant stays stored, and the orphaned rotated successor is revoked best-effort (RFC 7009). When its exchange is refused instead, the refusal still propagates (subject to the cleanup-failure qualification at the end of this row), but no single rule decides what else happens; each refusal revokes and clears on its own terms. An `invalid_grant` has no revocation target (nothing was redeemed and nothing rotated), so it revokes nothing and a clear is attempted. A quarantined redemption — a refusal raised inside the exchange after the server issued a rotated successor, because the freshly issued access token fails client-side validation or `strictScopeReconciliation` rejects a broader granted scope, logged as `TokenSheriffClient-112` (an unparseable success response is `TokenSheriffClient-113` instead and names no successor) — revokes the successor when the response named one and a clear is attempted; a redemption that did not burn the presented token revokes and clears nothing. A refreshed ID token that fails pipeline validation, an inconsistent refreshed ID token or a refused binding revokes the rotated successor and attempts a clear only when the authorization server rotated the refresh token; when it did not, nothing is revoked and the session is left untouched. A reuse detected in `refresh()` revokes the replayed token and then the successor, and a clear is attempted. A refusal for which the client has no evidence that the server processed the grant (a connection failure, a `5xx`, or an unrecognised `4xx`) leaves the session untouched; the client keeps the presented token locally, but after a connection failure or a `5xx` the server may already have rotated it, and the next refresh is then refused (xref:../../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]). A failed client authentication — a `4xx` `invalid_client`, or exactly `401` `unauthorized_client` — is raised as `ClientAuthenticationFailedException` and is handled the same way: the server refused the client before it looked at the grant, so the session is kept (xref:#_refresh_refusal_classification[]). A refused scope — a `4xx` whose RFC 6749 §5.2 body names exactly `invalid_scope` — is raised as `InvalidScopeException`, which carries the error code and a sanitised `error_description`, and classifies as `SCOPE_REFUSED`: the server judged the requested scope before applying any grant, so the session is kept, nothing is revoked or cleared, no retry is scheduled and no `WARN` is logged, because the same request would get the same answer. A refused resource — a `4xx` whose body names exactly the RFC 8707 `invalid_target` — is raised as `InvalidTargetException`, carrying the same two values, and is handled exactly like a refused scope (xref:#_refresh_resource_indicators[]). Any other `4xx` code, any `5xx` and an unparseable, absent, oversize or duplicate-member error body stay a plain `TransportException`. Every revocation is best-effort: it is attempted only when the provider advertises a revocation endpoint (otherwise no request is made), and a request that is made may fail. What the paths that revoke or clear share is the disposition: the revocations are attempted, then the fail-closed clear of the store entry and the rotation family is attempted, and that clear spares any stored bundle whose refresh token differs from the one that exchange presented, with no recency check: a bundle with a different refresh token, typically a newer grant stored in the meantime, is kept with its family. An empty store, or one that cannot be read, is cleared: the clear is attempted. The original refusal is preserved only when the cleanup completes without an uncaught exception: a transport failure of a revocation is swallowed and stops neither the next revocation nor the clear, but an unchecked exception from a revocation call, or from the store's removal, propagates in place of the refusal (the clear still runs after the former; after the latter the bundle and its family stay stored). A refusal that triggers no revocation and no clear is unaffected. The compare is taken under the session's grant lock, so it is exact against the lifecycle manager's own `store`. The access-token lifetime is taken from the plausibility-capped `expires_in`, so an absent, non-positive or absurd value means "no known expiry"; `expires_in` must be a JSON number, and a quoted value such as `"3600"` makes the whole token response malformed. A token response must also carry `application/json` on every `Content-Type` line: a refused success response is treated as an unparseable redemption, and a refused error body as an unrecognised error code. A successful exchange whose result cannot be written is disposed of through the same published table as the refusals raised inside the exchange: when the session was removed while the exchange was in flight, its live refresh token is revoked best-effort and a clear is attempted, and `refresh()` returns empty even when that cleanup throws (the one path that contains a cleanup failure, logged at debug level by exception class name only), and when the save fails after a rotation, `TokenSheriffClient-118` is logged, the successor is revoked best-effort and a clear is attempted that, unlike the clear above, also removes a stored bundle holding the successor (a save that partly landed) while still sparing one holding any other refresh token (xref:#_refresh_disposition[]). The refresh additionally enforces the session-identity binding (xref:#_refresh_identity_binding[]) and reconciles the granted scope (xref:#_scope_reconciliation[]).
+| *Revoke* | Tokens are revoked through the engine's own `RevocationClient` back-channel call (RFC 7009, on the `cui-http` transport, `COMMONS-8`) on logout (xref:step-up-and-logout.adoc[step-up & logout]) and, as the Refresh row describes, on a refused refresh that leaves a credential to name, a refresh that yields to a newer grant and orphans its successor, or a successful refresh whose result cannot be written (xref:#_refresh_disposition[]); this list is not exhaustive of every refusal kind, which differ in what they revoke. On refresh-token reuse detected in the lifecycle manager's own `refresh()` the client revokes the replayed token and then the successor, not "the family" as such (a reuse detected by `applyRefresh` revokes nothing: that method has no revocation client and leaves the successor to its caller); a server that revokes family-wide takes the family down on the first (xref:../threat-model.adoc#T-REFRESH-THEFT[T-REFRESH-THEFT]). A refresh whose redemption the client then refuses revokes the rotated successor (the causes are those the Refresh row lists for a quarantined redemption, plus the refreshed-ID-token and binding refusals below); an `invalid_grant` refusal has no revocation target, and a refreshed-ID-token (pipeline-validation failure or inconsistency) or binding refusal revokes nothing when the refresh token did not rotate. Every such revocation is best-effort and attempted only when the provider advertises a revocation endpoint (otherwise no request is made, and a request that is made may fail): a transport failure of one is logged at debug level and stops neither the next revocation nor the clear.
 | *Expiry* | Short-lived access tokens are preferred; refresh drives renewal.
 |===
 
@@ -137,9 +137,27 @@ xref:retrieval-flow.adoc#_resource_indicators[Retrieval & flow — resource indi
 `RefreshFlow.classify` maps a refusal to one of four kinds, mutually exclusive and exhaustive, ordered
 from the least to the most the server did with the presented credential
 (xref:../../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
-Its documented domain is exactly two sources: refusals raised inside the refresh exchange, and the
-refresh-token family refusal. Callers classify through this one entry point rather than enumerating
-exception types.
+Its documented domain has three sources:
+
+* the refusals raised inside the refresh exchange (`RefreshFlow.refresh` and the token-endpoint call
+  beneath it);
+
+* the refresh-token family refusal (`RefreshTokenFamilyRevokedException`);
+
+* the refusals of the published `RefreshResultVerifier` (xref:#_refresh_result_verifier[]): a refreshed
+  ID token that fails pipeline validation or is inconsistent with the refreshed access token, and a
+  refused subject binding. Each carries the redemption state of the exchange it checked and classifies
+  as `REDEEMED`, so a caller that drives `RefreshFlow` and the verifier itself quarantines exactly when
+  the refresh token rotated.
+
+Callers classify through this one entry point rather than enumerating exception types.
+
+This table mirrors `RefreshFailureClassification.Kind` in
+`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFailureClassification.java`,
+whose Javadoc points back here. It is hand-authored rather than generated, like the `ScopeDelta`
+table (xref:#_scope_reconciliation[]), so a constant added, removed or renamed there must be reflected
+in the same change here, in the disposition table (xref:#_refresh_disposition[]) and in
+`RefreshDisposition`.
 
 [cols="1,2,3", options="header"]
 |===
@@ -193,13 +211,109 @@ Recognition rules:
   transport-code ordering is a constraint on every change to the token-endpoint client.
 * *The family refusal never maps to `PRE_REDEMPTION` or `SCOPE_REFUSED`.*
 
-The library's own dispatch of a refused exchange (`handleRefusedExchange`) is a `switch` over the kind
-that ends in a `default` arm throwing `IllegalStateException`, because Java does not check a switch
-statement over an enum for exhaustiveness; a further kind fails loudly there. A relying party's own
-switch should end the same way. The refreshed-ID-token, binding and reuse refusals are handled on their
-own paths (xref:#_refresh_identity_binding[], `revokeReusedFamily`) and do not pass through this
-dispatch; all paths share only the disposition — best-effort revocations, then the attempted fail-closed
-clear (`revokeAndClearFailClosed`, `clearRefusedSession`) with the spare rule of the *Refresh* row.
+The library does not decide on its own what a kind owes the session: the lifecycle manager reads the
+row of the published disposition table (xref:#_refresh_disposition[]) and carries it out. A relying
+party that drives `RefreshFlow` itself reads the same table instead of writing its own `switch`. The
+refreshed-ID-token, binding and reuse refusals are handled on their own paths
+(xref:#_refresh_identity_binding[], `revokeReusedFamily`) and do not pass through this dispatch; all
+paths share only the disposition — best-effort revocations, then the attempted fail-closed clear
+(`revokeAndClearFailClosed`, `clearUnlessNewerGrant`) with the spare rule of the *Refresh* row.
+
+== [[_refresh_disposition]] Refresh disposition table
+
+`RefreshDisposition` (package `lifecycle`) publishes what a refused or unwritable refresh owes the
+session as one immutable table (xref:../requirements.adoc#CLIENT-38[CLIENT-38],
+xref:../threat-model.adoc#T-REFRESH-REFUSAL[T-REFRESH-REFUSAL]). `TokenLifecycleManager.refresh` keeps no
+dispatch of its own: it selects the row and carries it out. A caller that drives `RefreshFlow` itself —
+a session layer or a gateway — selects the same row and so applies the same disposition.
+
+Two entry points select a row:
+
+* `RefreshDisposition.dispose(RefreshFailureClassification)` — for a refusal raised inside the exchange,
+  as `RefreshFlow.classify` returns it. The dispatch is an exhaustive `switch` expression over
+  `RefreshFailureClassification.Kind`: a further constant does not compile until it gets a row, and a
+  separately compiled constant fails with a `MatchException` rather than falling through.
+
+* `RefreshDisposition.dispose(WriteOutcome)` — for a successful exchange whose result could not be
+  written: `WriteOutcome.persistFailed(successor)` when saving the refreshed bundle failed, and
+  `WriteOutcome.sessionTerminated(successor)` when the session was removed while the exchange was in
+  flight. The successor is the rotated refresh token, or `null` when the authorization server did not
+  rotate; a blank successor is refused.
+
+A row answers four questions. `sessionFate()` says whether the session is `KEPT` or `ENDED`;
+`revocationTarget()` says which refresh token is revoked best effort (`NONE`, `PRESENTED` or `SUCCESSOR`);
+`logLevel()` and `logRecord()` say what is logged. The concrete tokens follow from the refresh token the
+exchange presented: `tokenToRevoke(presented)` and `survivingRefreshToken(presented)`. The *surviving
+token* is the refresh token still live at the authorization server before any revocation the row asks
+for. Both methods refuse a `null` presented token with a `NullPointerException` and a blank one with an
+`IllegalArgumentException`.
+
+[cols="2,1,1,1,2", options="header"]
+|===
+| Input | Session | Revoke | Surviving token | Log
+
+| `PRE_REDEMPTION` | kept | none | presented | `DEBUG`
+| `SCOPE_REFUSED` | kept | none | presented | `DEBUG`
+| `CREDENTIAL_REJECTED` | ended | none | none | `WARN` `TokenSheriffClient-114`
+| `REDEEMED`, rotated | ended | successor | successor | `WARN` `TokenSheriffClient-112`
+| `REDEEMED`, rotation unknown | ended | none | none | `WARN` `TokenSheriffClient-113`
+| `REDEEMED`, not rotated | kept | none | presented | nothing
+| Save failed, rotated | ended | successor | successor | `WARN` `TokenSheriffClient-118`
+| Save failed, not rotated | kept | none | presented | `DEBUG`
+| Session already removed, rotated | ended | successor | successor | `DEBUG`
+| Session already removed, not rotated | ended | presented | presented | `DEBUG`
+|===
+
+This table mirrors the rows of `RefreshDisposition` in
+`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/RefreshDisposition.java`.
+It is hand-authored, so a row changed there must be reflected here in the same change. The `REDEEMED`
+rows take their surviving token from `RefreshRedemption.survivingRefreshToken(presented)`: the successor
+when rotated, the presented token when not rotated, none when rotation is unknown.
+
+*Carrying a row out.* A row that keeps the session revokes nothing and clears nothing; the table has no
+row that keeps a session while revoking one of its tokens. A row that ends the session attempts the
+named revocation (best effort, only when the provider advertises a revocation endpoint) and then the
+fail-closed clear with the spare rule of the *Refresh* row. A `DEBUG` row logs the row itself; the
+`RefreshDisposition` and `WriteOutcome` string forms show whether a successor is known but never a token
+value.
+
+*The two write-outcome rows are deliberate.* Each revokes a refresh token that would otherwise stay live
+at the authorization server with no session holding it:
+
+* *Session removed during the refresh.* The exchange succeeded, but `applyRefresh` found no bundle and
+  `refresh` returns empty. The session is over, so the live refresh token the exchange left behind is
+  revoked — the successor after a rotation, the presented token otherwise — and a clear is attempted,
+  which still spares a newer grant. A newer grant the compare-and-set yielded to is not a removed
+  session: it keeps the orphaned-successor path of the *Refresh* row. A caller that moves a bundle to a
+  new session id by removing and re-storing it while a refresh of the old id is in flight therefore sees
+  that token revoked. `refresh` returns empty here, to a caller that joined the in-flight refresh as
+  well, even when this cleanup fails: an unchecked exception from `TokenStore.remove` or from an
+  overriding `RevocationClient.revoke` is contained on this path and logged at `DEBUG` with the masked
+  session id and the exception class name only, never its message or the throwable, because a custom
+  store or client may put a token in either. This is the one path that contains a cleanup failure; on
+  every other path it propagates.
+
+* *Save failed.* `applyRefresh` threw an unchecked exception other than the identity or sender-constraint
+  binding refusal `StoredToken.refreshed` raises inside the apply (which is not a save failure; it reaches
+  the caller as an `IllegalStateException`) and `RefreshTokenFamilyRevokedException` (which is reuse: the
+  replayed token and then the successor are revoked, as for any reuse detected in `refresh()`). An
+  `IllegalStateException` the `TokenStore` throws itself — a closed connection, say, possibly after the
+  bundle was written — is a save failure and takes this row. After a rotation the presented token is burned and the
+  successor was not kept, so `TokenSheriffClient-118` is logged, the successor is revoked and a clear is
+  attempted that also removes a stored bundle holding the successor (a save that partly landed) while
+  sparing one that holds any other token. Without a rotation the stored bundle is still usable, and
+  nothing is revoked or cleared. The save failure is rethrown unless the cleanup throws; the cleanup
+  failure then carries the save failure as suppressed, and a store that also fails on removal keeps its
+  entry. A caller that joined the in-flight refresh receives the same exception instance as the caller
+  that led it; when the leading caller fails with an `Error`, a joining caller receives an
+  `IllegalStateException` instead.
+
+*A deliberate difference from API Sheriff.* API Sheriff ends the session and revokes the presented token
+on a redemption that did not burn it (its ADR-0046). This table keeps the session and revokes nothing in
+that case, because the presented token is still usable
+(xref:../../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
+
+* Source: https://www.rfc-editor.org/rfc/rfc6749#section-6[RFC 6749 §6] (a new refresh token is optional), https://www.rfc-editor.org/rfc/rfc7009[RFC 7009] (revocation), https://www.rfc-editor.org/rfc/rfc9700#section-4.14[RFC 9700 §4.14] (refresh-token protection).
 
 == [[_refresh_identity_binding]] Refresh-path identity binding
 
@@ -356,6 +470,14 @@ this client requested, and reports the outcome on `RotationResult`
 * `RotationResult.grantedScope` — the raw `scope` value the server returned, or `null` when it
   omitted the parameter. `null` does *not* mean "no scope was granted": RFC 6749 §5.1 defines an
   omitted `scope` as *identical to the requested scope*, so an absent value means "as requested".
+* `RotationResult.grantedScopes()` — the same value as a set: `grantedScope` split into an
+  unmodifiable set of scope tokens, or `Optional.empty()` when the server omitted the parameter. An
+  omitted scope is therefore distinguishable from a granted empty set, and a caller that needs the
+  granted scopes as a set does not re-split the raw value itself. RFC 6749 §3.3 delimits scope
+  tokens with a single space; reading a granted value, this library is more lenient and splits on
+  any run of ASCII whitespace after trimming, so a doubled space or a tab yields no empty token.
+  The reconciliation below splits by the same rule.
+
 * `RotationResult.scopeDelta` — how the granted set relates to the requested set; never `null`.
 * `ClientConfiguration.strictScopeReconciliation` — opt-in, defaults to `false`.
 

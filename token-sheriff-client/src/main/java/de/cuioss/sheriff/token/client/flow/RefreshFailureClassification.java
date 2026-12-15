@@ -64,10 +64,11 @@ import java.util.Objects;
  * when the family refused outside any exchange, where nothing was redeemed. It never maps to
  * {@link Kind#PRE_REDEMPTION} or {@link Kind#SCOPE_REFUSED}.
  * <p>
- * The four are mutually exclusive and exhaustive. A caller dispatching on {@link #kind()} in a switch
- * statement should end it in a default arm that fails: the compiler does not check a switch statement
- * over an enum for exhaustiveness, so without that arm a further state added later would fall through
- * silently to the session-preserving default.
+ * The four are mutually exclusive and exhaustive. What each one owes the session is published in
+ * {@link de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition}. A caller dispatching on
+ * {@link #kind()} itself should use a switch <em>expression</em>, which the compiler checks for
+ * exhaustiveness: a switch statement over an enum is not checked, so without a failing default arm a
+ * further state added later would fall through silently to the session-preserving default.
  *
  * @param kind       which of the four situations produced the refusal; never {@code null}
  * @param redemption what the authorization server did to the presented refresh token, carried
@@ -85,6 +86,17 @@ public record RefreshFailureClassification(Kind kind, @Nullable RefreshRedemptio
     /**
      * The four mutually exclusive situations a refused refresh can be in, ordered from the least to
      * the most that the authorization server did with the presented credential.
+     * <p>
+     * <strong>Mirrored in the disposition table and the specification.</strong> Each constant selects a
+     * row of {@link de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition}, and the constants and
+     * their disposition are reproduced as the refusal-kind and disposition tables in
+     * {@code doc/client/specification/token-handling.adoc}. Those tables are hand-authored, not
+     * generated: adding, removing or renaming a constant here requires updating
+     * {@link de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition} and both tables in the same
+     * change, or the specification goes silently
+     * stale.
+     *
+     * @since 1.0
      */
     public enum Kind {
 

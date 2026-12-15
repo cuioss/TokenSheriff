@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.client.flow;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * What the authorization server did to the presented refresh token, reported the moment it is known
@@ -137,6 +138,31 @@ public record RefreshRedemption(@Nullable String rotatedRefreshToken, boolean ro
      */
     public boolean presentedTokenBurned() {
         return !rotationKnown || rotatedRefreshToken != null;
+    }
+
+    /**
+     * The refresh token that is still live at the authorization server after this redemption, before any
+     * revocation the caller makes.
+     * <p>
+     * The successor for {@link #rotated(String)}, the presented token for {@link #notRotated()}, and
+     * nothing for {@link #rotationUnknown()}: the presented token is presumed burned there and no successor
+     * is known. This is the single answer the published refresh disposition table
+     * ({@link de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition}) gives for its redeemed rows.
+     *
+     * @param presented the refresh token the exchange presented; must not be {@code null} or blank
+     * @return the surviving refresh token, or {@link Optional#empty()} when rotation is unknown
+     * @throws NullPointerException     when {@code presented} is {@code null}
+     * @throws IllegalArgumentException when {@code presented} is blank
+     */
+    public Optional<String> survivingRefreshToken(String presented) {
+        Objects.requireNonNull(presented, "presented must not be null");
+        if (presented.isBlank()) {
+            throw new IllegalArgumentException("presented must not be blank");
+        }
+        if (rotatedRefreshToken != null) {
+            return Optional.of(rotatedRefreshToken);
+        }
+        return rotationKnown ? Optional.of(presented) : Optional.empty();
     }
 
     /**
