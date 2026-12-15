@@ -758,6 +758,134 @@ class ServerSessionBindingTest {
     }
 
     @Nested
+    @DisplayName("End of an expired session")
+    class EndOfExpiredSession {
+
+        private final Duration idleTimeout = SessionConfiguration.defaults().getIdleTimeout();
+
+        /** A binding over a token store whose every clear fails. */
+        private ServerSessionBinding failingClearBinding(Clock clock) {
+            InMemoryTokenStore failingStore = new InMemoryTokenStore() {
+                @Override
+                public Optional<StoredToken> remove(String sessionId) {
+                    throw new IllegalStateException("store message carrying at-secret");
+                }
+            };
+            return new ServerSessionBinding(SessionConfiguration.defaults(),
+                    new TokenLifecycleManager(failingStore, new RefreshScheduler()), clock);
+        }
+
+        private ServerSessionBinding bindingOn(Clock clock) {
+            return new ServerSessionBinding(SessionConfiguration.defaults(), tokenLifecycleManager, clock);
+        }
+
+        @Test
+        @DisplayName("Should throw when the first lookup evicts an expired session and the clear fails")
+        void shouldSurfaceFailedClearOfSessionExpiredAtLookup() {
+            MutableClock clock = new MutableClock(CLOCK.instant());
+            ServerSessionBinding binding = failingClearBinding(clock);
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+            clock.advance(idleTimeout);
+
+            IllegalStateException failure = assertThrows(IllegalStateException.class, () -> binding.end(handle));
+
+            assertAll("failed clear of an evicted session",
+                    () -> assertEquals(ServerSessionBinding.CLEAR_FAILED_MESSAGE
+                            + IllegalStateException.class.getName(), failure.getMessage()),
+                    () -> assertNull(failure.getCause(), "the failure is not attached"),
+                    () -> assertTrue(binding.resolve(handle).isEmpty(), "the session has ended"),
+                    () -> assertTrue(binding.end(handle).isEmpty(), "ended once: a second end finds nothing"));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffSession-101");
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "at-secret");
+        }
+
+        @Test
+        @DisplayName("Should throw when the session expires at the handle check and the clear fails")
+        void shouldSurfaceFailedClearOfSessionExpiredAtHandleCheck() {
+            Instant bound = CLOCK.instant();
+            // The bind (1) and the lookup in end (2) see a live session; the handle check under the session
+            // lock (3) reads the clock again and finds the idle deadline passed.
+            SequencedClock clock = new SequencedClock(bound, bound, bound.plus(idleTimeout));
+            ServerSessionBinding binding = failingClearBinding(clock);
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+
+            IllegalStateException failure = assertThrows(IllegalStateException.class, () -> binding.end(handle));
+
+            assertAll("failed clear of a session that expired during the call",
+                    () -> assertEquals(ServerSessionBinding.CLEAR_FAILED_MESSAGE
+                            + IllegalStateException.class.getName(), failure.getMessage()),
+                    () -> assertTrue(binding.resolve(handle).isEmpty(), "the session has ended"),
+                    () -> assertTrue(binding.end(handle).isEmpty(), "ended once: a second end finds nothing"));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffSession-101");
+        }
+
+        @Test
+        @DisplayName("Should return empty and clear the tokens when the first lookup evicts an expired session")
+        void shouldReturnEmptyForSessionExpiredAtLookup() {
+            MutableClock clock = new MutableClock(CLOCK.instant());
+            ServerSessionBinding binding = bindingOn(clock);
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+            assertTrue(binding.storeTokens(handle, token("at1")), "precondition: the session holds tokens");
+            clock.advance(idleTimeout);
+
+            Optional<StoredToken> ended = binding.end(handle);
+
+            assertAll("expired session evicted by end",
+                    () -> assertTrue(ended.isEmpty(), "an expired session hands out no bundle"),
+                    () -> assertEquals(0, tokenStore.heldCount(), "its tokens are cleared"),
+                    () -> assertTrue(binding.resolve(handle).isEmpty()));
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "TokenSheriffSession-101");
+        }
+
+        @Test
+        @DisplayName("Should return empty and clear the tokens when the session expires at the handle check")
+        void shouldReturnEmptyForSessionExpiredAtHandleCheck() {
+            Instant bound = CLOCK.instant();
+            // bind (1), the lookup in storeTokens (2) and its check (3), the lookup in end (4) see a live
+            // session; the handle check in end (5) finds the idle deadline passed.
+            SequencedClock clock = new SequencedClock(bound, bound, bound, bound, bound.plus(idleTimeout));
+            ServerSessionBinding binding = bindingOn(clock);
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+            assertTrue(binding.storeTokens(handle, token("at1")), "precondition: the session holds tokens");
+
+            Optional<StoredToken> ended = binding.end(handle);
+
+            assertAll("session expired during end",
+                    () -> assertTrue(ended.isEmpty(), "an expired session hands out no bundle"),
+                    () -> assertEquals(0, tokenStore.heldCount(), "its tokens are cleared"),
+                    () -> assertTrue(binding.resolve(handle).isEmpty()));
+        }
+
+        @Test
+        @DisplayName("Should still hand a live session's bundle back")
+        void shouldReturnBundleOfLiveSession() {
+            MutableClock clock = new MutableClock(CLOCK.instant());
+            ServerSessionBinding binding = bindingOn(clock);
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+            binding.storeTokens(handle, token("at1"));
+            clock.advance(idleTimeout.minusNanos(1));
+
+            assertEquals("at1", binding.end(handle).orElseThrow().accessToken());
+            assertEquals(0, tokenStore.heldCount());
+        }
+
+        @Test
+        @DisplayName("Should end nothing for a handle a re-issue retired")
+        void shouldEndNothingForRetiredHandle() {
+            ServerSessionBinding binding = bindingOn(CLOCK);
+            SessionHandle original = binding.bind(sessionRecord("sub1", null));
+            binding.storeTokens(original, token("at1"));
+            ResolvedSession basis = binding.resolve(original).orElseThrow();
+            SessionHandle current = binding.reissue(basis, sessionRecord("sub1", null)).orElseThrow();
+
+            assertAll("end under a retired handle",
+                    () -> assertTrue(binding.end(original).isEmpty(), "nothing was ended"),
+                    () -> assertTrue(binding.resolve(current).isPresent(), "the session lives on"),
+                    () -> assertEquals(1, tokenStore.heldCount(), "its tokens are kept"));
+        }
+    }
+
+    @Nested
     @DisplayName("Boot messages")
     class BootMessages {
 

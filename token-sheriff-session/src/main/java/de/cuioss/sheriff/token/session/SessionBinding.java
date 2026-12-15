@@ -120,13 +120,19 @@ public interface SessionBinding {
      * exception's message names the class of the failure only, never its message, which a custom token
      * store may fill with token material; for the same reason the failure is not attached as its cause.
      * Nothing retries the clear: a second {@code end} finds no session.
+     * <p>
+     * A session found expired during the call — at its first lookup or at any later check — is no live
+     * session: the call evicts it, clears its tokens like any other end, and returns empty, also when the
+     * clear succeeded; the bundle is not handed out. A failed clear of such a session is not swallowed
+     * either: the call throws the same {@link IllegalStateException}, after the session has ended. A handle
+     * that a {@link #reissue} retired names no session and ends nothing.
      *
      * @param handle the presented handle, never {@code null}
-     * @return the token bundle the session held when it ended, for the caller to revoke at the
-     *         authorization server; empty when the handle named no live session or the session held no
-     *         tokens
-     * @throws IllegalStateException if the session ended but clearing its tokens failed, so they may still
-     *                               be held in the token store
+     * @return the token bundle the live session held when it ended, for the caller to revoke at the
+     *         authorization server; empty when the handle named no live session — an expired session this
+     *         call evicted included — or the session held no tokens
+     * @throws IllegalStateException if the session ended — or, found expired, was evicted by this call — but
+     *                               clearing its tokens failed, so they may still be held in the token store
      */
     Optional<StoredToken> end(SessionHandle handle);
 

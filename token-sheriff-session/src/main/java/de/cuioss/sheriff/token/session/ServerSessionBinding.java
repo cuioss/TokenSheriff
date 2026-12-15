@@ -225,21 +225,43 @@ public final class ServerSessionBinding implements SessionBinding {
         return reissued ? Optional.of(newHandle) : Optional.empty();
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The clear capture is installed before the first lookup: a lookup that finds the session expired evicts
+     * it and reports the end on this thread, and the capture hears that report as it hears the report of
+     * the end itself. An expired session this call evicts — at the first lookup or at the handle check under
+     * the session lock — reads as no live session: the call returns empty, also when its tokens were cleared,
+     * and throws {@link IllegalStateException} when the clear failed. A handle a re-issue retired ends
+     * nothing.
+     */
     @Override
     public Optional<StoredToken> end(SessionHandle handle) {
+        Objects.requireNonNull(handle, "handle must not be null");
+        ClearCapture capture = new ClearCapture();
+        boolean endedLive = tokenCustody.capturingClears(capture, () -> endByHandle(handle, capture));
+        return capture.cleared(endedLive);
+    }
+
+    /**
+     * Ends the live session {@code handle} names. Runs while {@code capture} is installed, so every end this
+     * call causes — an eviction of an expired session included — reaches it.
+     *
+     * @return {@code true} if this call ended a live session; {@code false} when the handle names no session,
+     *         names an expired one (which this call may have evicted), or a re-issue retired it
+     */
+    private boolean endByHandle(SessionHandle handle, ClearCapture capture) {
         Optional<SessionEntry> entry = sessionStore.resolve(handle, clock.instant());
         if (entry.isEmpty()) {
-            return Optional.empty();
+            return false;
         }
         String internalSessionId = entry.get().internalSessionId();
+        capture.bindTo(internalSessionId);
         // The handle check and the end are one step under the session lock: a re-issue that retired this
-        // handle since the lookup above leaves the session to its new handle, and nothing is ended.
-        return tokenCustody.underSessionLock(internalSessionId, () -> {
-            if (!stillNames(handle, internalSessionId)) {
-                return Optional.<StoredToken>empty();
-            }
-            return tokenCustody.clearCapturedWhile(internalSessionId, () -> sessionStore.end(internalSessionId));
-        });
+        // handle since the lookup above leaves the session to its new handle, and nothing is ended. A session
+        // that expired since the lookup is evicted by the check and cleared under the same, reentrant, lock.
+        return tokenCustody.underSessionLock(internalSessionId,
+                () -> stillNames(handle, internalSessionId) && sessionStore.end(internalSessionId).isPresent());
     }
 
     @Override
@@ -324,9 +346,9 @@ public final class ServerSessionBinding implements SessionBinding {
         private final TokenLifecycleManager tokenLifecycleManager;
 
         /**
-         * The bundle an {@link #clearCapturedWhile} on this thread waits for. The store reports an end on
-         * the thread whose operation ended the session, so a thread-confined slot reaches exactly the
-         * caller that ended it.
+         * The capture a {@link #capturingClears} on this thread fills. The store reports an end on the
+         * thread whose operation ended the session, so a thread-confined slot reaches exactly the caller
+         * that ended it.
          */
         private final ThreadLocal<@Nullable ClearCapture> pendingCapture = new ThreadLocal<>();
 
@@ -366,22 +388,18 @@ public final class ServerSessionBinding implements SessionBinding {
         }
 
         /**
-         * Runs {@code ending} and returns the bundle cleared for {@code internalSessionId} if that operation
-         * ended the session on this thread; empty when another operation ended it first or the session held
-         * no tokens.
-         *
-         * @throws IllegalStateException if this operation ended the session but clearing its tokens failed;
-         *                               the session has ended all the same
+         * Runs {@code ending} with {@code capture} installed on this thread, so the clear of every session
+         * that operation ends — the deferred clears of {@link #underSessionLock} included — is offered to
+         * it. {@code ending} may run one {@link #underSessionLock}; it is installed before any lookup that
+         * can end the session, so an end reported by the lookup itself is captured too.
          */
-        Optional<StoredToken> clearCapturedWhile(String internalSessionId, Runnable ending) {
-            ClearCapture capture = new ClearCapture(internalSessionId);
+        <T> T capturingClears(ClearCapture capture, Supplier<T> ending) {
             pendingCapture.set(capture);
             try {
-                ending.run();
+                return ending.get();
             } finally {
                 pendingCapture.remove();
             }
-            return capture.cleared();
         }
 
         /**
@@ -415,9 +433,9 @@ public final class ServerSessionBinding implements SessionBinding {
         /**
          * Clears the session's tokens and rotation family under the session's lock. The listener contract
          * forbids throwing — the store reports the remaining ends of the operation after this one — so a
-         * failure is logged with its class name only and returned as a failed outcome, which
-         * {@link #clearCapturedWhile} turns into an {@link IllegalStateException} for the caller of
-         * {@code end}. Nothing retries the clear.
+         * failure is logged with its class name only and returned as a failed outcome, which the
+         * {@link ClearCapture} of an {@code end} turns into an {@link IllegalStateException} for its caller.
+         * Nothing retries the clear.
          */
         private ClearOutcome clear(String internalSessionId) {
             ReentrantLock lock = lockFor(internalSessionId);
@@ -460,29 +478,46 @@ public final class ServerSessionBinding implements SessionBinding {
     private record ClearOutcome(@Nullable StoredToken bundle, @Nullable String failureClassName) {
     }
 
-    /** The slot {@link TokenCustody#clearCapturedWhile} reads the clear of one session from. */
+    /**
+     * The slot an {@code end} reads the clear of its session from, installed through
+     * {@link TokenCustody#capturingClears}. It starts unbound, because the session's internal id is not
+     * known before the first lookup, and that lookup can already end the session: an unbound capture takes
+     * the first offered session as its own. The only end a lookup by handle can cause is the eviction of the
+     * session that handle names, so the first offer is that session. Once the lookup has named a live
+     * session, {@link #bindTo} fixes the id, and only that session's clear is taken from then on.
+     * Thread-confined.
+     */
     private static final class ClearCapture {
 
-        private final String internalSessionId;
+        private @Nullable String internalSessionId;
         private @Nullable ClearOutcome outcome;
 
-        ClearCapture(String internalSessionId) {
-            this.internalSessionId = internalSessionId;
+        /** Fixes the session this capture reads: the live session the first lookup named. */
+        void bindTo(String sessionId) {
+            internalSessionId = sessionId;
         }
 
         void offer(String endedSessionId, ClearOutcome clearOutcome) {
-            if (internalSessionId.equals(endedSessionId)) {
+            String own = internalSessionId;
+            if (own == null) {
+                internalSessionId = endedSessionId;
+                own = endedSessionId;
+            }
+            if (own.equals(endedSessionId)) {
                 outcome = clearOutcome;
             }
         }
 
         /**
-         * @return the bundle cleared for the session, empty when this thread did not end it or it held no
-         *         tokens
-         * @throws IllegalStateException if this thread ended the session and the clear failed; its message
-         *                               names the failure's class only, and the failure is not attached
+         * @param endedLive whether the {@code end} ended a live session; an expired session it evicted is
+         *                  no live session, and its bundle is not handed out
+         * @return the bundle cleared for the live session the {@code end} ended; empty when it ended none,
+         *         evicted an expired one, or the session held no tokens
+         * @throws IllegalStateException if this thread ended or evicted the session and the clear failed;
+         *                               its message names the failure's class only, and the failure is not
+         *                               attached
          */
-        Optional<StoredToken> cleared() {
+        Optional<StoredToken> cleared(boolean endedLive) {
             ClearOutcome captured = outcome;
             if (captured == null) {
                 return Optional.empty();
@@ -491,7 +526,7 @@ public final class ServerSessionBinding implements SessionBinding {
             if (failureClassName != null) {
                 throw new IllegalStateException(CLEAR_FAILED_MESSAGE + failureClassName);
             }
-            return Optional.ofNullable(captured.bundle());
+            return endedLive ? Optional.ofNullable(captured.bundle()) : Optional.empty();
         }
     }
 }
