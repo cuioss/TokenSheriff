@@ -83,8 +83,9 @@ import java.util.function.Supplier;
  * the lazy eviction in {@link #resolve}, {@link #recordAccess}, {@link #reissue} and
  * {@link #replaceIfCurrent}, {@link #sweep}, and the bound handling of
  * {@link #create}, {@link #reissue} and {@link #replaceIfCurrent} — reports its internal id to the
- * {@link SessionEndListener} exactly once, after the store monitor has been left, also when the operation
- * then throws. A successful replace, a
+ * {@link SessionEndListener} exactly once, after the store monitor has been left, on the thread whose
+ * operation ended it, also when the operation then throws. A {@code sub}-changing replace or re-issue may
+ * so report sessions other than its own; the listener decides when it clears them. A successful replace, a
  * successful re-issue and a recorded access report nothing for their own session: it lives on.
  * <p>
  * <strong>Thread safety.</strong> One monitor — the store instance — guards the primary map, the handle

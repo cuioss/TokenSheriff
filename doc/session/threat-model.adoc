@@ -129,8 +129,9 @@ threat depends on them and does not restate them.
   which a later plan wires to `end`; `end` already hands the cleared bundle back for it.
 * *A failed clear leaves tokens unreachable but present.* If `revokeAndClear` throws, the session has
   ended and no handle reaches its tokens, but a custom `TokenStore` may still hold them. The failure
-  is logged as `TokenSheriffSession-101`, and `end` throws `SessionTokenClearException` so its caller
-  does not mistake it for a session without tokens; nothing retries the clear.
+  is logged as `TokenSheriffSession-101`, and `end` throws an `IllegalStateException` naming the
+  failure's class only, so its caller does not mistake it for a session without tokens; nothing
+  retries the clear.
 * *Rotation-family cap.* With a configured total above 10,000 — summed over the bindings that share
   one token lifecycle manager — the engine evicts rotation families
   and loses client-side refresh-token reuse detection for them (`TokenSheriffSession-100`; client

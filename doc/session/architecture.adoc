@@ -185,8 +185,11 @@ which removes the `TokenStore` entry and the rotation family. `end(handle)` hand
 back to its caller, so a logout can revoke it at the authorization server through the engine's
 `LogoutStep`; expiry, the sweep and the bounds clear locally. If `revokeAndClear` throws, the session
 has still ended, exactly once; the failure is logged as `TokenSheriffSession-101` with the masked id
-and the exception class name only. `end(handle)` then throws `SessionTokenClearException`, naming the
-class of the failure only, so its caller can tell a failed clear from a session that held no tokens.
+and the exception class name only. `end(handle)` then throws the JDK's `IllegalStateException`, after
+the session has ended, so its caller can tell a failed clear from a session that held no tokens. Its
+message names the class of the failure only, never its message, and the failure is not attached as
+its cause, because a custom `TokenStore` may put token material in either. The module adds no
+exception type of its own for this case.
 Nothing retries the clear: a second `end` finds no session, and the tokens may stay in the
 `TokenStore` until the consumer removes them. The other end paths report the failure through the log
 record only.
@@ -204,6 +207,14 @@ record only.
 | Handle re-issue (`reissue`)
 | session lock -> store monitor (the presence check and the swap) -> released.
 
+| Sessions a `sub`-changing re-issue ends (`reissue` or a `persist` that moves the session to a subject
+  at its bound)
+| for `reissue`: session lock -> store monitor (the removal of the new subject's oldest sessions) ->
+  released -> each ended session on the same stripe: the same session lock, reentrantly ->
+  `revokeAndClear`; the re-issued session's lock released -> each ended session on another stripe:
+  its own session lock -> `revokeAndClear`. For `persist`, which takes no session lock: as every other
+  end path.
+
 | End by handle (`end`)
 | session lock -> store monitor (the handle check, then the removal) -> released -> the same session
   lock, reentrantly -> `revokeAndClear`.
@@ -212,8 +223,11 @@ record only.
 | store monitor (the removal) -> released -> session lock -> `revokeAndClear`.
 |===
 
-No path takes the session lock while it holds the store monitor, so there is no lock cycle, and no
-`TokenLifecycleManager` call runs under the store monitor. A token write racing an end is therefore
+No path takes the session lock while it holds the store monitor, and no thread holds two session
+locks at once: a session that a `sub`-changing re-issue ends on another stripe is cleared only after
+the re-issuing thread has released its own lock. Two concurrent re-issues that each end a session on
+the stripe the other holds therefore never wait on each other in a cycle. There is no lock cycle, and
+no `TokenLifecycleManager` call runs under the store monitor. A token write racing an end is therefore
 ordered: either the end removed the session before the handle check, and nothing is written, or the
 write completed first, and the listener clears it. A late step-up after logout leaves no
 `TokenStore` entry. The session locks are a fixed array of 64 `ReentrantLock` stripes selected by

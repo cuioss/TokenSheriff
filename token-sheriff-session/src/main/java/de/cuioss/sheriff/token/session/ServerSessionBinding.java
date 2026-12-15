@@ -28,7 +28,9 @@ import org.jspecify.annotations.Nullable;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -69,9 +71,13 @@ import java.util.function.Supplier;
  * <p>
  * <strong>Lock order.</strong> Token writes, re-issues and ends by handle take the session lock and then
  * the store monitor (for the handle check and the store operation, released before any token call); every
- * end leaves the store monitor before its report takes the session lock, which is reentrant for the thread
- * that already holds it. No path takes the session lock while holding the store monitor, and no
- * {@code TokenLifecycleManager} call runs under the store monitor, so no lock cycle exists.
+ * end leaves the store monitor before its report takes the session lock. A thread holds at most one
+ * session lock at a time: an end reported while it holds a session lock is cleared under that lock,
+ * reentrantly, only when the ended session shares its stripe; any other ended session — the new subject's
+ * oldest session a {@code sub}-changing {@link #reissue} ends — is cleared after the re-issuing thread has
+ * released its own lock. No path takes the session lock while holding the store monitor, no path takes a
+ * second session lock while holding one, and no {@code TokenLifecycleManager} call runs under the store
+ * monitor, so no lock cycle exists.
  * <p>
  * <strong>Boot messages.</strong> Construction logs {@code TokenSheriffSession-1}: sessions are held in
  * this process only (ADR-0033 Q7). When the configured session totals of every binding constructed over
@@ -97,6 +103,12 @@ public final class ServerSessionBinding implements SessionBinding {
     private static final int INTERNAL_ID_BYTES = 32;
 
     private static final Base64.Encoder ID_ENCODER = Base64.getUrlEncoder().withoutPadding();
+
+    /**
+     * The message prefix of the {@link IllegalStateException} {@link #end} throws when the session ended but
+     * clearing its tokens failed; the failure's class name follows, never its message.
+     */
+    static final String CLEAR_FAILED_MESSAGE = "The session has ended, but clearing its tokens failed: ";
 
     /**
      * The combined configured session total of every binding constructed over a manager, keyed weakly by
@@ -206,7 +218,8 @@ public final class ServerSessionBinding implements SessionBinding {
         // Presence check, record replace and handle swap are one step in the store: a session ended since
         // the lookup above is neither written back nor given a handle. The swap runs under the session lock,
         // so a token write or an end that checked the previous handle completes before the handle changes,
-        // and one that checks after it finds the previous handle retired.
+        // and one that checks after it finds the previous handle retired. Sessions a sub-changing re-issue
+        // ends on other stripes are cleared after this lock has been released.
         boolean reissued = tokenCustody.underSessionLock(sessionId,
                 () -> sessionStore.reissue(sessionId, replacement, newHandle, clock.instant()));
         return reissued ? Optional.of(newHandle) : Optional.empty();
@@ -324,8 +337,27 @@ public final class ServerSessionBinding implements SessionBinding {
             }
         }
 
+        /**
+         * The ends reported while this thread runs an {@link #underSessionLock} action, for sessions whose
+         * stripe this thread does not hold; {@code null} outside such an action. They are cleared after
+         * the action's lock has been released, so a thread never takes a second stripe lock while it
+         * holds one.
+         */
+        private final ThreadLocal<@Nullable List<String>> deferredClears = new ThreadLocal<>();
+
         @Override
         public void sessionEnded(String internalSessionId) {
+            List<String> deferred = deferredClears.get();
+            if (deferred != null && !lockFor(internalSessionId).isHeldByCurrentThread()) {
+                // Another session's stripe: a sub-changing re-issue ended the new subject's oldest session.
+                // Taking that stripe here, inside our own, could cycle with a re-issue on the other stripe.
+                deferred.add(internalSessionId);
+                return;
+            }
+            clearAndOffer(internalSessionId);
+        }
+
+        private void clearAndOffer(String internalSessionId) {
             ClearOutcome cleared = clear(internalSessionId);
             ClearCapture capture = pendingCapture.get();
             if (capture != null) {
@@ -338,8 +370,8 @@ public final class ServerSessionBinding implements SessionBinding {
          * ended the session on this thread; empty when another operation ended it first or the session held
          * no tokens.
          *
-         * @throws SessionTokenClearException if this operation ended the session but clearing its tokens
-         *                                    failed; the session has ended all the same
+         * @throws IllegalStateException if this operation ended the session but clearing its tokens failed;
+         *                               the session has ended all the same
          */
         Optional<StoredToken> clearCapturedWhile(String internalSessionId, Runnable ending) {
             ClearCapture capture = new ClearCapture(internalSessionId);
@@ -355,15 +387,23 @@ public final class ServerSessionBinding implements SessionBinding {
         /**
          * Runs {@code action} under the session's lock — the lock every token write, every token clear,
          * every handle re-issue and every end by handle of that session takes. The lock is reentrant, so
-         * an end the action causes clears under it on the same thread.
+         * an end the action causes on the same stripe clears under it on the same thread. An end the
+         * action causes on another stripe is cleared after the lock has been released, also when the
+         * action throws: the store removed that session before reporting it, so a token write for it
+         * either checked its handle first and is cleared now, or finds it gone and writes nothing.
+         * Callers never nest this method.
          */
         <T> T underSessionLock(String internalSessionId, Supplier<T> action) {
             ReentrantLock lock = lockFor(internalSessionId);
+            List<String> deferred = new ArrayList<>();
+            deferredClears.set(deferred);
             lock.lock();
             try {
                 return action.get();
             } finally {
                 lock.unlock();
+                deferredClears.remove();
+                deferred.forEach(this::clearAndOffer);
             }
         }
 
@@ -376,7 +416,7 @@ public final class ServerSessionBinding implements SessionBinding {
          * Clears the session's tokens and rotation family under the session's lock. The listener contract
          * forbids throwing — the store reports the remaining ends of the operation after this one — so a
          * failure is logged with its class name only and returned as a failed outcome, which
-         * {@link #clearCapturedWhile} turns into a {@link SessionTokenClearException} for the caller of
+         * {@link #clearCapturedWhile} turns into an {@link IllegalStateException} for the caller of
          * {@code end}. Nothing retries the clear.
          */
         private ClearOutcome clear(String internalSessionId) {
@@ -401,8 +441,16 @@ public final class ServerSessionBinding implements SessionBinding {
         }
 
         private ReentrantLock lockFor(String internalSessionId) {
-            return sessionLocks[Math.floorMod(internalSessionId.hashCode(), LOCK_STRIPES)];
+            return sessionLocks[lockStripeOf(internalSessionId)];
         }
+    }
+
+    /**
+     * The session-lock stripe of an internal session id: one of the 64 fixed stripes. Package-visible so a
+     * test can place sessions on chosen stripes.
+     */
+    static int lockStripeOf(String internalSessionId) {
+        return Math.floorMod(internalSessionId.hashCode(), TokenCustody.LOCK_STRIPES);
     }
 
     /**
@@ -431,7 +479,8 @@ public final class ServerSessionBinding implements SessionBinding {
         /**
          * @return the bundle cleared for the session, empty when this thread did not end it or it held no
          *         tokens
-         * @throws SessionTokenClearException if this thread ended the session and the clear failed
+         * @throws IllegalStateException if this thread ended the session and the clear failed; its message
+         *                               names the failure's class only, and the failure is not attached
          */
         Optional<StoredToken> cleared() {
             ClearOutcome captured = outcome;
@@ -440,7 +489,7 @@ public final class ServerSessionBinding implements SessionBinding {
             }
             String failureClassName = captured.failureClassName();
             if (failureClassName != null) {
-                throw new SessionTokenClearException(failureClassName);
+                throw new IllegalStateException(CLEAR_FAILED_MESSAGE + failureClassName);
             }
             return Optional.ofNullable(captured.bundle());
         }
