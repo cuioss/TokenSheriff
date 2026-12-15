@@ -104,6 +104,13 @@
         "tree_sha": null
       }
     },
+    "token-sheriff-session": {
+      "description": "",
+      "generation": {
+        "by": "architecture",
+        "tree_sha": "aae364a2446ba98eda240027eadf74ecfce09f0399a587a40da9000fa130d198"
+      }
+    },
     "token-sheriff-validation": {
       "description": "Core library for offline OAuth/JWT token validation in multi-issuer environments. Provides the TokenValidator entry point, issuer configuration, staged validation pipelines for access/id/refresh tokens, JWKS loading, signature verification, JWE decryption, DPoP proof validation, and token caching, using standard JDK cryptographic providers.",
       "generation": {
