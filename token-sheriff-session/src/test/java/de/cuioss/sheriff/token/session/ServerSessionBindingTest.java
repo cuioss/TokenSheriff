@@ -1,0 +1,423 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.session;
+
+import de.cuioss.sheriff.token.client.lifecycle.InMemoryTokenStore;
+import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
+import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
+import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
+import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySession;
+import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySubject;
+import de.cuioss.test.juli.LogAsserts;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Pins the {@link ServerSessionBinding} ({@code SESSION-1}, {@code SESSION-3}): an opaque handle distinct
+ * from the internal id that keys the tokens; the total bound refused, also under concurrent binds; the
+ * {@code persist} outcomes WRITTEN, GONE and SUPERSEDED, of which a recorded access and a record-keeping
+ * re-issue cause none; re-issue keeping the session's identity; every end path clearing the session's
+ * {@code TokenStore} entry; a token write for an ended session refused; and the boot messages.
+ * <p>
+ * Re-authored behavioural pins of API Sheriff's binding test, without its cookie codec and scope fixtures.
+ * Deadlines are pinned by {@link SessionDeadlineTest}; the clock here is fixed.
+ */
+@EnableTestLogger
+@DisplayName("ServerSessionBinding")
+class ServerSessionBindingTest {
+
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-07-23T10:00:00Z"), ZoneOffset.UTC);
+    private static final String ISS = "https://issuer.example.com";
+    private static final String OTHER_ISS = "https://other-issuer.example.com";
+
+    private final RecordingTokenStore tokenStore = new RecordingTokenStore();
+    private final TokenLifecycleManager tokenLifecycleManager =
+            new TokenLifecycleManager(tokenStore, new RefreshScheduler());
+
+    private ServerSessionBinding binding(int maxSessions, int maxSessionsPerSubject) {
+        return new ServerSessionBinding(SessionConfiguration.builder()
+                .maxSessions(maxSessions).maxSessionsPerSubject(maxSessionsPerSubject).build(),
+                tokenLifecycleManager, CLOCK);
+    }
+
+    private ServerSessionBinding binding() {
+        return binding(100, 10);
+    }
+
+    static SessionRecord sessionRecord(String iss, String sub, @Nullable String sid) {
+        return SessionRecord.builder().iss(iss).sub(sub).sid(sid).amr(List.of("pwd")).groups(List.of()).build();
+    }
+
+    static SessionRecord sessionRecord(String sub, @Nullable String sid) {
+        return sessionRecord(ISS, sub, sid);
+    }
+
+    static StoredToken token(String accessToken) {
+        return new StoredToken(accessToken, "refresh-" + accessToken, null, null, null, null);
+    }
+
+    /** An in-memory token store that remembers every session id a bundle was ever stored under. */
+    static class RecordingTokenStore extends InMemoryTokenStore {
+
+        final Set<String> storedIds = ConcurrentHashMap.newKeySet();
+
+        @Override
+        public void store(String sessionId, StoredToken token) {
+            storedIds.add(sessionId);
+            super.store(sessionId, token);
+        }
+
+        long heldCount() {
+            return storedIds.stream().filter(id -> retrieve(id).isPresent()).count();
+        }
+    }
+
+    @Nested
+    @DisplayName("Bind")
+    class Bind {
+
+        @Test
+        @DisplayName("Should hand out an opaque handle that is not the internal id keying the tokens")
+        void shouldHandOutOpaqueHandle() {
+            ServerSessionBinding binding = binding();
+            SessionRecord bound = sessionRecord("sub1", "sid1");
+
+            SessionHandle handle = binding.bind(bound);
+            assertTrue(binding.storeTokens(handle, token("at1")));
+
+            String internalSessionId = tokenStore.storedIds.iterator().next();
+            ResolvedSession resolved = binding.resolve(handle).orElseThrow();
+            assertAll("bound session",
+                    () -> assertNotEquals(handle.value(), internalSessionId),
+                    () -> assertEquals(bound, resolved.sessionRecord()),
+                    () -> assertFalse(resolved.toString().contains("sub1"), "the snapshot names no claim"));
+        }
+
+        @Test
+        @DisplayName("Should refuse a bind at the total bound and keep the sessions it holds")
+        void shouldRefuseAtTotalBound() {
+            ServerSessionBinding binding = binding(1, 10);
+            SessionHandle first = binding.bind(sessionRecord("sub1", null));
+
+            SessionRecord refused = sessionRecord("sub2", null);
+            assertThrows(SessionCapacityExceededException.class, () -> binding.bind(refused));
+            assertTrue(binding.resolve(first).isPresent(), "another subject's session is never ended");
+        }
+
+        @Test
+        @DisplayName("Should never exceed the total bound under concurrent binds")
+        void shouldNeverExceedBoundUnderConcurrentBinds() throws Exception {
+            int bound = 5;
+            int threads = 16;
+            ServerSessionBinding binding = binding(bound, 10);
+            CyclicBarrier start = new CyclicBarrier(threads);
+            ExecutorService executor = Executors.newFixedThreadPool(threads);
+            List<Future<Optional<SessionHandle>>> results = new ArrayList<>();
+            try {
+                for (int index = 0; index < threads; index++) {
+                    SessionRecord sessionRecord = sessionRecord("sub" + index, null);
+                    results.add(executor.submit(() -> {
+                        start.await(10, TimeUnit.SECONDS);
+                        try {
+                            return Optional.of(binding.bind(sessionRecord));
+                        } catch (SessionCapacityExceededException refused) {
+                            return Optional.<SessionHandle>empty();
+                        }
+                    }));
+                }
+                List<SessionHandle> admitted = new ArrayList<>();
+                for (Future<Optional<SessionHandle>> result : results) {
+                    result.get(10, TimeUnit.SECONDS).ifPresent(admitted::add);
+                }
+
+                assertEquals(bound, admitted.size(), "exactly the bound is admitted");
+                assertTrue(admitted.stream().allMatch(handle -> binding.resolve(handle).isPresent()));
+            } finally {
+                executor.shutdownNow();
+            }
+        }
+
+        @Test
+        @DisplayName("Should end the subject's oldest session at its bound, clear its tokens and log INFO-2")
+        void shouldEndOldestSessionOfSubjectAtItsBound() {
+            ServerSessionBinding binding = binding(100, 1);
+            SessionHandle oldest = binding.bind(sessionRecord("sub1", null));
+            binding.storeTokens(oldest, token("at1"));
+
+            SessionHandle newest = binding.bind(sessionRecord("sub1", null));
+
+            assertAll("per-subject bound",
+                    () -> assertTrue(binding.resolve(oldest).isEmpty()),
+                    () -> assertTrue(binding.resolve(newest).isPresent()),
+                    () -> assertEquals(0, tokenStore.heldCount(), "the ended session's tokens are cleared"));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO, "TokenSheriffSession-2");
+        }
+    }
+
+    @Nested
+    @DisplayName("Persist")
+    class Persist {
+
+        @Test
+        @DisplayName("Should write the replacement while the record is the resolved one, keeping the handle")
+        void shouldWriteWhileCurrent() {
+            ServerSessionBinding binding = binding();
+            SessionHandle handle = binding.bind(sessionRecord("sub1", "sid1"));
+            ResolvedSession basis = binding.resolve(handle).orElseThrow();
+            SessionRecord replacement = sessionRecord("sub1", "sid2");
+
+            assertEquals(PersistOutcome.WRITTEN, binding.persist(basis, replacement));
+            assertEquals(replacement, binding.resolve(handle).orElseThrow().sessionRecord());
+            assertAll("re-indexed under the replacement's sid",
+                    () -> assertEquals(0, binding.endAll(new BySession(ISS, "sid1"))),
+                    () -> assertEquals(1, binding.endAll(new BySession(ISS, "sid2"))));
+        }
+
+        @Test
+        @DisplayName("Should report GONE after end and create nothing")
+        void shouldReportGoneAfterEnd() {
+            ServerSessionBinding binding = binding();
+            SessionHandle handle = binding.bind(sessionRecord("sub1", "sid1"));
+            ResolvedSession basis = binding.resolve(handle).orElseThrow();
+            binding.end(handle);
+
+            assertEquals(PersistOutcome.GONE, binding.persist(basis, sessionRecord("sub1", "sid1")));
+            assertTrue(binding.resolve(handle).isEmpty());
+        }
+
+        @Test
+        @DisplayName("Should report GONE after endAll by sid and by sub")
+        void shouldReportGoneAfterEndAll() {
+            ServerSessionBinding binding = binding();
+            SessionHandle bySid = binding.bind(sessionRecord("sub1", "sid1"));
+            SessionHandle bySub = binding.bind(sessionRecord("sub2", null));
+            ResolvedSession sidBasis = binding.resolve(bySid).orElseThrow();
+            ResolvedSession subBasis = binding.resolve(bySub).orElseThrow();
+
+            binding.endAll(new BySession(ISS, "sid1"));
+            binding.endAll(new BySubject(ISS, "sub2"));
+
+            assertAll("persist after a back-channel logout",
+                    () -> assertEquals(PersistOutcome.GONE, binding.persist(sidBasis, sessionRecord("sub1", "sid1"))),
+                    () -> assertEquals(PersistOutcome.GONE, binding.persist(subBasis, sessionRecord("sub2", null))),
+                    () -> assertTrue(binding.resolve(bySid).isEmpty()),
+                    () -> assertTrue(binding.resolve(bySub).isEmpty()));
+        }
+
+        @Test
+        @DisplayName("Should report SUPERSEDED after a reissue changed the record, keeping the reissued record")
+        void shouldReportSupersededAfterReissue() {
+            ServerSessionBinding binding = binding();
+            SessionHandle handle = binding.bind(sessionRecord("sub1", "sid1"));
+            ResolvedSession basis = binding.resolve(handle).orElseThrow();
+            SessionRecord steppedUp = SessionRecord.builder().iss(ISS).sub("sub1").sid("sid1").acr("gold")
+                    .amr(List.of("pwd", "otp")).groups(List.of()).build();
+            SessionHandle reissued = binding.reissue(basis, steppedUp).orElseThrow();
+
+            assertEquals(PersistOutcome.SUPERSEDED, binding.persist(basis, sessionRecord("sub1", "sid1")));
+            assertEquals(steppedUp, binding.resolve(reissued).orElseThrow().sessionRecord());
+        }
+
+        @Test
+        @DisplayName("Should not be superseded by a reissue that kept the record or by a recorded access")
+        void shouldNotBeSupersededByRecordKeepingWrites() {
+            ServerSessionBinding binding = binding();
+            SessionRecord original = sessionRecord("sub1", "sid1");
+            SessionHandle handle = binding.bind(original);
+            ResolvedSession basis = binding.resolve(handle).orElseThrow();
+            SessionHandle reissued = binding.reissue(basis, original).orElseThrow();
+            assertTrue(binding.recordAccess(reissued));
+
+            assertEquals(PersistOutcome.WRITTEN, binding.persist(basis, sessionRecord("sub1", "sid2")));
+        }
+
+        @Test
+        @DisplayName("Should refuse a basis another binding resolved")
+        void shouldRefuseForeignBasis() {
+            ServerSessionBinding other = binding();
+            ResolvedSession foreign = other.resolve(other.bind(sessionRecord("sub1", null))).orElseThrow();
+            ServerSessionBinding binding = binding();
+            SessionRecord replacement = sessionRecord("sub1", null);
+
+            assertThrows(IllegalArgumentException.class, () -> binding.persist(foreign, replacement));
+            assertThrows(IllegalArgumentException.class, () -> binding.reissue(foreign, replacement));
+        }
+    }
+
+    @Nested
+    @DisplayName("Reissue")
+    class Reissue {
+
+        @Test
+        @DisplayName("Should hand out a new handle, retire the old one and keep the session's identity")
+        void shouldReissueKeepingIdentity() {
+            ServerSessionBinding binding = binding();
+            SessionHandle handle = binding.bind(sessionRecord("sub1", "sid1"));
+            binding.storeTokens(handle, token("at1"));
+            ResolvedSession basis = binding.resolve(handle).orElseThrow();
+
+            SessionHandle reissued = binding.reissue(basis, sessionRecord("sub1", "sid1")).orElseThrow();
+
+            ResolvedSession after = binding.resolve(reissued).orElseThrow();
+            assertAll("reissued session",
+                    () -> assertNotEquals(handle, reissued),
+                    () -> assertTrue(binding.resolve(handle).isEmpty(), "the previous handle resolves nothing"),
+                    () -> assertEquals(basis.absoluteDeadline(), after.absoluteDeadline()),
+                    () -> assertEquals("at1", binding.end(reissued).orElseThrow().accessToken(),
+                            "the tokens stay keyed by the same internal id"));
+        }
+
+        @Test
+        @DisplayName("Should return empty for a session that has ended")
+        void shouldReturnEmptyForGoneSession() {
+            ServerSessionBinding binding = binding();
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+            ResolvedSession basis = binding.resolve(handle).orElseThrow();
+            binding.end(handle);
+
+            assertTrue(binding.reissue(basis, sessionRecord("sub1", null)).isEmpty());
+            assertTrue(binding.resolve(handle).isEmpty());
+        }
+    }
+
+    @Nested
+    @DisplayName("End and token custody")
+    class EndAndTokens {
+
+        @Test
+        @DisplayName("Should end a session, hand back its cleared tokens once and clear the TokenStore entry")
+        void shouldEndAndClearTokens() {
+            ServerSessionBinding binding = binding();
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+            binding.storeTokens(handle, token("at1"));
+
+            Optional<StoredToken> cleared = binding.end(handle);
+
+            assertAll("ended session",
+                    () -> assertEquals("at1", cleared.orElseThrow().accessToken()),
+                    () -> assertEquals(0, tokenStore.heldCount()),
+                    () -> assertTrue(binding.resolve(handle).isEmpty()),
+                    () -> assertTrue(binding.end(handle).isEmpty(), "a second end finds nothing"));
+        }
+
+        @Test
+        @DisplayName("Should end a session that held no tokens and hand back nothing")
+        void shouldEndSessionWithoutTokens() {
+            ServerSessionBinding binding = binding();
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+
+            assertTrue(binding.end(handle).isEmpty());
+            assertTrue(binding.resolve(handle).isEmpty());
+        }
+
+        @Test
+        @DisplayName("Should refuse a token write for an ended session and write nothing")
+        void shouldRefuseTokenWriteAfterEnd() {
+            ServerSessionBinding binding = binding();
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+            binding.end(handle);
+
+            StoredToken late = token("late");
+            assertFalse(binding.storeTokens(handle, late));
+            assertTrue(tokenStore.storedIds.isEmpty(), "no TokenStore entry is written");
+        }
+
+        @Test
+        @DisplayName("Should end by sid only the issuer's named session, by sub every session of the subject")
+        void shouldEndAllBySelector() {
+            ServerSessionBinding binding = binding();
+            SessionHandle sid1 = binding.bind(sessionRecord("sub1", "sid1"));
+            SessionHandle sid2 = binding.bind(sessionRecord("sub1", "sid2"));
+            SessionHandle otherIssuer = binding.bind(sessionRecord(OTHER_ISS, "sub1", "sid1"));
+            binding.storeTokens(sid1, token("at1"));
+            binding.storeTokens(sid2, token("at2"));
+            binding.storeTokens(otherIssuer, token("at3"));
+
+            assertEquals(1, binding.endAll(new BySession(ISS, "sid1")));
+            assertTrue(binding.resolve(sid2).isPresent());
+            assertEquals(1, binding.endAll(new BySubject(ISS, "sub1")));
+
+            assertAll("after both logouts",
+                    () -> assertTrue(binding.resolve(sid1).isEmpty()),
+                    () -> assertTrue(binding.resolve(sid2).isEmpty()),
+                    () -> assertTrue(binding.resolve(otherIssuer).isPresent()),
+                    () -> assertEquals(1, tokenStore.heldCount(), "only the other issuer's tokens remain"));
+        }
+
+        @Test
+        @DisplayName("Should end the session and log WARN-101 without the failure message when clearing fails")
+        void shouldLogFailedClear() {
+            InMemoryTokenStore failingStore = new InMemoryTokenStore() {
+                @Override
+                public Optional<StoredToken> remove(String sessionId) {
+                    throw new IllegalStateException("store message carrying at-secret");
+                }
+            };
+            ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
+                    new TokenLifecycleManager(failingStore, new RefreshScheduler()), CLOCK);
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+
+            assertTrue(binding.end(handle).isEmpty());
+            assertTrue(binding.resolve(handle).isEmpty());
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffSession-101");
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "at-secret");
+        }
+    }
+
+    @Nested
+    @DisplayName("Boot messages")
+    class BootMessages {
+
+        @Test
+        @DisplayName("Should log INFO-1 and no WARN-100 for a total at the rotation-family cap")
+        void shouldLogProcessLocalSessions() {
+            binding(ServerSessionBinding.ROTATION_FAMILY_CAP, 10);
+
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO,
+                    "Sessions are held in this process only and are not shared across instances");
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "TokenSheriffSession-100");
+        }
+
+        @Test
+        @DisplayName("Should log WARN-100 naming the total and the cap for a total above the cap")
+        void shouldWarnAboveRotationFamilyCap() {
+            binding(ServerSessionBinding.ROTATION_FAMILY_CAP + 1, 10);
+
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                    "Configured session total 10001 exceeds the 10000 rotation families");
+        }
+    }
+}

@@ -1,0 +1,151 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.session;
+
+import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
+import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector;
+
+import java.util.Optional;
+
+/**
+ * The session-binding seam of the session layer ({@code SESSION-2}, {@code SESSION-3}; ADR-0033 Q6): how
+ * a {@link SessionRecord} is bound to the browser through a {@link SessionHandle}, read back, kept alive,
+ * updated, and ended, and how the session's tokens are written while it lives.
+ * <p>
+ * <strong>One creating write.</strong> {@link #bind} is the only operation that creates a session.
+ * {@link #persist} and {@link #reissue} update a session that already exists and never create one: when
+ * the session ended since the caller resolved it, they write nothing and say so, so a refresh or a
+ * step-up in flight during a logout cannot bring the session back.
+ * <p>
+ * <strong>Two deadlines.</strong> A session expires at or after the earlier of its absolute deadline
+ * (creation plus the configured lifetime) and its idle deadline (last recorded access plus the idle
+ * timeout). {@link #resolve} enforces both and extends neither; only {@link #recordAccess} moves the idle
+ * deadline, and nothing moves the absolute one. Expired sessions are evicted lazily when they are resolved
+ * and by {@link #sweep}, which the caller schedules.
+ * <p>
+ * <strong>Token custody.</strong> The session's tokens stay in the client engine's
+ * {@code TokenLifecycleManager}, keyed by an internal session id that never leaves the binding (ADR-0033
+ * Q5). Tokens are written through {@link #storeTokens}, which refuses a session that has ended, and every
+ * way a session ends — {@link #end}, {@link #endAll}, expiry, {@link #sweep} and the per-subject bound of
+ * {@link #bind} — clears the session's tokens and rotation family.
+ * <p>
+ * Implementations are framework-agnostic and safe for concurrent use.
+ *
+ * @since 1.0
+ */
+public interface SessionBinding {
+
+    /**
+     * Creates a session for {@code sessionRecord} and returns the handle the browser presents from now on.
+     * <p>
+     * When the subject already holds its per-subject bound of live sessions, its oldest session by
+     * creation order ends. At the total bound the binding sweeps expired sessions once and refuses when the
+     * store is still full; it never ends another subject's live session to make room.
+     *
+     * @param sessionRecord the identity the login established, never {@code null}
+     * @return the new session's handle
+     * @throws SessionCapacityExceededException if the process holds its total bound of live sessions
+     */
+    SessionHandle bind(SessionRecord sessionRecord);
+
+    /**
+     * Resolves the live session a handle names, evicting it when it is expired. Resolving extends
+     * neither deadline.
+     *
+     * @param handle the presented handle, never {@code null}
+     * @return the live session, or empty when the handle names none or the session is expired
+     */
+    Optional<ResolvedSession> resolve(SessionHandle handle);
+
+    /**
+     * Records an access to the session — the one event that moves its idle deadline. The recorded instant
+     * only moves forward: an instant at or before the last recorded access is ignored. The absolute
+     * deadline and the session's record are left as they are.
+     *
+     * @param handle the handle the request presented, never {@code null}
+     * @return {@code true} if the handle named a live session; {@code false} for an unknown or expired
+     *         session, which is evicted
+     */
+    boolean recordAccess(SessionHandle handle);
+
+    /**
+     * Replaces the session's record, but only while the stored record still equals the one the caller
+     * resolved — the write of a refresh. The handle, the last access, both deadlines and the creation
+     * order stay; a persist never creates a session.
+     * <p>
+     * A {@link #recordAccess recorded access} or a {@link #reissue} that kept the record does not
+     * supersede the basis: neither changes the record.
+     *
+     * @param basis       the session as the caller resolved it from this binding, never {@code null}
+     * @param replacement the record to hold from now on, never {@code null}
+     * @return {@link PersistOutcome#WRITTEN} when the replacement was written, {@link PersistOutcome#GONE}
+     *         when the session has ended, {@link PersistOutcome#SUPERSEDED} when its record was replaced
+     *         since the resolve
+     * @throws IllegalArgumentException if {@code basis} was resolved by another binding
+     */
+    PersistOutcome persist(ResolvedSession basis, SessionRecord replacement);
+
+    /**
+     * Replaces the session's record and hands out a new handle in one step — the write of a step-up. The
+     * replace checks presence only: it is never superseded. The session keeps its identity, its internal
+     * id, its deadlines and its last access, and the previous handle resolves nothing from then on.
+     *
+     * @param basis       the session as the caller resolved it from this binding, never {@code null}
+     * @param replacement the record to hold from now on, never {@code null}
+     * @return the new handle, or empty when the session has ended; no handle is registered then
+     * @throws IllegalArgumentException if {@code basis} was resolved by another binding
+     */
+    Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement);
+
+    /**
+     * Ends the session a handle names and clears its tokens and rotation family.
+     *
+     * @param handle the presented handle, never {@code null}
+     * @return the token bundle the session held when it ended, for the caller to revoke at the
+     *         authorization server; empty when the handle named no live session or the session held no
+     *         tokens
+     */
+    Optional<StoredToken> end(SessionHandle handle);
+
+    /**
+     * Ends every session a back-channel logout selector names — the sessions of the issuer's {@code sid}
+     * for {@code BySession}, the sessions of the issuer's {@code sub} for {@code BySubject} — and clears
+     * their tokens and rotation families.
+     *
+     * @param selector the logout selector, never {@code null}
+     * @return the number of sessions ended
+     */
+    int endAll(LogoutSessionSelector selector);
+
+    /**
+     * Writes a token bundle for the session a handle names, but only while the session is live. The write
+     * is ordered against every way the session ends: a session that ended before the write finds nothing,
+     * and a session that ends after it clears what the write stored.
+     *
+     * @param handle the presented handle, never {@code null}
+     * @param token  the token bundle to hold for the session, never {@code null}
+     * @return {@code true} if the bundle was written; {@code false} when the handle names no live session
+     */
+    boolean storeTokens(SessionHandle handle, StoredToken token);
+
+    /**
+     * Ends every expired session and clears its tokens and rotation family. The binding starts no thread
+     * and no timer; the caller schedules the sweep.
+     *
+     * @return the number of sessions ended
+     */
+    int sweep();
+}

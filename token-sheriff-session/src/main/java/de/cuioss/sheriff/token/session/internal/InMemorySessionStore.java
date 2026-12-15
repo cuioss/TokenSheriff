@@ -49,7 +49,8 @@ import java.util.function.Supplier;
  * resolves the digest of a session's current {@link SessionHandle} to that id, so the raw handle is never
  * a map key. Two secondary indexes resolve {@code (iss, sid)} and {@code (iss, sub)} to the ids they name —
  * the keys of the client engine's {@code LogoutSessionSelector.BySession} and {@code BySubject} — so a
- * back-channel logout finds its sessions without scanning the primary map. Every removal goes through one
+ * back-channel logout finds its sessions without scanning the primary map, and a creation-order index
+ * resolves a session's position in the creation order to its id. Every removal goes through one
  * internal seam that drops the handle and both index entries with the session, so a removed session
  * never leaves a handle or an index entry behind; a re-issue whose replacement record carries a different
  * {@code sid} or {@code sub} is re-indexed through the same seam, so a stale key can no longer reach it.
@@ -64,18 +65,25 @@ import java.util.function.Supplier;
  * <p>
  * <strong>Deadlines.</strong> A session is expired at or after the earlier of its absolute deadline (its
  * creation plus the configured lifetime) and its idle deadline (its last access plus the idle timeout).
- * Expired sessions are evicted lazily by {@link #resolve} and by {@link #sweep}, which the caller
- * schedules; the store starts no thread and no timer.
+ * Expired sessions are evicted lazily by {@link #resolve} and {@link #recordAccess} and by {@link #sweep},
+ * which the caller schedules; the store starts no thread and no timer. Only {@link #recordAccess} moves
+ * the last access, and only forward; no write moves the absolute deadline.
+ * <p>
+ * <strong>Writes that keep the session.</strong> {@link #replaceIfCurrent} replaces a session's record
+ * only while the stored record still equals the caller's basis, and {@link #reissue} replaces the record
+ * and the handle on presence alone. Both keep the internal id, the creation order, the absolute deadline
+ * and the last access, and neither creates a session.
  * <p>
  * <strong>Ended sessions are reported.</strong> Every way a session ends — {@link #end}, {@link #endAll},
- * the lazy eviction in {@link #resolve}, {@link #sweep}, and the bound handling of {@link #create} —
- * reports its internal id to the {@link SessionEndListener} exactly once, after the store monitor has been
- * left, also when the operation then throws. A re-issue reports nothing: the session lives on.
+ * the lazy eviction in {@link #resolve} and {@link #recordAccess}, {@link #sweep}, and the bound handling
+ * of {@link #create} — reports its internal id to the {@link SessionEndListener} exactly once, after the
+ * store monitor has been left, also when the operation then throws. A replace, a re-issue and a recorded
+ * access report nothing: the session lives on.
  * <p>
  * <strong>Thread safety.</strong> One monitor — the store instance — guards the primary map, the handle
- * map and both indexes, so every bound check, sweep, insert, eviction, re-issue and index update is a
- * single critical section and no check-then-act window exists between them. The listener never runs
- * under the monitor.
+ * map and every index, so every bound check, sweep, insert, eviction, compare-and-set, re-issue, recorded
+ * access and index update is a single critical section and no check-then-act window exists between them.
+ * The listener never runs under the monitor.
  * <p>
  * This class is not API; the published seam of the session layer is the session binding.
  *
@@ -98,6 +106,7 @@ public final class InMemorySessionStore {
     private final Map<String, String> idByHandleDigest = new HashMap<>();
     private final Map<IndexKey, Set<String>> bySid = new HashMap<>();
     private final Map<IndexKey, Set<String>> bySub = new HashMap<>();
+    private final Map<Long, String> idByCreationOrder = new HashMap<>();
 
     /** The creation order of the next new session; read and advanced under the store monitor. */
     private long nextCreationOrder;
@@ -199,10 +208,9 @@ public final class InMemorySessionStore {
         live.sort(Comparator.comparingLong(SessionEntry::creationOrder));
         int surplus = live.size() - maxSessionsPerSubject + 1;
         for (int index = 0; index < surplus; index++) {
-            endInternal(live.get(index).internalSessionId());
-        }
-        if (surplus > 0) {
-            LOGGER.debug("Ended %s oldest session(s) of a subject at its per-subject bound of %s", surplus,
+            String evicted = live.get(index).internalSessionId();
+            endInternal(evicted);
+            LOGGER.info(SessionLogMessages.INFO.SESSION_ENDED_AT_SUBJECT_BOUND, SessionLogMessages.mask(evicted),
                     maxSessionsPerSubject);
         }
     }
@@ -282,6 +290,80 @@ public final class InMemorySessionStore {
             store(entry.reissued(replacement, newHandleDigest));
             return true;
         }
+    }
+
+    /**
+     * Records an access to the session a handle names: the access instant moves to {@code now} when
+     * {@code now} lies after it, and is left as it is otherwise, so a late or reordered call never moves
+     * the idle deadline back. The record, the handle and the absolute deadline are not touched. A session
+     * expired at {@code now} is evicted instead.
+     *
+     * @param handle the presented handle, never {@code null}
+     * @param now    the access instant, never {@code null}
+     * @return {@code true} if the handle names a live session; {@code false} for an unknown handle or an
+     *         expired session
+     */
+    public boolean recordAccess(SessionHandle handle, Instant now) {
+        Objects.requireNonNull(now, "now must not be null");
+        String handleDigest = digest(handle);
+        return announcingEnds(() -> {
+            String internalSessionId = idByHandleDigest.get(handleDigest);
+            if (internalSessionId == null) {
+                return false;
+            }
+            SessionEntry entry = byId.get(internalSessionId);
+            if (entry.isExpiredAt(now, idleTimeout)) {
+                endInternal(internalSessionId);
+                return false;
+            }
+            if (now.isAfter(entry.lastAccess())) {
+                // Same id, handle and record, so neither the handle map nor an index changes.
+                byId.put(internalSessionId, new SessionEntry(internalSessionId, entry.sessionRecord(),
+                        entry.handleDigest(), entry.creationOrder(), entry.absoluteDeadline(), now));
+            }
+            return true;
+        });
+    }
+
+    /**
+     * Replaces a session's record, but only while the stored record still equals {@code basis} — one
+     * compare-and-set under the store monitor. The handle, the creation order, the absolute deadline and
+     * the last access stay. A replacement that carries a different {@code sid} or {@code sub} is
+     * re-indexed. Nothing is written when the session is not held, so a replace never creates a session.
+     *
+     * @param internalSessionId the session's internal id, never {@code null}
+     * @param basis             the record the caller resolved and derived {@code replacement} from, never
+     *                          {@code null}
+     * @param replacement       the record to hold from now on, never {@code null}
+     * @return {@link ReplaceOutcome#REPLACED} when written, {@link ReplaceOutcome#ABSENT} when the session
+     *         is not held, {@link ReplaceOutcome#SUPERSEDED} when it holds another record
+     */
+    public synchronized ReplaceOutcome replaceIfCurrent(String internalSessionId, SessionRecord basis,
+            SessionRecord replacement) {
+        Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
+        Objects.requireNonNull(basis, "basis must not be null");
+        Objects.requireNonNull(replacement, "replacement must not be null");
+        SessionEntry entry = byId.get(internalSessionId);
+        if (entry == null) {
+            return ReplaceOutcome.ABSENT;
+        }
+        if (!entry.sessionRecord().equals(basis)) {
+            return ReplaceOutcome.SUPERSEDED;
+        }
+        store(entry.reissued(replacement, entry.handleDigest()));
+        return ReplaceOutcome.REPLACED;
+    }
+
+    /**
+     * Finds the internal id of the session created at the given position of the creation order. A
+     * position names at most one session for the life of the store, since every write that keeps a
+     * session keeps its position and positions are never handed out twice.
+     *
+     * @param creationOrder the session's position in the creation order
+     * @return the internal id, or empty when that session is no longer held
+     */
+    public synchronized Optional<String> internalSessionIdOf(long creationOrder) {
+        return Optional.ofNullable(idByCreationOrder.get(creationOrder));
     }
 
     /**
@@ -396,6 +478,7 @@ public final class InMemorySessionStore {
         removeInternal(internalSessionId);
         byId.put(internalSessionId, entry);
         idByHandleDigest.put(entry.handleDigest(), internalSessionId);
+        idByCreationOrder.put(entry.creationOrder(), internalSessionId);
         SessionRecord sessionRecord = entry.sessionRecord();
         index(bySub, IndexKey.subject(sessionRecord), internalSessionId);
         String sid = sessionRecord.sid();
@@ -424,6 +507,7 @@ public final class InMemorySessionStore {
             return;
         }
         idByHandleDigest.remove(entry.handleDigest());
+        idByCreationOrder.remove(entry.creationOrder());
         SessionRecord sessionRecord = entry.sessionRecord();
         deindex(bySub, IndexKey.subject(sessionRecord), internalSessionId);
         String sid = sessionRecord.sid();
@@ -469,6 +553,21 @@ public final class InMemorySessionStore {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is not available", e);
         }
+    }
+
+    /**
+     * The answer of {@link #replaceIfCurrent}: only {@link #REPLACED} wrote anything.
+     */
+    public enum ReplaceOutcome {
+
+        /** The stored record equalled the basis and has been replaced. */
+        REPLACED,
+
+        /** The session is not held; nothing was written. */
+        ABSENT,
+
+        /** The session holds a record other than the basis; nothing was written. */
+        SUPERSEDED
     }
 
     /** An index key: an issuer and a {@code sid} or a {@code sub} of that issuer. */

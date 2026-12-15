@@ -1,0 +1,356 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.session;
+
+import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
+import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
+import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector;
+import de.cuioss.sheriff.token.session.internal.InMemorySessionStore;
+import de.cuioss.sheriff.token.session.internal.SessionEndListener;
+import de.cuioss.sheriff.token.session.internal.SessionEntry;
+import de.cuioss.sheriff.token.session.internal.SessionLogMessages;
+import de.cuioss.tools.logging.CuiLogger;
+import org.jspecify.annotations.Nullable;
+
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
+
+/**
+ * The server-mode {@link SessionBinding} ({@code SESSION-1} to {@code SESSION-3}): sessions are held in a
+ * per-process {@link InMemorySessionStore}, their tokens in the client engine's
+ * {@link TokenLifecycleManager}, and the browser carries only an opaque {@link SessionHandle}.
+ * <p>
+ * <strong>Identifiers.</strong> The binding mints both identifiers of a session from a per-instance
+ * {@link SecureRandom}: the handle (256 bits) the browser presents, and the internal session id (256 bits)
+ * that keys the session's tokens and never leaves the binding. A {@link #reissue} replaces the handle and
+ * keeps the internal id.
+ * <p>
+ * <strong>Time.</strong> Every deadline is evaluated against the injected {@link Clock}. {@link #resolve}
+ * renews nothing; only {@link #recordAccess} moves the idle deadline, forward only; nothing moves the
+ * absolute deadline. Expired sessions are evicted lazily and by {@link #sweep}.
+ * <p>
+ * <strong>Token writes are ordered against session end.</strong> {@code TokenLifecycleManager.store}
+ * writes unconditionally, so tokens for a session are written only through {@link #storeTokens}: it takes
+ * the session's lock — one stripe of a fixed array, indexed by the internal id — checks inside it that the
+ * store still holds the session, and only then calls {@code TokenLifecycleManager.store}. Every way a
+ * session ends removes it from the store first; the store then reports the end after it has left its
+ * monitor, and the binding takes the same session lock around {@code TokenLifecycleManager.revokeAndClear},
+ * which clears the session's {@code TokenStore} entry and rotation family. Either the end removed the
+ * session before the liveness check, and nothing is written, or the write completed before the clear, and
+ * the clear removes it. A late step-up after a logout therefore leaves no tokens behind.
+ * <p>
+ * <strong>Lock order.</strong> The write path takes the session lock and then the store monitor (for the
+ * liveness check, released before the token write); the end path leaves the store monitor before it takes
+ * the session lock. No path takes the session lock while holding the store monitor, and no
+ * {@code TokenLifecycleManager} call runs under the store monitor, so no lock cycle exists.
+ * <p>
+ * <strong>Boot messages.</strong> Construction logs {@code TokenSheriffSession-1}: sessions are held in
+ * this process only (ADR-0033 Q7). When the configured session total exceeds the
+ * {@value #ROTATION_FAMILY_CAP} rotation families the token lifecycle manager tracks, it also logs
+ * {@code TokenSheriffSession-100}: client-side refresh-token reuse detection is lost for the families that
+ * manager evicts.
+ * <p>
+ * The binding is server mode only: it sets no cookie and holds no cookie codec. It is thread-safe.
+ *
+ * @since 1.0
+ */
+public final class ServerSessionBinding implements SessionBinding {
+
+    private static final CuiLogger LOGGER = new CuiLogger(ServerSessionBinding.class);
+
+    /**
+     * The number of rotation families the {@link TokenLifecycleManager} public constructor tracks; a
+     * session total above it costs client-side reuse detection for the families evicted beyond it.
+     */
+    static final int ROTATION_FAMILY_CAP = 10_000;
+
+    /** The width of an internal session id: 256 bits, as wide as a handle. */
+    private static final int INTERNAL_ID_BYTES = 32;
+
+    private static final Base64.Encoder ID_ENCODER = Base64.getUrlEncoder().withoutPadding();
+
+    /** Per instance, never static, so a native-image build cannot capture a seeded generator. */
+    private final SecureRandom secureRandom = new SecureRandom();
+    private final Clock clock;
+    private final Duration idleTimeout;
+    private final TokenCustody tokenCustody;
+    private final InMemorySessionStore sessionStore;
+
+    /**
+     * Creates a binding on the UTC system clock.
+     *
+     * @param configuration         the session limits, never {@code null}
+     * @param tokenLifecycleManager the client engine holding the sessions' tokens, never {@code null}
+     */
+    public ServerSessionBinding(SessionConfiguration configuration, TokenLifecycleManager tokenLifecycleManager) {
+        this(configuration, tokenLifecycleManager, Clock.systemUTC());
+    }
+
+    /**
+     * Creates a binding on the given clock.
+     *
+     * @param configuration         the session limits, never {@code null}
+     * @param tokenLifecycleManager the client engine holding the sessions' tokens, never {@code null}
+     * @param clock                 the clock every deadline is evaluated against, never {@code null}
+     */
+    public ServerSessionBinding(SessionConfiguration configuration, TokenLifecycleManager tokenLifecycleManager,
+            Clock clock) {
+        Objects.requireNonNull(configuration, "configuration must not be null");
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.idleTimeout = configuration.getIdleTimeout();
+        this.tokenCustody = new TokenCustody(
+                Objects.requireNonNull(tokenLifecycleManager, "tokenLifecycleManager must not be null"));
+        this.sessionStore = new InMemorySessionStore(configuration, tokenCustody);
+        LOGGER.info(SessionLogMessages.INFO.SESSIONS_PROCESS_LOCAL);
+        if (configuration.getMaxSessions() > ROTATION_FAMILY_CAP) {
+            LOGGER.warn(SessionLogMessages.WARN.SESSION_TOTAL_EXCEEDS_ROTATION_FAMILIES,
+                    configuration.getMaxSessions(), ROTATION_FAMILY_CAP);
+        }
+    }
+
+    @Override
+    public SessionHandle bind(SessionRecord sessionRecord) {
+        Objects.requireNonNull(sessionRecord, "sessionRecord must not be null");
+        SessionHandle handle = SessionHandle.generate(secureRandom);
+        sessionStore.create(newInternalSessionId(), sessionRecord, handle, clock.instant());
+        return handle;
+    }
+
+    @Override
+    public Optional<ResolvedSession> resolve(SessionHandle handle) {
+        return sessionStore.resolve(handle, clock.instant()).map(this::snapshot);
+    }
+
+    @Override
+    public boolean recordAccess(SessionHandle handle) {
+        return sessionStore.recordAccess(handle, clock.instant());
+    }
+
+    @Override
+    public PersistOutcome persist(ResolvedSession basis, SessionRecord replacement) {
+        Objects.requireNonNull(replacement, "replacement must not be null");
+        Optional<String> internalSessionId = internalSessionIdOf(basis);
+        if (internalSessionId.isEmpty()) {
+            return PersistOutcome.GONE;
+        }
+        // The compare against the basis and the write are one step under the store monitor, so an end, an
+        // eviction or a reissue that lands after the lookup above turns into GONE or SUPERSEDED here.
+        return switch (sessionStore.replaceIfCurrent(internalSessionId.get(), basis.sessionRecord(), replacement)) {
+            case REPLACED -> PersistOutcome.WRITTEN;
+            case ABSENT -> PersistOutcome.GONE;
+            case SUPERSEDED -> PersistOutcome.SUPERSEDED;
+        };
+    }
+
+    @Override
+    public Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement) {
+        Objects.requireNonNull(replacement, "replacement must not be null");
+        Optional<String> internalSessionId = internalSessionIdOf(basis);
+        if (internalSessionId.isEmpty()) {
+            return Optional.empty();
+        }
+        SessionHandle newHandle = SessionHandle.generate(secureRandom);
+        // Presence check, record replace and handle swap are one step in the store: a session ended since
+        // the lookup above is neither written back nor given a handle.
+        if (!sessionStore.reissue(internalSessionId.get(), replacement, newHandle)) {
+            return Optional.empty();
+        }
+        return Optional.of(newHandle);
+    }
+
+    @Override
+    public Optional<StoredToken> end(SessionHandle handle) {
+        Optional<SessionEntry> entry = sessionStore.resolve(handle, clock.instant());
+        if (entry.isEmpty()) {
+            return Optional.empty();
+        }
+        String internalSessionId = entry.get().internalSessionId();
+        return tokenCustody.clearCapturedWhile(internalSessionId, () -> sessionStore.end(internalSessionId));
+    }
+
+    @Override
+    public int endAll(LogoutSessionSelector selector) {
+        return sessionStore.endAll(selector);
+    }
+
+    @Override
+    public boolean storeTokens(SessionHandle handle, StoredToken token) {
+        Objects.requireNonNull(token, "token must not be null");
+        Optional<SessionEntry> entry = sessionStore.resolve(handle, clock.instant());
+        if (entry.isEmpty()) {
+            return false;
+        }
+        String internalSessionId = entry.get().internalSessionId();
+        return tokenCustody.storeWhileHeld(internalSessionId, token, () -> sessionStore.isHeld(internalSessionId));
+    }
+
+    @Override
+    public int sweep() {
+        return sessionStore.sweep(clock.instant());
+    }
+
+    private ResolvedSession snapshot(SessionEntry entry) {
+        return new ResolvedSession(entry.sessionRecord(), entry.absoluteDeadline(), entry.idleDeadline(idleTimeout),
+                this, entry.creationOrder());
+    }
+
+    /**
+     * Finds the internal id of the session a snapshot of this binding names.
+     *
+     * @return the internal id, or empty when the session is no longer held
+     * @throws IllegalArgumentException if another binding resolved {@code basis}
+     */
+    private Optional<String> internalSessionIdOf(ResolvedSession basis) {
+        Objects.requireNonNull(basis, "basis must not be null");
+        if (basis.resolvedBy() != this) {
+            throw new IllegalArgumentException("basis was resolved by another session binding");
+        }
+        return sessionStore.internalSessionIdOf(basis.sessionReference());
+    }
+
+    private String newInternalSessionId() {
+        byte[] entropy = new byte[INTERNAL_ID_BYTES];
+        secureRandom.nextBytes(entropy);
+        return ID_ENCODER.encodeToString(entropy);
+    }
+
+    /**
+     * Owns the sessions' token writes and clears: the striped session locks, the liveness-checked write,
+     * and the {@link SessionEndListener} that clears the tokens of every ended session under the same lock.
+     * It holds no reference to the binding or the store, so the store can be built with it before the
+     * binding is complete.
+     */
+    private static final class TokenCustody implements SessionEndListener {
+
+        /** The number of session-lock stripes: a fixed bound, so the lock array never grows. */
+        private static final int LOCK_STRIPES = 64;
+
+        private final ReentrantLock[] sessionLocks = new ReentrantLock[LOCK_STRIPES];
+        private final TokenLifecycleManager tokenLifecycleManager;
+
+        /**
+         * The bundle an {@link #clearCapturedWhile} on this thread waits for. The store reports an end on
+         * the thread whose operation ended the session, so a thread-confined slot reaches exactly the
+         * caller that ended it.
+         */
+        private final ThreadLocal<@Nullable ClearCapture> pendingCapture = new ThreadLocal<>();
+
+        TokenCustody(TokenLifecycleManager tokenLifecycleManager) {
+            this.tokenLifecycleManager = tokenLifecycleManager;
+            for (int stripe = 0; stripe < LOCK_STRIPES; stripe++) {
+                sessionLocks[stripe] = new ReentrantLock();
+            }
+        }
+
+        @Override
+        public void sessionEnded(String internalSessionId) {
+            Optional<StoredToken> cleared = clear(internalSessionId);
+            ClearCapture capture = pendingCapture.get();
+            if (capture != null) {
+                capture.offer(internalSessionId, cleared.orElse(null));
+            }
+        }
+
+        /**
+         * Runs {@code ending} and returns the bundle cleared for {@code internalSessionId} if that operation
+         * ended the session on this thread; empty when another operation ended it first.
+         */
+        Optional<StoredToken> clearCapturedWhile(String internalSessionId, Runnable ending) {
+            ClearCapture capture = new ClearCapture(internalSessionId);
+            pendingCapture.set(capture);
+            try {
+                ending.run();
+            } finally {
+                pendingCapture.remove();
+            }
+            return capture.cleared();
+        }
+
+        /**
+         * Writes {@code token} under the session's lock, but only while {@code held} confirms the store
+         * still holds the session.
+         */
+        boolean storeWhileHeld(String internalSessionId, StoredToken token, BooleanSupplier held) {
+            ReentrantLock lock = lockFor(internalSessionId);
+            lock.lock();
+            try {
+                if (!held.getAsBoolean()) {
+                    return false;
+                }
+                tokenLifecycleManager.store(internalSessionId, token);
+                return true;
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        /**
+         * Clears the session's tokens and rotation family under the session's lock. The listener contract
+         * forbids throwing — the store reports the remaining ends of the operation after this one — so a
+         * failure is logged with its class name only and the session counts as having held no tokens.
+         */
+        private Optional<StoredToken> clear(String internalSessionId) {
+            ReentrantLock lock = lockFor(internalSessionId);
+            lock.lock();
+            try {
+                return tokenLifecycleManager.revokeAndClear(internalSessionId);
+            }
+            // cui-rewrite:disable InvalidExceptionUsageRecipe
+            catch (RuntimeException failure) {
+                // Deliberate broad catch: TokenStore is an SPI whose remove declares no throws, so any
+                // unchecked failure is possible here, and propagating it would stop the store from reporting
+                // the other sessions the same operation ended. Only the class name is logged: a custom store
+                // may put token material in the message.
+                LOGGER.warn(SessionLogMessages.WARN.SESSION_TOKEN_CLEAR_FAILED,
+                        SessionLogMessages.mask(internalSessionId), failure.getClass().getName());
+                return Optional.empty();
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        private ReentrantLock lockFor(String internalSessionId) {
+            return sessionLocks[Math.floorMod(internalSessionId.hashCode(), LOCK_STRIPES)];
+        }
+    }
+
+    /** The slot {@link TokenCustody#clearCapturedWhile} reads the bundle cleared for one session from. */
+    private static final class ClearCapture {
+
+        private final String internalSessionId;
+        private @Nullable StoredToken cleared;
+
+        ClearCapture(String internalSessionId) {
+            this.internalSessionId = internalSessionId;
+        }
+
+        void offer(String endedSessionId, @Nullable StoredToken clearedBundle) {
+            if (internalSessionId.equals(endedSessionId)) {
+                cleared = clearedBundle;
+            }
+        }
+
+        Optional<StoredToken> cleared() {
+            return Optional.ofNullable(cleared);
+        }
+    }
+}

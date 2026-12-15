@@ -19,13 +19,19 @@ import de.cuioss.tools.logging.LogRecord;
 import de.cuioss.tools.logging.LogRecordModel;
 import lombok.experimental.UtilityClass;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+
 /**
  * DSL-style {@link LogRecord} catalogue for the Token-Sheriff session module.
  * <p>
  * Structured {@code INFO} / {@code WARN} / {@code ERROR} messages carry the {@code TokenSheriffSession}
  * prefix and a stable numeric identifier inside the prefix's per-severity range (INFO 1-99, WARN 100-199,
  * ERROR 200-299), so they are greppable and assertable via {@code LogAsserts}. {@code DEBUG} /
- * {@code TRACE} diagnostics use the logger directly and are not catalogued here.
+ * {@code TRACE} diagnostics use the logger directly and are not catalogued here. An internal session id
+ * reaches a log line only through {@link #mask(String)}.
  *
  * @since 1.0
  */
@@ -50,6 +56,17 @@ public final class SessionLogMessages {
                 .identifier(1)
                 .template("Sessions are held in this process only and are not shared across instances")
                 .build();
+
+        /**
+         * Logged for each session a new session of the same subject ends because the subject holds its
+         * per-subject bound of live sessions. The first argument is the masked internal session id (see
+         * {@link SessionLogMessages#mask(String)}), the second the per-subject bound.
+         */
+        public static final LogRecord SESSION_ENDED_AT_SUBJECT_BOUND = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(2)
+                .template("Ended session %s: its subject reached the per-subject bound of %s live sessions")
+                .build();
     }
 
     /**
@@ -69,5 +86,35 @@ public final class SessionLogMessages {
                 .identifier(100)
                 .template("Configured session total %s exceeds the %s rotation families the token lifecycle manager tracks; client-side refresh-token reuse detection is lost for evicted families")
                 .build();
+
+        /**
+         * Logged when clearing the tokens and rotation family of an ended session failed. The session itself
+         * has ended; its tokens may still be held in the token store under an id no handle reaches any more.
+         * The first argument is the masked internal session id, the second the class name of the failure —
+         * never its message, which a custom token store may fill with token material.
+         */
+        public static final LogRecord SESSION_TOKEN_CLEAR_FAILED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(101)
+                .template("Clearing the tokens of ended session %s failed: %s")
+                .build();
+    }
+
+    /**
+     * Masks an internal session id for logging: the id keys the session's tokens and must never appear in
+     * a log line, so a stable, non-reversible correlation value is logged in its place — the first 8 hex
+     * characters of its SHA-256 digest, the form the client engine's token lifecycle manager logs.
+     *
+     * @param internalSessionId the internal session id, never {@code null}
+     * @return the masked id
+     */
+    public static String mask(String internalSessionId) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(internalSessionId.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest, 0, 4);
+        } catch (NoSuchAlgorithmException e) {
+            return "********";
+        }
     }
 }
