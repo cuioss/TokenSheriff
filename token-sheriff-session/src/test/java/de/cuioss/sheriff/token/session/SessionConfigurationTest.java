@@ -15,6 +15,9 @@
  */
 package de.cuioss.sheriff.token.session;
 
+import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
+import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
+import de.cuioss.sheriff.token.session.ServerSessionBindingTest.RecordingTokenStore;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.valueobjects.junit5.contracts.ShouldImplementEqualsAndHashCode;
@@ -25,16 +28,19 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 
+import static de.cuioss.sheriff.token.session.ServerSessionBindingTest.sessionRecord;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Pins the {@link SessionConfiguration} contract ({@code SESSION-1}, {@code SESSION-2}): every limit left
  * unset takes its ADR-0033 Q4 default (1 hour, 30 minutes, 10,000, 10), every set limit is kept as given,
  * and a non-positive limit, a duration longer than {@link SessionConfiguration#MAX_DURATION} or an idle
- * timeout longer than the lifetime is refused naming the limit — never clamped.
+ * timeout longer than the lifetime is refused naming the limit — never clamped. The longest accepted durations
+ * bind and resolve on a real clock, their deadlines held at {@link Instant#MAX}.
  */
 @EnableGeneratorController
 @DisplayName("SessionConfiguration")
@@ -147,6 +153,48 @@ class SessionConfigurationTest implements ShouldImplementEqualsAndHashCode<Sessi
                     () -> assertEquals(SessionConfiguration.MAX_DURATION, configuration.getIdleTimeout()),
                     () -> assertEquals(Instant.MAX, Instant.EPOCH.plus(configuration.getLifetime()),
                             "the longest lifetime still yields a deadline from the epoch"));
+        }
+    }
+
+    @Nested
+    @DisplayName("The longest durations at bind on a real clock")
+    class LongestDurationsAtBind {
+
+        private ServerSessionBinding bindingWith(Duration duration) {
+            return new ServerSessionBinding(SessionConfiguration.builder()
+                    .lifetime(duration).idleTimeout(duration).build(),
+                    new TokenLifecycleManager(new RecordingTokenStore(), new RefreshScheduler()), Clock.systemUTC());
+        }
+
+        private void assertBindsAndResolves(Duration duration) {
+            ServerSessionBinding binding = bindingWith(duration);
+            Instant before = Instant.now();
+            assertTrue(before.isAfter(Instant.EPOCH.plusSeconds(1)),
+                    "the clock lies far enough past the epoch for the deadline to pass Instant.MAX");
+
+            SessionHandle handle = assertDoesNotThrow(() -> binding.bind(sessionRecord("sub1", "sid1")),
+                    "an accepted duration never makes a bind fail");
+
+            ResolvedSession resolved = binding.resolve(handle).orElseThrow();
+            assertAll("session under a deadline past Instant.MAX",
+                    () -> assertEquals(Instant.MAX, resolved.absoluteDeadline(),
+                            "the absolute deadline saturates at Instant.MAX"),
+                    () -> assertEquals(Instant.MAX, resolved.idleDeadline(),
+                            "the idle deadline saturates at Instant.MAX"),
+                    () -> assertTrue(binding.recordAccess(handle), "an access is recorded"),
+                    () -> assertTrue(binding.resolve(handle).isPresent(), "the session still resolves"));
+        }
+
+        @Test
+        @DisplayName("Should bind and resolve a session under a lifetime and idle timeout of MAX_DURATION")
+        void shouldBindUnderMaxDuration() {
+            assertBindsAndResolves(SessionConfiguration.MAX_DURATION);
+        }
+
+        @Test
+        @DisplayName("Should bind and resolve a session under a lifetime and idle timeout one second below MAX_DURATION")
+        void shouldBindJustBelowMaxDuration() {
+            assertBindsAndResolves(SessionConfiguration.MAX_DURATION.minusSeconds(1));
         }
     }
 

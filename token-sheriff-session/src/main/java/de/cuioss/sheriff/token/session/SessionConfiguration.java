@@ -42,7 +42,9 @@ import java.time.Instant;
  * </table>
  * A non-positive value, a duration longer than {@link #MAX_DURATION}, or an idle timeout longer than the
  * lifetime, is refused at construction with an {@link IllegalArgumentException} naming the limit. A value is
- * never clamped.
+ * never clamped. Every accepted duration yields a session deadline at any instant: a deadline that the
+ * duration would carry past {@link Instant#MAX} is held at {@link Instant#MAX}, so no accepted lifetime or
+ * idle timeout makes a creation fail.
  * <p>
  * Instances are immutable and thread-safe.
  *
@@ -67,8 +69,9 @@ public final class SessionConfiguration {
 
     /**
      * The longest lifetime or idle timeout accepted: the span from the epoch to {@link Instant#MAX}. A longer
-     * duration cannot produce a session deadline for any instant from the epoch on, so it is refused here
-     * rather than making every creation fail.
+     * duration is refused at construction. An accepted duration whose deadline would lie past
+     * {@link Instant#MAX} — as this one does for every instant after the epoch — gives the session the
+     * deadline {@link Instant#MAX} instead, so its creation never fails.
      */
     public static final Duration MAX_DURATION = Duration.between(Instant.EPOCH, Instant.MAX);
 

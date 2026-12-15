@@ -121,9 +121,10 @@ the binding's `Clock`.
 * `recordAccess` writes the instant, only forward, and never the record or the absolute deadline. The
   consumer calls it for a request it lets through; an unknown or expired handle records nothing.
 * A replace and a re-issue keep the last access and the creation order; neither is an access.
-* A creation whose absolute deadline would lie past `Instant.MAX` is refused before either bound ends
-  a session; an idle deadline that would lie past it after an access saturates at `Instant.MAX`, and
-  the absolute deadline still applies.
+* Both deadlines saturate at `Instant.MAX`: an absolute deadline that would lie past it at creation,
+  and an idle deadline that would lie past it after an access, are held at `Instant.MAX`. A lifetime or
+  idle timeout up to `MAX_DURATION` therefore never makes a `bind` fail, and the bounds apply to such
+  a creation as to any other.
 * An expired session is evicted lazily when a lookup or an access finds it, and by `sweep()`, which
   the consumer schedules. The module starts no thread of its own.
 

@@ -28,7 +28,6 @@ import org.jspecify.annotations.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -68,6 +67,8 @@ import java.util.function.Supplier;
  * <p>
  * <strong>Deadlines.</strong> A session is expired at or after the earlier of its absolute deadline (its
  * creation plus the configured lifetime) and its idle deadline (its last access plus the idle timeout).
+ * Both deadlines saturate at {@link Instant#MAX}: a sum that would pass the end of the time line yields
+ * {@link Instant#MAX}, so no accepted configuration makes a creation or a later evaluation fail.
  * Expired sessions are evicted lazily by {@link #resolve}, {@link #recordAccess}, {@link #reissue} and
  * {@link #replaceIfCurrent} and by {@link #sweep}, which the caller schedules; the store starts no thread
  * and no timer. Only {@link #recordAccess} moves the last access, and only forward;
@@ -143,14 +144,12 @@ public final class InMemorySessionStore {
     }
 
     /**
-     * Stores a new session. Its absolute deadline is {@code now} plus the lifetime; {@code now} is its
-     * first access.
+     * Stores a new session. Its absolute deadline is {@code now} plus the lifetime, or {@link Instant#MAX}
+     * when that sum would lie past it; {@code now} is its first access.
      * <p>
      * The per-subject bound is applied first, then the total bound (see the class documentation). A refused
      * creation ends nothing: the store never holds more than its total bound, so a creation that ended any
-     * session has freed the slot the new one takes. The absolute deadline is computed before either bound
-     * is applied, so a creation whose deadline lies past {@link Instant#MAX} is refused without ending any
-     * session.
+     * session has freed the slot the new one takes.
      *
      * @param internalSessionId the new session's internal id, never {@code null}
      * @param sessionRecord     the new session's record, never {@code null}
@@ -161,7 +160,6 @@ public final class InMemorySessionStore {
      *                                          after sweeping expired ones
      * @throws IllegalStateException            if the internal id is already held, or the handle already
      *                                          resolves to a session
-     * @throws DateTimeException                if {@code now} plus the lifetime lies past {@link Instant#MAX}
      */
     public SessionEntry create(String internalSessionId, SessionRecord sessionRecord, SessionHandle handle,
             Instant now) {
@@ -169,9 +167,7 @@ public final class InMemorySessionStore {
         Objects.requireNonNull(sessionRecord, "sessionRecord must not be null");
         Objects.requireNonNull(now, NOW_REQUIRED);
         String handleDigest = digest(handle);
-        // Computed before the monitor is taken: a deadline that cannot be represented refuses the creation
-        // before any bound handling has ended another session.
-        Instant absoluteDeadline = now.plus(lifetime);
+        Instant absoluteDeadline = saturatingPlus(now, lifetime);
         return announcingEnds(
                 () -> createLocked(internalSessionId, sessionRecord, handleDigest, absoluteDeadline, now));
     }
@@ -202,6 +198,17 @@ public final class InMemorySessionStore {
                 absoluteDeadline, now);
         store(entry);
         return entry;
+    }
+
+    /**
+     * {@code instant} plus {@code duration}, or {@link Instant#MAX} when the sum would lie past it — the
+     * same saturation {@link SessionEntry#idleDeadline(Duration)} applies to the idle deadline.
+     */
+    private static Instant saturatingPlus(Instant instant, Duration duration) {
+        if (duration.compareTo(Duration.between(instant, Instant.MAX)) >= 0) {
+            return Instant.MAX;
+        }
+        return instant.plus(duration);
     }
 
     /**

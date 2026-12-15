@@ -23,7 +23,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.security.SecureRandom;
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -33,10 +32,10 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Pins the store's behaviour at the end of the time line ({@code SESSION-1}, {@code SESSION-2}): a creation
- * whose absolute deadline cannot be represented is refused before either capacity bound ends a session, and
- * an idle deadline that would pass {@link Instant#MAX} after an accepted access saturates there instead of
- * making later lookups and sweeps fail.
+ * Pins the store's behaviour at the end of the time line ({@code SESSION-1}, {@code SESSION-2}): an absolute
+ * deadline that would pass {@link Instant#MAX} at creation saturates there, the creation succeeds and both
+ * capacity bounds apply to it as to any other, and an idle deadline that would pass {@link Instant#MAX}
+ * after an accepted access saturates there instead of making later lookups and sweeps fail.
  */
 @DisplayName("InMemorySessionStore capacity handling and deadlines at the end of the time line")
 class InMemorySessionStoreCapacityAndDeadlineTest {
@@ -59,49 +58,63 @@ class InMemorySessionStoreCapacityAndDeadlineTest {
     }
 
     @Nested
-    @DisplayName("A creation whose absolute deadline lies past Instant.MAX")
-    class UnrepresentableCreation {
+    @DisplayName("A creation whose absolute deadline would lie past Instant.MAX")
+    class SaturatedAbsoluteDeadline {
 
         private static final Duration ONE_HOUR = Duration.ofHours(1);
 
         @Test
-        @DisplayName("Should leave the subject's live session alone at the per-subject bound")
-        void shouldNotEvictAtSubjectBound() {
+        @DisplayName("Should create the session with the absolute deadline Instant.MAX and apply the per-subject bound")
+        void shouldSaturateAndApplySubjectBound() {
             InMemorySessionStore store = newStore(ONE_HOUR, ONE_HOUR, 1_000, 1);
             Instant created = Instant.MAX.minus(ONE_HOUR);
             store.create("s1", sessionRecord("sub1"), SessionHandle.generate(random), created);
-            SessionHandle refusedHandle = SessionHandle.generate(random);
-            SessionRecord refusedRecord = sessionRecord("sub1");
             Instant oneSecondLater = created.plusSeconds(1);
 
-            assertThrows(DateTimeException.class,
-                    () -> store.create("s2", refusedRecord, refusedHandle, oneSecondLater));
+            SessionEntry entry = store.create("s2", sessionRecord("sub1"), SessionHandle.generate(random),
+                    oneSecondLater);
 
-            assertAll("refused creation ends nothing",
-                    () -> assertTrue(store.isHeld("s1"), "the live session survives"),
-                    () -> assertFalse(store.isHeld("s2"), "no replacement was stored"),
+            assertAll("saturated creation at the per-subject bound",
+                    () -> assertEquals(Instant.MAX, entry.absoluteDeadline(), "the deadline saturates"),
+                    () -> assertEquals(Instant.MAX, entry.idleDeadline(ONE_HOUR), "so does the idle deadline"),
+                    () -> assertTrue(store.isHeld("s2"), "the new session is stored"),
+                    () -> assertFalse(store.isHeld("s1"), "the subject's oldest session ends at its bound"),
                     () -> assertEquals(1, store.size()),
-                    () -> assertEquals(List.of(), List.copyOf(ended), "no end is reported"));
+                    () -> assertEquals(List.of("s1"), List.copyOf(ended), "the ended session is reported"));
         }
 
         @Test
-        @DisplayName("Should leave an expired session unswept at the total bound")
-        void shouldNotSweepAtTotalBound() {
+        @DisplayName("Should create the session with the absolute deadline Instant.MAX and sweep at the total bound")
+        void shouldSaturateAndSweepAtTotalBound() {
             InMemorySessionStore store = newStore(ONE_HOUR, ONE_HOUR, 1, 10);
             Instant created = Instant.MAX.minus(ONE_HOUR.multipliedBy(2));
             store.create("s1", sessionRecord("sub1"), SessionHandle.generate(random), created);
-            SessionHandle refusedHandle = SessionHandle.generate(random);
-            SessionRecord refusedRecord = sessionRecord("sub2");
-            // s1 is expired here, so the old order would have swept it before the deadline failed.
+            // s1 is expired here, so the total bound reclaims its slot by the sweep.
             Instant afterExpiry = Instant.MAX.minus(ONE_HOUR).plusSeconds(1);
 
-            assertThrows(DateTimeException.class,
-                    () -> store.create("s2", refusedRecord, refusedHandle, afterExpiry));
+            SessionEntry entry = store.create("s2", sessionRecord("sub2"), SessionHandle.generate(random),
+                    afterExpiry);
 
-            assertAll("refused creation sweeps nothing",
-                    () -> assertTrue(store.isHeld("s1"), "the expired session is still held"),
+            assertAll("saturated creation at the total bound",
+                    () -> assertEquals(Instant.MAX, entry.absoluteDeadline(), "the deadline saturates"),
+                    () -> assertTrue(store.isHeld("s2"), "the new session is stored"),
+                    () -> assertFalse(store.isHeld("s1"), "the expired session is swept"),
                     () -> assertEquals(1, store.size()),
-                    () -> assertEquals(List.of(), List.copyOf(ended)));
+                    () -> assertEquals(List.of("s1"), List.copyOf(ended), "the swept session is reported"));
+        }
+
+        @Test
+        @DisplayName("Should keep the session live up to Instant.MAX and expire it there")
+        void shouldExpireAtInstantMax() {
+            InMemorySessionStore store = newStore(ONE_HOUR, ONE_HOUR, 1_000, 10);
+            SessionHandle handle = SessionHandle.generate(random);
+            store.create("s1", sessionRecord("sub1"), handle, Instant.MAX.minus(ONE_HOUR).plusSeconds(1));
+
+            assertAll("saturated deadline is inclusive",
+                    () -> assertTrue(store.resolve(handle, Instant.MAX.minusNanos(1)).isPresent(),
+                            "live before Instant.MAX"),
+                    () -> assertTrue(store.resolve(handle, Instant.MAX).isEmpty(), "expired at Instant.MAX"),
+                    () -> assertEquals(List.of("s1"), List.copyOf(ended)));
         }
 
         @Test
@@ -114,6 +127,18 @@ class InMemorySessionStoreCapacityAndDeadlineTest {
                     created);
 
             assertEquals(Instant.MAX, entry.absoluteDeadline());
+        }
+
+        @Test
+        @DisplayName("Should compute a deadline one nanosecond short of Instant.MAX exactly")
+        void shouldKeepTheDeadlineJustBelowInstantMax() {
+            InMemorySessionStore store = newStore(ONE_HOUR, ONE_HOUR, 1_000, 1);
+            Instant created = Instant.MAX.minus(ONE_HOUR).minusNanos(1);
+
+            SessionEntry entry = store.create("s1", sessionRecord("sub1"), SessionHandle.generate(random),
+                    created);
+
+            assertEquals(Instant.MAX.minusNanos(1), entry.absoluteDeadline());
         }
     }
 
