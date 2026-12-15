@@ -656,11 +656,12 @@ public class TokenLifecycleManager {
      * endpoint. A redemption whose response could not be parsed names no successor and so revokes nothing.
      * What the paths that revoke or clear share is the disposition: the revocations are attempted, then a
      * clear is attempted through the single fail-closed clear. That clear
-     * spares a stored bundle whose refresh token differs from the one this refresh presented, with no
-     * recency check: a bundle with a different refresh token, typically a newer grant stored in the
-     * meantime, is left in place together with its family. For an empty store, or one that cannot be
-     * read, a clear is attempted. The compare runs under the session's grant lock, so it is exact against
-     * {@link #store}.
+     * spares a stored bundle whose refresh token is none of this exchange's own, with no recency check:
+     * such a bundle, typically a newer grant stored in the meantime, is left in place together with its
+     * family. The exchange's own token is the one this refresh presented; the cleanup after a failed save
+     * also counts the rotated successor as its own, so a stored bundle holding that successor, left by a
+     * save that partly landed, is not spared. For an empty store, or one that cannot be read, a clear is
+     * attempted. The compare runs under the session's grant lock, so it is exact against {@link #store}.
      * <p>
      * The refusal or the save failure reaches the caller unchanged only when that cleanup completes. A
      * transport failure of a revocation is swallowed (logged at debug level) and stops neither the next
