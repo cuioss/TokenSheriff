@@ -31,7 +31,8 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
  * can be wired into any runtime, and it must not pull in a bespoke HTTP client library (OkHttp, Apache
  * HttpClient) — all outbound HTTP is inherited from the commons {@code HttpHandler} (the reuse itself
  * is asserted by {@link CommonsTransportReuseTest}). The framework binding lives outside the engine
- * (for example the {@code token-sheriff-client-quarkus} extension), never inside it.
+ * (for example the {@code token-sheriff-client-quarkus} extension), never inside it. The session layer
+ * above the engine ({@code token-sheriff-session}) depends on it, never the reverse (ADR-0033 Q12).
  */
 @AnalyzeClasses(packages = "de.cuioss.sheriff.token.client", importOptions = ImportOption.DoNotIncludeTests.class)
 class ClientArchitectureTest {
@@ -56,6 +57,12 @@ class ClientArchitectureTest {
             "org.apache.hc..")
             .because("the engine adds no bespoke HTTP client library — all outbound HTTP is inherited from"
                     + " the commons HttpHandler (CLIENT-25)");
+
+    @ArchTest
+    static final ArchRule engine_never_depends_on_session = noClasses()
+            .that().resideInAPackage("de.cuioss.sheriff.token.client..")
+            .should().dependOnClassesThat().resideInAPackage("de.cuioss.sheriff.token.session..")
+            .because("the session layer depends on the engine, never the reverse (ADR-0033 Q12)");
 
     @ArchTest
     static final ArchRule client_slices_are_free_of_cycles = slices()

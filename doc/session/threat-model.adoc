@@ -1,0 +1,156 @@
+= Session Threat Model
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+== Overview
+
+_See xref:requirements.adoc[Session Requirements] and xref:architecture.adoc[Session Architecture]._
+
+Threat model for `token-sheriff-session`, the server-side session layer above the client engine. Its
+threats are those of a server-side session store: a guessed or fixed session, a leaked handle, a store
+grown without bound or exhausted by one subject, a session that outlives its logout or its deadlines,
+and a late token write that brings an ended session's tokens back.
+
+The acquisition, flow and token-lifecycle threats of the engine — refresh-token theft and reuse,
+sender-constraint loss, logout that leaves tokens live at the authorization server — stay in the
+xref:../client/threat-model.adoc[client threat model]; this document cites them where a session
+threat depends on them and does not restate them.
+
+== System context
+
+* The module holds sessions in the memory of one process, bounded in total and per subject, and
+  binds each to an opaque handle. It never sees the browser: the consumer (API Sheriff, later the BFF
+  extension) carries the handle in a cookie and calls the binding.
+* A session's tokens are held by the engine's `TokenLifecycleManager` over `TokenStore`, keyed by an
+  internal session id the browser never receives.
+* Time comes from an injectable `Clock`; the consumer schedules the sweep.
+
+== Threats
+
+[cols="1,2,3,1,1", options="header"]
+|===
+| ID | Threat | Mitigation | Requirement | Test
+
+| [[T-SESSION-GUESS]]T-SESSION-GUESS
+| *Session guessing.* An attacker guesses a valid handle, or the id that keys a session's tokens.
+| Handles and internal ids are 256 bits from a per-instance `SecureRandom`. A handle is compared in
+  constant time, the store looks it up by its SHA-256 digest, and it is masked in `toString`; the internal id never leaves
+  the module and is logged only as an 8-hex-character digest prefix.
+| xref:requirements.adoc#SESSION-1[SESSION-1]
+| `SessionHandleTest`, `ServerSessionBindingTest`
+
+| [[T-SESSION-FIXATION]]T-SESSION-FIXATION
+| *Session fixation.* An attacker plants a handle in a victim's browser before login, so the
+  victim's authenticated session lives under a handle the attacker knows.
+| The module never accepts a caller-chosen handle: `bind` and `reissue` mint every handle. A
+  consumer re-issues the handle when the authentication of a session changes (login on an existing
+  session, step-up); the previous handle then resolves nothing.
+| xref:requirements.adoc#SESSION-1[SESSION-1], xref:requirements.adoc#SESSION-3[SESSION-3]
+| `ServerSessionBindingTest`, `InMemorySessionStoreTest`
+
+| [[T-HANDLE-LEAK]]T-HANDLE-LEAK
+| *Handle leakage.* A handle reaches a log, an exception message or a third party and is replayed.
+| `SessionHandle.toString` and `ResolvedSession.toString` name no handle, claim or internal id; no
+  log record names a handle. The session's tokens are not reachable through the handle alone: they
+  stay server-side in the engine. A re-issue retires a handle the consumer suspects; the deadlines
+  bound how long a leaked handle lives.
+| xref:requirements.adoc#SESSION-1[SESSION-1], xref:requirements.adoc#SESSION-2[SESSION-2]
+| `SessionHandleTest`, `ServerSessionBindingTest`, `SessionDeadlineTest`
+
+| [[T-SESSION-EXHAUSTION]]T-SESSION-EXHAUSTION
+| *Unbounded growth.* An attacker creates sessions until the process runs out of memory.
+| The store refuses a new session at its total bound (default 10,000) after sweeping expired
+  sessions once. That sweep reclaims the expired sessions of every subject, but admission never ends
+  another subject's _live_ session to make room. The bound holds under concurrent binds, because one
+  store monitor guards the check and the insert.
+| xref:requirements.adoc#SESSION-1[SESSION-1]
+| `InMemorySessionStoreTest`, `ServerSessionBindingTest`
+
+| [[T-SUBJECT-EXHAUSTION]]T-SUBJECT-EXHAUSTION
+| *Per-subject exhaustion.* One account — or an attacker holding its credentials — fills the store
+  and locks every other subject out.
+| A subject holds at most its per-subject bound (default 10) of live sessions; a new session of the
+  subject first drops the subject's expired sessions, then ends the subject's live session created
+  first, logged as `TokenSheriffSession-2`, and clears its tokens. No live session of another
+  subject is ended for it; only the total-bound sweep reclaims other subjects' expired sessions.
+| xref:requirements.adoc#SESSION-1[SESSION-1]
+| `InMemorySessionStoreTest`, `ServerSessionBindingTest`
+
+| [[T-STALE-AFTER-LOGOUT]]T-STALE-AFTER-LOGOUT
+| *A session outlives its logout.* A back-channel logout ends a session, but an in-flight refresh or
+  step-up writes its record back, or the session's tokens stay in the store.
+| `endAll` ends every session the logout selector names, by `(iss, sid)` or `(iss, sub)`; a
+  replacement that changed `sid` or `sub` is re-indexed first. `persist` compares against the
+  resolved record and never creates, so a write derived before the logout reports `GONE`. Every end
+  path calls `TokenLifecycleManager.revokeAndClear`, which removes the `TokenStore` entry and the
+  rotation family.
+| xref:requirements.adoc#SESSION-3[SESSION-3]
+| `ServerSessionBindingTest`, `InMemorySessionStoreTest`
+
+| [[T-LATE-TOKEN-WRITE]]T-LATE-TOKEN-WRITE
+| *A late token write resurrects an ended session.* A login or step-up completes after the session
+  ended and stores tokens under its internal id, where no handle reaches them but they live on.
+| Token writes go only through `storeTokens`, which takes the session lock, checks inside it that
+  the session is live and only then stores. Every end path removes the session before it takes the
+  same lock to clear, so a write either sees the session gone and writes nothing, or completes before
+  the clear removes it.
+| xref:requirements.adoc#SESSION-3[SESSION-3]
+| `ServerSessionBindingTest`
+
+| [[T-IDLE-RENEWAL]]T-IDLE-RENEWAL
+| *Idle renewal by polling.* A page that polls the session, or any request the consumer refuses,
+  keeps an abandoned session alive forever.
+| `resolve` renews nothing; only `recordAccess`, which the consumer calls for a request it lets
+  through, moves the idle deadline, and never the absolute one. The absolute lifetime (default 1 hour)
+  ends every session however active.
+| xref:requirements.adoc#SESSION-2[SESSION-2]
+| `SessionDeadlineTest`
+
+| [[T-STALE-RECORD]]T-STALE-RECORD
+| *A stale record overwrites a newer one.* A refresh resolved before a step-up writes the pre-step-up
+  record back and downgrades the session's authentication level.
+| `persist` writes only while the stored record equals the record the caller resolved and otherwise
+  reports `SUPERSEDED`; it is never a presence-only replace.
+| xref:requirements.adoc#SESSION-3[SESSION-3]
+| `ServerSessionBindingTest`
+|===
+
+== Residual risks
+
+* *Expiry and eviction clear tokens locally only.* An expired, swept or bound-evicted session's
+  tokens are removed from the `TokenStore` and their rotation family is dropped, but nothing is
+  revoked at the authorization server. A copy of a token taken before the session ended stays usable
+  until it expires there. Revocation at the authorization server belongs to the logout step
+  (xref:../client/requirements.adoc#CLIENT-39[CLIENT-39],
+  xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q2),
+  which a later plan wires to `end`; `end` already hands the cleared bundle back for it.
+* *A failed clear leaves tokens unreachable but present.* If `revokeAndClear` throws, the session has
+  ended and no handle reaches its tokens, but a custom `TokenStore` may still hold them. The failure
+  is logged as `TokenSheriffSession-101`, and `end` throws an `IllegalStateException` naming the
+  failure's class only, so its caller does not mistake it for a session without tokens; nothing
+  retries the clear.
+* *Rotation-family cap.* With a configured total above 10,000 — summed over the bindings that share
+  one token lifecycle manager — the engine evicts rotation families
+  and loses client-side refresh-token reuse detection for them (`TokenSheriffSession-100`; client
+  threat `T-REFRESH-THEFT` in the xref:../client/threat-model.adoc[client threat model]).
+* *Per process.* Sessions are not shared between instances (ADR-0033 Q7). A misrouted request finds
+  no session and fails closed; it never finds another browser's session.
+
+== Out of scope (delegated)
+
+* *The session cookie, backend-API CSRF and the logout receivers* belong to the BFF extension and its
+  threat model in `doc/bff/`, which is not built yet. API Sheriff's threat `BFF-21`, identified in API
+  Sheriff's own threat model, moves there with it (ADR-0033 Q10); this module does not take it over.
+* *The sealed-cookie binding* and its key management stay in API Sheriff behind the `SessionBinding`
+  seam (ADR-0033 Q6).
+* *Refresh, reuse detection, sender-constraint and revocation* of the session's tokens are the
+  engine's threats in the xref:../client/threat-model.adoc[client threat model].
+
+== See also
+
+* xref:requirements.adoc[Session Requirements]
+* xref:architecture.adoc[Session Architecture]
+* xref:../client/threat-model.adoc[Client Threat Model]

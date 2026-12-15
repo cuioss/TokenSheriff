@@ -61,7 +61,8 @@ final class RequirementIdSources {
     enum RequirementPrefix {
         COMMONS("doc/commons/requirements.adoc"),
         VALIDATION("doc/validation/requirements.adoc"),
-        CLIENT("doc/client/requirements.adoc");
+        CLIENT("doc/client/requirements.adoc"),
+        SESSION("doc/session/requirements.adoc");
 
         private final String document;
 

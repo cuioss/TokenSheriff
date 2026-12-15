@@ -1,0 +1,42 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.session.internal;
+
+/**
+ * Told when the {@link InMemorySessionStore} has ended a session — the session was ended explicitly or
+ * by a logout selector, it expired and was evicted or swept, or it was ended to make room under the
+ * per-subject bound. A write that replaces a session's record or re-issues its handle is <em>not</em> an
+ * end of that session: it lives on under the same internal id and no call is made for it.
+ * <p>
+ * <strong>Calling contract.</strong> The store calls the listener after it has left its monitor, on the
+ * thread whose operation ended the session, exactly once per ended session — also when that operation
+ * then fails, such as a re-issue that evicted an expired session and then found its new handle already
+ * held by another session. An implementation may therefore take locks of its own and call the client engine, but it must not call
+ * back into the store and must not throw: the thread is the one serving a login, a logout or a sweep.
+ *
+ * @since 1.0
+ */
+@FunctionalInterface
+public interface SessionEndListener {
+
+    /**
+     * Reports one ended session.
+     *
+     * @param internalSessionId the internal id of the session that ended, the key of its tokens in the
+     *                          client engine — never a handle
+     */
+    void sessionEnded(String internalSessionId);
+}

@@ -10,7 +10,8 @@ retrieves tokens, holds and refreshes them server-side, and drives the OAuth 2.0
 Connect flows on top of the xref:../commons/requirements.adoc[commons] transport. It is the
 engine a *Backend-For-Frontend (BFF)* is built on — *it is not itself a BFF*. The session and
 BFF layers above it are separate, opt-in modules decided by
-xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033].
+xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]; the
+session layer is documented in xref:../session/requirements.adoc[Session Requirements].
 
 The set is documented *spec-first*: the requirements, threat model and specifications below
 are normative. The `token-sheriff-client` module is implemented — the engine and its
@@ -88,3 +89,4 @@ xref:architecture.adoc[Architecture]):
 * xref:../validation/requirements.adoc[Validation] — the inherited token-trust pipeline
 * xref:../adr/0001-Validation_and_Client_Module_Split_with_a_Commons_Base_Layer.adoc[Module Architecture decision] — the validation + client split
 * xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[Session and BFF layers decision] — the session and BFF modules above this engine
+* xref:../session/architecture.adoc[Session Architecture] and xref:../session/threat-model.adoc[Session Threat Model] — the session module built on this engine's `TokenLifecycleManager`

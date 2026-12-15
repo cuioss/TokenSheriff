@@ -22,10 +22,11 @@ engine's components, its boundaries with commons and validation, and the sequenc
 *This engine is not a BFF and implements neither BFF binding shape*
 (xref:requirements.adoc#CLIENT-24[CLIENT-24]). The layers above it are decided by
 xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]: the
-framework-neutral module `token-sheriff-session` is to hold the server-side session lifecycle, and the
-Quarkus extension `token-sheriff-bff-quarkus` the browser-facing endpoints, cookies and CSRF
-check. Both are decided but not yet built; each will be a separate, opt-in artifact that depends on this
-engine, never the reverse. This
+framework-neutral module `token-sheriff-session` holds the server-side session lifecycle, and the
+Quarkus extension `token-sheriff-bff-quarkus` is to hold the browser-facing endpoints, cookies and CSRF
+check. The session module is built, opt-in (xref:../session/architecture.adoc[Session
+Architecture]); the BFF extension is decided, not yet built. Each is a separate, opt-in artifact that
+depends on this engine, never the reverse. This
 document specifies the engine so that those layers, and a BFF a consumer builds itself, stay
 feasible; the binding shapes below are the *consumers the engine must keep viable*.
 ====
@@ -136,15 +137,19 @@ assigns it:
 | Pending logins between redirect and callback: bounded, browser-bound store of the `FlowContext`
 | *This engine*, as a seam in `token-sheriff-client`, package `pending` (`PendingAuthorizationStore`,
   `InMemoryPendingAuthorizationStore`, xref:requirements.adoc#CLIENT-37[CLIENT-37]); intended for the
-  session and BFF layers, which are not built yet. It handles no cookie, HTTP or session type: the
+  session and BFF layers, of which the BFF extension is not yet built. It handles no cookie, HTTP or session type: the
   source key and the binding value are inputs the layer above derives.
 
 | Server-side session lifecycle: session record and bounded store, deadlines, logout and
   back-channel termination, the identity and session view
-| *`token-sheriff-session`* — server mode only.
+| *`token-sheriff-session`* — built, opt-in, server mode only
+  (xref:../session/architecture.adoc[Session Architecture]). It holds the session record, the bounded
+  store, the deadlines, `bind` / `persist` and the ending of the sessions a back-channel logout
+  selects, and keeps each session's tokens in this engine's `TokenLifecycleManager`; the identity and
+  session view is not built yet.
 
 | Browser-facing endpoints, session cookie, CSRF check, `SecurityIdentity`
-| *`token-sheriff-bff-quarkus`*.
+| *`token-sheriff-bff-quarkus`* — decided, not yet built.
 
 | Stateless shape — the sealed (encrypted) token cookie and its key management
 | *The consumer application*; API Sheriff keeps its sealed-cookie mode behind the session
