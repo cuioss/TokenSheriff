@@ -154,7 +154,8 @@ public final class ServerSessionBinding implements SessionBinding {
         }
         // The compare against the basis and the write are one step under the store monitor, so an end, an
         // eviction or a reissue that lands after the lookup above turns into GONE or SUPERSEDED here.
-        return switch (sessionStore.replaceIfCurrent(internalSessionId.get(), basis.sessionRecord(), replacement)) {
+        return switch (sessionStore.replaceIfCurrent(internalSessionId.get(), basis.sessionRecord(), replacement,
+                clock.instant())) {
             case REPLACED -> PersistOutcome.WRITTEN;
             case ABSENT -> PersistOutcome.GONE;
             case SUPERSEDED -> PersistOutcome.SUPERSEDED;
@@ -171,7 +172,7 @@ public final class ServerSessionBinding implements SessionBinding {
         SessionHandle newHandle = SessionHandle.generate(secureRandom);
         // Presence check, record replace and handle swap are one step in the store: a session ended since
         // the lookup above is neither written back nor given a handle.
-        if (!sessionStore.reissue(internalSessionId.get(), replacement, newHandle)) {
+        if (!sessionStore.reissue(internalSessionId.get(), replacement, newHandle, clock.instant())) {
             return Optional.empty();
         }
         return Optional.of(newHandle);

@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Optional;
 
 import static de.cuioss.sheriff.token.session.ServerSessionBindingTest.sessionRecord;
 import static de.cuioss.sheriff.token.session.ServerSessionBindingTest.token;
@@ -143,16 +144,46 @@ class SessionDeadlineTest {
         }
 
         @Test
-        @DisplayName("Should refuse writes to an expired session and clear its tokens")
-        void shouldRefuseWritesToExpiredSession() {
+        @DisplayName("Should answer a persist on an expired, not yet evicted session GONE and clear its tokens")
+        void shouldAnswerPersistOnExpiredSessionGone() {
             SessionHandle handle = bindWithTokens();
             ResolvedSession basis = binding.resolve(handle).orElseThrow();
+            clock.set(T0.plus(IDLE_TIMEOUT));
+
+            // The persist is the first call to meet the expired session: nothing resolved or swept it before.
+            PersistOutcome outcome = binding.persist(basis, sessionRecord("sub1", "sid1"));
+
+            assertAll("persist on an expired session",
+                    () -> assertEquals(PersistOutcome.GONE, outcome),
+                    () -> assertEquals(0, tokenStore.heldCount(), "the persist evicted it and cleared its tokens"),
+                    () -> assertTrue(binding.resolve(handle).isEmpty()),
+                    () -> assertEquals(0, binding.sweep(), "nothing was left for the sweep"));
+        }
+
+        @Test
+        @DisplayName("Should refuse a re-issue on an expired, not yet evicted session and hand out no handle")
+        void shouldRefuseReissueOnExpiredSession() {
+            SessionHandle handle = bindWithTokens();
+            ResolvedSession basis = binding.resolve(handle).orElseThrow();
+            clock.set(T0.plus(IDLE_TIMEOUT));
+
+            Optional<SessionHandle> reissued = binding.reissue(basis, sessionRecord("sub1", "sid1"));
+
+            assertAll("re-issue on an expired session",
+                    () -> assertTrue(reissued.isEmpty()),
+                    () -> assertEquals(0, tokenStore.heldCount(), "the re-issue evicted it and cleared its tokens"),
+                    () -> assertTrue(binding.resolve(handle).isEmpty()));
+        }
+
+        @Test
+        @DisplayName("Should refuse token writes and an end on an expired session")
+        void shouldRefuseTokenWritesAndEndOnExpiredSession() {
+            SessionHandle handle = bindWithTokens();
             clock.set(T0.plus(IDLE_TIMEOUT));
 
             assertAll("expired session",
                     () -> assertFalse(binding.storeTokens(handle, token("late"))),
                     () -> assertTrue(binding.end(handle).isEmpty()),
-                    () -> assertEquals(PersistOutcome.GONE, binding.persist(basis, sessionRecord("sub1", "sid1"))),
                     () -> assertEquals(0, tokenStore.heldCount()));
         }
     }

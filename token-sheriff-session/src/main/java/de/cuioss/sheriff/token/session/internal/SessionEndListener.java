@@ -19,12 +19,12 @@ package de.cuioss.sheriff.token.session.internal;
  * Told when the {@link InMemorySessionStore} has ended a session — the session was ended explicitly or
  * by a logout selector, it expired and was evicted or swept, or it was ended to make room under the
  * per-subject bound. A write that replaces a session's record or re-issues its handle is <em>not</em> an
- * end: the session lives on under the same internal id and no call is made.
+ * end of that session: it lives on under the same internal id and no call is made for it.
  * <p>
  * <strong>Calling contract.</strong> The store calls the listener after it has left its monitor, on the
  * thread whose operation ended the session, exactly once per ended session — also when that operation
- * then fails, such as a creation refused at the total bound after it ended sessions on its way there. An
- * implementation may therefore take locks of its own and call the client engine, but it must not call
+ * then fails, such as a re-issue that evicted an expired session and then found its new handle already
+ * held by another session. An implementation may therefore take locks of its own and call the client engine, but it must not call
  * back into the store and must not throw: the thread is the one serving a login, a logout or a sweep.
  *
  * @since 1.0

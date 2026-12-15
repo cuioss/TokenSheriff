@@ -178,7 +178,7 @@ class InMemorySessionStoreTest {
             InMemorySessionStore store = unbounded();
             create(store, "s1", sessionRecord("sub1", "sid1"), T0);
             SessionRecord replacement = sessionRecord("sub1", "sid-stepped-up");
-            assertTrue(store.reissue("s1", replacement, SessionHandle.generate(random)), "precondition");
+            assertTrue(store.reissue("s1", replacement, SessionHandle.generate(random), T0), "precondition");
 
             SessionEntry ended = store.end("s1").orElseThrow();
 
@@ -219,9 +219,9 @@ class InMemorySessionStoreTest {
                     () -> assertThrows(NullPointerException.class, () -> store.create("s1", sessionRecord, handle, null)),
                     () -> assertThrows(NullPointerException.class, () -> store.resolve(null, T0)),
                     () -> assertThrows(NullPointerException.class, () -> store.resolve(handle, null)),
-                    () -> assertThrows(NullPointerException.class, () -> store.reissue(null, sessionRecord, handle)),
-                    () -> assertThrows(NullPointerException.class, () -> store.reissue("s1", null, handle)),
-                    () -> assertThrows(NullPointerException.class, () -> store.reissue("s1", sessionRecord, null)),
+                    () -> assertThrows(NullPointerException.class, () -> store.reissue(null, sessionRecord, handle, T0)),
+                    () -> assertThrows(NullPointerException.class, () -> store.reissue("s1", null, handle, T0)),
+                    () -> assertThrows(NullPointerException.class, () -> store.reissue("s1", sessionRecord, null, T0)),
                     () -> assertThrows(NullPointerException.class, () -> store.end(null)),
                     () -> assertThrows(NullPointerException.class, () -> store.endAll(null)),
                     () -> assertThrows(NullPointerException.class, () -> store.sweep(null)),
@@ -319,7 +319,7 @@ class InMemorySessionStoreTest {
             InMemorySessionStore store = unbounded();
             create(store, "s1", sessionRecord("sub1", "old-sid"), T0);
             SessionHandle reissued = SessionHandle.generate(random);
-            assertTrue(store.reissue("s1", sessionRecord("sub1", "new-sid"), reissued), "precondition");
+            assertTrue(store.reissue("s1", sessionRecord("sub1", "new-sid"), reissued, T0), "precondition");
 
             int endedByStaleKey = store.endAll(new BySession(ISS, "old-sid"));
 
@@ -335,7 +335,7 @@ class InMemorySessionStoreTest {
             InMemorySessionStore store = unbounded();
             create(store, "s1", sessionRecord("old-sub", null), T0);
             SessionHandle reissued = SessionHandle.generate(random);
-            assertTrue(store.reissue("s1", sessionRecord("new-sub", null), reissued), "precondition");
+            assertTrue(store.reissue("s1", sessionRecord("new-sub", null), reissued, T0), "precondition");
 
             int endedByStaleKey = store.endAll(new BySubject(ISS, "old-sub"));
 
@@ -425,7 +425,7 @@ class InMemorySessionStoreTest {
             create(store, "s1", sessionRecord("sub1", null), LATER);
             create(store, "dead", sessionRecord("sub2", null), T0);
 
-            boolean reissued = store.reissue("s1", sessionRecord("sub1", null), SessionHandle.generate(random));
+            boolean reissued = store.reissue("s1", sessionRecord("sub1", null), SessionHandle.generate(random), T0);
 
             assertTrue(reissued, "a re-issue consumes no slot");
             assertEquals(2, store.size(), "the expired neighbour still holds its slot");
@@ -485,7 +485,7 @@ class InMemorySessionStoreTest {
             SessionRecord replacement = sessionRecord("sub1", "sid1-stepped-up");
             SessionHandle reissued = SessionHandle.generate(random);
 
-            boolean result = store.reissue("s1", replacement, reissued);
+            boolean result = store.reissue("s1", replacement, reissued, T0);
 
             SessionEntry after = store.resolve(reissued, LATER).orElseThrow();
             assertAll("re-issue",
@@ -506,7 +506,7 @@ class InMemorySessionStoreTest {
             SessionHandle handle = create(store, "s1", sessionRecord("sub1", null), T0);
             SessionRecord replacement = sessionRecord("sub1", "sid1");
 
-            assertTrue(store.reissue("s1", replacement, handle));
+            assertTrue(store.reissue("s1", replacement, handle, T0));
 
             assertEquals(replacement, store.resolve(handle, T0).orElseThrow().sessionRecord());
         }
@@ -517,7 +517,7 @@ class InMemorySessionStoreTest {
             InMemorySessionStore store = unbounded();
             SessionHandle handle = SessionHandle.generate(random);
 
-            boolean reissued = store.reissue("absent", sessionRecord("sub1", "sid1"), handle);
+            boolean reissued = store.reissue("absent", sessionRecord("sub1", "sid1"), handle, T0);
 
             assertAll("nothing written",
                     () -> assertFalse(reissued),
@@ -535,7 +535,7 @@ class InMemorySessionStoreTest {
             store.endAll(new BySession(ISS, "sid1"));
             SessionHandle reissued = SessionHandle.generate(random);
 
-            boolean result = store.reissue("s1", sessionRecord("sub1", "sid1"), reissued);
+            boolean result = store.reissue("s1", sessionRecord("sub1", "sid1"), reissued, T0);
 
             assertFalse(result);
             assertEquals(0, store.size());
@@ -552,7 +552,7 @@ class InMemorySessionStoreTest {
             SessionRecord replacement = sessionRecord("sub2", "sid2");
 
             assertThrows(IllegalStateException.class, () -> store.create("s3", third, first, T0));
-            assertThrows(IllegalStateException.class, () -> store.reissue("s2", replacement, first));
+            assertThrows(IllegalStateException.class, () -> store.reissue("s2", replacement, first, T0));
 
             assertAll("handles stay in force",
                     () -> assertEquals("s1", store.resolve(first, T0).orElseThrow().internalSessionId()),
@@ -598,7 +598,7 @@ class InMemorySessionStoreTest {
                     CyclicBarrier start = new CyclicBarrier(2);
                     Future<Boolean> reissue = executor.submit(() -> {
                         start.await(5, TimeUnit.SECONDS);
-                        return store.reissue("s1", contended, reissued);
+                        return store.reissue("s1", contended, reissued, T0);
                     });
                     Future<?> end = executor.submit(() -> {
                         start.await(5, TimeUnit.SECONDS);
@@ -643,7 +643,7 @@ class InMemorySessionStoreTest {
             create(store, "s1", sessionRecord("sub", null), T0);
             SessionHandle second = create(store, "s2", sessionRecord("sub", null), T0.plusSeconds(1));
             SessionHandle reissued = SessionHandle.generate(random);
-            assertTrue(store.reissue("s1", sessionRecord("sub", "sid1"), reissued), "precondition: s1 re-issued last");
+            assertTrue(store.reissue("s1", sessionRecord("sub", "sid1"), reissued, T0), "precondition: s1 re-issued last");
             assertTrue(store.resolve(reissued, T0.plusSeconds(2)).isPresent(), "precondition: s1 resolved last");
 
             create(store, "s3", sessionRecord("sub", null), T0.plusSeconds(3));
@@ -779,7 +779,7 @@ class InMemorySessionStoreTest {
             SessionHandle handle = create(store, "s1", sessionRecord("sub1", "sid1"), T0);
             SessionHandle reissued = SessionHandle.generate(random);
 
-            store.reissue("s1", sessionRecord("sub1", "sid1"), reissued);
+            store.reissue("s1", sessionRecord("sub1", "sid1"), reissued, T0);
             store.resolve(reissued, LATER);
             store.findBySession(ISS, "sid1");
             store.findBySubject(ISS, "sub1");
