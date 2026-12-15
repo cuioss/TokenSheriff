@@ -546,5 +546,6 @@ integration suite covers only threats reproducible against real providers:
   xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]
   assigns (question 10): the server-side session store, its bounds and its deadlines are in the
   xref:../session/threat-model.adoc[session threat model]; the cookie, backend-API CSRF and the
-  logout receivers go to `doc/bff/` with the BFF extension. Symmetric-key management for a sealed-cookie binding and request
-  proxying stay with the consumer application that implements them.
+  logout receivers belong to the BFF extension's threat model in `doc/bff/`, which is planned and
+  not written yet. Symmetric-key management for a sealed-cookie binding and request proxying stay
+  with the consumer application that implements them.

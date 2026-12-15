@@ -112,11 +112,18 @@ public interface SessionBinding {
 
     /**
      * Ends the session a handle names and clears its tokens and rotation family.
+     * <p>
+     * The session ends exactly once, whatever the clear does. A clear that fails is not reported as an
+     * empty result — that would read as a session that held no tokens — but as a
+     * {@link SessionTokenClearException}, thrown after the session has ended. Nothing retries the clear: a
+     * second {@code end} finds no session.
      *
      * @param handle the presented handle, never {@code null}
      * @return the token bundle the session held when it ended, for the caller to revoke at the
      *         authorization server; empty when the handle named no live session or the session held no
      *         tokens
+     * @throws SessionTokenClearException if the session ended but clearing its tokens failed, so they may
+     *                                    still be held in the token store
      */
     Optional<StoredToken> end(SessionHandle handle);
 

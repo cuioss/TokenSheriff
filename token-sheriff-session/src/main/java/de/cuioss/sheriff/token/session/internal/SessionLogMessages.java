@@ -76,15 +76,16 @@ public final class SessionLogMessages {
     public static final class WARN {
 
         /**
-         * Logged once when a session binding is constructed with a session total above the number of
-         * refresh-token rotation families the client engine's token lifecycle manager tracks. Families
-         * beyond that cap are evicted, and with them the client-side detection of refresh-token reuse.
-         * The first argument is the configured session total, the second the tracked family cap.
+         * Logged when a session binding is constructed and the configured session totals of every binding
+         * constructed over the same token lifecycle manager, this one included, together exceed the number
+         * of refresh-token rotation families that manager tracks. Families beyond that cap are evicted,
+         * and with them the client-side detection of refresh-token reuse. The first argument is the
+         * combined configured session total, the second the tracked family cap.
          */
         public static final LogRecord SESSION_TOTAL_EXCEEDS_ROTATION_FAMILIES = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(100)
-                .template("Configured session total %s exceeds the %s rotation families the token lifecycle manager tracks; client-side refresh-token reuse detection is lost for evicted families")
+                .template("Configured session total %s across the session bindings sharing one token lifecycle manager exceeds the %s rotation families it tracks; client-side refresh-token reuse detection is lost for evicted families")
                 .build();
 
         /**

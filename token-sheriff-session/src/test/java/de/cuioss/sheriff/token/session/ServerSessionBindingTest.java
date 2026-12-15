@@ -139,6 +139,52 @@ class ServerSessionBindingTest {
     }
 
     /**
+     * A fixed UTC clock that runs an armed action once, at the start of a chosen read after arming — so a
+     * test can place another binding call deterministically between two reads inside one binding call.
+     * The action runs on the calling thread; its own reads do not count and do not re-trigger it.
+     */
+    static final class HookClock extends Clock {
+
+        private final Instant now;
+        private int readsUntilHook;
+        private @Nullable Runnable hook;
+
+        HookClock(Instant now) {
+            this.now = now;
+        }
+
+        /** Runs {@code action} at the start of the {@code read}-th read from now on, counting from 1. */
+        void armAt(int read, Runnable action) {
+            readsUntilHook = read;
+            hook = action;
+        }
+
+        boolean fired() {
+            return hook == null;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            throw new UnsupportedOperationException("fixed to UTC");
+        }
+
+        @Override
+        public Instant instant() {
+            Runnable armed = hook;
+            if (armed != null && --readsUntilHook == 0) {
+                hook = null;
+                armed.run();
+            }
+            return now;
+        }
+    }
+
+    /**
      * A UTC clock that answers the given instants in order, one per call, and repeats the last one once
      * they are used up — so a test can place an instant between two reads inside one binding call.
      */
@@ -449,6 +495,54 @@ class ServerSessionBindingTest {
         }
 
         @Test
+        @DisplayName("Should refuse a token write whose handle a re-issue retired after its lookup")
+        void shouldRefuseWriteUnderRetiredHandle() {
+            HookClock clock = new HookClock(CLOCK.instant());
+            ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
+                    tokenLifecycleManager, clock);
+            SessionHandle original = binding.bind(sessionRecord("sub1", null));
+            ResolvedSession basis = binding.resolve(original).orElseThrow();
+            List<SessionHandle> reissued = new ArrayList<>();
+            // storeTokens reads the clock for its lookup (1) and again under the session lock (2); the
+            // re-issue lands between the two.
+            clock.armAt(2, () -> reissued.add(binding.reissue(basis, sessionRecord("sub1", null)).orElseThrow()));
+
+            boolean stored = binding.storeTokens(original, token("late"));
+
+            assertAll("write under a retired handle",
+                    () -> assertTrue(clock.fired(), "precondition: the re-issue ran between lookup and check"),
+                    () -> assertFalse(stored),
+                    () -> assertTrue(tokenStore.storedIds.isEmpty(), "no TokenStore entry is written"),
+                    () -> assertTrue(binding.resolve(reissued.getFirst()).isPresent(),
+                            "the session lives on under its new handle"));
+        }
+
+        @Test
+        @DisplayName("Should end nothing when a re-issue retired the presented handle after its lookup")
+        void shouldNotEndUnderRetiredHandle() {
+            HookClock clock = new HookClock(CLOCK.instant());
+            ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
+                    tokenLifecycleManager, clock);
+            SessionHandle original = binding.bind(sessionRecord("sub1", null));
+            ResolvedSession basis = binding.resolve(original).orElseThrow();
+            assertTrue(binding.storeTokens(original, token("at1")), "precondition: the session holds tokens");
+            List<SessionHandle> reissued = new ArrayList<>();
+            // end reads the clock for its lookup (1) and again under the session lock (2); the re-issue
+            // lands between the two.
+            clock.armAt(2, () -> reissued.add(binding.reissue(basis, sessionRecord("sub1", null)).orElseThrow()));
+
+            Optional<StoredToken> ended = binding.end(original);
+
+            SessionHandle current = reissued.getFirst();
+            assertAll("end under a retired handle",
+                    () -> assertTrue(clock.fired(), "precondition: the re-issue ran between lookup and check"),
+                    () -> assertTrue(ended.isEmpty(), "nothing was ended"),
+                    () -> assertTrue(binding.resolve(current).isPresent(), "the session lives on"),
+                    () -> assertEquals("at1", binding.end(current).orElseThrow().accessToken(),
+                            "its tokens were kept for the new handle"));
+        }
+
+        @Test
         @DisplayName("Should write tokens for a session still live at the re-check")
         void shouldWriteWhileLiveAtRecheck() {
             Instant bound = CLOCK.instant();
@@ -485,8 +579,8 @@ class ServerSessionBindingTest {
         }
 
         @Test
-        @DisplayName("Should end the session and log WARN-101 without the failure message when clearing fails")
-        void shouldLogFailedClear() {
+        @DisplayName("Should end the session once, surface a failed clear and log WARN-101 without its message")
+        void shouldSurfaceFailedClear() {
             InMemoryTokenStore failingStore = new InMemoryTokenStore() {
                 @Override
                 public Optional<StoredToken> remove(String sessionId) {
@@ -496,11 +590,38 @@ class ServerSessionBindingTest {
             ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
                     new TokenLifecycleManager(failingStore, new RefreshScheduler()), CLOCK);
             SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+            binding.storeTokens(handle, token("at1"));
 
-            assertTrue(binding.end(handle).isEmpty());
-            assertTrue(binding.resolve(handle).isEmpty());
+            SessionTokenClearException failure = assertThrows(SessionTokenClearException.class,
+                    () -> binding.end(handle));
+
+            assertAll("failed clear on end",
+                    () -> assertTrue(failure.getMessage().contains(IllegalStateException.class.getName()),
+                            "the failure class is named"),
+                    () -> assertFalse(failure.getMessage().contains("at-secret"), "the failure message is not"),
+                    () -> assertNull(failure.getCause(), "the failure is not attached"),
+                    () -> assertTrue(binding.resolve(handle).isEmpty(), "the session has ended"),
+                    () -> assertTrue(binding.end(handle).isEmpty(), "ended once: a second end finds nothing"));
             LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffSession-101");
             LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "at-secret");
+        }
+
+        @Test
+        @DisplayName("Should log WARN-101 only, not throw, when a clear fails on an end path other than end")
+        void shouldLogFailedClearOnOtherEndPaths() {
+            InMemoryTokenStore failingStore = new InMemoryTokenStore() {
+                @Override
+                public Optional<StoredToken> remove(String sessionId) {
+                    throw new IllegalStateException("store failure");
+                }
+            };
+            ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
+                    new TokenLifecycleManager(failingStore, new RefreshScheduler()), CLOCK);
+            SessionHandle handle = binding.bind(sessionRecord("sub1", "sid1"));
+
+            assertEquals(1, binding.endAll(new BySession(ISS, "sid1")));
+            assertTrue(binding.resolve(handle).isEmpty());
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffSession-101");
         }
     }
 
@@ -524,7 +645,36 @@ class ServerSessionBindingTest {
             binding(ServerSessionBinding.ROTATION_FAMILY_CAP + 1, 10);
 
             LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
-                    "Configured session total 10001 exceeds the 10000 rotation families");
+                    "Configured session total 10001 across the session bindings sharing one token lifecycle "
+                            + "manager exceeds the 10000 rotation families");
+        }
+
+        @Test
+        @DisplayName("Should log WARN-100 once bindings sharing one manager together exceed the cap")
+        void shouldWarnForCombinedTotalOfSharedManager() {
+            int half = ServerSessionBinding.ROTATION_FAMILY_CAP / 2;
+            binding(half, 10);
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "TokenSheriffSession-100");
+
+            binding(half + 1, 10);
+
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                    "Configured session total 10001 across the session bindings sharing one token lifecycle "
+                            + "manager exceeds the 10000 rotation families");
+        }
+
+        @Test
+        @DisplayName("Should not add up the totals of bindings over different managers")
+        void shouldNotCombineTotalsOfSeparateManagers() {
+            int half = ServerSessionBinding.ROTATION_FAMILY_CAP / 2;
+            SessionConfiguration configuration = SessionConfiguration.builder().maxSessions(half + 1).build();
+
+            new ServerSessionBinding(configuration, new TokenLifecycleManager(new InMemoryTokenStore(),
+                    new RefreshScheduler()), CLOCK);
+            new ServerSessionBinding(configuration, new TokenLifecycleManager(new InMemoryTokenStore(),
+                    new RefreshScheduler()), CLOCK);
+
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "TokenSheriffSession-100");
         }
     }
 }

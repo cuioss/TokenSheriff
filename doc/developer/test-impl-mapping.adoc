@@ -344,7 +344,11 @@ deadlines, the recorded access, lazy eviction and the sweep on a mutable clock; 
 
 |`session.internal`
 |`InMemorySessionStoreTest` (the logout indexes, the total and per-subject bounds, handle re-issue
-and the end reports; `SESSION-1`), `SessionLogMessagesIdentifierTest`
+and the end reports; `SESSION-1`), `InMemorySessionStoreExpiryAndSubjectBoundTest` (a replace or
+re-issue of an expired session evicts it and writes nothing, and a replacement that changes the
+subject takes that subject's bound; `SESSION-1`, `SESSION-3`), `InMemorySessionStoreCapacityAndDeadlineTest`
+(an unrepresentable deadline refused before any bound ends a session and the saturated idle
+deadline; `SESSION-1`, `SESSION-2`), `SessionLogMessagesIdentifierTest`
 |===
 
 `token-sheriff-session/pom.xml` binds the `session-lifecycle-coverage-check` execution: a JaCoCo `check`

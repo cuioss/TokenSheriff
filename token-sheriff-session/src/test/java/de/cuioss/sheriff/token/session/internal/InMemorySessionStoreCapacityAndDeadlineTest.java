@@ -118,49 +118,6 @@ class InMemorySessionStoreCapacityAndDeadlineTest {
     }
 
     @Nested
-    @DisplayName("The liveness check a token write runs under the session lock")
-    class LivenessCheck {
-
-        private static final Instant T0 = Instant.parse("2026-12-15T00:00:00Z");
-        private static final Duration IDLE = Duration.ofMinutes(10);
-
-        @Test
-        @DisplayName("Should report a held session live before its deadline and evict it at the deadline")
-        void shouldEvictAtTheDeadline() {
-            InMemorySessionStore store = newStore(Duration.ofHours(1), IDLE, 1_000, 10);
-            store.create("s1", sessionRecord("sub1"), SessionHandle.generate(random), T0);
-
-            boolean liveBefore = store.isLiveAt("s1", T0.plus(IDLE).minusNanos(1));
-            boolean liveAt = store.isLiveAt("s1", T0.plus(IDLE));
-
-            assertAll("liveness at the idle deadline",
-                    () -> assertTrue(liveBefore),
-                    () -> assertFalse(liveAt),
-                    () -> assertFalse(store.isHeld("s1"), "evicted"),
-                    () -> assertEquals(List.of("s1"), List.copyOf(ended), "reported once"));
-        }
-
-        @Test
-        @DisplayName("Should report an unknown session not live and end nothing")
-        void shouldReportUnknownSessionNotLive() {
-            InMemorySessionStore store = newStore(Duration.ofHours(1), IDLE, 1_000, 10);
-
-            assertFalse(store.isLiveAt("unknown", T0));
-            assertEquals(List.of(), List.copyOf(ended));
-        }
-
-        @Test
-        @DisplayName("Should reject null arguments")
-        void shouldRejectNulls() {
-            InMemorySessionStore store = newStore(Duration.ofHours(1), IDLE, 1_000, 10);
-
-            assertAll("null arguments",
-                    () -> assertThrows(NullPointerException.class, () -> store.isLiveAt(null, T0)),
-                    () -> assertThrows(NullPointerException.class, () -> store.isLiveAt("s1", null)));
-        }
-    }
-
-    @Nested
     @DisplayName("An idle deadline past Instant.MAX after an accepted access")
     class SaturatedIdleDeadline {
 

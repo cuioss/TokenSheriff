@@ -158,12 +158,13 @@ class SessionLogMessagesIdentifierTest {
     }
 
     @Test
-    @DisplayName("Should render the configured total and the tracked family cap into WARN-100")
+    @DisplayName("Should render the combined configured total and the tracked family cap into WARN-100")
     void shouldRenderRotationFamilyArguments() {
         LOGGER.warn(SessionLogMessages.WARN.SESSION_TOTAL_EXCEEDS_ROTATION_FAMILIES, 20000, 10000);
 
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
-                "Configured session total 20000 exceeds the 10000 rotation families");
+                "Configured session total 20000 across the session bindings sharing one token lifecycle manager "
+                        + "exceeds the 10000 rotation families");
     }
 
     private static void emit(String severity, LogRecord logRecord) {

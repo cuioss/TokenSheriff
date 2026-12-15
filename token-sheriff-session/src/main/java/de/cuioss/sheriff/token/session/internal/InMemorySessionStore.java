@@ -68,9 +68,9 @@ import java.util.function.Supplier;
  * <p>
  * <strong>Deadlines.</strong> A session is expired at or after the earlier of its absolute deadline (its
  * creation plus the configured lifetime) and its idle deadline (its last access plus the idle timeout).
- * Expired sessions are evicted lazily by {@link #resolve}, {@link #recordAccess}, {@link #reissue},
- * {@link #replaceIfCurrent} and {@link #isLiveAt} and by {@link #sweep}, which the caller schedules; the
- * store starts no thread and no timer. Only {@link #recordAccess} moves the last access, and only forward;
+ * Expired sessions are evicted lazily by {@link #resolve}, {@link #recordAccess}, {@link #reissue} and
+ * {@link #replaceIfCurrent} and by {@link #sweep}, which the caller schedules; the store starts no thread
+ * and no timer. Only {@link #recordAccess} moves the last access, and only forward;
  * no write moves the absolute deadline.
  * <p>
  * <strong>Writes that keep the session.</strong> {@link #replaceIfCurrent} replaces a session's record
@@ -80,8 +80,8 @@ import java.util.function.Supplier;
  * last access, and neither creates a session.
  * <p>
  * <strong>Ended sessions are reported.</strong> Every way a session ends — {@link #end}, {@link #endAll},
- * the lazy eviction in {@link #resolve}, {@link #recordAccess}, {@link #reissue},
- * {@link #replaceIfCurrent} and {@link #isLiveAt}, {@link #sweep}, and the bound handling of
+ * the lazy eviction in {@link #resolve}, {@link #recordAccess}, {@link #reissue} and
+ * {@link #replaceIfCurrent}, {@link #sweep}, and the bound handling of
  * {@link #create}, {@link #reissue} and {@link #replaceIfCurrent} — reports its internal id to the
  * {@link SessionEndListener} exactly once, after the store monitor has been left, also when the operation
  * then throws. A successful replace, a
@@ -475,30 +475,6 @@ public final class InMemorySessionStore {
     public synchronized boolean isHeld(String internalSessionId) {
         Objects.requireNonNull(internalSessionId, INTERNAL_SESSION_ID_REQUIRED);
         return byId.containsKey(internalSessionId);
-    }
-
-    /**
-     * Whether the store holds the session as a live session at {@code now}. A session expired at
-     * {@code now} is evicted and reported, as {@link #resolve} does, and counts as not live.
-     *
-     * @param internalSessionId the session's internal id, never {@code null}
-     * @param now               the instant to evaluate the deadlines at, never {@code null}
-     * @return {@code true} while the session is held and not expired at {@code now}
-     */
-    public boolean isLiveAt(String internalSessionId, Instant now) {
-        Objects.requireNonNull(internalSessionId, INTERNAL_SESSION_ID_REQUIRED);
-        Objects.requireNonNull(now, NOW_REQUIRED);
-        return announcingEnds(() -> {
-            SessionEntry entry = byId.get(internalSessionId);
-            if (entry == null) {
-                return false;
-            }
-            if (entry.isExpiredAt(now, idleTimeout)) {
-                endInternal(internalSessionId);
-                return false;
-            }
-            return true;
-        });
     }
 
     /**

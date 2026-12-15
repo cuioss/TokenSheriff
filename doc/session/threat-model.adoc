@@ -63,8 +63,9 @@ threat depends on them and does not restate them.
 | [[T-SESSION-EXHAUSTION]]T-SESSION-EXHAUSTION
 | *Unbounded growth.* An attacker creates sessions until the process runs out of memory.
 | The store refuses a new session at its total bound (default 10,000) after sweeping expired
-  sessions once; it never ends another subject's session to make room. The bound holds under
-  concurrent binds, because one store monitor guards the check and the insert.
+  sessions once. That sweep reclaims the expired sessions of every subject, but admission never ends
+  another subject's _live_ session to make room. The bound holds under concurrent binds, because one
+  store monitor guards the check and the insert.
 | xref:requirements.adoc#SESSION-1[SESSION-1]
 | `InMemorySessionStoreTest`, `ServerSessionBindingTest`
 
@@ -72,8 +73,9 @@ threat depends on them and does not restate them.
 | *Per-subject exhaustion.* One account — or an attacker holding its credentials — fills the store
   and locks every other subject out.
 | A subject holds at most its per-subject bound (default 10) of live sessions; a new session of the
-  subject ends the subject's session created first, logged as `TokenSheriffSession-2`, and clears
-  its tokens. Other subjects are untouched.
+  subject first drops the subject's expired sessions, then ends the subject's live session created
+  first, logged as `TokenSheriffSession-2`, and clears its tokens. No live session of another
+  subject is ended for it; only the total-bound sweep reclaims other subjects' expired sessions.
 | xref:requirements.adoc#SESSION-1[SESSION-1]
 | `InMemorySessionStoreTest`, `ServerSessionBindingTest`
 
@@ -127,8 +129,10 @@ threat depends on them and does not restate them.
   which a later plan wires to `end`; `end` already hands the cleared bundle back for it.
 * *A failed clear leaves tokens unreachable but present.* If `revokeAndClear` throws, the session has
   ended and no handle reaches its tokens, but a custom `TokenStore` may still hold them. The failure
-  is logged as `TokenSheriffSession-101`.
-* *Rotation-family cap.* With a configured total above 10,000, the engine evicts rotation families
+  is logged as `TokenSheriffSession-101`, and `end` throws `SessionTokenClearException` so its caller
+  does not mistake it for a session without tokens; nothing retries the clear.
+* *Rotation-family cap.* With a configured total above 10,000 — summed over the bindings that share
+  one token lifecycle manager — the engine evicts rotation families
   and loses client-side refresh-token reuse detection for them (`TokenSheriffSession-100`; client
   threat `T-REFRESH-THEFT` in the xref:../client/threat-model.adoc[client threat model]).
 * *Per process.* Sessions are not shared between instances (ADR-0033 Q7). A misrouted request finds

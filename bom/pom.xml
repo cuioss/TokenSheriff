@@ -61,8 +61,10 @@
                 <version>${project.version}</version>
             </dependency>
             <!-- Opt-in session layer above the client engine (ADR-0033): a consumer receives it only by
-                 depending on it explicitly. It shares the reactor's one version with the client engine
-                 it builds on, so the two can never be mixed across versions (ADR-0033 Q12). -->
+                 depending on it explicitly. It is released with the reactor's one version, as the client
+                 engine it builds on is, and this BOM manages both at that version, so importing it
+                 supplies aligned defaults (ADR-0033 Q12). A consumer that declares another version of
+                 either module explicitly still overrides that default. -->
             <dependency>
                 <groupId>de.cuioss.sheriff.token</groupId>
                 <artifactId>token-sheriff-session</artifactId>

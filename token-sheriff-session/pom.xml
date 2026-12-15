@@ -35,9 +35,11 @@
     </dependencyManagement>
 
     <dependencies>
-        <!-- The compile classpath is deliberately limited to the client engine, validation (which also
-             carries the commons base layer), cui-java-tools, Lombok and JSpecify. No cui-http and no
-             DSL-JSON: the session layer drives no back channel and parses no JSON of its own. -->
+        <!-- The direct dependencies are the client engine, validation (which also carries the commons
+             base layer), cui-java-tools, Lombok and JSpecify. The module declares no direct HTTP or
+             JSON dependency, because it drives no back channel and parses no JSON of its own; what
+             the client engine brings in transitively stays on the classpath, and no exclusion is
+             declared against it. -->
         <dependency>
             <groupId>de.cuioss.sheriff.token</groupId>
             <artifactId>token-sheriff-client</artifactId>
