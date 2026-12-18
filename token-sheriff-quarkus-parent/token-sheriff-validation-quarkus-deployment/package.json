@@ -49,7 +49,7 @@
     "jest-environment-jsdom": "^30.5.2",
     "license-checker-rseidelsohn": "^5.0.1",
     "lit": "^3.3.3",
-    "postcss-lit": "^1.4.1",
+    "postcss-lit": "^1.4.2",
     "prettier": "^3.10.3",
     "stylelint": "^18.1.0",
     "stylelint-config-standard": "^41.0.0",
