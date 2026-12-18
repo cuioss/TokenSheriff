@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySession;
 import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySubject;
 import de.cuioss.sheriff.token.session.SessionCapacityExceededException;
 import de.cuioss.sheriff.token.session.SessionConfiguration;
+import de.cuioss.sheriff.token.session.SessionEndCause;
 import de.cuioss.sheriff.token.session.SessionHandle;
 import de.cuioss.sheriff.token.session.SessionRecord;
 import de.cuioss.tools.logging.CuiLogger;
@@ -86,13 +87,16 @@ import java.util.function.Supplier;
  * as gone: they evict it and write nothing. Both keep the internal id, the creation order, the absolute
  * deadline and the last access, and neither creates a session.
  * <p>
- * <strong>Ended sessions are reported.</strong> Every way a session ends — {@link #end}, {@link #endAll},
- * the lazy eviction in {@link #resolve}, {@link #recordAccess}, {@link #reissue} and
- * {@link #replaceIfCurrent}, {@link #sweep}, and the bound handling of {@link #create} — reports its
- * internal id to the {@link SessionEndListener} exactly once, after the store monitor has been left, on the
- * thread whose operation ended it, also when the operation then throws. A replace or a re-issue ends at
- * most its own session, when it finds it expired. A successful replace, a successful re-issue and a
- * recorded access report nothing for their own session: it lives on.
+ * <strong>Ended sessions are reported.</strong> Every way a session ends reports the entry it held and the
+ * cause of the end to the {@link SessionEndListener} exactly once, after the store monitor has been left, on
+ * the thread whose operation ended it, also when the operation then throws: {@link #end} reports the cause
+ * its caller names, {@link #endAll} reports {@link SessionEndCause#BACK_CHANNEL}; the lazy eviction in
+ * {@link #resolve}, {@link #recordAccess}, {@link #reissue} and {@link #replaceIfCurrent}, {@link #sweep},
+ * the reclaiming sweep of {@link #create} at the total bound and the expired sessions its per-subject bound
+ * step drops report {@link SessionEndCause#EXPIRY}; the live sessions that step ends report
+ * {@link SessionEndCause#BOUND}. A replace or a re-issue ends at most its own session, when it finds it
+ * expired. A successful replace, a successful re-issue and a recorded access report nothing for their own
+ * session: it lives on.
  * <p>
  * <strong>Thread safety.</strong> One monitor — the store instance — guards the primary map, the handle
  * map and every index, so every bound check, sweep, insert, eviction, compare-and-set, re-issue, recorded
@@ -134,12 +138,13 @@ public final class InMemorySessionStore {
      * The sessions the operation in progress has ended and not yet reported; filled and drained under the
      * store monitor, so it is empty whenever the monitor is free.
      */
-    private final List<String> endedSessions = new ArrayList<>();
+    private final List<EndedSession> endedSessions = new ArrayList<>();
 
     /**
      * @param configuration      the limits the store enforces, never {@code null}
-     * @param sessionEndListener told of every session the store ends, after the store monitor has been
-     *                           left; it must not call back into the store and must not throw
+     * @param sessionEndListener told of every session the store ends and of the cause, after the store
+     *                           monitor has been left; it must not call back into the store and must not
+     *                           throw
      */
     public InMemorySessionStore(SessionConfiguration configuration, SessionEndListener sessionEndListener) {
         Objects.requireNonNull(configuration, "configuration must not be null");
@@ -233,7 +238,7 @@ public final class InMemorySessionStore {
             // Every indexed id is held: the index is maintained by the same seam as the primary map.
             SessionEntry entry = byId.get(internalSessionId);
             if (entry.isExpiredAt(now, idleTimeout)) {
-                endInternal(internalSessionId);
+                endInternal(internalSessionId, SessionEndCause.EXPIRY);
             } else {
                 live.add(entry);
             }
@@ -242,7 +247,7 @@ public final class InMemorySessionStore {
         int surplus = live.size() - maxSessionsPerSubject + 1;
         for (int index = 0; index < surplus; index++) {
             String evicted = live.get(index).internalSessionId();
-            endInternal(evicted);
+            endInternal(evicted, SessionEndCause.BOUND);
             LOGGER.info(SessionLogMessages.INFO.SESSION_ENDED_AT_SUBJECT_BOUND, SessionLogMessages.mask(evicted),
                     maxSessionsPerSubject);
         }
@@ -266,7 +271,7 @@ public final class InMemorySessionStore {
             // Every registered handle names a held session: store() and removeInternal() change both maps together.
             SessionEntry entry = byId.get(internalSessionId);
             if (entry.isExpiredAt(now, idleTimeout)) {
-                endInternal(entry.internalSessionId());
+                endInternal(entry.internalSessionId(), SessionEndCause.EXPIRY);
                 return Optional.empty();
             }
             return Optional.of(entry);
@@ -332,7 +337,7 @@ public final class InMemorySessionStore {
                 return false;
             }
             if (entry.isExpiredAt(now, idleTimeout)) {
-                endInternal(internalSessionId);
+                endInternal(internalSessionId, SessionEndCause.EXPIRY);
                 return false;
             }
             requireSameIdentity(entry.sessionRecord(), replacement);
@@ -369,7 +374,7 @@ public final class InMemorySessionStore {
             }
             SessionEntry entry = byId.get(internalSessionId);
             if (entry.isExpiredAt(now, idleTimeout)) {
-                endInternal(internalSessionId);
+                endInternal(internalSessionId, SessionEndCause.EXPIRY);
                 return false;
             }
             if (now.isAfter(entry.lastAccess())) {
@@ -411,7 +416,7 @@ public final class InMemorySessionStore {
                 return ReplaceOutcome.ABSENT;
             }
             if (entry.isExpiredAt(now, idleTimeout)) {
-                endInternal(internalSessionId);
+                endInternal(internalSessionId, SessionEndCause.EXPIRY);
                 return ReplaceOutcome.ABSENT;
             }
             requireSameIdentity(entry.sessionRecord(), replacement);
@@ -450,26 +455,29 @@ public final class InMemorySessionStore {
     }
 
     /**
-     * Ends one session.
+     * Ends one session and reports it with {@code cause}.
      *
      * @param internalSessionId the session's internal id, never {@code null}
+     * @param cause             why the session ends, never {@code null}
      * @return the entry that was held, or empty when the session was not held
      */
-    public Optional<SessionEntry> end(String internalSessionId) {
+    public Optional<SessionEntry> end(String internalSessionId, SessionEndCause cause) {
         Objects.requireNonNull(internalSessionId, INTERNAL_SESSION_ID_REQUIRED);
+        Objects.requireNonNull(cause, "cause must not be null");
         return announcingEnds(() -> {
             SessionEntry entry = byId.get(internalSessionId);
             if (entry == null) {
                 return Optional.empty();
             }
-            endInternal(internalSessionId);
+            endInternal(internalSessionId, cause);
             return Optional.of(entry);
         });
     }
 
     /**
      * Ends every session a back-channel logout selector names: the sessions of the issuer's {@code sid}
-     * for {@code BySession}, the sessions of the issuer's {@code sub} for {@code BySubject}.
+     * for {@code BySession}, the sessions of the issuer's {@code sub} for {@code BySubject}. Each is
+     * reported with {@link SessionEndCause#BACK_CHANNEL}.
      *
      * @param selector the selector, never {@code null}
      * @return the number of sessions ended
@@ -485,13 +493,13 @@ public final class InMemorySessionStore {
                 return 0;
             }
             List<String> snapshot = List.copyOf(internalIds);
-            snapshot.forEach(this::endInternal);
+            snapshot.forEach(internalSessionId -> endInternal(internalSessionId, SessionEndCause.BACK_CHANNEL));
             return snapshot.size();
         });
     }
 
     /**
-     * Ends every session expired at {@code now}.
+     * Ends every session expired at {@code now}; each is reported with {@link SessionEndCause#EXPIRY}.
      *
      * @param now the instant to evaluate the deadlines at, never {@code null}
      * @return the number of sessions ended
@@ -507,7 +515,7 @@ public final class InMemorySessionStore {
                 .filter(entry -> entry.isExpiredAt(now, idleTimeout))
                 .map(SessionEntry::internalSessionId)
                 .toList();
-        expired.forEach(this::endInternal);
+        expired.forEach(internalSessionId -> endInternal(internalSessionId, SessionEndCause.EXPIRY));
         return expired.size();
     }
 
@@ -532,10 +540,10 @@ public final class InMemorySessionStore {
 
     /**
      * Runs {@code underMonitor} under the store monitor and, after the monitor has been left, reports
-     * every session that operation ended to the listener — also when the operation throws.
+     * every session that operation ended, with its cause, to the listener — also when the operation throws.
      */
     private <T> T announcingEnds(Supplier<T> underMonitor) {
-        List<String> ended = new ArrayList<>();
+        List<EndedSession> ended = new ArrayList<>();
         try {
             synchronized (this) {
                 try {
@@ -546,7 +554,7 @@ public final class InMemorySessionStore {
                 }
             }
         } finally {
-            ended.forEach(sessionEndListener::sessionEnded);
+            ended.forEach(endedSession -> sessionEndListener.sessionEnded(endedSession.entry(), endedSession.cause()));
         }
     }
 
@@ -571,12 +579,14 @@ public final class InMemorySessionStore {
     }
 
     /**
-     * Removes a session that has ended and notes it for the listener. Callers hold the store monitor.
+     * Removes a session that has ended and notes it, with its cause, for the listener. Callers hold the
+     * store monitor.
      */
-    private void endInternal(String internalSessionId) {
-        if (byId.containsKey(internalSessionId)) {
+    private void endInternal(String internalSessionId, SessionEndCause cause) {
+        SessionEntry entry = byId.get(internalSessionId);
+        if (entry != null) {
             removeInternal(internalSessionId);
-            endedSessions.add(internalSessionId);
+            endedSessions.add(new EndedSession(entry, cause));
         }
     }
 
@@ -651,6 +661,10 @@ public final class InMemorySessionStore {
 
         /** The session holds a record other than the basis; nothing was written. */
         SUPERSEDED
+    }
+
+    /** A session the operation in progress has ended: the entry it held and the cause of its end. */
+    private record EndedSession(SessionEntry entry, SessionEndCause cause) {
     }
 
     /** An index key: an issuer and a {@code sid} or a {@code sub} of that issuer. */

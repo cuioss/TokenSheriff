@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySession;
 import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySubject;
 import de.cuioss.sheriff.token.session.SessionCapacityExceededException;
 import de.cuioss.sheriff.token.session.SessionConfiguration;
+import de.cuioss.sheriff.token.session.SessionEndCause;
 import de.cuioss.sheriff.token.session.SessionHandle;
 import de.cuioss.sheriff.token.session.SessionRecord;
 import org.jspecify.annotations.Nullable;
@@ -34,6 +35,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -51,8 +53,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * changes the {@code sid}, and the refusal of a re-issue that would change the {@code sub}; the total bound,
  * which refuses a store full of live sessions and reclaims expired slots; the per-subject bound, which ends
  * the subject's session created first; handle re-issue, which keeps the session's identity; and the reports
- * to the {@link SessionEndListener}: every ended session exactly once, after the store monitor has been
- * left, and nothing for a write that keeps the session.
+ * to the {@link SessionEndListener}: every ended session exactly once and with the {@link SessionEndCause}
+ * of its end, after the store monitor has been left, and nothing for a write that keeps the session.
  * <p>
  * Every re-issue here names the record the session was created with and the generation of its first handle,
  * {@link #FIRST_GENERATION}, as its basis, unless the case is about a basis that no longer matches.
@@ -166,15 +168,17 @@ class InMemorySessionStoreTest {
             InMemorySessionStore store = unbounded();
             SessionHandle handle = create(store, "s1", sessionRecord("sub1", "sid1"), T0);
 
-            var first = store.end("s1");
-            var second = store.end("s1");
+            var first = store.end("s1", SessionEndCause.LOGOUT);
+            var second = store.end("s1", SessionEndCause.LOGOUT);
 
             assertAll("end",
                     () -> assertEquals("s1", first.orElseThrow().internalSessionId()),
                     () -> assertTrue(second.isEmpty(), "the session was already gone"),
                     () -> assertTrue(store.resolve(handle, T0).isEmpty()),
                     () -> assertFalse(store.isHeld("s1")),
-                    () -> assertEquals(0, store.size()));
+                    () -> assertEquals(0, store.size()),
+                    () -> assertEquals(List.of(new Report("s1", SessionEndCause.LOGOUT)), listener.reports(),
+                            "reported once, with the cause the caller named"));
         }
 
         @Test
@@ -187,9 +191,11 @@ class InMemorySessionStoreTest {
             assertTrue(store.reissue("s1", created, FIRST_GENERATION, replacement, SessionHandle.generate(random), T0),
                     "precondition");
 
-            SessionEntry ended = store.end("s1").orElseThrow();
+            SessionEntry ended = store.end("s1", SessionEndCause.REPLACED_BY_LOGIN).orElseThrow();
 
             assertEquals(replacement, ended.sessionRecord());
+            assertEquals(List.of(new Report("s1", SessionEndCause.REPLACED_BY_LOGIN)), listener.reports(),
+                    "end reports whatever cause its caller names");
         }
 
         @Test
@@ -236,7 +242,8 @@ class InMemorySessionStoreTest {
                             () -> store.reissue("s1", sessionRecord, FIRST_GENERATION, sessionRecord, null, T0)),
                     () -> assertThrows(NullPointerException.class,
                             () -> store.reissue("s1", sessionRecord, FIRST_GENERATION, sessionRecord, handle, null)),
-                    () -> assertThrows(NullPointerException.class, () -> store.end(null)),
+                    () -> assertThrows(NullPointerException.class, () -> store.end(null, SessionEndCause.LOGOUT)),
+                    () -> assertThrows(NullPointerException.class, () -> store.end("s1", null)),
                     () -> assertThrows(NullPointerException.class, () -> store.endAll(null)),
                     () -> assertThrows(NullPointerException.class, () -> store.sweep(null)),
                     () -> assertThrows(NullPointerException.class, () -> store.isHeld(null)));
@@ -295,7 +302,9 @@ class InMemorySessionStoreTest {
                     () -> assertTrue(store.resolve(second, T0).isEmpty()),
                     () -> assertTrue(store.resolve(unrelated, T0).isPresent(), "another sid is untouched"),
                     () -> assertTrue(store.resolve(foreign, T0).isPresent(), "the same sid of another issuer is untouched"),
-                    () -> assertEquals(0, store.endAll(new BySession(ISS, "sid-a")), "the index was cleaned"));
+                    () -> assertEquals(0, store.endAll(new BySession(ISS, "sid-a")), "the index was cleaned"),
+                    () -> assertEquals(List.of(new Report("s1", SessionEndCause.BACK_CHANNEL),
+                            new Report("s2", SessionEndCause.BACK_CHANNEL)), listener.sortedReports()));
         }
 
         @Test
@@ -312,7 +321,9 @@ class InMemorySessionStoreTest {
                     () -> assertEquals(2, ended),
                     () -> assertEquals(1, store.size()),
                     () -> assertTrue(store.resolve(unrelated, T0).isPresent(), "another subject is untouched"),
-                    () -> assertEquals(List.of(), store.findBySession(ISS, "sid1"), "the sid index went with it"));
+                    () -> assertEquals(List.of(), store.findBySession(ISS, "sid1"), "the sid index went with it"),
+                    () -> assertEquals(List.of(new Report("s1", SessionEndCause.BACK_CHANNEL),
+                            new Report("s2", SessionEndCause.BACK_CHANNEL)), listener.sortedReports()));
         }
 
         @Test
@@ -404,8 +415,9 @@ class InMemorySessionStoreTest {
             assertAll("reclaiming creation",
                     () -> assertEquals(1, store.size(), "both expired sessions released their slots"),
                     () -> assertTrue(store.resolve(admitted, EXPIRY).isPresent()),
-                    () -> assertEquals(List.of("dead1", "dead2"), listener.ended().stream().sorted().toList(),
-                            "each expired session reported exactly once, in any order"));
+                    () -> assertEquals(List.of(new Report("dead1", SessionEndCause.EXPIRY),
+                            new Report("dead2", SessionEndCause.EXPIRY)), listener.sortedReports(),
+                            "each expired session reported exactly once, as expired, in any order"));
         }
 
         @Test
@@ -420,7 +432,7 @@ class InMemorySessionStoreTest {
             assertAll("partial reclaim",
                     () -> assertTrue(store.resolve(live, EXPIRY).isPresent()),
                     () -> assertEquals(2, store.size()),
-                    () -> assertEquals(List.of("dead"), listener.ended()));
+                    () -> assertEquals(List.of(new Report("dead", SessionEndCause.EXPIRY)), listener.reports()));
         }
 
         @Test
@@ -437,7 +449,9 @@ class InMemorySessionStoreTest {
                     () -> assertEquals(2, swept),
                     () -> assertEquals(1, store.size()),
                     () -> assertTrue(store.resolve(live, EXPIRY).isPresent()),
-                    () -> assertEquals(0, store.sweep(EXPIRY), "nothing is left to sweep"));
+                    () -> assertEquals(0, store.sweep(EXPIRY), "nothing is left to sweep"),
+                    () -> assertEquals(List.of(new Report("dead1", SessionEndCause.EXPIRY),
+                            new Report("dead2", SessionEndCause.EXPIRY)), listener.sortedReports()));
         }
 
         @Test
@@ -477,7 +491,7 @@ class InMemorySessionStoreTest {
                     () -> assertTrue(heldWhileExpired, "nothing has evicted it yet"),
                     () -> assertFalse(resolvedAtDeadline, "the deadline itself is expired"),
                     () -> assertFalse(store.isHeld("s1"), "the resolve evicted it"),
-                    () -> assertEquals(List.of("s1"), listener.ended()));
+                    () -> assertEquals(List.of(new Report("s1", SessionEndCause.EXPIRY)), listener.reports()));
         }
 
         @Test
@@ -599,23 +613,28 @@ class InMemorySessionStoreTest {
         }
 
         static Stream<Arguments> endPaths() {
-            Consumer<InMemorySessionStore> byEnd = store -> store.end("s1");
+            Consumer<InMemorySessionStore> byEnd = store -> store.end("s1", SessionEndCause.LOGOUT);
             Consumer<InMemorySessionStore> bySid = store -> store.endAll(new BySession(ISS, "sid1"));
             Consumer<InMemorySessionStore> bySub = store -> store.endAll(new BySubject(ISS, "sub1"));
             Consumer<InMemorySessionStore> bySweep = store -> store.sweep(EXPIRY);
-            return Stream.of(Arguments.of("end", byEnd), Arguments.of("endAll by sid", bySid),
-                    Arguments.of("endAll by sub", bySub), Arguments.of("sweep", bySweep));
+            return Stream.of(Arguments.of("end", byEnd, SessionEndCause.LOGOUT),
+                    Arguments.of("endAll by sid", bySid, SessionEndCause.BACK_CHANNEL),
+                    Arguments.of("endAll by sub", bySub, SessionEndCause.BACK_CHANNEL),
+                    Arguments.of("sweep", bySweep, SessionEndCause.EXPIRY));
         }
 
         @ParameterizedTest(name = "{0}")
         @MethodSource("endPaths")
         @DisplayName("Should release the handle together with the session, however the session ends")
-        void shouldReleaseHandleWithSession(String path, Consumer<InMemorySessionStore> ending) {
+        void shouldReleaseHandleWithSession(String path, Consumer<InMemorySessionStore> ending,
+                SessionEndCause expectedCause) {
             InMemorySessionStore store = unbounded();
             SessionHandle handle = create(store, "s1", sessionRecord("sub1", "sid1"), T0);
 
             ending.accept(store);
 
+            assertEquals(List.of(new Report("s1", expectedCause)), listener.reports(),
+                    () -> path + " reports the session once, with its cause");
             assertTrue(store.resolve(handle, LATER).isEmpty(), () -> "the handle resolves nothing after " + path);
             assertDoesNotThrow(() -> store.create("other", sessionRecord("sub2", null), handle, LATER),
                     () -> path + " left no handle behind");
@@ -638,7 +657,7 @@ class InMemorySessionStoreTest {
                     });
                     Future<?> end = executor.submit(() -> {
                         start.await(5, TimeUnit.SECONDS);
-                        return store.end("s1");
+                        return store.end("s1", SessionEndCause.LOGOUT);
                     });
                     reissue.get(5, TimeUnit.SECONDS);
                     end.get(5, TimeUnit.SECONDS);
@@ -669,7 +688,7 @@ class InMemorySessionStoreTest {
                     () -> assertTrue(store.resolve(first, T0.plusSeconds(3)).isEmpty()),
                     () -> assertTrue(store.resolve(second, T0.plusSeconds(3)).isPresent()),
                     () -> assertTrue(store.resolve(third, T0.plusSeconds(3)).isPresent()),
-                    () -> assertEquals(List.of("s1"), listener.ended()));
+                    () -> assertEquals(List.of(new Report("s1", SessionEndCause.BOUND)), listener.reports()));
         }
 
         @Test
@@ -690,7 +709,7 @@ class InMemorySessionStoreTest {
                     () -> assertTrue(store.resolve(reissued, T0.plusSeconds(4)).isEmpty(), "s1 was still created first"),
                     () -> assertTrue(store.resolve(second, T0.plusSeconds(4)).isPresent()),
                     () -> assertEquals(List.of(), store.findBySession(ISS, "sid1"), "its index entries went with it"),
-                    () -> assertEquals(List.of("s1"), listener.ended()));
+                    () -> assertEquals(List.of(new Report("s1", SessionEndCause.BOUND)), listener.reports()));
         }
 
         @Test
@@ -706,7 +725,8 @@ class InMemorySessionStoreTest {
                     () -> assertTrue(store.resolve(live, EXPIRY).isPresent()),
                     () -> assertTrue(store.resolve(created, EXPIRY).isPresent()),
                     () -> assertEquals(2, store.size()),
-                    () -> assertEquals(List.of("dead"), listener.ended()));
+                    () -> assertEquals(List.of(new Report("dead", SessionEndCause.EXPIRY)), listener.reports(),
+                            "an expired session the bound step drops is reported as expired, not as bound"));
         }
 
         @Test
@@ -722,7 +742,7 @@ class InMemorySessionStoreTest {
             assertAll("bound per (iss, sub)",
                     () -> assertTrue(store.resolve(otherSubject, T0.plusSeconds(2)).isPresent()),
                     () -> assertTrue(store.resolve(otherIssuer, T0.plusSeconds(2)).isPresent()),
-                    () -> assertEquals(List.of("a1"), listener.ended()));
+                    () -> assertEquals(List.of(new Report("a1", SessionEndCause.BOUND)), listener.reports()));
         }
 
         @Test
@@ -736,7 +756,7 @@ class InMemorySessionStoreTest {
 
             assertTrue(store.resolve(third, T0.plusSeconds(3)).isPresent());
             assertEquals(2, store.size());
-            assertEquals(List.of("s1"), listener.ended());
+            assertEquals(List.of(new Report("s1", SessionEndCause.BOUND)), listener.reports());
         }
 
         @Test
@@ -764,12 +784,12 @@ class InMemorySessionStoreTest {
     class EndReports {
 
         @Test
-        @DisplayName("Should report every ending path exactly once, with the internal id")
+        @DisplayName("Should report every ending path exactly once, with the internal id and the cause")
         void shouldReportEveryPathOnce() {
             InMemorySessionStore store = store(3, 1);
             create(store, "by-end", sessionRecord("sub1", null), LATER);
-            store.end("by-end");
-            store.end("by-end");
+            store.end("by-end", SessionEndCause.LOGOUT);
+            store.end("by-end", SessionEndCause.LOGOUT);
             create(store, "by-sid", sessionRecord("sub2", "sid2"), LATER);
             store.endAll(new BySession(ISS, "sid2"));
             create(store, "by-sub", sessionRecord("sub3", null), LATER);
@@ -784,9 +804,15 @@ class InMemorySessionStoreTest {
             create(store, "filler2", sessionRecord("sub8", null), LATER);
             create(store, "reclaiming", sessionRecord("sub9", null), EXPIRY);
 
-            assertEquals(List.of("by-end", "by-sid", "by-sub", "lazy", "swept", "older", "filler1"),
-                    listener.ended(), "end, endAll by sid and by sub, lazy eviction, sweep, per-subject and "
-                    + "creation sweep each report their session once");
+            assertEquals(List.of(new Report("by-end", SessionEndCause.LOGOUT),
+                    new Report("by-sid", SessionEndCause.BACK_CHANNEL),
+                    new Report("by-sub", SessionEndCause.BACK_CHANNEL),
+                    new Report("lazy", SessionEndCause.EXPIRY),
+                    new Report("swept", SessionEndCause.EXPIRY),
+                    new Report("older", SessionEndCause.BOUND),
+                    new Report("filler1", SessionEndCause.EXPIRY)),
+                    listener.reports(), "end, endAll by sid and by sub, lazy eviction, sweep, per-subject and "
+                    + "creation sweep each report their session once, with the cause of that path");
         }
 
         @Test
@@ -794,7 +820,7 @@ class InMemorySessionStoreTest {
         void shouldReportOutsideTheMonitor() {
             InMemorySessionStore store = store(2, 1);
             create(store, "by-end", sessionRecord("sub1", null), LATER);
-            store.end("by-end");
+            store.end("by-end", SessionEndCause.LOGOUT);
             create(store, "by-sid", sessionRecord("sub2", "sid2"), LATER);
             store.endAll(new BySession(ISS, "sid2"));
             SessionHandle lazy = create(store, "lazy", sessionRecord("sub3", null), T0);
@@ -834,7 +860,7 @@ class InMemorySessionStoreTest {
         void shouldReportNothingForUnknownSession() {
             InMemorySessionStore store = unbounded();
 
-            store.end("unknown");
+            store.end("unknown", SessionEndCause.LOGOUT);
             store.endAll(new BySession(ISS, "unknown"));
             store.endAll(new BySubject(ISS, "unknown"));
             store.sweep(EXPIRY);
@@ -863,13 +889,17 @@ class InMemorySessionStoreTest {
         }
     }
 
+    /** One report a store made: the internal id of the ended session and the cause of its end. */
+    private record Report(String internalSessionId, SessionEndCause cause) {
+    }
+
     /**
-     * Records the internal ids a store reports as ended and, for each report, whether the reporting thread
-     * held the store monitor at that moment.
+     * Records the internal id and the cause of every session a store reports as ended and, for each report,
+     * whether the reporting thread held the store monitor at that moment.
      */
     private static final class RecordingListener implements SessionEndListener {
 
-        private final List<String> ended = Collections.synchronizedList(new ArrayList<>());
+        private final List<Report> reports = Collections.synchronizedList(new ArrayList<>());
         private @Nullable InMemorySessionStore observed;
         private int callsUnderMonitor;
 
@@ -878,15 +908,28 @@ class InMemorySessionStoreTest {
         }
 
         @Override
-        public void sessionEnded(String internalSessionId) {
-            ended.add(internalSessionId);
+        public void sessionEnded(SessionEntry ended, SessionEndCause cause) {
+            reports.add(new Report(ended.internalSessionId(), cause));
             if (observed != null && Thread.holdsLock(observed)) {
                 callsUnderMonitor++;
             }
         }
 
+        /** @return the internal ids of the ended sessions, in report order */
         List<String> ended() {
-            return List.copyOf(ended);
+            return reports().stream().map(Report::internalSessionId).toList();
+        }
+
+        /** @return every report, in report order */
+        List<Report> reports() {
+            synchronized (reports) {
+                return List.copyOf(reports);
+            }
+        }
+
+        /** @return every report, ordered by internal id, for paths that report in no fixed order */
+        List<Report> sortedReports() {
+            return reports().stream().sorted(Comparator.comparing(Report::internalSessionId)).toList();
         }
 
         int callsUnderMonitor() {

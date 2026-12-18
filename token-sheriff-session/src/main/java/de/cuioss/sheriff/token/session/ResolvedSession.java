@@ -25,9 +25,9 @@ import java.util.Objects;
  * The snapshot carries the session's {@link SessionRecord} — the basis a later
  * {@link SessionBinding#persist(ResolvedSession, SessionRecord) persist} compares the stored record
  * against — and both deadlines as they stood at resolve time. It carries no token, no handle and no
- * internal session id: the binding that resolved it finds the session again through a reference that is
- * meaningful to that binding only, so a snapshot handed to another binding is refused rather than
- * applied to an unrelated session.
+ * internal session id: the binding that resolved it finds the session again through its
+ * {@link #sessionReference() reference}, which is meaningful to that binding only, so a snapshot handed to
+ * another binding is refused rather than applied to an unrelated session.
  * <p>
  * A snapshot is also tied to the handle the session was resolved under: once a
  * {@link SessionBinding#reissue(ResolvedSession, SessionRecord) reissue} has retired that handle, the
@@ -87,8 +87,17 @@ public final class ResolvedSession {
         return resolvedBy;
     }
 
-    /** @return the reference by which the resolving binding finds the session again */
-    long sessionReference() {
+    /**
+     * The stable, non-secret reference of the session: the same value the {@link SessionEndedEvent}
+     * published when the session ends carries, so a caller can match that event to what it attached to this
+     * snapshot. It stays the same for the session's life — a
+     * {@link SessionBinding#reissue(ResolvedSession, SessionRecord) reissue} does not change it — and two
+     * sessions have different references even when their records are equal. It is neither the session's
+     * handle nor its internal session id, and knowing it grants no access to the session.
+     *
+     * @return the session's reference; the resolving binding also finds the session again by it
+     */
+    public long sessionReference() {
         return sessionReference;
     }
 

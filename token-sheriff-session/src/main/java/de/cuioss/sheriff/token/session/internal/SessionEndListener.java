@@ -15,17 +15,24 @@
  */
 package de.cuioss.sheriff.token.session.internal;
 
+import de.cuioss.sheriff.token.session.SessionEndCause;
+
 /**
- * Told when the {@link InMemorySessionStore} has ended a session — the session was ended explicitly or
- * by a logout selector, it expired and was evicted or swept, or it was ended to make room under the
- * per-subject bound. A write that replaces a session's record or re-issues its handle is <em>not</em> an
- * end of that session: it lives on under the same internal id and no call is made for it.
+ * Told when the {@link InMemorySessionStore} has ended a session, with the cause of the end — the session
+ * was ended explicitly or by a logout selector, it expired and was evicted or swept, or it was ended to
+ * make room under the per-subject bound. A write that replaces a session's record or re-issues its handle
+ * is <em>not</em> an end of that session: it lives on under the same internal id and no call is made for
+ * it.
+ * <p>
+ * This is the single seam the session layer learns of ended sessions through: the binding clears the
+ * ended session's tokens from it and feeds the public session-ended event from it.
  * <p>
  * <strong>Calling contract.</strong> The store calls the listener after it has left its monitor, on the
  * thread whose operation ended the session, exactly once per ended session — also when that operation
  * then fails, such as a re-issue that evicted an expired session and then found its new handle already
- * held by another session. An implementation may therefore take locks of its own and call the client engine, but it must not call
- * back into the store and must not throw: the thread is the one serving a login, a logout or a sweep.
+ * held by another session. An implementation may therefore take locks of its own and call the client
+ * engine, but it must not call back into the store and must not throw: the thread is the one serving a
+ * login, a logout or a sweep.
  *
  * @since 1.0
  */
@@ -35,8 +42,9 @@ public interface SessionEndListener {
     /**
      * Reports one ended session.
      *
-     * @param internalSessionId the internal id of the session that ended, the key of its tokens in the
-     *                          client engine — never a handle
+     * @param ended the entry the session held when it ended; its internal id is the key of the session's
+     *              tokens in the client engine
+     * @param cause why the session ended, never {@code null}
      */
-    void sessionEnded(String internalSessionId);
+    void sessionEnded(SessionEntry ended, SessionEndCause cause);
 }

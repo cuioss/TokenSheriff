@@ -99,6 +99,18 @@ public final class SessionLogMessages {
                 .identifier(101)
                 .template("Clearing the tokens of ended session %s failed: %s")
                 .build();
+
+        /**
+         * Logged when a session-ended listener threw while it was told of an ended session. The session has
+         * ended all the same, the next listener is still told, and the operation that ended the session is
+         * unaffected. The first argument is the class name of the listener, the second the class name of the
+         * exception — never its message, which may carry the claims of the session.
+         */
+        public static final LogRecord SESSION_ENDED_LISTENER_FAILED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(102)
+                .template("A session-ended listener failed: %s threw %s")
+                .build();
     }
 
     /**

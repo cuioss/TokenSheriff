@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.session.internal;
 
 import de.cuioss.sheriff.token.session.SessionConfiguration;
+import de.cuioss.sheriff.token.session.SessionEndCause;
 import de.cuioss.sheriff.token.session.SessionHandle;
 import de.cuioss.sheriff.token.session.SessionRecord;
 import de.cuioss.sheriff.token.session.internal.InMemorySessionStore.ReplaceOutcome;
@@ -113,6 +114,7 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
                     () -> assertTrue(store.resolve(replacementHandle, T0).isEmpty(),
                             "no new handle was handed out"),
                     () -> assertEquals(List.of("s1"), listener.ended(), "reported once"),
+                    () -> assertEquals(List.of(SessionEndCause.EXPIRY), listener.causes(), "reported as expired"),
                     () -> assertEquals(0, listener.callsUnderMonitor()));
         }
 
@@ -129,6 +131,7 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
                     () -> assertEquals(ReplaceOutcome.ABSENT, outcome),
                     () -> assertFalse(store.isHeld("s1")),
                     () -> assertEquals(List.of("s1"), listener.ended(), "reported once"),
+                    () -> assertEquals(List.of(SessionEndCause.EXPIRY), listener.causes(), "reported as expired"),
                     () -> assertEquals(0, listener.callsUnderMonitor()));
         }
 
@@ -142,7 +145,8 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
 
             assertAll("expired wins over a stale basis",
                     () -> assertEquals(ReplaceOutcome.ABSENT, outcome),
-                    () -> assertEquals(List.of("s1"), listener.ended()));
+                    () -> assertEquals(List.of("s1"), listener.ended()),
+                    () -> assertEquals(List.of(SessionEndCause.EXPIRY), listener.causes()));
         }
 
         @Test
@@ -296,12 +300,13 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
     }
 
     /**
-     * Records the internal ids a store reports as ended and, for each report, whether the reporting thread
-     * held the store monitor at that moment.
+     * Records the internal id and the cause of every session a store reports as ended and, for each report,
+     * whether the reporting thread held the store monitor at that moment.
      */
     private static final class RecordingListener implements SessionEndListener {
 
         private final List<String> ended = Collections.synchronizedList(new ArrayList<>());
+        private final List<SessionEndCause> causes = Collections.synchronizedList(new ArrayList<>());
         private @Nullable InMemorySessionStore observed;
         private int callsUnderMonitor;
 
@@ -310,15 +315,22 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
         }
 
         @Override
-        public void sessionEnded(String internalSessionId) {
-            ended.add(internalSessionId);
+        public void sessionEnded(SessionEntry endedEntry, SessionEndCause cause) {
+            ended.add(endedEntry.internalSessionId());
+            causes.add(cause);
             if (observed != null && Thread.holdsLock(observed)) {
                 callsUnderMonitor++;
             }
         }
 
+        /** @return the internal ids of the ended sessions, in report order */
         List<String> ended() {
             return List.copyOf(ended);
+        }
+
+        /** @return the causes of the reported ends, in report order */
+        List<SessionEndCause> causes() {
+            return List.copyOf(causes);
         }
 
         int callsUnderMonitor() {

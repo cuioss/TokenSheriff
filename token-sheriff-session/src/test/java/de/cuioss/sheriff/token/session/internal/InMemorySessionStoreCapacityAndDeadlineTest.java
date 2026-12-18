@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.session.internal;
 
 import de.cuioss.sheriff.token.session.SessionConfiguration;
+import de.cuioss.sheriff.token.session.SessionEndCause;
 import de.cuioss.sheriff.token.session.SessionHandle;
 import de.cuioss.sheriff.token.session.SessionRecord;
 import org.junit.jupiter.api.DisplayName;
@@ -44,13 +45,17 @@ class InMemorySessionStoreCapacityAndDeadlineTest {
 
     private final SecureRandom random = new SecureRandom();
     private final List<String> ended = Collections.synchronizedList(new ArrayList<>());
+    private final List<SessionEndCause> causes = Collections.synchronizedList(new ArrayList<>());
 
     private InMemorySessionStore newStore(Duration lifetime, Duration idleTimeout, int maxSessions,
             int maxSessionsPerSubject) {
         return new InMemorySessionStore(SessionConfiguration.builder()
                 .lifetime(lifetime).idleTimeout(idleTimeout)
                 .maxSessions(maxSessions).maxSessionsPerSubject(maxSessionsPerSubject)
-                .build(), ended::add);
+                .build(), (entry, cause) -> {
+                    ended.add(entry.internalSessionId());
+                    causes.add(cause);
+                });
     }
 
     private static SessionRecord sessionRecord(String sub) {
@@ -80,7 +85,9 @@ class InMemorySessionStoreCapacityAndDeadlineTest {
                     () -> assertTrue(store.isHeld("s2"), "the new session is stored"),
                     () -> assertFalse(store.isHeld("s1"), "the subject's oldest session ends at its bound"),
                     () -> assertEquals(1, store.size()),
-                    () -> assertEquals(List.of("s1"), List.copyOf(ended), "the ended session is reported"));
+                    () -> assertEquals(List.of("s1"), List.copyOf(ended), "the ended session is reported"),
+                    () -> assertEquals(List.of(SessionEndCause.BOUND), List.copyOf(causes),
+                            "a live session ended at the per-subject bound"));
         }
 
         @Test
@@ -100,7 +107,9 @@ class InMemorySessionStoreCapacityAndDeadlineTest {
                     () -> assertTrue(store.isHeld("s2"), "the new session is stored"),
                     () -> assertFalse(store.isHeld("s1"), "the expired session is swept"),
                     () -> assertEquals(1, store.size()),
-                    () -> assertEquals(List.of("s1"), List.copyOf(ended), "the swept session is reported"));
+                    () -> assertEquals(List.of("s1"), List.copyOf(ended), "the swept session is reported"),
+                    () -> assertEquals(List.of(SessionEndCause.EXPIRY), List.copyOf(causes),
+                            "the sweep at the total bound reports an expiry"));
         }
 
         @Test
@@ -114,7 +123,8 @@ class InMemorySessionStoreCapacityAndDeadlineTest {
                     () -> assertTrue(store.resolve(handle, Instant.MAX.minusNanos(1)).isPresent(),
                             "live before Instant.MAX"),
                     () -> assertTrue(store.resolve(handle, Instant.MAX).isEmpty(), "expired at Instant.MAX"),
-                    () -> assertEquals(List.of("s1"), List.copyOf(ended)));
+                    () -> assertEquals(List.of("s1"), List.copyOf(ended)),
+                    () -> assertEquals(List.of(SessionEndCause.EXPIRY), List.copyOf(causes)));
         }
 
         @Test
@@ -189,7 +199,8 @@ class InMemorySessionStoreCapacityAndDeadlineTest {
 
             assertAll("absolute deadline still binds",
                     () -> assertTrue(store.resolve(handle, created.absoluteDeadline()).isEmpty()),
-                    () -> assertEquals(List.of("s1"), List.copyOf(ended)));
+                    () -> assertEquals(List.of("s1"), List.copyOf(ended)),
+                    () -> assertEquals(List.of(SessionEndCause.EXPIRY), List.copyOf(causes)));
         }
 
         @Test

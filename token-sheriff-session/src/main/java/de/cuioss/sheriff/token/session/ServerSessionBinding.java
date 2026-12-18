@@ -28,7 +28,9 @@ import org.jspecify.annotations.Nullable;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -75,6 +77,17 @@ import java.util.function.Supplier;
  * reentrantly. No path takes the session lock while holding the store monitor, no path takes a second
  * session lock while holding one, and no {@code TokenLifecycleManager} call runs under the store monitor,
  * so no lock cycle exists.
+ * <p>
+ * <strong>Session-ended events.</strong> After the tokens of an ended session were cleared — or clearing
+ * them failed — the binding publishes one {@link SessionEndedEvent} for that session to every
+ * {@link SessionEndedListener} it was constructed with, in order ({@code SESSION-7}). The event names the
+ * {@link SessionEndCause} and the session's {@link ResolvedSession#sessionReference() reference}, its
+ * position in the store's creation order. An end caused under a session lock is published only once the
+ * ending thread has released that lock, and every end is published outside the store monitor, so a listener
+ * that calls back into the binding takes no second session lock and no lock cycle opens. Each listener call
+ * is isolated: a {@link RuntimeException} is logged as {@code TokenSheriffSession-102}, the next listener is
+ * still called, and the result of the ending operation is unaffected. {@link #end} ends with
+ * {@link SessionEndCause#LOGOUT}, {@link #endAll} with {@link SessionEndCause#BACK_CHANNEL}.
  * <p>
  * <strong>Boot messages.</strong> Construction logs {@code TokenSheriffSession-1}: sessions are held in
  * this process only (ADR-0033 Q7). When the configured session totals of every binding constructed over
@@ -139,11 +152,27 @@ public final class ServerSessionBinding implements SessionBinding {
      */
     public ServerSessionBinding(SessionConfiguration configuration, TokenLifecycleManager tokenLifecycleManager,
             Clock clock) {
+        this(configuration, tokenLifecycleManager, clock, List.of());
+    }
+
+    /**
+     * Creates a binding on the given clock that tells the given listeners of every session it ends.
+     *
+     * @param configuration          the session limits, never {@code null}
+     * @param tokenLifecycleManager  the client engine holding the sessions' tokens, never {@code null}
+     * @param clock                  the clock every deadline is evaluated against, never {@code null}
+     * @param sessionEndedListeners  the listeners told of every ended session, in this order; the list is
+     *                               copied, never {@code null}, and holds no {@code null} element
+     * @throws NullPointerException if an argument is {@code null} or a listener is {@code null}
+     */
+    public ServerSessionBinding(SessionConfiguration configuration, TokenLifecycleManager tokenLifecycleManager,
+            Clock clock, List<SessionEndedListener> sessionEndedListeners) {
         Objects.requireNonNull(configuration, "configuration must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.idleTimeout = configuration.getIdleTimeout();
         this.tokenCustody = new TokenCustody(
-                Objects.requireNonNull(tokenLifecycleManager, "tokenLifecycleManager must not be null"));
+                Objects.requireNonNull(tokenLifecycleManager, "tokenLifecycleManager must not be null"),
+                List.copyOf(Objects.requireNonNull(sessionEndedListeners, "sessionEndedListeners must not be null")));
         this.sessionStore = new InMemorySessionStore(configuration, tokenCustody);
         LOGGER.info(SessionLogMessages.INFO.SESSIONS_PROCESS_LOCAL);
         long sharedTotal = registerSessionTotal(tokenLifecycleManager, configuration.getMaxSessions());
@@ -259,7 +288,8 @@ public final class ServerSessionBinding implements SessionBinding {
         // handle since the lookup above leaves the session to its new handle, and nothing is ended. A session
         // that expired since the lookup is evicted by the check and cleared under the same, reentrant, lock.
         return tokenCustody.underSessionLock(internalSessionId,
-                () -> stillNames(handle, internalSessionId) && sessionStore.end(internalSessionId).isPresent());
+                () -> stillNames(handle, internalSessionId)
+                        && sessionStore.end(internalSessionId, SessionEndCause.LOGOUT).isPresent());
     }
 
     @Override
@@ -330,10 +360,10 @@ public final class ServerSessionBinding implements SessionBinding {
     }
 
     /**
-     * Owns the sessions' token writes and clears: the striped session locks, the token write,
-     * and the {@link SessionEndListener} that clears the tokens of every ended session under the same lock.
-     * It holds no reference to the binding or the store, so the store can be built with it before the
-     * binding is complete.
+     * Owns the sessions' token writes and clears and the publication of their ends: the striped session
+     * locks, the token write, and the {@link SessionEndListener} that clears the tokens of every ended
+     * session under the same lock and then publishes its {@link SessionEndedEvent}. It holds no reference to
+     * the binding or the store, so the store can be built with it before the binding is complete.
      */
     private static final class TokenCustody implements SessionEndListener {
 
@@ -342,6 +372,7 @@ public final class ServerSessionBinding implements SessionBinding {
 
         private final ReentrantLock[] sessionLocks = new ReentrantLock[LOCK_STRIPES];
         private final TokenLifecycleManager tokenLifecycleManager;
+        private final List<SessionEndedListener> sessionEndedListeners;
 
         /**
          * The capture a {@link #capturingClears} on this thread fills. The store reports an end on the
@@ -350,19 +381,39 @@ public final class ServerSessionBinding implements SessionBinding {
          */
         private final ThreadLocal<@Nullable ClearCapture> pendingCapture = new ThreadLocal<>();
 
-        TokenCustody(TokenLifecycleManager tokenLifecycleManager) {
+        /**
+         * The events of the sessions ended on this thread while it runs an {@link #underSessionLock}, held
+         * back until that lock is released; {@code null} while the thread holds no session lock taken there.
+         */
+        private final ThreadLocal<@Nullable List<SessionEndedEvent>> deferredEvents = new ThreadLocal<>();
+
+        TokenCustody(TokenLifecycleManager tokenLifecycleManager, List<SessionEndedListener> sessionEndedListeners) {
             this.tokenLifecycleManager = tokenLifecycleManager;
+            this.sessionEndedListeners = sessionEndedListeners;
             for (int stripe = 0; stripe < LOCK_STRIPES; stripe++) {
                 sessionLocks[stripe] = new ReentrantLock();
             }
         }
 
+        /**
+         * Clears the ended session's tokens, offers the clear to the capture installed on this thread, and
+         * publishes the session's event — at once when this thread holds no session lock, otherwise once
+         * {@link #underSessionLock} has released it. The store calls this after it has left its monitor.
+         */
         @Override
-        public void sessionEnded(String internalSessionId) {
+        public void sessionEnded(SessionEntry ended, SessionEndCause cause) {
+            String internalSessionId = ended.internalSessionId();
             ClearOutcome cleared = clear(internalSessionId);
             ClearCapture capture = pendingCapture.get();
             if (capture != null) {
                 capture.offer(internalSessionId, cleared);
+            }
+            SessionEndedEvent event = new SessionEndedEvent(ended.sessionRecord(), ended.creationOrder(), cause);
+            List<SessionEndedEvent> deferred = deferredEvents.get();
+            if (deferred != null) {
+                deferred.add(event);
+            } else {
+                publish(List.of(event));
             }
         }
 
@@ -370,14 +421,20 @@ public final class ServerSessionBinding implements SessionBinding {
          * Runs {@code ending} with {@code capture} installed on this thread, so the clear of every session
          * that operation ends is offered to it. {@code ending} may run one {@link #underSessionLock}; it is
          * installed before any lookup that can end the session, so an end reported by the lookup itself is
-         * captured too.
+         * captured too. A capture installed by an outer call on this thread — a listener that ends another
+         * session while an end is still in progress — is restored afterwards.
          */
         <T> T capturingClears(ClearCapture capture, Supplier<T> ending) {
+            ClearCapture outer = pendingCapture.get();
             pendingCapture.set(capture);
             try {
                 return ending.get();
             } finally {
-                pendingCapture.remove();
+                if (outer == null) {
+                    pendingCapture.remove();
+                } else {
+                    pendingCapture.set(outer);
+                }
             }
         }
 
@@ -385,15 +442,54 @@ public final class ServerSessionBinding implements SessionBinding {
          * Runs {@code action} under the session's lock — the lock every token write, every token clear,
          * every handle re-issue and every end by handle of that session takes. The only end such an action
          * causes is that session's own, so its clear takes the same lock again, reentrantly, on the same
-         * thread. Callers never nest this method.
+         * thread. The events of the sessions the action ends are published after the lock is released, so a
+         * listener that calls back into the binding takes no second session lock. Callers never nest this
+         * method; a nested call would publish with the outermost one.
          */
         <T> T underSessionLock(String internalSessionId, Supplier<T> action) {
+            if (deferredEvents.get() != null) {
+                return locked(internalSessionId, action);
+            }
+            List<SessionEndedEvent> deferred = new ArrayList<>();
+            deferredEvents.set(deferred);
+            try {
+                return locked(internalSessionId, action);
+            } finally {
+                deferredEvents.remove();
+                publish(deferred);
+            }
+        }
+
+        private <T> T locked(String internalSessionId, Supplier<T> action) {
             ReentrantLock lock = lockFor(internalSessionId);
             lock.lock();
             try {
                 return action.get();
             } finally {
                 lock.unlock();
+            }
+        }
+
+        /**
+         * Tells every listener, in order, of every event. Each call is isolated: a listener that throws is
+         * logged with its class name and the failure's class name — never the message, which may carry the
+         * session's claims — and the next listener is still called.
+         */
+        private void publish(List<SessionEndedEvent> events) {
+            for (SessionEndedEvent event : events) {
+                for (SessionEndedListener listener : sessionEndedListeners) {
+                    try {
+                        listener.sessionEnded(event);
+                    }
+                    // cui-rewrite:disable InvalidExceptionUsageRecipe
+                    catch (RuntimeException failure) {
+                        // Deliberate broad catch: a listener is consumer code, and its failure must neither
+                        // stop the next listener nor change the result of the operation that ended the
+                        // session.
+                        LOGGER.warn(SessionLogMessages.WARN.SESSION_ENDED_LISTENER_FAILED,
+                                listener.getClass().getName(), failure.getClass().getName());
+                    }
+                }
             }
         }
 
