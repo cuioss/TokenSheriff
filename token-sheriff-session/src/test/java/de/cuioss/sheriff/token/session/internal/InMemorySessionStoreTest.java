@@ -47,11 +47,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Pins the {@link InMemorySessionStore} ({@code SESSION-1}): creation, resolution by handle and ending;
- * the {@code (iss, sid)} and {@code (iss, sub)} logout indexes and their repair when a re-issue changes
- * either key; the total bound, which refuses a store full of live sessions and reclaims expired slots;
- * the per-subject bound, which ends the subject's session created first; handle re-issue, which keeps the
- * session's identity; and the reports to the {@link SessionEndListener}: every ended session exactly once,
- * after the store monitor has been left, and nothing for a write that keeps the session.
+ * the {@code (iss, sid)} and {@code (iss, sub)} logout indexes, the repair of the sid index when a re-issue
+ * changes the {@code sid}, and the refusal of a re-issue that would change the {@code sub}; the total bound,
+ * which refuses a store full of live sessions and reclaims expired slots; the per-subject bound, which ends
+ * the subject's session created first; handle re-issue, which keeps the session's identity; and the reports
+ * to the {@link SessionEndListener}: every ended session exactly once, after the store monitor has been
+ * left, and nothing for a write that keeps the session.
+ * <p>
+ * Every re-issue here names the record the session was created with and the generation of its first handle,
+ * {@link #FIRST_GENERATION}, as its basis, unless the case is about a basis that no longer matches.
  * <p>
  * Re-authored behavioural pins of API Sheriff's store test (its Lifecycle, BackChannel, Capacity,
  * HandleReissue, PerSubjectBound and EndReports groups), without its gateway fixtures or token fields. The
@@ -72,6 +76,8 @@ class InMemorySessionStoreTest {
     private static final String ISS = "https://issuer.example.com";
     private static final String OTHER_ISS = "https://other-issuer.example.com";
     private static final int NO_BOUND = 1_000;
+    /** The handle generation of a session that was never re-issued. */
+    private static final long FIRST_GENERATION = 0L;
 
     private final SecureRandom random = new SecureRandom();
     private final RecordingListener listener = new RecordingListener();
@@ -175,9 +181,11 @@ class InMemorySessionStoreTest {
         @DisplayName("Should hand back the record a re-issue stored, not the one the session was created with")
         void shouldHandBackRecordHeldAtEnd() {
             InMemorySessionStore store = unbounded();
-            create(store, "s1", sessionRecord("sub1", "sid1"), T0);
+            SessionRecord created = sessionRecord("sub1", "sid1");
+            create(store, "s1", created, T0);
             SessionRecord replacement = sessionRecord("sub1", "sid-stepped-up");
-            assertTrue(store.reissue("s1", replacement, SessionHandle.generate(random), T0), "precondition");
+            assertTrue(store.reissue("s1", created, FIRST_GENERATION, replacement, SessionHandle.generate(random), T0),
+                    "precondition");
 
             SessionEntry ended = store.end("s1").orElseThrow();
 
@@ -218,9 +226,16 @@ class InMemorySessionStoreTest {
                     () -> assertThrows(NullPointerException.class, () -> store.create("s1", sessionRecord, handle, null)),
                     () -> assertThrows(NullPointerException.class, () -> store.resolve(null, T0)),
                     () -> assertThrows(NullPointerException.class, () -> store.resolve(handle, null)),
-                    () -> assertThrows(NullPointerException.class, () -> store.reissue(null, sessionRecord, handle, T0)),
-                    () -> assertThrows(NullPointerException.class, () -> store.reissue("s1", null, handle, T0)),
-                    () -> assertThrows(NullPointerException.class, () -> store.reissue("s1", sessionRecord, null, T0)),
+                    () -> assertThrows(NullPointerException.class,
+                            () -> store.reissue(null, sessionRecord, FIRST_GENERATION, sessionRecord, handle, T0)),
+                    () -> assertThrows(NullPointerException.class,
+                            () -> store.reissue("s1", null, FIRST_GENERATION, sessionRecord, handle, T0)),
+                    () -> assertThrows(NullPointerException.class,
+                            () -> store.reissue("s1", sessionRecord, FIRST_GENERATION, null, handle, T0)),
+                    () -> assertThrows(NullPointerException.class,
+                            () -> store.reissue("s1", sessionRecord, FIRST_GENERATION, sessionRecord, null, T0)),
+                    () -> assertThrows(NullPointerException.class,
+                            () -> store.reissue("s1", sessionRecord, FIRST_GENERATION, sessionRecord, handle, null)),
                     () -> assertThrows(NullPointerException.class, () -> store.end(null)),
                     () -> assertThrows(NullPointerException.class, () -> store.endAll(null)),
                     () -> assertThrows(NullPointerException.class, () -> store.sweep(null)),
@@ -316,9 +331,11 @@ class InMemorySessionStoreTest {
         @DisplayName("Should repair the sid index when a re-issue changes the sid")
         void shouldRepairSidIndexOnReissue() {
             InMemorySessionStore store = unbounded();
-            create(store, "s1", sessionRecord("sub1", "old-sid"), T0);
+            SessionRecord created = sessionRecord("sub1", "old-sid");
+            create(store, "s1", created, T0);
             SessionHandle reissued = SessionHandle.generate(random);
-            assertTrue(store.reissue("s1", sessionRecord("sub1", "new-sid"), reissued, T0), "precondition");
+            assertTrue(store.reissue("s1", created, FIRST_GENERATION, sessionRecord("sub1", "new-sid"), reissued, T0),
+                    "precondition");
 
             int endedByStaleKey = store.endAll(new BySession(ISS, "old-sid"));
 
@@ -329,19 +346,24 @@ class InMemorySessionStoreTest {
         }
 
         @Test
-        @DisplayName("Should repair the subject index when a re-issue changes the subject")
-        void shouldRepairSubjectIndexOnReissue() {
+        @DisplayName("Should refuse a re-issue that changes the subject and keep the subject index")
+        void shouldRefuseSubjectChangeOnReissue() {
             InMemorySessionStore store = unbounded();
-            create(store, "s1", sessionRecord("old-sub", null), T0);
+            SessionRecord created = sessionRecord("old-sub", null);
+            SessionHandle original = create(store, "s1", created, T0);
+            SessionRecord otherSubject = sessionRecord("new-sub", null);
             SessionHandle reissued = SessionHandle.generate(random);
-            assertTrue(store.reissue("s1", sessionRecord("new-sub", null), reissued, T0), "precondition");
 
-            int endedByStaleKey = store.endAll(new BySubject(ISS, "old-sub"));
+            assertThrows(IllegalArgumentException.class,
+                    () -> store.reissue("s1", created, FIRST_GENERATION, otherSubject, reissued, T0));
 
-            assertAll("re-indexed by sub",
-                    () -> assertEquals(0, endedByStaleKey, "the previous subject no longer reaches the session"),
-                    () -> assertTrue(store.resolve(reissued, T0).isPresent()),
-                    () -> assertEquals(1, store.endAll(new BySubject(ISS, "new-sub")), "the new subject does"));
+            assertAll("nothing re-indexed",
+                    () -> assertEquals(created, store.resolve(original, T0).orElseThrow().sessionRecord(),
+                            "the record and the handle stay"),
+                    () -> assertTrue(store.resolve(reissued, T0).isEmpty(), "the refused handle resolves nothing"),
+                    () -> assertEquals(List.of("s1"), idsOf(store.findBySubject(ISS, "old-sub"))),
+                    () -> assertEquals(List.of(), store.findBySubject(ISS, "new-sub")),
+                    () -> assertEquals(List.of(), listener.ended()));
         }
     }
 
@@ -422,12 +444,13 @@ class InMemorySessionStoreTest {
         @DisplayName("Should admit a re-issue at the bound without sweeping")
         void shouldReissueAtTheBoundWithoutSweeping() {
             InMemorySessionStore store = store(2, NO_BOUND);
-            create(store, "s1", sessionRecord("sub1", null), LATER);
+            SessionRecord created = sessionRecord("sub1", null);
+            create(store, "s1", created, LATER);
             create(store, "dead", sessionRecord("sub2", null), T0);
 
             // At EXPIRY s1 is live and its neighbour has expired, so a sweep would show in the size.
-            boolean reissued = store.reissue("s1", sessionRecord("sub1", null), SessionHandle.generate(random),
-                    EXPIRY);
+            boolean reissued = store.reissue("s1", created, FIRST_GENERATION, sessionRecord("sub1", null),
+                    SessionHandle.generate(random), EXPIRY);
 
             assertTrue(reissued, "a re-issue consumes no slot");
             assertEquals(2, store.size(), "the expired neighbour still holds its slot");
@@ -488,7 +511,8 @@ class InMemorySessionStoreTest {
             SessionRecord replacement = sessionRecord("sub1", "sid1-stepped-up");
             SessionHandle reissued = SessionHandle.generate(random);
 
-            boolean result = store.reissue("s1", replacement, reissued, T0);
+            boolean result = store.reissue("s1", before.sessionRecord(), before.handleGeneration(), replacement,
+                    reissued, T0);
 
             SessionEntry after = store.resolve(reissued, LATER).orElseThrow();
             assertAll("re-issue",
@@ -499,6 +523,9 @@ class InMemorySessionStoreTest {
                     () -> assertEquals(before.creationOrder(), after.creationOrder()),
                     () -> assertEquals(before.absoluteDeadline(), after.absoluteDeadline()),
                     () -> assertEquals(before.lastAccess(), after.lastAccess(), "a re-issue is not an access"),
+                    () -> assertEquals(FIRST_GENERATION, before.handleGeneration()),
+                    () -> assertEquals(FIRST_GENERATION + 1, after.handleGeneration(),
+                            "the re-issue advanced the handle generation"),
                     () -> assertEquals(1, store.size()));
         }
 
@@ -506,10 +533,11 @@ class InMemorySessionStoreTest {
         @DisplayName("Should accept a re-issue under the handle the session already has")
         void shouldAcceptOwnHandle() {
             InMemorySessionStore store = unbounded();
-            SessionHandle handle = create(store, "s1", sessionRecord("sub1", null), T0);
+            SessionRecord created = sessionRecord("sub1", null);
+            SessionHandle handle = create(store, "s1", created, T0);
             SessionRecord replacement = sessionRecord("sub1", "sid1");
 
-            assertTrue(store.reissue("s1", replacement, handle, T0));
+            assertTrue(store.reissue("s1", created, FIRST_GENERATION, replacement, handle, T0));
 
             assertEquals(replacement, store.resolve(handle, T0).orElseThrow().sessionRecord());
         }
@@ -520,7 +548,9 @@ class InMemorySessionStoreTest {
             InMemorySessionStore store = unbounded();
             SessionHandle handle = SessionHandle.generate(random);
 
-            boolean reissued = store.reissue("absent", sessionRecord("sub1", "sid1"), handle, T0);
+            SessionRecord sessionRecord = sessionRecord("sub1", "sid1");
+
+            boolean reissued = store.reissue("absent", sessionRecord, FIRST_GENERATION, sessionRecord, handle, T0);
 
             assertAll("nothing written",
                     () -> assertFalse(reissued),
@@ -534,11 +564,12 @@ class InMemorySessionStoreTest {
         @DisplayName("Should not bring an ended session back through a re-issue in flight")
         void shouldNotResurrectEndedSession() {
             InMemorySessionStore store = unbounded();
-            create(store, "s1", sessionRecord("sub1", "sid1"), T0);
+            SessionRecord created = sessionRecord("sub1", "sid1");
+            create(store, "s1", created, T0);
             store.endAll(new BySession(ISS, "sid1"));
             SessionHandle reissued = SessionHandle.generate(random);
 
-            boolean result = store.reissue("s1", sessionRecord("sub1", "sid1"), reissued, T0);
+            boolean result = store.reissue("s1", created, FIRST_GENERATION, created, reissued, T0);
 
             assertFalse(result);
             assertEquals(0, store.size());
@@ -550,12 +581,14 @@ class InMemorySessionStoreTest {
         void shouldRefuseHandleOfAnotherSession() {
             InMemorySessionStore store = unbounded();
             SessionHandle first = create(store, "s1", sessionRecord("sub1", null), T0);
-            SessionHandle second = create(store, "s2", sessionRecord("sub2", null), T0);
+            SessionRecord secondRecord = sessionRecord("sub2", null);
+            SessionHandle second = create(store, "s2", secondRecord, T0);
             SessionRecord third = sessionRecord("sub3", null);
             SessionRecord replacement = sessionRecord("sub2", "sid2");
 
             assertThrows(IllegalStateException.class, () -> store.create("s3", third, first, T0));
-            assertThrows(IllegalStateException.class, () -> store.reissue("s2", replacement, first, T0));
+            assertThrows(IllegalStateException.class,
+                    () -> store.reissue("s2", secondRecord, FIRST_GENERATION, replacement, first, T0));
 
             assertAll("handles stay in force",
                     () -> assertEquals("s1", store.resolve(first, T0).orElseThrow().internalSessionId()),
@@ -601,7 +634,7 @@ class InMemorySessionStoreTest {
                     CyclicBarrier start = new CyclicBarrier(2);
                     Future<Boolean> reissue = executor.submit(() -> {
                         start.await(5, TimeUnit.SECONDS);
-                        return store.reissue("s1", contended, reissued, T0);
+                        return store.reissue("s1", contended, FIRST_GENERATION, contended, reissued, T0);
                     });
                     Future<?> end = executor.submit(() -> {
                         start.await(5, TimeUnit.SECONDS);
@@ -643,10 +676,12 @@ class InMemorySessionStoreTest {
         @DisplayName("Should choose by creation order, kept across a re-issue, not by recent use")
         void shouldChooseByCreationOrder() {
             InMemorySessionStore store = store(NO_BOUND, 2);
-            create(store, "s1", sessionRecord("sub", null), T0);
+            SessionRecord created = sessionRecord("sub", null);
+            create(store, "s1", created, T0);
             SessionHandle second = create(store, "s2", sessionRecord("sub", null), T0.plusSeconds(1));
             SessionHandle reissued = SessionHandle.generate(random);
-            assertTrue(store.reissue("s1", sessionRecord("sub", "sid1"), reissued, T0), "precondition: s1 re-issued last");
+            assertTrue(store.reissue("s1", created, FIRST_GENERATION, sessionRecord("sub", "sid1"), reissued, T0),
+                    "precondition: s1 re-issued last");
             assertTrue(store.recordAccess(reissued, T0.plusSeconds(2)), "precondition: s1 accessed last");
 
             create(store, "s3", sessionRecord("sub", null), T0.plusSeconds(3));
@@ -780,10 +815,11 @@ class InMemorySessionStoreTest {
         @DisplayName("Should report nothing for a write that keeps the session or a read")
         void shouldReportNothingWhileSessionLivesOn() {
             InMemorySessionStore store = store(NO_BOUND, 1);
-            SessionHandle handle = create(store, "s1", sessionRecord("sub1", "sid1"), T0);
+            SessionRecord created = sessionRecord("sub1", "sid1");
+            SessionHandle handle = create(store, "s1", created, T0);
             SessionHandle reissued = SessionHandle.generate(random);
 
-            store.reissue("s1", sessionRecord("sub1", "sid1"), reissued, T0);
+            store.reissue("s1", created, FIRST_GENERATION, created, reissued, T0);
             store.resolve(reissued, LATER);
             store.findBySession(ISS, "sid1");
             store.findBySubject(ISS, "sub1");

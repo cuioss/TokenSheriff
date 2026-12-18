@@ -37,19 +37,15 @@ import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -220,58 +216,6 @@ class ServerSessionBindingTest {
             }
             return last;
         }
-    }
-
-    /**
-     * A fixed UTC clock whose reads wait at a barrier while one is armed — so a test can hold two threads
-     * at the same point inside two binding calls and release them together.
-     */
-    static final class BarrierClock extends Clock {
-
-        private final Instant now;
-        private volatile @Nullable CyclicBarrier barrier;
-
-        BarrierClock(Instant now) {
-            this.now = now;
-        }
-
-        void arm(CyclicBarrier armed) {
-            barrier = armed;
-        }
-
-        void disarm() {
-            barrier = null;
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            throw new UnsupportedOperationException("fixed to UTC");
-        }
-
-        @Override
-        public Instant instant() {
-            CyclicBarrier armed = barrier;
-            if (armed != null) {
-                try {
-                    armed.await(10, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException("interrupted at the clock barrier", e);
-                } catch (BrokenBarrierException | TimeoutException e) {
-                    throw new IllegalStateException("the clock barrier did not trip", e);
-                }
-            }
-            return now;
-        }
-    }
-
-    /** A bound session with the subject it was bound for and the internal id its tokens are keyed by. */
-    record BoundSession(SessionHandle handle, String sub, String internalSessionId) {
     }
 
     @Nested
@@ -485,80 +429,6 @@ class ServerSessionBindingTest {
 
             assertTrue(binding.reissue(basis, sessionRecord("sub1", null)).isEmpty());
             assertTrue(binding.resolve(handle).isEmpty());
-        }
-
-        @Test
-        @DisplayName("Should complete two sub-changing re-issues that each end a session on the other's stripe")
-        void shouldNotDeadlockOnCrossStripeSubChangingReissues() throws Exception {
-            BarrierClock clock = new BarrierClock(CLOCK.instant());
-            ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.builder()
-                    .maxSessions(1_000).maxSessionsPerSubject(1).build(), tokenLifecycleManager, clock);
-            // Sessions are placed on stripes by their random internal ids; bind until two stripes hold two
-            // sessions each. Every subject holds one session, at its bound of one.
-            Map<Integer, List<BoundSession>> byStripe = new HashMap<>();
-            List<List<BoundSession>> shared = new ArrayList<>();
-            for (int index = 0; shared.size() < 2 && index < 1_000; index++) {
-                BoundSession bound = bindWithTokens(binding, "sub" + index);
-                List<BoundSession> onStripe = byStripe.computeIfAbsent(
-                        ServerSessionBinding.lockStripeOf(bound.internalSessionId()), unused -> new ArrayList<>());
-                onStripe.add(bound);
-                if (onStripe.size() == 2) {
-                    shared.add(onStripe);
-                }
-            }
-            assertEquals(2, shared.size(), "precondition: two stripes hold two sessions each");
-            // Stripe A holds the first re-issued session and the session the second re-issue ends; stripe B
-            // holds the second re-issued session and the session the first re-issue ends.
-            BoundSession first = shared.getFirst().getFirst();
-            BoundSession endedBySecond = shared.getFirst().get(1);
-            BoundSession second = shared.get(1).getFirst();
-            BoundSession endedByFirst = shared.get(1).get(1);
-            ResolvedSession firstBasis = binding.resolve(first.handle()).orElseThrow();
-            ResolvedSession secondBasis = binding.resolve(second.handle()).orElseThrow();
-            SessionRecord firstReplacement = sessionRecord(endedByFirst.sub(), null);
-            SessionRecord secondReplacement = sessionRecord(endedBySecond.sub(), null);
-            // Each re-issue reads the clock once, under its own session lock: both threads hold their own
-            // stripe when the barrier releases them, and each then ends a session on the other's stripe.
-            clock.arm(new CyclicBarrier(2));
-            ExecutorService executor = Executors.newFixedThreadPool(2);
-            try {
-                Future<Optional<SessionHandle>> firstReissue =
-                        executor.submit(() -> binding.reissue(firstBasis, firstReplacement));
-                Future<Optional<SessionHandle>> secondReissue =
-                        executor.submit(() -> binding.reissue(secondBasis, secondReplacement));
-                SessionHandle firstHandle = firstReissue.get(10, TimeUnit.SECONDS).orElseThrow();
-                SessionHandle secondHandle = secondReissue.get(10, TimeUnit.SECONDS).orElseThrow();
-                clock.disarm();
-
-                assertAll("both re-issues completed",
-                        () -> assertEquals(endedByFirst.sub(),
-                                binding.resolve(firstHandle).orElseThrow().sessionRecord().sub()),
-                        () -> assertEquals(endedBySecond.sub(),
-                                binding.resolve(secondHandle).orElseThrow().sessionRecord().sub()),
-                        () -> assertTrue(binding.resolve(endedByFirst.handle()).isEmpty()),
-                        () -> assertTrue(binding.resolve(endedBySecond.handle()).isEmpty()),
-                        () -> assertTrue(tokenStore.retrieve(endedByFirst.internalSessionId()).isEmpty(),
-                                "the ended session's tokens are cleared"),
-                        () -> assertTrue(tokenStore.retrieve(endedBySecond.internalSessionId()).isEmpty(),
-                                "the ended session's tokens are cleared"),
-                        () -> assertTrue(tokenStore.retrieve(first.internalSessionId()).isPresent(),
-                                "the re-issued session keeps its tokens"),
-                        () -> assertTrue(tokenStore.retrieve(second.internalSessionId()).isPresent(),
-                                "the re-issued session keeps its tokens"));
-            } finally {
-                executor.shutdownNow();
-            }
-        }
-
-        private BoundSession bindWithTokens(ServerSessionBinding binding, String sub) {
-            Set<String> before = Set.copyOf(tokenStore.storedIds);
-            SessionHandle handle = binding.bind(sessionRecord(sub, null));
-            assertTrue(binding.storeTokens(handle, token("at-" + sub)));
-            String internalSessionId = tokenStore.storedIds.stream()
-                    .filter(id -> !before.contains(id))
-                    .findFirst()
-                    .orElseThrow();
-            return new BoundSession(handle, sub, internalSessionId);
         }
     }
 

@@ -29,6 +29,11 @@ import java.util.Objects;
  * meaningful to that binding only, so a snapshot handed to another binding is refused rather than
  * applied to an unrelated session.
  * <p>
+ * A snapshot is also tied to the handle the session was resolved under: once a
+ * {@link SessionBinding#reissue(ResolvedSession, SessionRecord) reissue} has retired that handle, the
+ * snapshot can no longer re-issue, even when the re-issue kept the record. It can still
+ * {@link SessionBinding#persist(ResolvedSession, SessionRecord) persist}, which compares the record only.
+ * <p>
  * The deadlines do not move with the session: a {@link SessionBinding#recordAccess(SessionHandle)
  * recorded access} after the resolve moves the stored idle deadline, not the one in this snapshot.
  * <p>
@@ -43,14 +48,16 @@ public final class ResolvedSession {
     private final Instant idleDeadline;
     private final Object resolvedBy;
     private final long sessionReference;
+    private final long handleGeneration;
 
     ResolvedSession(SessionRecord sessionRecord, Instant absoluteDeadline, Instant idleDeadline, Object resolvedBy,
-            long sessionReference) {
+            long sessionReference, long handleGeneration) {
         this.sessionRecord = Objects.requireNonNull(sessionRecord, "sessionRecord must not be null");
         this.absoluteDeadline = Objects.requireNonNull(absoluteDeadline, "absoluteDeadline must not be null");
         this.idleDeadline = Objects.requireNonNull(idleDeadline, "idleDeadline must not be null");
         this.resolvedBy = Objects.requireNonNull(resolvedBy, "resolvedBy must not be null");
         this.sessionReference = sessionReference;
+        this.handleGeneration = handleGeneration;
     }
 
     /**
@@ -83,6 +90,11 @@ public final class ResolvedSession {
     /** @return the reference by which the resolving binding finds the session again */
     long sessionReference() {
         return sessionReference;
+    }
+
+    /** @return the generation of the handle the session was resolved under, the basis a re-issue compares */
+    long handleGeneration() {
+        return handleGeneration;
     }
 
     @Override

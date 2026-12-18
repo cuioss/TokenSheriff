@@ -30,6 +30,10 @@ import java.util.Optional;
  * the session ended since the caller resolved it, they write nothing and say so, so a refresh or a
  * step-up in flight during a logout cannot bring the session back.
  * <p>
+ * <strong>Fixed identity.</strong> A session's {@code iss} and {@code sub} are fixed for its life.
+ * {@link #persist} and {@link #reissue} refuse a replacement record that carries another {@code iss} or
+ * {@code sub}; another subject gets a session through {@link #bind} only.
+ * <p>
  * <strong>Two deadlines.</strong> A session expires at or after the earlier of its absolute deadline
  * (creation plus the configured lifetime) and its idle deadline (last recorded access plus the idle
  * timeout). {@link #resolve} enforces both and extends neither; only {@link #recordAccess} moves the idle
@@ -94,19 +98,29 @@ public interface SessionBinding {
      * @return {@link PersistOutcome#WRITTEN} when the replacement was written, {@link PersistOutcome#GONE}
      *         when the session has ended, {@link PersistOutcome#SUPERSEDED} when its record was replaced
      *         since the resolve
-     * @throws IllegalArgumentException if {@code basis} was resolved by another binding
+     * @throws IllegalArgumentException if {@code basis} was resolved by another binding, or if
+     *                                  {@code replacement} carries another {@code iss} or {@code sub} than
+     *                                  the live session; nothing is written then
      */
     PersistOutcome persist(ResolvedSession basis, SessionRecord replacement);
 
     /**
      * Replaces the session's record and hands out a new handle in one step — the write of a step-up. The
-     * replace checks presence only: it is never superseded. The session keeps its identity, its internal
-     * id, its deadlines and its last access, and the previous handle resolves nothing from then on.
+     * write is a compare-and-set: it happens only while the stored record still equals the one the caller
+     * resolved and the session still carries the handle the caller resolved it under. A basis whose record
+     * a {@link #persist} or another re-issue replaced since the resolve, and a snapshot taken under a handle
+     * a later re-issue retired — also when that re-issue kept the record — re-issue nothing. The session
+     * keeps its identity, its internal id, its deadlines and its last access, and the previous handle
+     * resolves nothing from then on.
      *
      * @param basis       the session as the caller resolved it from this binding, never {@code null}
      * @param replacement the record to hold from now on, never {@code null}
-     * @return the new handle, or empty when the session has ended; no handle is registered then
-     * @throws IllegalArgumentException if {@code basis} was resolved by another binding
+     * @return the new handle; empty when the session has ended, when its record was replaced since the
+     *         resolve, or when the handle {@code basis} was resolved under was retired — no handle is
+     *         registered then
+     * @throws IllegalArgumentException if {@code basis} was resolved by another binding, or if
+     *                                  {@code replacement} carries another {@code iss} or {@code sub} than
+     *                                  the live session; nothing is written then
      */
     Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement);
 

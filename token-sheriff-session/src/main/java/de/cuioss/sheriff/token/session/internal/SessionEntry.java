@@ -24,13 +24,15 @@ import java.util.Objects;
 /**
  * One session as the {@link InMemorySessionStore} holds it: the {@link SessionRecord} plus the
  * store-side state that is deliberately not a component of the record — the internal session id, the
- * digest of the current handle, the order in which the session was created, its absolute deadline and
- * its last access.
+ * digest of the current handle, the generation of that handle, the order in which the session was
+ * created, its absolute deadline and its last access.
  * <p>
- * An entry is immutable. A write that keeps the session — a handle re-issue, for example — stores a new
- * entry derived from the previous one, which keeps the internal id, the creation order, the absolute
- * deadline and the last access. An entry handed out by the store is therefore a consistent snapshot of
- * the session at the moment it was read.
+ * An entry is immutable. A write that keeps the session — a record replace, a handle re-issue or a
+ * recorded access — stores a new entry derived from the previous one, which keeps the internal id, the
+ * creation order and the absolute deadline. Only a handle re-issue advances the handle generation, so a
+ * snapshot taken under a handle that a later re-issue retired can be told apart from one taken under the
+ * current handle, even when the re-issue kept the record. An entry handed out by the store is therefore a
+ * consistent snapshot of the session at the moment it was read.
  * <p>
  * {@link #toString()} names neither the internal id nor the handle digest nor any claim value.
  *
@@ -41,15 +43,25 @@ public final class SessionEntry {
     private final String internalSessionId;
     private final SessionRecord sessionRecord;
     private final String handleDigest;
+    private final long handleGeneration;
     private final long creationOrder;
     private final Instant absoluteDeadline;
     private final Instant lastAccess;
 
+    /**
+     * Creates the entry of a new session: its first handle is generation {@code 0}.
+     */
     SessionEntry(String internalSessionId, SessionRecord sessionRecord, String handleDigest, long creationOrder,
             Instant absoluteDeadline, Instant lastAccess) {
+        this(internalSessionId, sessionRecord, handleDigest, 0L, creationOrder, absoluteDeadline, lastAccess);
+    }
+
+    private SessionEntry(String internalSessionId, SessionRecord sessionRecord, String handleDigest,
+            long handleGeneration, long creationOrder, Instant absoluteDeadline, Instant lastAccess) {
         this.internalSessionId = Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
         this.sessionRecord = Objects.requireNonNull(sessionRecord, "sessionRecord must not be null");
         this.handleDigest = Objects.requireNonNull(handleDigest, "handleDigest must not be null");
+        this.handleGeneration = handleGeneration;
         this.creationOrder = creationOrder;
         this.absoluteDeadline = Objects.requireNonNull(absoluteDeadline, "absoluteDeadline must not be null");
         this.lastAccess = Objects.requireNonNull(lastAccess, "lastAccess must not be null");
@@ -68,6 +80,14 @@ public final class SessionEntry {
      */
     public SessionRecord sessionRecord() {
         return sessionRecord;
+    }
+
+    /**
+     * @return the generation of the session's current handle: {@code 0} for the handle the session was
+     *         created with, advanced by one on every handle re-issue and by nothing else
+     */
+    public long handleGeneration() {
+        return handleGeneration;
     }
 
     /**
@@ -127,12 +147,31 @@ public final class SessionEntry {
     }
 
     /**
-     * @return a copy of this entry holding {@code replacement} under {@code newHandleDigest}, keeping the
+     * @return a copy of this entry holding {@code replacement}, keeping the handle and its generation, the
      *         internal id, the creation order, the absolute deadline and the last access
      */
+    SessionEntry replaced(SessionRecord replacement) {
+        return new SessionEntry(internalSessionId, replacement, handleDigest, handleGeneration, creationOrder,
+                absoluteDeadline, lastAccess);
+    }
+
+    /**
+     * @return a copy of this entry holding {@code replacement} under {@code newHandleDigest} as the next
+     *         handle generation, keeping the internal id, the creation order, the absolute deadline and the
+     *         last access
+     */
     SessionEntry reissued(SessionRecord replacement, String newHandleDigest) {
-        return new SessionEntry(internalSessionId, replacement, newHandleDigest, creationOrder, absoluteDeadline,
-                lastAccess);
+        return new SessionEntry(internalSessionId, replacement, newHandleDigest, handleGeneration + 1,
+                creationOrder, absoluteDeadline, lastAccess);
+    }
+
+    /**
+     * @return a copy of this entry whose last access is {@code access}, keeping everything else — the
+     *         handle generation included
+     */
+    SessionEntry accessed(Instant access) {
+        return new SessionEntry(internalSessionId, sessionRecord, handleDigest, handleGeneration, creationOrder,
+                absoluteDeadline, access);
     }
 
     @Override

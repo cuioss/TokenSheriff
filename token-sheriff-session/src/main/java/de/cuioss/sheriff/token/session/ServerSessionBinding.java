@@ -28,9 +28,7 @@ import org.jspecify.annotations.Nullable;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Base64;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -71,13 +69,12 @@ import java.util.function.Supplier;
  * <p>
  * <strong>Lock order.</strong> Token writes, re-issues and ends by handle take the session lock and then
  * the store monitor (for the handle check and the store operation, released before any token call); every
- * end leaves the store monitor before its report takes the session lock. A thread holds at most one
- * session lock at a time: an end reported while it holds a session lock is cleared under that lock,
- * reentrantly, only when the ended session shares its stripe; any other ended session — the new subject's
- * oldest session a {@code sub}-changing {@link #reissue} ends — is cleared after the re-issuing thread has
- * released its own lock. No path takes the session lock while holding the store monitor, no path takes a
- * second session lock while holding one, and no {@code TokenLifecycleManager} call runs under the store
- * monitor, so no lock cycle exists.
+ * end leaves the store monitor before its report takes the session lock. A session's {@code iss} and
+ * {@code sub} are fixed for its life, so a write that keeps a session ends no other session: every end an
+ * action under a session lock causes is that session's own, and its clear takes the same lock again,
+ * reentrantly. No path takes the session lock while holding the store monitor, no path takes a second
+ * session lock while holding one, and no {@code TokenLifecycleManager} call runs under the store monitor,
+ * so no lock cycle exists.
  * <p>
  * <strong>Boot messages.</strong> Construction logs {@code TokenSheriffSession-1}: sessions are held in
  * this process only (ADR-0033 Q7). When the configured session totals of every binding constructed over
@@ -215,13 +212,14 @@ public final class ServerSessionBinding implements SessionBinding {
         }
         String sessionId = internalSessionId.get();
         SessionHandle newHandle = SessionHandle.generate(secureRandom);
-        // Presence check, record replace and handle swap are one step in the store: a session ended since
-        // the lookup above is neither written back nor given a handle. The swap runs under the session lock,
-        // so a token write or an end that checked the previous handle completes before the handle changes,
-        // and one that checks after it finds the previous handle retired. Sessions a sub-changing re-issue
-        // ends on other stripes are cleared after this lock has been released.
+        // The compare against the basis record and handle generation, the record replace and the handle swap
+        // are one step in the store: a session ended since the lookup above, a basis a later write replaced
+        // and a snapshot whose handle a later re-issue retired are neither written back nor given a handle.
+        // The swap runs under the session lock, so a token write or an end that checked the previous handle
+        // completes before the handle changes, and one that checks after it finds the previous handle retired.
         boolean reissued = tokenCustody.underSessionLock(sessionId,
-                () -> sessionStore.reissue(sessionId, replacement, newHandle, clock.instant()));
+                () -> sessionStore.reissue(sessionId, basis.sessionRecord(), basis.handleGeneration(), replacement,
+                        newHandle, clock.instant()));
         return reissued ? Optional.of(newHandle) : Optional.empty();
     }
 
@@ -308,7 +306,7 @@ public final class ServerSessionBinding implements SessionBinding {
 
     private ResolvedSession snapshot(SessionEntry entry) {
         return new ResolvedSession(entry.sessionRecord(), entry.absoluteDeadline(), entry.idleDeadline(idleTimeout),
-                this, entry.creationOrder());
+                this, entry.creationOrder(), entry.handleGeneration());
     }
 
     /**
@@ -359,27 +357,8 @@ public final class ServerSessionBinding implements SessionBinding {
             }
         }
 
-        /**
-         * The ends reported while this thread runs an {@link #underSessionLock} action, for sessions whose
-         * stripe this thread does not hold; {@code null} outside such an action. They are cleared after
-         * the action's lock has been released, so a thread never takes a second stripe lock while it
-         * holds one.
-         */
-        private final ThreadLocal<@Nullable List<String>> deferredClears = new ThreadLocal<>();
-
         @Override
         public void sessionEnded(String internalSessionId) {
-            List<String> deferred = deferredClears.get();
-            if (deferred != null && !lockFor(internalSessionId).isHeldByCurrentThread()) {
-                // Another session's stripe: a sub-changing re-issue ended the new subject's oldest session.
-                // Taking that stripe here, inside our own, could cycle with a re-issue on the other stripe.
-                deferred.add(internalSessionId);
-                return;
-            }
-            clearAndOffer(internalSessionId);
-        }
-
-        private void clearAndOffer(String internalSessionId) {
             ClearOutcome cleared = clear(internalSessionId);
             ClearCapture capture = pendingCapture.get();
             if (capture != null) {
@@ -389,9 +368,9 @@ public final class ServerSessionBinding implements SessionBinding {
 
         /**
          * Runs {@code ending} with {@code capture} installed on this thread, so the clear of every session
-         * that operation ends — the deferred clears of {@link #underSessionLock} included — is offered to
-         * it. {@code ending} may run one {@link #underSessionLock}; it is installed before any lookup that
-         * can end the session, so an end reported by the lookup itself is captured too.
+         * that operation ends is offered to it. {@code ending} may run one {@link #underSessionLock}; it is
+         * installed before any lookup that can end the session, so an end reported by the lookup itself is
+         * captured too.
          */
         <T> T capturingClears(ClearCapture capture, Supplier<T> ending) {
             pendingCapture.set(capture);
@@ -404,24 +383,17 @@ public final class ServerSessionBinding implements SessionBinding {
 
         /**
          * Runs {@code action} under the session's lock — the lock every token write, every token clear,
-         * every handle re-issue and every end by handle of that session takes. The lock is reentrant, so
-         * an end the action causes on the same stripe clears under it on the same thread. An end the
-         * action causes on another stripe is cleared after the lock has been released, also when the
-         * action throws: the store removed that session before reporting it, so a token write for it
-         * either checked its handle first and is cleared now, or finds it gone and writes nothing.
-         * Callers never nest this method.
+         * every handle re-issue and every end by handle of that session takes. The only end such an action
+         * causes is that session's own, so its clear takes the same lock again, reentrantly, on the same
+         * thread. Callers never nest this method.
          */
         <T> T underSessionLock(String internalSessionId, Supplier<T> action) {
             ReentrantLock lock = lockFor(internalSessionId);
-            List<String> deferred = new ArrayList<>();
-            deferredClears.set(deferred);
             lock.lock();
             try {
                 return action.get();
             } finally {
                 lock.unlock();
-                deferredClears.remove();
-                deferred.forEach(this::clearAndOffer);
             }
         }
 
@@ -458,17 +430,10 @@ public final class ServerSessionBinding implements SessionBinding {
             }
         }
 
+        /** The lock of the session's stripe: one of the {@value #LOCK_STRIPES} fixed stripes. */
         private ReentrantLock lockFor(String internalSessionId) {
-            return sessionLocks[lockStripeOf(internalSessionId)];
+            return sessionLocks[Math.floorMod(internalSessionId.hashCode(), LOCK_STRIPES)];
         }
-    }
-
-    /**
-     * The session-lock stripe of an internal session id: one of the 64 fixed stripes. Package-visible so a
-     * test can place sessions on chosen stripes.
-     */
-    static int lockStripeOf(String internalSessionId) {
-        return Math.floorMod(internalSessionId.hashCode(), TokenCustody.LOCK_STRIPES);
     }
 
     /**
