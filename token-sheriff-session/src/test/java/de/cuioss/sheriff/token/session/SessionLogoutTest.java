@@ -162,7 +162,7 @@ class SessionLogoutTest {
                 () -> assertTrue(redirect.startsWith("https://issuer.example.com/logout?"), "to the end-session endpoint"),
                 () -> assertTrue(redirect.contains("state=" + state), "the redirect carries the state"),
                 () -> assertTrue(redirect.contains("post_logout_redirect_uri="
-                        + URLEncoder.encode(REGISTERED_REDIRECT, StandardCharsets.UTF_8)),
+                                + URLEncoder.encode(REGISTERED_REDIRECT, StandardCharsets.UTF_8)),
                         "the redirect carries the post-logout redirect URI"),
                 () -> assertEquals(List.of(SessionEndCause.LOGOUT), causes(), "the session ended once, by logout"));
     }
