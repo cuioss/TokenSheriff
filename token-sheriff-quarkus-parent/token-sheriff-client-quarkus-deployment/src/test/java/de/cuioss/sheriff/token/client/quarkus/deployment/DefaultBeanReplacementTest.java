@@ -19,7 +19,6 @@ import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.lifecycle.TokenStore;
-import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.arc.ClientProxy;
 import io.quarkus.test.QuarkusExtensionTest;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -56,7 +55,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code ClientConfiguration} for the lifecycle beans exercised here.
  */
 @Tag("quarkus-boot")
-@EnableTestLogger
 @DisplayName("Application TokenStore / RefreshScheduler beans replace the client defaults")
 class DefaultBeanReplacementTest {
 

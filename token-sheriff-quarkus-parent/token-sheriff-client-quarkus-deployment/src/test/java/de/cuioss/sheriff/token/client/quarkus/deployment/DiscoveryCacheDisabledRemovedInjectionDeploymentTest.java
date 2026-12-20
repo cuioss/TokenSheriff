@@ -16,7 +16,6 @@
 package de.cuioss.sheriff.token.client.quarkus.deployment;
 
 import de.cuioss.sheriff.token.client.discovery.CachingDiscoveryResolver;
-import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.arc.Arc;
 import io.quarkus.test.QuarkusExtensionTest;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -44,7 +43,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  * a nested class cannot be, so the control lives in that class.
  */
 @Tag("quarkus-boot")
-@EnableTestLogger
 @DisplayName("A removed CachingDiscoveryResolver injection point does not fail the start with the cache disabled")
 class DiscoveryCacheDisabledRemovedInjectionDeploymentTest {
 

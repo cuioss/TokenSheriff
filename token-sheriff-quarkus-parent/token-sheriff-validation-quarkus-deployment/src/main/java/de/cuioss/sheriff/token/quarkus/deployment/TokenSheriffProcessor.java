@@ -58,7 +58,7 @@ import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ServiceProviderBuildItem;
-import io.quarkus.devui.spi.JsonRPCProvidersBuildItem;
+import io.quarkus.devjsonrpc.spi.JsonRPCProvidersBuildItem;
 import io.quarkus.devui.spi.page.CardPageBuildItem;
 import io.quarkus.devui.spi.page.Page;
 import io.quarkus.resteasy.common.spi.ResteasyJaxrsProviderBuildItem;
@@ -191,6 +191,16 @@ public class TokenSheriffProcessor {
                 .methods(false)
                 .fields(true)
                 .constructors(false)
+                .build());
+
+        // JSON error body of the bearer token error responses. It is the entity of a JAX-RS
+        // Response, so Quarkus cannot infer its type for Jackson at build time, and the runtime jar
+        // is not indexed, so @RegisterForReflection on the record does not reach a native build.
+        // GraalVM needs the record's component accessors registered to serialize it.
+        reflectiveClasses.produce(ReflectiveClassBuildItem.builder(BearerTokenResponseFactory.ErrorEntity.class)
+                .methods(true)
+                .fields(true)
+                .constructors(true)
                 .build());
     }
 

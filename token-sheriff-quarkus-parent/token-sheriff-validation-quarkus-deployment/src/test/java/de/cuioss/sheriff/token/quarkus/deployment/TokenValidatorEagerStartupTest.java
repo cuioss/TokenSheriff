@@ -15,7 +15,6 @@
  */
 package de.cuioss.sheriff.token.quarkus.deployment;
 
-import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.test.QuarkusExtensionTest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -35,7 +34,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * </p>
  */
 @Tag("quarkus-boot")
-@EnableTestLogger
 @DisplayName("Eager TokenValidator startup fails on an invalid issuer configuration")
 class TokenValidatorEagerStartupTest {
 
