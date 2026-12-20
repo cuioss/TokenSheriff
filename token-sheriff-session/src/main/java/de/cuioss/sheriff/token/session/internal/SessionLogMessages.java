@@ -76,7 +76,7 @@ public final class SessionLogMessages {
         public static final LogRecord SESSION_ENDED_BY_REFRESH = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(3)
-                .template("Ended session %s: its refresh cleared its tokens")
+                .template("Ended session %s: a token refresh ended it")
                 .build();
     }
 

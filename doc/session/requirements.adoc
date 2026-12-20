@@ -117,7 +117,8 @@ handle. `persist` and `reissue` both refuse a replacement that changes `iss` or 
 
 Every way a session ends — an explicit end, a back-channel logout selection, expiry, the sweep, the
 per-subject bound, a login that replaces the presented session (xref:#SESSION-4[SESSION-4]) and a
-refused refresh that removed the session's tokens (xref:#SESSION-5[SESSION-5]) — MUST remove the session first and then clear its `TokenStore` entry and
+refresh that ends the session, because it removed the tokens or its new claims cannot be read
+(xref:#SESSION-5[SESSION-5]) — MUST remove the session first and then clear its `TokenStore` entry and
 rotation family through `TokenLifecycleManager.revokeAndClear` (ADR-0033 Q5). A token write for a
 session MUST go through the module, which writes only while the session is live, so a late write for
 an ended session leaves no `TokenStore` entry.

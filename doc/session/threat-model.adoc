@@ -172,8 +172,9 @@ threat depends on them and does not restate them.
 * *Expiry and eviction clear tokens locally only.* An expired, swept or bound-evicted session's
   tokens are removed from the `TokenStore` and their rotation family is dropped, but nothing is
   revoked at the authorization server. A copy of a token taken before the session ended stays usable
-  until it expires there. Revocation at the authorization server happens on one path only: the
-  RP-initiated logout of `SessionLogout`, which ends the session and then hands its tokens to the
+  until it expires there. The engine's refresh, which the module triggers, also attempts revocation for
+  some refused or unwritable refreshes (xref:../client/requirements.adoc#CLIENT-38[CLIENT-38]). The
+  module's own revocation happens on one path only: the RP-initiated logout of `SessionLogout`, which ends the session and then hands its tokens to the
   engine's `LogoutStep` (xref:../client/requirements.adoc#CLIENT-39[CLIENT-39],
   xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q2). That
   revocation is best effort: a failed request is logged by the engine and leaves the token live at the

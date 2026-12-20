@@ -44,8 +44,9 @@ import java.util.Optional;
  * <strong>Token custody.</strong> The session's tokens stay in the client engine's
  * {@code TokenLifecycleManager}, keyed by an internal session id that never leaves the binding (ADR-0033
  * Q5). Tokens are written through {@link #storeTokens}, which refuses a session that has ended, and every
- * way a session ends — {@link #end}, {@link #endAll}, {@link #bindReplacing}, expiry, {@link #sweep} and the
- * per-subject bound of {@link #bind} — clears the session's tokens and rotation family.
+ * way a session ends — {@link #end}, {@link #endAll}, {@link #bindReplacing}, expiry, {@link #sweep}, the
+ * per-subject bound of {@link #bind} and a refresh of {@link SessionRefreshCoordinator} that ends the
+ * session — clears the session's tokens and rotation family.
  * <p>
  * Implementations are framework-agnostic and safe for concurrent use.
  *
