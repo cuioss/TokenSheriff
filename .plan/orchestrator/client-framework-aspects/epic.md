@@ -554,7 +554,10 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   (`ServerSessionBinding.java:117`, `:168-172`), so `TokenSheriffSession-100` can fire with no live binding. **L3-6:**
   `session_slices_are_free_of_cycles` matches one slice and cannot fail, yet `architecture.adoc:276-277` cites it
   (`SessionArchitectureTest.java:64-67`). L3-1 and L3-3 bear on PLAN-06 and PLAN-07. Staged only on the operator's word.
-  [keep: open_item — waits for the operator's word]
+  **Operator decision (recorded in PLAN-06's `request.md`, noted here 2026-12-20):** PLAN-06 fixes L3-1, L3-2 and L3-3,
+  including what happens when a session's subject changes. They stay open until its landing shows the fix; L3-4 to L3-6 are
+  undecided.
+  [keep: open_item — L3-1 to L3-3 wait for the PLAN-06 landing, L3-4 to L3-6 for the operator's word]
 - **Incomplete landing records of PLAN-04 and PLAN-05** (`refresh-disposition-logout-step-020.md`: `effort` unknown;
   `session-module-core-006.md`: `effort`, `review_body_findings_total` and `_handled` unknown). A `review-gate` re-read on
   2026-12-15 gives 0 / 0 / 0 for both pull requests and nothing contradicts either landing; the PLAN-04 body count (7, by hand) is

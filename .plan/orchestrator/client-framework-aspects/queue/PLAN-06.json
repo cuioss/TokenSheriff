@@ -2,9 +2,9 @@
   "id": "PLAN-06",
   "slug": "session-lifecycle-and-termination",
   "workstream": "WS-03",
-  "status": "staged",
+  "status": "running",
   "lane": "plan-marshall",
-  "plan_marshall_plan_id": "",
+  "plan_marshall_plan_id": "session-lifecycle-and-termination",
   "pr": "",
   "landing": "",
   "seq": 6
