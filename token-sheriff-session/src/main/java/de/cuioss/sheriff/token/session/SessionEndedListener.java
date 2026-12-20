@@ -22,8 +22,9 @@ package de.cuioss.sheriff.token.session;
  * <strong>Calling contract.</strong> The binding calls {@link #sessionEnded} exactly once per ended session
  * and listener, in the order the listeners were given to the binding:
  * <ul>
- * <li>on the thread whose operation ended the session — a login, a logout, a back-channel logout, a sweep
- * or any other call that found the session expired; a listener must not assume a particular thread;</li>
+ * <li>on the thread whose operation ended the session — a login, a refresh, a logout, a back-channel
+ * logout, a sweep or any other call that found the session expired; a listener must not assume a
+ * particular thread;</li>
  * <li>after the session's tokens were cleared from the client engine, or clearing them failed;</li>
  * <li>outside the session store's monitor and after that thread has released every session lock, so a
  * listener may call back into the binding.</li>

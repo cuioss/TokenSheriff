@@ -157,8 +157,9 @@ the binding's `Clock`.
   and an idle deadline that would lie past it after an access, are held at `Instant.MAX`. A lifetime or
   idle timeout up to `MAX_DURATION` therefore never makes a `bind` fail, and the bounds apply to such
   a creation as to any other.
-* An expired session is evicted lazily when a lookup, an access or a keeping write finds it, and by
-  `sweep()`, which the consumer schedules. The module starts no thread of its own.
+* An expired session is evicted lazily when a lookup, an access or a keeping write finds it, when the
+  bounds of a creation find it, and by `sweep()`, which the consumer schedules. The module starts no
+  thread of its own.
 
 == Bind, persist and re-issue
 

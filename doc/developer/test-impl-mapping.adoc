@@ -380,8 +380,9 @@ package pair
 `SessionArchitectureNegativeControlTest` checks the cycle rule against.
 
 `token-sheriff-session/pom.xml` binds the `session-lifecycle-coverage-check` execution: a JaCoCo `check`
-rule with element `CLASS` over `internal.InMemorySessionStore`, `ServerSessionBinding`,
-`SessionHandle`, `SessionRefreshCoordinator` and `SessionLogout`, with floors `BRANCH >= 0.80` and
+rule with element `CLASS` over `internal.InMemorySessionStore`, `internal.SessionEntry`,
+`ServerSessionBinding` and its nested `TokenCustody` and `ClearCapture`, `SessionHandle`,
+`SessionRefreshCoordinator` and `SessionLogout`, with floors `BRANCH >= 0.80` and
 `INSTRUCTION >= 0.90`, in the same form as the xref:#refresh-path-coverage-gate[refresh-path coverage
 gate] of the client.
 

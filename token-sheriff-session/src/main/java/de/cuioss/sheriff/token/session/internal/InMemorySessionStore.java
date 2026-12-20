@@ -74,9 +74,9 @@ import java.util.function.Supplier;
  * Both deadlines saturate at {@link Instant#MAX}: a sum that would pass the end of the time line yields
  * {@link Instant#MAX}, so no accepted configuration makes a creation or a later evaluation fail.
  * Expired sessions are evicted lazily by {@link #resolve}, {@link #recordAccess}, {@link #reissue} and
- * {@link #replaceIfCurrent} and by {@link #sweep}, which the caller schedules; the store starts no thread
- * and no timer. Only {@link #recordAccess} moves the last access, and only forward;
- * no write moves the absolute deadline.
+ * {@link #replaceIfCurrent}, by the two bound steps of {@link #create} and by {@link #sweep}, which the
+ * caller schedules; the store starts no thread and no timer. Only {@link #recordAccess} moves the last
+ * access, and only forward; no write moves the absolute deadline.
  * <p>
  * <strong>Writes that keep the session.</strong> Both are compare-and-sets against the caller's basis.
  * {@link #replaceIfCurrent} replaces a session's record only while the stored record still equals the
