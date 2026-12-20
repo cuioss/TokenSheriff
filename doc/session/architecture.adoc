@@ -311,9 +311,12 @@ tokens. The coordinator classifies no refusal and revokes nothing.
 *A refusal is observed, not classified.* When `TokenLifecycleManager.refresh` throws, the coordinator
 reads the session's `TokenStore` entry. An absent entry means the engine's disposition removed the
 tokens: the session ends with `REFRESH` and `TokenSheriffSession-3` is logged. A present entry means the
-engine kept them: a back-off is recorded. The refusal is rethrown unchanged either way. A refreshed ID
-token whose claims cannot be read ends the session with `REFRESH` as well, because the engine accepted
-the token and the session cannot be kept on claims nobody read; that failure is rethrown too.
+engine kept them: a back-off is recorded. When the entry cannot be read, the session is kept, a back-off
+is recorded and the read failure is attached to the refusal as suppressed. The caller receives the
+refusal itself in every case. A refreshed ID token whose claims cannot be read ends the session with
+`REFRESH` as well, because the engine accepted the token and the session cannot be kept on claims nobody
+read; that failure is rethrown too. The same applies to a refreshed ID token that lacks `iss` or `sub`,
+or whose `iss` or `sub` is not the session's: its claims are not written into the session.
 
 *The back-off map is bounded.* It is keyed by internal id and holds at most 10,000 entries of 5 seconds
 each. At the cap, the entries whose back-off has passed are dropped first; a refusal that still finds
@@ -361,8 +364,9 @@ written here.
 
 | `SessionRefreshCoordinator.refreshIfDue(handle)`
 | `REFRESH`
-| The engine's disposition already removed the tokens, or the refreshed ID token's claims could not be
-  read; the session ends and what is left is cleared locally.
+| The engine's disposition already removed the tokens, the refreshed ID token's claims could not be
+  read, or that token does not name the session's issuer and subject; the session ends and what is left
+  is cleared locally.
 
 | Expiry, the sweep, the total-bound sweep
 | `EXPIRY`
@@ -387,9 +391,11 @@ is published as soon as its clear returns. A listener therefore runs outside the
 holds no session lock, and it may call back into the binding without opening a lock cycle. It runs on
 the thread whose operation ended the session, so a slow listener delays that operation's caller.
 
-*Isolation.* Each listener call is wrapped: a `RuntimeException` is logged as `TokenSheriffSession-102`
-with the listener's and the exception's class names, never the message, which may carry the session's
-claims; the next listener is still called, and the result of the ending operation is unaffected.
+*Isolation.* Each listener call runs as a `FutureTask` on the ending thread, so whatever it throws — a
+`RuntimeException`, an `Error` or an undeclared checked exception — is held by the task. It is logged as
+`TokenSheriffSession-102` with the listener's and the failure's class names, never the message, which may
+carry the session's claims; the next listener is still called, every other session the operation ended is
+still cleared and announced, and the result of the ending operation is unaffected.
 
 *Reference.* The event's `sessionReference` is the session's position in the store's creation order,
 the value `ResolvedSession.sessionReference()` returned while the session lived. It is stable for the

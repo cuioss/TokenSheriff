@@ -93,7 +93,7 @@ import java.util.function.Supplier;
  * position in the store's creation order. An end caused under a session lock is published only once the
  * ending thread has released that lock, and every end is published outside the store monitor, so a listener
  * that calls back into the binding takes no second session lock and no lock cycle opens. Each listener call
- * is isolated: a {@link RuntimeException} is logged as {@code TokenSheriffSession-102}, the next listener is
+ * is isolated: whatever it throws is logged as {@code TokenSheriffSession-102}, the next listener is
  * still called, and the result of the ending operation is unaffected. {@link #end} ends with
  * {@link SessionEndCause#LOGOUT}, {@link #bindReplacing} with {@link SessionEndCause#REPLACED_BY_LOGIN},
  * {@link #endAll} with {@link SessionEndCause#BACK_CHANNEL}.
@@ -416,9 +416,9 @@ public final class ServerSessionBinding implements SessionBinding {
     }
 
     /**
-     * Ends the session with cause {@link SessionEndCause#REFRESH}: its refresh removed its tokens, or the
-     * claims of its refreshed ID token could not be read. The tokens are cleared and the event published as
-     * for every other end.
+     * Ends the session with cause {@link SessionEndCause#REFRESH}: its refresh removed its tokens, the
+     * claims of its refreshed ID token could not be read, or that token does not name the session's issuer
+     * and subject. The tokens are cleared and the event published as for every other end.
      *
      * @param internalSessionId the internal id of the session
      * @return {@code true} if this call ended the session; {@code false} when it had already ended
