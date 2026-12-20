@@ -173,8 +173,8 @@ class SessionRefreshCoordinatorTest {
             SessionRecord rebuilt = SessionRefreshCoordinator.rebuild(loginRecord("sub1"), idToken(claims));
 
             assertEquals(SessionRecord.builder().iss(ISS).sub("sub1").sid("sid-new").acr("acr-new")
-                    .amr(List.of("otp", "hwk")).authTime(Instant.ofEpochSecond(1_784_800_000L))
-                    .groups(List.of("a", "b")).build(), rebuilt,
+                            .amr(List.of("otp", "hwk")).authTime(Instant.ofEpochSecond(1_784_800_000L))
+                            .groups(List.of("a", "b")).build(), rebuilt,
                     "every claim the token carries is taken; iss and sub are fixed for the session's life");
         }
 

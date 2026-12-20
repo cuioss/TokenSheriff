@@ -95,7 +95,7 @@ class SessionLoginReplacementTest {
                         "the new handle names the logged-in record"),
                 () -> assertEquals(0, tokenStore.heldCount(), "the replaced session's tokens are cleared"),
                 () -> assertEquals(List.of(new SessionEndedEvent(replaced, replacedReference,
-                        SessionEndCause.REPLACED_BY_LOGIN)), List.copyOf(events),
+                                SessionEndCause.REPLACED_BY_LOGIN)), List.copyOf(events),
                         "exactly one REPLACED_BY_LOGIN event, for the replaced session"));
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "TokenSheriffSession-101");
     }

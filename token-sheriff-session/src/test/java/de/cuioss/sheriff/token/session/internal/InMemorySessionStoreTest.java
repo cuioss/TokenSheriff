@@ -416,7 +416,7 @@ class InMemorySessionStoreTest {
                     () -> assertEquals(1, store.size(), "both expired sessions released their slots"),
                     () -> assertTrue(store.resolve(admitted, EXPIRY).isPresent()),
                     () -> assertEquals(List.of(new Report("dead1", SessionEndCause.EXPIRY),
-                            new Report("dead2", SessionEndCause.EXPIRY)), listener.sortedReports(),
+                                    new Report("dead2", SessionEndCause.EXPIRY)), listener.sortedReports(),
                             "each expired session reported exactly once, as expired, in any order"));
         }
 
@@ -805,12 +805,12 @@ class InMemorySessionStoreTest {
             create(store, "reclaiming", sessionRecord("sub9", null), EXPIRY);
 
             assertEquals(List.of(new Report("by-end", SessionEndCause.LOGOUT),
-                    new Report("by-sid", SessionEndCause.BACK_CHANNEL),
-                    new Report("by-sub", SessionEndCause.BACK_CHANNEL),
-                    new Report("lazy", SessionEndCause.EXPIRY),
-                    new Report("swept", SessionEndCause.EXPIRY),
-                    new Report("older", SessionEndCause.BOUND),
-                    new Report("filler1", SessionEndCause.EXPIRY)),
+                            new Report("by-sid", SessionEndCause.BACK_CHANNEL),
+                            new Report("by-sub", SessionEndCause.BACK_CHANNEL),
+                            new Report("lazy", SessionEndCause.EXPIRY),
+                            new Report("swept", SessionEndCause.EXPIRY),
+                            new Report("older", SessionEndCause.BOUND),
+                            new Report("filler1", SessionEndCause.EXPIRY)),
                     listener.reports(), "end, endAll by sid and by sub, lazy eviction, sweep, per-subject and "
                     + "creation sweep each report their session once, with the cause of that path");
         }

@@ -195,8 +195,8 @@ class SessionEndedEventTest {
             binding.endAll(new BySubject(ISS, "sub2"));
 
             assertEquals(List.of(
-                    new SessionEndedEvent(sessionRecord("sub1", "sid1"), sidReference, SessionEndCause.BACK_CHANNEL),
-                    new SessionEndedEvent(sessionRecord("sub2", null), subReference, SessionEndCause.BACK_CHANNEL)),
+                            new SessionEndedEvent(sessionRecord("sub1", "sid1"), sidReference, SessionEndCause.BACK_CHANNEL),
+                            new SessionEndedEvent(sessionRecord("sub2", null), subReference, SessionEndCause.BACK_CHANNEL)),
                     listener.events());
         }
 

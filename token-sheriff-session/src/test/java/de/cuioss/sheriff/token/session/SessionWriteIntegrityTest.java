@@ -60,7 +60,7 @@ class SessionWriteIntegrityTest {
 
     private ServerSessionBinding binding(int maxSessionsPerSubject) {
         return new ServerSessionBinding(SessionConfiguration.builder()
-                .maxSessions(100).maxSessionsPerSubject(maxSessionsPerSubject).build(),
+                        .maxSessions(100).maxSessionsPerSubject(maxSessionsPerSubject).build(),
                 tokenLifecycleManager, CLOCK);
     }
 

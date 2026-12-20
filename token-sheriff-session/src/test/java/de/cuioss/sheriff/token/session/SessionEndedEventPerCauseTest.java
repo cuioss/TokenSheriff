@@ -40,11 +40,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static de.cuioss.sheriff.token.session.ServerSessionBindingTest.sessionRecord;
-import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.ISS;
-import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.T0;
-import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.clientAuthentication;
-import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.metadataWithRevocationEndpoint;
-import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.raw;
+import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -73,7 +69,7 @@ class SessionEndedEventPerCauseTest {
     };
     private final ScriptedRefreshFlow refreshFlow = new ScriptedRefreshFlow();
     private final ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.builder()
-            .idleTimeout(IDLE_TIMEOUT).maxSessionsPerSubject(1).build(),
+                    .idleTimeout(IDLE_TIMEOUT).maxSessionsPerSubject(1).build(),
             new TokenLifecycleManager(tokenStore, new RefreshScheduler()), clock,
             List.<SessionEndedListener>of(throwing, told::add));
     private final SessionRefreshCoordinator coordinator = new SessionRefreshCoordinator(binding,
@@ -85,7 +81,7 @@ class SessionEndedEventPerCauseTest {
      * normal result.
      */
     private record Ended(SessionHandle handle, SessionRecord sessionRecord, long reference,
-            String internalSessionId, boolean operationCompleted) {
+    String internalSessionId, boolean operationCompleted) {
     }
 
     /** Ends one live session, holding tokens, by the path that reports {@code cause}. */
@@ -104,7 +100,7 @@ class SessionEndedEventPerCauseTest {
             }
             case BOUND -> binding.resolve(binding.bind(sessionRecord("sub1", "sid-next"))).isPresent();
             case REPLACED_BY_LOGIN ->
-                    binding.resolve(binding.bindReplacing(handle, sessionRecord("sub1", "sid-login"))).isPresent();
+                binding.resolve(binding.bindReplacing(handle, sessionRecord("sub1", "sid-login"))).isPresent();
             case REFRESH -> {
                 CredentialRejectedException refusal = new CredentialRejectedException("refresh token rejected");
                 refreshFlow.refuseWith(refusal);

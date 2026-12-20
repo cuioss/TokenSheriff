@@ -53,11 +53,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static de.cuioss.sheriff.token.session.ServerSessionBindingTest.sessionRecord;
-import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.ISS;
-import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.T0;
-import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.clientAuthentication;
-import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.metadataWithRevocationEndpoint;
-import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.raw;
+import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**

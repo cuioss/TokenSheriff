@@ -131,8 +131,8 @@ class SessionLogoutTest {
 
         assertAll("end first, then revoke",
                 () -> assertEquals(List.of(
-                        new Revocation(HINT_REFRESH_TOKEN, "refresh-at1", true),
-                        new Revocation(HINT_ACCESS_TOKEN, "at1", true)), revocationClient.revocations(),
+                                new Revocation(HINT_REFRESH_TOKEN, "refresh-at1", true),
+                                new Revocation(HINT_ACCESS_TOKEN, "at1", true)), revocationClient.revocations(),
                         "both tokens revoked, refresh token first, each after the session had ended"),
                 () -> assertEquals(new LogoutResult(null, null), result, "no redirect was asked for"),
                 () -> assertEquals(List.of(SessionEndCause.LOGOUT), causes(), "the session ended once, by logout"));

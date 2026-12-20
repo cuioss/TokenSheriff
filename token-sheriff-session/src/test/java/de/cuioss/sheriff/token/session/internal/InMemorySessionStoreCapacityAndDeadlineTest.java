@@ -53,9 +53,9 @@ class InMemorySessionStoreCapacityAndDeadlineTest {
                 .lifetime(lifetime).idleTimeout(idleTimeout)
                 .maxSessions(maxSessions).maxSessionsPerSubject(maxSessionsPerSubject)
                 .build(), (entry, cause) -> {
-                    ended.add(entry.internalSessionId());
-                    causes.add(cause);
-                });
+            ended.add(entry.internalSessionId());
+            causes.add(cause);
+        });
     }
 
     private static SessionRecord sessionRecord(String sub) {
