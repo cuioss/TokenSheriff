@@ -38,6 +38,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
@@ -56,7 +58,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * Pins {@link SessionLogout} ({@code SESSION-6}): an RP-initiated logout ends the session before the
  * {@link LogoutStep} runs — asserted from inside a recording {@link RevocationClient}, which sees the handle
  * resolve nothing, the token store empty and the {@link SessionEndCause#LOGOUT} event already published —
- * and the refresh token is revoked before the access token; a handle that names no live session calls no
+ * and the refresh token is revoked before the access token; the post-logout redirect URI and the state reach
+ * the end-session redirect; a handle that names no live session calls no
  * revocation; and a failed clear surfaces as the {@link IllegalStateException} of
  * {@link SessionBinding#end} after the session has ended, for a live and for an expired session alike, with
  * nothing revoked.
@@ -135,6 +138,32 @@ class SessionLogoutTest {
                                 new Revocation(HINT_ACCESS_TOKEN, "at1", true)), revocationClient.revocations(),
                         "both tokens revoked, refresh token first, each after the session had ended"),
                 () -> assertEquals(new LogoutResult(null, null), result, "no redirect was asked for"),
+                () -> assertEquals(List.of(SessionEndCause.LOGOUT), causes(), "the session ended once, by logout"));
+    }
+
+    @Test
+    @DisplayName("Should pass the post-logout redirect URI and the state through to the end-session redirect")
+    void shouldPassRedirectUriAndStateThrough() {
+        ServerSessionBinding binding = binding(tokenStore);
+        SessionHandle handle = binding.bind(sessionRecord("sub1", "sid1"));
+        assertTrue(binding.storeTokens(handle, new StoredToken("at1", "refresh-at1", "id-token-1", null, null, null)));
+        RecordingRevocationClient revocationClient = new RecordingRevocationClient(() -> true);
+        ProviderMetadata withEndSession = new ProviderMetadata();
+        withEndSession.endSessionEndpoint = "https://issuer.example.com/logout";
+        String state = "logout-state-1";
+
+        LogoutResult result = logout(binding, revocationClient)
+                .logout(handle, withEndSession, auth, REGISTERED_REDIRECT, state);
+
+        String redirect = result.redirect();
+        assertAll("the redirect carries what the caller passed",
+                () -> assertEquals(state, result.state(), "the supplied state is the one used"),
+                () -> assertNotNull(redirect, "a redirect was built"),
+                () -> assertTrue(redirect.startsWith("https://issuer.example.com/logout?"), "to the end-session endpoint"),
+                () -> assertTrue(redirect.contains("state=" + state), "the redirect carries the state"),
+                () -> assertTrue(redirect.contains("post_logout_redirect_uri="
+                        + URLEncoder.encode(REGISTERED_REDIRECT, StandardCharsets.UTF_8)),
+                        "the redirect carries the post-logout redirect URI"),
                 () -> assertEquals(List.of(SessionEndCause.LOGOUT), causes(), "the session ended once, by logout"));
     }
 
