@@ -29,10 +29,11 @@ package de.cuioss.sheriff.token.session;
  * listener may call back into the binding.</li>
  * </ul>
  * <p>
- * <strong>Isolation.</strong> A {@link RuntimeException} a listener throws is logged as
- * {@code TokenSheriffSession-102} with the listener's and the exception's class names only; the next
- * listener is still called, and the result of the operation that ended the session is unaffected. The
- * listener runs on the caller's thread, so a slow listener delays that caller.
+ * <strong>Isolation.</strong> Whatever a listener throws — a {@link RuntimeException}, an {@link Error}
+ * or a checked exception thrown undeclared — is logged as {@code TokenSheriffSession-102} with the
+ * listener's and the failure's class names only; the next listener is still called, every other session
+ * the operation ended is still cleared and announced, and the result of the operation that ended the
+ * session is unaffected. The listener runs on the caller's thread, so a slow listener delays that caller.
  *
  * @since 1.0
  */

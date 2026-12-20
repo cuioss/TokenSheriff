@@ -41,6 +41,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.WeakHashMap;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
@@ -440,6 +442,17 @@ public final class ServerSessionBinding implements SessionBinding {
         return sessionStore.internalSessionIdOf(basis.sessionReference());
     }
 
+    /**
+     * Whether two sessions share one session lock; for tests that must contend for the lock of a session.
+     *
+     * @param internalSessionId      the internal id of one session, never {@code null}
+     * @param otherInternalSessionId the internal id of the other session, never {@code null}
+     * @return {@code true} when both ids map to the same lock stripe
+     */
+    boolean sharesSessionLock(String internalSessionId, String otherInternalSessionId) {
+        return tokenCustody.lockFor(internalSessionId) == tokenCustody.lockFor(otherInternalSessionId);
+    }
+
     private String newInternalSessionId() {
         byte[] entropy = new byte[INTERNAL_ID_BYTES];
         secureRandom.nextBytes(entropy);
@@ -558,23 +571,25 @@ public final class ServerSessionBinding implements SessionBinding {
         }
 
         /**
-         * Tells every listener, in order, of every event. Each call is isolated: a listener that throws is
-         * logged with its class name and the failure's class name — never the message, which may carry the
-         * session's claims — and the next listener is still called.
+         * Tells every listener, in order, of every event. Each call is isolated whatever the listener throws
+         * — a runtime exception, an {@link Error} or a checked exception thrown undeclared: the failure is
+         * logged with the listener's class name and the failure's class name — never the message, which may
+         * carry the session's claims — and the next listener, and the next event, are still delivered.
+         * <p>
+         * Each delivery runs as a {@link FutureTask} on the calling thread, which records whatever the
+         * listener throws as the task's failure instead of letting it leave this method.
          */
         private void publish(List<SessionEndedEvent> events) {
             for (SessionEndedEvent event : events) {
                 for (SessionEndedListener listener : sessionEndedListeners) {
-                    try {
-                        listener.sessionEnded(event);
-                    }
-                    // cui-rewrite:disable InvalidExceptionUsageRecipe
-                    catch (RuntimeException failure) {
-                        // Deliberate broad catch: a listener is consumer code, and its failure must neither
-                        // stop the next listener nor change the result of the operation that ended the
-                        // session.
+                    FutureTask<@Nullable Void> delivery =
+                            new FutureTask<>(() -> listener.sessionEnded(event), null);
+                    delivery.run();
+                    if (delivery.state() == Future.State.FAILED) {
+                        // A listener is consumer code, and its failure must neither stop the next delivery
+                        // nor change the result of the operation that ended the session.
                         LOGGER.warn(SessionLogMessages.WARN.SESSION_ENDED_LISTENER_FAILED,
-                                listener.getClass().getName(), failure.getClass().getName());
+                                listener.getClass().getName(), delivery.exceptionNow().getClass().getName());
                     }
                 }
             }

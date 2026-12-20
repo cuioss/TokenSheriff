@@ -29,6 +29,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -45,9 +46,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * components refused, a {@code toString} that names no claim value — and its publication by the
  * {@link ServerSessionBinding} to every {@link SessionEndedListener}: the event's reference is the one
  * {@link ResolvedSession#sessionReference()} returned for the session, it survives a re-issue, two sessions
- * with equal records and no {@code sid} carry distinct references, each listener is called in isolation (a
- * throwing one is logged as {@code TokenSheriffSession-102} and the next one is still told), and the event is
- * published also when clearing the session's tokens failed.
+ * with equal records and no {@code sid} carry distinct references, each listener is called in isolation (one
+ * throwing a runtime exception, an {@link Error} or an undeclared checked exception is logged as
+ * {@code TokenSheriffSession-102}, the next one is still told, and every other session ended at once is still
+ * cleared and announced), and the event is published also when clearing the session's tokens failed.
  */
 @EnableTestLogger
 @DisplayName("SessionEndedEvent and its publication")
@@ -243,6 +245,49 @@ class SessionEndedEventTest {
         }
 
         @Test
+        @DisplayName("Should clear and announce every session ended at once when a listener throws an Error")
+        void shouldIsolateListenerThrowingError() {
+            SessionEndedListener throwing = event -> {
+                throw new AssertionError("listener message carrying sub1");
+            };
+            ServerSessionBindingTest.RecordingTokenStore tokenStore = new ServerSessionBindingTest.RecordingTokenStore();
+            ServerSessionBinding binding = binding(new TokenLifecycleManager(tokenStore, new RefreshScheduler()),
+                    throwing, listener);
+            List<SessionHandle> handles = List.of(binding.bind(sessionRecord("sub1", "sid1")),
+                    binding.bind(sessionRecord("sub1", "sid2")), binding.bind(sessionRecord("sub1", "sid3")));
+            handles.forEach(handle -> assertTrue(binding.storeTokens(handle, token("at-" + handles.indexOf(handle)))));
+
+            assertEquals(3, binding.endAll(new BySubject(ISS, "sub1")), "the call completes with every end");
+
+            assertAll("every ended session cleared and announced",
+                    () -> assertEquals(0, tokenStore.heldCount(), "no ended session keeps its tokens"),
+                    () -> assertTrue(handles.stream().allMatch(handle -> binding.resolve(handle).isEmpty())),
+                    () -> assertEquals(List.of(SessionEndCause.BACK_CHANNEL, SessionEndCause.BACK_CHANNEL,
+                                    SessionEndCause.BACK_CHANNEL),
+                            listener.events().stream().map(SessionEndedEvent::cause).toList(),
+                            "the next listener was told of every session"));
+            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, AssertionError.class.getName());
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "listener message carrying sub1");
+        }
+
+        @Test
+        @DisplayName("Should isolate a listener throwing an undeclared checked exception")
+        void shouldIsolateListenerThrowingCheckedException() {
+            SessionEndedListener throwing = event -> SessionEndedEventTest.<RuntimeException>throwUndeclared(
+                    new IOException("listener message carrying sub1"));
+            ServerSessionBinding binding = binding(
+                    new TokenLifecycleManager(new InMemoryTokenStore(), new RefreshScheduler()), throwing, listener);
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+
+            assertDoesNotThrow(() -> binding.end(handle), "the end completes");
+
+            assertEquals(List.of(SessionEndCause.LOGOUT),
+                    listener.events().stream().map(SessionEndedEvent::cause).toList(), "the next listener was told");
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, IOException.class.getName());
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "listener message carrying sub1");
+        }
+
+        @Test
         @DisplayName("Should publish the event also when clearing the tokens failed")
         void shouldPublishWhenClearFails() {
             InMemoryTokenStore failingStore = new InMemoryTokenStore() {
@@ -296,6 +341,12 @@ class SessionEndedEventTest {
                     () -> assertThrows(NullPointerException.class,
                             () -> new ServerSessionBinding(configuration, tokenLifecycleManager, CLOCK, withNull)));
         }
+    }
+
+    /** Throws {@code failure} without declaring it, as a listener written in another JVM language can. */
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void throwUndeclared(Throwable failure) throws T {
+        throw (T) failure;
     }
 
     /** Records every event it is told of, in order. */
