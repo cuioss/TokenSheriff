@@ -23,11 +23,15 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
 import de.cuioss.sheriff.token.session.internal.SessionLogMessages;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValueType;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import de.cuioss.tools.logging.CuiLogger;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -46,8 +50,9 @@ import java.util.Optional;
  * {@code RefreshDisposition} table decides what a refused refresh owes the session's tokens — this class
  * classifies no refusal and revokes nothing of its own. It observes the engine's decision through the token
  * store instead: when the refusal left the session without tokens, the session is ended with cause
- * {@link SessionEndCause#REFRESH} and {@code TokenSheriffSession-3} is logged; otherwise the session is kept
- * and a back-off is recorded. Either way the refusal is rethrown unchanged.
+ * {@link SessionEndCause#REFRESH} and {@code TokenSheriffSession-3} is logged; otherwise — also when the token
+ * store cannot be read, whose failure is then attached to the refusal as suppressed — the session is kept
+ * and a back-off is recorded. Either way the refusal itself is rethrown.
  * <p>
  * <strong>What is not refreshed.</strong> A session whose access token is not inside the engine's
  * proactive-refresh window, a session whose last refusal is younger than {@value #BACK_OFF_SECONDS} seconds,
@@ -63,9 +68,10 @@ import java.util.Optional;
  * {@code auth_time} come from the token when it carries them and are kept otherwise; {@code iss} and
  * {@code sub} are kept, because they are fixed for the session's life. The record is written through
  * {@link SessionBinding#persist} only, so the handle is kept and a session that ended while the refresh was
- * in flight is not brought back. When the claims cannot be read, the session is ended with cause
- * {@link SessionEndCause#REFRESH} and the failure is rethrown. Without a new ID token the record is left as
- * it is.
+ * in flight is not brought back. When the claims cannot be read, or the token lacks {@code iss} or
+ * {@code sub} or names another issuer or subject than the session (OIDC Core 1.0, section 12.2), nothing is
+ * written: the session is ended with cause {@link SessionEndCause#REFRESH} and the failure is rethrown,
+ * naming no claim value. Without a new ID token the record is left as it is.
  * <p>
  * <strong>Bounded back-off.</strong> The back-off map is keyed by the internal session id and holds at most
  * {@value #MAX_BACK_OFF_ENTRIES} entries. At the cap, entries whose back-off has passed are dropped first; a
@@ -91,6 +97,11 @@ public final class SessionRefreshCoordinator {
 
     private static final Duration BACK_OFF = Duration.ofSeconds(BACK_OFF_SECONDS);
 
+    /** The most integer digits a NumericDate may have; a {@code long} has 19. */
+    private static final int MAX_EPOCH_SECOND_DIGITS = 19;
+
+    private static final String CLAIM_ISS = ClaimName.ISSUER.getName();
+    private static final String CLAIM_SUB = ClaimName.SUBJECT.getName();
     private static final String CLAIM_SID = "sid";
     private static final String CLAIM_ACR = "acr";
     private static final String CLAIM_AMR = "amr";
@@ -135,9 +146,11 @@ public final class SessionRefreshCoordinator {
      *
      * @param handle the handle of the session, never {@code null}
      * @return what was done; see {@link SessionRefreshOutcome}
-     * @throws RuntimeException the refusal of the refresh, unchanged, after the session was ended (its tokens
-     *                          were removed) or a back-off was recorded (it was kept); or the failure to read
-     *                          the claims of the refreshed ID token, after the session was ended
+     * @throws RuntimeException the refusal of the refresh itself, after the session was ended (its tokens
+     *                          were removed) or a back-off was recorded (it was kept, or the token store could
+     *                          not be read, whose failure the refusal carries as suppressed); or the failure to read
+     *                          the claims of the refreshed ID token, or its refusal for naming another
+     *                          issuer or subject than the session, after the session was ended
      */
     public SessionRefreshOutcome refreshIfDue(SessionHandle handle) {
         Objects.requireNonNull(handle, "handle must not be null");
@@ -180,7 +193,7 @@ public final class SessionRefreshCoordinator {
 
     /**
      * Runs the engine's refresh and, on a refusal, ends the session when the refusal removed its tokens or
-     * records a back-off when it kept them, then rethrows the refusal unchanged.
+     * records a back-off when it kept them or the token store cannot be read, then rethrows the refusal.
      */
     private Optional<StoredToken> refresh(String sessionId) {
         try {
@@ -190,13 +203,33 @@ public final class SessionRefreshCoordinator {
         // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException refusal) {
             // Deliberate broad catch: the engine refuses with several unchecked types, and every one of them
-            // owes the same observation of the token store before it is rethrown unchanged.
-            if (binding.heldTokens(sessionId).isEmpty()) {
+            // owes the same observation of the token store before it is rethrown.
+            if (tokensRemovedBy(refusal, sessionId)) {
                 endSession(sessionId);
             } else {
                 recordBackOff(sessionId);
             }
             throw refusal;
+        }
+    }
+
+    /**
+     * Whether the refusal left the session without tokens. A token store that cannot be read is no evidence
+     * that the tokens were removed: the session is treated as kept, so it backs off, and the read's failure
+     * is attached to the refusal as suppressed, which still reaches the caller.
+     */
+    private boolean tokensRemovedBy(RuntimeException refusal, String sessionId) {
+        try {
+            return binding.heldTokens(sessionId).isEmpty();
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException unobservable) {
+            // Deliberate broad catch: a TokenStore is consumer code, and its failure must not replace the
+            // refusal the caller is owed.
+            if (unobservable != refusal) {
+                refusal.addSuppressed(unobservable);
+            }
+            return false;
         }
     }
 
@@ -217,8 +250,9 @@ public final class SessionRefreshCoordinator {
         }
         // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException unreadable) {
-            // Deliberate broad catch: the engine accepted the ID token, so a failure to read its claims is
-            // not a refusal the engine has disposed of; the session cannot be kept on claims nobody read.
+            // Deliberate broad catch: the engine accepted the ID token, so a failure to read its claims, or a
+            // token of another end-user, is not a refusal the engine has disposed of; the session cannot be
+            // kept on claims nobody read or on claims of somebody else.
             endSession(sessionId);
             throw unreadable;
         }
@@ -234,12 +268,16 @@ public final class SessionRefreshCoordinator {
     /**
      * Rebuilds the record from a refreshed ID token: {@code groups} from the token, {@code sid},
      * {@code acr}, {@code amr} and {@code auth_time} from the token when present, {@code iss} and {@code sub}
-     * kept.
+     * kept. A token that does not name the session's own {@code iss} and {@code sub} is refused (OIDC Core
+     * 1.0, section 12.2): its claims belong to another end-user and are not written into this session.
      *
-     * @throws IllegalStateException if a claim the token carries cannot be read
+     * @throws IllegalStateException if the token lacks {@code iss} or {@code sub}, names another issuer or
+     *                               subject than the session, or carries a claim that cannot be read; the
+     *                               message carries no claim value
      */
     static SessionRecord rebuild(SessionRecord current, IdTokenContent idToken) {
         Map<String, ClaimValue> claims = idToken.getClaims();
+        requireSameEndUser(current, claims);
         return SessionRecord.builder()
                 .iss(current.iss())
                 .sub(current.sub())
@@ -249,6 +287,20 @@ public final class SessionRefreshCoordinator {
                 .authTime(instantClaim(claims, CLAIM_AUTH_TIME).orElse(current.authTime()))
                 .groups(List.copyOf(idToken.getGroups()))
                 .build();
+    }
+
+    /**
+     * Refuses a refreshed ID token that lacks {@code iss} or {@code sub} or names another issuer or subject
+     * than the session; the messages name the claim, never its value.
+     */
+    private static void requireSameEndUser(SessionRecord current, Map<String, ClaimValue> claims) {
+        String iss = stringClaim(claims, CLAIM_ISS).orElseThrow(
+                () -> new IllegalStateException("refreshed ID token carries no '" + CLAIM_ISS + "' claim"));
+        String sub = stringClaim(claims, CLAIM_SUB).orElseThrow(
+                () -> new IllegalStateException("refreshed ID token carries no '" + CLAIM_SUB + "' claim"));
+        if (!current.iss().equals(iss) || !current.sub().equals(sub)) {
+            throw new IllegalStateException("refreshed ID token names another issuer or subject than the session");
+        }
     }
 
     private static Optional<String> stringClaim(Map<String, ClaimValue> claims, String name) {
@@ -274,6 +326,14 @@ public final class SessionRefreshCoordinator {
         return stringClaim(claims, name).map(List::of);
     }
 
+    /**
+     * Reads a NumericDate claim (RFC 7519, section 2): a date-time claim value as it is, otherwise its string
+     * as a JSON number of seconds since the epoch — an integer, a fraction or an exponent form — with the
+     * fraction dropped.
+     *
+     * @throws IllegalStateException if the claim is empty, not a number, or outside the range of an
+     *                               {@link Instant}
+     */
     private static Optional<Instant> instantClaim(Map<String, ClaimValue> claims, String name) {
         ClaimValue claim = claims.get(name);
         if (claim == null) {
@@ -284,10 +344,20 @@ public final class SessionRefreshCoordinator {
             return Optional.of(dateTime.toInstant());
         }
         String raw = stringClaim(claims, name).orElseThrow();
+        BigDecimal seconds;
         try {
-            return Optional.of(Instant.ofEpochSecond(Long.parseLong(raw.strip())));
+            seconds = new BigDecimal(raw.strip());
         } catch (NumberFormatException e) {
             throw new IllegalStateException("refreshed ID token carries a non-numeric '" + name + "' claim", e);
+        }
+        // Checked before the scale is changed, so an exponent such as 1E999999999 is never expanded
+        if (seconds.precision() - seconds.scale() > MAX_EPOCH_SECOND_DIGITS) {
+            throw new IllegalStateException("refreshed ID token carries an out-of-range '" + name + "' claim");
+        }
+        try {
+            return Optional.of(Instant.ofEpochSecond(seconds.setScale(0, RoundingMode.DOWN).longValueExact()));
+        } catch (ArithmeticException | DateTimeException e) {
+            throw new IllegalStateException("refreshed ID token carries an out-of-range '" + name + "' claim", e);
         }
     }
 

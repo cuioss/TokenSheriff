@@ -29,6 +29,7 @@ import de.cuioss.sheriff.token.validation.json.MapRepresentation;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -62,6 +63,10 @@ public class TokenBuilder {
     // Raises the typed non-string rejection for a subject whose raw JSON type is not a string,
     // whatever mapper the issuer configures for it
     private static final ClaimMapper STRICT_STRING_GUARD = new StrictStringMapper();
+
+    // The authentication methods references claim (OIDC Core 1.0, section 2), a JSON array of strings
+    // that no ClaimName maps
+    private static final String AUTHENTICATION_METHODS_CLAIM = "amr";
 
     // Combined mapper lookup to avoid runtime checks
     private final Map<String, ClaimMapper> allMappers;
@@ -219,16 +224,32 @@ public class TokenBuilder {
     }
 
     /**
-     * Fallback for unknown claims - uses identity mapping, converting non-string values to string.
+     * Fallback for claims no mapper is configured for - uses identity mapping, converting non-string
+     * values to string.
+     * <p>
+     * One claim is read as a list: an {@code amr} claim whose value is a JSON array of strings only
+     * becomes a {@link de.cuioss.sheriff.token.validation.domain.claim.ClaimValueType#STRING_LIST}
+     * claim value carrying every element, so a multi-valued {@code amr} (OIDC Core 1.0, section 2) is
+     * not collapsed into one string. Its original string is the same string the plain-string fallback
+     * produces. An {@code amr} array with a non-string element stays a plain string, and a mapper
+     * configured for {@code amr} is used instead of this fallback.
      *
      * @param mapRepresentation the MapRepresentation containing the claim
      * @param key               the claim name
-     * @return the claim as a plain-string claim value, or empty if the claim has no value
+     * @return the claim as a plain-string claim value, as a string-list claim value for an {@code amr}
+     *         array of strings, or empty if the claim has no value
      */
     private static Optional<ClaimValue> mapUnknownClaim(MapRepresentation mapRepresentation, String key) {
         Optional<String> stringValue = mapRepresentation.getString(key);
         if (stringValue.isPresent()) {
             return Optional.of(ClaimValue.forPlainString(stringValue.get()));
+        }
+        if (AUTHENTICATION_METHODS_CLAIM.equals(key)) {
+            Optional<List<Object>> array = mapRepresentation.getList(key);
+            if (array.isPresent() && array.get().stream().allMatch(String.class::isInstance)) {
+                List<String> methods = array.get().stream().map(String.class::cast).toList();
+                return Optional.of(ClaimValue.forList(array.get().toString(), methods));
+            }
         }
         // Handle non-string values by converting to string
         return mapRepresentation.getValue(key).map(o -> ClaimValue.forPlainString(o.toString()));

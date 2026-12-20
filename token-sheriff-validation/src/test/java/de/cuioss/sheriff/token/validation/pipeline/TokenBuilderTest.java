@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimValueType;
 import de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
@@ -169,6 +170,8 @@ class TokenBuilderTest {
 
         private static final String CUSTOM_CLAIM = "custom-claim";
 
+        private static final String AMR = "amr";
+
         private TokenBuilder builderWithMapper(ClaimMapper mapper) {
             return new TokenBuilder(IssuerConfig.builder()
                     .issuerIdentifier("test-issuer")
@@ -287,6 +290,81 @@ class TokenBuilderTest {
             assertAll("unknown claims keep their value as a plain string",
                     () -> assertEquals(stringValue, claims.get("unknown-string").getOriginalString()),
                     () -> assertEquals(String.valueOf(numericValue), claims.get("unknown-number").getOriginalString()));
+        }
+
+        @Test
+        @DisplayName("An amr array of strings is mapped to a string list carrying every method")
+        void mapsAmrArrayOfStringsToStringList() {
+            String first = Generators.letterStrings(2, 10).next();
+            String second = Generators.letterStrings(2, 10).next();
+            MapRepresentation body = convertJsonObjectToMapRepresentation(Json.createObjectBuilder()
+                    .add(ClaimName.SUBJECT.getName(), Generators.letterStrings(5, 20).next())
+                    .add(AMR, Json.createArrayBuilder().add(first).add(second))
+                    .build());
+            String plainStringForm = body.getValue(AMR).orElseThrow().toString();
+
+            ClaimValue amr = tokenBuilder.createIdToken(decodedJwtWithBody(body.data())).orElseThrow()
+                    .getClaims().get(AMR);
+
+            assertAll("every authentication method is kept as its own element",
+                    () -> assertEquals(ClaimValueType.STRING_LIST, amr.getType()),
+                    () -> assertEquals(List.of(first, second), amr.getAsList()),
+                    () -> assertEquals(plainStringForm, amr.getOriginalString(),
+                            "The original string must stay the one the plain-string fallback produces"));
+        }
+
+        @Test
+        @DisplayName("An amr array with a non-string element stays a plain string")
+        void keepsAmrArrayWithNonStringElementAsPlainString() {
+            MapRepresentation body = convertJsonObjectToMapRepresentation(Json.createObjectBuilder()
+                    .add(AMR, Json.createArrayBuilder()
+                            .add(Generators.letterStrings(2, 10).next())
+                            .add(Generators.integers(1, 10_000).next()))
+                    .build());
+            String plainStringForm = body.getValue(AMR).orElseThrow().toString();
+
+            ClaimValue amr = tokenBuilder.createIdToken(decodedJwtWithBody(body.data())).orElseThrow()
+                    .getClaims().get(AMR);
+
+            assertAll("a mixed array is not read as a list of methods",
+                    () -> assertEquals(ClaimValueType.STRING, amr.getType()),
+                    () -> assertEquals(plainStringForm, amr.getOriginalString()));
+        }
+
+        @Test
+        @DisplayName("An array of strings under another unknown claim stays a plain string")
+        void keepsOtherUnknownArrayClaimAsPlainString() {
+            MapRepresentation body = convertJsonObjectToMapRepresentation(Json.createObjectBuilder()
+                    .add(CUSTOM_CLAIM, Json.createArrayBuilder()
+                            .add(Generators.letterStrings(2, 10).next())
+                            .add(Generators.letterStrings(2, 10).next()))
+                    .build());
+
+            ClaimValue custom = tokenBuilder.createIdToken(decodedJwtWithBody(body.data())).orElseThrow()
+                    .getClaims().get(CUSTOM_CLAIM);
+
+            assertEquals(ClaimValueType.STRING, custom.getType(),
+                    "Only amr is read as a list by the fallback");
+        }
+
+        @Test
+        @DisplayName("A mapper configured for amr takes precedence over the list fallback")
+        void usesConfiguredAmrMapper() {
+            ClaimValue mapped = ClaimValue.forPlainString(Generators.letterStrings(5, 20).next());
+            TokenBuilder builder = new TokenBuilder(IssuerConfig.builder()
+                    .issuerIdentifier("test-issuer")
+                    .jwksContent("{\"keys\":[]}")
+                    .audienceValidationDisabled(true)
+                    .claimMapper(AMR, (map, name) -> mapped)
+                    .build(), securityEventCounter);
+            MapRepresentation body = convertJsonObjectToMapRepresentation(Json.createObjectBuilder()
+                    .add(AMR, Json.createArrayBuilder().add(Generators.letterStrings(2, 10).next()))
+                    .build());
+
+            ClaimValue amr = builder.createIdToken(decodedJwtWithBody(body.data())).orElseThrow()
+                    .getClaims().get(AMR);
+
+            assertSame(mapped, amr, "The configured mapper's value must be used unchanged");
         }
     }
 

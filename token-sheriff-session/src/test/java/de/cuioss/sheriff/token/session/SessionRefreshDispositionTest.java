@@ -68,6 +68,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntConsumer;
 import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -88,7 +89,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * classification of the raised refusal is the row's kind, so each case reaches the row it names.
  * <p>
  * The nested fixtures — the scripted flow, the recording revocation client and the scripted ID-token bridge
- * — are shared with the other cross-path lifecycle tests of this package.
+ * — are declared here once and shared with the other refresh and lifecycle tests of this package.
  */
 @EnableTestLogger
 @EnableGeneratorController
@@ -414,6 +415,12 @@ class SessionRefreshDispositionTest {
             idToken = nextIdToken;
         }
 
+        /** Answers without rotation, carrying {@code nextIdToken} ({@code null} for no ID token). */
+        void respondWith(@Nullable String nextIdToken) {
+            respondWithoutRotation();
+            carryIdToken(nextIdToken);
+        }
+
         void duringExchange(Runnable action) {
             duringExchange = action;
         }
@@ -471,12 +478,16 @@ class SessionRefreshDispositionTest {
 
     /**
      * An ID-token bridge that validates nothing: it answers each raw ID token with the claims scripted for
-     * it. Safe to call from several threads once scripted.
+     * it. It counts its calls and, before each answer, runs the armed hook with the call's number, from 1.
+     * Safe to call from several threads once scripted.
      */
     static final class ScriptedIdTokenBridge extends IdTokenValidationBridge {
 
         private final Map<String, Map<String, ClaimValue>> claimsByToken =
                 Collections.synchronizedMap(new HashMap<>());
+        private final AtomicInteger calls = new AtomicInteger();
+        private volatile IntConsumer beforeEachAnswer = call -> {
+        };
 
         ScriptedIdTokenBridge() {
             super(UNUSED_VALIDATOR);
@@ -486,8 +497,27 @@ class SessionRefreshDispositionTest {
             claimsByToken.put(rawIdToken, Map.copyOf(claims));
         }
 
+        /** Runs {@code hook} with the number of every later call, before that call reads its answer. */
+        void onEveryCall(IntConsumer hook) {
+            beforeEachAnswer = hook;
+        }
+
+        /** Runs {@code atCall} once, at the start of the call numbered {@code call}. */
+        void onCall(int call, Runnable atCall) {
+            onEveryCall(number -> {
+                if (number == call) {
+                    atCall.run();
+                }
+            });
+        }
+
+        int calls() {
+            return calls.get();
+        }
+
         @Override
         public IdTokenContent validateRefreshedIdToken(String rawIdToken) {
+            beforeEachAnswer.accept(calls.incrementAndGet());
             Map<String, ClaimValue> claims = claimsByToken.get(rawIdToken);
             if (claims == null) {
                 throw new IllegalStateException("no claims scripted for this ID token");

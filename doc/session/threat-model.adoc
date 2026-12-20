@@ -131,6 +131,17 @@ threat depends on them and does not restate them.
 | xref:requirements.adoc#SESSION-3[SESSION-3], xref:requirements.adoc#SESSION-5[SESSION-5]
 | `ServerSessionBindingTest`, `SessionRefreshCoordinatorTest`
 
+| [[T-REFRESH-SUBJECT-SWAP]]T-REFRESH-SUBJECT-SWAP
+| *A refresh brings another end-user's claims.* A refreshed ID token names another subject or issuer
+  than the session, and its `groups`, `acr`, `amr` and `sid` would authorize the session as that
+  end-user.
+| `SessionRefreshCoordinator` takes no claim from a refreshed ID token that lacks `iss` or `sub` or
+  names another issuer or subject than the session (OIDC Core 1.0, section 12.2), whether or not the
+  engine had a subject to compare it with. The session is ended with the cause `REFRESH`, nothing is
+  written, and the refusal names no claim value.
+| xref:requirements.adoc#SESSION-5[SESSION-5]
+| `SessionRefreshCoordinatorTest`
+
 | [[T-STALE-REISSUE]]T-STALE-REISSUE
 | *A stale re-issue overwrites a newer record.* A step-up resolved before a refresh or another
   step-up re-issues the handle with a record derived from the older state and silently undoes the
@@ -155,13 +166,15 @@ threat depends on them and does not restate them.
 
 | [[T-LISTENER-FAILURE]]T-LISTENER-FAILURE
 | *A failing or slow listener stalls an end.* A `SessionEndedListener` throws, blocks or calls back
-  into the binding, so a logout does not complete, a later listener is never told, or two threads
-  deadlock on the binding's locks.
+  into the binding, so a logout does not complete, a later listener is never told, the other sessions
+  a sweep or a back-channel logout ended keep their tokens, or two threads deadlock on the binding's
+  locks.
 | The binding publishes an event only after the session has ended and its tokens were cleared, outside
   the store monitor and after the ending thread has released every session lock, so a listener that
-  calls back into the binding takes no second lock. Each listener call is isolated: a
-  `RuntimeException` is logged as `TokenSheriffSession-102` with class names only, the next listener is
-  still called and the ending operation's result is unchanged. A slow listener delays the caller of the
+  calls back into the binding takes no second lock. Each listener call is isolated, whatever the
+  listener throws — a `RuntimeException`, an `Error` or an undeclared checked exception: the failure is
+  logged as `TokenSheriffSession-102` with class names only, the next listener is still called, every
+  other ended session is still cleared and announced, and the ending operation's result is unchanged. A slow listener delays the caller of the
   ending operation, which is a residual risk below.
 | xref:requirements.adoc#SESSION-7[SESSION-7]
 | `SessionEndedEventTest`, `SessionEndedEventPerCauseTest`, `SessionLifecycleConcurrencyTest`

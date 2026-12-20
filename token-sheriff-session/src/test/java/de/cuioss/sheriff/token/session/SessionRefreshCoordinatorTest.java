@@ -16,31 +16,30 @@
 package de.cuioss.sheriff.token.session;
 
 import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
-import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
-import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
-import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.dpop.ConstraintBinding;
 import de.cuioss.sheriff.token.client.flow.CredentialRejectedException;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;
-import de.cuioss.sheriff.token.client.flow.TokenEndpointClient;
+import de.cuioss.sheriff.token.client.lifecycle.InMemoryTokenStore;
 import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
 import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
-import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
-import de.cuioss.sheriff.token.client.token.RotationResult;
-import de.cuioss.sheriff.token.client.token.RotationResult.ScopeDelta;
-import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
 import de.cuioss.sheriff.token.commons.error.TransportException;
+import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
+import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.MutableClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.RecordingTokenStore;
+import de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.ScriptedIdTokenBridge;
+import de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.ScriptedRefreshFlow;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
-import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
-import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
+import de.cuioss.sheriff.token.validation.json.JwtHeader;
+import de.cuioss.sheriff.token.validation.json.MapRepresentation;
+import de.cuioss.sheriff.token.validation.pipeline.DecodedJwt;
+import de.cuioss.sheriff.token.validation.pipeline.TokenBuilder;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
@@ -51,6 +50,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
@@ -61,8 +61,10 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
+import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.CLIENT_CONFIGURATION;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -72,8 +74,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * or kept; no ID token in the record); the outcomes {@code NOT_DUE}, {@code NOT_REFRESHABLE} (a DPoP bundle
  * among them, with no exchange made), {@code BACKING_OFF} and {@code GONE}; the back-off window and its
  * {@value SessionRefreshCoordinator#MAX_BACK_OFF_ENTRIES}-entry bound; the handle kept and {@code persist}
- * the only write; and a session ended with cause {@link SessionEndCause#REFRESH}, once, both when the
- * refused refresh removed its tokens and when the claims of the refreshed ID token cannot be read.
+ * the only write; and a session ended with cause {@link SessionEndCause#REFRESH}, once, when the refused
+ * refresh removed its tokens, when the claims of the refreshed ID token cannot be read and when that token
+ * names another issuer or subject than the session.
  */
 @EnableTestLogger
 @EnableGeneratorController
@@ -84,27 +87,10 @@ class SessionRefreshCoordinatorTest {
     private static final String ISS = "https://issuer.example.com";
     private static final String ENDED_BY_REFRESH = "TokenSheriffSession-3";
 
-    private static final ClientConfiguration CLIENT_CONFIGURATION = ClientConfiguration.builder()
-            .issuer(ISS)
-            .clientId("session-refresh-client")
-            .clientSecret("session-refresh-secret")
-            .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
-            .build();
-
-    /** Never asked to validate anything: every bridge here is a subclass that answers for it. */
-    private static final TokenValidator UNUSED_VALIDATOR = TokenValidator.builder()
-            .issuerConfig(IssuerConfig.builder()
-                    .issuerIdentifier(ISS)
-                    .jwksContent("{\"keys\":[]}")
-                    .audienceValidationDisabled(true)
-                    .build())
-            .build();
-
     private final MutableClock clock = new MutableClock(T0);
     private final RecordingTokenStore tokenStore = new RecordingTokenStore();
     private final List<SessionEndedEvent> events = Collections.synchronizedList(new ArrayList<>());
-    private final ClientAuthentication clientAuthentication = new ClientSecretBasicAuth(
-            CLIENT_CONFIGURATION.getClientId(), CLIENT_CONFIGURATION.getClientSecret());
+    private final ClientAuthentication clientAuthentication = SessionRefreshDispositionTest.clientAuthentication();
     private final ScriptedRefreshFlow refreshFlow = new ScriptedRefreshFlow();
     private final ScriptedIdTokenBridge idTokenBridge = new ScriptedIdTokenBridge();
     private final ServerSessionBinding binding = binding(100);
@@ -153,20 +139,39 @@ class SessionRefreshCoordinatorTest {
         return new IdTokenContent(claims, raw());
     }
 
+    /**
+     * The claims the validation pipeline maps from a JSON token body, under the default claim mappers, so a
+     * claim reaches {@link SessionRefreshCoordinator#rebuild} in the shape a validated ID token carries it.
+     */
+    private static Map<String, ClaimValue> pipelineClaims(String jsonBody) {
+        MapRepresentation body;
+        try {
+            body = MapRepresentation.fromJson(ParserConfig.builder().build().getDslJson(), jsonBody);
+        } catch (IOException e) {
+            throw new AssertionError("the scripted token body is not JSON", e);
+        }
+        JwtHeader header = new JwtHeader(null, null, null, null, null, null, null, null, null, null);
+        DecodedJwt decodedJwt = new DecodedJwt(header, body, null, new String[]{"", "", ""}, raw());
+        IssuerConfig issuerConfig = IssuerConfig.builder()
+                .issuerIdentifier(ISS)
+                .jwksContent("{\"keys\":[]}")
+                .audienceValidationDisabled(true)
+                .build();
+        return new TokenBuilder(issuerConfig, new SecurityEventCounter()).mapClaims(decodedJwt);
+    }
+
     @Nested
     @DisplayName("Claim rules of a refreshed ID token")
     class ClaimRules {
 
         @Test
-        @DisplayName("Should take groups, sid, acr, amr and auth_time from the token and keep iss and sub")
+        @DisplayName("Should take groups, sid, acr, amr and auth_time from a token of the session's end-user")
         void shouldTakeClaimsTheTokenCarries() {
             Map<String, ClaimValue> claims = idTokenClaims();
-            claims.put(ClaimName.SUBJECT.getName(), ClaimValue.forPlainString("other-sub"));
-            claims.put(ClaimName.ISSUER.getName(), ClaimValue.forPlainString("https://other.example.com"));
             claims.put(ClaimName.GROUPS.getName(), ClaimValue.forList("[\"a\",\"b\"]", List.of("a", "b")));
             claims.put("sid", ClaimValue.forPlainString("sid-new"));
             claims.put("acr", ClaimValue.forPlainString("acr-new"));
-            claims.put("amr", ClaimValue.forList("[\"otp\",\"hwk\"]", List.of("otp", "hwk")));
+            claims.put("amr", pipelineClaims("{\"amr\":[\"otp\",\"hwk\"]}").get("amr"));
             claims.put("auth_time", ClaimValue.forDateTime("1784800000",
                     OffsetDateTime.ofInstant(Instant.ofEpochSecond(1_784_800_000L), ZoneOffset.UTC)));
 
@@ -176,6 +181,67 @@ class SessionRefreshCoordinatorTest {
                             .amr(List.of("otp", "hwk")).authTime(Instant.ofEpochSecond(1_784_800_000L))
                             .groups(List.of("a", "b")).build(), rebuilt,
                     "every claim the token carries is taken; iss and sub are fixed for the session's life");
+        }
+
+        @Test
+        @DisplayName("Should refuse a token that names another subject or issuer, or lacks sub or iss")
+        void shouldRefuseTokenOfAnotherEndUser() {
+            SessionRecord login = loginRecord("sub1");
+            String otherSubject = "sub-" + Generators.letterStrings(5, 10).next();
+            String otherIssuer = "https://" + Generators.letterStrings(5, 10).next() + ".example.com";
+            Map<String, ClaimValue> anotherSubject = idTokenClaims();
+            anotherSubject.put(ClaimName.SUBJECT.getName(), ClaimValue.forPlainString(otherSubject));
+            Map<String, ClaimValue> anotherIssuer = idTokenClaims();
+            anotherIssuer.put(ClaimName.ISSUER.getName(), ClaimValue.forPlainString(otherIssuer));
+            Map<String, ClaimValue> noSubject = idTokenClaims();
+            noSubject.remove(ClaimName.SUBJECT.getName());
+            Map<String, ClaimValue> noIssuer = idTokenClaims();
+            noIssuer.remove(ClaimName.ISSUER.getName());
+            IdTokenContent anotherSubjectToken = idToken(anotherSubject);
+            IdTokenContent anotherIssuerToken = idToken(anotherIssuer);
+            IdTokenContent noSubjectToken = idToken(noSubject);
+            IdTokenContent noIssuerToken = idToken(noIssuer);
+
+            IllegalStateException subjectRefusal = assertThrows(IllegalStateException.class,
+                    () -> SessionRefreshCoordinator.rebuild(login, anotherSubjectToken));
+            IllegalStateException issuerRefusal = assertThrows(IllegalStateException.class,
+                    () -> SessionRefreshCoordinator.rebuild(login, anotherIssuerToken));
+
+            assertAll("a token of another end-user is refused, naming no claim value",
+                    () -> assertFalse(subjectRefusal.getMessage().contains(otherSubject)),
+                    () -> assertFalse(subjectRefusal.getMessage().contains(login.sub())),
+                    () -> assertFalse(issuerRefusal.getMessage().contains(otherIssuer)),
+                    () -> assertThrows(IllegalStateException.class,
+                            () -> SessionRefreshCoordinator.rebuild(login, noSubjectToken)),
+                    () -> assertThrows(IllegalStateException.class,
+                            () -> SessionRefreshCoordinator.rebuild(login, noIssuerToken)));
+        }
+
+        @Test
+        @DisplayName("Should end the session with cause REFRESH and write nothing for a token of another subject")
+        void shouldEndSessionOnTokenOfAnotherSubject() {
+            SessionHandle handle = sessionHolding(null);
+            SessionRecord before = binding.resolve(handle).orElseThrow().sessionRecord();
+            String newIdToken = raw();
+            Map<String, ClaimValue> claims = idTokenClaims();
+            claims.put(ClaimName.SUBJECT.getName(), ClaimValue.forPlainString("sub2"));
+            claims.put(ClaimName.GROUPS.getName(), ClaimValue.forList("[\"admin\"]", List.of("admin")));
+            idTokenBridge.answer(newIdToken, claims);
+            refreshFlow.respondWith(newIdToken);
+            SessionHandle observer = binding.bind(loginRecord("sub-observer"));
+
+            assertThrows(IllegalStateException.class, () -> coordinator.refreshIfDue(handle),
+                    "the refusal of the token reaches the caller");
+
+            assertAll("ended by refresh, no claim of the other subject taken",
+                    () -> assertEquals(List.of(SessionEndCause.REFRESH), causes(), "exactly one event"),
+                    () -> assertEquals(before, events.getFirst().sessionRecord(),
+                            "the ended session still held its own record"),
+                    () -> assertTrue(binding.resolve(handle).isEmpty(), "the handle resolves nothing"),
+                    () -> assertTrue(binding.resolve(observer).isPresent(), "no other session ended"),
+                    () -> assertEquals(0, tokenStore.heldCount(), "its tokens are cleared"),
+                    () -> assertEquals(0, coordinator.backOffEntries(), "no back-off is kept"));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO, ENDED_BY_REFRESH);
         }
 
         @Test
@@ -205,6 +271,49 @@ class SessionRefreshCoordinatorTest {
             assertAll("scalar forms",
                     () -> assertEquals(List.of("otp"), rebuilt.amr()),
                     () -> assertEquals(Instant.ofEpochSecond(1_784_800_000L), rebuilt.authTime()));
+        }
+
+        @Test
+        @DisplayName("Should read a fractional or exponent auth_time and drop the fraction")
+        void shouldReadFractionalAndExponentAuthTime() {
+            Instant expected = Instant.ofEpochSecond(1_784_800_000L);
+
+            assertAll("NumericDate forms of RFC 7519",
+                    () -> assertEquals(expected, authTimeRebuiltFrom(ClaimValue.forPlainString("1784800000.5"))),
+                    () -> assertEquals(expected, authTimeRebuiltFrom(ClaimValue.forPlainString("1.7848E9"))),
+                    () -> assertEquals(expected, authTimeRebuiltFrom(ClaimValue.forPlainString("1784800000.999"))),
+                    () -> assertEquals(expected, authTimeRebuiltFrom(
+                                    pipelineClaims("{\"auth_time\":1784800000.5}").get("auth_time")),
+                            "the shape the validation pipeline maps a fractional auth_time to"));
+        }
+
+        @Test
+        @DisplayName("Should refuse an auth_time outside the range of an instant")
+        void shouldRefuseOutOfRangeAuthTime() {
+            SessionRecord login = loginRecord("sub1");
+            Map<String, ClaimValue> hugeExponent = idTokenClaims();
+            hugeExponent.put("auth_time", ClaimValue.forPlainString("1E999999999"));
+            Map<String, ClaimValue> beyondLong = idTokenClaims();
+            beyondLong.put("auth_time", ClaimValue.forPlainString("99999999999999999999"));
+            Map<String, ClaimValue> beyondInstant = idTokenClaims();
+            beyondInstant.put("auth_time", ClaimValue.forPlainString("1E18"));
+            IdTokenContent hugeExponentToken = idToken(hugeExponent);
+            IdTokenContent beyondLongToken = idToken(beyondLong);
+            IdTokenContent beyondInstantToken = idToken(beyondInstant);
+
+            assertAll("out-of-range auth_time",
+                    () -> assertThrows(IllegalStateException.class,
+                            () -> SessionRefreshCoordinator.rebuild(login, hugeExponentToken)),
+                    () -> assertThrows(IllegalStateException.class,
+                            () -> SessionRefreshCoordinator.rebuild(login, beyondLongToken)),
+                    () -> assertThrows(IllegalStateException.class,
+                            () -> SessionRefreshCoordinator.rebuild(login, beyondInstantToken)));
+        }
+
+        private Instant authTimeRebuiltFrom(ClaimValue authTime) {
+            Map<String, ClaimValue> claims = idTokenClaims();
+            claims.put("auth_time", authTime);
+            return SessionRefreshCoordinator.rebuild(loginRecord("sub1"), idToken(claims)).authTime();
         }
 
         @Test
@@ -361,7 +470,7 @@ class SessionRefreshCoordinatorTest {
                     new StoredToken(raw(), raw(), null, null, T0.plus(Duration.ofHours(1)), null)));
 
             assertEquals(SessionRefreshOutcome.NOT_DUE, coordinator.refreshIfDue(handle));
-            assertEquals(0, refreshFlow.attempts(), "no exchange was made");
+            assertEquals(0, refreshFlow.exchanges(), "no exchange was made");
         }
 
         @Test
@@ -385,7 +494,7 @@ class SessionRefreshCoordinatorTest {
                     () -> assertEquals(SessionRefreshOutcome.NOT_REFRESHABLE,
                             coordinator.refreshIfDue(blankRefreshToken)),
                     () -> assertEquals(SessionRefreshOutcome.NOT_REFRESHABLE, coordinator.refreshIfDue(noTokens)),
-                    () -> assertEquals(0, refreshFlow.attempts(), "no exchange was made"));
+                    () -> assertEquals(0, refreshFlow.exchanges(), "no exchange was made"));
         }
 
         @Test
@@ -455,7 +564,7 @@ class SessionRefreshCoordinatorTest {
                     () -> assertEquals(SessionRefreshOutcome.BACKING_OFF, atWindowEnd),
                     () -> assertEquals(1, entriesWhileBackingOff),
                     () -> assertEquals(SessionRefreshOutcome.REFRESHED, afterWindow, "refreshed after the window"),
-                    () -> assertEquals(2, refreshFlow.attempts(), "nothing was sent while backing off"),
+                    () -> assertEquals(2, refreshFlow.exchanges(), "nothing was sent while backing off"),
                     () -> assertEquals(0, coordinator.backOffEntries(), "a successful refresh drops the entry"),
                     () -> assertTrue(binding.resolve(handle).isPresent(), "the session was kept"),
                     () -> assertEquals(List.of(), causes()));
@@ -480,6 +589,37 @@ class SessionRefreshCoordinatorTest {
                     () -> assertEquals(0, coordinator.backOffEntries(), "an ended session drops its entry"),
                     () -> assertEquals(SessionRefreshOutcome.GONE, coordinator.refreshIfDue(handle)));
             LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO, ENDED_BY_REFRESH);
+        }
+
+        @Test
+        @DisplayName("Should back off and rethrow the refusal, carrying the failed read, when the token store cannot be read")
+        void shouldKeepRefusalWhenTokenStoreCannotBeRead() {
+            UnreadableTokenStore store = new UnreadableTokenStore();
+            ServerSessionBinding unreadable = new ServerSessionBinding(SessionConfiguration.defaults(),
+                    new TokenLifecycleManager(store, new RefreshScheduler()), clock,
+                    List.<SessionEndedListener>of(events::add));
+            SessionRefreshCoordinator observing = coordinator(unreadable);
+            SessionHandle handle = unreadable.bind(loginRecord("sub1"));
+            assertTrue(unreadable.storeTokens(handle, new StoredToken(raw(), raw(), null, null, null, null)));
+            TransportException refusal = new TransportException("token endpoint unreachable");
+            IllegalStateException storeFailure = new IllegalStateException("token store unreachable");
+            refreshFlow.duringExchange(() -> store.failReadsWith(storeFailure));
+            refreshFlow.refuseWith(refusal);
+
+            TransportException thrown = assertThrows(TransportException.class,
+                    () -> observing.refreshIfDue(handle));
+            store.failReadsWith(null);
+            SessionRefreshOutcome next = observing.refreshIfDue(handle);
+
+            assertAll("refusal kept, back-off recorded",
+                    () -> assertSame(refusal, thrown, "the refusal, not the store's failure, reaches the caller"),
+                    () -> assertArrayEquals(new Throwable[]{storeFailure}, thrown.getSuppressed(),
+                            "the failed read is attached to the refusal"),
+                    () -> assertEquals(1, observing.backOffEntries(), "the back-off was recorded"),
+                    () -> assertEquals(SessionRefreshOutcome.BACKING_OFF, next),
+                    () -> assertEquals(1, refreshFlow.exchanges(), "no second token request was sent"),
+                    () -> assertEquals(List.of(), causes(), "the session was kept"),
+                    () -> assertTrue(unreadable.resolve(handle).isPresent()));
         }
 
         @Test
@@ -513,10 +653,10 @@ class SessionRefreshCoordinatorTest {
 
             assertThrows(TransportException.class, () -> bounded.refreshIfDue(overflow));
             int entriesAfterOverflow = bounded.backOffEntries();
-            int attemptsBefore = refreshFlow.attempts();
+            int attemptsBefore = refreshFlow.exchanges();
             assertThrows(TransportException.class, () -> bounded.refreshIfDue(overflow),
                     "an unrecorded refusal does not back off, so the next call refreshes again");
-            int attemptsAfterRetry = refreshFlow.attempts();
+            int attemptsAfterRetry = refreshFlow.exchanges();
             clock.advance(Duration.ofSeconds(SessionRefreshCoordinator.BACK_OFF_SECONDS));
             SessionHandle late = wide.bind(loginRecord("sub-late"));
             assertTrue(wide.storeTokens(late, new StoredToken(raw(), raw(), null, null, null, null)));
@@ -541,100 +681,22 @@ class SessionRefreshCoordinatorTest {
         return components.contains(value);
     }
 
-    /**
-     * A refresh flow that sends nothing: it answers each exchange with a non-rotating result carrying the
-     * scripted ID token, or throws the scripted refusal, after running an optional action once.
-     */
-    private static final class ScriptedRefreshFlow extends RefreshFlow {
+    /** A token store whose reads fail with a chosen exception while one is set. */
+    private static final class UnreadableTokenStore extends InMemoryTokenStore {
 
-        private final AtomicInteger attempts = new AtomicInteger();
-        private @Nullable String idToken;
-        private @Nullable RuntimeException refusal;
-        private @Nullable Runnable duringExchange;
+        private final AtomicReference<@Nullable RuntimeException> readFailure = new AtomicReference<>();
 
-        ScriptedRefreshFlow() {
-            super(CLIENT_CONFIGURATION, new TokenEndpointClient(CLIENT_CONFIGURATION),
-                    new TokenValidationBridge(UNUSED_VALIDATOR),
-                    new ClientSecretBasicAuth(CLIENT_CONFIGURATION.getClientId(),
-                            CLIENT_CONFIGURATION.getClientSecret()));
-        }
-
-        void respondWith(@Nullable String nextIdToken) {
-            idToken = nextIdToken;
-            refusal = null;
-        }
-
-        void refuseWith(RuntimeException nextRefusal) {
-            refusal = nextRefusal;
-        }
-
-        void duringExchange(Runnable action) {
-            duringExchange = action;
-        }
-
-        int attempts() {
-            return attempts.get();
+        void failReadsWith(@Nullable RuntimeException failure) {
+            readFailure.set(failure);
         }
 
         @Override
-        public RotationResult refresh(ProviderMetadata metadata, String refreshToken) {
-            attempts.incrementAndGet();
-            Runnable action = duringExchange;
-            duringExchange = null;
-            if (action != null) {
-                action.run();
+        public Optional<StoredToken> retrieve(String sessionId) {
+            RuntimeException failure = readFailure.get();
+            if (failure != null) {
+                throw failure;
             }
-            RuntimeException scripted = refusal;
-            if (scripted != null) {
-                throw scripted;
-            }
-            AccessTokenContent accessToken = new AccessTokenContent(
-                    Map.of(ClaimName.ISSUER.getName(), ClaimValue.forPlainString(ISS)), raw());
-            return new RotationResult(accessToken, refreshToken, idToken, 0, false, null, ScopeDelta.UNDECLARED);
-        }
-    }
-
-    /**
-     * An ID-token bridge that validates nothing: it answers each raw ID token with the claims scripted for
-     * it, counts its calls and runs an optional action at the start of a chosen call.
-     */
-    private static final class ScriptedIdTokenBridge extends IdTokenValidationBridge {
-
-        private final Map<String, Map<String, ClaimValue>> claimsByToken = new HashMap<>();
-        private final AtomicInteger calls = new AtomicInteger();
-        private int actionAtCall;
-        private @Nullable Runnable action;
-
-        ScriptedIdTokenBridge() {
-            super(UNUSED_VALIDATOR);
-        }
-
-        void answer(String rawIdToken, Map<String, ClaimValue> claims) {
-            claimsByToken.put(rawIdToken, Map.copyOf(claims));
-        }
-
-        void onCall(int call, Runnable atCall) {
-            actionAtCall = call;
-            action = atCall;
-        }
-
-        int calls() {
-            return calls.get();
-        }
-
-        @Override
-        public IdTokenContent validateRefreshedIdToken(String idToken) {
-            int call = calls.incrementAndGet();
-            Runnable armed = action;
-            if (armed != null && call == actionAtCall) {
-                action = null;
-                armed.run();
-            }
-            Map<String, ClaimValue> claims = claimsByToken.get(idToken);
-            if (claims == null) {
-                throw new IllegalStateException("no claims scripted for this ID token");
-            }
-            return new IdTokenContent(claims, idToken);
+            return super.retrieve(sessionId);
         }
     }
 }

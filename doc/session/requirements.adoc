@@ -117,7 +117,7 @@ handle. `persist` and `reissue` both refuse a replacement that changes `iss` or 
 
 Every way a session ends — an explicit end, a back-channel logout selection, expiry, the sweep, the
 per-subject bound, a login that replaces the presented session (xref:#SESSION-4[SESSION-4]) and a
-refresh that ends the session, because it removed the tokens or its new claims cannot be read
+refresh that ends the session, because it removed the tokens or its new ID token cannot be taken
 (xref:#SESSION-5[SESSION-5]) — MUST remove the session first and then clear its `TokenStore` entry and
 rotation family through `TokenLifecycleManager.revokeAndClear` (ADR-0033 Q5). A token write for a
 session MUST go through the module, which writes only while the session is live, so a late write for
@@ -160,7 +160,7 @@ reports one `SessionRefreshOutcome`:
 * `GONE` — no live session, or the session ended while the refresh was in flight;
 * `REFRESHED` — the refresh succeeded.
 
-A refused refresh is not an outcome: the refusal reaches the caller unchanged. A DPoP-bound session MUST
+A refused refresh is not an outcome: the refusal itself reaches the caller. A DPoP-bound session MUST
 NOT be refreshed by this path, and no token request is made for it.
 
 On success the session record MUST be written through `persist` only (xref:#SESSION-3[SESSION-3]): the
@@ -170,14 +170,20 @@ When the refreshed bundle carries an ID token other than the one held before, it
 `IdTokenValidationBridge.validateRefreshedIdToken` and the record is rebuilt: `groups` from the new token,
 an absent claim meaning no groups; `sid`, `acr`, `amr` and `auth_time` from the new token when it carries
 them and kept otherwise; `iss` and `sub` kept. A rebuilt record equal to the held one is not written, and a
-refresh without a new ID token leaves the record as it is. When the claims of the refreshed ID token cannot
-be read — the bridge refuses the token, a claim it carries is empty, or `auth_time` is not numeric — the
-session MUST be ended with the cause `REFRESH`, `TokenSheriffSession-3` is logged, and the failure is
-rethrown.
+refresh without a new ID token leaves the record as it is. The refreshed ID token MUST name the session's
+own `iss` and `sub` (OIDC Core 1.0, section 12.2): a token that lacks either, or names another issuer or
+subject, MUST NOT contribute any claim to the session. When the claims of the refreshed ID token cannot be
+read — the bridge refuses the token, a claim it carries is empty, or `auth_time` is not a number or lies
+outside the range of an instant (a NumericDate with a fraction or in exponent form is read, its fraction
+dropped) — or the
+token names another end-user, nothing is written: the session MUST be ended with the cause `REFRESH`,
+`TokenSheriffSession-3` is logged, and the failure is rethrown, its message naming no claim value.
 
 On a refused refresh, the module MUST observe the engine's result through the session's `TokenStore`
 entry: when the entry is gone, the session is ended with the cause `REFRESH` and `TokenSheriffSession-3` is
-logged; otherwise a back-off is recorded. Either way the refusal is rethrown unchanged.
+logged; otherwise a back-off is recorded. A `TokenStore` that cannot be read counts as keeping the
+entry: the back-off is recorded and the read's failure is attached to the refusal as suppressed. Either way
+the refusal itself is rethrown.
 
 The back-off map MUST be keyed by internal session id and bounded: 5 seconds per entry and at most
 10,000 entries. At the bound, entries whose back-off has passed are dropped first; a failure that still
@@ -228,7 +234,7 @@ bound, and by the per-subject bound step dropping the subject's expired sessions
 | `BOUND` | a live session ended by the per-subject bound of a new session (xref:#SESSION-1[SESSION-1])
 | `REPLACED_BY_LOGIN` | a login that replaces the presented session (xref:#SESSION-4[SESSION-4])
 | `REFRESH` | a refresh that removed the session's tokens, or whose new ID token's claims could not be read
-(xref:#SESSION-5[SESSION-5])
+or named another issuer or subject than the session (xref:#SESSION-5[SESSION-5])
 |===
 
 A write that keeps the session — `persist`, `reissue` or a recorded access — is not an end and publishes
@@ -237,9 +243,10 @@ no event.
 The binding MUST call each listener exactly once per ended session, in the given order: on the thread whose
 operation ended the session, after the session's tokens were cleared or clearing them failed, outside the
 store monitor and after that thread has released every session lock, so a listener may call back into the
-binding. Each call MUST be isolated: a `RuntimeException` a listener throws is logged as
-`TokenSheriffSession-102` with the listener's and the exception's class names only, the next listener is
-still called, and the result of the ending operation is unaffected. A listener runs on the caller's
+binding. Each call MUST be isolated: whatever a listener throws — a `RuntimeException`, an `Error` or a
+checked exception thrown undeclared — is logged as `TokenSheriffSession-102` with the listener's and the
+failure's class names only, the next listener is still called, every other session the operation ended is
+still cleared and announced, and the result of the ending operation is unaffected. A listener runs on the caller's
 thread, so a slow listener delays that caller.
 
 The reference MUST tell sessions apart without exposing a secret: it is the value

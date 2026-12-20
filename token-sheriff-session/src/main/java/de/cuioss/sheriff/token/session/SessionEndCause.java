@@ -55,7 +55,8 @@ public enum SessionEndCause {
 
     /**
      * A token refresh ended the session: a refused refresh had removed the session's tokens, or the refresh
-     * succeeded and the claims of its new ID token could not be read.
+     * succeeded and its new ID token was not taken — its claims could not be read, or it lacked {@code iss}
+     * or {@code sub} or named another issuer or subject than the session.
      */
     REFRESH
 }
