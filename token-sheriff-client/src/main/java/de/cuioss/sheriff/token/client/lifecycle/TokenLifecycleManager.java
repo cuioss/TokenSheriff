@@ -422,9 +422,8 @@ public class TokenLifecycleManager {
     /**
      * @param sessionId the opaque session identifier; must not be {@code null} or blank
      * @param now       the reference instant; must not be {@code null}
-     * @return whether the session's access token is inside its proactive-refresh window: false when no
-     *         token is held, true when its expiry is unknown, which {@link RefreshScheduler} always treats
-     *         as refresh-eligible
+     * @return whether the session's access token is inside its proactive-refresh window (false when no
+     *         token is held or the expiry is unknown)
      */
     public boolean needsRefresh(String sessionId, Instant now) {
         return get(sessionId).map(token -> refreshScheduler.needsRefresh(token, now)).orElse(false);
