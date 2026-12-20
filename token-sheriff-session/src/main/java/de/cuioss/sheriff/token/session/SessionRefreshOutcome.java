@@ -17,15 +17,18 @@ package de.cuioss.sheriff.token.session;
 
 /**
  * What a {@link SessionRefreshCoordinator#refreshIfDue(SessionHandle)} did with a session ({@code SESSION-5}).
- * A refused refresh is not an outcome: the refusal reaches the caller unchanged.
+ * A refused refresh is not an outcome: the refusal itself reaches the caller.
  *
  * @since 1.0
  */
 public enum SessionRefreshOutcome {
 
     /**
-     * The session's tokens were refreshed. When the refresh carried a new ID token, the session's record
-     * was rebuilt from it and written through {@link SessionBinding#persist}; the handle is unchanged.
+     * The session's tokens were refreshed; the handle is unchanged. When the refresh carried a new ID token,
+     * the session's record was rebuilt from it and written through {@link SessionBinding#persist} — unless
+     * another write replaced the record while the refresh was in flight: {@code persist} then reports
+     * {@link PersistOutcome#SUPERSEDED}, nothing is written, and the session keeps that newer record, with
+     * the claims it carries, until a later refresh brings another ID token.
      */
     REFRESHED,
 

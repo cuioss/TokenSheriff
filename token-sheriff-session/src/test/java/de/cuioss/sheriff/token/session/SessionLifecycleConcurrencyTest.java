@@ -50,6 +50,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static de.cuioss.sheriff.token.session.ServerSessionBindingTest.sessionRecord;
@@ -61,8 +62,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * logout that lands while a refresh of the same session is held inside its token exchange wins — the
  * refresh returns {@code GONE}, the session does not come back, no {@code TokenStore} entry remains and
  * exactly one {@link SessionEndCause#LOGOUT} event is published; concurrent refreshes of one session make
- * one token request, every caller sees the session refreshed and the record is written once; and a
- * listener that calls back into the binding from another thread does not deadlock it.
+ * one token request, every caller sees the session refreshed and only the first caller's record is
+ * written; and a listener that calls back into the binding from another thread — taking the very session
+ * lock the end holds — does not deadlock it.
  * <p>
  * Every interleaving is forced with latches — the exchange is held until the other side has acted, and the
  * single-flight join is observed through the engine's own join hook — so no case depends on timing. The
@@ -75,6 +77,11 @@ class SessionLifecycleConcurrencyTest {
 
     private static final long DEADLINE_SECONDS = 10;
     private static final int CALLERS = 8;
+    /**
+     * Far more binds than it takes, on average, to meet a session of one given lock stripe, and far fewer
+     * than the default session bound, so no bind evicts a session and publishes an event.
+     */
+    private static final int MAX_LOCK_MATE_CANDIDATES = 2_000;
     private static final String REGISTERED_REDIRECT = "https://rp.example.com/postlogout";
 
     private final MutableClock clock = new MutableClock(T0);
@@ -183,10 +190,34 @@ class SessionLifecycleConcurrencyTest {
         refreshFlow.respondRotatingTo(raw());
         refreshFlow.carryIdToken(newIdToken);
         refreshFlow.duringExchange(() -> await(joined, "every other caller joins the one exchange"));
+        // Bridge call 1 is the engine's check of the refreshed ID token; calls 2 to CALLERS + 1 are the
+        // callers' reads of its claims, one before each caller's persist. Each later read waits until the
+        // callers before it have returned and then scripts claims of its own, so a caller whose persist
+        // wrote although an earlier one already had would leave its own groups in the record.
+        List<CountDownLatch> returned = new ArrayList<>();
+        for (int caller = 0; caller < CALLERS; caller++) {
+            returned.add(new CountDownLatch(1));
+        }
+        AtomicInteger returnedCount = new AtomicInteger();
+        idTokenBridge.onEveryCall(call -> {
+            int callerIndex = call - 2;
+            if (callerIndex >= 1) {
+                await(returned.get(callerIndex - 1), "the callers before this one have returned");
+                Map<String, ClaimValue> late = new HashMap<>(claims);
+                late.put(ClaimName.GROUPS.getName(), ClaimValue.forList("[\"late\"]", List.of("late-" + call)));
+                idTokenBridge.answer(newIdToken, late);
+            }
+        });
 
         List<Future<SessionRefreshOutcome>> calls = new ArrayList<>();
         for (int caller = 0; caller < CALLERS; caller++) {
-            calls.add(executor.submit(() -> coordinator.refreshIfDue(handle)));
+            calls.add(executor.submit(() -> {
+                try {
+                    return coordinator.refreshIfDue(handle);
+                } finally {
+                    returned.get(returnedCount.getAndIncrement()).countDown();
+                }
+            }));
         }
         List<SessionRefreshOutcome> outcomes = new ArrayList<>();
         for (Future<SessionRefreshOutcome> call : calls) {
@@ -199,13 +230,33 @@ class SessionLifecycleConcurrencyTest {
                 () -> assertEquals(Collections.nCopies(CALLERS, SessionRefreshOutcome.REFRESHED), outcomes,
                         "every caller sees the session refreshed"),
                 () -> assertEquals(List.of("refreshed"), after.sessionRecord().groups(),
-                        "the record follows the refreshed ID token"),
+                        "the first caller's persist wrote the record and no later caller's persist wrote it again"),
+                () -> assertEquals(CALLERS + 1, idTokenBridge.calls(),
+                        "every caller rebuilt the record and offered it to persist"),
                 () -> assertEquals(before.sessionRecord().sid(), after.sessionRecord().sid(), "sid kept"),
-                () -> assertEquals(before.handleGeneration(), after.handleGeneration(),
-                        "one persist wrote the record, the others found it superseded; none re-issued"),
+                () -> assertEquals(before.handleGeneration(), after.handleGeneration(), "none re-issued"),
                 () -> assertEquals(newIdToken, binding.heldTokens(binding.internalSessionIdOf(after).orElseThrow())
                         .orElseThrow().idToken(), "the one refreshed bundle is held"),
                 () -> assertEquals(List.of(), causes(), "no event"));
+    }
+
+    /**
+     * Binds sessions until one shares the session lock of {@code session}, so a token write for it from
+     * another thread must take the very lock an end of {@code session} holds.
+     */
+    private static SessionHandle sessionSharingLockWith(ServerSessionBinding binding, SessionHandle session) {
+        String internalSessionId = internalSessionIdOf(binding, session);
+        for (int candidate = 0; candidate < MAX_LOCK_MATE_CANDIDATES; candidate++) {
+            SessionHandle mate = binding.bind(sessionRecord("sub-mate-" + candidate, null));
+            if (binding.sharesSessionLock(internalSessionId, internalSessionIdOf(binding, mate))) {
+                return mate;
+            }
+        }
+        return fail("no session sharing the lock was bound within " + MAX_LOCK_MATE_CANDIDATES + " candidates");
+    }
+
+    private static String internalSessionIdOf(ServerSessionBinding binding, SessionHandle handle) {
+        return binding.internalSessionIdOf(binding.resolve(handle).orElseThrow()).orElseThrow();
     }
 
     @Test
@@ -214,6 +265,7 @@ class SessionLifecycleConcurrencyTest {
         AtomicReference<ServerSessionBinding> bindingRef = new AtomicReference<>();
         AtomicReference<SessionHandle> endedRef = new AtomicReference<>();
         AtomicReference<SessionHandle> otherRef = new AtomicReference<>();
+        AtomicReference<SessionHandle> lockMateRef = new AtomicReference<>();
         List<Boolean> callbackResults = Collections.synchronizedList(new ArrayList<>());
         ExecutorService callbackThread = Executors.newSingleThreadExecutor();
         SessionEndedListener callingBack = event -> {
@@ -226,7 +278,8 @@ class SessionLifecycleConcurrencyTest {
                 return List.of(
                         sessions.resolve(endedRef.get()).isEmpty(),
                         !sessions.storeTokens(endedRef.get(), token),
-                        sessions.storeTokens(otherRef.get(), token),
+                        // Takes the lock of the ended session's stripe: blocks while the ending thread holds it
+                        sessions.storeTokens(lockMateRef.get(), token),
                         sessions.resolve(sessions.bind(sessionRecord("sub3", "sid3"))).isPresent(),
                         sessions.endAll(new BySession(ISS, "sid2")) == 1);
             });
@@ -246,6 +299,7 @@ class SessionLifecycleConcurrencyTest {
             bindingRef.set(binding);
             endedRef.set(liveSession(binding));
             otherRef.set(binding.bind(sessionRecord("sub2", "sid2")));
+            lockMateRef.set(sessionSharingLockWith(binding, endedRef.get()));
 
             Future<Optional<StoredToken>> end = executor.submit(() -> binding.end(endedRef.get()));
             Optional<StoredToken> cleared = result(end);

@@ -36,16 +36,13 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Pins the three keeping-write defects left over from PLAN-05, one regression test each, through the
+ * Pins three rules of the keeping writes, one test each, through the
  * {@link SessionBinding} contract: a {@link SessionBinding#reissue re-issue} is a compare-and-set against the
  * record the caller resolved (L3-1); a snapshot whose handle a later re-issue retired re-issues nothing, even
  * when that re-issue kept the record, while its {@link SessionBinding#persist persist} still writes (L3-2);
  * and a session's {@code iss} and {@code sub} are fixed, so a persist or a re-issue that would change either
  * is refused with {@link IllegalArgumentException}, leaves the record and ends no session of the subject it
  * would have joined (L3-3).
- * <p>
- * Each case fails against the PLAN-05 merge commit {@code 16c6d8c7}, whose re-issue checked presence only and
- * whose keeping writes moved a session to another subject under that subject's bound.
  */
 @DisplayName("Session write integrity")
 class SessionWriteIntegrityTest {
