@@ -106,10 +106,15 @@ threat depends on them and does not restate them.
 | [[T-LATE-TOKEN-WRITE]]T-LATE-TOKEN-WRITE
 | *A late token write resurrects an ended session.* A login or step-up completes after the session
   ended and stores tokens under its internal id, where no handle reaches them but they live on.
-| Token writes go only through `storeTokens`, which takes the session lock, checks inside it that
-  the session is live and only then stores. Every end path removes the session before it takes the
-  same lock to clear, so a write either sees the session gone and writes nothing, or completes before
-  the clear removes it.
+| Tokens are written on two paths. A new grant goes only through `storeTokens`, which takes the
+  session lock, checks inside it that the session is live and only then stores. Every end path removes
+  the session before it takes the same lock to clear, so such a write either sees the session gone and
+  writes nothing, or completes before the clear removes it. A refresh writes the rotated bundle through
+  the engine's `TokenLifecycleManager.refresh`, without the session lock: the exchange is a network
+  call. That write is the engine's compare-and-set inside the `TokenStore`'s atomic update — it writes
+  only while the store still holds the bundle whose refresh token the exchange presented — so a refresh
+  racing an end either finds the entry the clear removed and writes nothing, or writes before the clear,
+  which then removes the refreshed bundle.
 | xref:requirements.adoc#SESSION-3[SESSION-3]
 | `ServerSessionBindingTest`
 
@@ -186,7 +191,9 @@ threat depends on them and does not restate them.
   tokens are removed from the `TokenStore` and their rotation family is dropped, but nothing is
   revoked at the authorization server. A copy of a token taken before the session ended stays usable
   until it expires there. The engine's refresh, which the module triggers, also attempts revocation for
-  some refused or unwritable refreshes (xref:../client/requirements.adoc#CLIENT-38[CLIENT-38]). The
+  some refused or unwritable refreshes (xref:../client/requirements.adoc#CLIENT-38[CLIENT-38]); that is
+  the engine's own disposition of the exchange, not a revocation by the module, and it does not cover a
+  refresh the module itself ends (see below). The
   module's own revocation happens on one path only: the RP-initiated logout of `SessionLogout`, which ends the session and then hands its tokens to the
   engine's `LogoutStep` (xref:../client/requirements.adoc#CLIENT-39[CLIENT-39],
   xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q2). That
@@ -198,6 +205,11 @@ threat depends on them and does not restate them.
 * *A back-channel logout revokes nothing.* `endAll` clears the named sessions' tokens locally only,
   because the identity provider has already ended its session; whether the provider also invalidated
   the tokens is the provider's decision.
+* *A refresh ended by the module revokes nothing.* When the engine has accepted a refresh but its new
+  ID token's claims cannot be read, or that token names another issuer or subject than the session,
+  `SessionRefreshCoordinator` ends the session with the cause `REFRESH`. The freshly issued tokens are
+  cleared locally only: nothing is revoked, so the new refresh token stays live at the authorization
+  server until it expires there or the server invalidates it.
 * *DPoP-bound sessions are not refreshed.* `SessionRefreshCoordinator` reports `NOT_REFRESHABLE` for a
   sender-constrained bundle and makes no token request, so such a session lives on its current access
   token until that expires; a fresh one comes from a new login or from a refresh the consumer drives
@@ -205,7 +217,8 @@ threat depends on them and does not restate them.
 * *A slow listener delays the ending caller.* Listeners run on the thread whose operation ended the
   session; a listener that blocks holds up that logout, login, sweep or refresh, though not the end
   itself, which has already happened.
-* *A failed clear leaves tokens unreachable but present.* If `revokeAndClear` throws, the session has
+* *A failed clear leaves tokens unreachable but present.* If `revokeAndClear` throws — a
+  `RuntimeException`, an `Error` or an undeclared checked exception of a custom `TokenStore` — the session has
   ended and no handle reaches its tokens, but a custom `TokenStore` may still hold them. The failure
   is logged as `TokenSheriffSession-101`, and `end` throws an `IllegalStateException` naming the
   failure's class only, so its caller does not mistake it for a session without tokens; nothing

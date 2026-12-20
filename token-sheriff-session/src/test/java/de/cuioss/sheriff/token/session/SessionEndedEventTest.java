@@ -37,6 +37,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -311,6 +314,59 @@ class SessionEndedEventTest {
         }
 
         @Test
+        @DisplayName("Should clear and announce every session ended at once when a token clear throws an Error")
+        void shouldIsolateClearThrowingError() {
+            FailingFirstRemoveStore tokenStore =
+                    new FailingFirstRemoveStore(new AssertionError("store message carrying at-0"));
+            ServerSessionBinding binding = binding(new TokenLifecycleManager(tokenStore, new RefreshScheduler()),
+                    listener);
+            List<SessionHandle> handles = List.of(binding.bind(sessionRecord("sub1", "sid1")),
+                    binding.bind(sessionRecord("sub1", "sid2")), binding.bind(sessionRecord("sub1", "sid3")));
+            handles.forEach(handle -> assertTrue(binding.storeTokens(handle, token("at-" + handles.indexOf(handle)))));
+
+            int ended = assertDoesNotThrow(() -> binding.endAll(new BySubject(ISS, "sub1")),
+                    "the failed clear does not leave the end");
+
+            assertAll("every other session cleared, every session announced",
+                    () -> assertEquals(3, ended, "the call completes with every end"),
+                    () -> assertEquals(3, tokenStore.removeCalls(), "every ended session's clear was attempted"),
+                    () -> assertEquals(1, tokenStore.heldCount(), "only the failing session keeps its tokens"),
+                    () -> assertTrue(handles.stream().allMatch(handle -> binding.resolve(handle).isEmpty())),
+                    () -> assertEquals(List.of(SessionEndCause.BACK_CHANNEL, SessionEndCause.BACK_CHANNEL,
+                                    SessionEndCause.BACK_CHANNEL),
+                            listener.events().stream().map(SessionEndedEvent::cause).toList(),
+                            "every session's event, the failing one included, was published"));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffSession-101");
+            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, AssertionError.class.getName());
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "store message carrying at-0");
+        }
+
+        @Test
+        @DisplayName("Should surface a token clear throwing an undeclared checked exception to the logout caller")
+        void shouldSurfaceClearThrowingCheckedException() {
+            FailingFirstRemoveStore tokenStore =
+                    new FailingFirstRemoveStore(new IOException("store message carrying at1"));
+            ServerSessionBinding binding = binding(new TokenLifecycleManager(tokenStore, new RefreshScheduler()),
+                    listener);
+            SessionRecord bound = sessionRecord("sub1", null);
+            SessionHandle handle = binding.bind(bound);
+            long reference = binding.resolve(handle).orElseThrow().sessionReference();
+            binding.storeTokens(handle, token("at1"));
+
+            IllegalStateException failure = assertThrows(IllegalStateException.class, () -> binding.end(handle),
+                    "the failed clear is surfaced as for a runtime exception");
+
+            assertAll("clear failure surfaced, event published",
+                    () -> assertEquals(ServerSessionBinding.CLEAR_FAILED_MESSAGE + IOException.class.getName(),
+                            failure.getMessage()),
+                    () -> assertTrue(binding.resolve(handle).isEmpty(), "the session has ended"),
+                    () -> assertEquals(List.of(new SessionEndedEvent(bound, reference, SessionEndCause.LOGOUT)),
+                            listener.events()));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffSession-101");
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "store message carrying at1");
+        }
+
+        @Test
         @DisplayName("Should let a listener call back into the binding")
         void shouldAllowCallbackIntoBinding() {
             List<Optional<ResolvedSession>> seen = Collections.synchronizedList(new ArrayList<>());
@@ -347,6 +403,43 @@ class SessionEndedEventTest {
     @SuppressWarnings("unchecked")
     private static <T extends Throwable> void throwUndeclared(Throwable failure) throws T {
         throw (T) failure;
+    }
+
+    /**
+     * A token store whose first {@code remove} throws the given failure, undeclared when it is checked, and
+     * whose later removes succeed.
+     */
+    private static final class FailingFirstRemoveStore extends InMemoryTokenStore {
+
+        private final Throwable failure;
+        private final Set<String> stored = ConcurrentHashMap.newKeySet();
+        private final AtomicInteger removeCalls = new AtomicInteger();
+
+        FailingFirstRemoveStore(Throwable failure) {
+            this.failure = failure;
+        }
+
+        @Override
+        public void store(String sessionId, StoredToken token) {
+            stored.add(sessionId);
+            super.store(sessionId, token);
+        }
+
+        @Override
+        public Optional<StoredToken> remove(String sessionId) {
+            if (removeCalls.getAndIncrement() == 0) {
+                SessionEndedEventTest.<RuntimeException>throwUndeclared(failure);
+            }
+            return super.remove(sessionId);
+        }
+
+        int removeCalls() {
+            return removeCalls.get();
+        }
+
+        long heldCount() {
+            return stored.stream().filter(sessionId -> retrieve(sessionId).isPresent()).count();
+        }
     }
 
     /** Records every event it is told of, in order. */

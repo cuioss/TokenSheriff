@@ -60,17 +60,24 @@ import java.util.function.Supplier;
  * renews nothing; only {@link #recordAccess} moves the idle deadline, forward only; nothing moves the
  * absolute deadline. Expired sessions are evicted lazily and by {@link #sweep}.
  * <p>
- * <strong>Token writes are ordered against session end.</strong> {@code TokenLifecycleManager.store}
- * writes unconditionally, so tokens for a session are written only through {@link #storeTokens}: it takes
- * the session's lock — one stripe of a fixed array, indexed by the internal id — checks inside it, against
- * a fresh instant of the clock, that the presented handle still resolves to that live session, and only
- * then calls {@code TokenLifecycleManager.store}. A session found expired there is evicted like any other
- * expired session. Every way a session ends removes it from the store first; the store then reports the
- * end after it has left its monitor, and the binding takes the same session lock around
- * {@code TokenLifecycleManager.revokeAndClear}, which clears the session's {@code TokenStore} entry and
- * rotation family. Either the end removed the session before the handle check, and nothing is written, or
- * the write completed before the clear, and the clear removes it. A late step-up after a logout therefore
+ * <strong>Token writes are ordered against session end.</strong> Tokens for a session are written on two
+ * paths. {@code TokenLifecycleManager.store} writes unconditionally, so a new grant is written only through
+ * {@link #storeTokens}: it takes the session's lock — one stripe of a fixed array, indexed by the internal
+ * id — checks inside it, against a fresh instant of the clock, that the presented handle still resolves to
+ * that live session, and only then calls {@code TokenLifecycleManager.store}. A session found expired there
+ * is evicted like any other expired session. Every way a session ends removes it from the store first; the
+ * store then reports the end after it has left its monitor, and the binding takes the same session lock
+ * around {@code TokenLifecycleManager.revokeAndClear}, which removes the session's {@code TokenStore} entry
+ * and rotation family. Either the end removed the session before the handle check, and nothing is written,
+ * or the write completed before the clear, and the clear removes it. A late step-up after a logout therefore
  * leaves no tokens behind.
+ * <p>
+ * The other path is a refresh through the {@link SessionRefreshCoordinator}: {@code TokenLifecycleManager.refresh}
+ * writes the refreshed bundle without the session lock, because the exchange is a network call. That write
+ * is a compare-and-set of the engine inside the {@code TokenStore}'s atomic update: it writes only while the
+ * store still holds the bundle whose refresh token the exchange presented. A clear that removed the entry
+ * first leaves nothing to write to, and a clear that comes after removes the refreshed bundle, so a refresh
+ * racing an end leaves no tokens behind either.
  * <p>
  * <strong>Handle changes are ordered too.</strong> {@link #reissue} swaps the handle under the same session
  * lock, and {@link #end} checks the presented handle and ends the session under it. A write or an end that
@@ -624,23 +631,27 @@ public final class ServerSessionBinding implements SessionBinding {
         /**
          * Clears the session's tokens and rotation family under the session's lock. The listener contract
          * forbids throwing — the store reports the remaining ends of the operation after this one — so a
-         * failure is logged with its class name only and returned as a failed outcome, which the
-         * {@link ClearCapture} of an {@code end} turns into an {@link IllegalStateException} for its caller.
-         * Nothing retries the clear.
+         * failure of any kind — a runtime exception, an {@link Error} or a checked exception thrown undeclared
+         * by a custom {@code TokenStore} — is logged with its class name only and returned as a failed
+         * outcome, which the {@link ClearCapture} of an {@code end} turns into an
+         * {@link IllegalStateException} for its caller. Nothing retries the clear.
+         * <p>
+         * The clear runs as a {@link FutureTask} on the calling thread, as {@link #publish} runs a listener,
+         * which records whatever it throws as the task's failure instead of letting it leave this method.
          */
         private ClearOutcome clear(String internalSessionId) {
             ReentrantLock lock = lockFor(internalSessionId);
             lock.lock();
             try {
-                return new ClearOutcome(tokenLifecycleManager.revokeAndClear(internalSessionId).orElse(null), null);
-            }
-            // cui-rewrite:disable InvalidExceptionUsageRecipe
-            catch (RuntimeException failure) {
-                // Deliberate broad catch: TokenStore is an SPI whose remove declares no throws, so any
-                // unchecked failure is possible here, and propagating it would stop the store from reporting
-                // the other sessions the same operation ended. Only the class name is logged: a custom store
-                // may put token material in the message.
-                String failureClassName = failure.getClass().getName();
+                FutureTask<Optional<StoredToken>> clearing =
+                        new FutureTask<>(() -> tokenLifecycleManager.revokeAndClear(internalSessionId));
+                clearing.run();
+                if (clearing.state() != Future.State.FAILED) {
+                    return new ClearOutcome(clearing.resultNow().orElse(null), null);
+                }
+                // A failed clear must not stop the store from reporting the other sessions the same operation
+                // ended. Only the class name is logged: a custom store may put token material in the message.
+                String failureClassName = clearing.exceptionNow().getClass().getName();
                 LOGGER.warn(SessionLogMessages.WARN.SESSION_TOKEN_CLEAR_FAILED,
                         SessionLogMessages.mask(internalSessionId), failureClassName);
                 return new ClearOutcome(null, failureClassName);

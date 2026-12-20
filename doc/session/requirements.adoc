@@ -173,11 +173,17 @@ them and kept otherwise; `iss` and `sub` kept. A rebuilt record equal to the hel
 refresh without a new ID token leaves the record as it is. The refreshed ID token MUST name the session's
 own `iss` and `sub` (OIDC Core 1.0, section 12.2): a token that lacks either, or names another issuer or
 subject, MUST NOT contribute any claim to the session. When the claims of the refreshed ID token cannot be
-read — the bridge refuses the token, a claim it carries is empty, or `auth_time` is not a number or lies
-outside the range of an instant (a NumericDate with a fraction or in exponent form is read, its fraction
-dropped) — or the
+read — the bridge refuses the token, a claim it carries is empty, `sid` or `acr` is not a JSON string,
+`amr` is neither a JSON string (read as a one-element list) nor an array of strings, or `auth_time` is not
+a number or lies outside the range of an instant (a NumericDate with a fraction or in exponent form is
+read, its fraction dropped, and a value with no integer digit is 0; no exponent is expanded) — or the
 token names another end-user, nothing is written: the session MUST be ended with the cause `REFRESH`,
-`TokenSheriffSession-3` is logged, and the failure is rethrown, its message naming no claim value.
+`TokenSheriffSession-3` is logged, and the failure is rethrown, its message naming no claim value. The
+validation pipeline keeps a claim no mapper maps as the text of its value, so the JSON type of `sid`, `acr`
+and `amr` MUST be read from the body of the already validated token; an `amr` already mapped to a list — a
+JSON array of strings, or the list a configured claim mapper produced — is taken as it is, and a JSON `null`
+claim is absent. When the token carries such a claim and its body cannot be decoded to read that type — an
+encrypted ID token, for one — its claims cannot be read either.
 
 On a refused refresh, the module MUST observe the engine's result through the session's `TokenStore`
 entry: when the entry is gone, the session is ended with the cause `REFRESH` and `TokenSheriffSession-3` is
@@ -249,10 +255,13 @@ failure's class names only, the next listener is still called, every other sessi
 still cleared and announced, and the result of the ending operation is unaffected. A listener runs on the caller's
 thread, so a slow listener delays that caller.
 
-The reference MUST tell sessions apart without exposing a secret: it is the value
-`ResolvedSession.sessionReference()` returned for the session while it lived — its position in the store's
-creation order — stable for the session's life and kept by a re-issue. Two sessions of one subject with
-equal records and no `sid` carry distinct references. It is neither the handle nor the internal session id,
+The reference MUST tell apart the sessions of one `ServerSessionBinding` without exposing a secret: it is
+the value `ResolvedSession.sessionReference()` returned for the session while it lived — its position in the
+creation order of that binding's store, which counts from 0 — stable for the session's life and kept by a
+re-issue. Two sessions of one binding with equal records and no `sid` carry distinct references. The
+reference is unique within one binding only: two bindings in one process number their sessions
+independently, so a listener registered with several bindings MUST NOT key what it holds by the reference
+alone. It is neither the handle nor the internal session id,
 and no internal id is reachable from an event. The event's `toString` names the cause and the reference
 only, never a claim value.
 

@@ -30,9 +30,12 @@ import de.cuioss.sheriff.token.session.SessionEndCause;
  * <strong>Calling contract.</strong> The store calls the listener after it has left its monitor, on the
  * thread whose operation ended the session, exactly once per ended session — also when that operation
  * then fails, such as a re-issue that evicted an expired session and then found its new handle already
- * held by another session. An implementation may therefore take locks of its own and call the client
- * engine, but it must not call back into the store and must not throw: the thread is the one serving a
- * login, a logout or a sweep.
+ * held by another session. An implementation may therefore take locks of its own, call the client engine
+ * and call back into the store: the store holds no lock while it reports, and a call back is an operation
+ * of its own, which reports the sessions it ends itself before it returns. The binding's implementation
+ * does so when a session-ended listener it publishes to calls back into the binding. An implementation must
+ * not throw: the store reports the remaining sessions of the operation after this one, and a throw would
+ * leave them unreported. The thread is the one serving a login, a logout or a sweep.
  *
  * @since 1.0
  */

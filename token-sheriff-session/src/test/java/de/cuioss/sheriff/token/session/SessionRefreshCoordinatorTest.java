@@ -35,6 +35,7 @@ import de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.ScriptedRef
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimValueType;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import de.cuioss.sheriff.token.validation.json.JwtHeader;
 import de.cuioss.sheriff.token.validation.json.MapRepresentation;
@@ -49,20 +50,26 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.StringJoiner;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.CLIENT_CONFIGURATION;
 import static org.junit.jupiter.api.Assertions.*;
@@ -135,8 +142,48 @@ class SessionRefreshCoordinatorTest {
         return claims;
     }
 
+    /**
+     * An ID token carrying {@code claims}, whose raw token is a real compact JWS over the JSON body those
+     * claims are mapped from, so {@link SessionRefreshCoordinator#rebuild} reads the same JSON types from it.
+     */
     private static IdTokenContent idToken(Map<String, ClaimValue> claims) {
-        return new IdTokenContent(claims, raw());
+        return new IdTokenContent(claims, jwt(jsonBodyOf(claims)));
+    }
+
+    /** An ID token as the validation pipeline builds it from {@code jsonBody}: its mapped claims and raw token. */
+    private static IdTokenContent idTokenFromBody(String jsonBody) {
+        return new IdTokenContent(pipelineClaims(jsonBody), jwt(jsonBody));
+    }
+
+    /**
+     * A compact JWS over {@code jsonBody}. Its signature is a placeholder: {@code rebuild} decodes the body of
+     * a token the engine has already validated and checks no signature.
+     */
+    private static String jwt(String jsonBody) {
+        Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+        return encoder.encodeToString("{\"alg\":\"RS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8))
+                + "." + encoder.encodeToString(jsonBody.getBytes(StandardCharsets.UTF_8))
+                + "." + encoder.encodeToString("signature".getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The JSON body mapped claims come from: a list claim as an array of strings, every other as a string. */
+    private static String jsonBodyOf(Map<String, ClaimValue> claims) {
+        StringJoiner members = new StringJoiner(",", "{", "}");
+        claims.forEach((name, value) -> members.add(jsonString(name) + ":"
+                + (value.getType() == ClaimValueType.STRING_LIST
+                ? value.getAsList().stream().map(SessionRefreshCoordinatorTest::jsonString)
+                .collect(Collectors.joining(",", "[", "]"))
+                : jsonString(value.getOriginalString()))));
+        return members.toString();
+    }
+
+    private static String jsonString(String text) {
+        return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
+    /** The JSON body of a token of the session's end-user, with {@code members} added. */
+    private static String endUserBody(String members) {
+        return "{\"iss\":\"" + ISS + "\",\"sub\":\"sub1\"," + members + "}";
     }
 
     /**
@@ -310,6 +357,114 @@ class SessionRefreshCoordinatorTest {
                             () -> SessionRefreshCoordinator.rebuild(login, beyondInstantToken)));
         }
 
+        @Test
+        @Timeout(value = 10, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+        @DisplayName("Should never expand an extreme auth_time exponent")
+        void shouldNotExpandExtremeAuthTimeExponent() {
+            SessionRecord login = loginRecord("sub1");
+            Map<String, ClaimValue> nearMaxExponent = idTokenClaims();
+            nearMaxExponent.put("auth_time", ClaimValue.forPlainString("1E2147483647"));
+            IdTokenContent nearMaxExponentToken = idToken(nearMaxExponent);
+
+            assertAll("extreme exponents",
+                    () -> assertEquals(Instant.EPOCH,
+                            authTimeRebuiltFrom(ClaimValue.forPlainString("1E-100000000")),
+                            "a value with no integer digit truncates to 0"),
+                    () -> assertEquals(Instant.EPOCH,
+                            authTimeRebuiltFrom(ClaimValue.forPlainString("-5E-2147483647")),
+                            "also at the most negative exponent"),
+                    () -> assertThrows(IllegalStateException.class,
+                            () -> SessionRefreshCoordinator.rebuild(login, nearMaxExponentToken),
+                            "an exponent whose integer digits overflow an int is out of range"));
+        }
+
+        @Test
+        @DisplayName("Should refuse a sid or acr that is not a JSON string, naming no claim value")
+        void shouldRefuseNonStringSidAndAcr() {
+            SessionRecord login = loginRecord("sub1");
+            List<IdTokenContent> tokens = List.of(
+                    idTokenFromBody(endUserBody("\"sid\":[\"abc-secret\"]")),
+                    idTokenFromBody(endUserBody("\"sid\":{\"value\":\"abc-secret\"}")),
+                    idTokenFromBody(endUserBody("\"sid\":12345")),
+                    idTokenFromBody(endUserBody("\"acr\":[\"abc-secret\"]")),
+                    idTokenFromBody(endUserBody("\"acr\":true")));
+
+            for (IdTokenContent token : tokens) {
+                IllegalStateException refusal = assertThrows(IllegalStateException.class,
+                        () -> SessionRefreshCoordinator.rebuild(login, token));
+                assertAll("refused without a claim value",
+                        () -> assertFalse(refusal.getMessage().contains("abc-secret")),
+                        () -> assertFalse(refusal.getMessage().contains("12345")),
+                        () -> assertNull(refusal.getCause(), "no rejection that may quote the body is attached"));
+            }
+        }
+
+        @Test
+        @DisplayName("Should refuse an amr that is neither a JSON string nor an array of strings")
+        void shouldRefuseNonConformingAmr() {
+            SessionRecord login = loginRecord("sub1");
+            List<IdTokenContent> tokens = List.of(
+                    idTokenFromBody(endUserBody("\"amr\":[\"pwd\",\"otp\",null]")),
+                    idTokenFromBody(endUserBody("\"amr\":[\"pwd\",5]")),
+                    idTokenFromBody(endUserBody("\"amr\":{\"method\":\"otp\"}")),
+                    idTokenFromBody(endUserBody("\"amr\":5")));
+
+            for (IdTokenContent token : tokens) {
+                IllegalStateException refusal = assertThrows(IllegalStateException.class,
+                        () -> SessionRefreshCoordinator.rebuild(login, token));
+                assertFalse(refusal.getMessage().contains("otp"), "no claim value in the message");
+            }
+        }
+
+        @Test
+        @DisplayName("Should read a JSON string sid, acr and amr, an amr array and a mapped amr list; keep a null amr")
+        void shouldReadConformingClaimsOfRealTokens() {
+            SessionRecord login = loginRecord("sub1");
+            String mappedBody = endUserBody("\"amr\":\"pwd otp\"");
+            Map<String, ClaimValue> mappedClaims = new HashMap<>(pipelineClaims(mappedBody));
+            mappedClaims.put("amr", ClaimValue.forList("pwd otp", List.of("pwd", "otp")));
+
+            SessionRecord scalar = SessionRefreshCoordinator.rebuild(login,
+                    idTokenFromBody(endUserBody("\"sid\":\"sid-new\",\"acr\":\"acr-new\",\"amr\":\"otp\"")));
+            SessionRecord array = SessionRefreshCoordinator.rebuild(login,
+                    idTokenFromBody(endUserBody("\"amr\":[\"pwd\",\"otp\"]")));
+            SessionRecord mapped = SessionRefreshCoordinator.rebuild(login,
+                    new IdTokenContent(mappedClaims, jwt(mappedBody)));
+            SessionRecord nullAmr = SessionRefreshCoordinator.rebuild(login,
+                    idTokenFromBody(endUserBody("\"amr\":null")));
+
+            assertAll("conforming claims",
+                    () -> assertEquals("sid-new", scalar.sid()),
+                    () -> assertEquals("acr-new", scalar.acr()),
+                    () -> assertEquals(List.of("otp"), scalar.amr(), "a JSON string amr is a one-element list"),
+                    () -> assertEquals(List.of("pwd", "otp"), array.amr(), "an array of strings is taken"),
+                    () -> assertEquals(List.of("pwd", "otp"), mapped.amr(),
+                            "a list a configured mapper produced is taken"),
+                    () -> assertEquals(login.amr(), nullAmr.amr(), "a JSON null amr is absent, so kept"));
+        }
+
+        @Test
+        @DisplayName("Should end the session with cause REFRESH and write nothing for a non-string sid")
+        void shouldEndSessionOnNonStringSid() {
+            SessionHandle handle = sessionHolding(null);
+            String body = endUserBody("\"sid\":[\"sid-other\"]");
+            String newIdToken = jwt(body);
+            idTokenBridge.answer(newIdToken, pipelineClaims(body));
+            refreshFlow.respondWith(newIdToken);
+
+            IllegalStateException refusal = assertThrows(IllegalStateException.class,
+                    () -> coordinator.refreshIfDue(handle), "the refusal of the claim reaches the caller");
+
+            assertAll("ended by refresh",
+                    () -> assertFalse(refusal.getMessage().contains("sid-other"), "no claim value in the message"),
+                    () -> assertEquals(List.of(SessionEndCause.REFRESH), causes(), "exactly one event"),
+                    () -> assertEquals("sid-login", events.getFirst().sessionRecord().sid(),
+                            "the held sid was not overwritten"),
+                    () -> assertTrue(binding.resolve(handle).isEmpty(), "the handle resolves nothing"),
+                    () -> assertEquals(0, tokenStore.heldCount(), "its tokens are cleared"));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO, ENDED_BY_REFRESH);
+        }
+
         private Instant authTimeRebuiltFrom(ClaimValue authTime) {
             Map<String, ClaimValue> claims = idTokenClaims();
             claims.put("auth_time", authTime);
@@ -339,10 +494,11 @@ class SessionRefreshCoordinatorTest {
         void shouldPersistRebuiltRecordUnderSameHandle() {
             SessionHandle handle = sessionHolding(raw());
             long generationBefore = binding.resolve(handle).orElseThrow().handleGeneration();
-            String newIdToken = raw();
             Map<String, ClaimValue> claims = idTokenClaims();
             claims.put(ClaimName.GROUPS.getName(), ClaimValue.forList("[\"a\"]", List.of("a")));
             claims.put("sid", ClaimValue.forPlainString("sid-new"));
+            // A real token: the JSON type of sid is read from its body
+            String newIdToken = jwt(jsonBodyOf(claims));
             idTokenBridge.answer(newIdToken, claims);
             refreshFlow.respondWith(newIdToken);
 

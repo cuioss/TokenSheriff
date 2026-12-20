@@ -344,8 +344,9 @@ exactly the named sessions, one `BACK_CHANNEL` event each, tokens cleared, no re
 and idle deadlines, the recorded access, lazy eviction and the sweep on a mutable clock; `SESSION-2`),
 `SessionEndedEventPerCauseTest` (exactly one event per ended session for each of the six causes, and a
 throwing listener on every path; `SESSION-7`), `SessionEndedEventTest` (the event record, the
-reference shared with `ResolvedSession` and kept by a re-issue, distinct references for equal records,
-listener isolation and `TokenSheriffSession-102`, the event after a failed clear; `SESSION-7`),
+reference shared with `ResolvedSession` and kept by a re-issue, distinct references for equal records
+of one binding, listener isolation and `TokenSheriffSession-102`, the event after a failed clear, also
+one that throws an `Error` or an undeclared checked exception while several sessions end; `SESSION-7`),
 `SessionHandleTest`, `SessionLifecycleConcurrencyTest` (a logout beating an in-flight refresh, one
 token request for concurrent refreshes, a listener calling back into the binding from another thread;
 `SESSION-5`, `SESSION-6`, `SESSION-7`), `SessionLoginReplacementTest` (a login with a live presented
@@ -353,7 +354,8 @@ handle ends it with `REPLACED_BY_LOGIN`, an unknown or expired presented handle,
 replaced session not failing the login; `SESSION-4`), `SessionLogoutTest` (the session ended before
 `LogoutStep` runs, the refresh token revoked before the access token, no revocation for an ended or
 expired session, a failed clear surfacing after the end; `SESSION-6`), `SessionRecordTest`,
-`SessionRefreshCoordinatorTest` (the claim rules, `NOT_DUE`, `NOT_REFRESHABLE` for a DPoP bundle with
+`SessionRefreshCoordinatorTest` (the claim rules, the JSON types of `sid`, `acr` and `amr` read from
+real tokens, an extreme `auth_time` exponent never expanded, `NOT_DUE`, `NOT_REFRESHABLE` for a DPoP bundle with
 no exchange made, the back-off window and its 10,000-entry bound, the handle kept and `persist` the
 only write; `SESSION-5`), `SessionRefreshDispositionTest` (every row of the client engine's refresh
 disposition table as the session sees it: kept with a back-off, ended with one `REFRESH` event, or

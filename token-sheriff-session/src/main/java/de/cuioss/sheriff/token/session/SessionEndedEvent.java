@@ -20,10 +20,13 @@ import java.util.Objects;
 /**
  * One ended session, as a {@link SessionEndedListener} is told of it ({@code SESSION-7}).
  * <p>
- * <strong>Which session.</strong> {@link #sessionReference()} tells sessions apart: it is the same value
- * {@link ResolvedSession#sessionReference()} returned for the session while it lived, so a listener can
- * match the event to whatever it attached to that snapshot — such as the open connections of that one
- * session — also when two sessions of one subject carry equal records and the issuer sent no {@code sid}.
+ * <strong>Which session.</strong> {@link #sessionReference()} tells apart the sessions of one
+ * {@link ServerSessionBinding}: it is the same value {@link ResolvedSession#sessionReference()} returned for
+ * the session while it lived, so a listener can match the event to whatever it attached to that snapshot —
+ * such as the open connections of that one session — also when two sessions of one subject carry equal
+ * records and the issuer sent no {@code sid}. It is unique within one binding only: each binding numbers its
+ * sessions from 0, so a listener registered with several bindings can receive the same reference for
+ * sessions of different bindings and must not key what it holds by the reference alone.
  * The reference is stable for the session's life, a {@link SessionBinding#reissue(ResolvedSession,
  * SessionRecord) reissue} keeps it, and it is not secret: it is neither the session's handle nor its
  * internal id, and no internal id is reachable from an event.

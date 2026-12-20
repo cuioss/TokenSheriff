@@ -212,6 +212,13 @@ to that live session, and only then calls `TokenLifecycleManager.store`. It retu
 nothing for a session that has ended or expired, or whose handle a re-issue retired; a session found
 expired there is evicted and its tokens cleared like any other.
 
+*A refresh writes tokens too.* `SessionRefreshCoordinator` refreshes through
+`TokenLifecycleManager.refresh`, which writes the refreshed bundle without the session lock, because the
+exchange is a network call. That write is the engine's compare-and-set inside the `TokenStore`'s atomic
+update: it writes only while the store still holds the bundle whose refresh token the exchange
+presented. A clear that removed the entry first leaves nothing to write to, and a clear that comes after
+removes the refreshed bundle.
+
 *Handle changes take the same lock.* `reissue` swaps the handle under the session lock, and
 `end(handle)` checks the presented handle and ends the session under it. One check-then-act step per
 session lock therefore covers both races of a handle change: a token write that checked the previous
@@ -224,9 +231,11 @@ session it takes the same session lock and calls `TokenLifecycleManager.revokeAn
 which removes the `TokenStore` entry and the rotation family. `end(handle)` hands the cleared bundle
 back to its caller, so `SessionLogout` can revoke it at the authorization server through the engine's
 `LogoutStep`; every other end path — expiry, the sweep, the bounds, a back-channel logout, a login
-replacement and a refresh — clears locally only. If `revokeAndClear` throws, the session has still
-ended, exactly once; the failure is logged as `TokenSheriffSession-101` with the masked id and the
-exception class name only. `end(handle)` then throws the JDK's `IllegalStateException`, after the
+replacement and a refresh — clears locally only. If `revokeAndClear` throws — a `RuntimeException`, an
+`Error` or an undeclared checked exception of a custom `TokenStore` — the session has still ended,
+exactly once; the clear runs as a `FutureTask` on the ending thread, as a listener call does, so the
+failure is logged as `TokenSheriffSession-101` with the masked id and the exception class name only, and
+every other session the operation ended is still cleared and announced. `end(handle)` then throws the JDK's `IllegalStateException`, after the
 session has ended, so its caller can tell a failed clear from a session that held no tokens. Its
 message names the class of the failure only, never its message, and the failure is not attached as
 its cause, because a custom `TokenStore` may put token material in either. The module adds no
@@ -269,7 +278,8 @@ handle a re-issue retired names no session: `end` ends nothing and returns empty
   session-ended event published.
 
 | Refresh (`SessionRefreshCoordinator.refreshIfDue`)
-| no session lock and no store monitor around `TokenLifecycleManager.refresh`; the record write is a
+| no session lock and no store monitor around `TokenLifecycleManager.refresh`, whose token write is
+  ordered against a clear by the engine's compare-and-set in the `TokenStore`; the record write is a
   `persist`, and an end it causes is a session end as above.
 |===
 
@@ -397,10 +407,13 @@ the thread whose operation ended the session, so a slow listener delays that ope
 carry the session's claims; the next listener is still called, every other session the operation ended is
 still cleared and announced, and the result of the ending operation is unaffected.
 
-*Reference.* The event's `sessionReference` is the session's position in the store's creation order,
-the value `ResolvedSession.sessionReference()` returned while the session lived. It is stable for the
-session's life, a re-issue keeps it, and two sessions with equal records carry distinct references. It
-is neither the handle nor the internal id, and knowing it grants no access to a session.
+*Reference.* The event's `sessionReference` is the session's position in the creation order of the
+binding's store, which counts from 0: the value `ResolvedSession.sessionReference()` returned while the
+session lived. It is stable for the session's life, a re-issue keeps it, and two sessions of one binding
+with equal records carry distinct references. It is unique within one `ServerSessionBinding` only: two
+bindings number their sessions independently, so a listener registered with several bindings cannot key
+what it holds by the reference alone. It is neither the handle nor the internal id, and knowing it grants
+no access to a session.
 
 *Cause mapping.*
 

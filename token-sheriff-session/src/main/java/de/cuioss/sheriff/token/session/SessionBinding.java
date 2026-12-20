@@ -43,7 +43,10 @@ import java.util.Optional;
  * <p>
  * <strong>Token custody.</strong> The session's tokens stay in the client engine's
  * {@code TokenLifecycleManager}, keyed by an internal session id that never leaves the binding (ADR-0033
- * Q5). Tokens are written through {@link #storeTokens}, which refuses a session that has ended, and every
+ * Q5). A new grant is written through {@link #storeTokens}, which refuses a session that has ended; a
+ * refresh through {@link SessionRefreshCoordinator} also writes the session's tokens, through the engine's
+ * {@code TokenLifecycleManager.refresh}, whose write is a compare-and-set against the bundle the refresh
+ * started from, so it writes nothing once a clear has removed that bundle. Every
  * way a session ends — {@link #end}, {@link #endAll}, {@link #bindReplacing}, expiry, {@link #sweep}, the
  * per-subject bound of {@link #bind} and a refresh of {@link SessionRefreshCoordinator} that ends the
  * session — clears the session's tokens and rotation family.

@@ -22,11 +22,15 @@ import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
+import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.session.internal.SessionLogMessages;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValueType;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
+import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
+import de.cuioss.sheriff.token.validation.json.MapRepresentation;
+import de.cuioss.sheriff.token.validation.pipeline.NonValidatingJwtParser;
 import de.cuioss.tools.logging.CuiLogger;
 
 import java.math.BigDecimal;
@@ -68,7 +72,10 @@ import java.util.Optional;
  * {@code auth_time} come from the token when it carries them and are kept otherwise; {@code iss} and
  * {@code sub} are kept, because they are fixed for the session's life. The record is written through
  * {@link SessionBinding#persist} only, so the handle is kept and a session that ended while the refresh was
- * in flight is not brought back. When the claims cannot be read, or the token lacks {@code iss} or
+ * in flight is not brought back. A {@code sid} or {@code acr} that is not a JSON string, and an {@code amr}
+ * that is neither a JSON string, read as a one-element list, nor an array of strings, cannot be read; their
+ * JSON type is read from the body of the already validated token, because the validation pipeline keeps an
+ * unmapped claim as the text of its value. When the claims cannot be read, or the token lacks {@code iss} or
  * {@code sub} or names another issuer or subject than the session (OIDC Core 1.0, section 12.2), nothing is
  * written: the session is ended with cause {@link SessionEndCause#REFRESH} and the failure is rethrown,
  * naming no claim value. Without a new ID token the record is left as it is.
@@ -106,6 +113,13 @@ public final class SessionRefreshCoordinator {
     private static final String CLAIM_ACR = "acr";
     private static final String CLAIM_AMR = "amr";
     private static final String CLAIM_AUTH_TIME = "auth_time";
+
+    /**
+     * Decodes the body of a refreshed ID token the engine has already validated, to read the JSON type of a
+     * claim. It neither logs nor counts a rejection, and it is immutable, so it is shared.
+     */
+    private static final NonValidatingJwtParser BODY_DECODER =
+            NonValidatingJwtParser.builder().securityEventCounter(new SecurityEventCounter()).build();
 
     private final ServerSessionBinding binding;
     private final ProviderMetadata metadata;
@@ -272,21 +286,70 @@ public final class SessionRefreshCoordinator {
      * 1.0, section 12.2): its claims belong to another end-user and are not written into this session.
      *
      * @throws IllegalStateException if the token lacks {@code iss} or {@code sub}, names another issuer or
-     *                               subject than the session, or carries a claim that cannot be read; the
+     *                               subject than the session, or carries a claim that cannot be read — a
+     *                               {@code sid} or {@code acr} that is not a JSON string, an {@code amr} that
+     *                               is neither a JSON string nor an array of strings, an empty string, an
+     *                               unreadable {@code auth_time} — or its body cannot be decoded to tell; the
      *                               message carries no claim value
      */
     static SessionRecord rebuild(SessionRecord current, IdTokenContent idToken) {
         Map<String, ClaimValue> claims = idToken.getClaims();
         requireSameEndUser(current, claims);
+        MapRepresentation body = needsJsonTypes(claims) ? jsonBody(idToken) : new MapRepresentation(Map.of());
         return SessionRecord.builder()
                 .iss(current.iss())
                 .sub(current.sub())
-                .sid(stringClaim(claims, CLAIM_SID).orElse(current.sid()))
-                .acr(stringClaim(claims, CLAIM_ACR).orElse(current.acr()))
-                .amr(listClaim(claims, CLAIM_AMR).orElse(current.amr()))
+                .sid(jsonStringClaim(claims, body, CLAIM_SID).orElse(current.sid()))
+                .acr(jsonStringClaim(claims, body, CLAIM_ACR).orElse(current.acr()))
+                .amr(listClaim(claims, body, CLAIM_AMR).orElse(current.amr()))
                 .authTime(instantClaim(claims, CLAIM_AUTH_TIME).orElse(current.authTime()))
                 .groups(List.copyOf(idToken.getGroups()))
                 .build();
+    }
+
+    /**
+     * Whether a claim is present whose JSON type the mapped claims do not show: {@code sid} and {@code acr},
+     * which no claim mapper maps and which the validation pipeline therefore keeps as the text of whatever JSON
+     * value they hold, and an {@code amr} that was not mapped to a list.
+     */
+    private static boolean needsJsonTypes(Map<String, ClaimValue> claims) {
+        ClaimValue amr = claims.get(CLAIM_AMR);
+        return claims.containsKey(CLAIM_SID) || claims.containsKey(CLAIM_ACR)
+                || (amr != null && amr.getType() != ClaimValueType.STRING_LIST);
+    }
+
+    /**
+     * Decodes the body of the refreshed ID token, which the engine has already validated, to read the JSON
+     * type of its claims. Nothing is validated again.
+     *
+     * @throws IllegalStateException if the body cannot be decoded, for example of an encrypted ID token; the
+     *                               message names the rejection's event type, and the rejection, whose message
+     *                               may quote the body, is not attached
+     */
+    private static MapRepresentation jsonBody(IdTokenContent idToken) {
+        try {
+            return BODY_DECODER.decodeOpaqueToken(idToken.getRawToken()).body();
+        } catch (TokenValidationException e) {
+            throw new IllegalStateException("refreshed ID token body cannot be decoded: " + e.getEventType());
+        }
+    }
+
+    /**
+     * Reads a claim that must be a JSON string: a claim whose JSON value is an array, an object, a number or
+     * a boolean is unreadable.
+     *
+     * @throws IllegalStateException if the claim is not a JSON string, or is empty; the message carries no
+     *                               claim value
+     */
+    private static Optional<String> jsonStringClaim(Map<String, ClaimValue> claims, MapRepresentation body,
+            String name) {
+        if (!claims.containsKey(name)) {
+            return Optional.empty();
+        }
+        if (body.getString(name).isEmpty()) {
+            throw new IllegalStateException("refreshed ID token carries a '" + name + "' claim that is not a string");
+        }
+        return stringClaim(claims, name);
     }
 
     /**
@@ -315,13 +378,25 @@ public final class SessionRefreshCoordinator {
         return Optional.of(value);
     }
 
-    private static Optional<List<String>> listClaim(Map<String, ClaimValue> claims, String name) {
+    /**
+     * Reads a claim that holds a list of strings: a claim already mapped to a list — a JSON array of strings,
+     * or the list a configured claim mapper produced — as it is, and a JSON string as a one-element list.
+     *
+     * @throws IllegalStateException if the claim is neither, for example an array with a non-string element,
+     *                               or is an empty string; the message carries no claim value
+     */
+    private static Optional<List<String>> listClaim(Map<String, ClaimValue> claims, MapRepresentation body,
+            String name) {
         ClaimValue claim = claims.get(name);
         if (claim == null) {
             return Optional.empty();
         }
         if (claim.getType() == ClaimValueType.STRING_LIST) {
             return Optional.of(List.copyOf(claim.getAsList()));
+        }
+        if (body.getString(name).isEmpty()) {
+            throw new IllegalStateException(
+                    "refreshed ID token carries a '" + name + "' claim that is neither a string nor an array of strings");
         }
         return stringClaim(claims, name).map(List::of);
     }
@@ -350,9 +425,15 @@ public final class SessionRefreshCoordinator {
         } catch (NumberFormatException e) {
             throw new IllegalStateException("refreshed ID token carries a non-numeric '" + name + "' claim", e);
         }
-        // Checked before the scale is changed, so an exponent such as 1E999999999 is never expanded
-        if (seconds.precision() - seconds.scale() > MAX_EPOCH_SECOND_DIGITS) {
+        // Checked before the scale is changed, so no exponent is ever expanded: the number of integer digits
+        // is computed as a long, because precision minus scale overflows an int for an exponent such as
+        // 1E2147483647; a value with no integer digit, such as 1E-100000000, truncates to 0 as it is
+        long integerDigits = (long) seconds.precision() - seconds.scale();
+        if (integerDigits > MAX_EPOCH_SECOND_DIGITS) {
             throw new IllegalStateException("refreshed ID token carries an out-of-range '" + name + "' claim");
+        }
+        if (integerDigits <= 0) {
+            return Optional.of(Instant.EPOCH);
         }
         try {
             return Optional.of(Instant.ofEpochSecond(seconds.setScale(0, RoundingMode.DOWN).longValueExact()));

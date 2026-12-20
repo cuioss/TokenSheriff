@@ -143,8 +143,9 @@ public final class InMemorySessionStore {
     /**
      * @param configuration      the limits the store enforces, never {@code null}
      * @param sessionEndListener told of every session the store ends and of the cause, after the store
-     *                           monitor has been left; it must not call back into the store and must not
-     *                           throw
+     *                           monitor has been left; it may call back into the store, which then reports
+     *                           the ends of that call within it, and must not throw, or the remaining ends
+     *                           of the operation are not reported
      */
     public InMemorySessionStore(SessionConfiguration configuration, SessionEndListener sessionEndListener) {
         Objects.requireNonNull(configuration, "configuration must not be null");

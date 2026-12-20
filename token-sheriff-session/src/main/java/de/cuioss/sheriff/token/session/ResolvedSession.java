@@ -92,7 +92,10 @@ public final class ResolvedSession {
      * published when the session ends carries, so a caller can match that event to what it attached to this
      * snapshot. It stays the same for the session's life — a
      * {@link SessionBinding#reissue(ResolvedSession, SessionRecord) reissue} does not change it — and two
-     * sessions have different references even when their records are equal. It is neither the session's
+     * sessions of one binding have different references even when their records are equal. The reference is
+     * unique within the binding that resolved the snapshot only: each binding numbers its sessions from 0, so
+     * two sessions resolved by two bindings can carry the same reference, and a caller holding snapshots of
+     * several bindings must not key what it attaches by the reference alone. It is neither the session's
      * handle nor its internal session id, and knowing it grants no access to the session.
      *
      * @return the session's reference; the resolving binding also finds the session again by it
