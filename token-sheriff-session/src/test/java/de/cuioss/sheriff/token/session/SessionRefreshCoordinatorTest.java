@@ -283,7 +283,7 @@ class SessionRefreshCoordinatorTest {
                     () -> assertEquals(expected, authTimeRebuiltFrom(ClaimValue.forPlainString("1.7848E9"))),
                     () -> assertEquals(expected, authTimeRebuiltFrom(ClaimValue.forPlainString("1784800000.999"))),
                     () -> assertEquals(expected, authTimeRebuiltFrom(
-                                    pipelineClaims("{\"auth_time\":1784800000.5}").get("auth_time")),
+                            pipelineClaims("{\"auth_time\":1784800000.5}").get("auth_time")),
                             "the shape the validation pipeline maps a fractional auth_time to"));
         }
 
