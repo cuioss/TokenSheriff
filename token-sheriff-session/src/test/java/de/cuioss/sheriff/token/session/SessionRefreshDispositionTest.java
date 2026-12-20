@@ -146,6 +146,7 @@ class SessionRefreshDispositionTest {
     /** Provider metadata advertising a revocation endpoint, so every revocation the engine owes is made. */
     static ProviderMetadata metadataWithRevocationEndpoint() {
         ProviderMetadata providerMetadata = new ProviderMetadata();
+        providerMetadata.issuer = ISS;
         providerMetadata.revocationEndpoint = REVOCATION_ENDPOINT;
         return providerMetadata;
     }

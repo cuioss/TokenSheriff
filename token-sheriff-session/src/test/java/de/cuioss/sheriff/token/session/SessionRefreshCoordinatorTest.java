@@ -119,7 +119,13 @@ class SessionRefreshCoordinatorTest {
     }
 
     private SessionRefreshCoordinator coordinator(ServerSessionBinding sessionBinding) {
-        return new SessionRefreshCoordinator(sessionBinding, new ProviderMetadata(), refreshFlow,
+        return coordinator(sessionBinding, ISS);
+    }
+
+    private SessionRefreshCoordinator coordinator(ServerSessionBinding sessionBinding, @Nullable String issuer) {
+        ProviderMetadata metadata = new ProviderMetadata();
+        metadata.issuer = issuer;
+        return new SessionRefreshCoordinator(sessionBinding, metadata, refreshFlow,
                 new RevocationClient(CLIENT_CONFIGURATION), idTokenBridge, clientAuthentication);
     }
 
@@ -824,6 +830,21 @@ class SessionRefreshCoordinatorTest {
                             coordinator.refreshIfDue(blankRefreshToken)),
                     () -> assertEquals(SessionRefreshOutcome.NOT_REFRESHABLE, coordinator.refreshIfDue(noTokens)),
                     () -> assertEquals(0, refreshFlow.exchanges(), "no exchange was made"));
+        }
+
+        @Test
+        @DisplayName("Should send nothing for a session another issuer's provider issued, or when none is named")
+        void shouldNotSendRefreshTokenToAnotherProvider() {
+            SessionHandle handle = sessionHolding(null);
+
+            assertAll("only the issuing provider gets the refresh token",
+                    () -> assertEquals(SessionRefreshOutcome.NOT_REFRESHABLE,
+                            coordinator(binding, "https://other.example.com").refreshIfDue(handle)),
+                    () -> assertEquals(SessionRefreshOutcome.NOT_REFRESHABLE,
+                            coordinator(binding, null).refreshIfDue(handle)),
+                    () -> assertEquals(0, refreshFlow.exchanges(), "no exchange was made"),
+                    () -> assertTrue(binding.resolve(handle).isPresent(), "the session is kept"),
+                    () -> assertEquals(List.of(), causes(), "no session ended"));
         }
 
         @Test

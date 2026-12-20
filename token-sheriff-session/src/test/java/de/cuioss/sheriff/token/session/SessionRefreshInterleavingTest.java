@@ -41,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -93,7 +94,8 @@ class SessionRefreshInterleavingTest {
     private final ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
             new TokenLifecycleManager(tokenStore, scheduler), clock, List.<SessionEndedListener>of(events::add));
     private final SessionRefreshCoordinator coordinator = new SessionRefreshCoordinator(binding,
-            new ProviderMetadata(), refreshFlow, new RevocationClient(CLIENT_CONFIGURATION), idTokenBridge,
+            SessionRefreshDispositionTest.metadataWithRevocationEndpoint(), refreshFlow,
+            new RevocationClient(CLIENT_CONFIGURATION), idTokenBridge,
             SessionRefreshDispositionTest.clientAuthentication());
 
     private static String raw() {
@@ -221,6 +223,22 @@ class SessionRefreshInterleavingTest {
                             "the superseded sid no longer reaches the session"),
                     () -> assertEquals(1, binding.endAll(new BySession(ISS, "sid-refreshed")),
                             "a back-channel logout for the held token's sid reaches it"));
+        }
+
+        @Test
+        @DisplayName("Should evict a session that expired during the exchange, clearing and announcing it")
+        void shouldEvictSessionExpiredDuringExchange() {
+            SessionHandle handle = liveSession();
+            String id = sessionId(handle);
+            refreshFlow.respondWith(scriptedIdToken("sid-refreshed", List.of("g-refreshed")));
+            idTokenBridge.onCall(2, () -> clock.advance(Duration.ofDays(2)));
+
+            SessionRefreshOutcome outcome = coordinator.refreshIfDue(handle);
+
+            assertAll("expired between the exchange and the record write",
+                    () -> assertEquals(SessionRefreshOutcome.GONE, outcome),
+                    () -> assertEquals(List.of(SessionEndCause.EXPIRY), causes()),
+                    () -> assertEquals(Optional.empty(), binding.heldTokens(id), "the tokens are cleared"));
         }
 
         @Test
@@ -420,6 +438,56 @@ class SessionRefreshInterleavingTest {
             Thread.onSpinWait();
         }
         fail("the concurrent token write neither completed nor waited");
+    }
+
+    @Nested
+    @DisplayName("A record write the token store could not serve")
+    class FailedRecordWrite {
+
+        private SessionHandle sessionWithMissedWrite() {
+            SessionHandle handle = liveSession();
+            IllegalStateException unreadable = new IllegalStateException("token store unreadable");
+            refreshFlow.respondWith(scriptedIdToken("sid-refreshed", List.of("g-refreshed")));
+            idTokenBridge.onCall(2, () -> tokenStore.failNextRetrieveWith(unreadable));
+            assertSame(unreadable,
+                    assertThrows(IllegalStateException.class, () -> coordinator.refreshIfDue(handle)));
+            assertEquals(List.of("g-login"), recordOf(handle).groups(), "nothing was written");
+            // The next refresh returns no new ID token, so the bundle keeps the one that was not written
+            refreshFlow.respondWith(null);
+            return handle;
+        }
+
+        @Test
+        @DisplayName("Should write the missed claims on the next refresh")
+        void shouldWriteMissedClaims() {
+            SessionHandle handle = sessionWithMissedWrite();
+
+            SessionRefreshOutcome outcome = coordinator.refreshIfDue(handle);
+
+            SessionRecord after = recordOf(handle);
+            assertAll("the claims reach the record late",
+                    () -> assertEquals(SessionRefreshOutcome.REFRESHED, outcome),
+                    () -> assertEquals("sid-refreshed", after.sid()),
+                    () -> assertEquals(List.of("g-refreshed"), after.groups()),
+                    () -> assertEquals("acr-login", after.acr()),
+                    () -> assertEquals(List.of(), causes(), "no session ended"));
+        }
+
+        @Test
+        @DisplayName("Should apply only sid and groups when the record was replaced since")
+        void shouldKeepLaterRecordWrite() {
+            SessionHandle handle = sessionWithMissedWrite();
+            assertEquals(PersistOutcome.WRITTEN,
+                    binding.persist(binding.resolve(handle).orElseThrow(), otherRecord("other")));
+
+            coordinator.refreshIfDue(handle);
+
+            SessionRecord after = recordOf(handle);
+            assertAll("the later write's other claims are kept",
+                    () -> assertEquals("sid-refreshed", after.sid()),
+                    () -> assertEquals(List.of("g-refreshed"), after.groups()),
+                    () -> assertEquals("acr-other", after.acr()));
+        }
     }
 
     /** A scheduler that runs an armed action once, at the start of its next due check. */

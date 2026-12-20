@@ -43,7 +43,8 @@ public enum SessionRefreshOutcome {
 
     /**
      * The session holds no tokens, no refresh token, or a sender-constrained (DPoP) bundle, which this module
-     * does not refresh; nothing was sent. Also reported when the engine returned no bundle while the handle
+     * does not refresh, or its {@code iss} is not the issuer of the coordinator's provider metadata; nothing
+     * was sent. Also reported when the engine returned no bundle while the handle
      * still names the session — a bundle without a refresh token or a sender-constrained bundle was stored,
      * or the token store dropped its entry, after the coordinator read it. For a sender-constrained bundle
      * nothing was sent then either; otherwise a token request may have been sent.

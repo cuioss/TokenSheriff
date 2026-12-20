@@ -161,8 +161,9 @@ reports one `SessionRefreshOutcome`:
 
 * `NOT_DUE` — the access token is not in the engine's refresh window;
 * `BACKING_OFF` — a refusal of this session is less than the back-off interval ago;
-* `NOT_REFRESHABLE` — the session holds no tokens, its bundle holds no refresh token, or the bundle is
-  sender-constrained (DPoP); also when the engine returned no bundle while the handle still names the
+* `NOT_REFRESHABLE` — the session holds no tokens, its bundle holds no refresh token, the bundle is
+  sender-constrained (DPoP), or the session's `iss` is not the issuer of the coordinator's provider
+  metadata, so a refresh token is never sent to a provider other than the one that issued the session; also when the engine returned no bundle while the handle still names the
   session — among others because such a bundle was stored after the coordinator read the session's tokens;
 * `GONE` — the handle names no live session: when the session is looked up, when the rebuilt record is
   written, or after the engine returned no bundle;
@@ -186,7 +187,9 @@ an ID token this refresh did not carry — its claims are read through
 `IdTokenValidationBridge.validateRefreshedIdToken` and the record is rebuilt: `groups` from the new token,
 an absent claim meaning no groups; `sid`, `acr`, `amr` and `auth_time` from the new token when it carries
 them and kept otherwise; `iss` and `sub` kept. A rebuilt record equal to the held one is not written, and a
-bundle without a new ID token leaves the record as it is. The refreshed ID token MUST name the session's
+bundle without a new ID token leaves the record as it is. A record write that fails because the
+`TokenStore` cannot be read MUST be retried by the next refresh that returns the same ID token; the number
+of sessions kept for a retry is bounded. The refreshed ID token MUST name the session's
 own `iss` and `sub` (OIDC Core 1.0, section 12.2): a token that lacks either, or names another issuer or
 subject, MUST NOT contribute any claim to the session. When the claims of the refreshed ID token cannot be
 read — the bridge refuses the token, a claim it carries is empty, `sid` or `acr` is not a JSON string,

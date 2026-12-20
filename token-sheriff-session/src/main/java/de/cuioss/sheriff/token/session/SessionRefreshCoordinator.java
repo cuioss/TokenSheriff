@@ -44,6 +44,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -101,15 +102,21 @@ import java.util.Optional;
  * under and its token store still holds that ID token or cannot be read; a token store that cannot be read
  * attaches its failure to the rethrown one as suppressed. A session re-issued since, or holding another ID
  * token, is kept. Without a new ID token, and when the record to write equals the one held, nothing is
- * written.
+ * written, but for claims an earlier write missed.
+ * <p>
+ * <strong>A record write that failed.</strong> When the token store cannot be read before the write, the
+ * failure reaches the caller while the refreshed bundle stays stored. The claims are kept, and the next
+ * refresh that returns the same ID token writes them without validating that token again: all of them while
+ * the record is the one they were read for, otherwise {@code sid} and {@code groups}. At most
+ * {@value #MAX_BACK_OFF_ENTRIES} sessions are kept, the oldest dropped first.
  * <p>
  * <strong>What the session lock does not order.</strong> The engine writes a refreshed bundle, and clears a
  * session's tokens after a refused refresh, without the session lock. A token write or clear of another
  * refresh of the same session can therefore land between the check of the held ID token and the record
  * write or the end that follows it: the record then holds this refresh's claims until that refresh writes
- * its own, and a session ended after unreadable claims may have held that refresh's tokens. A login that re-issues the handle or replaces the record before it
- * stores its tokens leaves this refresh's ID token held in between, so this refresh's {@code sid} and
- * {@code groups} can be written onto that login's record.
+ * its own, and a session ended after unreadable claims may have held that refresh's tokens. A login that
+ * re-issues the handle or replaces the record before it stores its tokens leaves this refresh's ID token held
+ * in between, so this refresh's {@code sid} and {@code groups} can be written onto that login's record.
  * <p>
  * <strong>Bounded back-off.</strong> The back-off map is keyed by the internal session id and holds at most
  * {@value #MAX_BACK_OFF_ENTRIES} entries. At the cap, entries whose back-off has passed are dropped first; a
@@ -171,11 +178,15 @@ public final class SessionRefreshCoordinator {
     /** The instant until which each session is backing off, keyed by internal id; guarded by {@code this}. */
     private final Map<String, Instant> backOffUntil = new HashMap<>();
 
+    /** The claims whose record write failed, keyed by internal id, oldest first; guarded by {@code this}. */
+    private final Map<String, UnwrittenClaims> unwritten = new LinkedHashMap<>();
+
     /**
      * @param binding                 the binding whose sessions are refreshed, on its own token lifecycle
      *                                manager and clock; never {@code null}
-     * @param metadata                the resolved provider metadata, never {@code null}
-     * @param refreshFlow             the refresh-token exchange, never {@code null}
+     * @param metadata                the resolved provider metadata, never {@code null}; only sessions whose
+     *                                {@code iss} equals its issuer are refreshed
+     * @param refreshFlow            the refresh-token exchange, never {@code null}
      * @param revocationClient        the revocation client the engine uses for the revocations a refused
      *                                refresh owes, never {@code null}
      * @param idTokenValidationBridge the bridge that validates a refreshed ID token, never {@code null}
@@ -219,6 +230,11 @@ public final class SessionRefreshCoordinator {
             return SessionRefreshOutcome.GONE;
         }
         ResolvedSession basis = resolved.get();
+        // A binding may hold sessions of several providers: a refresh token goes only to the one that
+        // issued the session, and to none when the metadata names no issuer
+        if (!metadata.getIssuer().filter(basis.sessionRecord().iss()::equals).isPresent()) {
+            return SessionRefreshOutcome.NOT_REFRESHABLE;
+        }
         Optional<String> internalSessionId = binding.internalSessionIdOf(basis);
         if (internalSessionId.isEmpty()) {
             return SessionRefreshOutcome.GONE;
@@ -292,8 +308,22 @@ public final class SessionRefreshCoordinator {
     private SessionRefreshOutcome writeRecord(ResolvedSession basis, String sessionId, StoredToken before,
             StoredToken after) {
         String newIdToken = after.idToken();
-        if (newIdToken == null || newIdToken.equals(before.idToken())) {
+        if (newIdToken == null) {
             return SessionRefreshOutcome.REFRESHED;
+        }
+        SessionRecord held = basis.sessionRecord();
+        if (newIdToken.equals(before.idToken())) {
+            // Claims an earlier write missed are written now; the ID token may have expired since, so it
+            // is not validated again
+            Optional<UnwrittenClaims> missed = unwrittenClaims(sessionId, newIdToken);
+            if (missed.isEmpty()) {
+                return SessionRefreshOutcome.REFRESHED;
+            }
+            RefreshedClaims kept = missed.get().claims();
+            SessionRecord replacement = held.equals(missed.get().basis()) ? kept.onto(held)
+                    : kept.sidAndGroupsOnto(held);
+            return writeClaims(sessionId, new UnwrittenClaims(newIdToken, held, kept), replacement,
+                    before.idToken());
         }
         RefreshedClaims claims;
         try {
@@ -315,10 +345,36 @@ public final class SessionRefreshCoordinator {
             }
             throw unreadable;
         }
-        SessionRecord expected = basis.sessionRecord();
-        SessionRecord replacement = claims.onto(expected);
+        return writeClaims(sessionId, new UnwrittenClaims(newIdToken, held, claims), claims.onto(held),
+                before.idToken());
+    }
+
+    /**
+     * Writes {@code replacement} into the session's record and, when the write fails, keeps the claims for the
+     * next refresh that returns the same ID token.
+     */
+    private SessionRefreshOutcome writeClaims(String sessionId, UnwrittenClaims pending, SessionRecord replacement,
+            @Nullable String previousIdToken) {
+        boolean completed = false;
+        try {
+            SessionRefreshOutcome outcome = applyClaims(sessionId, pending, replacement);
+            completed = true;
+            return outcome;
+        } finally {
+            if (completed) {
+                dropUnwritten(sessionId, pending.idToken(), previousIdToken);
+            } else {
+                keepUnwritten(sessionId, pending);
+            }
+        }
+    }
+
+    private SessionRefreshOutcome applyClaims(String sessionId, UnwrittenClaims pending, SessionRecord first) {
+        SessionRecord expected = pending.basis();
+        SessionRecord replacement = first;
         for (int attempt = 1;; attempt++) {
-            RefreshedRecordWrite write = binding.writeRefreshedRecord(sessionId, expected, replacement, newIdToken);
+            RefreshedRecordWrite write = binding.writeRefreshedRecord(sessionId, expected, replacement,
+                    pending.idToken());
             SessionRecord current = write.current();
             switch (write.kind()) {
                 case WRITTEN, UNCHANGED, NOT_HELD -> {
@@ -332,7 +388,7 @@ public final class SessionRefreshCoordinator {
                         return SessionRefreshOutcome.REFRESHED;
                     }
                     expected = current;
-                    replacement = claims.sidAndGroupsOnto(current);
+                    replacement = pending.claims().sidAndGroupsOnto(current);
                 }
             }
         }
@@ -354,6 +410,10 @@ public final class SessionRefreshCoordinator {
      */
     static SessionRecord rebuild(SessionRecord current, IdTokenContent idToken) {
         return RefreshedClaims.read(current, idToken).onto(current);
+    }
+
+    /** Claims still owed to a record, the ID token they were read from, and the record they were for. */
+    private record UnwrittenClaims(String idToken, SessionRecord basis, RefreshedClaims claims) {
     }
 
     /**
@@ -408,192 +468,223 @@ public final class SessionRefreshCoordinator {
                     .groups(groups)
                     .build();
         }
-    }
 
-    /**
-     * Whether a claim is present whose JSON type the mapped claims do not show: {@code sid} and {@code acr},
-     * which no built-in claim mapper maps, so the validation pipeline keeps them as the text of whatever JSON
-     * value they hold unless a configured mapper maps them, and an {@code amr} that was not mapped to a list.
-     */
-    private static boolean needsJsonTypes(Map<String, ClaimValue> claims) {
-        ClaimValue amr = claims.get(CLAIM_AMR);
-        return claims.containsKey(CLAIM_SID) || claims.containsKey(CLAIM_ACR)
-                || (amr != null && amr.getType() != ClaimValueType.STRING_LIST);
-    }
+        /**
+         * Whether a claim is present whose JSON type the mapped claims do not show: {@code sid} and {@code acr},
+         * which no built-in claim mapper maps, so the validation pipeline keeps them as the text of whatever JSON
+         * value they hold unless a configured mapper maps them, and an {@code amr} that was not mapped to a list.
+         */
+        private static boolean needsJsonTypes(Map<String, ClaimValue> claims) {
+            ClaimValue amr = claims.get(CLAIM_AMR);
+            return claims.containsKey(CLAIM_SID) || claims.containsKey(CLAIM_ACR)
+                    || (amr != null && amr.getType() != ClaimValueType.STRING_LIST);
+        }
 
-    /**
-     * Decodes the body of the ID token {@code validateRefreshedIdToken} has already validated, to read the
-     * JSON type of its claims. Nothing is validated again.
-     *
-     * @return the body, or empty for an encrypted ID token (a compact JWE, five parts): the module holds no
-     *         decryption key, so the claims of such a token are read as the validation pipeline mapped them
-     * @throws IllegalStateException if the body of a signed token cannot be decoded; the message names the
-     *                               rejection's event type, and the rejection, whose message may quote the body,
-     *                               is not attached
-     */
-    private static Optional<MapRepresentation> jsonBody(IdTokenContent idToken) {
-        String rawToken = idToken.getRawToken();
-        if (rawToken.chars().filter(character -> character == '.').count() == JWE_SEPARATOR_COUNT) {
-            return Optional.empty();
+        /**
+         * Decodes the body of the ID token {@code validateRefreshedIdToken} has already validated, to read the
+         * JSON type of its claims. Nothing is validated again.
+         *
+         * @return the body, or empty for an encrypted ID token (a compact JWE, five parts): the module holds no
+         *         decryption key, so the claims of such a token are read as the validation pipeline mapped them
+         * @throws IllegalStateException if the body of a signed token cannot be decoded; the message names the
+         *                               rejection's event type, and the rejection, whose message may quote the body,
+         *                               is not attached
+         */
+        private static Optional<MapRepresentation> jsonBody(IdTokenContent idToken) {
+            String rawToken = idToken.getRawToken();
+            if (rawToken.chars().filter(character -> character == '.').count() == JWE_SEPARATOR_COUNT) {
+                return Optional.empty();
+            }
+            try {
+                return Optional.of(bodyDecoderFor(rawToken).decodeOpaqueToken(rawToken).body());
+            } catch (TokenValidationException e) {
+                throw new IllegalStateException("refreshed ID token body cannot be decoded: " + e.getEventType());
+            }
         }
-        try {
-            return Optional.of(bodyDecoderFor(rawToken).decodeOpaqueToken(rawToken).body());
-        } catch (TokenValidationException e) {
-            throw new IllegalStateException("refreshed ID token body cannot be decoded: " + e.getEventType());
-        }
-    }
 
-    /**
-     * A decoder whose limits this token cannot reach. The token was validated under the
-     * {@link ParserConfig} the application configured, which this class does not know, so the decoder must
-     * impose no tighter limit than that one: every limit of a {@link ParserConfig} that bounds a token is set
-     * to the token's own size, and to no less than its default. A decoded part is shorter than the token, so
-     * the token, its decoded header and body, any string in them, their nesting depth and the elements of any
-     * array in them all stay below the token's size. The digit limit of a number is not configurable and is
-     * the same as the engine's. {@code maxHttpResponseSize} bounds no token and is left at its default.
-     */
-    private static NonValidatingJwtParser bodyDecoderFor(String rawToken) {
-        int size = rawToken.getBytes(StandardCharsets.UTF_8).length;
-        ParserConfig limits = ParserConfig.builder()
-                .maxTokenSize(Math.max(size, ParserConfig.DEFAULT_MAX_TOKEN_SIZE))
-                .maxPayloadSize(Math.max(size, ParserConfig.DEFAULT_MAX_PAYLOAD_SIZE))
-                .maxStringLength(Math.max(size, ParserConfig.DEFAULT_MAX_STRING_LENGTH))
-                .maxNestingDepth(Math.max(size, ParserConfig.DEFAULT_MAX_NESTING_DEPTH))
-                .maxArraySize(Math.max(size, ParserConfig.DEFAULT_MAX_ARRAY_SIZE))
-                .build();
-        return NonValidatingJwtParser.builder().config(limits).securityEventCounter(UNCOUNTED).build();
-    }
+        /**
+         * A decoder whose limits this token cannot reach. The token was validated under the
+         * {@link ParserConfig} the application configured, which this class does not know, so the decoder must
+         * impose no tighter limit than that one: every limit of a {@link ParserConfig} that bounds a token is set
+         * to the token's own size, and to no less than its default. A decoded part is shorter than the token, so
+         * the token, its decoded header and body, any string in them, their nesting depth and the elements of any
+         * array in them all stay below the token's size. The digit limit of a number is not configurable and is
+         * the same as the engine's. {@code maxHttpResponseSize} bounds no token and is left at its default.
+         */
+        private static NonValidatingJwtParser bodyDecoderFor(String rawToken) {
+            int size = rawToken.getBytes(StandardCharsets.UTF_8).length;
+            ParserConfig limits = ParserConfig.builder()
+                    .maxTokenSize(Math.max(size, ParserConfig.DEFAULT_MAX_TOKEN_SIZE))
+                    .maxPayloadSize(Math.max(size, ParserConfig.DEFAULT_MAX_PAYLOAD_SIZE))
+                    .maxStringLength(Math.max(size, ParserConfig.DEFAULT_MAX_STRING_LENGTH))
+                    .maxNestingDepth(Math.max(size, ParserConfig.DEFAULT_MAX_NESTING_DEPTH))
+                    .maxArraySize(Math.max(size, ParserConfig.DEFAULT_MAX_ARRAY_SIZE))
+                    .build();
+            return NonValidatingJwtParser.builder().config(limits).securityEventCounter(UNCOUNTED).build();
+        }
 
-    /** Whether the body is known and the claim in it is not a JSON string. */
-    private static boolean showsNonString(Optional<MapRepresentation> body, String name) {
-        return body.filter(json -> json.getString(name).isEmpty()).isPresent();
-    }
+        /** Whether the body is known and the claim in it is not a JSON string. */
+        private static boolean showsNonString(Optional<MapRepresentation> body, String name) {
+            return body.filter(json -> json.getString(name).isEmpty()).isPresent();
+        }
 
-    /**
-     * Reads a claim that must be a JSON string: a claim whose JSON value is an array, an object, a number or
-     * a boolean is unreadable. Without a body, as for an encrypted token, the JSON type is not checked.
-     *
-     * @throws IllegalStateException if the claim is shown by the body not to be a JSON string, or is empty;
-     *                               the message carries no claim value
-     */
-    private static Optional<String> jsonStringClaim(Map<String, ClaimValue> claims,
-            Optional<MapRepresentation> body, String name) {
-        if (!claims.containsKey(name)) {
-            return Optional.empty();
+        /**
+         * Reads a claim that must be a JSON string: a claim whose JSON value is an array, an object, a number or
+         * a boolean is unreadable. Without a body, as for an encrypted token, the JSON type is not checked.
+         *
+         * @throws IllegalStateException if the claim is shown by the body not to be a JSON string, or is empty;
+         *                               the message carries no claim value
+         */
+        private static Optional<String> jsonStringClaim(Map<String, ClaimValue> claims,
+                Optional<MapRepresentation> body, String name) {
+            if (!claims.containsKey(name)) {
+                return Optional.empty();
+            }
+            if (showsNonString(body, name)) {
+                throw new IllegalStateException(
+                        "refreshed ID token carries a '" + name + "' claim that is not a string");
+            }
+            return stringClaim(claims, name);
         }
-        if (showsNonString(body, name)) {
-            throw new IllegalStateException("refreshed ID token carries a '" + name + "' claim that is not a string");
-        }
-        return stringClaim(claims, name);
-    }
 
-    /**
-     * Refuses a refreshed ID token that lacks {@code iss} or {@code sub} or names another issuer or subject
-     * than the session; the messages name the claim, never its value.
-     */
-    private static void requireSameEndUser(SessionRecord current, Map<String, ClaimValue> claims) {
-        String iss = stringClaim(claims, CLAIM_ISS).orElseThrow(
-                () -> new IllegalStateException("refreshed ID token carries no '" + CLAIM_ISS + "' claim"));
-        String sub = stringClaim(claims, CLAIM_SUB).orElseThrow(
-                () -> new IllegalStateException("refreshed ID token carries no '" + CLAIM_SUB + "' claim"));
-        if (!current.iss().equals(iss) || !current.sub().equals(sub)) {
-            throw new IllegalStateException("refreshed ID token names another issuer or subject than the session");
+        /**
+         * Refuses a refreshed ID token that lacks {@code iss} or {@code sub} or names another issuer or subject
+         * than the session; the messages name the claim, never its value.
+         */
+        private static void requireSameEndUser(SessionRecord current, Map<String, ClaimValue> claims) {
+            String iss = stringClaim(claims, CLAIM_ISS).orElseThrow(
+                    () -> new IllegalStateException("refreshed ID token carries no '" + CLAIM_ISS + "' claim"));
+            String sub = stringClaim(claims, CLAIM_SUB).orElseThrow(
+                    () -> new IllegalStateException("refreshed ID token carries no '" + CLAIM_SUB + "' claim"));
+            if (!current.iss().equals(iss) || !current.sub().equals(sub)) {
+                throw new IllegalStateException("refreshed ID token names another issuer or subject than the session");
+            }
         }
-    }
 
-    private static Optional<String> stringClaim(Map<String, ClaimValue> claims, String name) {
-        ClaimValue claim = claims.get(name);
-        if (claim == null) {
-            return Optional.empty();
+        private static Optional<String> stringClaim(Map<String, ClaimValue> claims, String name) {
+            ClaimValue claim = claims.get(name);
+            if (claim == null) {
+                return Optional.empty();
+            }
+            String value = claim.getOriginalString();
+            if (value == null || value.isBlank()) {
+                throw new IllegalStateException("refreshed ID token carries an empty '" + name + "' claim");
+            }
+            return Optional.of(value);
         }
-        String value = claim.getOriginalString();
-        if (value == null || value.isBlank()) {
-            throw new IllegalStateException("refreshed ID token carries an empty '" + name + "' claim");
-        }
-        return Optional.of(value);
-    }
 
-    /**
-     * Reads a claim that holds a list of strings: a claim already mapped to a list — a JSON array of strings,
-     * or the list a configured claim mapper produced — as it is. A claim not mapped to a list, as a
-     * configured mapper that yields a string produces it, is read by the JSON value the body shows: a JSON
-     * array whose elements are all strings as that list, and a JSON string as a one-element list. Without a
-     * body, as for an encrypted token, a claim not mapped to a list is taken as a one-element list of its
-     * text.
-     *
-     * @throws IllegalStateException if the claim is shown by the body to be neither, for example an array with
-     *                               a non-string element, or is an empty string; the message carries no claim
-     *                               value
-     */
-    private static Optional<List<String>> listClaim(Map<String, ClaimValue> claims,
-            Optional<MapRepresentation> body, String name) {
-        ClaimValue claim = claims.get(name);
-        if (claim == null) {
-            return Optional.empty();
+        /**
+         * Reads a claim that holds a list of strings: a claim already mapped to a list — a JSON array of strings,
+         * or the list a configured claim mapper produced — as it is. A claim not mapped to a list, as a
+         * configured mapper that yields a string produces it, is read by the JSON value the body shows: a JSON
+         * array whose elements are all strings as that list, and a JSON string as a one-element list. Without a
+         * body, as for an encrypted token, a claim not mapped to a list is taken as a one-element list of its
+         * text.
+         *
+         * @throws IllegalStateException if the claim is shown by the body to be neither, for example an array with
+         *                               a non-string element, or is an empty string; the message carries no claim
+         *                               value
+         */
+        private static Optional<List<String>> listClaim(Map<String, ClaimValue> claims,
+                Optional<MapRepresentation> body, String name) {
+            ClaimValue claim = claims.get(name);
+            if (claim == null) {
+                return Optional.empty();
+            }
+            if (claim.getType() == ClaimValueType.STRING_LIST) {
+                return Optional.of(List.copyOf(claim.getAsList()));
+            }
+            Optional<List<Object>> array = body.flatMap(json -> json.getList(name));
+            if (array.isPresent() && array.get().stream().allMatch(String.class::isInstance)) {
+                return Optional.of(array.get().stream().map(String.class::cast).toList());
+            }
+            if (showsNonString(body, name)) {
+                throw new IllegalStateException(
+                        "refreshed ID token carries a '" + name
+                                + "' claim that is neither a string nor an array of strings");
+            }
+            return stringClaim(claims, name).map(List::of);
         }
-        if (claim.getType() == ClaimValueType.STRING_LIST) {
-            return Optional.of(List.copyOf(claim.getAsList()));
-        }
-        Optional<List<Object>> array = body.flatMap(json -> json.getList(name));
-        if (array.isPresent() && array.get().stream().allMatch(String.class::isInstance)) {
-            return Optional.of(array.get().stream().map(String.class::cast).toList());
-        }
-        if (showsNonString(body, name)) {
-            throw new IllegalStateException(
-                    "refreshed ID token carries a '" + name + "' claim that is neither a string nor an array of strings");
-        }
-        return stringClaim(claims, name).map(List::of);
-    }
 
-    /**
-     * Reads a NumericDate claim (RFC 7519, section 2): a date-time claim value as it is, otherwise its string
-     * as a JSON number of seconds since the epoch — an integer, a fraction or an exponent form — with the
-     * fraction dropped.
-     *
-     * @throws IllegalStateException if the claim is empty, not a number, or outside the range of an
-     *                               {@link Instant}
-     */
-    private static Optional<Instant> instantClaim(Map<String, ClaimValue> claims, String name) {
-        ClaimValue claim = claims.get(name);
-        if (claim == null) {
-            return Optional.empty();
-        }
-        OffsetDateTime dateTime = claim.getDateTime();
-        if (dateTime != null) {
-            return Optional.of(dateTime.toInstant());
-        }
-        String raw = stringClaim(claims, name).orElseThrow();
-        BigDecimal seconds;
-        try {
-            seconds = new BigDecimal(raw.strip());
-        } catch (NumberFormatException e) {
-            throw new IllegalStateException("refreshed ID token carries a non-numeric '" + name + "' claim", e);
-        }
-        // Zero is 0 whatever its exponent: 0E19 has a negative scale that the digit count below would read as
-        // twenty integer digits
-        if (seconds.signum() == 0) {
-            return Optional.of(Instant.EPOCH);
-        }
-        // Checked before the scale is changed, so no exponent is ever expanded: the number of integer digits
-        // is computed as a long, because precision minus scale overflows an int for an exponent such as
-        // 1E2147483647; a value with no integer digit, such as 1E-100000000, truncates to 0 as it is
-        long integerDigits = (long) seconds.precision() - seconds.scale();
-        if (integerDigits > MAX_EPOCH_SECOND_DIGITS) {
-            throw new IllegalStateException("refreshed ID token carries an out-of-range '" + name + "' claim");
-        }
-        if (integerDigits <= 0) {
-            return Optional.of(Instant.EPOCH);
-        }
-        try {
-            return Optional.of(Instant.ofEpochSecond(seconds.setScale(0, RoundingMode.DOWN).longValueExact()));
-        } catch (ArithmeticException | DateTimeException e) {
-            throw new IllegalStateException("refreshed ID token carries an out-of-range '" + name + "' claim", e);
+        /**
+         * Reads a NumericDate claim (RFC 7519, section 2): a date-time claim value as it is, otherwise its string
+         * as a JSON number of seconds since the epoch — an integer, a fraction or an exponent form — with the
+         * fraction dropped.
+         *
+         * @throws IllegalStateException if the claim is empty, not a number, or outside the range of an
+         *                               {@link Instant}
+         */
+        private static Optional<Instant> instantClaim(Map<String, ClaimValue> claims, String name) {
+            ClaimValue claim = claims.get(name);
+            if (claim == null) {
+                return Optional.empty();
+            }
+            OffsetDateTime dateTime = claim.getDateTime();
+            if (dateTime != null) {
+                return Optional.of(dateTime.toInstant());
+            }
+            String raw = stringClaim(claims, name).orElseThrow();
+            BigDecimal seconds;
+            try {
+                seconds = new BigDecimal(raw.strip());
+            } catch (NumberFormatException e) {
+                throw new IllegalStateException("refreshed ID token carries a non-numeric '" + name + "' claim", e);
+            }
+            // Zero is 0 whatever its exponent: 0E19 has a negative scale that the digit count below would read as
+            // twenty integer digits
+            if (seconds.signum() == 0) {
+                return Optional.of(Instant.EPOCH);
+            }
+            // Checked before the scale is changed, so no exponent is ever expanded: the number of integer digits
+            // is computed as a long, because precision minus scale overflows an int for an exponent such as
+            // 1E2147483647; a value with no integer digit, such as 1E-100000000, truncates to 0 as it is
+            long integerDigits = (long) seconds.precision() - seconds.scale();
+            if (integerDigits > MAX_EPOCH_SECOND_DIGITS) {
+                throw new IllegalStateException("refreshed ID token carries an out-of-range '" + name + "' claim");
+            }
+            if (integerDigits <= 0) {
+                return Optional.of(Instant.EPOCH);
+            }
+            try {
+                return Optional.of(Instant.ofEpochSecond(seconds.setScale(0, RoundingMode.DOWN).longValueExact()));
+            } catch (ArithmeticException | DateTimeException e) {
+                throw new IllegalStateException("refreshed ID token carries an out-of-range '" + name + "' claim", e);
+            }
         }
     }
 
     /** Logs {@code TokenSheriffSession-3} for a session this coordinator ended. */
     private static void logEnded(String sessionId) {
         LOGGER.info(SessionLogMessages.INFO.SESSION_ENDED_BY_REFRESH, SessionLogMessages.mask(sessionId));
+    }
+
+    private synchronized Optional<UnwrittenClaims> unwrittenClaims(String sessionId, String idToken) {
+        return Optional.ofNullable(unwritten.get(sessionId)).filter(entry -> entry.idToken().equals(idToken));
+    }
+
+    /**
+     * Keeps {@code pending}, or the entry already held for the same ID token, which names the earlier record.
+     * A full map drops its oldest entry, so a failure is never left without a retry in favour of an older one.
+     */
+    private synchronized void keepUnwritten(String sessionId, UnwrittenClaims pending) {
+        if (unwrittenClaims(sessionId, pending.idToken()).isPresent()) {
+            return;
+        }
+        unwritten.remove(sessionId);
+        if (unwritten.size() >= MAX_BACK_OFF_ENTRIES) {
+            unwritten.remove(unwritten.keySet().iterator().next());
+        }
+        unwritten.put(sessionId, pending);
+    }
+
+    /** Drops what a completed write settles: claims of the written ID token or of the one it replaced. */
+    private synchronized void dropUnwritten(String sessionId, String writtenIdToken,
+            @Nullable String previousIdToken) {
+        UnwrittenClaims entry = unwritten.get(sessionId);
+        if (entry != null
+                && (entry.idToken().equals(writtenIdToken) || entry.idToken().equals(previousIdToken))) {
+            unwritten.remove(sessionId);
+        }
     }
 
     private synchronized boolean isBackingOff(String sessionId) {

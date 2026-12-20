@@ -444,8 +444,9 @@ public final class ServerSessionBinding implements SessionBinding {
      * {@link RefreshedRecordWrite.Kind#UNCHANGED}; otherwise the replacement is written as a compare-and-set
      * against {@code expected}. Nothing is written but on {@link RefreshedRecordWrite.Kind#WRITTEN}.
      * <p>
-     * The session lock covers every token write of a new grant and every token clear, so neither lands
-     * between the check of the held ID token and the write. A refresh writes its tokens without that lock.
+     * The session lock covers every token write of a new grant and every token clear this binding makes, so
+     * neither lands between the check of the held ID token and the write. The engine takes no such lock when
+     * a refresh writes its tokens, or when it clears them after a refused refresh.
      *
      * @param internalSessionId the internal id of the session
      * @param expected          the record the replacement was derived from
@@ -459,7 +460,12 @@ public final class ServerSessionBinding implements SessionBinding {
         return tokenCustody.underSessionLock(internalSessionId, () -> {
             Instant now = clock.instant();
             Optional<SessionEntry> entry = heldEntry(internalSessionId, expected);
-            if (entry.isEmpty() || entry.get().isExpiredAt(now, idleTimeout)) {
+            if (entry.isEmpty()) {
+                return RefreshedRecordWrite.of(RefreshedRecordWrite.Kind.GONE);
+            }
+            if (entry.get().isExpiredAt(now, idleTimeout)) {
+                // The store's compare-and-set evicts an expired session and reports EXPIRY; it writes nothing
+                sessionStore.replaceIfCurrent(internalSessionId, expected, expected, now);
                 return RefreshedRecordWrite.of(RefreshedRecordWrite.Kind.GONE);
             }
             if (!holdsIdToken(internalSessionId, refreshedIdToken)) {
