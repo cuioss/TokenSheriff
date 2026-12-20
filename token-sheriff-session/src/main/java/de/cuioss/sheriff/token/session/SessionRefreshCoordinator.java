@@ -237,7 +237,7 @@ public final class SessionRefreshCoordinator {
         ResolvedSession basis = resolved.get();
         // A binding may hold sessions of several providers: a refresh token goes only to the one that
         // issued the session, and to none when the metadata names no issuer
-        if (!metadata.getIssuer().filter(basis.sessionRecord().iss()::equals).isPresent()) {
+        if (metadata.getIssuer().filter(basis.sessionRecord().iss()::equals).isEmpty()) {
             return SessionRefreshOutcome.NOT_REFRESHABLE;
         }
         Optional<String> internalSessionId = binding.internalSessionIdOf(basis);
@@ -380,7 +380,7 @@ public final class SessionRefreshCoordinator {
             SessionRecord first) {
         SessionRecord expected = pending.basis();
         SessionRecord replacement = first;
-        for (int attempt = 1;; attempt++) {
+        for (int attempt = 1;;attempt++) {
             RefreshedRecordWrite write = binding.writeRefreshedRecord(sessionId, expected, replacement, idToken);
             SessionRecord current = write.current();
             switch (write.kind()) {
@@ -431,7 +431,7 @@ public final class SessionRefreshCoordinator {
      * {@code groups} is empty then.
      */
     private record RefreshedClaims(@Nullable String sid, @Nullable String acr, @Nullable List<String> amr,
-            @Nullable Instant authTime, List<String> groups) {
+    @Nullable Instant authTime, List<String> groups) {
 
         /**
          * Reads the claims of a token of the end-user of {@code current}.

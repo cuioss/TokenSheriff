@@ -1009,7 +1009,7 @@ class SessionRefreshCoordinatorTest {
             ServerSessionBinding wide = binding(bound + 2);
             SessionRefreshCoordinator bounded = coordinator(wide);
             refreshFlow.refuseWith(new TransportException("token endpoint unreachable"));
-            for (int index = 0; index < bound; index++) {
+            for (int index = 0;index < bound;index++) {
                 SessionHandle handle = wide.bind(loginRecord("sub-" + index));
                 assertTrue(wide.storeTokens(handle, new StoredToken(raw(), raw(), null, null, null, null)));
                 assertThrows(TransportException.class, () -> bounded.refreshIfDue(handle));

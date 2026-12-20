@@ -117,7 +117,7 @@ class SessionDeadlineTest {
         @DisplayName("Should expire at the absolute deadline, inclusive of the boundary, however recently accessed")
         void shouldExpireAtAbsoluteDeadline() {
             SessionHandle handle = binding.bind(sessionRecord("sub1", null));
-            for (Instant access = T0.plus(IDLE_TIMEOUT.dividedBy(2)); access.isBefore(T0.plus(LIFETIME));
+            for (Instant access = T0.plus(IDLE_TIMEOUT.dividedBy(2));access.isBefore(T0.plus(LIFETIME));
                  access = access.plus(IDLE_TIMEOUT.dividedBy(2))) {
                 clock.set(access);
                 assertTrue(binding.recordAccess(handle));
@@ -289,7 +289,7 @@ class SessionDeadlineTest {
         @DisplayName("Should end a session past its absolute deadline although its idle deadline lies ahead")
         void shouldSweepAbsoluteExpiry() {
             SessionHandle handle = binding.bind(sessionRecord("sub1", null));
-            for (Instant access = T0.plus(IDLE_TIMEOUT.dividedBy(2)); access.isBefore(T0.plus(LIFETIME));
+            for (Instant access = T0.plus(IDLE_TIMEOUT.dividedBy(2));access.isBefore(T0.plus(LIFETIME));
                  access = access.plus(IDLE_TIMEOUT.dividedBy(2))) {
                 clock.set(access);
                 assertTrue(binding.recordAccess(handle));

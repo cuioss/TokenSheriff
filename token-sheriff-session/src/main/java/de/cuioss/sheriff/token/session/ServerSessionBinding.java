@@ -696,7 +696,7 @@ public final class ServerSessionBinding implements SessionBinding {
         TokenCustody(TokenLifecycleManager tokenLifecycleManager, List<SessionEndedListener> sessionEndedListeners) {
             this.tokenLifecycleManager = tokenLifecycleManager;
             this.sessionEndedListeners = sessionEndedListeners;
-            for (int stripe = 0; stripe < LOCK_STRIPES; stripe++) {
+            for (int stripe = 0;stripe < LOCK_STRIPES;stripe++) {
                 sessionLocks[stripe] = new ReentrantLock();
             }
         }

@@ -15,7 +15,6 @@
  */
 package de.cuioss.sheriff.token.session;
 
-import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.dpop.ConstraintBinding;
 import de.cuioss.sheriff.token.client.flow.CredentialRejectedException;
 import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;

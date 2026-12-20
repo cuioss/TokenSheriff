@@ -647,7 +647,7 @@ class InMemorySessionStoreTest {
             InMemorySessionStore store = unbounded();
             SessionRecord contended = sessionRecord("sub1", "sid1");
             try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-                for (int round = 0; round < 200; round++) {
+                for (int round = 0;round < 200;round++) {
                     SessionHandle original = create(store, "s1", contended, T0);
                     SessionHandle reissued = SessionHandle.generate(random);
                     CyclicBarrier start = new CyclicBarrier(2);

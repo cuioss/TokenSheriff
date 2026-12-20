@@ -196,7 +196,7 @@ class SessionLifecycleConcurrencyTest {
         // caller wrote last: a later caller finds the record the earlier one wrote, not the one it resolved,
         // and applies only its groups to it.
         List<CountDownLatch> returned = new ArrayList<>();
-        for (int caller = 0; caller < CALLERS; caller++) {
+        for (int caller = 0;caller < CALLERS;caller++) {
             returned.add(new CountDownLatch(1));
         }
         AtomicInteger returnedCount = new AtomicInteger();
@@ -211,7 +211,7 @@ class SessionLifecycleConcurrencyTest {
         });
 
         List<Future<SessionRefreshOutcome>> calls = new ArrayList<>();
-        for (int caller = 0; caller < CALLERS; caller++) {
+        for (int caller = 0;caller < CALLERS;caller++) {
             calls.add(executor.submit(() -> {
                 try {
                     return coordinator.refreshIfDue(handle);
@@ -247,7 +247,7 @@ class SessionLifecycleConcurrencyTest {
      */
     private static SessionHandle sessionSharingLockWith(ServerSessionBinding binding, SessionHandle session) {
         String internalSessionId = internalSessionIdOf(binding, session);
-        for (int candidate = 0; candidate < MAX_LOCK_MATE_CANDIDATES; candidate++) {
+        for (int candidate = 0;candidate < MAX_LOCK_MATE_CANDIDATES;candidate++) {
             SessionHandle mate = binding.bind(sessionRecord("sub-mate-" + candidate, null));
             if (binding.sharesSessionLock(internalSessionId, internalSessionIdOf(binding, mate))) {
                 return mate;

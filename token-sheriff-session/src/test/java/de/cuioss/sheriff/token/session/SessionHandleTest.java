@@ -118,7 +118,7 @@ class SessionHandleTest implements ShouldImplementEqualsAndHashCode<SessionHandl
         void shouldDrawDistinctHandles() {
             Set<String> values = new HashSet<>();
 
-            for (int draw = 0; draw < 1_000; draw++) {
+            for (int draw = 0;draw < 1_000;draw++) {
                 values.add(SessionHandle.generate(random).value());
             }
 

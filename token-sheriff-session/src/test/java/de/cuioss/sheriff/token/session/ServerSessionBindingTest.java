@@ -264,7 +264,7 @@ class ServerSessionBindingTest {
             ExecutorService executor = Executors.newFixedThreadPool(threads);
             List<Future<Optional<SessionHandle>>> results = new ArrayList<>();
             try {
-                for (int index = 0; index < threads; index++) {
+                for (int index = 0;index < threads;index++) {
                     SessionRecord sessionRecord = sessionRecord("sub" + index, null);
                     results.add(executor.submit(() -> {
                         start.await(10, TimeUnit.SECONDS);

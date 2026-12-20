@@ -526,7 +526,8 @@ initialisation cannot capture a seeded generator.
   neither do validation and commons (`SessionDependencyDirectionTest`).
 * *Coverage*: a JaCoCo `CLASS` rule over `internal.InMemorySessionStore`, `internal.SessionEntry`,
   `ServerSessionBinding` and its nested classes `TokenCustody` and `ClearCapture`, `SessionHandle`,
-  `SessionRefreshCoordinator` and `SessionLogout` at `BRANCH >= 0.80` and `INSTRUCTION >= 0.90`
+  `SessionRefreshCoordinator` and its nested `RefreshedClaims`, and `SessionLogout` at `BRANCH >= 0.80` and
+  `INSTRUCTION >= 0.90`
   (xref:../adr/0003-Scope_refresh-path_coverage_gates_by_class_granularity_not_module-wide_threshold.adoc[ADR-0003]).
 
 == See also

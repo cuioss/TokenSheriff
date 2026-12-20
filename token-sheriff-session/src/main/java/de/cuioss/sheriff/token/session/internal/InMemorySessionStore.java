@@ -250,7 +250,7 @@ public final class InMemorySessionStore {
         }
         live.sort(Comparator.comparingLong(SessionEntry::creationOrder));
         int surplus = live.size() - maxSessionsPerSubject + 1;
-        for (int index = 0; index < surplus; index++) {
+        for (int index = 0;index < surplus;index++) {
             String evicted = live.get(index).internalSessionId();
             endInternal(evicted, SessionEndCause.BOUND);
             LOGGER.info(SessionLogMessages.INFO.SESSION_ENDED_AT_SUBJECT_BOUND, SessionLogMessages.mask(evicted),
