@@ -344,7 +344,9 @@ tokens. The coordinator classifies no refusal and revokes nothing.
   the write, the failure reaches the caller and the coordinator keeps the claims, with a SHA-256 fingerprint
   of the ID token in place of the token: the next refresh that returns the same ID token writes them,
   without validating that token again, all of them while the record is the one they were read for and
-  otherwise `groups` and `sid`. At most 10,000 sessions are kept, the oldest dropped first.
+  otherwise `groups` and `sid`. A session keeps the claims of its last two ID tokens whose write failed, so
+  the failure of an older ID token that finishes after a newer one's does not take the newer one's claims.
+  At most 10,000 sessions are kept, the oldest dropped first.
 
 *A refusal is observed, not classified.* When `TokenLifecycleManager.refreshBearer` throws, the binding
 reads the session's `TokenStore` entry under the session lock, which every token write of a new grant

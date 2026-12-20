@@ -45,6 +45,7 @@ import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -112,8 +113,10 @@ import java.util.Optional;
  * failure reaches the caller while the refreshed bundle stays stored. The claims are kept with a SHA-256
  * fingerprint of the ID token, not the token itself, and the next refresh that returns the same ID token
  * writes them without validating that token again: all of them while the record is the one they were read
- * for, otherwise {@code sid} and {@code groups}. At most {@value #MAX_BACK_OFF_ENTRIES} sessions are kept, the
- * oldest dropped first; a session ended on another path keeps its entry until then.
+ * for, otherwise {@code sid} and {@code groups}. A session keeps the claims of its last
+ * {@value #MAX_UNWRITTEN_PER_SESSION} ID tokens whose write failed, so the failure of an older ID token that
+ * finishes last does not replace the claims of a newer one. At most {@value #MAX_BACK_OFF_ENTRIES} sessions
+ * are kept, the oldest dropped first; a session ended on another path keeps its entries until then.
  * <p>
  * <strong>What the session lock does not order.</strong> The engine writes a refreshed bundle, and clears a
  * session's tokens after a refused refresh, without the session lock. A token write or clear of another
@@ -145,6 +148,9 @@ public final class SessionRefreshCoordinator {
 
     /** The most back-off entries, and the most sessions with claims owed to their record, held at once. */
     static final int MAX_BACK_OFF_ENTRIES = 10_000;
+
+    /** The most ID tokens whose claims one session keeps for a retry; the oldest is dropped first. */
+    static final int MAX_UNWRITTEN_PER_SESSION = 2;
 
     /**
      * The most record writes one refresh attempts: the record rebuilt from the basis, then {@code sid} and
@@ -183,8 +189,11 @@ public final class SessionRefreshCoordinator {
     /** The instant until which each session is backing off, keyed by internal id; guarded by {@code this}. */
     private final Map<String, Instant> backOffUntil = new HashMap<>();
 
-    /** The claims whose record write failed, keyed by internal id, oldest first; guarded by {@code this}. */
-    private final Map<String, UnwrittenClaims> unwritten = new LinkedHashMap<>();
+    /**
+     * The claims whose record write failed, per internal id, sessions oldest first and each session's entries
+     * oldest first; guarded by {@code this}.
+     */
+    private final Map<String, List<UnwrittenClaims>> unwritten = new LinkedHashMap<>();
 
     /**
      * @param binding                 the binding whose sessions are refreshed, on its own token lifecycle
@@ -679,32 +688,51 @@ public final class SessionRefreshCoordinator {
     }
 
     private synchronized Optional<UnwrittenClaims> unwrittenClaims(String sessionId, String idTokenFingerprint) {
-        return Optional.ofNullable(unwritten.get(sessionId))
-                .filter(entry -> entry.idTokenFingerprint().equals(idTokenFingerprint));
+        return unwritten.getOrDefault(sessionId, List.of()).stream()
+                .filter(entry -> entry.idTokenFingerprint().equals(idTokenFingerprint))
+                .findFirst();
     }
 
     /**
-     * Keeps {@code pending}, or the entry already held for the same ID token, which names the earlier record.
-     * A full map drops its oldest entry, so a failure is never left without a retry in favour of an older one.
+     * Keeps {@code pending} beside the entries the session already holds, or only the entry already held for
+     * the same ID token, which names the earlier record. A session holds at most
+     * {@value #MAX_UNWRITTEN_PER_SESSION} entries, the oldest dropped first, so the failure of an older ID
+     * token that finishes after a newer one's does not take the newer one's claims; a retry finds the entry
+     * of the ID token the bundle holds. A full map drops its oldest session, so a failure is never left
+     * without a retry in favour of an older one.
      */
     private synchronized void keepUnwritten(String sessionId, UnwrittenClaims pending) {
         if (unwrittenClaims(sessionId, pending.idTokenFingerprint()).isPresent()) {
             return;
         }
-        unwritten.remove(sessionId);
+        List<UnwrittenClaims> held = unwritten.remove(sessionId);
+        List<UnwrittenClaims> kept = held == null ? new ArrayList<>() : new ArrayList<>(held);
+        if (kept.size() >= MAX_UNWRITTEN_PER_SESSION) {
+            kept.removeFirst();
+        }
+        kept.add(pending);
         if (unwritten.size() >= MAX_BACK_OFF_ENTRIES) {
             unwritten.remove(unwritten.keySet().iterator().next());
         }
-        unwritten.put(sessionId, pending);
+        unwritten.put(sessionId, kept);
     }
 
     /** Drops what a completed write settles: claims of the written ID token or of the one it replaced. */
     private synchronized void dropUnwritten(String sessionId, String writtenFingerprint,
             @Nullable String previousIdToken) {
-        UnwrittenClaims entry = unwritten.get(sessionId);
-        if (entry != null && (entry.idTokenFingerprint().equals(writtenFingerprint)
-                || previousIdToken != null && entry.idTokenFingerprint().equals(fingerprint(previousIdToken)))) {
+        List<UnwrittenClaims> held = unwritten.get(sessionId);
+        if (held == null) {
+            return;
+        }
+        String previousFingerprint = previousIdToken == null ? null : fingerprint(previousIdToken);
+        List<UnwrittenClaims> remaining = held.stream()
+                .filter(entry -> !entry.idTokenFingerprint().equals(writtenFingerprint)
+                        && !entry.idTokenFingerprint().equals(previousFingerprint))
+                .toList();
+        if (remaining.isEmpty()) {
             unwritten.remove(sessionId);
+        } else if (remaining.size() != held.size()) {
+            unwritten.put(sessionId, new ArrayList<>(remaining));
         }
     }
 

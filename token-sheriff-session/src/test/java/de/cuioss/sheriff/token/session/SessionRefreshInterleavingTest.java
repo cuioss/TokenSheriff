@@ -487,6 +487,43 @@ class SessionRefreshInterleavingTest {
                     () -> assertEquals(List.of("g-refreshed"), after.groups()),
                     () -> assertEquals("acr-other", after.acr()));
         }
+
+        @Test
+        @DisplayName("Should keep the claims of a newer ID token when the failed write of an older one finishes last")
+        void shouldKeepNewerClaimsWhenOlderFailureFinishesLast() {
+            SessionHandle handle = liveSession();
+            IllegalStateException olderFailure = new IllegalStateException("older write unreadable");
+            IllegalStateException newerFailure = new IllegalStateException("newer write unreadable");
+            String older = scriptedIdToken("sid-older", List.of("g-older"));
+            String newer = scriptedIdToken("sid-newer", List.of("g-newer"));
+            refreshFlow.respondWith(older);
+            // Calls 1 and 2 of the bridge are the older refresh's. The newer refresh runs to its failed write
+            // inside call 2, as calls 3 and 4, so the older refresh's own failed write comes last
+            idTokenBridge.onEveryCall(call -> {
+                if (call == 2) {
+                    refreshFlow.respondWith(newer);
+                    assertSame(newerFailure,
+                            assertThrows(IllegalStateException.class, () -> coordinator.refreshIfDue(handle)));
+                    tokenStore.failNextRetrieveWith(olderFailure);
+                } else if (call == 4) {
+                    tokenStore.failNextRetrieveWith(newerFailure);
+                }
+            });
+            assertSame(olderFailure,
+                    assertThrows(IllegalStateException.class, () -> coordinator.refreshIfDue(handle)));
+            assertEquals(List.of("g-login"), recordOf(handle).groups(), "nothing was written");
+            // The bundle now holds the newer ID token; the next refresh returns none
+            refreshFlow.respondWith(null);
+
+            SessionRefreshOutcome outcome = coordinator.refreshIfDue(handle);
+
+            SessionRecord after = recordOf(handle);
+            assertAll("the newer claims reach the record",
+                    () -> assertEquals(SessionRefreshOutcome.REFRESHED, outcome),
+                    () -> assertEquals("sid-newer", after.sid()),
+                    () -> assertEquals(List.of("g-newer"), after.groups()),
+                    () -> assertEquals(List.of(), causes(), "no session ended"));
+        }
     }
 
     /** A scheduler that runs an armed action once, at the start of its next due check. */
