@@ -336,25 +336,52 @@ Package prefix: `de.cuioss.sheriff.token.session`.
 |Production package |Test classes
 
 |`session`
-|`ServerSessionBindingTest` (bind, the `persist` outcomes, re-issue, every end path clearing the
-session's tokens, a token write for an ended session refused, the boot messages; `SESSION-1`,
-`SESSION-3`), `SessionConfigurationTest`, `SessionDeadlineTest` (the inclusive absolute and idle
-deadlines, the recorded access, lazy eviction and the sweep on a mutable clock; `SESSION-2`),
-`SessionHandleTest`, `SessionRecordTest`
+|`ServerSessionBindingTest` (bind, the `persist` outcomes, the re-issue compare-and-set, every end
+path clearing the session's tokens, a token write for an ended session refused, the boot messages;
+`SESSION-1`, `SESSION-3`), `SessionBackChannelTerminationTest` (`endAll` by `sid` and by `sub` ends
+exactly the named sessions, one `BACK_CHANNEL` event each, tokens cleared, no revocation call;
+`SESSION-6`, `SESSION-7`), `SessionConfigurationTest`, `SessionDeadlineTest` (the inclusive absolute
+and idle deadlines, the recorded access, lazy eviction and the sweep on a mutable clock; `SESSION-2`),
+`SessionEndedEventPerCauseTest` (exactly one event per ended session for each of the six causes, and a
+throwing listener on every path; `SESSION-7`), `SessionEndedEventTest` (the event record, the
+reference shared with `ResolvedSession` and kept by a re-issue, distinct references for equal records,
+listener isolation and `TokenSheriffSession-102`, the event after a failed clear; `SESSION-7`),
+`SessionHandleTest`, `SessionLifecycleConcurrencyTest` (a logout beating an in-flight refresh, one
+token request for concurrent refreshes, a listener calling back into the binding from another thread;
+`SESSION-5`, `SESSION-6`, `SESSION-7`), `SessionLoginReplacementTest` (a login with a live presented
+handle ends it with `REPLACED_BY_LOGIN`, an unknown or expired presented handle, a failed clear of the
+replaced session not failing the login; `SESSION-4`), `SessionLogoutTest` (the session ended before
+`LogoutStep` runs, the refresh token revoked before the access token, no revocation for an ended or
+expired session, a failed clear surfacing after the end; `SESSION-6`), `SessionRecordTest`,
+`SessionRefreshCoordinatorTest` (the claim rules, `NOT_DUE`, `NOT_REFRESHABLE` for a DPoP bundle with
+no exchange made, the back-off window and its 10,000-entry bound, the handle kept and `persist` the
+only write; `SESSION-5`), `SessionRefreshDispositionTest` (every row of the client engine's refresh
+disposition table as the session sees it: kept with a back-off, ended with one `REFRESH` event, or
+`GONE`; `SESSION-5`), `SessionWriteIntegrityTest` (a re-issue from a replaced record, a re-issue from a
+retired-handle snapshot, and a `persist` or re-issue that changes `iss` or `sub`, each refused;
+`SESSION-1`, `SESSION-3`)
 
 |`session.internal`
 |`InMemorySessionStoreTest` (the logout indexes, the total and per-subject bounds, handle re-issue
-and the end reports; `SESSION-1`), `InMemorySessionStoreExpiryAndSubjectBoundTest` (a replace or
-re-issue of an expired session evicts it and writes nothing, and a replacement that changes the
-subject takes that subject's bound; `SESSION-1`, `SESSION-3`), `InMemorySessionStoreCapacityAndDeadlineTest`
-(the absolute and idle deadlines saturated at `Instant.MAX`, with both bounds applied to a
-saturated creation; `SESSION-1`, `SESSION-2`), `SessionLogMessagesIdentifierTest`
+and the end reports with their causes; `SESSION-1`, `SESSION-7`),
+`InMemorySessionStoreExpiryAndSubjectBoundTest` (a replace or re-issue of an expired session evicts it
+and writes nothing, and a replacement that changes the issuer or subject is refused with
+`IllegalArgumentException` before anything is written or ended; `SESSION-1`, `SESSION-3`),
+`InMemorySessionStoreCapacityAndDeadlineTest` (the absolute and idle deadlines saturated at
+`Instant.MAX`, with both bounds applied to a saturated creation; `SESSION-1`, `SESSION-2`),
+`SessionLogMessagesIdentifierTest`
 |===
 
+Fixtures that are not test classes: `FixtureBinding` (test package
+`de.cuioss.sheriff.token.sessionarchfixture`) and `FixtureStore` (its `internal` subpackage), the
+package pair
+`SessionArchitectureNegativeControlTest` checks the cycle rule against.
+
 `token-sheriff-session/pom.xml` binds the `session-lifecycle-coverage-check` execution: a JaCoCo `check`
-rule with element `CLASS` over `internal.InMemorySessionStore`, `ServerSessionBinding` and
-`SessionHandle`, with floors `BRANCH >= 0.80` and `INSTRUCTION >= 0.90`, in the same form as the
-xref:#refresh-path-coverage-gate[refresh-path coverage gate] of the client.
+rule with element `CLASS` over `internal.InMemorySessionStore`, `ServerSessionBinding`,
+`SessionHandle`, `SessionRefreshCoordinator` and `SessionLogout`, with floors `BRANCH >= 0.80` and
+`INSTRUCTION >= 0.90`, in the same form as the xref:#refresh-path-coverage-gate[refresh-path coverage
+gate] of the client.
 
 [#validation-quarkus]
 == token-sheriff-validation-quarkus
@@ -536,7 +563,8 @@ These tests check the code base as a whole rather than one package.
 |Architecture boundaries of the session module
 |token-sheriff-session
 |`SessionArchitectureTest` (framework-agnostic, no `..internal..` package of client or validation,
-slices free of cycles)
+no dependency on `RefreshFailureClassification`, slices and units free of cycles),
+`SessionArchitectureNegativeControlTest` (the unit cycle rule reports a cycle in a fixture package)
 
 |Log sanitisation and log message identifiers
 |token-sheriff-validation
