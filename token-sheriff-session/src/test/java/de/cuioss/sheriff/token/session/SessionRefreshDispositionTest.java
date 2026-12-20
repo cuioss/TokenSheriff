@@ -68,6 +68,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntConsumer;
 import java.util.function.UnaryOperator;
 
@@ -390,7 +391,8 @@ class SessionRefreshDispositionTest {
         private volatile @Nullable RuntimeException refusal;
         private volatile @Nullable String rotatedSuccessor;
         private volatile @Nullable String idToken;
-        private volatile @Nullable Runnable duringExchange;
+        // Taken with getAndSet, so of several concurrent exchanges exactly one runs the armed action
+        private final AtomicReference<@Nullable Runnable> duringExchange = new AtomicReference<>();
 
         ScriptedRefreshFlow() {
             super(CLIENT_CONFIGURATION, new TokenEndpointClient(CLIENT_CONFIGURATION),
@@ -422,7 +424,7 @@ class SessionRefreshDispositionTest {
         }
 
         void duringExchange(Runnable action) {
-            duringExchange = action;
+            duringExchange.set(action);
         }
 
         int exchanges() {
@@ -432,8 +434,7 @@ class SessionRefreshDispositionTest {
         @Override
         public RotationResult refresh(ProviderMetadata providerMetadata, String refreshToken) {
             exchanges.incrementAndGet();
-            Runnable action = duringExchange;
-            duringExchange = null;
+            Runnable action = duringExchange.getAndSet(null);
             if (action != null) {
                 action.run();
             }

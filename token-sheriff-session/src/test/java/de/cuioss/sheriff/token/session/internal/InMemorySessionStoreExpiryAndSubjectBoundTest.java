@@ -43,11 +43,13 @@ import static org.junit.jupiter.api.Assertions.*;
  * ended, so no such write can end a session of another subject ({@code SESSION-1}, {@code SESSION-3}). The
  * expiry rule applies first: a write to an expired session evicts it without comparing identities.
  * <p>
- * Every session is created at {@link #T0} unless a case needs a live one at {@link #EXPIRY}, which it
- * creates at {@link #LATER}. Every re-issue names the record the session was created with and
- * {@link #FIRST_GENERATION} as its basis.
+ * Every session is created at {@link #T0}, except in the cases that change the subject: there the session
+ * the write targets is created at {@link #LATER}, and so is the other subject's second session in the case
+ * that writes at {@link #EXPIRY}, where that session stays live while the one created at {@link #T0} has
+ * expired. Every re-issue names the record the session was created with and {@link #FIRST_GENERATION} as its
+ * basis.
  */
-@DisplayName("InMemorySessionStore expiry and subject bound on replace and re-issue")
+@DisplayName("InMemorySessionStore expiry and fixed identity on replace and re-issue")
 class InMemorySessionStoreExpiryAndSubjectBoundTest {
 
     private static final Instant T0 = Instant.parse("2026-07-23T10:00:00Z");

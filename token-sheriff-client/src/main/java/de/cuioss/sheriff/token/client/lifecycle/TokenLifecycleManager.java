@@ -701,7 +701,8 @@ public class TokenLifecycleManager {
      * @param clientAuthentication    the client authentication to present on revocation; must not be
      *                                {@code null}
      * @return the refreshed stored bundle, or {@link Optional#empty()} when no refreshable bundle is
-     *         held or the session was removed while the exchange was in flight
+     *         held, the session was removed while the exchange was in flight, or the call joined an
+     *         in-flight {@link #refreshBearer} that declined a sender-constrained bundle
      * @throws de.cuioss.sheriff.token.commons.error.ClientProtocolException if refresh-token reuse is
      *                               detected (revoking the replayed token and its successor is
      *                               attempted best-effort and a clear of the store is attempted first;

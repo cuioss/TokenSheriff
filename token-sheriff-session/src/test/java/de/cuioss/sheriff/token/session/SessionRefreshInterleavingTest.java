@@ -314,21 +314,25 @@ class SessionRefreshInterleavingTest {
             refreshFlow.refuseWith(new CredentialRejectedException("refresh token rejected"));
             ExecutorService pool = Executors.newSingleThreadExecutor();
             AtomicReference<Future<Boolean>> stored = new AtomicReference<>();
-            // The engine's fail-closed clear removes the entry; at the coordinator's next read of the token
-            // store — its check for the entry — a step-up stores a new grant on another thread, and the read
-            // returns once that write has completed or waits for the session lock
-            tokenStore.afterNextRemove(() -> tokenStore.afterNextRetrieve(() -> {
-                AtomicReference<@Nullable Thread> writer = new AtomicReference<>();
-                stored.set(pool.submit(() -> {
-                    writer.set(Thread.currentThread());
-                    return binding.storeTokens(handle, grant);
+            boolean grantAccepted;
+            try {
+                // The engine's fail-closed clear removes the entry; at the coordinator's next read of the token
+                // store — its check for the entry — a step-up stores a new grant on another thread, and the read
+                // returns once that write has completed or waits for the session lock
+                tokenStore.afterNextRemove(() -> tokenStore.afterNextRetrieve(() -> {
+                    AtomicReference<@Nullable Thread> writer = new AtomicReference<>();
+                    stored.set(pool.submit(() -> {
+                        writer.set(Thread.currentThread());
+                        return binding.storeTokens(handle, grant);
+                    }));
+                    awaitCompletedOrWaiting(stored.get(), writer);
                 }));
-                awaitCompletedOrWaiting(stored.get(), writer);
-            }));
 
-            assertThrows(CredentialRejectedException.class, () -> coordinator.refreshIfDue(handle));
-            boolean grantAccepted = stored.get().get(AWAIT_SECONDS, TimeUnit.SECONDS);
-            pool.shutdownNow();
+                assertThrows(CredentialRejectedException.class, () -> coordinator.refreshIfDue(handle));
+                grantAccepted = stored.get().get(AWAIT_SECONDS, TimeUnit.SECONDS);
+            } finally {
+                pool.shutdownNow();
+            }
 
             if (grantAccepted) {
                 assertAll("an accepted grant keeps the session",

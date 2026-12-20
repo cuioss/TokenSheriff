@@ -202,9 +202,11 @@ session is ended and the read's failure is attached to the rethrown failure as s
 validation pipeline keeps a claim no mapper maps as the text of its value, so for a signed ID token the
 JSON type of `sid`, `acr` and `amr` MUST be read from the body of the already validated token; an `amr`
 already mapped to a list — a JSON array of strings, or the list a configured claim mapper produced — is
-taken as it is, and a JSON `null` claim is absent. When the body of a signed token cannot be decoded to read
-that type, its claims cannot be read either. The module holds no decryption key, so for an encrypted ID
-token (JWE) the JSON type is not checked: its claims are read as the validation pipeline mapped them.
+taken as it is, an `amr` a configured claim mapper mapped to a string is read as the JSON array of strings
+or the JSON string its body shows, and a JSON `null` claim is absent. When the body of a signed token
+cannot be decoded to read that type, its claims cannot be read either. The module holds no decryption key,
+so for an encrypted ID token (JWE) the JSON type is not checked: its claims are read as the validation
+pipeline mapped them.
 
 On a refused refresh, the module MUST observe the engine's result through the session's `TokenStore`
 entry, under the session's lock, which every token write of a new grant takes: when no entry is held, the

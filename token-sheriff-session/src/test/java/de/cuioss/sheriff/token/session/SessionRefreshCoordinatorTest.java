@@ -36,6 +36,8 @@ import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValueType;
+import de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper;
+import de.cuioss.sheriff.token.validation.domain.claim.mapper.IdentityMapper;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import de.cuioss.sheriff.token.validation.json.JwtHeader;
 import de.cuioss.sheriff.token.validation.json.MapRepresentation;
@@ -51,6 +53,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -86,8 +90,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@code groups} applied to a record another write replaced, and nothing written for an unchanged record; and a
  * session ended with cause {@link SessionEndCause#REFRESH}, once, when the refused
  * refresh removed its tokens, when the claims of the refreshed ID token cannot be read, when the body of that
- * signed token cannot be decoded and when that token names another issuer or subject than the session; and a
- * token beyond every default parser limit read, not refused.
+ * signed token cannot be decoded and when that token names another subject than the session; the refusal of a
+ * token that names another issuer, or lacks {@code iss} or {@code sub}, pinned on {@code rebuild}; a session
+ * kept whose {@code amr} array a configured mapper mapped to a string; and a token beyond every default parser
+ * limit read, not refused.
  */
 @EnableTestLogger
 @EnableGeneratorController
@@ -200,6 +206,19 @@ class SessionRefreshCoordinatorTest {
 
     /** The claims the validation pipeline maps from a JSON token body parsed under {@code parserConfig}. */
     private static Map<String, ClaimValue> pipelineClaims(String jsonBody, ParserConfig parserConfig) {
+        return pipelineClaims(jsonBody, parserConfig, Map.of());
+    }
+
+    /**
+     * The claims the validation pipeline maps from a JSON token body for an issuer that configures
+     * {@code claimMappers}, by claim name, in place of the default mappers.
+     */
+    private static Map<String, ClaimValue> pipelineClaims(String jsonBody, Map<String, ClaimMapper> claimMappers) {
+        return pipelineClaims(jsonBody, ParserConfig.builder().build(), claimMappers);
+    }
+
+    private static Map<String, ClaimValue> pipelineClaims(String jsonBody, ParserConfig parserConfig,
+            Map<String, ClaimMapper> claimMappers) {
         MapRepresentation body;
         try {
             body = MapRepresentation.fromJson(parserConfig.getDslJson(), jsonBody);
@@ -208,12 +227,12 @@ class SessionRefreshCoordinatorTest {
         }
         JwtHeader header = new JwtHeader(null, null, null, null, null, null, null, null, null, null);
         DecodedJwt decodedJwt = new DecodedJwt(header, body, null, new String[]{"", "", ""}, raw());
-        IssuerConfig issuerConfig = IssuerConfig.builder()
+        var issuerConfig = IssuerConfig.builder()
                 .issuerIdentifier(ISS)
                 .jwksContent("{\"keys\":[]}")
-                .audienceValidationDisabled(true)
-                .build();
-        return new TokenBuilder(issuerConfig, new SecurityEventCounter()).mapClaims(decodedJwt);
+                .audienceValidationDisabled(true);
+        claimMappers.forEach(issuerConfig::claimMapper);
+        return new TokenBuilder(issuerConfig.build(), new SecurityEventCounter()).mapClaims(decodedJwt);
     }
 
     @Nested
@@ -397,25 +416,25 @@ class SessionRefreshCoordinatorTest {
                             "an exponent whose integer digits overflow an int is out of range"));
         }
 
-        @Test
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {
+                "\"sid\":[\"abc-secret\"]",
+                "\"sid\":{\"value\":\"abc-secret\"}",
+                "\"sid\":12345",
+                "\"acr\":[\"abc-secret\"]",
+                "\"acr\":true"})
         @DisplayName("Should refuse a sid or acr that is not a JSON string, naming no claim value")
-        void shouldRefuseNonStringSidAndAcr() {
+        void shouldRefuseNonStringSidAndAcr(String member) {
             SessionRecord login = loginRecord("sub1");
-            List<IdTokenContent> tokens = List.of(
-                    idTokenFromBody(endUserBody("\"sid\":[\"abc-secret\"]")),
-                    idTokenFromBody(endUserBody("\"sid\":{\"value\":\"abc-secret\"}")),
-                    idTokenFromBody(endUserBody("\"sid\":12345")),
-                    idTokenFromBody(endUserBody("\"acr\":[\"abc-secret\"]")),
-                    idTokenFromBody(endUserBody("\"acr\":true")));
+            IdTokenContent token = idTokenFromBody(endUserBody(member));
 
-            for (IdTokenContent token : tokens) {
-                IllegalStateException refusal = assertThrows(IllegalStateException.class,
-                        () -> SessionRefreshCoordinator.rebuild(login, token));
-                assertAll("refused without a claim value",
-                        () -> assertFalse(refusal.getMessage().contains("abc-secret")),
-                        () -> assertFalse(refusal.getMessage().contains("12345")),
-                        () -> assertNull(refusal.getCause(), "no rejection that may quote the body is attached"));
-            }
+            IllegalStateException refusal = assertThrows(IllegalStateException.class,
+                    () -> SessionRefreshCoordinator.rebuild(login, token));
+
+            assertAll("refused without a claim value",
+                    () -> assertFalse(refusal.getMessage().contains("abc-secret")),
+                    () -> assertFalse(refusal.getMessage().contains("12345")),
+                    () -> assertNull(refusal.getCause(), "no rejection that may quote the body is attached"));
         }
 
         @Test
@@ -475,6 +494,51 @@ class SessionRefreshCoordinatorTest {
                     () -> assertEquals(List.of("pwd", "otp"), mapped.amr(),
                             "a list a configured mapper produced is taken"),
                     () -> assertEquals(login.amr(), nullAmr.amr(), "a JSON null amr is absent, so kept"));
+        }
+
+        @Test
+        @DisplayName("Should read an amr array a configured mapper mapped to a string from the body, and refuse a non-string element")
+        void shouldReadAmrArrayMappedToString() {
+            SessionRecord login = loginRecord("sub1");
+            Map<String, ClaimMapper> identityAmr = Map.of("amr", new IdentityMapper());
+            String arrayBody = endUserBody("\"amr\":[\"pwd\",\"otp\"]");
+            Map<String, ClaimValue> mappedArray = pipelineClaims(arrayBody, identityAmr);
+            String emptyArrayBody = endUserBody("\"amr\":[]");
+            String mixedBody = endUserBody("\"amr\":[\"pwd\",5]");
+            IdTokenContent mixed = new IdTokenContent(pipelineClaims(mixedBody, identityAmr), jwt(mixedBody));
+
+            SessionRecord array = SessionRefreshCoordinator.rebuild(login,
+                    new IdTokenContent(mappedArray, jwt(arrayBody)));
+            SessionRecord emptyArray = SessionRefreshCoordinator.rebuild(login,
+                    new IdTokenContent(pipelineClaims(emptyArrayBody, identityAmr), jwt(emptyArrayBody)));
+
+            assertAll("an amr array mapped to a string",
+                    () -> assertEquals(ClaimValueType.STRING, mappedArray.get("amr").getType(),
+                            "precondition: the configured mapper yields a string"),
+                    () -> assertEquals(List.of("pwd", "otp"), array.amr(), "the list is read from the body"),
+                    () -> assertEquals(List.of(), emptyArray.amr(), "an empty array is an empty list"),
+                    () -> assertThrows(IllegalStateException.class,
+                            () -> SessionRefreshCoordinator.rebuild(login, mixed),
+                            "an array with a non-string element is still refused"));
+        }
+
+        @Test
+        @DisplayName("Should keep the session and take the amr when a configured mapper mapped its array to a string")
+        void shouldKeepSessionForAmrArrayMappedToString() {
+            SessionHandle handle = sessionHolding(null);
+            String body = endUserBody("\"amr\":[\"pwd\",\"otp\"]");
+            String newIdToken = jwt(body);
+            idTokenBridge.answer(newIdToken, pipelineClaims(body, Map.of("amr", new IdentityMapper())));
+            refreshFlow.respondWith(newIdToken);
+
+            SessionRefreshOutcome outcome = coordinator.refreshIfDue(handle);
+
+            assertAll("the session is refreshed, not ended",
+                    () -> assertEquals(SessionRefreshOutcome.REFRESHED, outcome),
+                    () -> assertEquals(List.of("pwd", "otp"),
+                            binding.resolve(handle).orElseThrow().sessionRecord().amr(), "amr taken"),
+                    () -> assertEquals(List.of(), causes(), "no session ended"));
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.INFO, ENDED_BY_REFRESH);
         }
 
         @Test

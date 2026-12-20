@@ -52,9 +52,10 @@ import java.util.function.Supplier;
  * the keys of the client engine's {@code LogoutSessionSelector.BySession} and {@code BySubject} — so a
  * back-channel logout finds its sessions without scanning the primary map, and a creation-order index
  * resolves a session's position in the creation order to its id. Every removal goes through one
- * internal seam that drops the handle and both index entries with the session, so a removed session
- * never leaves a handle or an index entry behind; a replace or a re-issue whose replacement record carries
- * a different {@code sid} is re-indexed through the same seam, so a stale key can no longer reach it.
+ * internal seam that drops the handle, both secondary index entries and the creation-order entry with the
+ * session, so a removed session never leaves a handle or an index entry behind; a replace or a re-issue
+ * whose replacement record carries a different {@code sid} is re-indexed through the same seam, so a stale
+ * key can no longer reach it.
  * <p>
  * <strong>Fixed identity.</strong> A session's {@code iss} and {@code sub} are fixed for its life: a replace
  * or a re-issue of a live session whose replacement record carries another {@code iss} or {@code sub} is

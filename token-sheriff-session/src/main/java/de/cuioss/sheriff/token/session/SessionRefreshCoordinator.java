@@ -515,9 +515,11 @@ public final class SessionRefreshCoordinator {
 
     /**
      * Reads a claim that holds a list of strings: a claim already mapped to a list — a JSON array of strings,
-     * or the list a configured claim mapper produced — as it is, and a JSON string as a one-element list.
-     * Without a body, as for an encrypted token, a claim not mapped to a list is taken as a one-element list
-     * of its text.
+     * or the list a configured claim mapper produced — as it is. A claim not mapped to a list, as a
+     * configured mapper that yields a string produces it, is read by the JSON value the body shows: a JSON
+     * array whose elements are all strings as that list, and a JSON string as a one-element list. Without a
+     * body, as for an encrypted token, a claim not mapped to a list is taken as a one-element list of its
+     * text.
      *
      * @throws IllegalStateException if the claim is shown by the body to be neither, for example an array with
      *                               a non-string element, or is an empty string; the message carries no claim
@@ -531,6 +533,10 @@ public final class SessionRefreshCoordinator {
         }
         if (claim.getType() == ClaimValueType.STRING_LIST) {
             return Optional.of(List.copyOf(claim.getAsList()));
+        }
+        Optional<List<Object>> array = body.flatMap(json -> json.getList(name));
+        if (array.isPresent() && array.get().stream().allMatch(String.class::isInstance)) {
+            return Optional.of(array.get().stream().map(String.class::cast).toList());
         }
         if (showsNonString(body, name)) {
             throw new IllegalStateException(

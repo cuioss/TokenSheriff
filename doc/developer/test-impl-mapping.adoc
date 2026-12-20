@@ -349,7 +349,8 @@ and idle deadlines, the recorded access, lazy eviction and the sweep on a mutabl
 throwing listener on every path; `SESSION-7`), `SessionEndedEventTest` (the event record, the
 reference shared with `ResolvedSession` and kept by a re-issue, distinct references for equal records
 of one binding, listener isolation and `TokenSheriffSession-102`, the event after a failed clear, also
-one that throws an `Error` or an undeclared checked exception while several sessions end; `SESSION-7`),
+one that throws an `Error` while several sessions end, and a clear of one session throwing an undeclared
+checked exception surfaced to the `end` caller; `SESSION-7`),
 `SessionHandleTest`, `SessionLifecycleConcurrencyTest` (a logout beating an in-flight refresh, one
 token request for concurrent refreshes, each later caller applying its groups to the record the caller
 before it wrote, a listener calling back into the binding from another thread;
