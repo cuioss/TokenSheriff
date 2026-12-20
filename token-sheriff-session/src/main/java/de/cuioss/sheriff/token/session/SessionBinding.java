@@ -25,7 +25,8 @@ import java.util.Optional;
  * a {@link SessionRecord} is bound to the browser through a {@link SessionHandle}, read back, kept alive,
  * updated, and ended, and how the session's tokens are written while it lives.
  * <p>
- * <strong>One creating write.</strong> {@link #bind} is the only operation that creates a session.
+ * <strong>One creating write.</strong> {@link #bind} is the only operation that creates a session;
+ * {@link #bindReplacing} ends the presented session and then binds as {@link #bind} does.
  * {@link #persist} and {@link #reissue} update a session that already exists and never create one: when
  * the session ended since the caller resolved it, they write nothing and say so, so a refresh or a
  * step-up in flight during a logout cannot bring the session back.
@@ -43,8 +44,8 @@ import java.util.Optional;
  * <strong>Token custody.</strong> The session's tokens stay in the client engine's
  * {@code TokenLifecycleManager}, keyed by an internal session id that never leaves the binding (ADR-0033
  * Q5). Tokens are written through {@link #storeTokens}, which refuses a session that has ended, and every
- * way a session ends — {@link #end}, {@link #endAll}, expiry, {@link #sweep} and the per-subject bound of
- * {@link #bind} — clears the session's tokens and rotation family.
+ * way a session ends — {@link #end}, {@link #endAll}, {@link #bindReplacing}, expiry, {@link #sweep} and the
+ * per-subject bound of {@link #bind} — clears the session's tokens and rotation family.
  * <p>
  * Implementations are framework-agnostic and safe for concurrent use.
  *
@@ -64,6 +65,26 @@ public interface SessionBinding {
      * @throws SessionCapacityExceededException if the process holds its total bound of live sessions
      */
     SessionHandle bind(SessionRecord sessionRecord);
+
+    /**
+     * Creates a session for a login made by a browser that still presented a handle ({@code SESSION-4}):
+     * first ends the live session {@code presented} names, with cause {@link SessionEndCause#REPLACED_BY_LOGIN},
+     * then creates the new session exactly as {@link #bind} does and returns its handle. The browser never
+     * keeps a session across a login, so a session fixed on it before the login is gone after it.
+     * <p>
+     * A presented handle that names no live session — unknown, retired by a {@link #reissue}, or already
+     * ended — ends nothing; an expired session it names is evicted as any lookup evicts it, with cause
+     * {@link SessionEndCause#EXPIRY}. The replaced session's tokens and rotation family are cleared locally
+     * and not revoked at the authorization server. A failed clear of the replaced session is logged and does
+     * not fail the login: the replaced session has ended all the same.
+     *
+     * @param presented     the handle the browser presented with the login, never {@code null}
+     * @param sessionRecord the identity the login established, never {@code null}
+     * @return the new session's handle
+     * @throws SessionCapacityExceededException if the process holds its total bound of live sessions; the
+     *                                          replaced session has ended then all the same
+     */
+    SessionHandle bindReplacing(SessionHandle presented, SessionRecord sessionRecord);
 
     /**
      * Resolves the live session a handle names, evicting it when it is expired. Resolving extends
@@ -125,7 +146,8 @@ public interface SessionBinding {
     Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement);
 
     /**
-     * Ends the session a handle names and clears its tokens and rotation family.
+     * Ends the session a handle names, with cause {@link SessionEndCause#LOGOUT}, and clears its tokens and
+     * rotation family.
      * <p>
      * The session ends exactly once, whatever the clear does. A clear that fails is not reported as an
      * empty result — that would read as a session that held no tokens — but as an
@@ -153,7 +175,11 @@ public interface SessionBinding {
     /**
      * Ends every session a back-channel logout selector names — the sessions of the issuer's {@code sid}
      * for {@code BySession}, the sessions of the issuer's {@code sub} for {@code BySubject} — and clears
-     * their tokens and rotation families.
+     * their tokens and rotation families. Each ended session ends with cause
+     * {@link SessionEndCause#BACK_CHANNEL}.
+     * <p>
+     * Nothing is revoked: the authorization server has already ended the session it told the binding about,
+     * so the tokens are cleared locally only.
      *
      * @param selector the logout selector, never {@code null}
      * @return the number of sessions ended

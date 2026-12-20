@@ -170,6 +170,8 @@
                                         <include>de.cuioss.sheriff.token.session.internal.InMemorySessionStore</include>
                                         <include>de.cuioss.sheriff.token.session.ServerSessionBinding</include>
                                         <include>de.cuioss.sheriff.token.session.SessionHandle</include>
+                                        <include>de.cuioss.sheriff.token.session.SessionRefreshCoordinator</include>
+                                        <include>de.cuioss.sheriff.token.session.SessionLogout</include>
                                     </includes>
                                     <limits>
                                         <limit>

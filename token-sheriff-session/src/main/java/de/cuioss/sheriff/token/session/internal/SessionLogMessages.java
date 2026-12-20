@@ -67,6 +67,17 @@ public final class SessionLogMessages {
                 .identifier(2)
                 .template("Ended session %s: its subject reached the per-subject bound of %s live sessions")
                 .build();
+
+        /**
+         * Logged for each session a refresh ended because the refused refresh removed the session's tokens,
+         * or because the claims of the refreshed ID token could not be read. The argument is the masked
+         * internal session id (see {@link SessionLogMessages#mask(String)}).
+         */
+        public static final LogRecord SESSION_ENDED_BY_REFRESH = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(3)
+                .template("Ended session %s: its refresh cleared its tokens")
+                .build();
     }
 
     /**
