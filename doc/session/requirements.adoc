@@ -30,7 +30,7 @@ names the ADR-0033 question it implements.
 xref:../client/requirements.adoc#CLIENT-22[CLIENT-22]; the engine seam a BFF builds on:
 xref:../client/requirements.adoc#CLIENT-24[CLIENT-24]).
 The session module keys the tokens by its internal session id and clears them on every end path. It
-triggers a refresh through `TokenLifecycleManager.refresh` and keeps the engine's disposition table
+triggers a refresh through `TokenLifecycleManager.refreshBearer` and keeps the engine's disposition table
 (xref:#SESSION-5[SESSION-5]).
 
 | Selecting the sessions a back-channel logout token names
@@ -268,7 +268,9 @@ bound, and by the per-subject bound step dropping the subject's expired sessions
 | `BOUND` | a live session ended by the per-subject bound of a new session (xref:#SESSION-1[SESSION-1])
 | `REPLACED_BY_LOGIN` | a login that replaces the presented session (xref:#SESSION-4[SESSION-4])
 | `REFRESH` | a refresh that removed the session's tokens, or whose new ID token's claims could not be read,
-lacked `iss` or `sub`, or named another issuer or subject than the session (xref:#SESSION-5[SESSION-5])
+lacked `iss` or `sub`, or named another issuer or subject than the session; after such a token the
+session is kept when it was re-issued, or holds another ID token or none, by then
+(xref:#SESSION-5[SESSION-5])
 |===
 
 `endAll` and the end after a refresh check no deadline, so a session that has expired but is still held

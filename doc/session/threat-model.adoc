@@ -94,11 +94,12 @@ threat depends on them and does not restate them.
 | `endAll` ends every session the logout selector names, by `(iss, sid)` or `(iss, sub)`; a
   replacement that changed `sid` is re-indexed first, and `iss` and `sub` never change.
   `SessionLogout` ends the session before it calls `LogoutStep`. `persist` compares against the
-  resolved record and never creates, so a write derived before the logout reports `GONE`, and so
-  does the refresh that issued it: a refresh in flight during a logout writes its record through
-  `persist` only, and a refresh whose tokens the logout removed returns `GONE` without writing. Every
-  end path calls `TokenLifecycleManager.revokeAndClear`, which removes the `TokenStore` entry and the
-  rotation family.
+  resolved record and never creates, so a write derived before the logout reports `GONE`. A refresh
+  writes its record under the session's lock and only while the session is held, so a refresh in
+  flight during a logout writes nothing: it reports `GONE` when it comes to write or the engine finds
+  its tokens removed, and `REFRESHED` when it had no record to write. Every end path calls
+  `TokenLifecycleManager.revokeAndClear`, which removes the `TokenStore` entry and the rotation
+  family.
 | xref:requirements.adoc#SESSION-3[SESSION-3], xref:requirements.adoc#SESSION-5[SESSION-5],
   xref:requirements.adoc#SESSION-6[SESSION-6]
 | `ServerSessionBindingTest`, `InMemorySessionStoreTest`, `SessionLifecycleConcurrencyTest`,
@@ -111,7 +112,7 @@ threat depends on them and does not restate them.
   session lock, checks inside it that the session is live and only then stores. Every end path removes
   the session before it takes the same lock to clear, so such a write either sees the session gone and
   writes nothing, or completes before the clear removes it. A refresh writes the rotated bundle through
-  the engine's `TokenLifecycleManager.refresh`, without the session lock: the exchange is a network
+  the engine's `TokenLifecycleManager.refreshBearer`, without the session lock: the exchange is a network
   call. That write is the engine's compare-and-set inside the `TokenStore`'s atomic update — it writes
   only while the store still holds the bundle whose refresh token the exchange presented — so a refresh
   racing an end either finds the entry the clear removed and writes nothing, or writes before the clear,
@@ -132,8 +133,11 @@ threat depends on them and does not restate them.
 | *A stale record overwrites a newer one.* A refresh resolved before a step-up writes the pre-step-up
   record back and downgrades the session's authentication level.
 | `persist` writes only while the stored record equals the record the caller resolved and otherwise
-  reports `SUPERSEDED`; it is never a presence-only replace. A refresh writes its rebuilt record
-  through `persist` only.
+  reports `SUPERSEDED`; it is never a presence-only replace. A refresh writes its rebuilt record with
+  the same comparison, under the session's lock. When a newer write replaced its basis, it applies only
+  the new ID token's `groups`, and its `sid` when it carries one, to the newer record, whose `acr`,
+  `amr` and `auth_time` stay. Those two values can still replace a step-up's when the step-up replaces
+  the record before it stores its tokens (xref:requirements.adoc#SESSION-5[SESSION-5]).
 | xref:requirements.adoc#SESSION-3[SESSION-3], xref:requirements.adoc#SESSION-5[SESSION-5]
 | `ServerSessionBindingTest`, `SessionRefreshCoordinatorTest`
 
@@ -153,8 +157,8 @@ threat depends on them and does not restate them.
   step-up re-issues the handle with a record derived from the older state and silently undoes the
   newer write.
 | `reissue` is a compare-and-set: it writes only while the stored record still equals the record the
-  caller resolved, under the store monitor and the session lock. A basis a `persist` or another
-  re-issue replaced re-issues nothing, registers no handle and returns empty.
+  caller resolved, under the store monitor and the session lock. A basis a `persist`, a refresh or
+  another re-issue replaced re-issues nothing, registers no handle and returns empty.
 | xref:requirements.adoc#SESSION-3[SESSION-3]
 | `SessionWriteIntegrityTest`, `ServerSessionBindingTest`, `InMemorySessionStoreTest`
 

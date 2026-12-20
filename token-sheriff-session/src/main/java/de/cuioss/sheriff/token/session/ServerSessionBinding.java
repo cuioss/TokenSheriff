@@ -424,8 +424,9 @@ public final class ServerSessionBinding implements SessionBinding {
      * declines a sender-constrained bundle on the read whose refresh token it would present, and its
      * single-flight and its {@code RefreshDisposition} table decide everything that follows a refusal.
      *
-     * @return the refreshed bundle; or empty when no refreshable bundle is held, when the held bundle is
-     *         sender-constrained, or when the session's tokens were removed while the exchange was in flight
+     * @return the refreshed bundle, or the bundle of a newer grant stored while the exchange was in flight;
+     *         or empty when no refreshable bundle is held, when the held bundle is sender-constrained, or when
+     *         the session's tokens were removed while the exchange was in flight
      */
     Optional<StoredToken> refreshTokens(String internalSessionId, ProviderMetadata metadata,
             RefreshFlow refreshFlow, RevocationClient revocationClient,

@@ -85,7 +85,7 @@ It has no HTTP, no cookies and no CDI; those belong to the BFF extension `token-
   then hands its tokens to `LogoutStep`. No revocation path of its own.
 
 | `SessionRefreshCoordinator`
-| Refreshes a session's tokens near expiry through `TokenLifecycleManager.refresh`, rebuilds the
+| Refreshes a session's tokens near expiry through `TokenLifecycleManager.refreshBearer`, rebuilds the
   record from a new ID token, ends a session whose refresh removed its tokens or whose new ID token
   cannot be taken, and keeps a bounded back-off map.
 
@@ -197,7 +197,7 @@ internal id, the tokens, the deadlines, the last access and the creation order; 
 resolves nothing. It is a compare-and-set on two values: the stored record must still equal the basis
 record, and the session's handle generation — a counter in the store entry that every re-issue
 advances — must still equal the generation the basis was resolved under. A basis whose record a
-`persist` or another re-issue replaced, and a snapshot taken under a handle a later re-issue retired,
+`persist`, a refresh or another re-issue replaced, and a snapshot taken under a handle a later re-issue retired,
 also when that re-issue kept the record, re-issue nothing: the call returns empty and registers no
 handle. Such a retired-handle snapshot can still `persist`, which compares the record only.
 
@@ -413,7 +413,8 @@ written here.
 | `REFRESH`
 | The engine's disposition already removed the tokens, the refreshed ID token's claims could not be
   read, or that token does not name the session's issuer and subject; the session ends and what is left
-  is cleared locally.
+  is cleared locally. After such a token the session is kept when it was re-issued, or holds another ID
+  token or none, by then.
 
 | Expiry, the sweep, the total-bound sweep
 | `EXPIRY`

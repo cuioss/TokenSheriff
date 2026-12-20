@@ -119,8 +119,8 @@ public interface SessionBinding {
 
     /**
      * Replaces the session's record, but only while the stored record still equals the one the caller
-     * resolved — the write of a refresh. The handle, the last access, both deadlines and the creation
-     * order stay; a persist never creates a session.
+     * resolved — a write that keeps the handle. The handle, the last access, both deadlines and the
+     * creation order stay; a persist never creates a session.
      * <p>
      * A {@link #recordAccess recorded access} or a {@link #reissue} that kept the record does not
      * supersede the basis: neither changes the record.
@@ -140,7 +140,7 @@ public interface SessionBinding {
      * Replaces the session's record and hands out a new handle in one step — the write of a step-up. The
      * write is a compare-and-set: it happens only while the stored record still equals the one the caller
      * resolved and the session still carries the handle the caller resolved it under. A basis whose record
-     * a {@link #persist} or another re-issue replaced since the resolve, and a snapshot taken under a handle
+     * a {@link #persist}, a refresh or another re-issue replaced since the resolve, and a snapshot taken under a handle
      * a later re-issue retired — also when that re-issue kept the record — re-issue nothing. The session
      * keeps its identity, its internal id, its deadlines and its last access, and the previous handle
      * resolves nothing from then on.
