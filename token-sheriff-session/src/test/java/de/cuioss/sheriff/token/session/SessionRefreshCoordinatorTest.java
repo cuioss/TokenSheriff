@@ -70,6 +70,7 @@ import java.util.StringJoiner;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.CLIENT_CONFIGURATION;
 import static org.junit.jupiter.api.Assertions.*;
@@ -82,8 +83,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * among them, with no exchange made), {@code BACKING_OFF} and {@code GONE}; the back-off window and its
  * {@value SessionRefreshCoordinator#MAX_BACK_OFF_ENTRIES}-entry bound; the handle kept and {@code persist}
  * the only write; and a session ended with cause {@link SessionEndCause#REFRESH}, once, when the refused
- * refresh removed its tokens, when the claims of the refreshed ID token cannot be read and when that token
- * names another issuer or subject than the session.
+ * refresh removed its tokens, when the claims of the refreshed ID token cannot be read, when the body of that
+ * signed token cannot be decoded and when that token names another issuer or subject than the session; and a
+ * token beyond every default parser limit read, not refused.
  */
 @EnableTestLogger
 @EnableGeneratorController
@@ -191,9 +193,14 @@ class SessionRefreshCoordinatorTest {
      * claim reaches {@link SessionRefreshCoordinator#rebuild} in the shape a validated ID token carries it.
      */
     private static Map<String, ClaimValue> pipelineClaims(String jsonBody) {
+        return pipelineClaims(jsonBody, ParserConfig.builder().build());
+    }
+
+    /** The claims the validation pipeline maps from a JSON token body parsed under {@code parserConfig}. */
+    private static Map<String, ClaimValue> pipelineClaims(String jsonBody, ParserConfig parserConfig) {
         MapRepresentation body;
         try {
-            body = MapRepresentation.fromJson(ParserConfig.builder().build().getDslJson(), jsonBody);
+            body = MapRepresentation.fromJson(parserConfig.getDslJson(), jsonBody);
         } catch (IOException e) {
             throw new AssertionError("the scripted token body is not JSON", e);
         }
@@ -611,20 +618,87 @@ class SessionRefreshCoordinatorTest {
         @DisplayName("Should end the session once with cause REFRESH and rethrow when the claims cannot be read")
         void shouldEndSessionOnUnreadableClaims() {
             SessionHandle handle = sessionHolding(null);
-            String newIdToken = raw();
             Map<String, ClaimValue> claims = idTokenClaims();
             claims.put("sid", ClaimValue.forPlainString(""));
+            // A real token whose body holds the empty sid as a JSON string, so the body decodes and the
+            // session ends on the empty claim itself
+            String newIdToken = jwt(jsonBodyOf(claims));
             idTokenBridge.answer(newIdToken, claims);
             refreshFlow.respondWith(newIdToken);
 
-            assertThrows(IllegalStateException.class, () -> coordinator.refreshIfDue(handle),
-                    "the failure to read the claims reaches the caller");
+            IllegalStateException failure = assertThrows(IllegalStateException.class,
+                    () -> coordinator.refreshIfDue(handle), "the failure to read the claims reaches the caller");
 
             assertAll("ended by refresh",
+                    () -> assertTrue(failure.getMessage().contains("empty 'sid'"),
+                            "the session ended on the empty sid, not on an undecodable body"),
                     () -> assertEquals(List.of(SessionEndCause.REFRESH), causes(), "exactly one event"),
                     () -> assertTrue(binding.resolve(handle).isEmpty(), "the handle resolves nothing"),
                     () -> assertEquals(0, tokenStore.heldCount(), "its tokens are cleared"),
                     () -> assertEquals(0, coordinator.backOffEntries(), "no back-off is kept"));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO, ENDED_BY_REFRESH);
+        }
+    }
+
+    @Nested
+    @DisplayName("Decoding the body of a refreshed signed ID token")
+    class BodyDecoding {
+
+        @Test
+        @DisplayName("Should read the claims of a token the engine accepted beyond every default parser limit")
+        void shouldReadTokenBeyondDefaultParserLimits() {
+            SessionHandle handle = sessionHolding(null);
+            List<String> groups = IntStream.range(0, ParserConfig.DEFAULT_MAX_ARRAY_SIZE + 500)
+                    .mapToObj(index -> "group-" + index).toList();
+            int depth = ParserConfig.DEFAULT_MAX_NESTING_DEPTH + 1;
+            String body = endUserBody("\"sid\":\"sid-large\",\"groups\":"
+                    + groups.stream().map(SessionRefreshCoordinatorTest::jsonString)
+                    .collect(Collectors.joining(",", "[", "]"))
+                    + ",\"note\":" + jsonString("x".repeat(ParserConfig.DEFAULT_MAX_STRING_LENGTH + 1))
+                    + ",\"nested\":" + "{\"n\":".repeat(depth) + "0" + "}".repeat(depth));
+            String newIdToken = jwt(body);
+            // The engine validated it under limits the application configured larger than the defaults
+            ParserConfig configured = ParserConfig.builder().maxStringLength(newIdToken.length()).build();
+            idTokenBridge.answer(newIdToken, pipelineClaims(body, configured));
+            refreshFlow.respondWith(newIdToken);
+
+            SessionRefreshOutcome outcome = coordinator.refreshIfDue(handle);
+
+            assertAll("the token's claims are taken, the session kept",
+                    () -> assertTrue(newIdToken.length() > ParserConfig.DEFAULT_MAX_TOKEN_SIZE,
+                            "precondition: the token is beyond the default token size"),
+                    () -> assertTrue(body.getBytes(StandardCharsets.UTF_8).length
+                            > ParserConfig.DEFAULT_MAX_PAYLOAD_SIZE, "precondition: the body is beyond the default"),
+                    () -> assertEquals(SessionRefreshOutcome.REFRESHED, outcome),
+                    () -> assertEquals("sid-large", binding.resolve(handle).orElseThrow().sessionRecord().sid()),
+                    () -> assertEquals(groups, binding.resolve(handle).orElseThrow().sessionRecord().groups()),
+                    () -> assertEquals(List.of(), causes(), "no session ended"));
+        }
+
+        @Test
+        @DisplayName("Should end the session with cause REFRESH when the body of a signed token cannot be decoded")
+        void shouldEndSessionOnUndecodableBody() {
+            SessionHandle handle = sessionHolding(null);
+            Map<String, ClaimValue> claims = idTokenClaims();
+            claims.put("sid", ClaimValue.forPlainString("sid-new"));
+            // A signed token whose body is truncated JSON
+            String newIdToken = jwt("{\"iss\":\"" + ISS + "\",\"sid\":\"abc-secret\"");
+            idTokenBridge.answer(newIdToken, claims);
+            refreshFlow.respondWith(newIdToken);
+
+            IllegalStateException failure = assertThrows(IllegalStateException.class,
+                    () -> coordinator.refreshIfDue(handle), "the decode failure reaches the caller");
+
+            assertAll("ended by refresh, the claims not taken",
+                    () -> assertTrue(failure.getMessage()
+                                    .contains(SecurityEventCounter.EventType.FAILED_TO_DECODE_JWT.name()),
+                            "the message names the rejection's event type"),
+                    () -> assertFalse(failure.getMessage().contains("abc-secret"), "no body in the message"),
+                    () -> assertNull(failure.getCause(), "the rejection, which may quote the body, is not attached"),
+                    () -> assertEquals(List.of(SessionEndCause.REFRESH), causes(), "exactly one event"),
+                    () -> assertEquals("sid-login", events.getFirst().sessionRecord().sid(),
+                            "the held sid was not overwritten"),
+                    () -> assertTrue(binding.resolve(handle).isEmpty(), "the handle resolves nothing"));
             LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO, ENDED_BY_REFRESH);
         }
     }

@@ -23,6 +23,7 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
+import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.session.internal.SessionLogMessages;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
@@ -35,6 +36,7 @@ import de.cuioss.tools.logging.CuiLogger;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
@@ -75,7 +77,9 @@ import java.util.Optional;
  * in flight is not brought back. In a signed ID token, a {@code sid} or {@code acr} that is not a JSON
  * string, and an {@code amr} that is neither a JSON string, read as a one-element list, nor an array of
  * strings, cannot be read; their JSON type is read from the body of the already validated token, because the
- * validation pipeline keeps an unmapped claim as the text of its value. The body of an encrypted ID token
+ * validation pipeline keeps an unmapped claim as the text of its value. That body is decoded under limits the
+ * token cannot reach, so a token the engine accepted under larger configured parser limits is not refused
+ * for its size. The body of an encrypted ID token
  * (JWE) is not readable here, so its claims are taken as the pipeline mapped them and their JSON type is not
  * checked. When the claims cannot be read, or the token lacks {@code iss} or
  * {@code sub} or names another issuer or subject than the session (OIDC Core 1.0, section 12.2), nothing is
@@ -120,11 +124,10 @@ public final class SessionRefreshCoordinator {
     private static final int JWE_SEPARATOR_COUNT = 4;
 
     /**
-     * Decodes the body of a refreshed ID token the engine has already validated, to read the JSON type of a
-     * claim. It neither logs nor counts a rejection, and it is immutable, so it is shared.
+     * The counter of the body decoders. {@code decodeOpaqueToken} neither logs nor counts a rejection, so
+     * nothing is ever counted on it; the parser's builder requires one.
      */
-    private static final NonValidatingJwtParser BODY_DECODER =
-            NonValidatingJwtParser.builder().securityEventCounter(new SecurityEventCounter()).build();
+    private static final SecurityEventCounter UNCOUNTED = new SecurityEventCounter();
 
     private final ServerSessionBinding binding;
     private final ProviderMetadata metadata;
@@ -169,7 +172,10 @@ public final class SessionRefreshCoordinator {
      *                          were removed) or a back-off was recorded (it was kept, or the token store could
      *                          not be read, whose failure the refusal carries as suppressed); or the failure to read
      *                          the claims of the refreshed ID token, or its refusal for naming another
-     *                          issuer or subject than the session, after the session was ended
+     *                          issuer or subject than the session, after the session was ended; or the
+     *                          failure of the token store when it cannot be read before any token request is
+     *                          sent, while the held tokens and the refresh window are looked up, after which
+     *                          the session is kept and no back-off is recorded
      */
     public SessionRefreshOutcome refreshIfDue(SessionHandle handle) {
         Objects.requireNonNull(handle, "handle must not be null");
@@ -221,8 +227,10 @@ public final class SessionRefreshCoordinator {
         }
         // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException refusal) {
-            // Deliberate broad catch: the engine refuses with several unchecked types, and every one of them
-            // owes the same observation of the token store before it is rethrown.
+            // Deliberate broad catch, the open-SPI form: the engine's refresh runs consumer code that declares
+            // no throws — the TokenStore, and the RefreshFlow and IdTokenValidationBridge, both public
+            // non-final classes a consumer may subclass — so the set of unchecked refusals is open, and each
+            // one owes the same observation of the token store. Nothing is swallowed: the refusal is rethrown.
             if (tokensRemovedBy(refusal, sessionId)) {
                 endSession(sessionId);
             } else {
@@ -269,9 +277,11 @@ public final class SessionRefreshCoordinator {
         }
         // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException unreadable) {
-            // Deliberate broad catch: the engine accepted the ID token, so a failure to read its claims, or a
-            // token of another end-user, is not a refusal the engine has disposed of; the session cannot be
-            // kept on claims nobody read or on claims of somebody else.
+            // Deliberate broad catch, the open-SPI form: validateRefreshedIdToken is public on the non-final
+            // IdTokenValidationBridge and declares no throws, so a consumer's subclass can fail with any
+            // unchecked exception, beside the IllegalStateException of rebuild. The engine accepted the ID
+            // token, so none of them is a refusal the engine has disposed of; the session cannot be kept on
+            // claims nobody read or on claims of somebody else. Nothing is swallowed: the failure is rethrown.
             endSession(sessionId);
             throw unreadable;
         }
@@ -340,10 +350,31 @@ public final class SessionRefreshCoordinator {
             return Optional.empty();
         }
         try {
-            return Optional.of(BODY_DECODER.decodeOpaqueToken(rawToken).body());
+            return Optional.of(bodyDecoderFor(rawToken).decodeOpaqueToken(rawToken).body());
         } catch (TokenValidationException e) {
             throw new IllegalStateException("refreshed ID token body cannot be decoded: " + e.getEventType());
         }
+    }
+
+    /**
+     * A decoder whose limits this token cannot reach. The engine validated the token under the
+     * {@link ParserConfig} the application configured, which this class does not know, so the decoder must
+     * impose no tighter limit than that one: every limit of a {@link ParserConfig} that bounds a token is set
+     * to the token's own size, and to no less than its default. A decoded part is shorter than the token, so
+     * the token, its decoded header and body, any string in them, their nesting depth and the elements of any
+     * array in them all stay below the token's size. The digit limit of a number is not configurable and is
+     * the same as the engine's. {@code maxHttpResponseSize} bounds no token and is left at its default.
+     */
+    private static NonValidatingJwtParser bodyDecoderFor(String rawToken) {
+        int size = rawToken.getBytes(StandardCharsets.UTF_8).length;
+        ParserConfig limits = ParserConfig.builder()
+                .maxTokenSize(Math.max(size, ParserConfig.DEFAULT_MAX_TOKEN_SIZE))
+                .maxPayloadSize(Math.max(size, ParserConfig.DEFAULT_MAX_PAYLOAD_SIZE))
+                .maxStringLength(Math.max(size, ParserConfig.DEFAULT_MAX_STRING_LENGTH))
+                .maxNestingDepth(Math.max(size, ParserConfig.DEFAULT_MAX_NESTING_DEPTH))
+                .maxArraySize(Math.max(size, ParserConfig.DEFAULT_MAX_ARRAY_SIZE))
+                .build();
+        return NonValidatingJwtParser.builder().config(limits).securityEventCounter(UNCOUNTED).build();
     }
 
     /** Whether the body is known and the claim in it is not a JSON string. */
