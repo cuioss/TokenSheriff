@@ -73,12 +73,14 @@ import java.util.function.Supplier;
  * or the write completed before the clear, and the clear removes it. A late step-up after a logout therefore
  * leaves no tokens behind.
  * <p>
- * The other path is a refresh through the {@link SessionRefreshCoordinator}: {@code TokenLifecycleManager.refresh}
+ * The other path is a refresh through the {@link SessionRefreshCoordinator}: {@code TokenLifecycleManager.refreshBearer}
  * writes the refreshed bundle without the session lock, because the exchange is a network call. That write
  * is a compare-and-set of the engine inside the {@code TokenStore}'s atomic update: it writes only while the
  * store still holds the bundle whose refresh token the exchange presented. A clear that removed the entry
  * first leaves nothing to write to, and a clear that comes after removes the refreshed bundle, so a refresh
- * racing an end leaves no tokens behind either.
+ * racing an end leaves no tokens behind either. What the coordinator does after the exchange — write the
+ * refreshed claims into the record, or end the session — checks the token store and acts in one step under
+ * the session lock, so a new grant or a clear lands before that check or after the action.
  * <p>
  * <strong>Handle changes are ordered too.</strong> {@link #reissue} swaps the handle under the same session
  * lock, and {@link #end} checks the presented handle and ends the session under it. A write or an end that
@@ -90,7 +92,9 @@ import java.util.function.Supplier;
  * session expired there evicts it, and that end is cleared and published at once, as every end caused
  * outside a session lock.
  * They then take the session lock and then the store monitor, for the handle check and the store operation,
- * released before any token call. Every end leaves the store monitor before its report takes the session
+ * released before any token call. The coordinator's record write and its ends after a refresh take the
+ * session lock, read the token store under it, and take the store monitor inside it for each store
+ * operation. Every end leaves the store monitor before its report takes the session
  * lock. A session's {@code iss} and
  * {@code sub} are fixed for its life, so a write that keeps a session ends no other session: every end an
  * action under a session lock causes is that session's own, and its clear takes the same lock again,
@@ -385,7 +389,9 @@ public final class ServerSessionBinding implements SessionBinding {
     // Package-private hooks of the SessionRefreshCoordinator (SESSION-5). They take and return the internal
     // session id, so it never leaves this package, and they run on this binding's own token lifecycle
     // manager and clock, so the coordinator cannot refresh through another manager or judge against
-    // another clock. None of them holds a session lock or the store monitor while the engine is called.
+    // another clock. None of them holds a session lock or the store monitor while the engine refreshes;
+    // the record write and the two ends after a refresh read the token store under the session lock,
+    // never under the store monitor.
 
     /** The clock every deadline of this binding is evaluated against. */
     Clock clock() {
@@ -414,11 +420,12 @@ public final class ServerSessionBinding implements SessionBinding {
     }
 
     /**
-     * Refreshes the session's tokens through {@link TokenLifecycleManager#refresh}: the engine's
+     * Refreshes the session's tokens through {@link TokenLifecycleManager#refreshBearer}: the engine
+     * declines a sender-constrained bundle on the read whose refresh token it would present, and its
      * single-flight and its {@code RefreshDisposition} table decide everything that follows a refusal.
      *
-     * @return the refreshed bundle, or empty when no refreshable bundle is held or the session's tokens
-     *         were removed while the exchange was in flight
+     * @return the refreshed bundle; or empty when no refreshable bundle is held, when the held bundle is
+     *         sender-constrained, or when the session's tokens were removed while the exchange was in flight
      */
     Optional<StoredToken> refreshTokens(String internalSessionId, ProviderMetadata metadata,
             RefreshFlow refreshFlow, RevocationClient revocationClient,
@@ -428,15 +435,193 @@ public final class ServerSessionBinding implements SessionBinding {
     }
 
     /**
-     * Ends the session with cause {@link SessionEndCause#REFRESH}: its refresh removed its tokens, the
-     * claims of its refreshed ID token could not be read, or that token does not name the session's issuer
-     * and subject. The tokens are cleared and the event published as for every other end.
+     * Writes refreshed claims into the session's record, under the session's lock. In this order: a session
+     * no longer held, or expired now, answers {@link RefreshedRecordWrite.Kind#GONE}; a session whose token
+     * store no longer holds {@code refreshedIdToken} answers {@link RefreshedRecordWrite.Kind#NOT_HELD}; a
+     * record other than {@code expected} answers {@link RefreshedRecordWrite.Kind#SUPERSEDED} with that
+     * record; a {@code replacement} equal to {@code expected} answers
+     * {@link RefreshedRecordWrite.Kind#UNCHANGED}; otherwise the replacement is written as a compare-and-set
+     * against {@code expected}. Nothing is written but on {@link RefreshedRecordWrite.Kind#WRITTEN}.
+     * <p>
+     * The session lock covers every token write of a new grant and every token clear, so neither lands
+     * between the check of the held ID token and the write. A refresh writes its tokens without that lock.
      *
      * @param internalSessionId the internal id of the session
-     * @return {@code true} if this call ended the session; {@code false} when it had already ended
+     * @param expected          the record the replacement was derived from
+     * @param replacement       the record to write
+     * @param refreshedIdToken  the ID token the replacement's claims were read from
+     * @return what was found and done
+     * @throws RuntimeException the failure of the token store when it cannot be read; nothing is written then
      */
-    boolean endAfterRefresh(String internalSessionId) {
-        return sessionStore.end(internalSessionId, SessionEndCause.REFRESH).isPresent();
+    RefreshedRecordWrite writeRefreshedRecord(String internalSessionId, SessionRecord expected,
+            SessionRecord replacement, String refreshedIdToken) {
+        return tokenCustody.underSessionLock(internalSessionId, () -> {
+            Instant now = clock.instant();
+            Optional<SessionEntry> entry = heldEntry(internalSessionId, expected);
+            if (entry.isEmpty() || entry.get().isExpiredAt(now, idleTimeout)) {
+                return RefreshedRecordWrite.of(RefreshedRecordWrite.Kind.GONE);
+            }
+            if (!holdsIdToken(internalSessionId, refreshedIdToken)) {
+                return RefreshedRecordWrite.of(RefreshedRecordWrite.Kind.NOT_HELD);
+            }
+            SessionRecord current = entry.get().sessionRecord();
+            if (!current.equals(expected)) {
+                return new RefreshedRecordWrite(RefreshedRecordWrite.Kind.SUPERSEDED, current);
+            }
+            if (replacement.equals(expected)) {
+                return RefreshedRecordWrite.of(RefreshedRecordWrite.Kind.UNCHANGED);
+            }
+            return switch (sessionStore.replaceIfCurrent(internalSessionId, expected, replacement, now)) {
+                case REPLACED -> RefreshedRecordWrite.of(RefreshedRecordWrite.Kind.WRITTEN);
+                case ABSENT -> RefreshedRecordWrite.of(RefreshedRecordWrite.Kind.GONE);
+                // A persist takes no session lock, so one can land between the read above and the write
+                case SUPERSEDED -> heldEntry(internalSessionId, expected)
+                        .map(replaced -> new RefreshedRecordWrite(RefreshedRecordWrite.Kind.SUPERSEDED,
+                                replaced.sessionRecord()))
+                        .orElseGet(() -> RefreshedRecordWrite.of(RefreshedRecordWrite.Kind.GONE));
+            };
+        });
+    }
+
+    /**
+     * Ends the session with cause {@link SessionEndCause#REFRESH} after a refused refresh, but only while its
+     * token store still holds no entry for it: the check and the end are one step under the session's lock,
+     * which every token write of a new grant takes, so a grant stored after the refusal keeps the session. A
+     * token store that cannot be read is no evidence that the tokens are gone: the session is kept, and the
+     * read's failure is attached to {@code refusal} as suppressed. The event is published after the lock is
+     * released.
+     *
+     * @param internalSessionId the internal id of the session
+     * @param refusal           the refusal the caller rethrows
+     * @return {@link RefusalEnd#ENDED} if this call ended the session, {@link RefusalEnd#ALREADY_ENDED} when
+     *         the store held no entry and the session had ended already, {@link RefusalEnd#KEPT} when an entry
+     *         is held or the store cannot be read
+     */
+    RefusalEnd endIfTokensRemoved(String internalSessionId, RuntimeException refusal) {
+        return tokenCustody.underSessionLock(internalSessionId, () -> {
+            boolean removed;
+            try {
+                removed = tokenCustody.held(internalSessionId).isEmpty();
+            }
+            // cui-rewrite:disable InvalidExceptionUsageRecipe
+            catch (RuntimeException unobservable) {
+                // Deliberate broad catch: a TokenStore is consumer code, and its failure must not replace the
+                // refusal the caller is owed.
+                attachSuppressed(refusal, unobservable);
+                return RefusalEnd.KEPT;
+            }
+            if (!removed) {
+                return RefusalEnd.KEPT;
+            }
+            return sessionStore.end(internalSessionId, SessionEndCause.REFRESH).isPresent()
+                    ? RefusalEnd.ENDED : RefusalEnd.ALREADY_ENDED;
+        });
+    }
+
+    /**
+     * Ends the session with cause {@link SessionEndCause#REFRESH} after the claims of its refreshed ID token
+     * could not be read or named another end-user, but only while nothing has changed since: the handle
+     * generation is still the one {@code basis} was resolved under, and the token store still holds
+     * {@code unreadableIdToken}. The check and the end are one step under the session's lock. A token store
+     * that cannot be read is no evidence of a change: the session is ended when the handle generation is
+     * unchanged, and the read's failure is attached to {@code failure} as suppressed. The event is published
+     * after the lock is released.
+     *
+     * @param internalSessionId the internal id of the session
+     * @param basis             the snapshot the refresh started from
+     * @param unreadableIdToken the ID token whose claims were not taken
+     * @param failure           the failure the caller rethrows
+     * @return {@code true} if this call ended the session
+     */
+    boolean endIfClaimsUnchanged(String internalSessionId, ResolvedSession basis, String unreadableIdToken,
+            RuntimeException failure) {
+        return tokenCustody.underSessionLock(internalSessionId, () -> {
+            Optional<SessionEntry> entry = heldEntry(internalSessionId, basis.sessionRecord());
+            if (entry.isEmpty() || entry.get().handleGeneration() != basis.handleGeneration()) {
+                return false;
+            }
+            boolean unchanged;
+            try {
+                unchanged = holdsIdToken(internalSessionId, unreadableIdToken);
+            }
+            // cui-rewrite:disable InvalidExceptionUsageRecipe
+            catch (RuntimeException unobservable) {
+                // Deliberate broad catch: a TokenStore is consumer code, and its failure must not replace the
+                // failure the caller is owed.
+                attachSuppressed(failure, unobservable);
+                unchanged = true;
+            }
+            return unchanged && sessionStore.end(internalSessionId, SessionEndCause.REFRESH).isPresent();
+        });
+    }
+
+    /** Whether the session's token store holds a bundle carrying {@code idToken}. */
+    private boolean holdsIdToken(String internalSessionId, String idToken) {
+        return tokenCustody.held(internalSessionId).map(StoredToken::idToken).filter(idToken::equals).isPresent();
+    }
+
+    /**
+     * The session's current entry, whatever its handle generation. It is found through the subject index of
+     * the session's own {@code iss} and {@code sub}, which are fixed for its life, so a handle re-issued
+     * since {@code sameEndUser} was read does not hide it. An expired session nothing has evicted yet is
+     * found too.
+     */
+    private Optional<SessionEntry> heldEntry(String internalSessionId, SessionRecord sameEndUser) {
+        return sessionStore.findBySubject(sameEndUser.iss(), sameEndUser.sub()).stream()
+                .filter(candidate -> candidate.internalSessionId().equals(internalSessionId))
+                .findFirst();
+    }
+
+    private static void attachSuppressed(RuntimeException owed, RuntimeException unobservable) {
+        if (unobservable != owed) {
+            owed.addSuppressed(unobservable);
+        }
+    }
+
+    /** What {@link #endIfTokensRemoved} found and did. */
+    enum RefusalEnd {
+
+        /** The token store held no entry and this call ended the session. */
+        ENDED,
+
+        /** The token store held no entry and the session had already ended. */
+        ALREADY_ENDED,
+
+        /** The token store holds an entry, or cannot be read; the session is kept. */
+        KEPT
+    }
+
+    /**
+     * What {@link #writeRefreshedRecord} found and did.
+     *
+     * @param kind    what was found and done
+     * @param current the record the session held when the write was refused, for {@link Kind#SUPERSEDED};
+     *                {@code null} otherwise
+     */
+    record RefreshedRecordWrite(Kind kind, @Nullable SessionRecord current) {
+
+        static RefreshedRecordWrite of(Kind kind) {
+            return new RefreshedRecordWrite(kind, null);
+        }
+
+        /** The kinds of {@link RefreshedRecordWrite}. */
+        enum Kind {
+
+            /** The replacement was written. */
+            WRITTEN,
+
+            /** The record equalled the replacement already; nothing was written. */
+            UNCHANGED,
+
+            /** The record is no longer the expected one; nothing was written. */
+            SUPERSEDED,
+
+            /** The session is not held, or is expired; nothing was written. */
+            GONE,
+
+            /** The token store no longer holds the refreshed ID token; nothing was written. */
+            NOT_HELD
+        }
     }
 
     /**
@@ -552,8 +737,8 @@ public final class ServerSessionBinding implements SessionBinding {
 
         /**
          * Runs {@code action} under the session's lock — the lock every write of a new grant, every token clear,
-         * every handle re-issue and every end by handle of that session takes. A refresh writes its tokens
-         * without it. The only end such an action
+         * every handle re-issue, every end by handle, and the coordinator's record write and ends after a
+         * refresh of that session take. A refresh writes its tokens without it. The only end such an action
          * causes is that session's own, so its clear takes the same lock again, reentrantly, on the same
          * thread. The events of the sessions the action ends are published after the lock is released, so a
          * listener that calls back into the binding takes no second session lock. Callers never nest this
@@ -630,7 +815,7 @@ public final class ServerSessionBinding implements SessionBinding {
         Optional<StoredToken> refresh(String internalSessionId, ProviderMetadata metadata, RefreshFlow refreshFlow,
                 RevocationClient revocationClient, IdTokenValidationBridge idTokenValidationBridge,
                 ClientAuthentication clientAuthentication) {
-            return tokenLifecycleManager.refresh(internalSessionId, metadata, refreshFlow, revocationClient,
+            return tokenLifecycleManager.refreshBearer(internalSessionId, metadata, refreshFlow, revocationClient,
                     idTokenValidationBridge, clientAuthentication);
         }
 

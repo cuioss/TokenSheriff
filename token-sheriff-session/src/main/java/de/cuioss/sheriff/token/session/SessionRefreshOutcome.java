@@ -26,11 +26,12 @@ public enum SessionRefreshOutcome {
     /**
      * The engine returned a bundle: the refreshed one or, when a newer grant was stored while the exchange
      * was in flight, that grant's bundle. The handle is unchanged. When the returned bundle carries an ID
-     * token other than the one held before, the session's record was rebuilt from it; a rebuilt record equal
-     * to the held one is not written, and any other is written through {@link SessionBinding#persist} —
-     * unless another write replaced the record since the session was resolved: {@code persist} then reports
-     * {@link PersistOutcome#SUPERSEDED}, nothing is written, and the session keeps that newer record, with
-     * the claims it carries, until a later refresh brings another ID token.
+     * token other than the one held before, the session's record was rebuilt from it and written while the
+     * session still held that ID token; a rebuilt record equal to the held one is not written. When another
+     * write replaced the record since the session was resolved, the token's {@code groups}, and its
+     * {@code sid} when it carries one, were applied to the record that write left, up to a bounded number of
+     * writes; when every one was superseded, or the session no longer holds the ID token, nothing of it was
+     * written and the session keeps the record it holds.
      */
     REFRESHED,
 
@@ -41,10 +42,11 @@ public enum SessionRefreshOutcome {
     BACKING_OFF,
 
     /**
-     * The session holds no tokens, no refresh token, or a sender-constrained (DPoP) bundle, which is
-     * excluded from refresh (ADR-0033 Q9); nothing was sent. Also reported when the engine returned no
-     * bundle while the handle still names the session — a bundle without a refresh token was stored, or the
-     * token store dropped its entry, after the coordinator read it; a token request may then have been sent.
+     * The session holds no tokens, no refresh token, or a sender-constrained (DPoP) bundle, which this module
+     * does not refresh; nothing was sent. Also reported when the engine returned no bundle while the handle
+     * still names the session — a bundle without a refresh token or a sender-constrained bundle was stored,
+     * or the token store dropped its entry, after the coordinator read it. For a sender-constrained bundle
+     * nothing was sent then either; otherwise a token request may have been sent.
      */
     NOT_REFRESHABLE,
 

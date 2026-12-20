@@ -32,7 +32,7 @@
  *   <li>SESSION-4 — {@link de.cuioss.sheriff.token.session.SessionBinding#bindReplacing bindReplacing}:
  *       a login ends the session the browser presented before it binds the new one;</li>
  *   <li>SESSION-5 — {@link de.cuioss.sheriff.token.session.SessionRefreshCoordinator}: a refresh near
- *       expiry through {@code TokenLifecycleManager.refresh}, with a bounded back-off;</li>
+ *       expiry through {@code TokenLifecycleManager.refreshBearer}, with a bounded back-off;</li>
  *   <li>SESSION-6 — {@link de.cuioss.sheriff.token.session.SessionLogout}: RP-initiated logout that ends
  *       the session before the engine's {@code LogoutStep} revokes its tokens, beside the back-channel
  *       {@code endAll}, which revokes nothing;</li>

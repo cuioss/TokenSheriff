@@ -24,6 +24,7 @@ import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
+import de.cuioss.sheriff.token.session.ServerSessionBinding.RefreshedRecordWrite;
 import de.cuioss.sheriff.token.session.internal.SessionLogMessages;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
@@ -33,6 +34,7 @@ import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.json.MapRepresentation;
 import de.cuioss.sheriff.token.validation.pipeline.NonValidatingJwtParser;
 import de.cuioss.tools.logging.CuiLogger;
+import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -50,20 +52,23 @@ import java.util.Optional;
 /**
  * Refreshes a session's tokens near their expiry through the client engine ({@code SESSION-5}).
  * <p>
- * <strong>The engine decides.</strong> {@link #refreshIfDue} calls {@link TokenLifecycleManager#refresh} on the
- * binding's own manager, keyed by the session's internal id, which never leaves the binding. The engine's
- * single-flight collapses concurrent refreshes of one session onto one token request, and its
+ * <strong>The engine decides.</strong> {@link #refreshIfDue} calls {@link TokenLifecycleManager#refreshBearer}
+ * on the binding's own manager, keyed by the session's internal id, which never leaves the binding. The
+ * engine's single-flight collapses concurrent refreshes of one session onto one token request, and its
  * {@code RefreshDisposition} table decides what a refused refresh owes the session's tokens — this class
  * classifies no refusal and revokes nothing of its own. It observes the engine's decision through the token
- * store instead: when the refusal left the session without tokens, the session is ended with cause
- * {@link SessionEndCause#REFRESH} and {@code TokenSheriffSession-3} is logged; otherwise — also when the token
- * store cannot be read, whose failure is then attached to the refusal as suppressed — the session is kept
- * and a back-off is recorded. Either way the refusal itself is rethrown.
+ * store instead, under the session's lock, which every token write of a new grant takes: when the token store
+ * still holds no entry for the session, the session is ended with cause {@link SessionEndCause#REFRESH} and
+ * {@code TokenSheriffSession-3} is logged; when it holds one — the refusal kept the tokens, or a grant was
+ * stored since — or cannot be read, whose failure is then attached to the refusal as suppressed, the session
+ * is kept and a back-off is recorded. Either way the refusal itself is rethrown.
  * <p>
  * <strong>What is not refreshed.</strong> A session whose access token is not inside the engine's
  * proactive-refresh window, a session whose last refusal is younger than {@value #BACK_OFF_SECONDS} seconds,
- * and a session without a refresh token are left alone. A sender-constrained (DPoP) bundle is excluded
- * explicitly (ADR-0033 Q9): the engine's {@code refresh} refreshes plain-bearer sessions only, and the
+ * and a session without a refresh token are left alone. A sender-constrained (DPoP) bundle is not refreshed
+ * either, and no token request is sent for it: the coordinator reports one it reads as
+ * {@link SessionRefreshOutcome#NOT_REFRESHABLE}, and {@code refreshBearer} declines one on the very read whose
+ * refresh token it would present, so a DPoP bundle stored after the coordinator's read is declined too. The
  * {@code applyRefresh} route a DPoP refresh would take is a second single-flight and disposition path this
  * class does not open.
  * <p>
@@ -74,9 +79,15 @@ import java.util.Optional;
  * {@link IdTokenValidationBridge#validateRefreshedIdToken} and the session's record is rebuilt: the
  * {@code groups} come from the token, an absent claim meaning none; {@code sid}, {@code acr}, {@code amr} and
  * {@code auth_time} come from the token when it carries them and are kept otherwise; {@code iss} and
- * {@code sub} are kept, because they are fixed for the session's life. The record is written through
- * {@link SessionBinding#persist} only, so the handle is kept and a session that ended while the refresh was
- * in flight is not brought back. In a signed ID token, a {@code sid} or {@code acr} that is not a JSON
+ * {@code sub} are kept, because they are fixed for the session's life. The record is written as a
+ * compare-and-set against the record the session was resolved with, under the session's lock and only while
+ * the token store still holds that ID token, so the handle is kept, a session that ended while the refresh
+ * was in flight is not brought back, and the claims of a token the session no longer holds are not written.
+ * When another write replaced the record since the session was resolved, the token's {@code groups}, and its
+ * {@code sid} when it carries one, are applied to the record that write left — its {@code iss}, {@code sub},
+ * {@code acr}, {@code amr} and {@code auth_time} kept — on the same terms, up to
+ * {@value #RECORD_WRITE_ATTEMPTS} writes in all; when every attempt is superseded, the record keeps the last
+ * write that superseded it. In a signed ID token, a {@code sid} or {@code acr} that is not a JSON
  * string, and an {@code amr} that is neither a JSON string, read as a one-element list, nor an array of
  * strings, cannot be read; their JSON type is read from the body of the already validated token, because the
  * validation pipeline keeps an unmapped claim as the text of its value. That body is decoded under limits the
@@ -85,15 +96,26 @@ import java.util.Optional;
  * (JWE) is not readable here, so its claims are taken as the pipeline mapped them and their JSON type is not
  * checked. When the claims cannot be read, or the token lacks {@code iss} or
  * {@code sub} or names another issuer or subject than the session (OIDC Core 1.0, section 12.2), nothing is
- * written: the session is ended with cause {@link SessionEndCause#REFRESH} and the failure is rethrown,
- * naming no claim value. Without a new ID token, and when the rebuilt record equals the held one, nothing is
+ * written and the failure is rethrown, naming no claim value. The session is then ended with cause
+ * {@link SessionEndCause#REFRESH} if, under its lock, its handle generation is still the one it was resolved
+ * under and its token store still holds that ID token or cannot be read; a token store that cannot be read
+ * attaches its failure to the rethrown one as suppressed. A session re-issued since, or holding another ID
+ * token, is kept. Without a new ID token, and when the record to write equals the one held, nothing is
  * written.
+ * <p>
+ * <strong>What the session lock does not order.</strong> The engine writes a refreshed bundle, and clears a
+ * session's tokens after a refused refresh, without the session lock. A token write or clear of another
+ * refresh of the same session can therefore land between the check of the held ID token and the record
+ * write or the end that follows it: the record then holds this refresh's claims until that refresh writes
+ * its own, and a session ended after unreadable claims may have held that refresh's tokens. A login that re-issues the handle or replaces the record before it
+ * stores its tokens leaves this refresh's ID token held in between, so this refresh's {@code sid} and
+ * {@code groups} can be written onto that login's record.
  * <p>
  * <strong>Bounded back-off.</strong> The back-off map is keyed by the internal session id and holds at most
  * {@value #MAX_BACK_OFF_ENTRIES} entries. At the cap, entries whose back-off has passed are dropped first; a
  * refusal that still finds the map full is not recorded, so the next call may refresh again. A successful
- * refresh, a refresh that ends the session and a refresh the engine answers with no bundle drop the
- * session's entry. A
+ * refresh, a refused refresh after which the token store holds no entry for the session, and a refresh the
+ * engine answers with no bundle drop the session's entry. A
  * session ended on another path keeps its entry: nothing reads it again, and it is dropped with the other
  * passed entries at the cap. The bound check, the purge and the insert run as one step under this
  * coordinator's monitor, so concurrent refusals cannot take the map past its bound.
@@ -111,6 +133,12 @@ public final class SessionRefreshCoordinator {
 
     /** The most back-off entries the coordinator holds. */
     static final int MAX_BACK_OFF_ENTRIES = 10_000;
+
+    /**
+     * The most record writes one refresh attempts: the record rebuilt from the basis, then {@code sid} and
+     * {@code groups} applied to the record of each write that superseded the last attempt.
+     */
+    static final int RECORD_WRITE_ATTEMPTS = 3;
 
     private static final Duration BACK_OFF = Duration.ofSeconds(BACK_OFF_SECONDS);
 
@@ -172,14 +200,17 @@ public final class SessionRefreshCoordinator {
      *
      * @param handle the handle of the session, never {@code null}
      * @return what was done; see {@link SessionRefreshOutcome}
-     * @throws RuntimeException the refusal of the refresh itself, after the session was ended (its tokens
-     *                          were removed) or a back-off was recorded (it was kept, or the token store could
-     *                          not be read, whose failure the refusal carries as suppressed); or the failure to read
-     *                          the claims of the refreshed ID token, or its refusal for naming another
-     *                          issuer or subject than the session, after the session was ended; or the
-     *                          failure of the token store when it cannot be read before any token request is
-     *                          sent, while the held tokens and the refresh window are looked up, after which
-     *                          the session is kept and no back-off is recorded
+     * @throws RuntimeException the refusal of the refresh itself, after the session was ended (its token
+     *                          store held no entry for it) or a back-off was recorded (an entry is held, or the
+     *                          token store could not be read, whose failure the refusal carries as
+     *                          suppressed); or the failure to read the claims of the refreshed ID token, or its
+     *                          refusal for naming another issuer or subject than the session, after the session
+     *                          was ended or kept as the class documentation states; or the failure of the token
+     *                          store when it cannot be read before any token request is sent, while the held
+     *                          tokens and the refresh window are looked up, after which the session is kept and
+     *                          no back-off is recorded; or the failure of the token store when it cannot be read
+     *                          before a record write, after which nothing is written and the refreshed tokens
+     *                          stay stored
      */
     public SessionRefreshOutcome refreshIfDue(SessionHandle handle) {
         Objects.requireNonNull(handle, "handle must not be null");
@@ -206,9 +237,9 @@ public final class SessionRefreshCoordinator {
         Optional<StoredToken> refreshed = refresh(sessionId);
         if (refreshed.isEmpty()) {
             // The engine found no refreshable bundle, before its exchange or when it came to write the result.
-            // Every end of the session causes that, but so does a bundle without a refresh token stored, or a
-            // token store that dropped its entry, since the read above: only a handle that no longer resolves
-            // makes the session gone.
+            // Every end of the session causes that, but so does a bundle without a refresh token or a
+            // sender-constrained bundle stored, or a token store that dropped its entry, since the read above:
+            // only a handle that no longer resolves makes the session gone.
             clearBackOff(sessionId);
             return binding.resolve(handle).isPresent() ? SessionRefreshOutcome.NOT_REFRESHABLE
                     : SessionRefreshOutcome.GONE;
@@ -217,15 +248,15 @@ public final class SessionRefreshCoordinator {
         return writeRecord(basis, sessionId, held.get(), refreshed.get());
     }
 
-    /** A bundle the engine's {@code refresh} may refresh: a refresh token, and no sender-constraint. */
+    /** A bundle the engine's {@code refreshBearer} refreshes: a refresh token, and no sender-constraint. */
     private static boolean isRefreshable(StoredToken token) {
         String refreshToken = token.refreshToken();
         return refreshToken != null && !refreshToken.isBlank() && token.constraintBinding() == null;
     }
 
     /**
-     * Runs the engine's refresh and, on a refusal, ends the session when the refusal removed its tokens or
-     * records a back-off when it kept them or the token store cannot be read, then rethrows the refusal.
+     * Runs the engine's refresh and, on a refusal, ends the session when its token store still holds no entry
+     * for it, or records a back-off when it holds one or cannot be read, then rethrows the refusal.
      */
     private Optional<StoredToken> refresh(String sessionId) {
         try {
@@ -238,40 +269,25 @@ public final class SessionRefreshCoordinator {
             // no throws — the TokenStore, and the RefreshFlow and IdTokenValidationBridge, both public
             // non-final classes a consumer may subclass — so the set of unchecked refusals is open, and each
             // one owes the same observation of the token store. Nothing is swallowed: the refusal is rethrown.
-            if (tokensRemovedBy(refusal, sessionId)) {
-                endSession(sessionId);
-            } else {
-                recordBackOff(sessionId);
+            switch (binding.endIfTokensRemoved(sessionId, refusal)) {
+                case ENDED -> {
+                    clearBackOff(sessionId);
+                    logEnded(sessionId);
+                }
+                case ALREADY_ENDED -> clearBackOff(sessionId);
+                case KEPT -> recordBackOff(sessionId);
             }
             throw refusal;
         }
     }
 
     /**
-     * Whether the refusal left the session without tokens. A token store that cannot be read is no evidence
-     * that the tokens were removed: the session is treated as kept, so it backs off, and the read's failure
-     * is attached to the refusal as suppressed, which still reaches the caller.
-     */
-    private boolean tokensRemovedBy(RuntimeException refusal, String sessionId) {
-        try {
-            return binding.heldTokens(sessionId).isEmpty();
-        }
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException unobservable) {
-            // Deliberate broad catch: a TokenStore is consumer code, and its failure must not replace the
-            // refusal the caller is owed.
-            if (unobservable != refusal) {
-                refusal.addSuppressed(unobservable);
-            }
-            return false;
-        }
-    }
-
-    /**
-     * Writes the record rebuilt from the ID token of the bundle the engine returned through {@code persist}.
-     * That bundle is the refreshed one, or the bundle of a newer grant stored while the exchange was in flight.
-     * Writes nothing when the bundle carries no ID token or the one held before, or when the rebuilt record
-     * equals the held one.
+     * Writes the claims of the ID token of the bundle the engine returned into the session's record. That
+     * bundle is the refreshed one, or the bundle of a newer grant stored while the exchange was in flight.
+     * Writes nothing when the bundle carries no ID token or the one held before. The first write is the
+     * record rebuilt from the basis; when another write replaced the record since, {@code sid} and
+     * {@code groups} are applied to the record it left, up to {@value #RECORD_WRITE_ATTEMPTS} writes in all.
+     * Every write is made only while the token store still holds this ID token.
      */
     private SessionRefreshOutcome writeRecord(ResolvedSession basis, String sessionId, StoredToken before,
             StoredToken after) {
@@ -279,30 +295,47 @@ public final class SessionRefreshCoordinator {
         if (newIdToken == null || newIdToken.equals(before.idToken())) {
             return SessionRefreshOutcome.REFRESHED;
         }
-        SessionRecord replacement;
+        RefreshedClaims claims;
         try {
-            replacement = rebuild(basis.sessionRecord(),
+            claims = RefreshedClaims.read(basis.sessionRecord(),
                     idTokenValidationBridge.validateRefreshedIdToken(newIdToken));
         }
         // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException unreadable) {
             // Deliberate broad catch, the open-SPI form: validateRefreshedIdToken is public on the non-final
             // IdTokenValidationBridge and declares no throws, so a consumer's subclass can fail with any
-            // unchecked exception, beside the IllegalStateException of rebuild. None of them is a refusal the
-            // engine has disposed of: the ID token is the one the engine validated for this exchange, or that
-            // of a newer grant the engine returned instead, which this refresh did not carry. The session
-            // cannot be kept on claims nobody read or on claims of somebody else. Nothing is swallowed: the
-            // failure is rethrown.
-            endSession(sessionId);
+            // unchecked exception, beside the IllegalStateException of the claim rules. None of them is a
+            // refusal the engine has disposed of: the ID token is the one the engine validated for this
+            // exchange, or that of a newer grant the engine returned instead, which this refresh did not
+            // carry. The session cannot be kept on claims nobody read or on claims of somebody else, unless
+            // it no longer holds that token or was re-issued meanwhile. Nothing is swallowed: the failure is
+            // rethrown.
+            if (binding.endIfClaimsUnchanged(sessionId, basis, newIdToken, unreadable)) {
+                logEnded(sessionId);
+            }
             throw unreadable;
         }
-        if (replacement.equals(basis.sessionRecord())) {
-            return SessionRefreshOutcome.REFRESHED;
+        SessionRecord expected = basis.sessionRecord();
+        SessionRecord replacement = claims.onto(expected);
+        for (int attempt = 1;; attempt++) {
+            RefreshedRecordWrite write = binding.writeRefreshedRecord(sessionId, expected, replacement, newIdToken);
+            SessionRecord current = write.current();
+            switch (write.kind()) {
+                case WRITTEN, UNCHANGED, NOT_HELD -> {
+                    return SessionRefreshOutcome.REFRESHED;
+                }
+                case GONE -> {
+                    return SessionRefreshOutcome.GONE;
+                }
+                case SUPERSEDED -> {
+                    if (attempt == RECORD_WRITE_ATTEMPTS || current == null) {
+                        return SessionRefreshOutcome.REFRESHED;
+                    }
+                    expected = current;
+                    replacement = claims.sidAndGroupsOnto(current);
+                }
+            }
         }
-        return switch (binding.persist(basis, replacement)) {
-            case WRITTEN, SUPERSEDED -> SessionRefreshOutcome.REFRESHED;
-            case GONE -> SessionRefreshOutcome.GONE;
-        };
     }
 
     /**
@@ -320,18 +353,61 @@ public final class SessionRefreshCoordinator {
      *                               {@code acr} and {@code amr} is not checked for an encrypted token
      */
     static SessionRecord rebuild(SessionRecord current, IdTokenContent idToken) {
-        Map<String, ClaimValue> claims = idToken.getClaims();
-        requireSameEndUser(current, claims);
-        Optional<MapRepresentation> body = needsJsonTypes(claims) ? jsonBody(idToken) : Optional.empty();
-        return SessionRecord.builder()
-                .iss(current.iss())
-                .sub(current.sub())
-                .sid(jsonStringClaim(claims, body, CLAIM_SID).orElse(current.sid()))
-                .acr(jsonStringClaim(claims, body, CLAIM_ACR).orElse(current.acr()))
-                .amr(listClaim(claims, body, CLAIM_AMR).orElse(current.amr()))
-                .authTime(instantClaim(claims, CLAIM_AUTH_TIME).orElse(current.authTime()))
-                .groups(List.copyOf(idToken.getGroups()))
-                .build();
+        return RefreshedClaims.read(current, idToken).onto(current);
+    }
+
+    /**
+     * The claims a refreshed ID token carries for the record, each {@code null} when the token omits it;
+     * {@code groups} is empty then.
+     */
+    private record RefreshedClaims(@Nullable String sid, @Nullable String acr, @Nullable List<String> amr,
+            @Nullable Instant authTime, List<String> groups) {
+
+        /**
+         * Reads the claims of a token of the end-user of {@code current}.
+         *
+         * @throws IllegalStateException as {@link #rebuild} documents
+         */
+        static RefreshedClaims read(SessionRecord current, IdTokenContent idToken) {
+            Map<String, ClaimValue> claims = idToken.getClaims();
+            requireSameEndUser(current, claims);
+            Optional<MapRepresentation> body = needsJsonTypes(claims) ? jsonBody(idToken) : Optional.empty();
+            return new RefreshedClaims(
+                    jsonStringClaim(claims, body, CLAIM_SID).orElse(null),
+                    jsonStringClaim(claims, body, CLAIM_ACR).orElse(null),
+                    listClaim(claims, body, CLAIM_AMR).orElse(null),
+                    instantClaim(claims, CLAIM_AUTH_TIME).orElse(null),
+                    List.copyOf(idToken.getGroups()));
+        }
+
+        /** {@code target} with every claim the token carries and its groups; {@code iss} and {@code sub} kept. */
+        SessionRecord onto(SessionRecord target) {
+            return SessionRecord.builder()
+                    .iss(target.iss())
+                    .sub(target.sub())
+                    .sid(sid != null ? sid : target.sid())
+                    .acr(acr != null ? acr : target.acr())
+                    .amr(amr != null ? amr : target.amr())
+                    .authTime(authTime != null ? authTime : target.authTime())
+                    .groups(groups)
+                    .build();
+        }
+
+        /**
+         * {@code target} with the token's {@code sid}, when it carries one, and its groups; everything else
+         * kept.
+         */
+        SessionRecord sidAndGroupsOnto(SessionRecord target) {
+            return SessionRecord.builder()
+                    .iss(target.iss())
+                    .sub(target.sub())
+                    .sid(sid != null ? sid : target.sid())
+                    .acr(target.acr())
+                    .amr(target.amr())
+                    .authTime(target.authTime())
+                    .groups(groups)
+                    .build();
+        }
     }
 
     /**
@@ -509,12 +585,9 @@ public final class SessionRefreshCoordinator {
         }
     }
 
-    /** Ends the session with cause {@code REFRESH} and logs it, when this call ended it. */
-    private void endSession(String sessionId) {
-        clearBackOff(sessionId);
-        if (binding.endAfterRefresh(sessionId)) {
-            LOGGER.info(SessionLogMessages.INFO.SESSION_ENDED_BY_REFRESH, SessionLogMessages.mask(sessionId));
-        }
+    /** Logs {@code TokenSheriffSession-3} for a session this coordinator ended. */
+    private static void logEnded(String sessionId) {
+        LOGGER.info(SessionLogMessages.INFO.SESSION_ENDED_BY_REFRESH, SessionLogMessages.mask(sessionId));
     }
 
     private synchronized boolean isBackingOff(String sessionId) {

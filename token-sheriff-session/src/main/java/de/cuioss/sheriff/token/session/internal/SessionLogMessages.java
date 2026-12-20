@@ -69,9 +69,9 @@ public final class SessionLogMessages {
                 .build();
 
         /**
-         * Logged for each session a refresh ended because the refused refresh removed the session's tokens,
-         * because the claims of the refreshed ID token could not be read, or because that token does not
-         * name the session's issuer and subject. The argument is the masked internal session id (see
+         * Logged for each session a refresh ended: the session held no tokens after the refresh was refused,
+         * or the claims of the refreshed ID token could not be read or do not name the session's issuer and
+         * subject. The argument is the masked internal session id (see
          * {@link SessionLogMessages#mask(String)}).
          */
         public static final LogRecord SESSION_ENDED_BY_REFRESH = LogRecordModel.builder()

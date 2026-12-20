@@ -210,13 +210,22 @@ threat depends on them and does not restate them.
 * *A refresh ended by the module revokes nothing.* When the engine has returned a bundle — the
   refreshed one, or a newer grant's — but its new ID token's claims cannot be read, or that token lacks
   `iss` or `sub` or names another issuer or subject than the session, `SessionRefreshCoordinator` ends
-  the session with the cause `REFRESH`. The bundle's tokens are cleared locally only: nothing is
+  the session with the cause `REFRESH`, unless it was re-issued or holds another ID token by then. The
+  bundle's tokens are cleared locally only: nothing is
   revoked, so its refresh token stays live at the authorization server until it expires there or the
   server invalidates it.
 * *DPoP-bound sessions are not refreshed.* `SessionRefreshCoordinator` reports `NOT_REFRESHABLE` for a
-  sender-constrained bundle and makes no token request, so such a session lives on its current access
-  token until that expires; a fresh one comes from a new login or from a refresh the consumer drives
-  outside this module.
+  sender-constrained bundle and makes no token request, also for one stored after it read the session's
+  tokens, which `TokenLifecycleManager.refreshBearer` declines before any request; such a session lives on
+  its current access token until that expires; a fresh one comes from a new login or from a refresh the
+  consumer drives outside this module.
+* *Refreshed claims can land on a concurrent login's record.* The record write checks under the session
+  lock that the session still holds the refreshed ID token, and the engine's own token writes do not take
+  that lock. A login that re-issues the handle or replaces the record before it stores its tokens can
+  have the refresh's `sid` and `groups` written onto its record, which keeps them until a later refresh
+  writes the claims of another ID token; another
+  refresh's token write or clear landing between the check and the record write or end that follows it
+  has the same reach (xref:requirements.adoc#SESSION-5[SESSION-5]).
 * *A slow listener delays the ending caller and the clearing of other sessions' tokens.* Listeners run
   on the thread whose operation ended the session; a listener that blocks holds up that logout, login,
   sweep, refresh or request, though not the end itself, which has already happened. When one call ends

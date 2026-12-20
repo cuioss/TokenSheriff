@@ -82,9 +82,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * or kept; no ID token in the record); the outcomes {@code NOT_DUE}, {@code NOT_REFRESHABLE} (a DPoP bundle
  * among them, with no exchange made, and a live session whose token-store entry was dropped in flight),
  * {@code BACKING_OFF} and {@code GONE}; the back-off window and its
- * {@value SessionRefreshCoordinator#MAX_BACK_OFF_ENTRIES}-entry bound; the handle kept, {@code persist} the
- * only write and nothing written for an unchanged record; and a session ended with cause
- * {@link SessionEndCause#REFRESH}, once, when the refused
+ * {@value SessionRefreshCoordinator#MAX_BACK_OFF_ENTRIES}-entry bound; the handle kept, only {@code sid} and
+ * {@code groups} applied to a record another write replaced, and nothing written for an unchanged record; and a
+ * session ended with cause {@link SessionEndCause#REFRESH}, once, when the refused
  * refresh removed its tokens, when the claims of the refreshed ID token cannot be read, when the body of that
  * signed token cannot be decoded and when that token names another issuer or subject than the session; and a
  * token beyond every default parser limit read, not refused.
@@ -524,8 +524,8 @@ class SessionRefreshCoordinatorTest {
         }
 
         @Test
-        @DisplayName("Should write the rebuilt record through persist, keep the handle and hold no ID token")
-        void shouldPersistRebuiltRecordUnderSameHandle() {
+        @DisplayName("Should write the rebuilt record, keep the handle and hold no ID token")
+        void shouldWriteRebuiltRecordUnderSameHandle() {
             SessionHandle handle = sessionHolding(raw());
             long generationBefore = binding.resolve(handle).orElseThrow().handleGeneration();
             Map<String, ClaimValue> claims = idTokenClaims();
@@ -545,7 +545,7 @@ class SessionRefreshCoordinatorTest {
                     () -> assertEquals("sid-new", after.sessionRecord().sid(), "sid taken"),
                     () -> assertEquals("acr-login", after.sessionRecord().acr(), "acr kept"),
                     () -> assertEquals(generationBefore, after.handleGeneration(),
-                            "the handle is kept: persist, not reissue, wrote the record"),
+                            "the handle is kept: the record was replaced in place, not re-issued"),
                     () -> assertFalse(recordComponentsContain(after.sessionRecord(), newIdToken),
                             "no ID token leaves the token store"),
                     () -> assertEquals(newIdToken, binding.heldTokens(binding.internalSessionIdOf(after)
@@ -593,11 +593,11 @@ class SessionRefreshCoordinatorTest {
         }
 
         @Test
-        @DisplayName("Should report REFRESHED and keep the other write when persist finds the record superseded")
-        void shouldYieldToConcurrentWrite() {
+        @DisplayName("Should report REFRESHED and apply only sid and groups to a record another write replaced")
+        void shouldApplySidAndGroupsToConcurrentWrite() {
             SessionHandle handle = sessionHolding(null);
             SessionRecord concurrent = SessionRecord.builder().iss(ISS).sub("sub1").sid("sid-concurrent")
-                    .amr(List.of()).groups(List.of("g-concurrent")).build();
+                    .acr("acr-concurrent").amr(List.of("otp")).groups(List.of("g-concurrent")).build();
             String newIdToken = raw();
             idTokenBridge.answer(newIdToken, idTokenClaims());
             refreshFlow.respondWith(newIdToken);
@@ -606,15 +606,20 @@ class SessionRefreshCoordinatorTest {
 
             SessionRefreshOutcome outcome = coordinator.refreshIfDue(handle);
 
+            SessionRecord after = binding.resolve(handle).orElseThrow().sessionRecord();
             assertAll("superseded write",
                     () -> assertEquals(SessionRefreshOutcome.REFRESHED, outcome),
-                    () -> assertEquals(concurrent, binding.resolve(handle).orElseThrow().sessionRecord(),
-                            "the record written meanwhile is not overwritten"));
+                    () -> assertEquals(List.of(), after.groups(),
+                            "the held ID token's groups, none, replace those written meanwhile"),
+                    () -> assertEquals("sid-concurrent", after.sid(),
+                            "a token without sid keeps the sid written meanwhile"),
+                    () -> assertEquals("acr-concurrent", after.acr(), "acr written meanwhile is kept"),
+                    () -> assertEquals(List.of("otp"), after.amr(), "amr written meanwhile is kept"));
         }
 
         @Test
-        @DisplayName("Should report GONE when the session ends before the rebuilt record is persisted")
-        void shouldReportGoneWhenSessionEndsBeforePersist() {
+        @DisplayName("Should report GONE when the session ends before the rebuilt record is written")
+        void shouldReportGoneWhenSessionEndsBeforeWrite() {
             SessionHandle handle = sessionHolding(null);
             String newIdToken = raw();
             idTokenBridge.answer(newIdToken, idTokenClaims());
@@ -623,9 +628,9 @@ class SessionRefreshCoordinatorTest {
 
             SessionRefreshOutcome outcome = coordinator.refreshIfDue(handle);
 
-            assertAll("ended before persist",
+            assertAll("ended before the write",
                     () -> assertEquals(SessionRefreshOutcome.GONE, outcome),
-                    () -> assertTrue(binding.resolve(handle).isEmpty(), "persist brought nothing back"),
+                    () -> assertTrue(binding.resolve(handle).isEmpty(), "the write brought nothing back"),
                     () -> assertEquals(List.of(SessionEndCause.LOGOUT), causes()));
         }
 
@@ -748,7 +753,7 @@ class SessionRefreshCoordinatorTest {
 
             assertAll("not refreshable",
                     () -> assertEquals(SessionRefreshOutcome.NOT_REFRESHABLE, coordinator.refreshIfDue(dpop),
-                            "a sender-constrained bundle is excluded (ADR-0033 Q9)"),
+                            "a sender-constrained bundle is not refreshed"),
                     () -> assertEquals(SessionRefreshOutcome.NOT_REFRESHABLE,
                             coordinator.refreshIfDue(noRefreshToken)),
                     () -> assertEquals(SessionRefreshOutcome.NOT_REFRESHABLE,

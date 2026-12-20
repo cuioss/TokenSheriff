@@ -56,9 +56,10 @@ public enum SessionEndCause {
     REPLACED_BY_LOGIN,
 
     /**
-     * A token refresh ended the session: a refused refresh had removed the session's tokens, or the refresh
-     * succeeded and its new ID token was not taken — its claims could not be read, or it lacked {@code iss}
-     * or {@code sub} or named another issuer or subject than the session.
+     * A token refresh ended the session: after a refused refresh the session's token store held no entry for
+     * it, or the refresh succeeded and its new ID token was not taken — its claims could not be read, or it
+     * lacked {@code iss} or {@code sub} or named another issuer or subject than the session — and the handle
+     * had not been re-issued since, and the token store, when it could be read, still held that token.
      */
     REFRESH
 }

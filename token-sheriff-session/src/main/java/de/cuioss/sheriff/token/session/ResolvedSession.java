@@ -104,7 +104,10 @@ public final class ResolvedSession {
         return sessionReference;
     }
 
-    /** @return the generation of the handle the session was resolved under, the basis a re-issue compares */
+    /**
+     * @return the generation of the handle the session was resolved under, the basis a re-issue compares,
+     *         and the end of a session whose refreshed ID token cannot be taken
+     */
     long handleGeneration() {
         return handleGeneration;
     }

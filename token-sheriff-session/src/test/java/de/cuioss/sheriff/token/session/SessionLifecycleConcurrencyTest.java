@@ -62,8 +62,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * logout that lands while a refresh of the same session is held inside its token exchange wins — the
  * refresh returns {@code GONE}, the session does not come back, no {@code TokenStore} entry remains and
  * exactly one {@link SessionEndCause#LOGOUT} event is published; concurrent refreshes of one session make
- * one token request, every caller sees the session refreshed and only the first caller's record is
- * written; and a listener that calls back into the binding from another thread — taking the very session
+ * one token request, every caller sees the session refreshed and each later caller applies its groups to
+ * the record the caller before it wrote; and a listener that calls back into the binding from another thread — taking the very session
  * lock the end holds — does not deadlock it.
  * <p>
  * Every interleaving is forced with latches — the exchange is held until the other side has acted, and the
@@ -168,7 +168,7 @@ class SessionLifecycleConcurrencyTest {
     }
 
     @Test
-    @DisplayName("Should make one token request for concurrent refreshes and write the record once")
+    @DisplayName("Should make one token request for concurrent refreshes, each caller writing onto the last record")
     void shouldSingleFlightConcurrentRefreshes() throws Exception {
         CountDownLatch joined = new CountDownLatch(CALLERS - 1);
         TokenLifecycleManager manager = new TokenLifecycleManager(tokenStore, new RefreshScheduler()) {
@@ -191,9 +191,10 @@ class SessionLifecycleConcurrencyTest {
         refreshFlow.carryIdToken(newIdToken);
         refreshFlow.duringExchange(() -> await(joined, "every other caller joins the one exchange"));
         // Bridge call 1 is the engine's check of the refreshed ID token; calls 2 to CALLERS + 1 are the
-        // callers' reads of its claims, one before each caller's persist. Each later read waits until the
-        // callers before it have returned and then scripts claims of its own, so a caller whose persist
-        // wrote although an earlier one already had would leave its own groups in the record.
+        // callers' reads of its claims, one before each caller's record write. Each later read waits until
+        // the callers before it have returned and then scripts groups of its own, so the record shows which
+        // caller wrote last: a later caller finds the record the earlier one wrote, not the one it resolved,
+        // and applies only its groups to it.
         List<CountDownLatch> returned = new ArrayList<>();
         for (int caller = 0; caller < CALLERS; caller++) {
             returned.add(new CountDownLatch(1));
@@ -229,10 +230,10 @@ class SessionLifecycleConcurrencyTest {
                 () -> assertEquals(1, refreshFlow.exchanges(), "the token endpoint was called once"),
                 () -> assertEquals(Collections.nCopies(CALLERS, SessionRefreshOutcome.REFRESHED), outcomes,
                         "every caller sees the session refreshed"),
-                () -> assertEquals(List.of("refreshed"), after.sessionRecord().groups(),
-                        "the first caller's persist wrote the record and no later caller's persist wrote it again"),
+                () -> assertEquals(List.of("late-" + (CALLERS + 1)), after.sessionRecord().groups(),
+                        "each later caller applied the groups it read to the record the caller before it wrote"),
                 () -> assertEquals(CALLERS + 1, idTokenBridge.calls(),
-                        "every caller rebuilt the record and offered it to persist"),
+                        "every caller read the claims once and wrote the record"),
                 () -> assertEquals(before.sessionRecord().sid(), after.sessionRecord().sid(), "sid kept"),
                 () -> assertEquals(before.handleGeneration(), after.handleGeneration(), "none re-issued"),
                 () -> assertEquals(newIdToken, binding.heldTokens(binding.internalSessionIdOf(after).orElseThrow())
