@@ -76,9 +76,9 @@ threat depends on them and does not restate them.
 | [[T-SUBJECT-EXHAUSTION]]T-SUBJECT-EXHAUSTION
 | *Per-subject exhaustion.* One account — or an attacker holding its credentials — fills the store
   and locks every other subject out.
-| A subject holds at most its per-subject bound (default 10) of live sessions; a new session of the
-  subject first drops the subject's expired sessions, then ends the subject's live session created
-  first, logged as `TokenSheriffSession-2`, and clears its tokens. A session's `iss` and `sub` are
+| A subject holds at most its per-subject bound (default 10) of live sessions; a new session of a
+  subject at that bound first drops the subject's expired sessions, then ends the subject's live
+  session created first, logged as `TokenSheriffSession-2`, and clears its tokens. A session's `iss` and `sub` are
   fixed for its life: `persist` and `reissue` refuse a replacement that changes either, so no
   keeping write moves a session into another subject and takes that subject's bound. That is what
   keeps the guarantee true that no live session of another subject is ended for it; only the
@@ -116,7 +116,7 @@ threat depends on them and does not restate them.
   racing an end either finds the entry the clear removed and writes nothing, or writes before the clear,
   which then removes the refreshed bundle.
 | xref:requirements.adoc#SESSION-3[SESSION-3]
-| `ServerSessionBindingTest`
+| `ServerSessionBindingTest`, `SessionLifecycleConcurrencyTest`, `SessionRefreshDispositionTest`
 
 | [[T-IDLE-RENEWAL]]T-IDLE-RENEWAL
 | *Idle renewal by polling.* A page that polls the session, or any request the consumer refuses,
@@ -174,7 +174,8 @@ threat depends on them and does not restate them.
   into the binding, so a logout does not complete, a later listener is never told, the other sessions
   a sweep or a back-channel logout ended keep their tokens, or two threads deadlock on the binding's
   locks.
-| The binding publishes an event only after the session has ended and its tokens were cleared, outside
+| The binding publishes an event only after the session has ended and its tokens were cleared or
+  clearing them failed, outside
   the store monitor and after the ending thread has released every session lock, so a listener that
   calls back into the binding takes no second lock. Each listener call is isolated, whatever the
   listener throws — a `RuntimeException`, an `Error` or an undeclared checked exception: the failure is
@@ -205,12 +206,12 @@ threat depends on them and does not restate them.
 * *A back-channel logout revokes nothing.* `endAll` clears the named sessions' tokens locally only,
   because the identity provider has already ended its session; whether the provider also invalidated
   the tokens is the provider's decision.
-* *A refresh ended by the module revokes nothing.* When the engine has accepted a refresh but its new
-  ID token's claims cannot be read, or that token lacks `iss` or `sub` or names another issuer or
-  subject than the session,
-  `SessionRefreshCoordinator` ends the session with the cause `REFRESH`. The freshly issued tokens are
-  cleared locally only: nothing is revoked, so the new refresh token stays live at the authorization
-  server until it expires there or the server invalidates it.
+* *A refresh ended by the module revokes nothing.* When the engine has returned a bundle — the
+  refreshed one, or a newer grant's — but its new ID token's claims cannot be read, or that token lacks
+  `iss` or `sub` or names another issuer or subject than the session, `SessionRefreshCoordinator` ends
+  the session with the cause `REFRESH`. The bundle's tokens are cleared locally only: nothing is
+  revoked, so its refresh token stays live at the authorization server until it expires there or the
+  server invalidates it.
 * *DPoP-bound sessions are not refreshed.* `SessionRefreshCoordinator` reports `NOT_REFRESHABLE` for a
   sender-constrained bundle and makes no token request, so such a session lives on its current access
   token until that expires; a fresh one comes from a new login or from a refresh the consumer drives

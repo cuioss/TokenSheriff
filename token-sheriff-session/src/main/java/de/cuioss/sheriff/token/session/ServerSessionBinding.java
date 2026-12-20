@@ -58,8 +58,8 @@ import java.util.function.Supplier;
  * <p>
  * <strong>Time.</strong> Every deadline is evaluated against the injected {@link Clock}. {@link #resolve}
  * renews nothing; only {@link #recordAccess} moves the idle deadline, forward only; nothing moves the
- * absolute deadline. Expired sessions are evicted lazily, by every operation that finds one (see
- * {@link SessionBinding}), and by {@link #sweep}.
+ * absolute deadline. Expired sessions are evicted lazily, by the operations {@link SessionBinding} names
+ * when they find one, and by {@link #sweep}.
  * <p>
  * <strong>Token writes are ordered against session end.</strong> Tokens for a session are written on two
  * paths. {@code TokenLifecycleManager.store} writes unconditionally, so a new grant is written only through
@@ -85,9 +85,13 @@ import java.util.function.Supplier;
  * checked the previous handle therefore completes before the swap, and one that checks after the swap finds
  * the previous handle retired: it writes nothing, and ends nothing.
  * <p>
- * <strong>Lock order.</strong> Token writes of a new grant, re-issues and ends by handle take the session
- * lock and then the store monitor (for the handle check and the store operation, released before any token call); every
- * end leaves the store monitor before its report takes the session lock. A session's {@code iss} and
+ * <strong>Lock order.</strong> Token writes of a new grant, re-issues and ends by handle first look the
+ * session up under the store monitor alone and release it; a token write or an end by handle that finds the
+ * session expired there evicts it, and that end is cleared and published at once, as every end caused
+ * outside a session lock.
+ * They then take the session lock and then the store monitor, for the handle check and the store operation,
+ * released before any token call. Every end leaves the store monitor before its report takes the session
+ * lock. A session's {@code iss} and
  * {@code sub} are fixed for its life, so a write that keeps a session ends no other session: every end an
  * action under a session lock causes is that session's own, and its clear takes the same lock again,
  * reentrantly. No path takes the session lock while holding the store monitor, no path takes a second

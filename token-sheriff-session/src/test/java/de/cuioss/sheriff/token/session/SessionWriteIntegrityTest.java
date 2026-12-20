@@ -38,11 +38,11 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Pins three rules of the keeping writes, one test each, through the
  * {@link SessionBinding} contract: a {@link SessionBinding#reissue re-issue} is a compare-and-set against the
- * record the caller resolved (L3-1); a snapshot whose handle a later re-issue retired re-issues nothing, even
- * when that re-issue kept the record, while its {@link SessionBinding#persist persist} still writes (L3-2);
- * and a session's {@code iss} and {@code sub} are fixed, so a persist or a re-issue that would change either
- * is refused with {@link IllegalArgumentException}, leaves the record and ends no session of the subject it
- * would have joined (L3-3).
+ * record the caller resolved; a snapshot whose handle a later re-issue retired re-issues nothing, even when
+ * that re-issue kept the record, while its {@link SessionBinding#persist persist} still writes; and a
+ * session's {@code iss} and {@code sub} are fixed, so a persist or a re-issue that would change either is
+ * refused with {@link IllegalArgumentException}, leaves the record and ends no session of the subject it
+ * would have joined.
  */
 @DisplayName("Session write integrity")
 class SessionWriteIntegrityTest {
@@ -74,7 +74,7 @@ class SessionWriteIntegrityTest {
     }
 
     @Test
-    @DisplayName("L3-1: Should re-issue nothing for a basis whose record a persist replaced")
+    @DisplayName("Should re-issue nothing for a basis whose record a persist replaced")
     void shouldNotReissueSupersededBasis() {
         ServerSessionBinding binding = binding(10);
         SessionHandle handle = binding.bind(sessionRecord("sub1", "sid1"));
@@ -95,7 +95,7 @@ class SessionWriteIntegrityTest {
     }
 
     @Test
-    @DisplayName("L3-2: Should re-issue nothing for a snapshot whose handle a record-keeping re-issue retired")
+    @DisplayName("Should re-issue nothing for a snapshot whose handle a record-keeping re-issue retired")
     void shouldNotReissueUnderRetiredHandle() {
         ServerSessionBinding binding = binding(10);
         SessionRecord original = sessionRecord("sub1", "sid1");
@@ -130,7 +130,7 @@ class SessionWriteIntegrityTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("identityChanges")
-    @DisplayName("L3-3: Should refuse a write that changes iss or sub, keep the record and end no target session")
+    @DisplayName("Should refuse a write that changes iss or sub, keep the record and end no target session")
     void shouldRefuseIdentityChange(String write, Write action, SessionRecord replacement) {
         ServerSessionBinding binding = binding(1);
         SessionRecord moverRecord = sessionRecord(ISS, "sub-mover", null);

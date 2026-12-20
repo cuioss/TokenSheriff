@@ -67,8 +67,10 @@ import java.util.Optional;
  * {@code applyRefresh} route a DPoP refresh would take is a second single-flight and disposition path this
  * class does not open.
  * <p>
- * <strong>The record follows a new ID token.</strong> When the refreshed bundle carries an ID token other
- * than the one held before, its claims are read through
+ * <strong>The record follows a new ID token.</strong> The engine returns the refreshed bundle or, when a
+ * newer grant was stored while the exchange was in flight, that grant's bundle, whose ID token this refresh
+ * did not carry. When the returned bundle carries an ID token other than the one held before, its claims are
+ * read through
  * {@link IdTokenValidationBridge#validateRefreshedIdToken} and the session's record is rebuilt: the
  * {@code groups} come from the token, an absent claim meaning none; {@code sid}, {@code acr}, {@code amr} and
  * {@code auth_time} come from the token when it carries them and are kept otherwise; {@code iss} and
@@ -78,18 +80,20 @@ import java.util.Optional;
  * string, and an {@code amr} that is neither a JSON string, read as a one-element list, nor an array of
  * strings, cannot be read; their JSON type is read from the body of the already validated token, because the
  * validation pipeline keeps an unmapped claim as the text of its value. That body is decoded under limits the
- * token cannot reach, so a token the engine accepted under larger configured parser limits is not refused
- * for its size. The body of an encrypted ID token
+ * token cannot reach, so a token validated under larger configured parser limits is not refused for its
+ * size. The body of an encrypted ID token
  * (JWE) is not readable here, so its claims are taken as the pipeline mapped them and their JSON type is not
  * checked. When the claims cannot be read, or the token lacks {@code iss} or
  * {@code sub} or names another issuer or subject than the session (OIDC Core 1.0, section 12.2), nothing is
  * written: the session is ended with cause {@link SessionEndCause#REFRESH} and the failure is rethrown,
- * naming no claim value. Without a new ID token the record is left as it is.
+ * naming no claim value. Without a new ID token, and when the rebuilt record equals the held one, nothing is
+ * written.
  * <p>
  * <strong>Bounded back-off.</strong> The back-off map is keyed by the internal session id and holds at most
  * {@value #MAX_BACK_OFF_ENTRIES} entries. At the cap, entries whose back-off has passed are dropped first; a
  * refusal that still finds the map full is not recorded, so the next call may refresh again. A successful
- * refresh, and a refresh that ends the session or finds its tokens removed, drop the session's entry. A
+ * refresh, a refresh that ends the session and a refresh the engine answers with no bundle drop the
+ * session's entry. A
  * session ended on another path keeps its entry: nothing reads it again, and it is dropped with the other
  * passed entries at the cap. The bound check, the purge and the insert run as one step under this
  * coordinator's monitor, so concurrent refusals cannot take the map past its bound.
@@ -201,10 +205,13 @@ public final class SessionRefreshCoordinator {
         }
         Optional<StoredToken> refreshed = refresh(sessionId);
         if (refreshed.isEmpty()) {
-            // The engine found no refreshable bundle: the session's tokens were removed in flight, which is
-            // what every end of the session does.
+            // The engine found no refreshable bundle, before its exchange or when it came to write the result.
+            // Every end of the session causes that, but so does a bundle without a refresh token stored, or a
+            // token store that dropped its entry, since the read above: only a handle that no longer resolves
+            // makes the session gone.
             clearBackOff(sessionId);
-            return SessionRefreshOutcome.GONE;
+            return binding.resolve(handle).isPresent() ? SessionRefreshOutcome.NOT_REFRESHABLE
+                    : SessionRefreshOutcome.GONE;
         }
         clearBackOff(sessionId);
         return writeRecord(basis, sessionId, held.get(), refreshed.get());
@@ -261,8 +268,10 @@ public final class SessionRefreshCoordinator {
     }
 
     /**
-     * Writes the record a new ID token carries through {@code persist}; leaves the record as it is when the
-     * refresh carried no new ID token.
+     * Writes the record rebuilt from the ID token of the bundle the engine returned through {@code persist}.
+     * That bundle is the refreshed one, or the bundle of a newer grant stored while the exchange was in flight.
+     * Writes nothing when the bundle carries no ID token or the one held before, or when the rebuilt record
+     * equals the held one.
      */
     private SessionRefreshOutcome writeRecord(ResolvedSession basis, String sessionId, StoredToken before,
             StoredToken after) {
@@ -279,9 +288,11 @@ public final class SessionRefreshCoordinator {
         catch (RuntimeException unreadable) {
             // Deliberate broad catch, the open-SPI form: validateRefreshedIdToken is public on the non-final
             // IdTokenValidationBridge and declares no throws, so a consumer's subclass can fail with any
-            // unchecked exception, beside the IllegalStateException of rebuild. The engine accepted the ID
-            // token, so none of them is a refusal the engine has disposed of; the session cannot be kept on
-            // claims nobody read or on claims of somebody else. Nothing is swallowed: the failure is rethrown.
+            // unchecked exception, beside the IllegalStateException of rebuild. None of them is a refusal the
+            // engine has disposed of: the ID token is the one the engine validated for this exchange, or that
+            // of a newer grant the engine returned instead, which this refresh did not carry. The session
+            // cannot be kept on claims nobody read or on claims of somebody else. Nothing is swallowed: the
+            // failure is rethrown.
             endSession(sessionId);
             throw unreadable;
         }
@@ -325,8 +336,8 @@ public final class SessionRefreshCoordinator {
 
     /**
      * Whether a claim is present whose JSON type the mapped claims do not show: {@code sid} and {@code acr},
-     * which no claim mapper maps and which the validation pipeline therefore keeps as the text of whatever JSON
-     * value they hold, and an {@code amr} that was not mapped to a list.
+     * which no built-in claim mapper maps, so the validation pipeline keeps them as the text of whatever JSON
+     * value they hold unless a configured mapper maps them, and an {@code amr} that was not mapped to a list.
      */
     private static boolean needsJsonTypes(Map<String, ClaimValue> claims) {
         ClaimValue amr = claims.get(CLAIM_AMR);
@@ -335,8 +346,8 @@ public final class SessionRefreshCoordinator {
     }
 
     /**
-     * Decodes the body of the refreshed ID token, which the engine has already validated, to read the JSON
-     * type of its claims. Nothing is validated again.
+     * Decodes the body of the ID token {@code validateRefreshedIdToken} has already validated, to read the
+     * JSON type of its claims. Nothing is validated again.
      *
      * @return the body, or empty for an encrypted ID token (a compact JWE, five parts): the module holds no
      *         decryption key, so the claims of such a token are read as the validation pipeline mapped them
@@ -357,7 +368,7 @@ public final class SessionRefreshCoordinator {
     }
 
     /**
-     * A decoder whose limits this token cannot reach. The engine validated the token under the
+     * A decoder whose limits this token cannot reach. The token was validated under the
      * {@link ParserConfig} the application configured, which this class does not know, so the decoder must
      * impose no tighter limit than that one: every limit of a {@link ParserConfig} that bounds a token is set
      * to the token's own size, and to no less than its default. A decoded part is shorter than the token, so

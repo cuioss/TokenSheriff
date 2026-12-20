@@ -64,8 +64,9 @@ session through `bind` only. No keeping write therefore ends a session of anothe
 
 The store MUST be bounded in total and per subject, and MUST answer lookups by `(iss, sid)` and by
 `(iss, sub)`, the two selections of a back-channel logout. A new session first applies the
-per-subject bound: the subject's expired sessions are dropped, then its live sessions are ended in
-creation order — whatever their last access — until the new one fits. It then applies the total
+per-subject bound: when the subject already holds its bound of sessions, its expired sessions are
+dropped, then its live sessions are ended in creation order — whatever their last access — until the
+new one fits; below its bound nothing of the subject is dropped. It then applies the total
 bound: at the bound, expired sessions are swept once; a store still full of live sessions refuses
 the new session and ends no session of another subject.
 
@@ -159,9 +160,12 @@ reports one `SessionRefreshOutcome`:
 * `NOT_DUE` — the access token is not in the engine's refresh window;
 * `BACKING_OFF` — a refusal of this session is less than the back-off interval ago;
 * `NOT_REFRESHABLE` — the session holds no tokens, its bundle holds no refresh token, or the bundle is
-  sender-constrained (DPoP);
-* `GONE` — no live session, or the session ended while the refresh was in flight;
-* `REFRESHED` — the refresh succeeded.
+  sender-constrained (DPoP); also when the engine returned no bundle while the handle still names the
+  session;
+* `GONE` — the handle names no live session: when the session is looked up, when the rebuilt record is
+  written, or after the engine returned no bundle;
+* `REFRESHED` — the engine returned the refreshed bundle, or the bundle of a newer grant stored while
+  the exchange was in flight, and no `persist` of a rebuilt record reported `GONE`.
 
 A refused refresh is not an outcome: the refusal itself reaches the caller. A DPoP-bound session MUST
 NOT be refreshed by this path, and no token request is made for it.
@@ -169,11 +173,12 @@ NOT be refreshed by this path, and no token request is made for it.
 On success the session record MUST be written through `persist` only (xref:#SESSION-3[SESSION-3]): the
 handle is kept, and a session that ended during the refresh is not brought back — a `persist` that reports
 `GONE` makes the refresh report `GONE`, and one that reports `SUPERSEDED` leaves the newer record in place.
-When the refreshed bundle carries an ID token other than the one held before, its claims are read through
+When the returned bundle carries an ID token other than the one held before — for a newer grant's bundle,
+an ID token this refresh did not carry — its claims are read through
 `IdTokenValidationBridge.validateRefreshedIdToken` and the record is rebuilt: `groups` from the new token,
 an absent claim meaning no groups; `sid`, `acr`, `amr` and `auth_time` from the new token when it carries
 them and kept otherwise; `iss` and `sub` kept. A rebuilt record equal to the held one is not written, and a
-refresh without a new ID token leaves the record as it is. The refreshed ID token MUST name the session's
+bundle without a new ID token leaves the record as it is. The refreshed ID token MUST name the session's
 own `iss` and `sub` (OIDC Core 1.0, section 12.2): a token that lacks either, or names another issuer or
 subject, MUST NOT contribute any claim to the session. When the claims of the refreshed ID token cannot be
 read — the bridge refuses the token, a claim it carries is empty, `sid` or `acr` is not a JSON string,
@@ -197,8 +202,8 @@ the refusal itself is rethrown.
 
 The back-off map MUST be keyed by internal session id and bounded: 5 seconds per entry and at most
 10,000 entries. At the bound, entries whose back-off has passed are dropped first; a failure that still
-finds the map full is not recorded. A successful refresh, and a refresh that ends the session or finds its
-tokens removed, MUST remove the session's entry. A session ended on another path MAY keep its entry: nothing
+finds the map full is not recorded. A successful refresh, a refresh that ends the session and a refresh the
+engine answers with no bundle MUST remove the session's entry. A session ended on another path MAY keep its entry: nothing
 reads it again, and it is dropped with the other passed entries at the bound. The bound check, the purge and the insert are one step, so concurrent failures cannot take the map past
 its bound.
 
@@ -246,6 +251,9 @@ bound, and by the per-subject bound step dropping the subject's expired sessions
 | `REFRESH` | a refresh that removed the session's tokens, or whose new ID token's claims could not be read,
 lacked `iss` or `sub`, or named another issuer or subject than the session (xref:#SESSION-5[SESSION-5])
 |===
+
+`endAll` and the end after a refresh check no deadline, so a session that has expired but is still held
+carries `BACK_CHANNEL` or `REFRESH` when they end it, not `EXPIRY`.
 
 A write that keeps the session — `persist`, `reissue` or a recorded access — is not an end and publishes
 no event.

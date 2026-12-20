@@ -59,10 +59,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@link LogoutStep} runs — asserted from inside a recording {@link RevocationClient}, which sees the handle
  * resolve nothing, the token store empty and the {@link SessionEndCause#LOGOUT} event already published —
  * and the refresh token is revoked before the access token; the post-logout redirect URI and the state reach
- * the end-session redirect; a handle that names no live session calls no
- * revocation; and a failed clear surfaces as the {@link IllegalStateException} of
- * {@link SessionBinding#end} after the session has ended, for a live and for an expired session alike, with
- * nothing revoked.
+ * the end-session redirect; a handle that names no live session, and a live session that holds no tokens,
+ * call no revocation and yield neither redirect nor state; and a failed clear surfaces as the
+ * {@link IllegalStateException} of {@link SessionBinding#end} after the session has ended, for a live and
+ * for an expired session alike, with nothing revoked.
  */
 @EnableTestLogger
 @DisplayName("SessionLogout")
@@ -197,6 +197,26 @@ class SessionLogoutTest {
                 () -> assertEquals(List.of(), revocationClient.revocations(), "no revocation is called"),
                 () -> assertEquals(new LogoutResult(null, null), result, "neither redirect nor state"),
                 () -> assertEquals(List.of(), causes(), "no session ended"));
+    }
+
+    @Test
+    @DisplayName("Should end a live session that holds no tokens, call no revocation and build no redirect")
+    void shouldEndLiveSessionWithoutTokens() {
+        ServerSessionBinding binding = binding(tokenStore);
+        SessionHandle handle = binding.bind(sessionRecord("sub1", "sid1"));
+        RecordingRevocationClient revocationClient = new RecordingRevocationClient(() -> true);
+        ProviderMetadata withEndSession = new ProviderMetadata();
+        withEndSession.endSessionEndpoint = "https://issuer.example.com/logout";
+
+        LogoutResult result = logout(binding, revocationClient)
+                .logout(handle, withEndSession, auth, REGISTERED_REDIRECT, "logout-state-1");
+
+        assertAll("a live session without tokens",
+                () -> assertEquals(List.of(), revocationClient.revocations(), "no revocation is called"),
+                () -> assertEquals(new LogoutResult(null, null), result,
+                        "neither redirect nor state, although both were asked for"),
+                () -> assertTrue(binding.resolve(handle).isEmpty(), "the session has ended"),
+                () -> assertEquals(List.of(SessionEndCause.LOGOUT), causes(), "the session ended once, by logout"));
     }
 
     @Test

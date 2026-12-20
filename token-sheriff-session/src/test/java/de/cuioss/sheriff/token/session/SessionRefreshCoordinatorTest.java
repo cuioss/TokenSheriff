@@ -80,9 +80,11 @@ import static org.junit.jupiter.api.Assertions.*;
  * over a real {@link TokenLifecycleManager} and {@code InMemoryTokenStore}: the claim rules of a refreshed ID
  * token ({@code groups} replaced or emptied; {@code sid}, {@code acr}, {@code amr}, {@code auth_time} taken
  * or kept; no ID token in the record); the outcomes {@code NOT_DUE}, {@code NOT_REFRESHABLE} (a DPoP bundle
- * among them, with no exchange made), {@code BACKING_OFF} and {@code GONE}; the back-off window and its
- * {@value SessionRefreshCoordinator#MAX_BACK_OFF_ENTRIES}-entry bound; the handle kept and {@code persist}
- * the only write; and a session ended with cause {@link SessionEndCause#REFRESH}, once, when the refused
+ * among them, with no exchange made, and a live session whose token-store entry was dropped in flight),
+ * {@code BACKING_OFF} and {@code GONE}; the back-off window and its
+ * {@value SessionRefreshCoordinator#MAX_BACK_OFF_ENTRIES}-entry bound; the handle kept, {@code persist} the
+ * only write and nothing written for an unchanged record; and a session ended with cause
+ * {@link SessionEndCause#REFRESH}, once, when the refused
  * refresh removed its tokens, when the claims of the refreshed ID token cannot be read, when the body of that
  * signed token cannot be decoded and when that token names another issuer or subject than the session; and a
  * token beyond every default parser limit read, not refused.
@@ -575,6 +577,9 @@ class SessionRefreshCoordinatorTest {
 
             assertEquals(SessionRefreshOutcome.REFRESHED, coordinator.refreshIfDue(handle));
             assertEquals(before, binding.resolve(handle).orElseThrow().sessionRecord());
+            // A write would hold the rebuilt record, an equal but distinct instance
+            assertSame(before, binding.resolve(handle).orElseThrow().sessionRecord(),
+                    "the held record instance is still the one bound, so nothing was written");
         }
 
         @Test
@@ -758,6 +763,23 @@ class SessionRefreshCoordinatorTest {
 
             assertEquals(SessionRefreshOutcome.GONE, coordinator.refreshIfDue(handle));
             assertEquals(List.of(SessionEndCause.LOGOUT), causes(), "only the logout ended the session");
+        }
+
+        @Test
+        @DisplayName("Should report NOT_REFRESHABLE, not GONE, when the token store drops a live session's entry in flight")
+        void shouldReportNotRefreshableWhenEntryDroppedInFlight() {
+            SessionHandle handle = sessionHolding(null);
+            String sessionId = binding.internalSessionIdOf(binding.resolve(handle).orElseThrow()).orElseThrow();
+            refreshFlow.respondWith(null);
+            refreshFlow.duringExchange(() -> tokenStore.remove(sessionId));
+
+            SessionRefreshOutcome outcome = coordinator.refreshIfDue(handle);
+
+            assertAll("the session is live, so it is not gone",
+                    () -> assertEquals(SessionRefreshOutcome.NOT_REFRESHABLE, outcome),
+                    () -> assertTrue(binding.resolve(handle).isPresent(), "the handle still resolves"),
+                    () -> assertEquals(List.of(), causes(), "no session ended"),
+                    () -> assertEquals(0, coordinator.backOffEntries(), "no back-off is kept"));
         }
 
         @Test

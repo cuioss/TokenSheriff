@@ -24,9 +24,11 @@ package de.cuioss.sheriff.token.session;
 public enum SessionRefreshOutcome {
 
     /**
-     * The session's tokens were refreshed; the handle is unchanged. When the refresh carried a new ID token,
-     * the session's record was rebuilt from it and written through {@link SessionBinding#persist} — unless
-     * another write replaced the record while the refresh was in flight: {@code persist} then reports
+     * The engine returned a bundle: the refreshed one or, when a newer grant was stored while the exchange
+     * was in flight, that grant's bundle. The handle is unchanged. When the returned bundle carries an ID
+     * token other than the one held before, the session's record was rebuilt from it; a rebuilt record equal
+     * to the held one is not written, and any other is written through {@link SessionBinding#persist} —
+     * unless another write replaced the record since the session was resolved: {@code persist} then reports
      * {@link PersistOutcome#SUPERSEDED}, nothing is written, and the session keeps that newer record, with
      * the claims it carries, until a later refresh brings another ID token.
      */
@@ -40,10 +42,16 @@ public enum SessionRefreshOutcome {
 
     /**
      * The session holds no tokens, no refresh token, or a sender-constrained (DPoP) bundle, which is
-     * excluded from refresh (ADR-0033 Q9); nothing was sent.
+     * excluded from refresh (ADR-0033 Q9); nothing was sent. Also reported when the engine returned no
+     * bundle while the handle still names the session — a bundle without a refresh token was stored, or the
+     * token store dropped its entry, after the coordinator read it; a token request may then have been sent.
      */
     NOT_REFRESHABLE,
 
-    /** The handle names no live session, or the session ended while the refresh was in flight. */
+    /**
+     * The handle names no live session: it named none when the call looked the session up, the session
+     * ended before its rebuilt record was written, or the engine returned no bundle and the handle no longer
+     * resolves.
+     */
     GONE
 }

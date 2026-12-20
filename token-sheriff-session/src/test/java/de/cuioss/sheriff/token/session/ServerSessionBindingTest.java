@@ -53,11 +53,15 @@ import static org.junit.jupiter.api.Assertions.*;
  * Pins the {@link ServerSessionBinding} ({@code SESSION-1}, {@code SESSION-3}): an opaque handle distinct
  * from the internal id that keys the tokens; the total bound refused, also under concurrent binds; the
  * {@code persist} outcomes WRITTEN, GONE and SUPERSEDED, of which a recorded access and a record-keeping
- * re-issue cause none; re-issue keeping the session's identity; every end path clearing the session's
- * {@code TokenStore} entry; a token write for an ended session refused; and the boot messages.
+ * re-issue cause none; re-issue keeping the session's identity; the session's {@code TokenStore} entry
+ * cleared by {@code end}, by {@code endAll}, by the per-subject bound and by an {@code end} that evicts an
+ * expired session, and a failed clear thrown by {@code end} and only logged by {@code endAll}; a token
+ * write refused for an ended or expired session and under a retired handle; and the boot messages.
  * <p>
  * Re-authored behavioural pins of API Sheriff's binding test, without its cookie codec and scope fixtures.
- * Deadlines are pinned by {@link SessionDeadlineTest}; the clock here is fixed.
+ * Deadlines are pinned by {@link SessionDeadlineTest}. Most tests here run on a fixed clock; those that
+ * move time, or place a re-issue between two reads of one call, run on a mutable, sequenced or hooked
+ * clock.
  */
 @EnableTestLogger
 @DisplayName("ServerSessionBinding")

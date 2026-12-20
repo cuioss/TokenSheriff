@@ -61,9 +61,10 @@ import java.util.function.Supplier;
  * {@link IllegalArgumentException} before anything is written or ended. Another subject gets a session
  * through {@link #create} only, so no write that keeps a session ends a session of another subject.
  * <p>
- * <strong>Bounds.</strong> A {@link #create} applies the per-subject bound first: it drops the subject's
- * expired sessions, then ends the subject's oldest live sessions — oldest by creation order, whatever
- * their last access — until the new session fits. Only then does it apply the total bound: at the bound
+ * <strong>Bounds.</strong> A {@link #create} applies the per-subject bound first: when the subject already
+ * holds its bound of sessions, it drops the subject's expired sessions, then ends the subject's oldest live
+ * sessions — oldest by creation order, whatever their last access — until the new session fits. Below the
+ * bound nothing of the subject is dropped. Only then does it apply the total bound: at the bound
  * it sweeps expired sessions once and re-tests, and only a store still full of live sessions refuses
  * with {@link SessionCapacityExceededException}. A subject at its own bound is therefore admitted at a full
  * store (its oldest session ends), while a subject below its bound at a full store of live sessions is
@@ -225,9 +226,9 @@ public final class InMemorySessionStore {
     }
 
     /**
-     * Makes room for one more session of the subject: drops the subject's expired sessions, then ends its
-     * oldest live sessions by creation order until it holds fewer than the per-subject bound. Callers hold
-     * the store monitor.
+     * Makes room for one more session of the subject. Does nothing while the subject holds fewer sessions
+     * than the per-subject bound; otherwise drops the subject's expired sessions, then ends its oldest live
+     * sessions by creation order until it holds fewer than the bound. Callers hold the store monitor.
      */
     private void endOldestSessionsOf(IndexKey subject, Instant now) {
         Set<String> internalIds = bySub.get(subject);

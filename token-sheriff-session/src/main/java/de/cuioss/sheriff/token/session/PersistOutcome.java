@@ -35,9 +35,10 @@ public enum PersistOutcome {
     GONE,
 
     /**
-     * The session lives on, but a {@link SessionBinding#reissue(ResolvedSession, SessionRecord) reissue}
-     * replaced its record since the caller resolved it. Nothing was written, the later record stays, and
-     * the caller must not end the session.
+     * The session lives on, but another write — a {@link SessionBinding#persist(ResolvedSession, SessionRecord)
+     * persist} or a {@link SessionBinding#reissue(ResolvedSession, SessionRecord) reissue} — replaced its
+     * record since the caller resolved it. Nothing was written, the later record stays, and the caller must
+     * not end the session.
      */
     SUPERSEDED
 }

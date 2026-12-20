@@ -14,8 +14,9 @@
     <description>Opt-in, framework-neutral session layer above the Token-Sheriff client engine
         (ADR-0033): an immutable session record without raw tokens, a re-issuable random handle, a
         per-process store bounded in total and per subject, absolute and idle deadlines, and bind/persist
-        semantics behind a server-mode binding seam. Tokens stay in the client engine's
-        TokenLifecycleManager. Pure Java, no framework dependency.
+        semantics behind a server-mode binding seam; login replacement, token refresh through the engine,
+        RP-initiated and back-channel logout, and a session-ended event naming the cause of every end.
+        Tokens stay in the client engine's TokenLifecycleManager. Pure Java, no framework dependency.
     </description>
 
     <properties>

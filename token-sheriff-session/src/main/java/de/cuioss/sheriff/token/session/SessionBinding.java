@@ -39,11 +39,13 @@ import java.util.Optional;
  * (creation plus the configured lifetime) and its idle deadline (last recorded access plus the idle
  * timeout). {@link #resolve} enforces both and extends neither; only {@link #recordAccess} moves the idle
  * deadline, and nothing moves the absolute one. An expired session is evicted, with cause
- * {@link SessionEndCause#EXPIRY}, by whichever operation finds it: {@link #resolve}, {@link #recordAccess},
- * {@link #persist}, {@link #reissue}, the lookup of {@link #end}, {@link #bindReplacing} and
- * {@link #storeTokens}, the bounds of {@link #bind} — its per-subject bound drops the subject's expired
- * sessions, and at the total bound it sweeps once — and {@link #sweep}, which the caller schedules. Its end
- * is therefore announced on the thread of that operation, an ordinary request or write thread included.
+ * {@link SessionEndCause#EXPIRY}, by these operations when they find it: {@link #resolve},
+ * {@link #recordAccess}, {@link #persist}, {@link #reissue}, the lookup of {@link #end}, {@link #bindReplacing}
+ * and {@link #storeTokens}, the bounds of {@link #bind} — at the subject's bound it drops the subject's
+ * expired sessions, and at the total bound it sweeps once — and {@link #sweep}, which the caller schedules.
+ * Its end is therefore announced on the thread of that operation, an ordinary request or write thread
+ * included. {@link #endAll} and a refresh that ends the session check no deadline: an expired session still
+ * held that they end carries {@link SessionEndCause#BACK_CHANNEL} or {@link SessionEndCause#REFRESH}.
  * <p>
  * <strong>Token custody.</strong> The session's tokens stay in the client engine's
  * {@code TokenLifecycleManager}, keyed by an internal session id that never leaves the binding (ADR-0033
@@ -64,13 +66,14 @@ public interface SessionBinding {
     /**
      * Creates a session for {@code sessionRecord} and returns the handle the browser presents from now on.
      * <p>
-     * When the subject already holds its per-subject bound of live sessions, its oldest session by
-     * creation order ends. At the total bound the binding sweeps expired sessions once and refuses when the
-     * store is still full; it never ends another subject's live session to make room.
+     * When the subject already holds its per-subject bound of sessions, its expired sessions are dropped,
+     * then its oldest live sessions by creation order end until it holds fewer than the bound. At the total
+     * bound the binding sweeps the expired sessions of every subject once and refuses when the store is
+     * still full; it never ends another subject's live session to make room.
      *
      * @param sessionRecord the identity the login established, never {@code null}
      * @return the new session's handle
-     * @throws SessionCapacityExceededException if the process holds its total bound of live sessions
+     * @throws SessionCapacityExceededException if this binding holds its total bound of live sessions
      */
     SessionHandle bind(SessionRecord sessionRecord);
 
@@ -89,7 +92,7 @@ public interface SessionBinding {
      * @param presented     the handle the browser presented with the login, never {@code null}
      * @param sessionRecord the identity the login established, never {@code null}
      * @return the new session's handle
-     * @throws SessionCapacityExceededException if the process holds its total bound of live sessions; the
+     * @throws SessionCapacityExceededException if this binding holds its total bound of live sessions; the
      *                                          replaced session has ended then all the same
      */
     SessionHandle bindReplacing(SessionHandle presented, SessionRecord sessionRecord);

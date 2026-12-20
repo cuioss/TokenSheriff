@@ -37,10 +37,12 @@ public enum SessionEndCause {
     BACK_CHANNEL,
 
     /**
-     * The session reached its absolute or its idle deadline and was evicted: lazily, by the operation that
-     * found it expired; by {@link SessionBinding#sweep()}; by the sweep a new session runs at the total
-     * bound; or by the per-subject bound step of a new session, which drops the subject's expired sessions
-     * first.
+     * The session reached its absolute or its idle deadline and was evicted: lazily, by a lookup, an access
+     * or a keeping write that found it expired; by {@link SessionBinding#sweep()}; by the sweep a new session
+     * runs at the total bound; or by the per-subject bound step of a new session, which, when the subject
+     * holds its bound, drops the subject's expired sessions first. {@link SessionBinding#endAll} and a
+     * refresh that ends the session check no deadline: an expired session they end carries
+     * {@link #BACK_CHANNEL} or {@link #REFRESH}.
      */
     EXPIRY,
 
