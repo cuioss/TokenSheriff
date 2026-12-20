@@ -17,7 +17,8 @@
  * Root package of the opt-in, framework-neutral Token-Sheriff <em>session</em> layer.
  * <p>
  * The module sits above the client engine ({@code token-sheriff-client}) and implements the session
- * requirements SESSION-1 to SESSION-7 decided in
+ * requirements SESSION-1 to SESSION-7, which {@code doc/session/requirements.adoc} defines; the design
+ * they follow was decided in
  * {@code doc/adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc}:
  * <ul>
  *   <li>SESSION-1 — an immutable session record that holds no raw token and whose {@code iss} and

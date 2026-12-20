@@ -58,7 +58,8 @@ import java.util.function.Supplier;
  * <p>
  * <strong>Time.</strong> Every deadline is evaluated against the injected {@link Clock}. {@link #resolve}
  * renews nothing; only {@link #recordAccess} moves the idle deadline, forward only; nothing moves the
- * absolute deadline. Expired sessions are evicted lazily and by {@link #sweep}.
+ * absolute deadline. Expired sessions are evicted lazily, by every operation that finds one (see
+ * {@link SessionBinding}), and by {@link #sweep}.
  * <p>
  * <strong>Token writes are ordered against session end.</strong> Tokens for a session are written on two
  * paths. {@code TokenLifecycleManager.store} writes unconditionally, so a new grant is written only through
@@ -401,8 +402,8 @@ public final class ServerSessionBinding implements SessionBinding {
      * Whether the session's access token is inside the engine's proactive-refresh window now.
      *
      * @param internalSessionId the internal id of the session
-     * @return {@code true} when the engine would refresh it; {@code false} when it holds no token or its
-     *         expiry is unknown
+     * @return {@code true} when the engine would refresh it, which includes a token whose expiry is
+     *         unknown: the engine treats it as always due; {@code false} when it holds no token
      */
     boolean refreshDue(String internalSessionId) {
         return tokenCustody.needsRefresh(internalSessionId, clock.instant());

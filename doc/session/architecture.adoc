@@ -399,7 +399,11 @@ action under a session lock — an end by handle, or an eviction found by a re-i
 collected on the ending thread and published once that thread has released the lock; every other end
 is published as soon as its clear returns. A listener therefore runs outside the store monitor and
 holds no session lock, and it may call back into the binding without opening a lock cycle. It runs on
-the thread whose operation ended the session, so a slow listener delays that operation's caller.
+the thread whose operation ended the session, so a slow listener delays that operation's caller. When
+one call ends several sessions — `endAll`, a sweep, the bounds of a creation — each session is cleared
+and published before the next one is cleared, so a slow listener also delays clearing the tokens of the
+other sessions that call ended; they are already removed from the store. A listener should return
+quickly (xref:requirements.adoc#SESSION-7[SESSION-7]).
 
 *Isolation.* Each listener call runs as a `FutureTask` on the ending thread, so whatever it throws — a
 `RuntimeException`, an `Error` or an undeclared checked exception — is held by the task. It is logged as
@@ -471,9 +475,9 @@ initialisation cannot capture a seeded generator.
   per-package slices of the module are free of cycles as well.
 * *Direction*: the client engine never depends on the session module (`ClientArchitectureTest`), and
   neither do validation and commons (`SessionDependencyDirectionTest`).
-* *Coverage*: a JaCoCo `CLASS` rule over `internal.InMemorySessionStore`, `ServerSessionBinding`,
-  `SessionHandle`, `SessionRefreshCoordinator` and `SessionLogout` at `BRANCH >= 0.80` and
-  `INSTRUCTION >= 0.90`
+* *Coverage*: a JaCoCo `CLASS` rule over `internal.InMemorySessionStore`, `internal.SessionEntry`,
+  `ServerSessionBinding` and its nested classes `TokenCustody` and `ClearCapture`, `SessionHandle`,
+  `SessionRefreshCoordinator` and `SessionLogout` at `BRANCH >= 0.80` and `INSTRUCTION >= 0.90`
   (xref:../adr/0003-Scope_refresh-path_coverage_gates_by_class_granularity_not_module-wide_threshold.adoc[ADR-0003]).
 
 == See also

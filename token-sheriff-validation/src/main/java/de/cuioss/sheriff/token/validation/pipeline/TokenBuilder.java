@@ -144,13 +144,14 @@ public class TokenBuilder {
     /**
      * Maps the claims of a decoded JWT without building a token content object.
      * <p>
-     * Uses the same claim mappers as {@link #createIdToken(DecodedJwt)}, including the strict
-     * string guard on {@code sub} and the plain-string fallback for unknown claims, with its one
-     * exception: an {@code amr} claim no mapper is configured for whose value is a JSON array of
-     * strings only is returned as a
-     * {@link de.cuioss.sheriff.token.validation.domain.claim.ClaimValueType#STRING_LIST} claim value,
-     * not a plain string. No claim is validated: expiry, audience and every other claim rule are left
-     * to the caller.
+     * Maps every claim exactly as {@link #createIdToken(DecodedJwt)} and
+     * {@link #createAccessToken(DecodedJwt)} do: with the same claim mappers, including the strict
+     * string guard on {@code sub}, and the same fallback for a claim no mapper is configured for. That
+     * fallback keeps such a claim as a plain string, except an {@code amr} claim whose value is a JSON
+     * array of strings only, which it maps to a
+     * {@link de.cuioss.sheriff.token.validation.domain.claim.ClaimValueType#STRING_LIST} claim value —
+     * in this method and in both create methods alike. No claim is validated: expiry, audience and
+     * every other claim rule are left to the caller.
      *
      * @param decodedJwt the decoded JWT
      * @return an unmodifiable map of claim names to mapped claim values, empty for an empty body

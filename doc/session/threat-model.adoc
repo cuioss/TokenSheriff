@@ -206,7 +206,8 @@ threat depends on them and does not restate them.
   because the identity provider has already ended its session; whether the provider also invalidated
   the tokens is the provider's decision.
 * *A refresh ended by the module revokes nothing.* When the engine has accepted a refresh but its new
-  ID token's claims cannot be read, or that token names another issuer or subject than the session,
+  ID token's claims cannot be read, or that token lacks `iss` or `sub` or names another issuer or
+  subject than the session,
   `SessionRefreshCoordinator` ends the session with the cause `REFRESH`. The freshly issued tokens are
   cleared locally only: nothing is revoked, so the new refresh token stays live at the authorization
   server until it expires there or the server invalidates it.
@@ -214,9 +215,22 @@ threat depends on them and does not restate them.
   sender-constrained bundle and makes no token request, so such a session lives on its current access
   token until that expires; a fresh one comes from a new login or from a refresh the consumer drives
   outside this module.
-* *A slow listener delays the ending caller.* Listeners run on the thread whose operation ended the
-  session; a listener that blocks holds up that logout, login, sweep or refresh, though not the end
-  itself, which has already happened.
+* *A slow listener delays the ending caller and the clearing of other sessions' tokens.* Listeners run
+  on the thread whose operation ended the session; a listener that blocks holds up that logout, login,
+  sweep, refresh or request, though not the end itself, which has already happened. When one call ends
+  several sessions — a back-channel logout of a subject with several sessions, a sweep, the bounds of a
+  login — each session's tokens are cleared and its event published before the next session's tokens
+  are cleared. A listener that blocks while the first event is published therefore leaves the other
+  sessions of that call already removed and unreachable through any handle, but their access and refresh
+  tokens in the `TokenStore` until it returns, and indefinitely if it never does. A listener should
+  return quickly (xref:requirements.adoc#SESSION-7[SESSION-7]).
+* *The claim types of an encrypted ID token are not checked.* For a signed refreshed ID token,
+  `SessionRefreshCoordinator` reads the JSON type of `sid`, `acr` and `amr` from the token body and
+  refuses a value of the wrong type. The body of an encrypted ID token (JWE) is not readable in the
+  module, so for such a token the claims are taken as the validation pipeline mapped them: a `sid` or
+  `acr` that is a number, boolean, array or object is written into the session as the text of its value,
+  and an `amr` that is neither a string nor an array of strings as a one-element list of that text. A `sid` written that way also keys the `(iss, sid)` index a
+  back-channel logout selects sessions by (xref:requirements.adoc#SESSION-5[SESSION-5]).
 * *A failed clear leaves tokens unreachable but present.* If `revokeAndClear` throws — a
   `RuntimeException`, an `Error` or an undeclared checked exception of a custom `TokenStore` — the session has
   ended and no handle reaches its tokens, but a custom `TokenStore` may still hold them. The failure

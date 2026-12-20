@@ -38,8 +38,12 @@ import java.util.Optional;
  * <strong>Two deadlines.</strong> A session expires at or after the earlier of its absolute deadline
  * (creation plus the configured lifetime) and its idle deadline (last recorded access plus the idle
  * timeout). {@link #resolve} enforces both and extends neither; only {@link #recordAccess} moves the idle
- * deadline, and nothing moves the absolute one. Expired sessions are evicted lazily when they are resolved
- * and by {@link #sweep}, which the caller schedules.
+ * deadline, and nothing moves the absolute one. An expired session is evicted, with cause
+ * {@link SessionEndCause#EXPIRY}, by whichever operation finds it: {@link #resolve}, {@link #recordAccess},
+ * {@link #persist}, {@link #reissue}, the lookup of {@link #end}, {@link #bindReplacing} and
+ * {@link #storeTokens}, the bounds of {@link #bind} — its per-subject bound drops the subject's expired
+ * sessions, and at the total bound it sweeps once — and {@link #sweep}, which the caller schedules. Its end
+ * is therefore announced on the thread of that operation, an ordinary request or write thread included.
  * <p>
  * <strong>Token custody.</strong> The session's tokens stay in the client engine's
  * {@code TokenLifecycleManager}, keyed by an internal session id that never leaves the binding (ADR-0033

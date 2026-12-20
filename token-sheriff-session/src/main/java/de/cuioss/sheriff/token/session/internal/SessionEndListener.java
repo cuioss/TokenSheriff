@@ -35,7 +35,13 @@ import de.cuioss.sheriff.token.session.SessionEndCause;
  * of its own, which reports the sessions it ends itself before it returns. The binding's implementation
  * does so when a session-ended listener it publishes to calls back into the binding. An implementation must
  * not throw: the store reports the remaining sessions of the operation after this one, and a throw would
- * leave them unreported. The thread is the one serving a login, a logout or a sweep.
+ * leave them unreported. The thread is the one whose operation ended the session: a login
+ * ({@link InMemorySessionStore#create} and its bounds), a logout or a refresh that ends the session
+ * ({@link InMemorySessionStore#end}), a back-channel logout ({@link InMemorySessionStore#endAll}), a sweep,
+ * and every lookup or write that finds the session expired — {@link InMemorySessionStore#resolve},
+ * {@link InMemorySessionStore#recordAccess}, {@link InMemorySessionStore#replaceIfCurrent} and
+ * {@link InMemorySessionStore#reissue} — which run on ordinary request threads. Blocking work in an
+ * implementation therefore delays every request that finds an expired session.
  *
  * @since 1.0
  */

@@ -33,7 +33,15 @@ package de.cuioss.sheriff.token.session;
  * or a checked exception thrown undeclared — is logged as {@code TokenSheriffSession-102} with the
  * listener's and the failure's class names only; the next listener is still called, every other session
  * the operation ended is still cleared and announced, and the result of the operation that ended the
- * session is unaffected. The listener runs on the caller's thread, so a slow listener delays that caller.
+ * session is unaffected.
+ * <p>
+ * <strong>Return quickly.</strong> The listener runs on the ending thread, so a slow listener delays that
+ * caller. When one call ends several sessions — a back-channel logout, a sweep, the bounds of a login — each
+ * session's tokens are cleared and its event published before the tokens of the next session are cleared.
+ * A slow listener therefore also delays clearing the tokens of the other sessions the same call ended: they
+ * are already removed from the session store and no handle resolves them, but their tokens stay in the
+ * token store until the listener returns. A listener should return quickly and hand slow work, such as a
+ * remote audit call, to a thread of its own.
  *
  * @since 1.0
  */

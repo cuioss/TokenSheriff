@@ -92,7 +92,9 @@ accesses. An expired session MUST be evicted when it is next resolved or accesse
 caller schedules; either way its tokens are cleared.
 
 The defaults follow ADR-0033 Q4: an absolute lifetime of 1 hour and an idle timeout of 30 minutes.
-Both are configurable; a non-positive value, or an idle timeout longer than the lifetime, is refused.
+Both are configurable; a non-positive value, a lifetime or idle timeout longer than
+`SessionConfiguration.MAX_DURATION` (the span from the epoch to `Instant.MAX`), or an idle timeout longer
+than the lifetime, is refused.
 
 * Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q4, Q11 (a poll never renews the idle deadline).
 
@@ -241,8 +243,8 @@ bound, and by the per-subject bound step dropping the subject's expired sessions
 (xref:#SESSION-2[SESSION-2])
 | `BOUND` | a live session ended by the per-subject bound of a new session (xref:#SESSION-1[SESSION-1])
 | `REPLACED_BY_LOGIN` | a login that replaces the presented session (xref:#SESSION-4[SESSION-4])
-| `REFRESH` | a refresh that removed the session's tokens, or whose new ID token's claims could not be read
-or named another issuer or subject than the session (xref:#SESSION-5[SESSION-5])
+| `REFRESH` | a refresh that removed the session's tokens, or whose new ID token's claims could not be read,
+lacked `iss` or `sub`, or named another issuer or subject than the session (xref:#SESSION-5[SESSION-5])
 |===
 
 A write that keeps the session — `persist`, `reissue` or a recorded access — is not an end and publishes
@@ -254,8 +256,12 @@ store monitor and after that thread has released every session lock, so a listen
 binding. Each call MUST be isolated: whatever a listener throws — a `RuntimeException`, an `Error` or a
 checked exception thrown undeclared — is logged as `TokenSheriffSession-102` with the listener's and the
 failure's class names only, the next listener is still called, every other session the operation ended is
-still cleared and announced, and the result of the ending operation is unaffected. A listener runs on the caller's
-thread, so a slow listener delays that caller.
+still cleared and announced, and the result of the ending operation is unaffected. A listener runs on the
+ending thread, so a slow listener delays that caller. When one call ends several sessions — a back-channel
+logout, a sweep, the bounds of a login — each session's tokens are cleared and its event published before
+the tokens of the next session are cleared, so a slow listener also delays clearing the tokens of the other
+sessions the same call ended: they no longer resolve, but their tokens stay in the token store until the
+listener returns. A listener SHOULD therefore return quickly.
 
 The reference MUST tell apart the sessions of one `ServerSessionBinding` without exposing a secret: it is
 the value `ResolvedSession.sessionReference()` returned for the session while it lived — its position in the
