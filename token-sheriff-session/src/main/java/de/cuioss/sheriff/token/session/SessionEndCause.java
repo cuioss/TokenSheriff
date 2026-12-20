@@ -53,6 +53,9 @@ public enum SessionEndCause {
     /** The session the browser presented was ended by a new login, which then bound a new session. */
     REPLACED_BY_LOGIN,
 
-    /** A refused token refresh had removed the session's tokens, so the session was ended with them. */
+    /**
+     * A token refresh ended the session: a refused refresh had removed the session's tokens, or the refresh
+     * succeeded and the claims of its new ID token could not be read.
+     */
     REFRESH
 }

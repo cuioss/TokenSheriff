@@ -180,8 +180,9 @@ logged; otherwise a back-off is recorded. Either way the refusal is rethrown unc
 
 The back-off map MUST be keyed by internal session id and bounded: 5 seconds per entry and at most
 10,000 entries. At the bound, entries whose back-off has passed are dropped first; a failure that still
-finds the map full is not recorded. A successful refresh and an ended session remove the session's entry.
-The bound check, the purge and the insert are one step, so concurrent failures cannot take the map past
+finds the map full is not recorded. A successful refresh, and a refresh that ends the session or finds its
+tokens removed, MUST remove the session's entry. A session ended on another path MAY keep its entry: nothing
+reads it again, and it is dropped with the other passed entries at the bound. The bound check, the purge and the insert are one step, so concurrent failures cannot take the map past
 its bound.
 
 * Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q5, Q9, and its follow-up on the refresh disposition table.
@@ -225,7 +226,8 @@ bound, and by the per-subject bound step dropping the subject's expired sessions
 (xref:#SESSION-2[SESSION-2])
 | `BOUND` | a live session ended by the per-subject bound of a new session (xref:#SESSION-1[SESSION-1])
 | `REPLACED_BY_LOGIN` | a login that replaces the presented session (xref:#SESSION-4[SESSION-4])
-| `REFRESH` | a refresh that removed the session's tokens (xref:#SESSION-5[SESSION-5])
+| `REFRESH` | a refresh that removed the session's tokens, or whose new ID token's claims could not be read
+(xref:#SESSION-5[SESSION-5])
 |===
 
 A write that keeps the session — `persist`, `reissue` or a recorded access — is not an end and publishes

@@ -70,8 +70,10 @@ import java.util.Optional;
  * <strong>Bounded back-off.</strong> The back-off map is keyed by the internal session id and holds at most
  * {@value #MAX_BACK_OFF_ENTRIES} entries. At the cap, entries whose back-off has passed are dropped first; a
  * refusal that still finds the map full is not recorded, so the next call may refresh again. A successful
- * refresh and an ended session drop the session's entry. The bound check, the purge and the insert run as one
- * step under this coordinator's monitor, so concurrent refusals cannot take the map past its bound.
+ * refresh, and a refresh that ends the session or finds its tokens removed, drop the session's entry. A
+ * session ended on another path keeps its entry: nothing reads it again, and it is dropped with the other
+ * passed entries at the cap. The bound check, the purge and the insert run as one step under this
+ * coordinator's monitor, so concurrent refusals cannot take the map past its bound.
  * <p>
  * The class is thread-safe.
  *

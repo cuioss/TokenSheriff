@@ -317,8 +317,10 @@ the token and the session cannot be kept on claims nobody read; that failure is 
 
 *The back-off map is bounded.* It is keyed by internal id and holds at most 10,000 entries of 5 seconds
 each. At the cap, the entries whose back-off has passed are dropped first; a refusal that still finds
-the map full is not recorded, so the next call may refresh again. A successful refresh and an ended
-session drop the session's entry. The bound check, the purge and the insert run as one step under the
+the map full is not recorded, so the next call may refresh again. A successful refresh, and a refresh
+that ends the session or finds its tokens removed, drop the session's entry. A session ended on another
+path keeps its entry: nothing reads it again, and it is dropped with the other passed entries at the cap.
+The bound check, the purge and the insert run as one step under the
 coordinator's monitor, so concurrent refusals cannot take the map past its bound.
 
 `SessionArchitectureTest` holds the classification boundary: no class of the module depends on
