@@ -114,6 +114,9 @@ public final class SessionRefreshCoordinator {
     private static final String CLAIM_AMR = "amr";
     private static final String CLAIM_AUTH_TIME = "auth_time";
 
+    /** A compact JWE has five parts, so four separators (RFC 7516, section 3.1). */
+    private static final int JWE_SEPARATOR_COUNT = 4;
+
     /**
      * Decodes the body of a refreshed ID token the engine has already validated, to read the JSON type of a
      * claim. It neither logs nor counts a rejection, and it is immutable, so it is shared.
@@ -289,13 +292,13 @@ public final class SessionRefreshCoordinator {
      *                               subject than the session, or carries a claim that cannot be read — a
      *                               {@code sid} or {@code acr} that is not a JSON string, an {@code amr} that
      *                               is neither a JSON string nor an array of strings, an empty string, an
-     *                               unreadable {@code auth_time} — or its body cannot be decoded to tell; the
-     *                               message carries no claim value
+     *                               unreadable {@code auth_time} — or the body of a signed token cannot be decoded
+     *                               to tell; the message carries no claim value
      */
     static SessionRecord rebuild(SessionRecord current, IdTokenContent idToken) {
         Map<String, ClaimValue> claims = idToken.getClaims();
         requireSameEndUser(current, claims);
-        MapRepresentation body = needsJsonTypes(claims) ? jsonBody(idToken) : new MapRepresentation(Map.of());
+        Optional<MapRepresentation> body = needsJsonTypes(claims) ? jsonBody(idToken) : Optional.empty();
         return SessionRecord.builder()
                 .iss(current.iss())
                 .sub(current.sub())
@@ -322,16 +325,27 @@ public final class SessionRefreshCoordinator {
      * Decodes the body of the refreshed ID token, which the engine has already validated, to read the JSON
      * type of its claims. Nothing is validated again.
      *
-     * @throws IllegalStateException if the body cannot be decoded, for example of an encrypted ID token; the
-     *                               message names the rejection's event type, and the rejection, whose message
-     *                               may quote the body, is not attached
+     * @return the body, or empty for an encrypted ID token (a compact JWE, five parts): the module holds no
+     *         decryption key, so the claims of such a token are read as the validation pipeline mapped them
+     * @throws IllegalStateException if the body of a signed token cannot be decoded; the message names the
+     *                               rejection's event type, and the rejection, whose message may quote the body,
+     *                               is not attached
      */
-    private static MapRepresentation jsonBody(IdTokenContent idToken) {
+    private static Optional<MapRepresentation> jsonBody(IdTokenContent idToken) {
+        String rawToken = idToken.getRawToken();
+        if (rawToken.chars().filter(character -> character == '.').count() == JWE_SEPARATOR_COUNT) {
+            return Optional.empty();
+        }
         try {
-            return BODY_DECODER.decodeOpaqueToken(idToken.getRawToken()).body();
+            return Optional.of(BODY_DECODER.decodeOpaqueToken(rawToken).body());
         } catch (TokenValidationException e) {
             throw new IllegalStateException("refreshed ID token body cannot be decoded: " + e.getEventType());
         }
+    }
+
+    /** Whether the body is known and the claim in it is not a JSON string. */
+    private static boolean showsNonString(Optional<MapRepresentation> body, String name) {
+        return body.filter(json -> json.getString(name).isEmpty()).isPresent();
     }
 
     /**
@@ -341,12 +355,12 @@ public final class SessionRefreshCoordinator {
      * @throws IllegalStateException if the claim is not a JSON string, or is empty; the message carries no
      *                               claim value
      */
-    private static Optional<String> jsonStringClaim(Map<String, ClaimValue> claims, MapRepresentation body,
-            String name) {
+    private static Optional<String> jsonStringClaim(Map<String, ClaimValue> claims,
+            Optional<MapRepresentation> body, String name) {
         if (!claims.containsKey(name)) {
             return Optional.empty();
         }
-        if (body.getString(name).isEmpty()) {
+        if (showsNonString(body, name)) {
             throw new IllegalStateException("refreshed ID token carries a '" + name + "' claim that is not a string");
         }
         return stringClaim(claims, name);
@@ -385,8 +399,8 @@ public final class SessionRefreshCoordinator {
      * @throws IllegalStateException if the claim is neither, for example an array with a non-string element,
      *                               or is an empty string; the message carries no claim value
      */
-    private static Optional<List<String>> listClaim(Map<String, ClaimValue> claims, MapRepresentation body,
-            String name) {
+    private static Optional<List<String>> listClaim(Map<String, ClaimValue> claims,
+            Optional<MapRepresentation> body, String name) {
         ClaimValue claim = claims.get(name);
         if (claim == null) {
             return Optional.empty();
@@ -394,7 +408,7 @@ public final class SessionRefreshCoordinator {
         if (claim.getType() == ClaimValueType.STRING_LIST) {
             return Optional.of(List.copyOf(claim.getAsList()));
         }
-        if (body.getString(name).isEmpty()) {
+        if (showsNonString(body, name)) {
             throw new IllegalStateException(
                     "refreshed ID token carries a '" + name + "' claim that is neither a string nor an array of strings");
         }

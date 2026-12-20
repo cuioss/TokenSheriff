@@ -179,11 +179,12 @@ a number or lies outside the range of an instant (a NumericDate with a fraction 
 read, its fraction dropped, and a value with no integer digit is 0; no exponent is expanded) — or the
 token names another end-user, nothing is written: the session MUST be ended with the cause `REFRESH`,
 `TokenSheriffSession-3` is logged, and the failure is rethrown, its message naming no claim value. The
-validation pipeline keeps a claim no mapper maps as the text of its value, so the JSON type of `sid`, `acr`
-and `amr` MUST be read from the body of the already validated token; an `amr` already mapped to a list — a
-JSON array of strings, or the list a configured claim mapper produced — is taken as it is, and a JSON `null`
-claim is absent. When the token carries such a claim and its body cannot be decoded to read that type — an
-encrypted ID token, for one — its claims cannot be read either.
+validation pipeline keeps a claim no mapper maps as the text of its value, so for a signed ID token the
+JSON type of `sid`, `acr` and `amr` MUST be read from the body of the already validated token; an `amr`
+already mapped to a list — a JSON array of strings, or the list a configured claim mapper produced — is
+taken as it is, and a JSON `null` claim is absent. When the body of a signed token cannot be decoded to read
+that type, its claims cannot be read either. The module holds no decryption key, so for an encrypted ID
+token (JWE) the JSON type is not checked: its claims are read as the validation pipeline mapped them.
 
 On a refused refresh, the module MUST observe the engine's result through the session's `TokenStore`
 entry: when the entry is gone, the session is ended with the cause `REFRESH` and `TokenSheriffSession-3` is

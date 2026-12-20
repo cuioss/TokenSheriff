@@ -400,6 +400,21 @@ class SessionRefreshCoordinatorTest {
         }
 
         @Test
+        @DisplayName("Should read the claims of an encrypted ID token as the pipeline mapped them")
+        void shouldReadClaimsOfEncryptedToken() {
+            String jsonBody = endUserBody("\"sid\":\"sid-refreshed\",\"acr\":\"acr-refreshed\",\"amr\":\"otp\"");
+            IdTokenContent encrypted = new IdTokenContent(pipelineClaims(jsonBody),
+                    "header.key.initVector.cipherText.authTag");
+
+            SessionRecord rebuilt = SessionRefreshCoordinator.rebuild(loginRecord("sub1"), encrypted);
+
+            assertAll("an encrypted token is not refused for a type it does not show",
+                    () -> assertEquals("sid-refreshed", rebuilt.sid()),
+                    () -> assertEquals("acr-refreshed", rebuilt.acr()),
+                    () -> assertEquals(List.of("otp"), rebuilt.amr()));
+        }
+
+        @Test
         @DisplayName("Should refuse an amr that is neither a JSON string nor an array of strings")
         void shouldRefuseNonConformingAmr() {
             SessionRecord login = loginRecord("sub1");
