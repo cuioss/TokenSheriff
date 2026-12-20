@@ -117,8 +117,8 @@ class SessionWriteIntegrityTest {
     }
 
     static Stream<Arguments> identityChanges() {
-        Write persist = (binding, basis, replacement) -> binding.persist(basis, replacement);
-        Write reissue = (binding, basis, replacement) -> binding.reissue(basis, replacement);
+        Write persist = SessionBinding::persist;
+        Write reissue = SessionBinding::reissue;
         SessionRecord otherSubject = sessionRecord(ISS, "sub-target", null);
         SessionRecord otherIssuer = sessionRecord(OTHER_ISS, "sub-mover", null);
         return Stream.of(

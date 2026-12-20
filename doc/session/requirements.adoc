@@ -58,9 +58,11 @@ the module. A handle MAY be re-issued: the session keeps its internal id, its to
 order, and the previous handle resolves nothing.
 
 A session's `iss` and `sub` MUST be fixed for its life. A write that keeps a session (`persist` or
-`reissue`, xref:#SESSION-3[SESSION-3]) MUST refuse a replacement record that carries another `iss` or
-`sub` with an `IllegalArgumentException`, before anything is written or ended; another subject gets a
-session through `bind` only. No keeping write therefore ends a session of another subject.
+`reissue`, xref:#SESSION-3[SESSION-3]) to a live session MUST refuse a replacement record that carries
+another `iss` or `sub` with an `IllegalArgumentException`, before anything is written or ended; another
+subject gets a session through `bind` only. Expiry is evaluated first: a write to an expired session
+evicts it and reports it gone, without comparing identities. No keeping write therefore ends a session of
+another subject.
 
 The store MUST be bounded in total and per subject, and MUST answer lookups by `(iss, sid)` and by
 `(iss, sub)`, the two selections of a back-channel logout. A new session first applies the
@@ -115,7 +117,7 @@ step, and only while the stored record still equals the record the caller resolv
 still carries the handle the caller resolved it under. A basis whose record a `persist` or another
 re-issue replaced since the resolve, and a snapshot taken under a handle a later re-issue retired —
 also when that re-issue kept the record — re-issue nothing: the call returns empty and registers no
-handle. `persist` and `reissue` both refuse a replacement that changes `iss` or `sub`
+handle. `persist` and `reissue` both refuse a replacement that changes the `iss` or `sub` of a live session
 (xref:#SESSION-1[SESSION-1]).
 
 Every way a session ends — an explicit end, a back-channel logout selection, expiry, the sweep, the

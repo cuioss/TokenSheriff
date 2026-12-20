@@ -79,7 +79,8 @@ threat depends on them and does not restate them.
 | A subject holds at most its per-subject bound (default 10) of live sessions; a new session of a
   subject at that bound first drops the subject's expired sessions, then ends the subject's live
   session created first, logged as `TokenSheriffSession-2`, and clears its tokens. A session's `iss` and `sub` are
-  fixed for its life: `persist` and `reissue` refuse a replacement that changes either, so no
+  fixed for its life: `persist` and `reissue` refuse a replacement that changes either on a live session
+  and write nothing for an expired one, so no
   keeping write moves a session into another subject and takes that subject's bound. That is what
   keeps the guarantee true that no live session of another subject is ended for it; only the
   total-bound sweep reclaims other subjects' expired sessions.

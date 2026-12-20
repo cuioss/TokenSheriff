@@ -373,7 +373,7 @@ retired-handle snapshot, and a `persist` or re-issue that changes `iss` or `sub`
 |`InMemorySessionStoreTest` (the logout indexes, the total and per-subject bounds, handle re-issue
 and the end reports with their causes; `SESSION-1`, `SESSION-7`),
 `InMemorySessionStoreExpiryAndSubjectBoundTest` (a replace or re-issue of an expired session evicts it
-and writes nothing, and a replacement that changes the issuer or subject is refused with
+and writes nothing, and a replacement that changes the issuer or subject of a live session is refused with
 `IllegalArgumentException` before anything is written or ended; `SESSION-1`, `SESSION-3`),
 `InMemorySessionStoreCapacityAndDeadlineTest` (the absolute and idle deadlines saturated at
 `Instant.MAX`, with both bounds applied to a saturated creation; `SESSION-1`, `SESSION-2`),

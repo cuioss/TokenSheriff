@@ -38,9 +38,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * Pins the two writes that keep a session — {@link InMemorySessionStore#reissue} and
  * {@link InMemorySessionStore#replaceIfCurrent} — against the two rules they must not bypass:
  * a session expired at the caller's instant is gone (evicted and reported once, nothing written), and a
- * session's {@code iss} and {@code sub} are fixed for its life: a replacement that would move it to another
- * issuer or subject is refused with {@link IllegalArgumentException} before anything is written or ended,
- * so no such write can end a session of another subject ({@code SESSION-1}, {@code SESSION-3}).
+ * live session's {@code iss} and {@code sub} are fixed for its life: a replacement that would move it to
+ * another issuer or subject is refused with {@link IllegalArgumentException} before anything is written or
+ * ended, so no such write can end a session of another subject ({@code SESSION-1}, {@code SESSION-3}). The
+ * expiry rule applies first: a write to an expired session evicts it without comparing identities.
  * <p>
  * Every session is created at {@link #T0} unless a case needs a live one at {@link #EXPIRY}, which it
  * creates at {@link #LATER}. Every re-issue names the record the session was created with and
@@ -193,11 +194,12 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
             create("a1", "sub-a", T0);
             create("a2", "sub-a", T0);
             SessionHandle original = create("b1", "sub-b", LATER);
+            SessionRecord basis = sessionRecord("sub-b");
             SessionRecord otherSubject = sessionRecord("sub-a");
             SessionHandle refusedHandle = SessionHandle.generate(random);
 
-            assertThrows(IllegalArgumentException.class, () -> store.reissue("b1", sessionRecord("sub-b"),
-                    FIRST_GENERATION, otherSubject, refusedHandle, LATER));
+            assertThrows(IllegalArgumentException.class,
+                    () -> store.reissue("b1", basis, FIRST_GENERATION, otherSubject, refusedHandle, LATER));
 
             assertAll("refused re-issue",
                     () -> assertEquals(List.of("a1", "a2"), subjectSessions("sub-a"), "the target subject is intact"),
@@ -233,11 +235,12 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
             create("c1", "sub-c", T0);
             create("c2", "sub-c", LATER);
             create("b1", "sub-b", LATER);
+            SessionRecord basis = sessionRecord("sub-b");
             SessionRecord otherSubject = sessionRecord("sub-c");
             SessionHandle refusedHandle = SessionHandle.generate(random);
 
-            assertThrows(IllegalArgumentException.class, () -> store.reissue("b1", sessionRecord("sub-b"),
-                    FIRST_GENERATION, otherSubject, refusedHandle, EXPIRY));
+            assertThrows(IllegalArgumentException.class,
+                    () -> store.reissue("b1", basis, FIRST_GENERATION, otherSubject, refusedHandle, EXPIRY));
 
             assertAll("nothing evicted",
                     () -> assertTrue(store.isHeld("c1"), "the expired session of the other subject stays held"),
@@ -250,11 +253,12 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
         void shouldRefuseSubjectChangeBelowBound() {
             create("a1", "sub-a", T0);
             create("b1", "sub-b", LATER);
+            SessionRecord basis = sessionRecord("sub-b");
             SessionRecord otherSubject = sessionRecord("sub-a");
             SessionHandle refusedHandle = SessionHandle.generate(random);
 
-            assertThrows(IllegalArgumentException.class, () -> store.reissue("b1", sessionRecord("sub-b"),
-                    FIRST_GENERATION, otherSubject, refusedHandle, LATER));
+            assertThrows(IllegalArgumentException.class,
+                    () -> store.reissue("b1", basis, FIRST_GENERATION, otherSubject, refusedHandle, LATER));
 
             assertAll("refused below the bound",
                     () -> assertEquals(List.of("a1"), subjectSessions("sub-a")),

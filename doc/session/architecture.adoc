@@ -120,10 +120,11 @@ record whose `sid` differs is re-indexed, so a stale `sid` can no longer end the
 map is keyed by the SHA-256 digest of the handle, so a lookup never compares a presented handle byte by
 byte.
 
-*Fixed identity.* A session's `iss` and `sub` are fixed for its life. A replace or a re-issue whose
-replacement carries another `iss` or `sub` is refused with `IllegalArgumentException` before anything
-is written or ended, so the `(iss, sub)` key of a session never changes and no write that keeps a
-session ends a session of another subject. Another subject gets a session through `bind` only.
+*Fixed identity.* A session's `iss` and `sub` are fixed for its life. A replace or a re-issue of a live
+session whose replacement carries another `iss` or `sub` is refused with `IllegalArgumentException` before
+anything is written or ended, so the `(iss, sub)` key of a session never changes and no write that keeps a
+session ends a session of another subject. Expiry is evaluated first: a write to an expired session evicts
+it and reports it gone, without comparing identities. Another subject gets a session through `bind` only.
 
 *One monitor guards every operation.* Every bound check, sweep, insert, eviction, compare-and-set and
 index update runs inside one critical section, which closes the check-then-act windows between a
@@ -200,8 +201,9 @@ advances — must still equal the generation the basis was resolved under. A bas
 also when that re-issue kept the record, re-issue nothing: the call returns empty and registers no
 handle. Such a retired-handle snapshot can still `persist`, which compares the record only.
 
-Both keeping writes refuse a replacement that changes `iss` or `sub` with `IllegalArgumentException`,
-and a `ResolvedSession` another binding instance resolved is refused the same way.
+Both keeping writes refuse a replacement that changes the `iss` or `sub` of a live session with
+`IllegalArgumentException`, and a `ResolvedSession` another binding instance resolved is refused the same
+way.
 
 == Token custody
 

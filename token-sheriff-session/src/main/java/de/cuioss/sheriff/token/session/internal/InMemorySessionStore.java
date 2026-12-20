@@ -57,9 +57,11 @@ import java.util.function.Supplier;
  * a different {@code sid} is re-indexed through the same seam, so a stale key can no longer reach it.
  * <p>
  * <strong>Fixed identity.</strong> A session's {@code iss} and {@code sub} are fixed for its life: a replace
- * or a re-issue whose replacement record carries another {@code iss} or {@code sub} is refused with
- * {@link IllegalArgumentException} before anything is written or ended. Another subject gets a session
- * through {@link #create} only, so no write that keeps a session ends a session of another subject.
+ * or a re-issue of a live session whose replacement record carries another {@code iss} or {@code sub} is
+ * refused with {@link IllegalArgumentException} before anything is written or ended. Expiry is evaluated
+ * first: a session expired at the caller's instant is evicted and reported as gone, and its identity is not
+ * compared. Another subject gets a session through {@link #create} only, so no write that keeps a session
+ * ends a session of another subject.
  * <p>
  * <strong>Bounds.</strong> A {@link #create} applies the per-subject bound first: when the subject already
  * holds its bound of sessions, it drops the subject's expired sessions, then ends the subject's oldest live

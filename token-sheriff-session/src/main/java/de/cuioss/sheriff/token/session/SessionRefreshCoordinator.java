@@ -487,6 +487,11 @@ public final class SessionRefreshCoordinator {
         } catch (NumberFormatException e) {
             throw new IllegalStateException("refreshed ID token carries a non-numeric '" + name + "' claim", e);
         }
+        // Zero is 0 whatever its exponent: 0E19 has a negative scale that the digit count below would read as
+        // twenty integer digits
+        if (seconds.signum() == 0) {
+            return Optional.of(Instant.EPOCH);
+        }
         // Checked before the scale is changed, so no exponent is ever expanded: the number of integer digits
         // is computed as a long, because precision minus scale overflows an int for an exponent such as
         // 1E2147483647; a value with no integer digit, such as 1E-100000000, truncates to 0 as it is

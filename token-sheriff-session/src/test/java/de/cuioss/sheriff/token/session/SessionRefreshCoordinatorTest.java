@@ -344,6 +344,16 @@ class SessionRefreshCoordinatorTest {
         }
 
         @Test
+        @DisplayName("Should read a zero auth_time as the epoch whatever its exponent")
+        void shouldReadZeroWithAnyExponent() {
+            assertAll("zero in exponent form",
+                    () -> assertEquals(Instant.EPOCH, authTimeRebuiltFrom(ClaimValue.forPlainString("0E19"))),
+                    () -> assertEquals(Instant.EPOCH, authTimeRebuiltFrom(ClaimValue.forPlainString("-0.0E25"))),
+                    () -> assertEquals(Instant.EPOCH,
+                            authTimeRebuiltFrom(ClaimValue.forPlainString("0E2147483647"))));
+        }
+
+        @Test
         @DisplayName("Should refuse an auth_time outside the range of an instant")
         void shouldRefuseOutOfRangeAuthTime() {
             SessionRecord login = loginRecord("sub1");
