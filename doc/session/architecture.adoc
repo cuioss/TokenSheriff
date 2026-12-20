@@ -86,8 +86,8 @@ It has no HTTP, no cookies and no CDI; those belong to the BFF extension `token-
 
 | `SessionRefreshCoordinator`
 | Refreshes a session's tokens near expiry through `TokenLifecycleManager.refresh`, rebuilds the
-  record from a new ID token, ends a session whose refresh removed its tokens, and keeps a bounded
-  back-off map.
+  record from a new ID token, ends a session whose refresh removed its tokens or whose new ID token
+  cannot be taken, and keeps a bounded back-off map.
 
 | `SessionRefreshOutcome`
 | `REFRESHED`, `NOT_DUE`, `BACKING_OFF`, `NOT_REFRESHABLE`, `GONE`.

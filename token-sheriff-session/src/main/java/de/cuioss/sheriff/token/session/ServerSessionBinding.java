@@ -84,8 +84,8 @@ import java.util.function.Supplier;
  * checked the previous handle therefore completes before the swap, and one that checks after the swap finds
  * the previous handle retired: it writes nothing, and ends nothing.
  * <p>
- * <strong>Lock order.</strong> Token writes, re-issues and ends by handle take the session lock and then
- * the store monitor (for the handle check and the store operation, released before any token call); every
+ * <strong>Lock order.</strong> Token writes of a new grant, re-issues and ends by handle take the session
+ * lock and then the store monitor (for the handle check and the store operation, released before any token call); every
  * end leaves the store monitor before its report takes the session lock. A session's {@code iss} and
  * {@code sub} are fixed for its life, so a write that keeps a session ends no other session: every end an
  * action under a session lock causes is that session's own, and its clear takes the same lock again,
@@ -546,8 +546,9 @@ public final class ServerSessionBinding implements SessionBinding {
         }
 
         /**
-         * Runs {@code action} under the session's lock — the lock every token write, every token clear,
-         * every handle re-issue and every end by handle of that session takes. The only end such an action
+         * Runs {@code action} under the session's lock — the lock every write of a new grant, every token clear,
+         * every handle re-issue and every end by handle of that session takes. A refresh writes its tokens
+         * without it. The only end such an action
          * causes is that session's own, so its clear takes the same lock again, reentrantly, on the same
          * thread. The events of the sessions the action ends are published after the lock is released, so a
          * listener that calls back into the binding takes no second session lock. Callers never nest this

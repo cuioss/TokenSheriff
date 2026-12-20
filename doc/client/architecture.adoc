@@ -144,9 +144,10 @@ assigns it:
   back-channel termination, the identity and session view
 | *`token-sheriff-session`* — built, opt-in, server mode only
   (xref:../session/architecture.adoc[Session Architecture]). It holds the session record, the bounded
-  store, the deadlines, `bind` / `persist` and the ending of the sessions a back-channel logout
-  selects, and keeps each session's tokens in this engine's `TokenLifecycleManager`; the identity and
-  session view is not built yet.
+  store, the deadlines, `bind` / `persist`, login replacement, refresh coordination, RP-initiated
+  logout, the ending of the sessions a back-channel logout selects and the session-ended event, and
+  keeps each session's tokens in this engine's `TokenLifecycleManager`; the identity and session view
+  is not built yet.
 
 | Browser-facing endpoints, session cookie, CSRF check, `SecurityIdentity`
 | *`token-sheriff-bff-quarkus`* — decided, not yet built.

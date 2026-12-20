@@ -72,10 +72,12 @@ import java.util.Optional;
  * {@code auth_time} come from the token when it carries them and are kept otherwise; {@code iss} and
  * {@code sub} are kept, because they are fixed for the session's life. The record is written through
  * {@link SessionBinding#persist} only, so the handle is kept and a session that ended while the refresh was
- * in flight is not brought back. A {@code sid} or {@code acr} that is not a JSON string, and an {@code amr}
- * that is neither a JSON string, read as a one-element list, nor an array of strings, cannot be read; their
- * JSON type is read from the body of the already validated token, because the validation pipeline keeps an
- * unmapped claim as the text of its value. When the claims cannot be read, or the token lacks {@code iss} or
+ * in flight is not brought back. In a signed ID token, a {@code sid} or {@code acr} that is not a JSON
+ * string, and an {@code amr} that is neither a JSON string, read as a one-element list, nor an array of
+ * strings, cannot be read; their JSON type is read from the body of the already validated token, because the
+ * validation pipeline keeps an unmapped claim as the text of its value. The body of an encrypted ID token
+ * (JWE) is not readable here, so its claims are taken as the pipeline mapped them and their JSON type is not
+ * checked. When the claims cannot be read, or the token lacks {@code iss} or
  * {@code sub} or names another issuer or subject than the session (OIDC Core 1.0, section 12.2), nothing is
  * written: the session is ended with cause {@link SessionEndCause#REFRESH} and the failure is rethrown,
  * naming no claim value. Without a new ID token the record is left as it is.
@@ -293,7 +295,8 @@ public final class SessionRefreshCoordinator {
      *                               {@code sid} or {@code acr} that is not a JSON string, an {@code amr} that
      *                               is neither a JSON string nor an array of strings, an empty string, an
      *                               unreadable {@code auth_time} — or the body of a signed token cannot be decoded
-     *                               to tell; the message carries no claim value
+     *                               to tell; the message carries no claim value. The JSON type of {@code sid},
+     *                               {@code acr} and {@code amr} is not checked for an encrypted token
      */
     static SessionRecord rebuild(SessionRecord current, IdTokenContent idToken) {
         Map<String, ClaimValue> claims = idToken.getClaims();
@@ -350,10 +353,10 @@ public final class SessionRefreshCoordinator {
 
     /**
      * Reads a claim that must be a JSON string: a claim whose JSON value is an array, an object, a number or
-     * a boolean is unreadable.
+     * a boolean is unreadable. Without a body, as for an encrypted token, the JSON type is not checked.
      *
-     * @throws IllegalStateException if the claim is not a JSON string, or is empty; the message carries no
-     *                               claim value
+     * @throws IllegalStateException if the claim is shown by the body not to be a JSON string, or is empty;
+     *                               the message carries no claim value
      */
     private static Optional<String> jsonStringClaim(Map<String, ClaimValue> claims,
             Optional<MapRepresentation> body, String name) {
@@ -395,9 +398,12 @@ public final class SessionRefreshCoordinator {
     /**
      * Reads a claim that holds a list of strings: a claim already mapped to a list — a JSON array of strings,
      * or the list a configured claim mapper produced — as it is, and a JSON string as a one-element list.
+     * Without a body, as for an encrypted token, a claim not mapped to a list is taken as a one-element list
+     * of its text.
      *
-     * @throws IllegalStateException if the claim is neither, for example an array with a non-string element,
-     *                               or is an empty string; the message carries no claim value
+     * @throws IllegalStateException if the claim is shown by the body to be neither, for example an array with
+     *                               a non-string element, or is an empty string; the message carries no claim
+     *                               value
      */
     private static Optional<List<String>> listClaim(Map<String, ClaimValue> claims,
             Optional<MapRepresentation> body, String name) {
