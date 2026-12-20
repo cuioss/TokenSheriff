@@ -179,6 +179,7 @@
                                         <include>de.cuioss.sheriff.token.session.ServerSessionBinding.ClearCapture</include>
                                         <include>de.cuioss.sheriff.token.session.SessionHandle</include>
                                         <include>de.cuioss.sheriff.token.session.SessionRefreshCoordinator</include>
+                                        <include>de.cuioss.sheriff.token.session.SessionRefreshCoordinator.RefreshedClaims</include>
                                         <include>de.cuioss.sheriff.token.session.SessionLogout</include>
                                     </includes>
                                     <limits>

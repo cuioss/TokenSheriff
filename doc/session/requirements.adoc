@@ -187,9 +187,9 @@ an ID token this refresh did not carry — its claims are read through
 `IdTokenValidationBridge.validateRefreshedIdToken` and the record is rebuilt: `groups` from the new token,
 an absent claim meaning no groups; `sid`, `acr`, `amr` and `auth_time` from the new token when it carries
 them and kept otherwise; `iss` and `sub` kept. A rebuilt record equal to the held one is not written, and a
-bundle without a new ID token leaves the record as it is. A record write that fails because the
-`TokenStore` cannot be read MUST be retried by the next refresh that returns the same ID token; the number
-of sessions kept for a retry is bounded. The refreshed ID token MUST name the session's
+bundle without a new ID token leaves the record as it is, but for claims an earlier write missed. A record
+write that fails because the `TokenStore` cannot be read MUST be retried by the next refresh that returns the
+same ID token; the number of sessions kept for a retry is bounded. The refreshed ID token MUST name the session's
 own `iss` and `sub` (OIDC Core 1.0, section 12.2): a token that lacks either, or names another issuer or
 subject, MUST NOT contribute any claim to the session. When the claims of the refreshed ID token cannot be
 read — the bridge refuses the token, a claim it carries is empty, `sid` or `acr` is not a JSON string,

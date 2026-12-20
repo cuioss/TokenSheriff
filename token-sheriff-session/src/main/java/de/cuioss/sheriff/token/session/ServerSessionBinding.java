@@ -80,7 +80,9 @@ import java.util.function.Supplier;
  * first leaves nothing to write to, and a clear that comes after removes the refreshed bundle, so a refresh
  * racing an end leaves no tokens behind either. What the coordinator does after the exchange — write the
  * refreshed claims into the record, or end the session — checks the token store and acts in one step under
- * the session lock, so a new grant or a clear lands before that check or after the action.
+ * the session lock, so a new grant, or a clear this binding makes, lands before that check or after the
+ * action. The engine's own clear after a refused refresh, like its token write, takes no session lock and can
+ * land in between.
  * <p>
  * <strong>Handle changes are ordered too.</strong> {@link #reissue} swaps the handle under the same session
  * lock, and {@link #end} checks the presented handle and ends the session under it. A write or an end that
@@ -743,9 +745,10 @@ public final class ServerSessionBinding implements SessionBinding {
         }
 
         /**
-         * Runs {@code action} under the session's lock — the lock every write of a new grant, every token clear,
-         * every handle re-issue, every end by handle, and the coordinator's record write and ends after a
-         * refresh of that session take. A refresh writes its tokens without it. The only end such an action
+         * Runs {@code action} under the session's lock — the lock every write of a new grant, every token clear
+         * this binding makes, every handle re-issue, every end by handle, and the coordinator's record write and
+         * ends after a refresh of that session take. The engine writes and clears the tokens of a refresh without
+         * it. The only end such an action
          * causes is that session's own, so its clear takes the same lock again, reentrantly, on the same
          * thread. The events of the sessions the action ends are published after the lock is released, so a
          * listener that calls back into the binding takes no second session lock. Callers never nest this

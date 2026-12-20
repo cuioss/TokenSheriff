@@ -39,11 +39,14 @@ import org.jspecify.annotations.Nullable;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -64,10 +67,11 @@ import java.util.Optional;
  * stored since — or cannot be read, whose failure is then attached to the refusal as suppressed, the session
  * is kept and a back-off is recorded. Either way the refusal itself is rethrown.
  * <p>
- * <strong>What is not refreshed.</strong> A session whose access token is not inside the engine's
- * proactive-refresh window, a session whose last refusal is younger than {@value #BACK_OFF_SECONDS} seconds,
- * and a session without a refresh token are left alone. A sender-constrained (DPoP) bundle is not refreshed
- * either, and no token request is sent for it: the coordinator reports one it reads as
+ * <strong>What is not refreshed.</strong> A session whose {@code iss} is not the issuer of the provider
+ * metadata, a session whose access token is not inside the engine's proactive-refresh window, a session whose
+ * last refusal is younger than {@value #BACK_OFF_SECONDS} seconds, and a session without a refresh token are
+ * left alone. A sender-constrained (DPoP) bundle is not refreshed either, and no token request is sent for it:
+ * the coordinator reports one it reads as
  * {@link SessionRefreshOutcome#NOT_REFRESHABLE}, and {@code refreshBearer} declines one on the very read whose
  * refresh token it would present, so a DPoP bundle stored after the coordinator's read is declined too. The
  * {@code applyRefresh} route a DPoP refresh would take is a second single-flight and disposition path this
@@ -105,10 +109,11 @@ import java.util.Optional;
  * written, but for claims an earlier write missed.
  * <p>
  * <strong>A record write that failed.</strong> When the token store cannot be read before the write, the
- * failure reaches the caller while the refreshed bundle stays stored. The claims are kept, and the next
- * refresh that returns the same ID token writes them without validating that token again: all of them while
- * the record is the one they were read for, otherwise {@code sid} and {@code groups}. At most
- * {@value #MAX_BACK_OFF_ENTRIES} sessions are kept, the oldest dropped first.
+ * failure reaches the caller while the refreshed bundle stays stored. The claims are kept with a SHA-256
+ * fingerprint of the ID token, not the token itself, and the next refresh that returns the same ID token
+ * writes them without validating that token again: all of them while the record is the one they were read
+ * for, otherwise {@code sid} and {@code groups}. At most {@value #MAX_BACK_OFF_ENTRIES} sessions are kept, the
+ * oldest dropped first; a session ended on another path keeps its entry until then.
  * <p>
  * <strong>What the session lock does not order.</strong> The engine writes a refreshed bundle, and clears a
  * session's tokens after a refused refresh, without the session lock. A token write or clear of another
@@ -138,7 +143,7 @@ public final class SessionRefreshCoordinator {
     /** How long a session is left alone after a refused refresh that kept it. */
     static final long BACK_OFF_SECONDS = 5;
 
-    /** The most back-off entries the coordinator holds. */
+    /** The most back-off entries, and the most sessions with claims owed to their record, held at once. */
     static final int MAX_BACK_OFF_ENTRIES = 10_000;
 
     /**
@@ -220,8 +225,8 @@ public final class SessionRefreshCoordinator {
      *                          store when it cannot be read before any token request is sent, while the held
      *                          tokens and the refresh window are looked up, after which the session is kept and
      *                          no back-off is recorded; or the failure of the token store when it cannot be read
-     *                          before a record write, after which nothing is written and the refreshed tokens
-     *                          stay stored
+     *                          before a record write, after which nothing is written, the refreshed tokens stay
+     *                          stored and the claims are kept for the next refresh
      */
     public SessionRefreshOutcome refreshIfDue(SessionHandle handle) {
         Objects.requireNonNull(handle, "handle must not be null");
@@ -300,8 +305,9 @@ public final class SessionRefreshCoordinator {
     /**
      * Writes the claims of the ID token of the bundle the engine returned into the session's record. That
      * bundle is the refreshed one, or the bundle of a newer grant stored while the exchange was in flight.
-     * Writes nothing when the bundle carries no ID token or the one held before. The first write is the
-     * record rebuilt from the basis; when another write replaced the record since, {@code sid} and
+     * Writes nothing when the bundle carries no ID token, or the one held before and no earlier write
+     * missed its claims. The first write is the record rebuilt from the basis; when another write replaced the
+     * record since, {@code sid} and
      * {@code groups} are applied to the record it left, up to {@value #RECORD_WRITE_ATTEMPTS} writes in all.
      * Every write is made only while the token store still holds this ID token.
      */
@@ -315,14 +321,15 @@ public final class SessionRefreshCoordinator {
         if (newIdToken.equals(before.idToken())) {
             // Claims an earlier write missed are written now; the ID token may have expired since, so it
             // is not validated again
-            Optional<UnwrittenClaims> missed = unwrittenClaims(sessionId, newIdToken);
+            Optional<UnwrittenClaims> missed = unwrittenClaims(sessionId, fingerprint(newIdToken));
             if (missed.isEmpty()) {
                 return SessionRefreshOutcome.REFRESHED;
             }
             RefreshedClaims kept = missed.get().claims();
             SessionRecord replacement = held.equals(missed.get().basis()) ? kept.onto(held)
                     : kept.sidAndGroupsOnto(held);
-            return writeClaims(sessionId, new UnwrittenClaims(newIdToken, held, kept), replacement,
+            return writeClaims(sessionId, newIdToken,
+                    new UnwrittenClaims(missed.get().idTokenFingerprint(), held, kept), replacement,
                     before.idToken());
         }
         RefreshedClaims claims;
@@ -345,36 +352,36 @@ public final class SessionRefreshCoordinator {
             }
             throw unreadable;
         }
-        return writeClaims(sessionId, new UnwrittenClaims(newIdToken, held, claims), claims.onto(held),
-                before.idToken());
+        return writeClaims(sessionId, newIdToken, new UnwrittenClaims(fingerprint(newIdToken), held, claims),
+                claims.onto(held), before.idToken());
     }
 
     /**
      * Writes {@code replacement} into the session's record and, when the write fails, keeps the claims for the
      * next refresh that returns the same ID token.
      */
-    private SessionRefreshOutcome writeClaims(String sessionId, UnwrittenClaims pending, SessionRecord replacement,
-            @Nullable String previousIdToken) {
+    private SessionRefreshOutcome writeClaims(String sessionId, String idToken, UnwrittenClaims pending,
+            SessionRecord replacement, @Nullable String previousIdToken) {
         boolean completed = false;
         try {
-            SessionRefreshOutcome outcome = applyClaims(sessionId, pending, replacement);
+            SessionRefreshOutcome outcome = applyClaims(sessionId, idToken, pending, replacement);
             completed = true;
             return outcome;
         } finally {
             if (completed) {
-                dropUnwritten(sessionId, pending.idToken(), previousIdToken);
+                dropUnwritten(sessionId, pending.idTokenFingerprint(), previousIdToken);
             } else {
                 keepUnwritten(sessionId, pending);
             }
         }
     }
 
-    private SessionRefreshOutcome applyClaims(String sessionId, UnwrittenClaims pending, SessionRecord first) {
+    private SessionRefreshOutcome applyClaims(String sessionId, String idToken, UnwrittenClaims pending,
+            SessionRecord first) {
         SessionRecord expected = pending.basis();
         SessionRecord replacement = first;
         for (int attempt = 1;; attempt++) {
-            RefreshedRecordWrite write = binding.writeRefreshedRecord(sessionId, expected, replacement,
-                    pending.idToken());
+            RefreshedRecordWrite write = binding.writeRefreshedRecord(sessionId, expected, replacement, idToken);
             SessionRecord current = write.current();
             switch (write.kind()) {
                 case WRITTEN, UNCHANGED, NOT_HELD -> {
@@ -412,8 +419,11 @@ public final class SessionRefreshCoordinator {
         return RefreshedClaims.read(current, idToken).onto(current);
     }
 
-    /** Claims still owed to a record, the ID token they were read from, and the record they were for. */
-    private record UnwrittenClaims(String idToken, SessionRecord basis, RefreshedClaims claims) {
+    /**
+     * Claims still owed to a record, the fingerprint of the ID token they were read from, and the record they
+     * were for.
+     */
+    private record UnwrittenClaims(String idTokenFingerprint, SessionRecord basis, RefreshedClaims claims) {
     }
 
     /**
@@ -658,8 +668,19 @@ public final class SessionRefreshCoordinator {
         LOGGER.info(SessionLogMessages.INFO.SESSION_ENDED_BY_REFRESH, SessionLogMessages.mask(sessionId));
     }
 
-    private synchronized Optional<UnwrittenClaims> unwrittenClaims(String sessionId, String idToken) {
-        return Optional.ofNullable(unwritten.get(sessionId)).filter(entry -> entry.idToken().equals(idToken));
+    /** The SHA-256 of an ID token, so claims owed to a record are matched without keeping the token. */
+    private static String fingerprint(String idToken) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(idToken.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available", e);
+        }
+    }
+
+    private synchronized Optional<UnwrittenClaims> unwrittenClaims(String sessionId, String idTokenFingerprint) {
+        return Optional.ofNullable(unwritten.get(sessionId))
+                .filter(entry -> entry.idTokenFingerprint().equals(idTokenFingerprint));
     }
 
     /**
@@ -667,7 +688,7 @@ public final class SessionRefreshCoordinator {
      * A full map drops its oldest entry, so a failure is never left without a retry in favour of an older one.
      */
     private synchronized void keepUnwritten(String sessionId, UnwrittenClaims pending) {
-        if (unwrittenClaims(sessionId, pending.idToken()).isPresent()) {
+        if (unwrittenClaims(sessionId, pending.idTokenFingerprint()).isPresent()) {
             return;
         }
         unwritten.remove(sessionId);
@@ -678,11 +699,11 @@ public final class SessionRefreshCoordinator {
     }
 
     /** Drops what a completed write settles: claims of the written ID token or of the one it replaced. */
-    private synchronized void dropUnwritten(String sessionId, String writtenIdToken,
+    private synchronized void dropUnwritten(String sessionId, String writtenFingerprint,
             @Nullable String previousIdToken) {
         UnwrittenClaims entry = unwritten.get(sessionId);
-        if (entry != null
-                && (entry.idToken().equals(writtenIdToken) || entry.idToken().equals(previousIdToken))) {
+        if (entry != null && (entry.idTokenFingerprint().equals(writtenFingerprint)
+                || previousIdToken != null && entry.idTokenFingerprint().equals(fingerprint(previousIdToken)))) {
             unwritten.remove(sessionId);
         }
     }
