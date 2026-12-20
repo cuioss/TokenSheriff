@@ -16,7 +16,6 @@
 package de.cuioss.sheriff.token.quarkus.deployment;
 
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
-import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.test.QuarkusExtensionTest;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.Config;
@@ -40,7 +39,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * </ul>
  */
 @Tag("quarkus-boot")
-@EnableTestLogger
 class TokenSheriffIntegrationTest {
 
     /**

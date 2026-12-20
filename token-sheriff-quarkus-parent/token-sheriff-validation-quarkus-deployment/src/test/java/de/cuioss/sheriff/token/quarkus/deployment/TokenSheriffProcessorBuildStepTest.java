@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.quarkus.health.JwksEndpointHealthCheck;
 import de.cuioss.sheriff.token.quarkus.health.TokenValidatorHealthCheck;
 import de.cuioss.sheriff.token.quarkus.logging.CustomAccessLogFilter;
 import de.cuioss.sheriff.token.quarkus.mapper.DiscoverableClaimMapper;
+import de.cuioss.sheriff.token.quarkus.producer.BearerTokenResponseFactory;
 import de.cuioss.sheriff.token.quarkus.producer.JsonWebTokenAdapter;
 import de.cuioss.sheriff.token.quarkus.producer.TokenValidatorStartupInitializer;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -80,10 +81,12 @@ class TokenSheriffProcessorBuildStepTest {
                 JsonWebToken.class.getName(),
                 JsonWebTokenAdapter.class.getName(),
                 DiscoverableClaimMapper.class.getName(),
-                JwtPropertyKeys.ISSUERS.class.getName());
+                JwtPropertyKeys.ISSUERS.class.getName(),
+                BearerTokenResponseFactory.ErrorEntity.class.getName());
         assertEquals(expected, registered,
-                "The extension must register exactly its own bridge types and the key definitions whose "
-                        + "fields are read reflectively. Core types such as "
+                "The extension must register exactly its own bridge types, the key definitions whose "
+                        + "fields are read reflectively, and the JSON error entity whose type is erased "
+                        + "behind a JAX-RS Response. Core types such as "
                         + "TokenValidator and AccessTokenContent ship their own GraalVM metadata with "
                         + "token-sheriff-validation and must not creep back into the extension, and no "
                         + "further type may be added here without updating this contract.");
@@ -108,7 +111,8 @@ class TokenSheriffProcessorBuildStepTest {
                 () -> assertReflectionFlags(byClassName, JsonWebToken.class, true, true, true),
                 () -> assertReflectionFlags(byClassName, JsonWebTokenAdapter.class, true, true, true),
                 () -> assertReflectionFlags(byClassName, DiscoverableClaimMapper.class, false, false, true),
-                () -> assertReflectionFlags(byClassName, JwtPropertyKeys.ISSUERS.class, false, true, false));
+                () -> assertReflectionFlags(byClassName, JwtPropertyKeys.ISSUERS.class, false, true, false),
+                () -> assertReflectionFlags(byClassName, BearerTokenResponseFactory.ErrorEntity.class, true, true, true));
     }
 
     private static void assertReflectionFlags(Map<String, ReflectiveClassBuildItem> byClassName,

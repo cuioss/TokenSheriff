@@ -16,7 +16,6 @@
 package de.cuioss.sheriff.token.client.quarkus.deployment;
 
 import de.cuioss.sheriff.token.client.discovery.CachingDiscoveryResolver;
-import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.arc.ClientProxy;
 import io.quarkus.arc.Unremovable;
 import io.quarkus.test.QuarkusExtensionTest;
@@ -36,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
  * property is set.
  */
 @Tag("quarkus-boot")
-@EnableTestLogger
 @DisplayName("An application without a CachingDiscoveryResolver injection starts with the cache disabled")
 class DiscoveryCacheDisabledNoInjectionDeploymentTest {
 

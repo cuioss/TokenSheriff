@@ -18,7 +18,6 @@ package de.cuioss.sheriff.token.client.quarkus.deployment;
 import de.cuioss.sheriff.token.client.discovery.CachingDiscoveryResolver;
 import de.cuioss.sheriff.token.client.discovery.DiscoveryCacheStatus;
 import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
-import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.test.QuarkusExtensionTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.DisplayName;
@@ -36,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
  * the failure of the disabled case is caused by the disabled cache and not by the injection itself.
  */
 @Tag("quarkus-boot")
-@EnableTestLogger
 @DisplayName("Injecting CachingDiscoveryResolver starts when the discovery cache is enabled")
 class DiscoveryCacheEnabledInjectionDeploymentTest {
 

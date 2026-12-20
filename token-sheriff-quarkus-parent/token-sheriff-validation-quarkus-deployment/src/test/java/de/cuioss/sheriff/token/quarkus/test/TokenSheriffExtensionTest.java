@@ -15,7 +15,6 @@
  */
 package de.cuioss.sheriff.token.quarkus.test;
 
-import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.test.QuarkusExtensionTest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -30,7 +29,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * Uses QuarkusExtensionTest to properly test the extension in a Quarkus context.
  */
 @Tag("quarkus-boot")
-@EnableTestLogger
 @DisplayName("Token-Sheriff Extension Registration Test")
 class TokenSheriffExtensionTest {
 

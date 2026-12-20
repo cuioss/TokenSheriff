@@ -17,7 +17,6 @@ package de.cuioss.sheriff.token.client.quarkus.deployment;
 
 import de.cuioss.sheriff.token.client.discovery.CachingDiscoveryResolver;
 import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
-import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.arc.Unremovable;
 import io.quarkus.test.QuarkusExtensionTest;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -51,7 +50,6 @@ import static org.junit.jupiter.api.Assertions.fail;
  * always sees their injection points.
  */
 @Tag("quarkus-boot")
-@EnableTestLogger
 @DisplayName("Injecting CachingDiscoveryResolver requires an enabled discovery cache")
 class DiscoveryCacheInjectionDeploymentTest {
 

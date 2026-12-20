@@ -192,6 +192,16 @@ public class TokenSheriffProcessor {
                 .fields(true)
                 .constructors(false)
                 .build());
+
+        // JSON error body of the bearer token error responses. It is the entity of a JAX-RS
+        // Response, so Quarkus cannot infer its type for Jackson at build time, and the runtime jar
+        // is not indexed, so @RegisterForReflection on the record does not reach a native build.
+        // GraalVM needs the record's component accessors registered to serialize it.
+        reflectiveClasses.produce(ReflectiveClassBuildItem.builder(BearerTokenResponseFactory.ErrorEntity.class)
+                .methods(true)
+                .fields(true)
+                .constructors(true)
+                .build());
     }
 
     /**

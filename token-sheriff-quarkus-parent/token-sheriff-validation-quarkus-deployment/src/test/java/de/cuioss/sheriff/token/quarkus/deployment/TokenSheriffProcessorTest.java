@@ -15,7 +15,6 @@
  */
 package de.cuioss.sheriff.token.quarkus.deployment;
 
-import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.test.QuarkusExtensionTest;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.JavaArchive;
@@ -33,7 +32,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * configuration reads are asserted by {@link TokenSheriffIntegrationTest}.
  */
 @Tag("quarkus-boot")
-@EnableTestLogger
 class TokenSheriffProcessorTest {
 
     /**
