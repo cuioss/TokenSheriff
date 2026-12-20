@@ -25,22 +25,37 @@ import java.util.Optional;
  * a {@link SessionRecord} is bound to the browser through a {@link SessionHandle}, read back, kept alive,
  * updated, and ended, and how the session's tokens are written while it lives.
  * <p>
- * <strong>One creating write.</strong> {@link #bind} is the only operation that creates a session.
+ * <strong>One creating write.</strong> {@link #bind} is the only operation that creates a session;
+ * {@link #bindReplacing} ends the presented session and then binds as {@link #bind} does.
  * {@link #persist} and {@link #reissue} update a session that already exists and never create one: when
  * the session ended since the caller resolved it, they write nothing and say so, so a refresh or a
  * step-up in flight during a logout cannot bring the session back.
  * <p>
+ * <strong>Fixed identity.</strong> A session's {@code iss} and {@code sub} are fixed for its life.
+ * {@link #persist} and {@link #reissue} refuse a replacement record that carries another {@code iss} or
+ * {@code sub}; another subject gets a session through {@link #bind} only.
+ * <p>
  * <strong>Two deadlines.</strong> A session expires at or after the earlier of its absolute deadline
  * (creation plus the configured lifetime) and its idle deadline (last recorded access plus the idle
  * timeout). {@link #resolve} enforces both and extends neither; only {@link #recordAccess} moves the idle
- * deadline, and nothing moves the absolute one. Expired sessions are evicted lazily when they are resolved
- * and by {@link #sweep}, which the caller schedules.
+ * deadline, and nothing moves the absolute one. An expired session is evicted, with cause
+ * {@link SessionEndCause#EXPIRY}, by these operations when they find it: {@link #resolve},
+ * {@link #recordAccess}, {@link #persist}, {@link #reissue}, the lookup of {@link #end}, {@link #bindReplacing}
+ * and {@link #storeTokens}, the bounds of {@link #bind} — at the subject's bound it drops the subject's
+ * expired sessions, and at the total bound it sweeps once — and {@link #sweep}, which the caller schedules.
+ * Its end is therefore announced on the thread of that operation, an ordinary request or write thread
+ * included. {@link #endAll} and a refresh that ends the session check no deadline: an expired session still
+ * held that they end carries {@link SessionEndCause#BACK_CHANNEL} or {@link SessionEndCause#REFRESH}.
  * <p>
  * <strong>Token custody.</strong> The session's tokens stay in the client engine's
  * {@code TokenLifecycleManager}, keyed by an internal session id that never leaves the binding (ADR-0033
- * Q5). Tokens are written through {@link #storeTokens}, which refuses a session that has ended, and every
- * way a session ends — {@link #end}, {@link #endAll}, expiry, {@link #sweep} and the per-subject bound of
- * {@link #bind} — clears the session's tokens and rotation family.
+ * Q5). A new grant is written through {@link #storeTokens}, which refuses a session that has ended; a
+ * refresh through {@link SessionRefreshCoordinator} also writes the session's tokens, through the engine's
+ * {@code TokenLifecycleManager.refreshBearer}, whose write is a compare-and-set against the bundle the refresh
+ * started from, so it writes nothing once a clear has removed that bundle. Every
+ * way a session ends — {@link #end}, {@link #endAll}, {@link #bindReplacing}, expiry, {@link #sweep}, the
+ * per-subject bound of {@link #bind} and a refresh of {@link SessionRefreshCoordinator} that ends the
+ * session — clears the session's tokens and rotation family.
  * <p>
  * Implementations are framework-agnostic and safe for concurrent use.
  *
@@ -51,15 +66,36 @@ public interface SessionBinding {
     /**
      * Creates a session for {@code sessionRecord} and returns the handle the browser presents from now on.
      * <p>
-     * When the subject already holds its per-subject bound of live sessions, its oldest session by
-     * creation order ends. At the total bound the binding sweeps expired sessions once and refuses when the
-     * store is still full; it never ends another subject's live session to make room.
+     * When the subject already holds its per-subject bound of sessions, its expired sessions are dropped,
+     * then its oldest live sessions by creation order end until it holds fewer than the bound. At the total
+     * bound the binding sweeps the expired sessions of every subject once and refuses when the store is
+     * still full; it never ends another subject's live session to make room.
      *
      * @param sessionRecord the identity the login established, never {@code null}
      * @return the new session's handle
-     * @throws SessionCapacityExceededException if the process holds its total bound of live sessions
+     * @throws SessionCapacityExceededException if this binding holds its total bound of live sessions
      */
     SessionHandle bind(SessionRecord sessionRecord);
+
+    /**
+     * Creates a session for a login made by a browser that still presented a handle ({@code SESSION-4}):
+     * first ends the live session {@code presented} names, with cause {@link SessionEndCause#REPLACED_BY_LOGIN},
+     * then creates the new session exactly as {@link #bind} does and returns its handle. The browser never
+     * keeps a session across a login, so a session fixed on it before the login is gone after it.
+     * <p>
+     * A presented handle that names no live session — unknown, retired by a {@link #reissue}, or already
+     * ended — ends nothing; an expired session it names is evicted as any lookup evicts it, with cause
+     * {@link SessionEndCause#EXPIRY}. The replaced session's tokens and rotation family are cleared locally
+     * and not revoked at the authorization server. A failed clear of the replaced session is logged and does
+     * not fail the login: the replaced session has ended all the same.
+     *
+     * @param presented     the handle the browser presented with the login, never {@code null}
+     * @param sessionRecord the identity the login established, never {@code null}
+     * @return the new session's handle
+     * @throws SessionCapacityExceededException if this binding holds its total bound of live sessions; the
+     *                                          replaced session has ended then all the same
+     */
+    SessionHandle bindReplacing(SessionHandle presented, SessionRecord sessionRecord);
 
     /**
      * Resolves the live session a handle names, evicting it when it is expired. Resolving extends
@@ -83,8 +119,8 @@ public interface SessionBinding {
 
     /**
      * Replaces the session's record, but only while the stored record still equals the one the caller
-     * resolved — the write of a refresh. The handle, the last access, both deadlines and the creation
-     * order stay; a persist never creates a session.
+     * resolved — a write that keeps the handle. The handle, the last access, both deadlines and the
+     * creation order stay; a persist never creates a session.
      * <p>
      * A {@link #recordAccess recorded access} or a {@link #reissue} that kept the record does not
      * supersede the basis: neither changes the record.
@@ -94,24 +130,35 @@ public interface SessionBinding {
      * @return {@link PersistOutcome#WRITTEN} when the replacement was written, {@link PersistOutcome#GONE}
      *         when the session has ended, {@link PersistOutcome#SUPERSEDED} when its record was replaced
      *         since the resolve
-     * @throws IllegalArgumentException if {@code basis} was resolved by another binding
+     * @throws IllegalArgumentException if {@code basis} was resolved by another binding, or if
+     *                                  {@code replacement} carries another {@code iss} or {@code sub} than
+     *                                  the live session; nothing is written then
      */
     PersistOutcome persist(ResolvedSession basis, SessionRecord replacement);
 
     /**
      * Replaces the session's record and hands out a new handle in one step — the write of a step-up. The
-     * replace checks presence only: it is never superseded. The session keeps its identity, its internal
-     * id, its deadlines and its last access, and the previous handle resolves nothing from then on.
+     * write is a compare-and-set: it happens only while the stored record still equals the one the caller
+     * resolved and the session still carries the handle the caller resolved it under. A basis whose record
+     * a {@link #persist}, a refresh or another re-issue replaced since the resolve, and a snapshot taken under a handle
+     * a later re-issue retired — also when that re-issue kept the record — re-issue nothing. The session
+     * keeps its identity, its internal id, its deadlines and its last access, and the previous handle
+     * resolves nothing from then on.
      *
      * @param basis       the session as the caller resolved it from this binding, never {@code null}
      * @param replacement the record to hold from now on, never {@code null}
-     * @return the new handle, or empty when the session has ended; no handle is registered then
-     * @throws IllegalArgumentException if {@code basis} was resolved by another binding
+     * @return the new handle; empty when the session has ended, when its record was replaced since the
+     *         resolve, or when the handle {@code basis} was resolved under was retired — no handle is
+     *         registered then
+     * @throws IllegalArgumentException if {@code basis} was resolved by another binding, or if
+     *                                  {@code replacement} carries another {@code iss} or {@code sub} than
+     *                                  the live session; nothing is written then
      */
     Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement);
 
     /**
-     * Ends the session a handle names and clears its tokens and rotation family.
+     * Ends the session a handle names, with cause {@link SessionEndCause#LOGOUT}, and clears its tokens and
+     * rotation family.
      * <p>
      * The session ends exactly once, whatever the clear does. A clear that fails is not reported as an
      * empty result — that would read as a session that held no tokens — but as an
@@ -139,7 +186,11 @@ public interface SessionBinding {
     /**
      * Ends every session a back-channel logout selector names — the sessions of the issuer's {@code sid}
      * for {@code BySession}, the sessions of the issuer's {@code sub} for {@code BySubject} — and clears
-     * their tokens and rotation families.
+     * their tokens and rotation families. Each ended session ends with cause
+     * {@link SessionEndCause#BACK_CHANNEL}.
+     * <p>
+     * Nothing is revoked: the authorization server has already ended the session it told the binding about,
+     * so the tokens are cleared locally only.
      *
      * @param selector the logout selector, never {@code null}
      * @return the number of sessions ended

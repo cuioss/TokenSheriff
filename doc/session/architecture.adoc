@@ -12,8 +12,9 @@ xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.ado
 
 `token-sheriff-session` is the framework-neutral session layer above the confidential-client engine.
 It holds sessions in a bounded, per-process store, binds each to an opaque handle, evaluates its
-deadlines and keeps its tokens in the engine. It has no HTTP, no cookies and no CDI; those belong to
-the BFF extension `token-sheriff-bff-quarkus` (decided, not yet built) or to the consumer application.
+deadlines, keeps its tokens in the engine, ends and renews sessions, and tells consumers of every end.
+It has no HTTP, no cookies and no CDI; those belong to the BFF extension `token-sheriff-bff-quarkus`
+(decided, not yet built) or to the consumer application.
 
 == Position in the module architecture
 
@@ -25,6 +26,9 @@ the BFF extension `token-sheriff-bff-quarkus` (decided, not yet built) or to the
  token-sheriff-session  ---->  token-sheriff-client  ---->  token-sheriff-validation
    SessionBinding                lifecycle.TokenLifecycleManager -> lifecycle.TokenStore
    ServerSessionBinding          logout.LogoutSessionSelector
+   SessionLogout                 logout.LogoutStep
+   SessionRefreshCoordinator     token.IdTokenValidationBridge
+   SessionEndedListener (SPI)
    internal.InMemorySessionStore
 ----
 
@@ -55,19 +59,20 @@ the BFF extension `token-sheriff-bff-quarkus` (decided, not yet built) or to the
   than the lifetime, is refused; no value is clamped.
 
 | `SessionBinding`
-| The published seam (ADR-0033 Q6): `bind`, `resolve`, `recordAccess`, `persist`, `reissue`, `end`,
-  `endAll`, `storeTokens` and `sweep`. API Sheriff keeps its sealed-cookie binding behind this seam;
-  this module ships server mode only.
+| The published seam (ADR-0033 Q6): `bind`, `bindReplacing`, `resolve`, `recordAccess`, `persist`,
+  `reissue`, `end`, `endAll`, `storeTokens` and `sweep`. API Sheriff keeps its sealed-cookie binding
+  behind this seam; this module ships server mode only.
 
 | `ServerSessionBinding`
 | The server-mode binding over the store, a `TokenLifecycleManager` and an injectable `Clock`
-  (default `Clock.systemUTC()`). It mints handles and internal session ids and owns the token custody
-  of its sessions.
+  (default `Clock.systemUTC()`), and optionally a list of `SessionEndedListener`. It mints handles and
+  internal session ids, owns the token custody of its sessions and publishes their ends.
 
 | `ResolvedSession`
-| The snapshot `resolve` returns: the record, the absolute deadline and the idle deadline. It names
-  the session for `persist` and `reissue`; only `persist` compares the stored record against it, while
-  `reissue` checks presence alone. It carries no token, handle or internal id.
+| The snapshot `resolve` returns: the record, the absolute deadline, the idle deadline, the session's
+  public reference and, package-private, the generation of the handle it was resolved under. It is the
+  basis of `persist`, which compares the record, and of `reissue`, which compares the record and the
+  handle generation. It carries no token, handle or internal id.
 
 | `PersistOutcome`
 | `WRITTEN`, `GONE`, `SUPERSEDED`.
@@ -75,41 +80,70 @@ the BFF extension `token-sheriff-bff-quarkus` (decided, not yet built) or to the
 | `SessionCapacityExceededException`
 | The refusal of `bind` at the total bound; its message names the bound, never a claim value.
 
+| `SessionLogout`
+| RP-initiated logout over a `SessionBinding` and the engine's `LogoutStep`: ends the session first,
+  then hands its tokens to `LogoutStep`. No revocation path of its own.
+
+| `SessionRefreshCoordinator`
+| Refreshes a session's tokens near expiry through `TokenLifecycleManager.refreshBearer`, rebuilds the
+  record from a new ID token, ends a session whose refresh removed its tokens or whose new ID token
+  cannot be taken, and keeps a bounded back-off map.
+
+| `SessionRefreshOutcome`
+| `REFRESHED`, `NOT_DUE`, `BACKING_OFF`, `NOT_REFRESHABLE`, `GONE`.
+
+| `SessionEndedListener`
+| The public SPI told of every ended session: one callback, `sessionEnded(SessionEndedEvent)`.
+
+| `SessionEndedEvent`
+| One ended session: the record it held, its reference and its cause. `toString` names the cause and
+  the reference only.
+
+| `SessionEndCause`
+| `LOGOUT`, `BACK_CHANNEL`, `EXPIRY`, `BOUND`, `REPLACED_BY_LOGIN`, `REFRESH`.
+
 | `internal.InMemorySessionStore`
 | The per-process store. A final class, not an SPI: `TokenStore` remains the extension point for
   tokens.
 
 | `internal.SessionEntry`, `internal.SessionEndListener`, `internal.SessionLogMessages`
-| The entry held under the store monitor, the callback told of every ended session, and the log
-  records with the `TokenSheriffSession` prefix.
+| The entry held under the store monitor, the callback told of every ended session with its cause,
+  and the log records with the `TokenSheriffSession` prefix.
 |===
 
 == The store
 
 The store keys sessions by their internal session id and keeps four further maps: handle digest to
-id, creation order to id, `(iss, sid)` to ids and `(iss, sub)` to ids. The two indexes are the two selections of a
-back-channel logout (`LogoutSessionSelector.BySession` and `BySubject`). A replacement record whose
-`sid` or `sub` differs is re-indexed, so a stale key can no longer end the session. The handle map is
-keyed by the SHA-256 digest of the handle, so a lookup never compares a presented handle byte by byte.
+id, creation order to id, `(iss, sid)` to ids and `(iss, sub)` to ids. The two indexes are the two
+selections of a back-channel logout (`LogoutSessionSelector.BySession` and `BySubject`). A replacement
+record whose `sid` differs is re-indexed, so a stale `sid` can no longer end the session. The handle
+map is keyed by the SHA-256 digest of the handle, so a lookup never compares a presented handle byte by
+byte.
+
+*Fixed identity.* A session's `iss` and `sub` are fixed for its life. A replace or a re-issue of a live
+session whose replacement carries another `iss` or `sub` is refused with `IllegalArgumentException` before
+anything is written or ended, so the `(iss, sub)` key of a session never changes and no write that keeps a
+session ends a session of another subject. Expiry is evaluated first: a write to an expired session evicts
+it and reports it gone, without comparing identities. Another subject gets a session through `bind` only.
 
 *One monitor guards every operation.* Every bound check, sweep, insert, eviction, compare-and-set and
 index update runs inside one critical section, which closes the check-then-act windows between a
-bound check and its insert, a per-subject count and its eviction, and a `persist` compare and its
-write.
+bound check and its insert, a per-subject count and its eviction, and a compare and its write.
 
-*Bounds.* A new session applies the per-subject bound first: the subject's expired sessions are
-dropped, then its live sessions end in creation order, whatever their last access, until the new one
-fits (`TokenSheriffSession-2` for each). Then the total bound: at the bound the store sweeps expired
+*Bounds.* A new session applies the per-subject bound first: when the subject already holds its bound
+of sessions, its expired sessions are dropped, then its live sessions end in creation order, whatever
+their last access, until the new one fits (`TokenSheriffSession-2` for each). Below its bound nothing of
+the subject is dropped. Then the total bound: at the bound the store sweeps expired
 sessions once and re-tests; a store still full of live sessions refuses with
 `SessionCapacityExceededException`. A subject at its own bound is therefore admitted at a full store
 (its oldest session ends), and a subject below its bound at a full store is refused without ending
 anything.
 
-*End reports.* Every way the store ends a session — `end`, `endAll`, expiry found on a lookup or an
-access, the sweep, the per-subject bound, the reclaiming sweep of a creation — is collected under the
-monitor and reported to the `SessionEndListener` after the monitor is left, also when the operation
-then throws. A write that keeps the session (a replace, a handle re-issue, a recorded access)
-reports nothing.
+*End reports.* Every way the store ends a session — `end`, `endAll`, expiry found on a lookup, an
+access or a keeping write, the sweep, the per-subject bound, the reclaiming sweep of a creation — is
+collected under the monitor with its `SessionEndCause` and reported to the `SessionEndListener` after
+the monitor is left, also when the operation then throws. A write that keeps the session (a replace, a
+handle re-issue, a recorded access) reports nothing for its own session.
 
 == Deadlines
 
@@ -125,15 +159,20 @@ the binding's `Clock`.
   and an idle deadline that would lie past it after an access, are held at `Instant.MAX`. A lifetime or
   idle timeout up to `MAX_DURATION` therefore never makes a `bind` fail, and the bounds apply to such
   a creation as to any other.
-* An expired session is evicted lazily when a lookup or an access finds it, and by `sweep()`, which
-  the consumer schedules. The module starts no thread of its own.
+* An expired session is evicted lazily when a lookup, an access or a keeping write finds it, when a
+  creation at the subject's bound or at the total bound finds it, and by `sweep()`, which the consumer
+  schedules. The module starts no
+  thread of its own.
 
 == Bind, persist and re-issue
 
-`bind` creates a session or is refused at the total bound; it never ends a session of another
-subject. `persist(basis, replacement)` never creates a session: inside the store monitor it compares
-the stored record with the record of the `ResolvedSession` the caller holds and writes only on a
-match.
+`bind` creates a session or is refused at the total bound. Before it creates one it may end sessions:
+at the subject's bound, that subject's expired sessions and its oldest live ones; at the total bound,
+every expired session, of any subject. Their events are published on the calling thread.
+`bindReplacing(presented, record)` first ends the session the presented handle names and then
+binds as `bind` does (see xref:#_termination_paths[]). `persist(basis, replacement)` never creates a
+session: inside the store monitor it compares the stored record with the record of the
+`ResolvedSession` the caller holds and writes only on a match.
 
 [cols="1,3", options="header"]
 |===
@@ -154,10 +193,17 @@ store entry, not in the record, a recorded access or a re-issue that keeps the r
 supersede a concurrent `persist`.
 
 `reissue(basis, replacement)` replaces the record and swaps the handle in one step, keeping the
-internal id, the tokens and the creation order; the previous handle resolves nothing. It is
-presence-only by design — it is the step-up and login-rotation path, where the new record replaces
-whatever the session held — and returns empty when the session is gone. A `ResolvedSession` another
-binding instance resolved is refused with `IllegalArgumentException`.
+internal id, the tokens, the deadlines, the last access and the creation order; the previous handle
+resolves nothing. It is a compare-and-set on two values: the stored record must still equal the basis
+record, and the session's handle generation — a counter in the store entry that every re-issue
+advances — must still equal the generation the basis was resolved under. A basis whose record a
+`persist`, a refresh or another re-issue replaced, and a snapshot taken under a handle a later re-issue retired,
+also when that re-issue kept the record, re-issue nothing: the call returns empty and registers no
+handle. Such a retired-handle snapshot can still `persist`, which compares the record only.
+
+Both keeping writes refuse a replacement that changes the `iss` or `sub` of a live session with
+`IllegalArgumentException`, and a `ResolvedSession` another binding instance resolved is refused the same
+way.
 
 == Token custody
 
@@ -173,6 +219,13 @@ to that live session, and only then calls `TokenLifecycleManager.store`. It retu
 nothing for a session that has ended or expired, or whose handle a re-issue retired; a session found
 expired there is evicted and its tokens cleared like any other.
 
+*A refresh writes tokens too.* `SessionRefreshCoordinator` refreshes through
+`TokenLifecycleManager.refreshBearer`, which writes the refreshed bundle without the session lock, because the
+exchange is a network call. That write is the engine's compare-and-set inside the `TokenStore`'s atomic
+update: it writes only while the store still holds the bundle whose refresh token the exchange
+presented. A clear that removed the entry first leaves nothing to write to, and a clear that comes after
+removes the refreshed bundle.
+
 *Handle changes take the same lock.* `reissue` swaps the handle under the session lock, and
 `end(handle)` checks the presented handle and ends the session under it. One check-then-act step per
 session lock therefore covers both races of a handle change: a token write that checked the previous
@@ -183,11 +236,14 @@ nothing, leaving the session and its tokens to the new handle.
 *Every end path clears the tokens.* The binding is the store's `SessionEndListener`. For every ended
 session it takes the same session lock and calls `TokenLifecycleManager.revokeAndClear(internalId)`,
 which removes the `TokenStore` entry and the rotation family. `end(handle)` hands the cleared bundle
-back to its caller, so a logout can revoke it at the authorization server through the engine's
-`LogoutStep`; expiry, the sweep and the bounds clear locally. If `revokeAndClear` throws, the session
-has still ended, exactly once; the failure is logged as `TokenSheriffSession-101` with the masked id
-and the exception class name only. `end(handle)` then throws the JDK's `IllegalStateException`, after
-the session has ended, so its caller can tell a failed clear from a session that held no tokens. Its
+back to its caller, so `SessionLogout` can revoke it at the authorization server through the engine's
+`LogoutStep`; every other end path — expiry, the sweep, the bounds, a back-channel logout, a login
+replacement and a refresh — clears locally only. If `revokeAndClear` throws — a `RuntimeException`, an
+`Error` or an undeclared checked exception of a custom `TokenStore` — the session has still ended,
+exactly once; the clear runs as a `FutureTask` on the ending thread, as a listener call does, so the
+failure is logged as `TokenSheriffSession-101` with the masked id and the exception class name only, and
+every other session the operation ended is still cleared and announced. `end(handle)` then throws the JDK's `IllegalStateException`, after the
+session has ended, so its caller can tell a failed clear from a session that held no tokens. Its
 message names the class of the failure only, never its message, and the failure is not attached as
 its cause, because a custom `TokenStore` may put token material in either. The module adds no
 exception type of its own for this case.
@@ -210,38 +266,227 @@ handle a re-issue retired names no session: `end` ends nothing and returns empty
 | Path | Order
 
 | Token write (`storeTokens`)
-| session lock -> store monitor (the handle check) -> released -> `TokenLifecycleManager.store`,
-  still under the session lock.
+| store monitor (the first lookup; an expired session is evicted there and cleared as every other end
+  path) -> released -> session lock -> store monitor (the handle check) -> released ->
+  `TokenLifecycleManager.store`, still under the session lock.
 
 | Handle re-issue (`reissue`)
-| session lock -> store monitor (the presence check and the swap) -> released.
+| session lock -> store monitor (the record and handle-generation compare and the swap) -> released.
+  An expired session the compare finds is evicted there and cleared under the same session lock,
+  reentrantly.
 
-| Sessions a `sub`-changing re-issue ends (`reissue` or a `persist` that moves the session to a subject
-  at its bound)
-| for `reissue`: session lock -> store monitor (the removal of the new subject's oldest sessions) ->
-  released -> each ended session on the same stripe: the same session lock, reentrantly ->
-  `revokeAndClear`; the re-issued session's lock released -> each ended session on another stripe:
-  its own session lock -> `revokeAndClear`. For `persist`, which takes no session lock: as every other
-  end path.
-
-| End by handle (`end`)
+| End by handle (`end`, and the end step of `bindReplacing`)
 | store monitor (the first lookup; an expired session is evicted there and cleared as every other end
   path) -> released -> session lock -> store monitor (the handle check, then the removal) -> released
-  -> the same session lock, reentrantly -> `revokeAndClear`.
+  -> the same session lock, reentrantly -> `revokeAndClear`; the session lock released -> the
+  session-ended event published.
 
 | Session end (every other end path)
-| store monitor (the removal) -> released -> session lock -> `revokeAndClear`.
+| store monitor (the removal) -> released -> session lock -> `revokeAndClear` -> released -> the
+  session-ended event published.
+
+| Refresh (`SessionRefreshCoordinator.refreshIfDue`)
+| no session lock and no store monitor around `TokenLifecycleManager.refreshBearer`, whose token write is
+  ordered against a clear by the engine's compare-and-set in the `TokenStore`. The record write, and the
+  end after a refused refresh or unreadable claims, run under the session lock: the `TokenStore` read ->
+  store monitor (the record compare-and-set, or the removal) -> released; an end clears reentrantly under
+  the same lock and publishes its event once the lock is released.
 |===
 
 No path takes the session lock while it holds the store monitor, and no thread holds two session
-locks at once: a session that a `sub`-changing re-issue ends on another stripe is cleared only after
-the re-issuing thread has released its own lock. Two concurrent re-issues that each end a session on
-the stripe the other holds therefore never wait on each other in a cycle. There is no lock cycle, and
-no `TokenLifecycleManager` call runs under the store monitor. A token write racing an end is therefore
-ordered: either the end removed the session before the handle check, and nothing is written, or the
-write completed first, and the listener clears it. A late step-up after logout leaves no
-`TokenStore` entry. The session locks are a fixed array of 64 `ReentrantLock` stripes selected by
-the internal id, so their number does not grow with the sessions.
+locks at once. A session's `iss` and `sub` are fixed, so a write that keeps a session ends no other
+session: every end an action under a session lock causes is that session's own, and its clear takes
+the same lock again, reentrantly. There is no lock cycle, and no `TokenLifecycleManager` call runs
+under the store monitor. A token write racing an end is therefore ordered: either the end removed the
+session before the handle check, and nothing is written, or the write completed first, and the
+listener clears it. A late step-up after logout leaves no `TokenStore` entry. The session locks are a
+fixed array of 64 `ReentrantLock` stripes selected by the internal id, so their number does not grow
+with the sessions.
+
+== Refresh coordination
+
+`SessionRefreshCoordinator.refreshIfDue(handle)` refreshes a session's tokens through the binding's own
+`TokenLifecycleManager`, keyed by the internal id, which never leaves the package: the coordinator
+reaches it through package-private hooks of `ServerSessionBinding`, which also give it the binding's
+clock. The engine's single-flight collapses concurrent refreshes of one session onto one token request,
+and its `RefreshDisposition` table
+(xref:../client/requirements.adoc#CLIENT-38[CLIENT-38]) decides what a refused refresh owes the session's
+tokens. The coordinator classifies no refusal and revokes nothing.
+
+. It resolves the session; no live session is `GONE`.
+. A session whose `iss` is not the issuer of the coordinator's provider metadata is `NOT_REFRESHABLE`, and
+  nothing is sent: one binding may hold sessions of several providers.
+. A session without tokens, without a refresh token or with a sender-constrained (DPoP) bundle is
+  `NOT_REFRESHABLE`, and no token request is sent for it. The module refreshes plain-bearer bundles only:
+  the `applyRefresh` route a DPoP refresh would take is a second single-flight and disposition path the
+  coordinator does not open.
+. An access token outside the engine's proactive-refresh window is `NOT_DUE`; a session whose last
+  refused refresh is less than 5 seconds ago is `BACKING_OFF`.
+. Otherwise it calls `TokenLifecycleManager.refreshBearer`, which declines a sender-constrained bundle on
+  the very read whose refresh token the exchange would present, before the rotation family is touched; a
+  DPoP bundle stored after the coordinator's read therefore sends no request either. An empty result means
+  the engine holds no bundle it refreshes for the session. Every end of the session causes that, but so
+  does a bundle without a refresh token or a sender-constrained bundle stored, or a token store that dropped
+  its entry, since the coordinator read it; so the coordinator resolves the handle again:
+  `NOT_REFRESHABLE` when it still resolves, `GONE` otherwise.
+. On success it drops the session's back-off entry. The returned bundle is the refreshed one or, when a
+  newer grant was stored while the exchange was in flight, that grant's bundle, whose ID token this
+  refresh did not carry. When the returned bundle carries an ID token other than the one held before, the
+  coordinator reads the token's claims through `IdTokenValidationBridge.validateRefreshedIdToken` and
+  rebuilds the record by the claim rules of xref:requirements.adoc#SESSION-5[SESSION-5]. The binding
+  writes it in one step under the session lock: only while the `TokenStore` still holds that ID token and
+  as a compare-and-set against the record the session was resolved with. A session that ended is `GONE`;
+  a session that holds another ID token is `REFRESHED` with nothing written. When another write replaced
+  the record, the token's `groups`, and its `sid` when it carries one, are applied to the record that write
+  left on the same terms, at most three writes in all; when every one is superseded, the record keeps the
+  last write that superseded it. A rebuilt record equal to the held one, and a bundle without a new ID
+  token, write nothing, but for claims an earlier write missed. When the `TokenStore` cannot be read before
+  the write, the failure reaches the caller and the coordinator keeps the claims, with a SHA-256 fingerprint
+  of the ID token in place of the token: the next refresh that returns the same ID token writes them,
+  without validating that token again, all of them while the record is the one they were read for and
+  otherwise `groups` and `sid`. A session keeps the claims of its last two ID tokens whose write failed, so
+  the failure of an older ID token that finishes after a newer one's does not take the newer one's claims.
+  At most 10,000 sessions are kept, the oldest dropped first.
+
+*A refusal is observed, not classified.* When `TokenLifecycleManager.refreshBearer` throws, the binding
+reads the session's `TokenStore` entry under the session lock, which every token write of a new grant
+takes, and acts on it in the same step. No entry held: the session ends with `REFRESH` and
+`TokenSheriffSession-3` is logged. An entry held — the engine kept the tokens, or a grant was stored
+since: a back-off is recorded. When the entry cannot be read, which is no evidence that the tokens are
+gone, the session is kept, a back-off is recorded and the read failure is attached to the refusal as
+suppressed. The caller receives the refusal itself in every case.
+
+*Unreadable claims end the session only if nothing changed.* A refreshed ID token whose claims cannot be
+read is no refusal the engine has disposed of, and the session cannot be kept on claims nobody read. The
+same applies to a refreshed ID token that lacks `iss` or `sub`, or whose `iss` or `sub` is not the
+session's: its claims are not written into the session. Under the session lock, the binding ends the
+session with `REFRESH` only while its handle generation is still the one it was resolved under and its
+`TokenStore` still holds that ID token; a session re-issued since, or holding another ID token or none,
+is kept. A `TokenStore` that cannot be read is no evidence of a change: the session is ended and the read
+failure is attached as suppressed. The failure to read the claims is rethrown in every case.
+
+*What the session lock does not order.* The engine writes a refreshed bundle, and clears the tokens after
+a refused refresh, without the session lock. A token write or clear of another refresh of the same session
+can therefore land between the binding's check and the record write or end that follows it: the record then
+holds this refresh's claims until that refresh writes its own, and a session ended after unreadable claims
+may have held that refresh's tokens. A login that re-issues the handle or replaces the record before it
+stores its tokens leaves this refresh's ID token held in between, so this refresh's `sid` and `groups` can
+be written onto that login's record.
+
+*The back-off map is bounded.* It is keyed by internal id and holds at most 10,000 entries of 5 seconds
+each. At the cap, the entries whose back-off has passed are dropped first; a refusal that still finds
+the map full is not recorded, so the next call may refresh again. A successful refresh, a refused refresh
+after which no tokens are held, and a refresh the engine answers with no bundle drop the session's entry. A session ended on another
+path keeps its entry: nothing reads it again, and it is dropped with the other passed entries at the cap.
+The bound check, the purge and the insert run as one step under the
+coordinator's monitor, so concurrent refusals cannot take the map past its bound.
+
+`SessionArchitectureTest` holds the classification boundary: no class of the module depends on
+`RefreshFailureClassification`, so a second disposition table — a switch over its `Kind` — cannot be
+written here.
+
+[#_termination_paths]
+== Termination paths
+
+[cols="1,1,3", options="header"]
+|===
+| Path | Cause | What happens to the tokens
+
+| `SessionLogout.logout(handle, ...)`
+| `LOGOUT`
+| `end(handle)` ends the session and clears its tokens first; only then is the cleared bundle handed to
+  the engine's `LogoutStep.logout`
+  (xref:../client/requirements.adoc#CLIENT-39[CLIENT-39]), which revokes the refresh token and then the
+  access token, best effort, and builds the end-session redirect. No handle resolves the session while
+  the revocation runs, so nothing it does or fails to do keeps the session alive. A handle that names no
+  live session, or a session that held no tokens, calls no `LogoutStep` and yields a result with
+  neither redirect nor state. The `IllegalStateException` of a failed clear propagates, and nothing is
+  revoked.
+
+| `endAll(selector)`
+| `BACK_CHANNEL`
+| Every session the engine's `LogoutSessionSelector` names
+  (xref:../client/requirements.adoc#CLIENT-35[CLIENT-35]) ends, and its tokens are cleared locally.
+  Nothing is revoked: the identity provider has already ended the session. No `SessionLogout` is
+  involved.
+
+| `bindReplacing(presented, record)`
+| `REPLACED_BY_LOGIN`
+| The live session the presented handle names ends through the same end-by-handle step as `end`, and
+  its tokens are cleared locally, not revoked. A failed clear is logged as `TokenSheriffSession-101` and
+  does not fail the login. The new session is bound afterwards, once the replaced session's event has
+  been published.
+
+| `SessionRefreshCoordinator.refreshIfDue(handle)`
+| `REFRESH`
+| The engine's disposition already removed the tokens, the refreshed ID token's claims could not be
+  read, or that token does not name the session's issuer and subject; the session ends and what is left
+  is cleared locally. After such a token the session is kept when it was re-issued, or holds another ID
+  token or none, by then.
+
+| Expiry, the sweep, the total-bound sweep
+| `EXPIRY`
+| Cleared locally.
+
+| The per-subject bound of a new session
+| `BOUND`
+| Cleared locally; `TokenSheriffSession-2` is logged.
+|===
+
+== The session-ended event
+
+`ServerSessionBinding` takes a list of `SessionEndedListener` at construction and copies it. After the
+tokens of an ended session were cleared, or clearing them failed, `TokenCustody` builds one
+`SessionEndedEvent` for that session — the record it held, its reference and the cause the store
+reported — and calls every listener with it, in the given order.
+
+*Publication point.* The store reports an end only after it has left its monitor. An end caused by an
+action under a session lock — the end of an end by handle, or an eviction found by a re-issue or by the
+handle check of an end by handle or a token write — is collected on the ending thread and published once
+that thread has released the lock. Every other end is published as soon as its clear returns; so is an
+eviction found by the first lookup of an end by handle or a token write, which runs before the lock is
+taken. A listener therefore runs outside the store monitor and
+holds no session lock, and it may call back into the binding without opening a lock cycle. It runs on
+the thread whose operation ended the session, so a slow listener delays that operation's caller. When
+one call ends several sessions — `endAll`, a sweep, the bounds of a creation — each session is cleared
+and published before the next one is cleared, so a slow listener also delays clearing the tokens of the
+other sessions that call ended; they are already removed from the store. A listener should return
+quickly (xref:requirements.adoc#SESSION-7[SESSION-7]).
+
+*Isolation.* Each listener call runs as a `FutureTask` on the ending thread, so whatever it throws — a
+`RuntimeException`, an `Error` or an undeclared checked exception — is held by the task. It is logged as
+`TokenSheriffSession-102` with the listener's and the failure's class names, never the message, which may
+carry the session's claims; the next listener is still called, every other session the operation ended is
+still cleared and announced, and the result of the ending operation is unaffected.
+
+*Reference.* The event's `sessionReference` is the session's position in the creation order of the
+binding's store, which counts from 0: the value `ResolvedSession.sessionReference()` returned while the
+session lived. It is stable for the session's life, a re-issue keeps it, and two sessions of one binding
+with equal records carry distinct references. It is unique within one `ServerSessionBinding` only: two
+bindings number their sessions independently, so a listener registered with several bindings cannot key
+what it holds by the reference alone. It is neither the handle nor the internal id, and knowing it grants
+no access to a session.
+
+*Cause mapping.*
+
+[cols="1,3", options="header"]
+|===
+| Cause | Reported by
+
+| `LOGOUT` | `end(handle)`
+| `BACK_CHANNEL` | `endAll(selector)`
+| `EXPIRY` | the lazy eviction of a lookup, an access or a keeping write; `sweep()`; the sweep of a
+  creation at the total bound; the per-subject bound step dropping the subject's expired sessions
+| `BOUND` | the per-subject bound step ending a live session
+| `REPLACED_BY_LOGIN` | `bindReplacing`
+| `REFRESH` | `SessionRefreshCoordinator`, through the binding's end-after-refresh hook
+|===
+
+`endAll` and the end after a refresh check no deadline: a session that has expired but is still held is
+reported with `BACK_CHANNEL` or `REFRESH` when they end it, not with `EXPIRY`.
+
+A write that keeps the session — `persist`, `reissue` or a recorded access — is not an end and
+publishes nothing.
 
 == Per-process store and the boot message
 
@@ -269,16 +514,22 @@ initialisation cannot capture a seeded generator.
   (`SessionArchitectureTest`).
 * *Published packages only*: no dependency on a `..internal..` package of the client or validation
   modules (`SessionArchitectureTest`).
+* *No refusal classification*: no class of the module depends on `RefreshFailureClassification`; the
+  engine's disposition table decides what a refused refresh owes the session
+  (`SessionArchitectureTest`).
 * *No cycles between the module's units*: the root package and `internal` use each other, so the
-  cycle rule cuts finer than packages — the published value types and the seam (`api`), the store in
-  `internal` (`store`) and `ServerSessionBinding` (`binding`). The direction is `binding -> store ->
+  cycle rule cuts finer than packages — the published value types, the seam and the SPI (`api`), the
+  store in `internal` (`store`), and `ServerSessionBinding` together with `SessionRefreshCoordinator`,
+  which calls the binding's package-private hooks (`binding`). The direction is `binding -> store ->
   api` and `binding -> api`; an edge back is a cycle (`SessionArchitectureTest`), and
   `SessionArchitectureNegativeControlTest` shows the rule reports one in a fixture package. The
   per-package slices of the module are free of cycles as well.
 * *Direction*: the client engine never depends on the session module (`ClientArchitectureTest`), and
   neither do validation and commons (`SessionDependencyDirectionTest`).
-* *Coverage*: a JaCoCo `CLASS` rule over `internal.InMemorySessionStore`, `ServerSessionBinding` and
-  `SessionHandle` at `BRANCH >= 0.80` and `INSTRUCTION >= 0.90`
+* *Coverage*: a JaCoCo `CLASS` rule over `internal.InMemorySessionStore`, `internal.SessionEntry`,
+  `ServerSessionBinding` and its nested classes `TokenCustody` and `ClearCapture`, `SessionHandle`,
+  `SessionRefreshCoordinator` and its nested `RefreshedClaims`, and `SessionLogout` at `BRANCH >= 0.80` and
+  `INSTRUCTION >= 0.90`
   (xref:../adr/0003-Scope_refresh-path_coverage_gates_by_class_granularity_not_module-wide_threshold.adoc[ADR-0003]).
 
 == See also

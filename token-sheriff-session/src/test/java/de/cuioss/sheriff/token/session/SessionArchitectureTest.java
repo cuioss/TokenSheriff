@@ -22,6 +22,9 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.library.dependencies.SliceAssignment;
 import com.tngtech.archunit.library.dependencies.SliceIdentifier;
+import de.cuioss.sheriff.token.client.flow.RefreshFailureClassification;
+
+import java.util.Set;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
@@ -67,31 +70,52 @@ class SessionArchitectureTest {
             .should().beFreeOfCycles();
 
     /**
+     * The refusal of a refresh is classified by the client engine, and what each classification owes the
+     * session is decided by the engine's {@code RefreshDisposition} table ({@code SESSION-5}). No session
+     * class may depend on {@link RefreshFailureClassification} or its {@code Kind} — the structural form of
+     * "no switch over {@code RefreshFailureClassification.Kind}" in this module: a switch over an enum
+     * compiles to a dependency on it, so a second disposition table here would be reported.
+     */
+    @ArchTest
+    static final ArchRule session_does_not_classify_refresh_refusals = noClasses()
+            .that().resideInAPackage("de.cuioss.sheriff.token.session..")
+            .should().dependOnClassesThat().belongToAnyOf(RefreshFailureClassification.class)
+            .because("the client engine's RefreshDisposition table decides what a refused refresh owes the"
+                    + " session; the session module observes the token store and classifies nothing (SESSION-5)");
+
+    /**
      * The root package and {@code internal} reference each other — the binding uses the store, and the
      * store uses the root value types — so a rule over package slices alone either skips the root package
      * or reports that mutual use as a cycle. The real units are finer: the published value types and the
-     * seam ({@code api}), the in-memory store ({@code store}) and the server-mode binding over it
-     * ({@code binding}). The intended direction is {@code binding -> store -> api} and
+     * seam ({@code api}), the in-memory store ({@code store}) and the binding over it ({@code binding}). The
+     * binding is the server-mode {@code ServerSessionBinding} together with the
+     * {@code SessionRefreshCoordinator}, which calls package-private hooks of the binding and is therefore
+     * part of the same unit. The intended direction is {@code binding -> store -> api} and
      * {@code binding -> api}; any edge back — the store reaching the binding, or a value type reaching the
      * store or the binding — is a cycle this rule reports. {@code SessionArchitectureNegativeControlTest}
      * shows it can fail.
      */
     @ArchTest
     static final ArchRule session_layers_are_free_of_cycles =
-            layersFreeOfCycles("de.cuioss.sheriff.token.session", "ServerSessionBinding");
+            layersFreeOfCycles("de.cuioss.sheriff.token.session", "ServerSessionBinding",
+                    "SessionRefreshCoordinator");
 
     /**
      * Builds the layer cycle rule for a session-shaped package: {@code root.internal..} is the store,
-     * the top-level class {@code bindingSimpleName} in {@code root} (with its nested classes) is the
+     * the top-level classes {@code bindingSimpleNames} in {@code root} (with their nested classes) are the
      * binding, and every other class in {@code root} is the API.
      *
-     * @param root              the root package
-     * @param bindingSimpleName the simple name of the binding class in the root package
+     * @param root               the root package
+     * @param bindingSimpleNames the simple names of the classes in the root package that form the binding;
+     *                           at least one
      * @return the rule
      */
-    static ArchRule layersFreeOfCycles(String root, String bindingSimpleName) {
+    static ArchRule layersFreeOfCycles(String root, String... bindingSimpleNames) {
+        if (bindingSimpleNames.length == 0) {
+            throw new IllegalArgumentException("at least one binding class name is required");
+        }
         return slices()
-                .assignedFrom(new SessionLayers(root, bindingSimpleName))
+                .assignedFrom(new SessionLayers(root, Set.of(bindingSimpleNames)))
                 .should().beFreeOfCycles()
                 .because("the binding builds on the store and the API, and the store on the API only; an edge "
                         + "back is a cycle between the session module's units (ADR-0033 Q12)");
@@ -101,7 +125,7 @@ class SessionArchitectureTest {
      * Assigns the classes of a session-shaped package to the {@code api}, {@code store} and
      * {@code binding} slices.
      */
-    private record SessionLayers(String root, String bindingSimpleName) implements SliceAssignment {
+    private record SessionLayers(String root, Set<String> bindingSimpleNames) implements SliceAssignment {
 
         @Override
         public SliceIdentifier getIdentifierOf(JavaClass javaClass) {
@@ -114,7 +138,7 @@ class SessionArchitectureTest {
                 return SliceIdentifier.ignore();
             }
             String topLevelName = javaClass.getName().substring(root.length() + 1).split("\\$", 2)[0];
-            return SliceIdentifier.of(topLevelName.equals(bindingSimpleName) ? "binding" : "api");
+            return SliceIdentifier.of(bindingSimpleNames.contains(topLevelName) ? "binding" : "api");
         }
 
         @Override

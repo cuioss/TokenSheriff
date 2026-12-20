@@ -282,9 +282,10 @@ public class TokenLifecycleManager {
     private final Map<String, RefreshTokenFamily> families;
 
     /**
-     * Per-session in-flight rotations. The first caller to start a refresh for a session installs its
-     * future here; a concurrent caller shares that single result instead of redeeming the same token
-     * again (the {@code H6} single-flight spanning redeem + apply).
+     * Per-session in-flight rotations, shared by {@link #refresh} and {@link #refreshBearer}. The first
+     * caller of either to start a refresh for a session installs its future here; a concurrent caller of
+     * either shares that single result instead of redeeming the same token again (the {@code H6}
+     * single-flight spanning redeem + apply).
      */
     private final ConcurrentMap<String, CompletableFuture<Optional<StoredToken>>> inFlight =
             new ConcurrentHashMap<>();
@@ -674,9 +675,11 @@ public class TokenLifecycleManager {
      * <p>
      * This coordinator refreshes plain-bearer sessions; it applies the refreshed material with no
      * {@code cnf} binding, so a sender-constrained stored bundle fails closed (a downgrade rather than
-     * a silent bearer refresh) — sender-constrained refresh is applied through
+     * a silent bearer refresh) after its token request was sent — sender-constrained refresh is applied
+     * through
      * {@link #applyRefresh(String, String, String, String, Instant, ConstraintBinding, String, String)}
      * with the confirmed binding and the refresh token the exchange presented as the base.
+     * {@link #refreshBearer} sends no request for such a bundle, and shares this method's single-flight.
      * <p>
      * The refreshed principal is read from the validated refreshed access token and handed to the
      * transform, so a session already bound to a subject refuses a refresh naming a different one.
@@ -698,7 +701,8 @@ public class TokenLifecycleManager {
      * @param clientAuthentication    the client authentication to present on revocation; must not be
      *                                {@code null}
      * @return the refreshed stored bundle, or {@link Optional#empty()} when no refreshable bundle is
-     *         held or the session was removed while the exchange was in flight
+     *         held, the session was removed while the exchange was in flight, or the call joined an
+     *         in-flight {@link #refreshBearer} that declined a sender-constrained bundle
      * @throws de.cuioss.sheriff.token.commons.error.ClientProtocolException if refresh-token reuse is
      *                               detected (revoking the replayed token and its successor is
      *                               attempted best-effort and a clear of the store is attempted first;
@@ -757,6 +761,64 @@ public class TokenLifecycleManager {
     public Optional<StoredToken> refresh(String sessionId, ProviderMetadata metadata,
             RefreshFlow refreshFlow, RevocationClient revocationClient,
             IdTokenValidationBridge idTokenValidationBridge, ClientAuthentication clientAuthentication) {
+        return refreshSingleFlight(sessionId, metadata, refreshFlow, revocationClient, idTokenValidationBridge,
+                clientAuthentication, false);
+    }
+
+    /**
+     * Drives the refresh {@link #refresh} drives, for a plain-bearer bundle only.
+     * <p>
+     * <strong>A sender-constrained bundle is declined in the capture step.</strong> The read of the held
+     * bundle under the session's grant lock — the read whose refresh token the exchange would present —
+     * declines a bundle whose {@link StoredToken#constraintBinding()} is not {@code null}. The method then
+     * returns empty, sends no token request, and leaves the store entry and the rotation family as that
+     * read found them. The check and the presented token come from the same read, so a sender-constrained
+     * bundle stored after the caller's own check of the bundle is still declined. A bearer bundle is refreshed
+     * exactly as {@link #refresh} refreshes it, with every refusal, write outcome and revocation documented
+     * there.
+     * <p>
+     * <strong>One single-flight for both methods.</strong> This method and {@link #refresh} share one
+     * per-session in-flight map. A caller of either that finds a refresh of the session in flight joins it
+     * and receives its result, whichever method started it, and sends no token request of its own:
+     * <ul>
+     *   <li>a caller of this method that joins a {@link #refresh} receives that refresh's result or failure
+     *       — for a sender-constrained bundle the request that refresh sent and the binding refusal it then
+     *       raised;</li>
+     *   <li>a caller of {@link #refresh} that joins this method receives empty when this method declined the
+     *       bundle, and otherwise the result or failure of the bearer refresh.</li>
+     * </ul>
+     *
+     * @param sessionId               the opaque session identifier; must not be {@code null} or blank
+     * @param metadata                the resolved provider metadata; must not be {@code null}
+     * @param refreshFlow             the refresh-token exchange; must not be {@code null}
+     * @param revocationClient        the RFC 7009 revocation client, used as {@link #refresh} uses it; must
+     *                                not be {@code null}
+     * @param idTokenValidationBridge the ID-token validation bridge; must not be {@code null}
+     * @param clientAuthentication    the client authentication to present on revocation; must not be
+     *                                {@code null}
+     * @return the refreshed stored bundle; or {@link Optional#empty()} when the held bundle is
+     *         sender-constrained, when no refreshable bundle is held, or when the session was removed while
+     *         the exchange was in flight
+     * @throws RuntimeException every exception {@link #refresh} documents, under the same conditions
+     * @since 1.0
+     */
+    public Optional<StoredToken> refreshBearer(String sessionId, ProviderMetadata metadata,
+            RefreshFlow refreshFlow, RevocationClient revocationClient,
+            IdTokenValidationBridge idTokenValidationBridge, ClientAuthentication clientAuthentication) {
+        return refreshSingleFlight(sessionId, metadata, refreshFlow, revocationClient, idTokenValidationBridge,
+                clientAuthentication, true);
+    }
+
+    /**
+     * The single-flight both {@link #refresh} and {@link #refreshBearer} run: one in-flight entry per
+     * session, joined by every caller of either method while it is installed.
+     *
+     * @param bearerOnly whether the capture declines a sender-constrained bundle
+     */
+    private Optional<StoredToken> refreshSingleFlight(String sessionId, ProviderMetadata metadata,
+            RefreshFlow refreshFlow, RevocationClient revocationClient,
+            IdTokenValidationBridge idTokenValidationBridge, ClientAuthentication clientAuthentication,
+            boolean bearerOnly) {
         Objects.requireNonNull(sessionId, "sessionId must not be null");
         Objects.requireNonNull(metadata, "metadata must not be null");
         Objects.requireNonNull(refreshFlow, "refreshFlow must not be null");
@@ -772,7 +834,7 @@ public class TokenLifecycleManager {
         }
         try {
             Optional<StoredToken> refreshed = doRefresh(sessionId, metadata, refreshFlow, revocationClient,
-                    idTokenValidationBridge, clientAuthentication);
+                    idTokenValidationBridge, clientAuthentication, bearerOnly);
             mine.complete(refreshed);
             return refreshed;
         }
@@ -816,7 +878,7 @@ public class TokenLifecycleManager {
      * <p>
      * It carries no production behaviour and no production subclass overrides it. Implementations must
      * not throw and must not block indefinitely — this runs on the joining caller's thread, inside the
-     * public {@link #refresh} call.
+     * public {@link #refresh} or {@link #refreshBearer} call.
      *
      * @param sessionId the session whose in-flight rotation was joined; never {@code null}
      */
@@ -851,16 +913,17 @@ public class TokenLifecycleManager {
      * {@link #applyRefresh} while holding it, which keeps the lock order documented on
      * {@link #grantLocks} acyclic.
      *
+     * @param bearerOnly whether an attempt that reads a sender-constrained bundle declines it
      * @return the presented token with its family, or {@link Optional#empty()} when the session holds no
-     *         refresh token
+     *         refresh token, or when {@code bearerOnly} is set and an attempt read a sender-constrained bundle
      */
-    private Optional<HeldRefresh> captureHeldRefresh(String sessionId) {
+    private Optional<HeldRefresh> captureHeldRefresh(String sessionId, boolean bearerOnly) {
         ReentrantLock grantLock = grantLockFor(sessionId);
         HeldRefresh capture = null;
         for (int attempt = 0; attempt < MAX_CAPTURE_ATTEMPTS; attempt++) {
             grantLock.lock();
             try {
-                Optional<HeldRefresh> attemptCapture = captureOnce(sessionId);
+                Optional<HeldRefresh> attemptCapture = captureOnce(sessionId, bearerOnly);
                 if (attemptCapture.isEmpty()) {
                     return Optional.empty();
                 }
@@ -880,11 +943,17 @@ public class TokenLifecycleManager {
      * lock.
      *
      * @return the held token paired with its (possibly adopted) family, or {@link Optional#empty()} when
-     *         the session holds no refresh token
+     *         the session holds no refresh token, or when {@code bearerOnly} is set and the held bundle is
+     *         sender-constrained; the family is not touched then
      */
-    private Optional<HeldRefresh> captureOnce(String sessionId) {
+    private Optional<HeldRefresh> captureOnce(String sessionId, boolean bearerOnly) {
         Optional<StoredToken> held = tokenStore.retrieve(sessionId);
         if (held.isEmpty()) {
+            return Optional.empty();
+        }
+        if (bearerOnly && held.get().constraintBinding() != null) {
+            // Declined on the very read whose refresh token the exchange would present, before the family
+            // is touched: refreshBearer sends no request for a sender-constrained bundle.
             return Optional.empty();
         }
         String presentedRefreshToken = held.get().refreshToken();
@@ -898,12 +967,13 @@ public class TokenLifecycleManager {
 
     private Optional<StoredToken> doRefresh(String sessionId, ProviderMetadata metadata,
             RefreshFlow refreshFlow, RevocationClient revocationClient,
-            IdTokenValidationBridge idTokenValidationBridge, ClientAuthentication clientAuthentication) {
+            IdTokenValidationBridge idTokenValidationBridge, ClientAuthentication clientAuthentication,
+            boolean bearerOnly) {
         // The family is captured BEFORE the exchange and the rotation below runs on this instance. A
         // re-login that lands while the exchange is in flight installs a reseeded successor in the map
         // rather than mutating this instance, so it cannot turn the in-flight rotation into a false
         // reuse; the compare-and-set apply below then yields to that newer grant.
-        Optional<HeldRefresh> capture = captureHeldRefresh(sessionId);
+        Optional<HeldRefresh> capture = captureHeldRefresh(sessionId, bearerOnly);
         if (capture.isEmpty()) {
             return Optional.empty();
         }

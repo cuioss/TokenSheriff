@@ -67,6 +67,18 @@ public final class SessionLogMessages {
                 .identifier(2)
                 .template("Ended session %s: its subject reached the per-subject bound of %s live sessions")
                 .build();
+
+        /**
+         * Logged for each session a refresh ended: the session held no tokens after the refresh was refused,
+         * or the claims of the refreshed ID token could not be read or do not name the session's issuer and
+         * subject. The argument is the masked internal session id (see
+         * {@link SessionLogMessages#mask(String)}).
+         */
+        public static final LogRecord SESSION_ENDED_BY_REFRESH = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(3)
+                .template("Ended session %s: a token refresh ended it")
+                .build();
     }
 
     /**
@@ -98,6 +110,19 @@ public final class SessionLogMessages {
                 .prefix(PREFIX)
                 .identifier(101)
                 .template("Clearing the tokens of ended session %s failed: %s")
+                .build();
+
+        /**
+         * Logged when a session-ended listener threw — a runtime exception, an error or an undeclared checked
+         * exception — while it was told of an ended session. The session has ended all the same, the next
+         * listener is still told, and the operation that ended the session is unaffected. The first argument
+         * is the class name of the listener, the second the class name of the failure — never its message,
+         * which may carry the claims of the session.
+         */
+        public static final LogRecord SESSION_ENDED_LISTENER_FAILED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(102)
+                .template("A session-ended listener failed: %s threw %s")
                 .build();
     }
 

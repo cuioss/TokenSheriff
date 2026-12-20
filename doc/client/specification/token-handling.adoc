@@ -571,6 +571,15 @@ applied through the `applyRefresh` overload that carries the confirmed binding, 
 base refresh token the refresh presented; when the store no longer holds that base token, the newer
 bundle is returned unchanged.
 
+The lifecycle manager's own `refresh()` applies a bearer result, so for a sender-constrained bundle it
+sends the token request and then fails closed with the binding refusal above. A caller that refreshes
+plain-bearer bundles only calls `refreshBearer()` instead: it takes the same arguments and runs the same
+refresh, but declines a sender-constrained bundle on the read whose refresh token the exchange would
+present, before the rotation family is touched — it returns empty, sends no request, and leaves the store
+and the family as that read found them. Both methods share one single-flight per session: a
+`refreshBearer()` caller that joins an in-flight `refresh()` receives that refresh's result or failure,
+and a `refresh()` caller that joins a `refreshBearer()` that declined receives empty.
+
 * Source: https://www.rfc-editor.org/rfc/rfc9449[RFC 9449], https://www.rfc-editor.org/rfc/rfc8705[RFC 8705].
 
 == [[_bff_groundwork_non_preclusion]] BFF groundwork — non-preclusion

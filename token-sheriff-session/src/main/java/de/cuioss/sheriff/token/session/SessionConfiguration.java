@@ -35,7 +35,7 @@ import java.time.Instant;
  *   <tr><td>{@code lifetime}</td><td>1 hour</td><td>absolute deadline after creation, never
  *       extended</td></tr>
  *   <tr><td>{@code idleTimeout}</td><td>30 minutes</td><td>deadline after the last recorded access</td></tr>
- *   <tr><td>{@code maxSessions}</td><td>10,000</td><td>live sessions the process holds; at this bound a
+ *   <tr><td>{@code maxSessions}</td><td>10,000</td><td>live sessions one binding holds; at this bound a
  *       new session is refused</td></tr>
  *   <tr><td>{@code maxSessionsPerSubject}</td><td>10</td><td>live sessions one subject holds; at this
  *       bound a new session of the subject ends its oldest one</td></tr>
@@ -61,7 +61,7 @@ public final class SessionConfiguration {
     /** The default idle timeout of a session (ADR-0033 Q4). */
     public static final Duration DEFAULT_IDLE_TIMEOUT = Duration.ofMinutes(30);
 
-    /** The default number of live sessions the process holds (ADR-0033 Q4). */
+    /** The default number of live sessions one binding holds (ADR-0033 Q4). */
     public static final int DEFAULT_MAX_SESSIONS = 10_000;
 
     /** The default number of live sessions one subject holds (ADR-0033 Q4). */
@@ -81,7 +81,7 @@ public final class SessionConfiguration {
     /** How long a session lives after its last recorded access. */
     private final Duration idleTimeout;
 
-    /** How many live sessions the process holds before a new one is refused. */
+    /** How many live sessions one binding holds before a new one is refused. */
     private final int maxSessions;
 
     /** How many live sessions one subject holds before a new one ends the subject's oldest. */

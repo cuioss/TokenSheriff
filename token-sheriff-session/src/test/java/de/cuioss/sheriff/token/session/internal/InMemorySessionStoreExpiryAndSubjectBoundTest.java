@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.session.internal;
 
 import de.cuioss.sheriff.token.session.SessionConfiguration;
+import de.cuioss.sheriff.token.session.SessionEndCause;
 import de.cuioss.sheriff.token.session.SessionHandle;
 import de.cuioss.sheriff.token.session.SessionRecord;
 import de.cuioss.sheriff.token.session.internal.InMemorySessionStore.ReplaceOutcome;
@@ -37,13 +38,18 @@ import static org.junit.jupiter.api.Assertions.*;
  * Pins the two writes that keep a session — {@link InMemorySessionStore#reissue} and
  * {@link InMemorySessionStore#replaceIfCurrent} — against the two rules they must not bypass:
  * a session expired at the caller's instant is gone (evicted and reported once, nothing written), and a
- * replacement that moves a session to another subject takes that subject's per-subject bound, exactly as
- * a creation does ({@code SESSION-1}, {@code SESSION-3}).
+ * live session's {@code iss} and {@code sub} are fixed for its life: a replacement that would move it to
+ * another issuer or subject is refused with {@link IllegalArgumentException} before anything is written or
+ * ended, so no such write can end a session of another subject ({@code SESSION-1}, {@code SESSION-3}). The
+ * expiry rule applies first: a write to an expired session evicts it without comparing identities.
  * <p>
- * Every session is created at {@link #T0} unless a case needs a live one at {@link #EXPIRY}, which it
- * creates at {@link #LATER}.
+ * Every session is created at {@link #T0}, except in the cases that change the subject: there the session
+ * the write targets is created at {@link #LATER}, and so is the other subject's second session in the case
+ * that writes at {@link #EXPIRY}, where that session stays live while the one created at {@link #T0} has
+ * expired. Every re-issue names the record the session was created with and {@link #FIRST_GENERATION} as its
+ * basis.
  */
-@DisplayName("InMemorySessionStore expiry and subject bound on replace and re-issue")
+@DisplayName("InMemorySessionStore expiry and fixed identity on replace and re-issue")
 class InMemorySessionStoreExpiryAndSubjectBoundTest {
 
     private static final Instant T0 = Instant.parse("2026-07-23T10:00:00Z");
@@ -54,7 +60,10 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
     /** A creation instant whose sessions are still live at {@link #EXPIRY}. */
     private static final Instant LATER = T0.plus(IDLE_TIMEOUT.dividedBy(2));
     private static final String ISS = "https://issuer.example.com";
+    private static final String OTHER_ISS = "https://other-issuer.example.com";
     private static final int PER_SUBJECT_BOUND = 2;
+    /** The handle generation of a session that was never re-issued. */
+    private static final long FIRST_GENERATION = 0L;
 
     private final SecureRandom random = new SecureRandom();
     private final RecordingListener listener = new RecordingListener();
@@ -69,8 +78,12 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
         return created;
     }
 
+    private static SessionRecord sessionRecord(String iss, String sub) {
+        return SessionRecord.builder().iss(iss).sub(sub).sid(null).amr(List.of("pwd")).groups(List.of()).build();
+    }
+
     private static SessionRecord sessionRecord(String sub) {
-        return SessionRecord.builder().iss(ISS).sub(sub).sid(null).amr(List.of("pwd")).groups(List.of()).build();
+        return sessionRecord(ISS, sub);
     }
 
     private SessionHandle create(String internalSessionId, String sub, Instant now) {
@@ -94,7 +107,8 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
             SessionHandle replacementHandle = SessionHandle.generate(random);
             assertTrue(store.isHeld("s1"), "precondition: expired but not evicted");
 
-            boolean reissued = store.reissue("s1", sessionRecord("sub1"), replacementHandle, EXPIRY);
+            boolean reissued = store.reissue("s1", sessionRecord("sub1"), FIRST_GENERATION, sessionRecord("sub1"),
+                    replacementHandle, EXPIRY);
 
             assertAll("re-issue of an expired session",
                     () -> assertFalse(reissued),
@@ -103,6 +117,7 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
                     () -> assertTrue(store.resolve(replacementHandle, T0).isEmpty(),
                             "no new handle was handed out"),
                     () -> assertEquals(List.of("s1"), listener.ended(), "reported once"),
+                    () -> assertEquals(List.of(SessionEndCause.EXPIRY), listener.causes(), "reported as expired"),
                     () -> assertEquals(0, listener.callsUnderMonitor()));
         }
 
@@ -119,6 +134,7 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
                     () -> assertEquals(ReplaceOutcome.ABSENT, outcome),
                     () -> assertFalse(store.isHeld("s1")),
                     () -> assertEquals(List.of("s1"), listener.ended(), "reported once"),
+                    () -> assertEquals(List.of(SessionEndCause.EXPIRY), listener.causes(), "reported as expired"),
                     () -> assertEquals(0, listener.callsUnderMonitor()));
         }
 
@@ -132,7 +148,8 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
 
             assertAll("expired wins over a stale basis",
                     () -> assertEquals(ReplaceOutcome.ABSENT, outcome),
-                    () -> assertEquals(List.of("s1"), listener.ended()));
+                    () -> assertEquals(List.of("s1"), listener.ended()),
+                    () -> assertEquals(List.of(SessionEndCause.EXPIRY), listener.causes()));
         }
 
         @Test
@@ -145,7 +162,8 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
 
             ReplaceOutcome replaced = store.replaceIfCurrent("s1", basis, sessionRecord("sub1"),
                     EXPIRY.minusNanos(1));
-            boolean reissued = store.reissue("s1", sessionRecord("sub1"), replacementHandle, EXPIRY.minusNanos(1));
+            boolean reissued = store.reissue("s1", sessionRecord("sub1"), FIRST_GENERATION, sessionRecord("sub1"),
+                    replacementHandle, EXPIRY.minusNanos(1));
 
             assertAll("live session",
                     () -> assertEquals(ReplaceOutcome.REPLACED, replaced),
@@ -162,65 +180,113 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
             SessionHandle handle = SessionHandle.generate(random);
             assertAll("null instant",
                     () -> assertThrows(NullPointerException.class,
-                            () -> store.reissue("s1", sessionRecord, handle, null)),
+                            () -> store.reissue("s1", sessionRecord, FIRST_GENERATION, sessionRecord, handle, null)),
                     () -> assertThrows(NullPointerException.class,
                             () -> store.replaceIfCurrent("s1", sessionRecord, sessionRecord, null)));
         }
     }
 
     @Nested
-    @DisplayName("A replacement that changes the subject")
-    class SubjectChange {
+    @DisplayName("A replacement that changes the issuer or the subject")
+    class IdentityChange {
 
         @Test
-        @DisplayName("Should end the new subject's oldest session on a re-issue at its bound")
-        void shouldApplyBoundOnReissue() {
+        @DisplayName("Should refuse a re-issue into another subject at its bound and end none of its sessions")
+        void shouldRefuseSubjectChangeOnReissue() {
             create("a1", "sub-a", T0);
             create("a2", "sub-a", T0);
-            create("b1", "sub-b", LATER);
+            SessionHandle original = create("b1", "sub-b", LATER);
+            SessionRecord basis = sessionRecord("sub-b");
+            SessionRecord otherSubject = sessionRecord("sub-a");
+            SessionHandle refusedHandle = SessionHandle.generate(random);
 
-            boolean reissued = store.reissue("b1", sessionRecord("sub-a"), SessionHandle.generate(random), LATER);
+            assertThrows(IllegalArgumentException.class,
+                    () -> store.reissue("b1", basis, FIRST_GENERATION, otherSubject, refusedHandle, LATER));
 
-            assertAll("re-issue into a subject at its bound",
-                    () -> assertTrue(reissued),
-                    () -> assertEquals(List.of("a2", "b1"), subjectSessions("sub-a"), "never above the bound"),
-                    () -> assertEquals(List.of(), subjectSessions("sub-b")),
-                    () -> assertFalse(store.isHeld("a1"), "the oldest by creation order ended"),
-                    () -> assertEquals(List.of("a1"), listener.ended()),
-                    () -> assertEquals(0, listener.callsUnderMonitor()));
+            assertAll("refused re-issue",
+                    () -> assertEquals(List.of("a1", "a2"), subjectSessions("sub-a"), "the target subject is intact"),
+                    () -> assertEquals(List.of("b1"), subjectSessions("sub-b")),
+                    () -> assertEquals(sessionRecord("sub-b"), store.resolve(original, LATER).orElseThrow()
+                            .sessionRecord(), "the record and the handle stay"),
+                    () -> assertTrue(store.resolve(refusedHandle, LATER).isEmpty(), "no new handle was handed out"),
+                    () -> assertEquals(List.of(), listener.ended()));
         }
 
         @Test
-        @DisplayName("Should end the new subject's oldest session on a replace at its bound")
-        void shouldApplyBoundOnReplace() {
+        @DisplayName("Should refuse a replace into another subject at its bound and end none of its sessions")
+        void shouldRefuseSubjectChangeOnReplace() {
             create("a1", "sub-a", T0);
             create("a2", "sub-a", T0);
             SessionRecord basis = sessionRecord("sub-b");
-            store.create("b1", basis, SessionHandle.generate(random), LATER);
+            SessionHandle original = SessionHandle.generate(random);
+            store.create("b1", basis, original, LATER);
+            SessionRecord otherSubject = sessionRecord("sub-a");
 
-            ReplaceOutcome outcome = store.replaceIfCurrent("b1", basis, sessionRecord("sub-a"), LATER);
+            assertThrows(IllegalArgumentException.class,
+                    () -> store.replaceIfCurrent("b1", basis, otherSubject, LATER));
 
-            assertAll("replace into a subject at its bound",
-                    () -> assertEquals(ReplaceOutcome.REPLACED, outcome),
-                    () -> assertEquals(List.of("a2", "b1"), subjectSessions("sub-a"), "never above the bound"),
-                    () -> assertFalse(store.isHeld("a1")),
-                    () -> assertEquals(List.of("a1"), listener.ended()),
-                    () -> assertEquals(0, listener.callsUnderMonitor()));
+            assertAll("refused replace",
+                    () -> assertEquals(List.of("a1", "a2"), subjectSessions("sub-a"), "the target subject is intact"),
+                    () -> assertEquals(basis, store.resolve(original, LATER).orElseThrow().sessionRecord()),
+                    () -> assertEquals(List.of(), listener.ended()));
         }
 
         @Test
-        @DisplayName("Should drop the new subject's expired sessions before it ends a live one")
-        void shouldDropExpiredBeforeLive() {
+        @DisplayName("Should refuse a subject change without dropping the other subject's expired sessions")
+        void shouldRefuseWithoutDroppingExpired() {
             create("c1", "sub-c", T0);
             create("c2", "sub-c", LATER);
             create("b1", "sub-b", LATER);
+            SessionRecord basis = sessionRecord("sub-b");
+            SessionRecord otherSubject = sessionRecord("sub-c");
+            SessionHandle refusedHandle = SessionHandle.generate(random);
 
-            boolean reissued = store.reissue("b1", sessionRecord("sub-c"), SessionHandle.generate(random), EXPIRY);
+            assertThrows(IllegalArgumentException.class,
+                    () -> store.reissue("b1", basis, FIRST_GENERATION, otherSubject, refusedHandle, EXPIRY));
 
-            assertAll("expired slot reclaimed first",
-                    () -> assertTrue(reissued),
-                    () -> assertEquals(List.of("c2", "b1"), subjectSessions("sub-c")),
-                    () -> assertEquals(List.of("c1"), listener.ended(), "only the expired session ended"));
+            assertAll("nothing evicted",
+                    () -> assertTrue(store.isHeld("c1"), "the expired session of the other subject stays held"),
+                    () -> assertEquals(List.of("c1", "c2"), subjectSessions("sub-c")),
+                    () -> assertEquals(List.of(), listener.ended()));
+        }
+
+        @Test
+        @DisplayName("Should refuse a subject change also below the other subject's bound")
+        void shouldRefuseSubjectChangeBelowBound() {
+            create("a1", "sub-a", T0);
+            create("b1", "sub-b", LATER);
+            SessionRecord basis = sessionRecord("sub-b");
+            SessionRecord otherSubject = sessionRecord("sub-a");
+            SessionHandle refusedHandle = SessionHandle.generate(random);
+
+            assertThrows(IllegalArgumentException.class,
+                    () -> store.reissue("b1", basis, FIRST_GENERATION, otherSubject, refusedHandle, LATER));
+
+            assertAll("refused below the bound",
+                    () -> assertEquals(List.of("a1"), subjectSessions("sub-a")),
+                    () -> assertEquals(List.of("b1"), subjectSessions("sub-b")),
+                    () -> assertEquals(List.of(), listener.ended()));
+        }
+
+        @Test
+        @DisplayName("Should refuse an issuer change on a re-issue and on a replace")
+        void shouldRefuseIssuerChange() {
+            SessionRecord basis = sessionRecord("sub-a");
+            SessionHandle original = SessionHandle.generate(random);
+            store.create("a1", basis, original, T0);
+            SessionRecord otherIssuer = sessionRecord(OTHER_ISS, "sub-a");
+            SessionHandle refusedHandle = SessionHandle.generate(random);
+
+            assertAll("issuer is fixed",
+                    () -> assertThrows(IllegalArgumentException.class, () -> store.reissue("a1", basis,
+                            FIRST_GENERATION, otherIssuer, refusedHandle, LATER)),
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> store.replaceIfCurrent("a1", basis, otherIssuer, LATER)));
+            assertAll("nothing written",
+                    () -> assertEquals(basis, store.resolve(original, LATER).orElseThrow().sessionRecord()),
+                    () -> assertTrue(store.resolve(refusedHandle, LATER).isEmpty()),
+                    () -> assertEquals(List.of(), store.findBySubject(OTHER_ISS, "sub-a")),
+                    () -> assertEquals(List.of(), listener.ended()));
         }
 
         @Test
@@ -229,36 +295,24 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
             create("a1", "sub-a", T0);
             create("a2", "sub-a", T0);
 
-            boolean reissued = store.reissue("a2", sessionRecord("sub-a"), SessionHandle.generate(random), LATER);
+            boolean reissued = store.reissue("a2", sessionRecord("sub-a"), FIRST_GENERATION, sessionRecord("sub-a"),
+                    SessionHandle.generate(random), LATER);
 
             assertAll("same subject at its bound",
                     () -> assertTrue(reissued),
                     () -> assertEquals(List.of("a1", "a2"), subjectSessions("sub-a")),
                     () -> assertEquals(List.of(), listener.ended()));
         }
-
-        @Test
-        @DisplayName("Should end nothing when the new subject is below its bound")
-        void shouldEndNothingBelowBound() {
-            create("a1", "sub-a", T0);
-            create("b1", "sub-b", LATER);
-
-            boolean reissued = store.reissue("b1", sessionRecord("sub-a"), SessionHandle.generate(random), LATER);
-
-            assertAll("new subject below its bound",
-                    () -> assertTrue(reissued),
-                    () -> assertEquals(List.of("a1", "b1"), subjectSessions("sub-a")),
-                    () -> assertEquals(List.of(), listener.ended()));
-        }
     }
 
     /**
-     * Records the internal ids a store reports as ended and, for each report, whether the reporting thread
-     * held the store monitor at that moment.
+     * Records the internal id and the cause of every session a store reports as ended and, for each report,
+     * whether the reporting thread held the store monitor at that moment.
      */
     private static final class RecordingListener implements SessionEndListener {
 
         private final List<String> ended = Collections.synchronizedList(new ArrayList<>());
+        private final List<SessionEndCause> causes = Collections.synchronizedList(new ArrayList<>());
         private @Nullable InMemorySessionStore observed;
         private int callsUnderMonitor;
 
@@ -267,15 +321,22 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
         }
 
         @Override
-        public void sessionEnded(String internalSessionId) {
-            ended.add(internalSessionId);
+        public void sessionEnded(SessionEntry endedEntry, SessionEndCause cause) {
+            ended.add(endedEntry.internalSessionId());
+            causes.add(cause);
             if (observed != null && Thread.holdsLock(observed)) {
                 callsUnderMonitor++;
             }
         }
 
+        /** @return the internal ids of the ended sessions, in report order */
         List<String> ended() {
             return List.copyOf(ended);
+        }
+
+        /** @return the causes of the reported ends, in report order */
+        List<SessionEndCause> causes() {
+            return List.copyOf(causes);
         }
 
         int callsUnderMonitor() {

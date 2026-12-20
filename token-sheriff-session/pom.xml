@@ -14,8 +14,9 @@
     <description>Opt-in, framework-neutral session layer above the Token-Sheriff client engine
         (ADR-0033): an immutable session record without raw tokens, a re-issuable random handle, a
         per-process store bounded in total and per subject, absolute and idle deadlines, and bind/persist
-        semantics behind a server-mode binding seam. Tokens stay in the client engine's
-        TokenLifecycleManager. Pure Java, no framework dependency.
+        semantics behind a server-mode binding seam; login replacement, token refresh through the engine,
+        RP-initiated and back-channel logout, and a session-ended event naming the cause of every end.
+        Tokens stay in the client engine's TokenLifecycleManager. Pure Java, no framework dependency.
     </description>
 
     <properties>
@@ -37,9 +38,10 @@
     <dependencies>
         <!-- The direct dependencies are the client engine, validation (which also carries the commons
              base layer), cui-java-tools, Lombok and JSpecify. The module declares no direct HTTP or
-             JSON dependency, because it drives no back channel and parses no JSON of its own; what
-             the client engine brings in transitively stays on the classpath, and no exclusion is
-             declared against it. -->
+             JSON dependency: it drives no back channel, and the one JSON it reads, the body of a
+             refreshed ID token, it decodes through validation's NonValidatingJwtParser and reads through
+             its MapRepresentation, never through a JSON library of its own; what the client engine
+             brings in transitively stays on the classpath, and no exclusion is declared against it. -->
         <dependency>
             <groupId>de.cuioss.sheriff.token</groupId>
             <artifactId>token-sheriff-client</artifactId>
@@ -139,10 +141,13 @@
 
                  Why element=CLASS: the module-wide BUNDLE rule inherited from cui-java-parent cannot see
                  a single-class regression in the classes that decide when a session exists and ends.
-                 The rule therefore names the session lifecycle classes one by one.
+                 The rule therefore names the session lifecycle classes one by one. A nested class is a
+                 class of its own to jacoco, and no entry for its outer class covers it, so the nested
+                 classes that hold lifecycle logic are listed too.
 
                  Why the include entries are dotted FQCNs: jacoco matches an element=CLASS rule against
-                 the DOTTED qualified class name, never the VM slash form. A misspelled or not-yet-existing
+                 the DOTTED qualified class name, never the VM slash form, and a nested class is
+                 Outer.Nested, never Outer$Nested. A misspelled or not-yet-existing
                  entry is NOT an error: jacoco simply never evaluates a limit for it and reports "All
                  coverage checks have been met" — a FALSE GREEN. No wildcards.
 
@@ -168,8 +173,14 @@
                                     <element>CLASS</element>
                                     <includes>
                                         <include>de.cuioss.sheriff.token.session.internal.InMemorySessionStore</include>
+                                        <include>de.cuioss.sheriff.token.session.internal.SessionEntry</include>
                                         <include>de.cuioss.sheriff.token.session.ServerSessionBinding</include>
+                                        <include>de.cuioss.sheriff.token.session.ServerSessionBinding.TokenCustody</include>
+                                        <include>de.cuioss.sheriff.token.session.ServerSessionBinding.ClearCapture</include>
                                         <include>de.cuioss.sheriff.token.session.SessionHandle</include>
+                                        <include>de.cuioss.sheriff.token.session.SessionRefreshCoordinator</include>
+                                        <include>de.cuioss.sheriff.token.session.SessionRefreshCoordinator.RefreshedClaims</include>
+                                        <include>de.cuioss.sheriff.token.session.SessionLogout</include>
                                     </includes>
                                     <limits>
                                         <limit>

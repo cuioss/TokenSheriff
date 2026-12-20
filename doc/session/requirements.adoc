@@ -13,7 +13,8 @@ Requirements for `token-sheriff-session`, the opt-in, framework-neutral session 
 confidential-client engine
 (xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]). The
 module holds the server-side session lifecycle without HTTP: the session record and its bounded
-store, the session deadlines, and the binding of a session to an opaque handle. The browser-facing
+store, the session deadlines, the binding of a session to an opaque handle, the operations that end or
+renew a session, and the event that reports every end. The browser-facing
 endpoints, the session cookie and the CSRF check belong to the BFF extension, which is decided and
 not yet built.
 
@@ -28,7 +29,9 @@ names the ADR-0033 question it implements.
 | The client engine's `TokenLifecycleManager` over the `TokenStore` SPI (refresh:
 xref:../client/requirements.adoc#CLIENT-22[CLIENT-22]; the engine seam a BFF builds on:
 xref:../client/requirements.adoc#CLIENT-24[CLIENT-24]).
-The session module keys the tokens by its internal session id and clears them on every end path.
+The session module keys the tokens by its internal session id and clears them on every end path. It
+triggers a refresh through `TokenLifecycleManager.refreshBearer` and keeps the engine's disposition table
+(xref:#SESSION-5[SESSION-5]).
 
 | Selecting the sessions a back-channel logout token names
 | The client engine's `LogoutSessionSelector`
@@ -36,7 +39,7 @@ The session module keys the tokens by its internal session id and clears them on
 
 | Revoking a session's tokens at the authorization server
 | The client engine's `LogoutStep` (xref:../client/requirements.adoc#CLIENT-39[CLIENT-39]), called by
-the logout of a later plan with the bundle `end` returns.
+the module's `SessionLogout` with the bundle `end` returns (xref:#SESSION-6[SESSION-6]).
 |===
 
 == Requirements
@@ -54,10 +57,18 @@ internal session id, also 256 bits, that keys the session's tokens; the internal
 the module. A handle MAY be re-issued: the session keeps its internal id, its tokens and its creation
 order, and the previous handle resolves nothing.
 
+A session's `iss` and `sub` MUST be fixed for its life. A write that keeps a session (`persist` or
+`reissue`, xref:#SESSION-3[SESSION-3]) to a live session MUST refuse a replacement record that carries
+another `iss` or `sub` with an `IllegalArgumentException`, before anything is written or ended; another
+subject gets a session through `bind` only. Expiry is evaluated first: a write to an expired session
+evicts it and reports it gone, without comparing identities. No keeping write therefore ends a session of
+another subject.
+
 The store MUST be bounded in total and per subject, and MUST answer lookups by `(iss, sid)` and by
 `(iss, sub)`, the two selections of a back-channel logout. A new session first applies the
-per-subject bound: the subject's expired sessions are dropped, then its live sessions are ended in
-creation order — whatever their last access — until the new one fits. It then applies the total
+per-subject bound: when the subject already holds its bound of sessions, its expired sessions are
+dropped, then its live sessions are ended in creation order — whatever their last access — until the
+new one fits; below its bound nothing of the subject is dropped. It then applies the total
 bound: at the bound, expired sessions are swept once; a store still full of live sessions refuses
 the new session and ends no session of another subject.
 
@@ -84,7 +95,9 @@ accesses. An expired session MUST be evicted when it is next resolved or accesse
 caller schedules; either way its tokens are cleared.
 
 The defaults follow ADR-0033 Q4: an absolute lifetime of 1 hour and an idle timeout of 30 minutes.
-Both are configurable; a non-positive value, or an idle timeout longer than the lifetime, is refused.
+Both are configurable; a non-positive value, a lifetime or idle timeout longer than
+`SessionConfiguration.MAX_DURATION` (the span from the epoch to `Instant.MAX`), or an idle timeout longer
+than the lifetime, is refused.
 
 * Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q4, Q11 (a poll never renews the idle deadline).
 
@@ -99,13 +112,202 @@ equals the record the caller resolved, and reports exactly one of three outcomes
 resolved). A logout therefore always wins over an in-flight refresh or step-up. A recorded access or
 a re-issue that keeps the record does not supersede.
 
-Every way a session ends — an explicit end, a back-channel logout selection, expiry, the sweep and
-the per-subject bound — MUST remove the session first and then clear its `TokenStore` entry and
-rotation family through `TokenLifecycleManager.revokeAndClear` (ADR-0033 Q5). A token write for a
-session MUST go through the module, which writes only while the session is live, so a late write for
-an ended session leaves no `TokenStore` entry.
+`reissue` MUST be a compare-and-set as well: it replaces the record and hands out a new handle in one
+step, and only while the stored record still equals the record the caller resolved and the session
+still carries the handle the caller resolved it under. A basis whose record a `persist` or another
+re-issue replaced since the resolve, and a snapshot taken under a handle a later re-issue retired —
+also when that re-issue kept the record — re-issue nothing: the call returns empty and registers no
+handle. `persist` and `reissue` both refuse a replacement that changes the `iss` or `sub` of a live session
+(xref:#SESSION-1[SESSION-1]).
+
+Every way a session ends — an explicit end, a back-channel logout selection, expiry, the sweep, the
+per-subject bound, a login that replaces the presented session (xref:#SESSION-4[SESSION-4]) and a
+refresh that ends the session, because no tokens are held after it was refused or its new ID token cannot
+be taken (xref:#SESSION-5[SESSION-5]) — MUST remove the session first and then clear its `TokenStore` entry and
+rotation family through `TokenLifecycleManager.revokeAndClear` (ADR-0033 Q5). A new grant for a
+session MUST be written through the module, which writes only while the session is live; the write of
+a refresh is a compare-and-set on the bundle the exchange presented. A late write for an ended session
+therefore leaves no `TokenStore` entry.
 
 * Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q2, Q5, Q6.
+
+[#SESSION-4]
+=== SESSION-4: A login replaces the presented session
+
+A login that completes while the browser still presents a session handle MUST end that session before
+it creates the new one (`bindReplacing`). The live session the presented handle names ends with the
+cause `REPLACED_BY_LOGIN` (xref:#SESSION-7[SESSION-7]); the new session is then created as `bind`
+creates it, under the same per-subject and total bounds (xref:#SESSION-1[SESSION-1]), and its handle is
+returned. A presented handle that names no live session — unknown, retired by a re-issue, or already
+ended — ends nothing; an expired session it names is evicted as any lookup evicts it, with the cause
+`EXPIRY`.
+
+The replaced session's tokens MUST be cleared locally through `TokenLifecycleManager.revokeAndClear`, as
+on every end path (xref:#SESSION-3[SESSION-3]); they are not revoked at the authorization server. A failed
+clear of the replaced session is logged as `TokenSheriffSession-101` and MUST NOT fail the login. A new
+session refused at the total bound throws `SessionCapacityExceededException`; the replaced session has
+ended all the same.
+
+* Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q1, Q5, Q6.
+
+[#SESSION-5]
+=== SESSION-5: Refresh through the engine, with a bounded back-off
+
+A session's tokens MUST be refreshed through the engine's `TokenLifecycleManager.refreshBearer`, keyed by the
+internal session id, so single-flight and the refresh disposition table stay in the engine
+(xref:../client/requirements.adoc#CLIENT-38[CLIENT-38]). The module MUST NOT classify a refusal itself and
+MUST NOT revoke a token on this path. `SessionRefreshCoordinator.refreshIfDue` resolves the session and
+reports one `SessionRefreshOutcome`:
+
+* `NOT_DUE` — the access token is not in the engine's refresh window;
+* `BACKING_OFF` — a refusal of this session is less than the back-off interval ago;
+* `NOT_REFRESHABLE` — the session holds no tokens, its bundle holds no refresh token, the bundle is
+  sender-constrained (DPoP), or the session's `iss` is not the issuer of the coordinator's provider
+  metadata, so a refresh token is never sent to a provider other than the one that issued the session; also when the engine returned no bundle while the handle still names the
+  session — among others because such a bundle was stored after the coordinator read the session's tokens;
+* `GONE` — the handle names no live session: when the session is looked up, when the rebuilt record is
+  written, or after the engine returned no bundle;
+* `REFRESHED` — the engine returned the refreshed bundle, or the bundle of a newer grant stored while
+  the exchange was in flight, and the record write did not find the session ended.
+
+A refused refresh is not an outcome: the refusal itself reaches the caller. A DPoP-bound session MUST
+NOT be refreshed by this path, and no token request is made for it: the coordinator does not refresh a
+sender-constrained bundle it reads, and `refreshBearer` declines one on the read whose refresh token it
+would present, so a DPoP bundle stored after the coordinator's read sends no request either.
+
+On success the session record MUST be written as a compare-and-set against the record the session was
+resolved with, under the session's lock and only while the `TokenStore` still holds the returned ID token:
+the handle is kept, a session that ended during the refresh is not brought back — the refresh then reports
+`GONE` — and the claims of an ID token the session no longer holds are not written. When another write
+replaced the record since the resolve, the new token's `groups`, and its `sid` when it carries one, are
+applied to the record that write left, its other claims kept, on the same terms and at most three writes
+in all; when every one is superseded, the record keeps the last write that superseded it.
+When the returned bundle carries an ID token other than the one held before — for a newer grant's bundle,
+an ID token this refresh did not carry — its claims are read through
+`IdTokenValidationBridge.validateRefreshedIdToken` and the record is rebuilt: `groups` from the new token,
+an absent claim meaning no groups; `sid`, `acr`, `amr` and `auth_time` from the new token when it carries
+them and kept otherwise; `iss` and `sub` kept. A rebuilt record equal to the held one is not written, and a
+bundle without a new ID token leaves the record as it is, but for claims an earlier write missed. A record
+write that fails because the `TokenStore` cannot be read MUST be retried by the next refresh that returns the
+same ID token; the number of sessions kept for a retry is bounded. The refreshed ID token MUST name the session's
+own `iss` and `sub` (OIDC Core 1.0, section 12.2): a token that lacks either, or names another issuer or
+subject, MUST NOT contribute any claim to the session. When the claims of the refreshed ID token cannot be
+read — the bridge refuses the token, a claim it carries is empty, `sid` or `acr` is not a JSON string,
+`amr` is neither a JSON string (read as a one-element list) nor an array of strings, or `auth_time` is not
+a number or lies outside the range of an instant (a NumericDate with a fraction or in exponent form is
+read, its fraction dropped, and a value with no integer digit is 0; no exponent is expanded) — or the
+token names another end-user, nothing is written and the failure is rethrown, its message naming no claim
+value. The session MUST then be ended with the cause `REFRESH`, and `TokenSheriffSession-3` is logged,
+unless, under its lock, its handle generation is no longer the one it was resolved under or its
+`TokenStore` holds another ID token or none: such a session was re-issued or received another grant
+meanwhile and is kept. A `TokenStore` that cannot be read at that check is no evidence of a change: the
+session is ended and the read's failure is attached to the rethrown failure as suppressed. The
+validation pipeline keeps a claim no mapper maps as the text of its value, so for a signed ID token the
+JSON type of `sid`, `acr` and `amr` MUST be read from the body of the already validated token; an `amr`
+already mapped to a list — a JSON array of strings, or the list a configured claim mapper produced — is
+taken as it is, an `amr` a configured claim mapper mapped to a string is read as the JSON array of strings
+or the JSON string its body shows, and a JSON `null` claim is absent. When the body of a signed token
+cannot be decoded to read that type, its claims cannot be read either. The module holds no decryption key,
+so for an encrypted ID token (JWE) the JSON type is not checked: its claims are read as the validation
+pipeline mapped them.
+
+On a refused refresh, the module MUST observe the engine's result through the session's `TokenStore`
+entry, under the session's lock, which every token write of a new grant takes: when no entry is held, the
+session is ended with the cause `REFRESH` and `TokenSheriffSession-3` is logged; when one is held — the
+refusal kept the tokens, or a grant was stored since — a back-off is recorded. A `TokenStore` that cannot be
+read is no evidence that the tokens are gone: the back-off is recorded and the read's failure is attached to
+the refusal as suppressed. Either way the refusal itself is rethrown.
+
+The engine writes a refreshed bundle, and clears the tokens after a refused refresh, without the session's
+lock. A token write or clear of another refresh of the same session can therefore land between the check
+and the record write or end that follows it; a login that re-issues the
+handle or replaces the record before it stores its tokens can have this refresh's `sid` and `groups`
+written onto its record.
+
+The back-off map MUST be keyed by internal session id and bounded: 5 seconds per entry and at most
+10,000 entries. At the bound, entries whose back-off has passed are dropped first; a failure that still
+finds the map full is not recorded. A successful refresh, a refused refresh after which no tokens are held,
+and a refresh the engine answers with no bundle MUST remove the session's entry. A session ended on another path MAY keep its entry: nothing
+reads it again, and it is dropped with the other passed entries at the bound. The bound check, the purge and the insert are one step, so concurrent failures cannot take the map past
+its bound.
+
+* Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q5 and its follow-up on the refresh disposition table.
+
+[#SESSION-6]
+=== SESSION-6: RP-initiated logout and back-channel logout
+
+An RP-initiated logout (`SessionLogout.logout`) MUST end the session first — `end(handle)`, cause
+`LOGOUT` (xref:#SESSION-7[SESSION-7]) — and only then call the engine's `LogoutStep.logout`
+(xref:../client/requirements.adoc#CLIENT-39[CLIENT-39]) on the bundle `end` returned, which revokes the
+refresh token and then the access token, best effort, and builds the end-session redirect when one is
+possible. A handle that names no live session — unknown, retired, already ended or expired — and a session
+that held no tokens yield a result with neither redirect nor state, and no revocation is attempted. When `end` throws the `IllegalStateException` of a failed token clear
+(xref:#SESSION-3[SESSION-3]), the exception propagates and `LogoutStep` is not called. The module has no
+revocation path of its own.
+
+A back-channel logout MUST end the sessions the engine's `LogoutSessionSelector` names through `endAll`
+(xref:../client/requirements.adoc#CLIENT-35[CLIENT-35]), each with the cause `BACK_CHANNEL`. It clears
+their tokens locally and revokes nothing: the identity provider has already ended the session.
+
+* Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q2, Q5, and its follow-up on the logout step.
+
+[#SESSION-7]
+=== SESSION-7: Session-ended event with cause and reference
+
+The module MUST tell consumers of every ended session through one public listener SPI,
+`SessionEndedListener`, whose single callback receives a `SessionEndedEvent`. The listeners are given to
+`ServerSessionBinding` at construction, as a list copied in order.
+
+Each event MUST carry the record the session held when it ended, the session's reference and one
+`SessionEndCause`:
+
+[cols="1,3", options="header"]
+|===
+| Cause | Path that produces it
+
+| `LOGOUT` | `end(handle)`, the end by handle that RP-initiated logout uses (xref:#SESSION-6[SESSION-6])
+| `BACK_CHANNEL` | `endAll` for a back-channel logout selection (xref:#SESSION-6[SESSION-6])
+| `EXPIRY` | eviction at the absolute or idle deadline: lazily, by `sweep`, by the sweep at the total
+bound, and by the per-subject bound step dropping the subject's expired sessions
+(xref:#SESSION-2[SESSION-2])
+| `BOUND` | a live session ended by the per-subject bound of a new session (xref:#SESSION-1[SESSION-1])
+| `REPLACED_BY_LOGIN` | a login that replaces the presented session (xref:#SESSION-4[SESSION-4])
+| `REFRESH` | a refresh that removed the session's tokens, or whose new ID token's claims could not be read,
+lacked `iss` or `sub`, or named another issuer or subject than the session; after such a token the
+session is kept when it was re-issued, or holds another ID token or none, by then
+(xref:#SESSION-5[SESSION-5])
+|===
+
+`endAll` and the end after a refresh check no deadline, so a session that has expired but is still held
+carries `BACK_CHANNEL` or `REFRESH` when they end it, not `EXPIRY`.
+
+A write that keeps the session — `persist`, `reissue` or a recorded access — is not an end and publishes
+no event.
+
+The binding MUST call each listener exactly once per ended session, in the given order: on the thread whose
+operation ended the session, after the session's tokens were cleared or clearing them failed, outside the
+store monitor and after that thread has released every session lock, so a listener may call back into the
+binding. Each call MUST be isolated: whatever a listener throws — a `RuntimeException`, an `Error` or a
+checked exception thrown undeclared — is logged as `TokenSheriffSession-102` with the listener's and the
+failure's class names only, the next listener is still called, every other session the operation ended is
+still cleared and announced, and the result of the ending operation is unaffected. A listener runs on the
+ending thread, so a slow listener delays that caller. When one call ends several sessions — a back-channel
+logout, a sweep, the bounds of a login — each session's tokens are cleared and its event published before
+the tokens of the next session are cleared, so a slow listener also delays clearing the tokens of the other
+sessions the same call ended: they no longer resolve, but their tokens stay in the token store until the
+listener returns. A listener SHOULD therefore return quickly.
+
+The reference MUST tell apart the sessions of one `ServerSessionBinding` without exposing a secret: it is
+the value `ResolvedSession.sessionReference()` returned for the session while it lived — its position in the
+creation order of that binding's store, which counts from 0 — stable for the session's life and kept by a
+re-issue. Two sessions of one binding with equal records and no `sid` carry distinct references. The
+reference is unique within one binding only: two bindings in one process number their sessions
+independently, so a listener registered with several bindings MUST NOT key what it holds by the reference
+alone. It is neither the handle nor the internal session id,
+and no internal id is reachable from an event. The event's `toString` names the cause and the reference
+only, never a claim value.
+
+* Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q1, Q5.
 
 == See also
 

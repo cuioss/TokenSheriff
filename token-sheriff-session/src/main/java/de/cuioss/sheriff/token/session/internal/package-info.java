@@ -19,8 +19,10 @@
  * These types are implementation details of the session layer and are <strong>not API</strong>: they may
  * change in any release without notice, and consumers must use the published seam in
  * {@code de.cuioss.sheriff.token.session} instead. The package holds the per-process session store that
- * backs SESSION-1 to SESSION-3 of
- * {@code doc/adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc}, and
+ * backs SESSION-1 to SESSION-3 of {@code doc/session/requirements.adoc} and reports every
+ * session it ends, with its cause, through
+ * {@link de.cuioss.sheriff.token.session.internal.SessionEndListener} — the one seam the public
+ * session-ended event of SESSION-7 is fed from — together with
  * {@link de.cuioss.sheriff.token.session.internal.SessionLogMessages}, the module's structured
  * {@code LogRecord} definitions. See {@code doc/session/architecture.adoc} for the module map.
  *
