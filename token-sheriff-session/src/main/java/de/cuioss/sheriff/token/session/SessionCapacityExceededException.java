@@ -18,8 +18,8 @@ package de.cuioss.sheriff.token.session;
 import java.io.Serial;
 
 /**
- * Thrown when a new session is refused because the process already holds its total bound of live
- * sessions ({@code SESSION-1}).
+ * Thrown when a new session is refused because the binding's session store already holds its total bound
+ * of live sessions ({@code SESSION-1}).
  * <p>
  * This is the visible, fail-closed refusal at the total bound: the new session is refused, never
  * silently dropped, and no session of another subject is ended to make room. Expired sessions are swept
