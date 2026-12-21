@@ -687,10 +687,16 @@ checked (PLAN-16 claim verdict).
     engine paths; a dependency must stay out of validation's supply chain; main PR CI exceeds about
     20 minutes; or a distinct maintainer or security-advisory process is wanted.
   - When one fires, stage a promotion plan (move the module directories, add a new BOM).
-- **No security audit ran on the session module** (2026-12-20, PLAN-06 landing): the plan's manifest had no security-audit step, and
-  the module now holds the session record, refresh and logout paths. `plan-marshall:recipe-security-audit` can be run on the merged
-  change. Operator's call; nothing is staged. Re-check before the module is released (0.9.11 would carry it) and when PLAN-07 lands.
-  [keep: open_item — armed watch, the operator decides whether to run the audit before release]
+- **No security audit ran on the session module's PLAN-06 code** (2026-12-20, PLAN-06 landing; reworded 2026-12-21 after the
+  operator asked whether the plans carry an audit step). They do: `finalize-step-security-audit` is a tier-`full` finalize step.
+  PLAN-06 ran at `execution_profile=standard`, so the manifest composer dropped it (the plan's own `decision.log`: "dropped
+  finalize-step-security-audit from phase_6.steps (execution_profile=standard): effective tier full exceeds the standard posture
+  cutoff"). The drop is by posture, not by the plan's surface. Plans archived at `full` carry the step; `standard` ones do not
+  (only PLAN-06's `execution.toon` and `decision.log` were read; the other plans were counted by mention, not opened). The module
+  holds the session record, refresh and logout paths. Operator decision 2026-12-21: PLAN-07 runs with the audit forced in (see its
+  spec header). That audit reads the PLAN-07 footprint, so it does NOT by itself cover PLAN-06 files PLAN-07 leaves untouched; a
+  standalone `plan-marshall:recipe-security-audit` on the merged PLAN-06 change stays optional. Re-check before 0.9.11 is tagged.
+  [keep: open_item — armed watch, closes when PLAN-07's audit step has run and its findings are reconciled]
 - **ADR-0033's dated follow-up still says the session module "does not exist yet"** (2026-12-20, PLAN-06 landing, from the lane's
   report; the ADR file itself was not read here). It is stale since #998. Carry the correction into whichever plan next edits
   ADR-0033 (PLAN-07 is the next one that touches the session module), not a plan of its own.
