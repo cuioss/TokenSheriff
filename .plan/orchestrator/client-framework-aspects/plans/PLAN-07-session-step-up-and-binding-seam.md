@@ -15,10 +15,23 @@ workstream: WS-03
 >   shipped seam.
 > - Deliverable 2's bullets "handle re-issue keeps the identity" and "destroys by the CLIENT-35 `LogoutSessionSelector`" are
 >   already `reissue` and `endAll(selector)`; consume them.
-> - Deliverable 1's "update never creates a session and re-issues the handle" is `reissue`, shipped in SESSION-3. It replaces
->   on presence alone (PLAN-05 L3-1), so a step-up resolved before a refresh can overwrite the newer record; the finding waits
->   for the operator's word (see `epic.md` Open Defects) and decides whether SESSION-8 compares first.
+> - Deliverable 1's "update never creates a session and re-issues the handle" is `reissue`, shipped in SESSION-3. **Corrected
+>   2026-12-20 after PLAN-06 (#1009, `landings/PLAN-06.md`):** `reissue` is now a compare-and-set on the record and the handle
+>   generation (`InMemorySessionStore.java:348-349`), so a step-up resolved before a refresh or another re-issue writes nothing
+>   and returns empty, and a replacement with another `iss` or `sub` throws `IllegalArgumentException` (PLAN-05 L3-1 to L3-3 are
+>   fixed). SESSION-8 consumes that: it must handle the empty result, not compare first. PLAN-06 also added
+>   `SessionBinding.bindReplacing`, `SessionEndedListener` with `SessionEndCause`, `SessionLogout` and
+>   `SessionRefreshCoordinator`; consume them, add no second path. The declared surface is unchanged (no file surface added).
 > - `end(handle)` can throw a failed token clear after the session is gone (lesson `2026-12-15-17-008`).
+>
+> **Security audit forced in (operator decision 2026-12-21).** This plan adds step-up and the cookie binding seam, so its
+> finalize must run `finalize-step-security-audit`. The step is tier `full` and PLAN-06 ran at `execution_profile=standard`, which
+> dropped it (PLAN-06's `decision.log`). Run this plan at `execution_profile=full`. A `full` or `standard` per-step lane does NOT
+> force the step in (`standard`/`full`/absent defer to the composer, only `minimal` forces); `manage-config finalize-steps
+> set-lane` accepts `off`, `standard` and `full` only, so forcing needs `step set --step-id default:finalize-step-security-audit
+> --param lane --value minimal` (not tried here). Choose before phase 4 composes the manifest. Confirm
+> `finalize-step-security-audit` is in `execution.toon` `phase_6.steps`; if it is absent, say so in the landing message. The audit
+> reads this plan's footprint only.
 
 ## Objective
 
