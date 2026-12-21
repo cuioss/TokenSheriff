@@ -217,7 +217,6 @@
                             <version>2.1.0</version>
                         </path>
                     </annotationProcessorPaths>
-                    <release>21</release>
                 </configuration>
                 <executions>
                     <execution>

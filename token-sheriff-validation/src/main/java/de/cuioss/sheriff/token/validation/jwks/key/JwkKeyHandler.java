@@ -41,7 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * as defined in RFC 7517 (JSON Web Key), RFC 7518 (JSON Web Algorithms),
  * and RFC 8037 (CFRG Elliptic Curve Diffie-Hellman (ECDH) and Signatures in JOSE).
  * <p>
- * All operations use the standard JDK cryptographic providers available in Java 21+,
+ * All operations use the standard JDK cryptographic providers available in Java 25+,
  * ensuring excellent compatibility with GraalVM native image compilation.
  * EdDSA support leverages JEP 339 (Edwards-Curve Digital Signature Algorithm)
  * available natively in Java 15+.

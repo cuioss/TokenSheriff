@@ -97,7 +97,6 @@
                             <version>${version.lombok}</version>
                         </path>
                     </annotationProcessorPaths>
-                    <release>21</release>
                 </configuration>
             </plugin>
         </plugins>

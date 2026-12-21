@@ -118,7 +118,6 @@
                             <version>${version.lombok}</version>
                         </path>
                     </annotationProcessorPaths>
-                    <release>21</release>
                 </configuration>
             </plugin>
             <!-- Re-attach the JaCoCo agent to the unit-test tier on the DEFAULT lane, for the same reason

@@ -606,7 +606,7 @@ public class JweDecryptor {
                     SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED,
                     "IO error during decompression: %s".formatted(e.getMessage()), e);
         } finally {
-            inflater.end();
+            inflater.close();
         }
     }
 
@@ -691,7 +691,7 @@ public class JweDecryptor {
         }
         try {
             Base64.getUrlDecoder().decode(coordinate);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED,
                     "Failed to parse ephemeral EC public key: invalid Base64 URL encoded value for '%s'".formatted(field));

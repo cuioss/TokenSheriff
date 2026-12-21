@@ -39,7 +39,7 @@
                  escape hatch stays live. It is load-bearing in this project precisely BECAUSE Failsafe
                  ignores -DskipTests — putting skipITs in <configuration> would have traded one broken
                  lever for another;
-               - CI test lanes (`verify -Dmaven.compiler.release=21|25`, neither flag passed): skipTests
+               - CI test lanes (`verify -Dmaven.compiler.release=25|27`, neither flag passed): skipTests
                  stays false, skipITs interpolates to false, WiredFlowNegativePathIT runs, gate fully
                  enforced.
 
@@ -201,7 +201,6 @@
                             <version>${version.dsl.json}</version>
                         </path>
                     </annotationProcessorPaths>
-                    <release>21</release>
                 </configuration>
             </plugin>
             <!-- Re-attach the JaCoCo agent to the unit-test tier on the DEFAULT lane.

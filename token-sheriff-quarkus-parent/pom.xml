@@ -154,7 +154,6 @@
                     <artifactId>maven-compiler-plugin</artifactId>
                     <configuration>
                         <!-- Use release instead of source/target to properly handle modules -->
-                        <release>21</release>
                     </configuration>
                 </plugin>
                 <plugin>
