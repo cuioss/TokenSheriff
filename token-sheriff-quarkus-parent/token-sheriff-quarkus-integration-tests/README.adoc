@@ -31,7 +31,7 @@ Integration tests for the Token-Sheriff Quarkus extensions with native container
 
 === Prerequisites
 
-* Java 21+ or Java 25+ (recommended for native image compilation), Maven 3.9+ (via `./mvnw`), Docker
+* Java 25+ (recommended for native image compilation), Maven 3.9+ (via `./mvnw`), Docker
 
 === Test Execution
 
@@ -178,7 +178,7 @@ quarkus.native.builder-image=quay.io/quarkus/ubi9-quarkus-mandrel-builder-image:
 * **Virtual Thread Performance**: Improved concurrency handling for JWT validation operations under high connection loads
 * **Modern Optimizations**: Enhanced native image compilation with latest GraalVM/Mandrel improvements
 
-The builder image handles native compilation in a Docker container, so the local JDK version (Java 21+) is used only for regular Maven compilation. Native builds automatically use Java 25 via the specified builder image.
+The builder image handles native compilation in a Docker container, so the local JDK version (Java 25+) is used only for regular Maven compilation. Native builds automatically use Java 25 via the specified builder image.
 
 == Module Structure
 

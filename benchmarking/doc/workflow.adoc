@@ -22,7 +22,7 @@ The benchmark processing is automatically triggered in GitHub Actions:
 
 1. **Environment Setup**
    - Checkout code with full history
-   - Set up JDK 21 with Maven cache
+   - Set up JDK 25 with Maven cache
    - Build entire project (all modules, tests skipped)
 
 2. **Historical Data Preparation**

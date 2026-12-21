@@ -606,7 +606,7 @@ public class JweDecryptor {
                     SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED,
                     "IO error during decompression: %s".formatted(e.getMessage()), e);
         } finally {
-            inflater.end();
+            inflater.close();
         }
     }
 

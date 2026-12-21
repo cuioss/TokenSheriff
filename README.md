@@ -8,6 +8,7 @@
 
 [![Java CI with Maven](https://github.com/cuioss/TokenSheriff/actions/workflows/maven.yml/badge.svg?branch=main)](https://github.com/cuioss/TokenSheriff/actions/workflows/maven.yml)
 [![Integration Tests](https://github.com/cuioss/TokenSheriff/actions/workflows/integration-tests.yml/badge.svg?branch=main)](https://github.com/cuioss/TokenSheriff/actions/workflows/integration-tests.yml)
+[![Java 25](https://img.shields.io/badge/Java-25-ed8b00)](https://openjdk.org/projects/jdk/25/)
 
 [![Last Build](https://img.shields.io/github/last-commit/cuioss/TokenSheriff/main)](https://github.com/cuioss/TokenSheriff/commits/main)
 [![License](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](http://www.apache.org/licenses/LICENSE-2.0.html)
