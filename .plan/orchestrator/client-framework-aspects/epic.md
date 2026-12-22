@@ -116,6 +116,11 @@ claims did not hold.
   Notary, pm-mcp-clients and the Token Sheriff baseline. One envelope would have exceeded a leaf's
   context. Every load-bearing claim was spot-checked in the orchestrator before it was recorded.
 - 2026-11-23 — `parallelization_scope = 2` (operator).
+- 2026-12-22 — Plans are launched with `.claude/skills/land-spec/SKILL.md`, not `/plan-marshall` (operator). The emitted
+  form is `/land-spec <spec> effort=<level>`, with `<spec>` the ledger-worktree path (the copy on `main` is older until
+  `land` runs). The queue rows carry `lane=runbook`; emit them in the `land-spec` form, not the
+  `/plan-marshall-runbook-lane` form. PLAN-07's forced-in security audit is carried as a gate in its spec header, run by a
+  fresh security-expert agent, since `land-spec` has no `finalize-step-security-audit` step.
 - 2026-11-23 — Stage everything now: A, the ADR, B and C (operator). Alternatives considered:
   "A plus the ADR now, B and C after" (recommended at the ask), and "A only". Accepted risk: B and C
   may need re-scoping once the ADR lands; the PLAN-01 annotation records that obligation.
@@ -694,7 +699,7 @@ checked (PLAN-16 claim verdict).
   cutoff"). The drop is by posture, not by the plan's surface. Plans archived at `full` carry the step; `standard` ones do not
   (only PLAN-06's `execution.toon` and `decision.log` were read; the other plans were counted by mention, not opened). The module
   holds the session record, refresh and logout paths. Operator decision 2026-12-21: PLAN-07 runs with the audit forced in (see its
-  spec header). That audit reads the PLAN-07 footprint, so it does NOT by itself cover PLAN-06 files PLAN-07 leaves untouched; a
+  spec header; since 2026-12-22 in the `land-spec` form, see Decisions). That audit reads the PLAN-07 footprint, so it does NOT by itself cover PLAN-06 files PLAN-07 leaves untouched; a
   standalone `plan-marshall:recipe-security-audit` on the merged PLAN-06 change stays optional. Re-check before 0.9.11 is tagged.
   [keep: open_item — armed watch, closes when PLAN-07's audit step has run and its findings are reconciled]
 - **ADR-0033's dated follow-up still says the session module "does not exist yet"** (2026-12-20, PLAN-06 landing, from the lane's

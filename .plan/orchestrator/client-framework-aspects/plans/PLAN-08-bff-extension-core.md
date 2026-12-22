@@ -101,7 +101,7 @@ shipped behaviour; API Sheriff has no Quarkus example to extract from.
 
 **Done when:**
 
-- `./mvnw verify` is green across the reactor, with both new modules' JaCoCo gates.
+- `verify` is green across the reactor, with both new modules' JaCoCo gates, run through the build skill.
 - BFF-1, BFF-2, BFF-3, BFF-8 and BFF-9 are covered by tests that fail at the PLAN-07 merge commit, where the
   extension is absent.
 - `token-sheriff-bom` exports the runtime artifact.
@@ -173,7 +173,7 @@ shipped behaviour; API Sheriff has no Quarkus example to extract from.
 ## Hand-Off Command
 
 ```text
-/plan-marshall task="implement .plan/orchestrator/client-framework-aspects/plans/PLAN-08-bff-extension-core.md"
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/client-framework-aspects/plans/PLAN-08-bff-extension-core.md effort=high
 ```
 
 ## Write-Boundary

@@ -110,7 +110,7 @@ the application still owns.
 ## Hand-Off Command
 
 ```text
-/plan-marshall task="implement .plan/orchestrator/client-framework-aspects/plans/PLAN-10-bff-integration-native-and-docs.md"
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/client-framework-aspects/plans/PLAN-10-bff-integration-native-and-docs.md effort=high
 ```
 
 ## Write-Boundary

@@ -24,14 +24,11 @@ workstream: WS-03
 >   `SessionRefreshCoordinator`; consume them, add no second path. The declared surface is unchanged (no file surface added).
 > - `end(handle)` can throw a failed token clear after the session is gone (lesson `2026-12-15-17-008`).
 >
-> **Security audit forced in (operator decision 2026-12-21).** This plan adds step-up and the cookie binding seam, so its
-> finalize must run `finalize-step-security-audit`. The step is tier `full` and PLAN-06 ran at `execution_profile=standard`, which
-> dropped it (PLAN-06's `decision.log`). Run this plan at `execution_profile=full`. A `full` or `standard` per-step lane does NOT
-> force the step in (`standard`/`full`/absent defer to the composer, only `minimal` forces); `manage-config finalize-steps
-> set-lane` accepts `off`, `standard` and `full` only, so forcing needs `step set --step-id default:finalize-step-security-audit
-> --param lane --value minimal` (not tried here). Choose before phase 4 composes the manifest. Confirm
-> `finalize-step-security-audit` is in `execution.toon` `phase_6.steps`; if it is absent, say so in the landing message. The audit
-> reads this plan's footprint only.
+> **Security audit (operator decision 2026-12-21; `land-spec` form 2026-12-22).** This plan adds step-up and the cookie
+> binding seam, so it gets a security audit on top of the runbook's gates. Before the pull request is opened, have a second
+> fresh agent with `plan-marshall:persona-security-expert` loaded audit this plan's footprint (the diff against
+> `origin/main`). It reports and does not edit; fix what holds. The audit is a gate: do not merge without it. The landing
+> names the audit, its findings and what was done about each. It reads this plan's footprint only.
 
 ## Objective
 
@@ -126,7 +123,7 @@ verification.
 
 **Done when:**
 
-- `./mvnw -pl token-sheriff-session -am verify` is green.
+- `verify` with `-pl token-sheriff-session -am` is green, run through the build skill.
 - SESSION-8, SESSION-9 and SESSION-10 are covered by tests that fail at the PLAN-06 merge commit.
 - The module documentation lists SESSION-1 to SESSION-10 complete.
 - The cookie-mode follow-up is recorded as not needed (ADR-0033 Q6).
@@ -182,7 +179,7 @@ verification.
 ## Hand-Off Command
 
 ```text
-/plan-marshall task="implement .plan/orchestrator/client-framework-aspects/plans/PLAN-07-session-step-up-and-binding-seam.md"
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/client-framework-aspects/plans/PLAN-07-session-step-up-and-binding-seam.md effort=high
 ```
 
 ## Write-Boundary
