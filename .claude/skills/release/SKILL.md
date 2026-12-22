@@ -145,12 +145,12 @@ rather than declaring it, and a text scan reports "not declared anywhere".
 Two things upstream cannot check, because they are consumer-side facts:
 
 - **BOM import order.** `token-sheriff-quarkus-parent` imports `quarkus-bom` ahead of
-  `token-sheriff-bom` deliberately; the latter carries `java-ee-10-bom`'s smallrye pins. That
-  ordering is what keeps the family coherent — see the comment on that `<dependencyManagement>`
-  block, and do not reorder it.
+  `token-sheriff-bom` deliberately; the latter carries the smallrye versions of the Quarkus
+  platform it inherits from `cui-quarkus-parent`. That ordering is what keeps the family
+  coherent — see the comment on that `<dependencyManagement>` block, and do not reorder it.
 - **A local `version.quarkus` override.** Supported by `cui-quarkus-parent` for an emergency
-  pin, but it moves Quarkus without moving `java-ee-10-bom`'s inherited smallrye pin. The
-  resolved job catches this; the upstream property check cannot.
+  pin, but an override below the root POM moves Quarkus without moving the smallrye versions
+  `token-sheriff-bom` carries. The resolved job catches this; the upstream property check cannot.
 
 ### Step 3 — Pull current main
 
