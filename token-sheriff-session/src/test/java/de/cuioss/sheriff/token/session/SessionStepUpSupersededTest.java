@@ -32,7 +32,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Pins what {@link SessionStepUp#complete} does when its write is superseded ({@code SESSION-8}): a record
  * another write replaced while the code was redeemed takes the step-up on the record that write left; the
- * write is attempted a bounded number of times; a cookie another re-issue retired is not followed; and the
+ * write is attempted a bounded number of times; a cookie another re-issue retired is not followed; of two
+ * step-ups of one session the one that completes last states the session's authentication; and the
  * token-store read of {@link SessionBinding#tokens} sees the session as it is now.
  */
 @EnableTestLogger
@@ -118,6 +119,37 @@ class SessionStepUpSupersededTest {
                 () -> assertEquals(List.of(), completion.setCookieHeaders()),
                 () -> assertEquals(1, seam.sessionBinding.endAll(new LogoutSessionSelector.BySubject(ISS, SUB)),
                         "the session lives on under the other re-issue's cookie, not elevated"));
+    }
+
+    @Test
+    @DisplayName("Should let the step-up that completes last state the session's authentication")
+    void shouldTakeTheStepUpThatCompletesLast() {
+        String cookie = seam.login();
+        String delayed = fixture.begin(cookie);
+        String prompt = fixture.begin(cookie);
+        Grant fresher = fixture.grantFor(prompt, ISS, SUB, StepUpFixture.elevatedMembers());
+        Grant older = fixture.grantFor(delayed, ISS, SUB, "\"acr\":\"acr-high\",\"amr\":[\"pwd\",\"hwk\"],"
+                + "\"auth_time\":" + T0.minusSeconds(30).getEpochSecond());
+        StepUpCompletion first = fixture.stepUp.complete(cookie, prompt, fixture.exchange(fresher));
+        String adopted = cookieHeader(first.setCookieHeaders());
+
+        StepUpCompletion last = fixture.stepUp.complete(adopted, delayed, fixture.exchange(older));
+
+        SessionRecord after = resolved(cookieHeader(last.setCookieHeaders())).sessionRecord();
+        VerifiedStepUp released = new VerifiedStepUp(StepUpFixture.PENDING_ACTION, "acr-high", List.of("pwd", "hwk"),
+                T0.minusSeconds(30));
+        assertAll("a transaction is bound to the session, not to the cookie that started it",
+                () -> assertEquals(StepUpCompletion.Kind.COMPLETED, first.kind()),
+                () -> assertEquals(StepUpCompletion.Kind.COMPLETED, last.kind(),
+                        "the callback under the cookie the first completion answered is completed"),
+                () -> assertEquals(released, last.verified(),
+                        "each completion releases its pending action on its own verified grant"),
+                () -> assertEquals(T0.minusSeconds(30), after.authTime(),
+                        "the record states the ID token the session holds, also when it is the older one"),
+                () -> assertEquals(List.of("pwd", "hwk"), after.amr()),
+                () -> assertTrue(seam.cookieBinding.resolve(adopted).isEmpty(),
+                        "the cookie of the first completion names no session any more"),
+                () -> assertEquals(1, seam.tokenStore.heldCount(), "one bundle, that of the last grant"));
     }
 
     @Test

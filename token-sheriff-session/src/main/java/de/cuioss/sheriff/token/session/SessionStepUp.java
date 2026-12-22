@@ -88,6 +88,14 @@ import java.util.Optional;
  * for one — the step-up is applied to the record that write left, at most {@value #WRITE_ATTEMPTS} writes
  * in all.
  * <p>
+ * <strong>Of two step-ups of one session, the one that completes last states its authentication.</strong>
+ * A transaction is bound to the session, not to the cookie that started it. A callback that arrives under
+ * the cookie another completion answered is therefore completed as well, and the session takes the
+ * {@code acr}, {@code amr}, {@code auth_time} and tokens of that grant, also when its authentication is the
+ * older of the two. Each completion is verified against its own challenge and releases its own pending
+ * action only; the record always states the ID token the session holds, so a later action whose challenge
+ * that record does not satisfy owes another step-up.
+ * <p>
  * <strong>{@code amr} is not checked.</strong> A challenge names {@code acr_values} and {@code max_age}
  * only, and the engine's verifier checks {@code acr} and {@code auth_time}. The session takes the new
  * {@code amr}, and {@link VerifiedStepUp#amr()} reports it; a consumer whose policy names an authentication

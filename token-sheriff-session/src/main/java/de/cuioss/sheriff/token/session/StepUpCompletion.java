@@ -93,10 +93,12 @@ public record StepUpCompletion(Kind kind, @Nullable VerifiedStepUp verified, Lis
 
         /**
          * The step-up was verified, but the request's cookie names no live session any more: the session
-         * ended while the result was fetched, or another re-issue retired the cookie — a second step-up
-         * of the same session that completed first, for one, after which the browser holds or is about to
-         * receive the session's current cookie. Nothing was written, and no session was created. The answer
-         * carries no {@code Set-Cookie} value, and the caller adds no clearing one on this answer alone.
+         * ended while the result was fetched, or another re-issue retired the cookie while it was — a second
+         * step-up of the same session that completed during this one's exchange, for one, after which the
+         * browser holds or is about to receive the session's current cookie. Nothing was written, and no
+         * session was created. The answer carries no {@code Set-Cookie} value, and the caller adds no
+         * clearing one on this answer alone. A callback that already arrives under the cookie the other
+         * completion answered is not this case: it is completed.
          */
         SESSION_GONE,
 

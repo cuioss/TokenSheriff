@@ -542,11 +542,20 @@ threat depends on them and does not restate them.
   total bound times the longest pending action bounds the memory held: about 20 million `char` units at
   the defaults, and 6,554 million at both ceilings, so an operator who raises one limit weighs the
   other.
-* *Two step-ups of one session: the second completion answers `SESSION_GONE`.* The first completion
-  re-issues the cookie, so a second callback that arrives under the previous cookie finds no session
-  (`NO_SESSION`), and one that resolved the session just before finds it retired (`SESSION_GONE`). The
-  session lives on under the cookie the first completion answered; a caller that cleared the cookie on
-  `SESSION_GONE` alone would log the user out.
+* *Of two step-ups of one session, the one that completes last states the session's authentication.* A
+  transaction is bound to the session, not to the cookie that started it. A second callback that arrives
+  under the cookie the first completion answered — the usual case for two tabs, because the browser has
+  adopted that cookie — is completed: the session takes the `acr`, `amr`, `auth_time` and tokens of the
+  second grant, also when that authentication is the older of the two or names another `acr`. Each
+  completion is verified against its own challenge and releases its own pending action only, and the
+  record always states the ID token the session holds; a later action whose challenge that record does not
+  satisfy owes another step-up. The session never states an authentication it does not hold, but it can
+  lose the freshness or the `acr` the first completion brought.
+* *A second step-up callback under the previous cookie answers `NO_SESSION` or `SESSION_GONE`.* The first
+  completion re-issues the cookie, so a second callback that still arrives under the previous cookie finds
+  no session (`NO_SESSION`), and one that resolved the session just before finds it retired
+  (`SESSION_GONE`). The session lives on under the cookie the first completion answered; a caller that
+  cleared the cookie on `SESSION_GONE` alone would log the user out.
 * *The logout-wins rule of a step-up depends on the binding.* It rests on a binding that can observe
   that a session ended. The server-mode binding can. A binding that seals the session into the cookie
   and holds nothing but a key cannot: a step-up over it completes after a logout that cleared the

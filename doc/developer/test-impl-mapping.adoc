@@ -404,7 +404,8 @@ logout under the cookie a completed step-up replaced ending the stepped-up sessi
 and the `state` in no log line; `SESSION-8`),
 `SessionStepUpSupersededTest` (a step-up applied
 to the record a refresh wrote during the exchange, the write attempts bounded at three, a cookie another
-re-issue retired not followed, and `SessionBinding.tokens` reading the bundle of a live session only;
+re-issue retired not followed, of two step-ups of one session the one that completes last stating the
+session's authentication, and `SessionBinding.tokens` reading the bundle of a live session only;
 `SESSION-3`, `SESSION-8`), `SessionStepUpLimitsTest` (the defaults and the range of each limit, and
 step-up outcomes whose components must match their kind; `SESSION-8`), `ServerSessionCookieBindingTest`
 (a `Set-Cookie` value round-tripping through a `Cookie` header to the same session, the hardened

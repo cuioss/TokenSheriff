@@ -487,9 +487,13 @@ completed, with the cookie the step-up replaced, ends the stepped-up session
 logout receives the tokens to revoke. When the write
 writes nothing, `complete` resolves the callback's cookie again. No session, or another session than the
 one the callback began under, is `SESSION_GONE`: the session ended, or another re-issue retired the
-cookie — a second step-up of the same session that completed first, for one — and nothing is written. The
+cookie — a second step-up of the same session that completed during this one's exchange, for one — and
+nothing is written. The
 caller MUST NOT clear the cookie on `SESSION_GONE` alone: the browser may already hold the cookie the other
-completion answered. The same session with a record another write replaced meanwhile — a
+completion answered. A transaction is bound to the session, not to the cookie that started it: a second
+step-up whose callback already arrives under the cookie the first completion answered is completed, and
+the session takes the authentication and the tokens of the step-up that completed last, also when it is
+the older of the two (a residual risk of the xref:threat-model.adoc[threat model]). The same session with a record another write replaced meanwhile — a
 refresh, for one — takes the step-up on that record; at most three writes are attempted, then the answer
 is `SUPERSEDED` and the session lives on as the other writes left it.
 
