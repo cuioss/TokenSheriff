@@ -21,6 +21,9 @@ Branch protection on `main` forbids direct pushes. Always:
 7. Merge the PR yourself, through the merge queue, once CI is green and every AI-reviewer comment is addressed and
    resolved; no separate approval is needed. Never bypass branch protection or a required check, and never merge with
    a failing check or an unresolved reviewer comment. If a merge is blocked, report why instead of working around it.
+   This holds for a `/land-spec` run as well (`.claude/skills/land-spec/SKILL.md`): the user starts it with the spec
+   path to implement one staged orchestrator spec, and it merges through the merge queue without a merge confirmation
+   once its gates hold.
 8. After merge, return to `main`: `git checkout main && git pull`
 
 ## Tool Usage
