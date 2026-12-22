@@ -55,7 +55,12 @@ import java.util.Optional;
  * started from, so it writes nothing once a clear has removed that bundle. Every
  * way a session ends — {@link #end}, {@link #endAll}, {@link #bindReplacing}, expiry, {@link #sweep}, the
  * per-subject bound of {@link #bind} and a refresh of {@link SessionRefreshCoordinator} that ends the
- * session — clears the session's tokens and rotation family.
+ * session — clears the session's tokens and rotation family. {@link #tokens} reads the bundle a live
+ * session holds, for the server-side caller that acts for it.
+ * <p>
+ * <strong>The cookie-level seam.</strong> This seam names a session by its handle. A caller that holds the
+ * request's {@code Cookie} header and emits {@code Set-Cookie} values works on {@link SessionCookieBinding}
+ * ({@code SESSION-9}), whose server-mode implementation is layered over this one.
  * <p>
  * Implementations are framework-agnostic and safe for concurrent use.
  *
@@ -83,8 +88,9 @@ public interface SessionBinding {
      * then creates the new session exactly as {@link #bind} does and returns its handle. The browser never
      * keeps a session across a login, so a session fixed on it before the login is gone after it.
      * <p>
-     * A presented handle that names no live session — unknown, retired by a {@link #reissue}, or already
-     * ended — ends nothing; an expired session it names is evicted as any lookup evicts it, with cause
+     * The handle a session's latest {@link #reissue} retired names that session for this end, as for
+     * {@link #end}. A presented handle that names no live session — unknown, retired by an earlier
+     * re-issue, or already ended — ends nothing; an expired session it names is evicted as any lookup evicts it, with cause
      * {@link SessionEndCause#EXPIRY}. The replaced session's tokens and rotation family are cleared locally
      * and not revoked at the authorization server. A failed clear of the replaced session is logged and does
      * not fail the login: the replaced session has ended all the same.
@@ -157,6 +163,29 @@ public interface SessionBinding {
     Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement);
 
     /**
+     * Replaces the session's record, hands out a new handle and stores the token bundle of a new grant, all
+     * in one step — the write of a step-up that brings its own grant. The compare-and-set is that of
+     * {@link #reissue(ResolvedSession, SessionRecord)}. The bundle is written in the same step as the
+     * record and the handle, so no record write of a refresh that started on the previous bundle lands
+     * between them: such a refresh finds the session holding another ID token and writes nothing.
+     * <p>
+     * When the token write fails, the session — which holds the new record and whose new handle no caller
+     * has received — is ended as {@link #end} ends one, and the failure propagates: no session is left that
+     * holds the record of a grant without its tokens.
+     *
+     * @param basis       the session as the caller resolved it from this binding, never {@code null}
+     * @param replacement the record to hold from now on, never {@code null}
+     * @param tokens      the token bundle of the new grant, never {@code null}
+     * @return the new handle; empty when the session has ended, when its record was replaced since the
+     *         resolve, or when the handle {@code basis} was resolved under was retired — nothing is written
+     *         and no handle is registered then
+     * @throws IllegalArgumentException if {@code basis} was resolved by another binding, or if
+     *                                  {@code replacement} carries another {@code iss} or {@code sub} than
+     *                                  the live session; nothing is written then
+     */
+    Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement, StoredToken tokens);
+
+    /**
      * Ends the session a handle names, with cause {@link SessionEndCause#LOGOUT}, and clears its tokens and
      * rotation family.
      * <p>
@@ -171,8 +200,11 @@ public interface SessionBinding {
      * A session found expired during the call — at its first lookup or at any later check — is no live
      * session: the call evicts it, clears its tokens like any other end, and returns empty, also when the
      * clear succeeded; the bundle is not handed out. A failed clear of such a session is not swallowed
-     * either: the call throws the same {@link IllegalStateException}, after the session has ended. A handle
-     * that a {@link #reissue} retired names no session and ends nothing.
+     * either: the call throws the same {@link IllegalStateException}, after the session has ended.
+     * <p>
+     * The handle a session's latest {@link #reissue} retired still ends that session, and only ends it: a
+     * logout sent with the handle the browser held when a step-up re-issued it must not leave the
+     * stepped-up session alive. A handle an earlier re-issue retired names no session and ends nothing.
      *
      * @param handle the presented handle, never {@code null}
      * @return the token bundle the live session held when it ended, for the caller to revoke at the
@@ -207,6 +239,24 @@ public interface SessionBinding {
      * @return {@code true} if the bundle was written; {@code false} when the handle names no live session
      */
     boolean storeTokens(SessionHandle handle, StoredToken token);
+
+    /**
+     * Reads the token bundle a live session holds, for the server-side caller that acts for the session: the
+     * relay of its access token, or the validated claims of its ID token ({@code SESSION-10}). The bundle
+     * never goes to the browser.
+     * <p>
+     * The session is judged at a fresh instant: a session that ended or expired since it was resolved holds
+     * no tokens for this call, whatever the token store still holds. A snapshot taken under a handle a
+     * {@link #reissue} has retired since reads nothing: the grant a step-up installed is read only by a
+     * caller that resolved the re-issued handle. The read moves no deadline.
+     *
+     *
+     * @param session the session as the caller resolved it from this binding, never {@code null}
+     * @return the bundle the session holds now; empty when the session has ended or expired, when a re-issue
+     *         has retired the handle it was resolved under, or when it holds none
+     * @throws IllegalArgumentException if {@code session} was resolved by another binding
+     */
+    Optional<StoredToken> tokens(ResolvedSession session);
 
     /**
      * Ends every expired session and clears its tokens and rotation family. The binding starts no thread

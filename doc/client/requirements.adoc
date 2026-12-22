@@ -247,6 +247,9 @@ authentication assurance (`acr_values` and/or `max_age`) on the authorization re
 MUST handle a resource server's `insufficient_user_authentication` challenge (RFC 9470) by
 re-driving authorization with the requested `acr_values` / `max_age` and then verifying the
 resulting `acr` / `auth_time` before treating the operation as sufficiently authenticated.
+`auth_time` is read as a NumericDate (RFC 7519, section 2) — an integer, a fraction or an exponent
+form — with a fraction dropped towards the earlier second, so that it never makes an authentication look
+fresher than it is; a value that is no number or outside the range of a 64-bit second count is refused.
 Binding the result to a session's own subject, checking values a session already holds, and
 initiating the step-up through PAR are the session-layer seams of xref:#CLIENT-34[].
 

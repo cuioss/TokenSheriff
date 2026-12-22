@@ -27,13 +27,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Pins the {@link StepUpResultVerifier} contract on a fixed clock: the {@code auth_time} freshness
@@ -306,6 +309,90 @@ class StepUpResultVerifierTest {
             var idToken = idToken(ACR, Generators.letterStrings(5, 10).next());
 
             assertThrows(ClientProtocolException.class, () -> verifier.verify(challenge, idToken));
+        }
+
+        @Test
+        @DisplayName("Should read a fractional auth_time (RFC 7519, section 2) with its fraction dropped")
+        void shouldDropTheFractionOfAuthTime() {
+            var verifier = verifierWithSkew(Duration.ZERO);
+            var challenge = new StepUpChallenge(null, maxAge);
+            long exactlyMaxAgeOld = now.getEpochSecond() - maxAge;
+            var atTheBoundary = idToken(ACR, exactlyMaxAgeOld + ".9");
+            var oneSecondOlder = idToken(ACR, (exactlyMaxAgeOld - 1) + ".9");
+
+            assertAll("the fraction is dropped towards the earlier second",
+                    () -> assertDoesNotThrow(() -> verifier.verify(challenge, atTheBoundary),
+                            "the second it lies in is exactly max_age old"),
+                    () -> assertThrows(ClientProtocolException.class,
+                            () -> verifier.verify(challenge, oneSecondOlder),
+                            "a fraction never makes an authentication look fresher than it is"));
+        }
+
+        @Test
+        @DisplayName("Should read an auth_time in exponent form")
+        void shouldReadExponentFormOfAuthTime() {
+            var verifier = verifierWithSkew(Duration.ZERO);
+            var challenge = new StepUpChallenge(null, maxAge);
+            long exactlyMaxAgeOld = now.getEpochSecond() - maxAge;
+            String exponentForm = BigDecimal.valueOf(exactlyMaxAgeOld).movePointLeft(9).toPlainString() + "E9";
+            var atTheBoundary = idToken(ACR, exponentForm);
+            var oneSecondOlder = idToken(ACR,
+                    BigDecimal.valueOf(exactlyMaxAgeOld - 1).movePointLeft(9).toPlainString() + "E+9");
+
+            assertAll("exponent form",
+                    () -> assertTrue(exponentForm.contains("."), exponentForm),
+                    () -> assertDoesNotThrow(() -> verifier.verify(challenge, atTheBoundary)),
+                    () -> assertThrows(ClientProtocolException.class,
+                            () -> verifier.verify(challenge, oneSecondOlder)));
+        }
+
+        @ParameterizedTest(name = "[{index}] auth_time {0}")
+        @CsvSource({"-0.9,-1", "-1E-100000000,-1", "-1.0,-1", "-1.9,-2", "-2,-2", "-1.5E0,-2"})
+        @DisplayName("Should drop the fraction of an auth_time before the epoch towards the earlier second too")
+        void shouldFloorNegativeFractions(String authTime, long second) {
+            var exactlyMaxAgeLater = new StepUpResultVerifier(
+                    InstantSource.fixed(Instant.ofEpochSecond(second + maxAge)), Duration.ZERO);
+            var oneSecondLater = new StepUpResultVerifier(
+                    InstantSource.fixed(Instant.ofEpochSecond(second + maxAge + 1L)), Duration.ZERO);
+            var challenge = new StepUpChallenge(null, maxAge);
+            var idToken = idToken(ACR, authTime);
+
+            assertAll("auth_time " + authTime + " lies in second " + second,
+                    () -> assertDoesNotThrow(() -> exactlyMaxAgeLater.verify(challenge, idToken),
+                            "exactly max_age old"),
+                    () -> assertThrows(ClientProtocolException.class,
+                            () -> oneSecondLater.verify(challenge, idToken),
+                            "towards zero it would read one second fresher"));
+        }
+
+        @ParameterizedTest(name = "[{index}] auth_time {0}")
+        @ValueSource(strings = {"0", "0E19", "0.9", "1E-100000000", "-0.0"})
+        @DisplayName("Should read an auth_time without an integer digit as the epoch, whatever its exponent")
+        void shouldReadZeroFormsAsEpoch(String authTime) {
+            var atTheEpoch = new StepUpResultVerifier(InstantSource.fixed(Instant.ofEpochSecond(maxAge)),
+                    Duration.ZERO);
+            var oneSecondLater = new StepUpResultVerifier(InstantSource.fixed(Instant.ofEpochSecond(maxAge + 1L)),
+                    Duration.ZERO);
+            var challenge = new StepUpChallenge(null, maxAge);
+            var idToken = idToken(ACR, authTime);
+
+            assertAll("the epoch",
+                    () -> assertDoesNotThrow(() -> atTheEpoch.verify(challenge, idToken), "exactly max_age old"),
+                    () -> assertThrows(ClientProtocolException.class,
+                            () -> oneSecondLater.verify(challenge, idToken)));
+        }
+
+        @ParameterizedTest(name = "[{index}] auth_time {0}")
+        @ValueSource(strings = {"1E30", "1E2147483647", "99999999999999999999", "9223372036854775808",
+                "-9223372036854775809", "0x10", "1e", "NaN", "Infinity", " "})
+        @DisplayName("Should reject an auth_time that is out of range or no number, without expanding an exponent")
+        void shouldRejectOutOfRangeAuthTime(String authTime) {
+            var verifier = verifierWithSkew(Duration.ZERO);
+            var challenge = new StepUpChallenge(null, maxAge);
+            var idToken = idToken(ACR, authTime);
+
+            assertTimeoutPreemptively(Duration.ofSeconds(5),
+                    () -> assertThrows(ClientProtocolException.class, () -> verifier.verify(challenge, idToken)));
         }
     }
 }

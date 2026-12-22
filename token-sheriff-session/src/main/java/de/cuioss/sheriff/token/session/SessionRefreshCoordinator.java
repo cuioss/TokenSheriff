@@ -187,7 +187,7 @@ public final class SessionRefreshCoordinator {
     private final ClientAuthentication clientAuthentication;
 
     /** The instant until which each session is backing off, keyed by internal id; guarded by {@code this}. */
-    private final Map<String, Instant> backOffUntil = new HashMap<>();
+    private final Map<String, BackOff> backOffUntil = new HashMap<>();
 
     /**
      * The claims whose record write failed, per internal id, sessions oldest first and each session's entries
@@ -254,17 +254,24 @@ public final class SessionRefreshCoordinator {
             return SessionRefreshOutcome.GONE;
         }
         String sessionId = internalSessionId.get();
-        Optional<StoredToken> held = binding.heldTokens(sessionId);
-        if (held.isEmpty() || !isRefreshable(held.get())) {
+        // Read through the handle check: a request whose handle a step-up has retired by the instant of this
+        // read starts no refresh. A step-up that lands after this read and before the engine's own read of
+        // the token store is not seen; the refresh then presents the grant that step-up installed.
+        Optional<StoredToken> held = binding.tokens(basis);
+        if (held.isEmpty()) {
+            return binding.resolve(handle).isPresent() ? SessionRefreshOutcome.NOT_REFRESHABLE
+                    : SessionRefreshOutcome.GONE;
+        }
+        if (!isRefreshable(held.get())) {
             return SessionRefreshOutcome.NOT_REFRESHABLE;
         }
         if (!binding.refreshDue(sessionId)) {
             return SessionRefreshOutcome.NOT_DUE;
         }
-        if (isBackingOff(sessionId)) {
+        if (isBackingOff(sessionId, held.get())) {
             return SessionRefreshOutcome.BACKING_OFF;
         }
-        Optional<StoredToken> refreshed = refresh(sessionId);
+        Optional<StoredToken> refreshed = refresh(sessionId, held.get());
         if (refreshed.isEmpty()) {
             // The engine found no refreshable bundle, before its exchange or when it came to write the result.
             // Every end of the session causes that, but so does a bundle without a refresh token or a
@@ -286,9 +293,10 @@ public final class SessionRefreshCoordinator {
 
     /**
      * Runs the engine's refresh and, on a refusal, ends the session when its token store still holds no entry
-     * for it, or records a back-off when it holds one or cannot be read, then rethrows the refusal.
+     * for it, or records a back-off when it holds one or cannot be read, then rethrows the refusal. The
+     * back-off is recorded against the bundle this call read as {@code held}.
      */
-    private Optional<StoredToken> refresh(String sessionId) {
+    private Optional<StoredToken> refresh(String sessionId, StoredToken held) {
         try {
             return binding.refreshTokens(sessionId, metadata, refreshFlow, revocationClient,
                     idTokenValidationBridge, clientAuthentication);
@@ -305,7 +313,7 @@ public final class SessionRefreshCoordinator {
                     logEnded(sessionId);
                 }
                 case ALREADY_ENDED -> clearBackOff(sessionId);
-                case KEPT -> recordBackOff(sessionId);
+                case KEPT -> recordBackOff(sessionId, held);
             }
             throw refusal;
         }
@@ -429,6 +437,20 @@ public final class SessionRefreshCoordinator {
     }
 
     /**
+     * Rebuilds the record from the ID token of a completed step-up ({@code SESSION-8}). The token states a new
+     * authentication, so {@code acr}, {@code amr} and {@code auth_time} are taken from it as one set: a claim
+     * it omits is cleared and not kept from the earlier authentication, which it would misdescribe.
+     * {@code groups} come from the token, {@code sid} from the token when present, and {@code iss} and
+     * {@code sub} are kept. The claims are read under the rules of {@link #rebuild}, the refusal of another
+     * end-user's token included.
+     *
+     * @throws IllegalStateException as {@link #rebuild} documents; the message speaks of a refreshed ID token
+     */
+    static SessionRecord rebuildAfterStepUp(SessionRecord current, IdTokenContent idToken) {
+        return RefreshedClaims.read(current, idToken).newAuthenticationOnto(current);
+    }
+
+    /**
      * Claims still owed to a record, the fingerprint of the ID token they were read from, and the record they
      * were for.
      */
@@ -468,6 +490,23 @@ public final class SessionRefreshCoordinator {
                     .acr(acr != null ? acr : target.acr())
                     .amr(amr != null ? amr : target.amr())
                     .authTime(authTime != null ? authTime : target.authTime())
+                    .groups(groups)
+                    .build();
+        }
+
+        /**
+         * {@code target} with the token's {@code acr}, {@code amr} and {@code auth_time} as it states them, an
+         * omitted one cleared, its {@code sid} when it carries one, and its groups; {@code iss} and {@code sub}
+         * kept.
+         */
+        SessionRecord newAuthenticationOnto(SessionRecord target) {
+            return SessionRecord.builder()
+                    .iss(target.iss())
+                    .sub(target.sub())
+                    .sid(sid != null ? sid : target.sid())
+                    .acr(acr)
+                    .amr(amr != null ? amr : List.of())
+                    .authTime(authTime)
                     .groups(groups)
                     .build();
         }
@@ -656,16 +695,18 @@ public final class SessionRefreshCoordinator {
             }
             // Checked before the scale is changed, so no exponent is ever expanded: the number of integer digits
             // is computed as a long, because precision minus scale overflows an int for an exponent such as
-            // 1E2147483647; a value with no integer digit, such as 1E-100000000, truncates to 0 as it is
+            // 1E2147483647. A fraction is dropped towards the earlier second, as the engine's StepUpResultVerifier
+            // drops it, so the instant stored is the one a step-up was verified against: a value with no integer
+            // digit, such as 1E-100000000, is second 0 when positive and second -1 when negative
             long integerDigits = (long) seconds.precision() - seconds.scale();
             if (integerDigits > MAX_EPOCH_SECOND_DIGITS) {
                 throw new IllegalStateException("refreshed ID token carries an out-of-range '" + name + "' claim");
             }
             if (integerDigits <= 0) {
-                return Optional.of(Instant.EPOCH);
+                return Optional.of(seconds.signum() < 0 ? Instant.EPOCH.minusSeconds(1) : Instant.EPOCH);
             }
             try {
-                return Optional.of(Instant.ofEpochSecond(seconds.setScale(0, RoundingMode.DOWN).longValueExact()));
+                return Optional.of(Instant.ofEpochSecond(seconds.setScale(0, RoundingMode.FLOOR).longValueExact()));
             } catch (ArithmeticException | DateTimeException e) {
                 throw new IllegalStateException("refreshed ID token carries an out-of-range '" + name + "' claim", e);
             }
@@ -736,12 +777,26 @@ public final class SessionRefreshCoordinator {
         }
     }
 
-    private synchronized boolean isBackingOff(String sessionId) {
-        Instant until = backOffUntil.get(sessionId);
-        if (until == null) {
+    /**
+     * A refusal holds back the grant that was refused, not the session: a back-off recorded for another refresh
+     * token than the one {@code held} carries — a step-up has replaced the grant since — is dropped.
+     * <p>
+     * Best effort where a step-up lands inside a refresh: the engine does not report which bundle an attempt
+     * presented, so the back-off is recorded against the bundle this coordinator read before the attempt. A
+     * grant installed between that read and the engine's own read is then refreshed once more before it is
+     * held back, and a caller that joined a refresh in flight records its refusal against the grant it read
+     * itself. A completion that arrives late — the success of a refresh of the replaced grant, or this
+     * check made with a bundle read before the step-up — can likewise drop an entry recorded for the new
+     * grant, which is then refreshed again before the interval has passed. Either way the effect is one
+     * request or one back-off interval, and no credential is cleared.
+     */
+    private synchronized boolean isBackingOff(String sessionId, StoredToken held) {
+        BackOff backOff = backOffUntil.get(sessionId);
+        if (backOff == null) {
             return false;
         }
-        if (binding.clock().instant().isBefore(until)) {
+        if (backOff.refreshTokenFingerprint().equals(refreshTokenFingerprint(held))
+                && binding.clock().instant().isBefore(backOff.until())) {
             return true;
         }
         backOffUntil.remove(sessionId);
@@ -752,15 +807,25 @@ public final class SessionRefreshCoordinator {
      * Records a back-off for the session. At the cap, entries whose back-off has passed are dropped first; a
      * refusal that still finds the map full is not recorded.
      */
-    private synchronized void recordBackOff(String sessionId) {
+    private synchronized void recordBackOff(String sessionId, StoredToken refused) {
         Instant now = binding.clock().instant();
         if (backOffUntil.size() >= MAX_BACK_OFF_ENTRIES && !backOffUntil.containsKey(sessionId)) {
-            backOffUntil.values().removeIf(until -> !now.isBefore(until));
+            backOffUntil.values().removeIf(backOff -> !now.isBefore(backOff.until()));
             if (backOffUntil.size() >= MAX_BACK_OFF_ENTRIES) {
                 return;
             }
         }
-        backOffUntil.put(sessionId, now.plus(BACK_OFF));
+        backOffUntil.put(sessionId, new BackOff(now.plus(BACK_OFF), refreshTokenFingerprint(refused)));
+    }
+
+    /** The fingerprint of a refreshable bundle's refresh token; the token itself is not kept. */
+    private static String refreshTokenFingerprint(StoredToken token) {
+        return fingerprint(Objects.requireNonNull(token.refreshToken(),
+                "a refreshable bundle carries a refresh token"));
+    }
+
+    /** Until when a session's refresh is held back, and the fingerprint of the refresh token that was refused. */
+    private record BackOff(Instant until, String refreshTokenFingerprint) {
     }
 
     private synchronized void clearBackOff(String sessionId) {

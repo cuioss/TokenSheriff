@@ -13,8 +13,11 @@ xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.ado
 `token-sheriff-session` is the framework-neutral session layer above the confidential-client engine.
 It holds sessions in a bounded, per-process store, binds each to an opaque handle, evaluates its
 deadlines, keeps its tokens in the engine, ends and renews sessions, and tells consumers of every end.
-It has no HTTP, no cookies and no CDI; those belong to the BFF extension `token-sheriff-bff-quarkus`
-(decided, not yet built) or to the consumer application.
+Above the handle it offers a cookie-level seam, the step-up into a live session and the session-info
+view. It has no HTTP type and no CDI: it takes the request's `Cookie` header as text and answers
+`Set-Cookie` values, an authorization address, or a status with a body and headers. Reading the request
+and writing the response belong to the BFF extension `token-sheriff-bff-quarkus` (decided, not yet built)
+or to the consumer application.
 
 == Position in the module architecture
 
@@ -29,7 +32,13 @@ It has no HTTP, no cookies and no CDI; those belong to the BFF extension `token-
    SessionLogout                 logout.LogoutStep
    SessionRefreshCoordinator     token.IdTokenValidationBridge
    SessionEndedListener (SPI)
+   SessionCookieBinding (SPI)
+   ServerSessionCookieBinding
+   SessionStepUp                 flow.StepUpHandler, flow.StepUpResultVerifier
+   SessionInfoView               token.IdTokenValidationBridge -> validation TokenValidator.getRawClaims
+   SessionInfoContributor (SPI)
    internal.InMemorySessionStore
+   internal.StepUpTransactionStore
 ----
 
 * The module depends on `token-sheriff-client` and `token-sheriff-validation` only through their
@@ -59,9 +68,20 @@ It has no HTTP, no cookies and no CDI; those belong to the BFF extension `token-
   than the lifetime, is refused; no value is clamped.
 
 | `SessionBinding`
-| The published seam (ADR-0033 Q6): `bind`, `bindReplacing`, `resolve`, `recordAccess`, `persist`,
-  `reissue`, `end`, `endAll`, `storeTokens` and `sweep`. API Sheriff keeps its sealed-cookie binding
-  behind this seam; this module ships server mode only.
+| The handle-level seam: `bind`, `bindReplacing`, `resolve`, `recordAccess`, `persist`, `reissue` — with
+  and without a token bundle — `end`, `endAll`, `storeTokens`, `tokens` and `sweep`. It names a session by
+  its handle and so presupposes a server-side store.
+
+| `SessionCookieBinding`
+| The cookie-level seam (ADR-0033 Q6): the raw `Cookie` header in, `Set-Cookie` values out. `bind`,
+  `resolve`, `recordAccess`, `persist`, `reissue`, `tokens`, `end`, `endAll`, `idpTermination` and
+  `clearingSetCookieHeaders`, with the nested `BoundSession`, `PersistResult` and `IdpTermination`. API
+  Sheriff keeps its sealed-cookie binding behind this seam; this module ships server mode only.
+
+| `ServerSessionCookieBinding`
+| The server-mode cookie binding: a stateless layer over a `SessionBinding` that reads the handle from
+  the cookie header and writes it into a hardened `Set-Cookie` value. Its nested `SameSite` is `LAX` or
+  `STRICT`.
 
 | `ServerSessionBinding`
 | The server-mode binding over the store, a `TokenLifecycleManager` and an injectable `Clock`
@@ -72,7 +92,11 @@ It has no HTTP, no cookies and no CDI; those belong to the BFF extension `token-
 | The snapshot `resolve` returns: the record, the absolute deadline, the idle deadline, the session's
   public reference and, package-private, the generation of the handle it was resolved under. It is the
   basis of `persist`, which compares the record, and of `reissue`, which compares the record and the
-  handle generation. It carries no token, handle or internal id.
+  handle generation. It carries no token, handle or internal id. It also carries the token object of the
+  binding that resolved it: `of` lets a binding outside the module build a snapshot with its own token,
+  and `isResolvedBy` lets it recognise one. A binding without a store attaches what it unsealed as the
+  snapshot's binding state and reads it back with `bindingState`, which answers the holder of the token
+  only.
 
 | `PersistOutcome`
 | `WRITTEN`, `GONE`, `SUPERSEDED`.
@@ -92,6 +116,43 @@ It has no HTTP, no cookies and no CDI; those belong to the BFF extension `token-
 | `SessionRefreshOutcome`
 | `REFRESHED`, `NOT_DUE`, `BACKING_OFF`, `NOT_REFRESHABLE`, `GONE`.
 
+| `SessionStepUp`
+| Step-up into the same session over a `SessionCookieBinding`: `begin` checks the stored session, starts
+  the request through its `Initiation` and stores the transaction; `complete` takes the transaction,
+  calls the consumer's `Exchange`, checks the `Grant` against the transaction's `nonce`, verifies it and
+  merges it. Nested: `Initiation` (with the
+  `frontChannel` and `pushed` forms over the engine's `StepUpHandler`), `Exchange` and `Grant`.
+
+| `SessionStepUpLimits`
+| The validated limits of step-up transactions: lifetime (5 minutes, 1 to 15), total bound (10,000),
+  bound per end-user (4) and the longest pending action (2,048 `char` units). A value outside its range
+  is refused; no value is clamped.
+
+| `StepUpStart`, `StepUpCompletion`, `VerifiedStepUp`
+| The answers of `begin` (`NO_SESSION`, `OTHER_ISSUER`, `SATISFIED`, `REDIRECT`) and of `complete`
+  (`NO_SESSION`, `UNKNOWN_TRANSACTION`, `SESSION_GONE`, `SUPERSEDED`, `COMPLETED`), and the pending
+  action with the `acr`, `amr` and `auth_time` the session holds. Their `toString` names no value.
+
+| `SessionInfoView`
+| The session-info view over a `SessionCookieBinding`: `view(cookieHeader, claimsSelection)` answers a
+  `SessionInfoOutcome`. Nested: `CsrfTokenSource`, the optional source of the anti-CSRF token.
+
+| `SessionInfoClaimFilter`
+| The operator's allowlist and default view; refuses at construction a default view that is no subset
+  of the allowlist.
+
+| `SessionInfoClaimSource`
+| The projection of a session's ID token to native JSON claims. `validated` is the shipped one: the
+  engine's `IdTokenValidationBridge`, then `TokenValidator.getRawClaims`.
+
+| `SessionInfoContributor`
+| The public SPI through which an application offers its own view members; it is given the resolved
+  session and can never widen the allowlist.
+
+| `SessionInfoOutcome`
+| Status (`200`, `401`, `403`), body as a map, and headers, with `Cache-Control: no-store` on every
+  outcome. `toString` names the status only.
+
 | `SessionEndedListener`
 | The public SPI told of every ended session: one callback, `sessionEnded(SessionEndedEvent)`.
 
@@ -109,6 +170,10 @@ It has no HTTP, no cookies and no CDI; those belong to the BFF extension `token-
 | `internal.SessionEntry`, `internal.SessionEndListener`, `internal.SessionLogMessages`
 | The entry held under the store monitor, the callback told of every ended session with its cause,
   and the log records with the `TokenSheriffSession` prefix.
+
+| `internal.StepUpTransactionStore`
+| The bounded, single-use store of step-up transactions, keyed by the SHA-256 digest of the request's
+  `state` and bound to the starting session's reference. A final class, not an SPI.
 |===
 
 == The store
@@ -192,6 +257,9 @@ which this module's semantics are re-authored. Because the handle and the last a
 store entry, not in the record, a recorded access or a re-issue that keeps the record does not
 supersede a concurrent `persist`.
 
+`reissue(basis, replacement, tokens)` does the same and writes the token bundle in the same step, under
+the session lock: it is the write of a step-up, whose record and tokens come from one grant.
+
 `reissue(basis, replacement)` replaces the record and swaps the handle in one step, keeping the
 internal id, the tokens, the deadlines, the last access and the creation order; the previous handle
 resolves nothing. It is a compare-and-set on two values: the stored record must still equal the basis
@@ -226,12 +294,20 @@ update: it writes only while the store still holds the bundle whose refresh toke
 presented. A clear that removed the entry first leaves nothing to write to, and a clear that comes after
 removes the refreshed bundle.
 
-*Handle changes take the same lock.* `reissue` swaps the handle under the session lock, and
-`end(handle)` checks the presented handle and ends the session under it. One check-then-act step per
-session lock therefore covers both races of a handle change: a token write that checked the previous
-handle completes before the swap, or finds the handle retired and writes nothing; and an end by the
-previous handle either ends the session before the swap, or finds the handle retired and ends
-nothing, leaving the session and its tokens to the new handle.
+*Handle changes take the same lock.* `reissue` swaps the handle under the session lock, and writes the
+record and the tokens of a step-up in the same step. A token write (`storeTokens`) and a token read
+(`tokens`) check the presented handle under that lock: one that checked the previous handle completes
+before the swap, or finds the handle retired and writes or reads nothing. A request that resolved the
+previous cookie just before a step-up therefore never reads the step-up's grant.
+
+An end goes the other way: it must win. `end(handle)` finds its session first — by the handle that names
+it or, after a swap, as the session whose latest re-issue retired that handle
+(`InMemorySessionStore.resolveRetired`) — and then ends that session under its lock by its internal id,
+not by the handle. No re-issue between the lookup and the lock saves the session, however many there are,
+and the caller receives the tokens the session holds at that moment, to revoke. A session found expired
+under the lock is evicted as expired. One retired handle is kept per session, for ending only: it
+resolves nothing, records no access, reads and writes no tokens, and a handle an earlier re-issue retired
+names nothing to a request that arrives with it.
 
 *Every end path clears the tokens.* The binding is the store's `SessionEndListener`. For every ended
 session it takes the same session lock and calls `TokenLifecycleManager.revokeAndClear(internalId)`,
@@ -257,7 +333,8 @@ first lookup, or at the handle check under the session lock. Such a call returns
 clear succeeded: the bundle of an expired session is not handed out. When the clear of the evicted
 session fails, `end(handle)` throws the same `IllegalStateException` as for a live session, after the
 session has ended, so a failed clear is never reported as an empty result on this path either. A
-handle a re-issue retired names no session: `end` ends nothing and returns empty.
+handle the session's latest re-issue retired ends the session like its current handle; a handle an
+earlier re-issue retired names no session: `end` ends nothing and returns empty.
 
 === Lock order
 
@@ -273,7 +350,8 @@ handle a re-issue retired names no session: `end` ends nothing and returns empty
 | Handle re-issue (`reissue`)
 | session lock -> store monitor (the record and handle-generation compare and the swap) -> released.
   An expired session the compare finds is evicted there and cleared under the same session lock,
-  reentrantly.
+  reentrantly. With a token bundle: -> `TokenLifecycleManager.store`, still under the session lock; a
+  store that throws ends the session under the new handle, reentrantly, before the failure propagates.
 
 | End by handle (`end`, and the end step of `bindReplacing`)
 | store monitor (the first lookup; an expired session is evicted there and cleared as every other end
@@ -321,7 +399,12 @@ tokens. The coordinator classifies no refusal and revokes nothing.
   the `applyRefresh` route a DPoP refresh would take is a second single-flight and disposition path the
   coordinator does not open.
 . An access token outside the engine's proactive-refresh window is `NOT_DUE`; a session whose last
-  refused refresh is less than 5 seconds ago is `BACKING_OFF`.
+  refused refresh is less than 5 seconds ago is `BACKING_OFF`, as long as it still holds the grant that
+  was refused. The bundle is read through the handle check of `tokens`: a handle a step-up has retired
+  by the instant of that read is `GONE`, and no refresh is started for it. A step-up that lands after the
+  read and before the engine's own read of the token store in the next step is not seen: the refresh
+  then presents the grant that step-up installed
+  (a residual risk of the xref:threat-model.adoc[threat model]).
 . Otherwise it calls `TokenLifecycleManager.refreshBearer`, which declines a sender-constrained bundle on
   the very read whose refresh token the exchange would present, before the rotation family is touched; a
   DPoP bundle stored after the coordinator's read therefore sends no request either. An empty result means
@@ -374,7 +457,8 @@ stores its tokens leaves this refresh's ID token held in between, so this refres
 be written onto that login's record.
 
 *The back-off map is bounded.* It is keyed by internal id and holds at most 10,000 entries of 5 seconds
-each. At the cap, the entries whose back-off has passed are dropped first; a refusal that still finds
+each. An entry carries the SHA-256 digest of the refused refresh token: a session whose grant a step-up
+replaced since holds another one, and its entry is dropped instead of applied. At the cap, the entries whose back-off has passed are dropped first; a refusal that still finds
 the map full is not recorded, so the next call may refresh again. A successful refresh, a refused refresh
 after which no tokens are held, and a refresh the engine answers with no bundle drop the session's entry. A session ended on another
 path keeps its entry: nothing reads it again, and it is dropped with the other passed entries at the cap.
@@ -488,11 +572,172 @@ reported with `BACK_CHANNEL` or `REFRESH` when they end it, not with `EXPIRY`.
 A write that keeps the session — `persist`, `reissue` or a recorded access — is not an end and
 publishes nothing.
 
+== The cookie-level seam
+
+Two seams, one above the other (xref:requirements.adoc#SESSION-9[SESSION-9]):
+
+[source,text]
+----
+ SessionStepUp, SessionInfoView, a consumer's login and logout
+            |   Cookie header in, Set-Cookie values out
+            v
+ SessionCookieBinding  <---- implemented by ----  ServerSessionCookieBinding     (this module)
+                                                  a sealed-cookie binding        (API Sheriff)
+            |   server mode only: SessionHandle
+            v
+ SessionBinding  <---- implemented by ----  ServerSessionBinding -> InMemorySessionStore, TokenLifecycleManager
+----
+
+`SessionBinding` needs a handle, and a handle needs a store it resolves in. A binding that seals the
+session into the cookie has neither, so the callers that must work in both modes — the step-up and the
+session-info view — are written against `SessionCookieBinding` only. `SessionRefreshCoordinator` and
+`SessionLogout` stay on the handle-level seam, which is server mode's own;
+`ServerSessionCookieBinding.handle(cookieHeader)` hands their caller the handle of a request.
+
+*Server mode.* `ServerSessionCookieBinding` holds no state. Each operation reads the handle from the
+header and calls the `SessionBinding`:
+
+[cols="1,3", options="header"]
+|===
+| Cookie-level operation | Handle-level calls
+
+| `bind`
+| `bindReplacing(presented, record)` for a readable cookie, else `bind(record)`; then
+  `storeTokens(newHandle, tokens)`; then `resolve(newHandle)` for the cookie's `Max-Age`.
+
+| `reissue`
+| `reissue(basis, replacement, tokens)`: the compare-and-set on record and handle generation and the
+  token write, in one step under the session lock; then `resolve(newHandle)`.
+
+| `resolve`, `recordAccess`, `end`
+| `SessionHandle.parse` on the cookie value, then the operation of the same name.
+
+| `persist`, `tokens`, `endAll`
+| The operation of the same name.
+|===
+
+The record and the tokens of a `bind` are written in two steps: the session is new, so no other writer
+holds its handle yet. The second step writes only while the new handle names a live session, so a
+session that ended in between takes no tokens and the result is empty. A `reissue` writes both in one
+step, because the session already has writers: a refresh that stored its bundle before the step-up must
+not find the stepped-up record while the session still holds that bundle
+(xref:threat-model.adoc#T-STEPUP-STALE-REFRESH[T-STEPUP-STALE-REFRESH]). When either token write throws,
+the session — which no cookie reaches yet — is ended before the failure propagates, so no session is left
+that holds the new record without its tokens. That end is published with the cause `LOGOUT`: the session
+is ended on purpose by the write that could not complete.
+
+*Cookie.* `<name>=<handle>; Max-Age=<seconds to the absolute deadline, rounded up>; Path=/; Secure;
+HttpOnly; SameSite=<Lax|Strict>`. The default name is `__Host-sheriff-session`; a configured name must carry the
+`__Host-` prefix. The header is read by one scan that splits at `;` and looks for the `=` inside each
+pair only, so its cost is linear in the header's length. A header in which the configured name occurs
+more than once names no session.
+
+*Outside implementations.* A snapshot is bound to the binding that resolved it by a token object compared
+by identity. `ServerSessionBinding` uses a private object, so `ResolvedSession.of` cannot produce a
+snapshot it accepts. A binding outside the module passes a token of its own to `of` and tests a snapshot
+with `isResolvedBy`. A binding that keeps no store passes what it unsealed from the cookie as the
+snapshot's binding state and gets it back from `bindingState(token, type)` when the snapshot returns as
+the basis of a write or of a token read. `SessionCookieBindingSpiTest` implements the seam in another
+package from published types alone, with a binding whose whole state is one AES-GCM key, and runs the
+session-info view, a `persist` and a whole step-up over it.
+
+== Step-up
+
+`SessionStepUp` (xref:requirements.adoc#SESSION-8[SESSION-8]) owns the transaction and the merge and
+nothing of the protocol: the engine builds the request (`StepUpHandler`), the consumer redeems the code
+with the engine's `AuthorizationCodeFlow`, and the engine verifies the result (`StepUpResultVerifier`).
+
+[source,text]
+----
+ begin(cookie, challenge, action)
+   resolve(cookie) ----------------------- none ----------------> NO_SESSION
+   record.iss != configured issuer -----------------------------> OTHER_ISSUER
+   verifyStoredSession(challenge, acr, auth_time) passes -------> SATISFIED (action, session values)
+   transactions.reserve()                                         throws when the store is full
+   Initiation.initiate(challenge)   -> StepUpHandler.initiate | initiatePushed
+   transactions.put(state, sub, sessionReference, {FlowContext, challenge, action})
+                                    (a failed start releases the reserved slot)
+                                                                  REDIRECT (authorization address)
+
+ complete(cookie, state, exchange)
+   resolve(cookie) ----------------------- none ----------------> NO_SESSION
+   transactions.take(state, sessionReference) -- none ----------> UNKNOWN_TRANSACTION
+   exchange(FlowContext)            -> the consumer's code exchange; Grant(idToken, tokens)
+   idToken.nonce == FlowContext.nonce                             throws on a grant of another flow
+   verify(challenge, idToken, record.iss, record.sub)             throws on a refused result
+   up to 3 times:
+     reissue(basis, rebuilt record, tokens) -- written ---------> COMPLETED (action, values, Set-Cookie)
+     resolve(cookie) again -- none, or another session ---------> SESSION_GONE
+     same session, newer record: rebuild on it and write again
+                                                                  SUPERSEDED
+----
+
+*The exchange is the consumer's.* Redeeming the code needs the client authentication, an optional DPoP
+proof and the mapping of the token response to a `StoredToken` with its sender-constraint binding and
+expiry. The consumer has all of it for its login already, so `complete` hands it the transaction's
+`FlowContext` and takes back the validated ID token and the bundle. A `Grant` whose bundle does not carry
+the raw text of that ID token is refused, so the session holds the token that was verified. The engine's
+exchange checks the `nonce`; `complete` compares it with the transaction's once more, because the
+exchange is code the module does not own and a validated ID token of another flow would otherwise pass.
+
+*The record after a step-up.* `SessionRefreshCoordinator.rebuildAfterStepUp` reads the claims under the
+rules of a refreshed ID token — the JSON types of `sid`, `acr` and `amr`, the refusal of another
+end-user's token — and applies them differently: `acr`, `amr` and `auth_time` are taken as one set and an
+omitted one is cleared, because the token states a new authentication.
+
+*Transactions.* `internal.StepUpTransactionStore` has one monitor of its own. It is taken alone: no
+session lock and no store monitor is held while it is, and nothing is called from inside it. The
+transaction is taken before the code is redeemed, so a completion that fails has used it up. The bound
+per end-user is counted by the session's `sub`: `begin` reaches the store only for a session of the
+configured issuer, so the subject alone names the user. `reserve` takes a slot before the request is
+built, `put` stores into it and `release` gives it back when the start failed; reserved slots count
+against the total bound, so of several concurrent starts none builds a request the store then refuses.
+A slot is reserved for its owner, and one owner reserves no more slots than the per-owner bound, whatever
+it has stored, so the starts one user has in flight take no more of the total than that user's stored
+transactions may: at most twice the per-owner bound in all. A transaction's deadline is computed before a
+reservation or a live transaction is touched, so a `put` that fails keeps both; it may have moved the
+store's time on and dropped expired transactions.
+The store evaluates every operation at the latest instant any operation has presented: a start that read
+the clock before another but stores after it is not older than that one, so the transactions lie in
+order of expiry and the expired ones are dropped from the front.
+
+== The session-info view
+
+`SessionInfoView` (xref:requirements.adoc#SESSION-10[SESSION-10]) answers one request in this order:
+
+. `resolve(cookieHeader)` — none: `401`.
+. The selection: absent or blank is the default view, `*` every allowed claim, otherwise the named
+  claims — one outside the allowlist: `403`.
+. `tokens(session)`, and for an ID token the `SessionInfoClaimSource`; a token that does not validate
+  yields no claims, and neither does a session whose cookie a step-up replaced since the first step: the
+  answer then carries the metadata of the session as the request's cookie named it.
+. Each `SessionInfoContributor`, in order; a member with the name of a token claim or of a protocol
+  claim (`SessionInfoView.PROTOCOL_CLAIMS`) is dropped.
+. `SessionInfoClaimFilter.filter` over the candidates and the selection.
+. The metadata: `expires_at`, `auth_time`, `acr` and, when configured, `csrf_token`.
+
+The view calls `resolve` and `tokens` only. Neither moves a deadline, so a poll keeps no session alive
+(xref:#_deadlines[Deadlines]). No claim is cached between two views: each validates the ID token again.
+The one thing remembered is a refusal that cannot change: `SessionInfoClaimSource.validated` is the
+package-private `ValidatedIdTokenClaims`, which keeps the SHA-256 digests of up to 10,000 ID tokens the
+validator refused as expired and answers for those without calling the validator, so a polled view
+reports an expired token once and not at every poll. It holds no lock while a token is validated; polls
+that overlap the first refusal each validate the token.
+
+[source,json]
+----
+{
+  "claims":  { "sub": "…", "groups": ["admin", "user"] },
+  "session": { "expires_at": "2026-07-23T11:00:00Z", "auth_time": "2026-07-23T09:59:00Z", "acr": "…" }
+}
+----
+
 == Per-process store and the boot message
 
 The store lives in the memory of one process; the first release has no shared-store SPI (ADR-0033
 Q7). A deployment with more than one instance must route a browser to the instance that holds its
-session. The binding says so once at construction (`TokenSheriffSession-1`).
+session. The binding says so once at construction (`TokenSheriffSession-1`). The step-up transactions
+are held in the same process, so the callback of a step-up must reach the instance that started it.
 
 == Rotation-family coupling
 
@@ -519,17 +764,20 @@ initialisation cannot capture a seeded generator.
   (`SessionArchitectureTest`).
 * *No cycles between the module's units*: the root package and `internal` use each other, so the
   cycle rule cuts finer than packages — the published value types, the seam and the SPI (`api`), the
-  store in `internal` (`store`), and `ServerSessionBinding` together with `SessionRefreshCoordinator`,
-  which calls the binding's package-private hooks (`binding`). The direction is `binding -> store ->
-  api` and `binding -> api`; an edge back is a cycle (`SessionArchitectureTest`), and
+  stores in `internal` (`store`), and `ServerSessionBinding` together with `SessionRefreshCoordinator`,
+  which calls the binding's package-private hooks, and `SessionStepUp`, which keeps its transactions in
+  `internal` and rebuilds the record through the coordinator (`binding`). The cookie-level seam, its
+  server-mode implementation and the session-info view use published types only and belong to `api`. The
+  direction is `binding -> store -> api` and `binding -> api`; an edge back is a cycle
+  (`SessionArchitectureTest`), and
   `SessionArchitectureNegativeControlTest` shows the rule reports one in a fixture package. The
   per-package slices of the module are free of cycles as well.
 * *Direction*: the client engine never depends on the session module (`ClientArchitectureTest`), and
   neither do validation and commons (`SessionDependencyDirectionTest`).
-* *Coverage*: a JaCoCo `CLASS` rule over `internal.InMemorySessionStore`, `internal.SessionEntry`,
-  `ServerSessionBinding` and its nested classes `TokenCustody` and `ClearCapture`, `SessionHandle`,
-  `SessionRefreshCoordinator` and its nested `RefreshedClaims`, and `SessionLogout` at `BRANCH >= 0.80` and
-  `INSTRUCTION >= 0.90`
+* *Coverage*: a JaCoCo `CLASS` rule at `BRANCH >= 0.80` and `INSTRUCTION >= 0.90` over the classes that
+  hold the session lifecycle, the step-up, the server-mode cookie binding and the session-info view. The
+  list is the `<includes>` element of the execution `session-lifecycle-coverage-check` in
+  `token-sheriff-session/pom.xml`, and it is kept there only
   (xref:../adr/0003-Scope_refresh-path_coverage_gates_by_class_granularity_not_module-wide_threshold.adoc[ADR-0003]).
 
 == See also

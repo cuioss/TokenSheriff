@@ -28,6 +28,7 @@ import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
+import de.cuioss.sheriff.token.session.ServerSessionBindingTest.HookClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.MutableClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.RecordingTokenStore;
 import de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.ScriptedIdTokenBridge;
@@ -369,6 +370,20 @@ class SessionRefreshCoordinatorTest {
         }
 
         @Test
+        @DisplayName("Should drop the fraction of an auth_time before the epoch towards the earlier second")
+        void shouldFloorNegativeFractions() {
+            assertAll("the second the engine's StepUpResultVerifier verifies a step-up against",
+                    () -> assertEquals(Instant.ofEpochSecond(-1),
+                            authTimeRebuiltFrom(ClaimValue.forPlainString("-0.9"))),
+                    () -> assertEquals(Instant.ofEpochSecond(-1),
+                            authTimeRebuiltFrom(ClaimValue.forPlainString("-1.0"))),
+                    () -> assertEquals(Instant.ofEpochSecond(-2),
+                            authTimeRebuiltFrom(ClaimValue.forPlainString("-1.9"))),
+                    () -> assertEquals(Instant.ofEpochSecond(-2),
+                            authTimeRebuiltFrom(ClaimValue.forPlainString("-2"))));
+        }
+
+        @Test
         @DisplayName("Should read a zero auth_time as the epoch whatever its exponent")
         void shouldReadZeroWithAnyExponent() {
             assertAll("zero in exponent form",
@@ -414,9 +429,9 @@ class SessionRefreshCoordinatorTest {
                     () -> assertEquals(Instant.EPOCH,
                             authTimeRebuiltFrom(ClaimValue.forPlainString("1E-100000000")),
                             "a value with no integer digit truncates to 0"),
-                    () -> assertEquals(Instant.EPOCH,
+                    () -> assertEquals(Instant.EPOCH.minusSeconds(1),
                             authTimeRebuiltFrom(ClaimValue.forPlainString("-5E-2147483647")),
-                            "also at the most negative exponent"),
+                            "a negative one lies in the second before, also at the most negative exponent"),
                     () -> assertThrows(IllegalStateException.class,
                             () -> SessionRefreshCoordinator.rebuild(login, nearMaxExponentToken),
                             "an exponent whose integer digits overflow an int is out of range"));
@@ -935,6 +950,53 @@ class SessionRefreshCoordinatorTest {
                     () -> assertEquals(0, coordinator.backOffEntries(), "a successful refresh drops the entry"),
                     () -> assertTrue(binding.resolve(handle).isPresent(), "the session was kept"),
                     () -> assertEquals(List.of(), causes()));
+        }
+
+        @Test
+        @DisplayName("Should start no refresh for a request whose handle a re-issue retired after it was resolved")
+        void shouldNotRefreshUnderARetiredHandle() {
+            HookClock hookClock = new HookClock(T0);
+            ServerSessionBinding hooked = new ServerSessionBinding(SessionConfiguration.defaults(),
+                    new TokenLifecycleManager(tokenStore, new RefreshScheduler()), hookClock);
+            SessionRefreshCoordinator overHooked = coordinator(hooked);
+            SessionHandle handle = hooked.bind(loginRecord("sub1"));
+            assertTrue(hooked.storeTokens(handle, new StoredToken(raw(), raw(), null, null, null, null)));
+            ResolvedSession basis = hooked.resolve(handle).orElseThrow();
+            List<SessionHandle> reissued = new ArrayList<>();
+            // refreshIfDue reads the clock when it resolves the handle (1) and again for its token read under
+            // the session lock (2); the step-up lands between the two.
+            hookClock.armAt(2, () -> reissued.add(hooked.reissue(basis, loginRecord("sub1"),
+                    new StoredToken(raw(), raw(), null, null, null, null)).orElseThrow()));
+
+            SessionRefreshOutcome underTheRetiredHandle = overHooked.refreshIfDue(handle);
+
+            assertAll("the grant of the step-up is refreshed for the re-issued handle only",
+                    () -> assertTrue(hookClock.fired(), "precondition: the re-issue ran after the handle resolved"),
+                    () -> assertEquals(SessionRefreshOutcome.GONE, underTheRetiredHandle),
+                    () -> assertEquals(0, refreshFlow.exchanges(), "no token request was sent"),
+                    () -> assertEquals(SessionRefreshOutcome.REFRESHED,
+                            overHooked.refreshIfDue(reissued.getFirst())));
+        }
+
+        @Test
+        @DisplayName("Should not hold back the grant a re-issue installed for a refusal of the grant it replaced")
+        void shouldNotCarryTheBackOffOverToAReplacedGrant() {
+            SessionHandle handle = sessionHolding(null);
+            refreshFlow.refuseWith(new TransportException("token endpoint unreachable"));
+            assertThrows(TransportException.class, () -> coordinator.refreshIfDue(handle));
+            SessionRefreshOutcome ofTheRefusedGrant = coordinator.refreshIfDue(handle);
+            SessionHandle reissued = binding.reissue(binding.resolve(handle).orElseThrow(), loginRecord("sub1"),
+                    new StoredToken(raw(), raw(), null, null, null, null)).orElseThrow();
+            refreshFlow.respondWith(null);
+
+            SessionRefreshOutcome ofTheNewGrant = coordinator.refreshIfDue(reissued);
+
+            assertAll("a refusal holds back the grant that was refused",
+                    () -> assertEquals(SessionRefreshOutcome.BACKING_OFF, ofTheRefusedGrant),
+                    () -> assertEquals(SessionRefreshOutcome.REFRESHED, ofTheNewGrant,
+                            "the grant of the re-issue was never refused"),
+                    () -> assertEquals(2, refreshFlow.exchanges()),
+                    () -> assertEquals(0, coordinator.backOffEntries()));
         }
 
         @Test

@@ -155,6 +155,11 @@ public final class ServerSessionBinding implements SessionBinding {
 
     /** Per instance, never static, so a native-image build cannot capture a seeded generator. */
     private final SecureRandom secureRandom = new SecureRandom();
+    /**
+     * The token every snapshot of this binding carries and no one else holds: a snapshot built through
+     * {@link ResolvedSession#of} by another party carries another object and is refused.
+     */
+    private final Object snapshotOwner = new Object();
     private final Clock clock;
     private final Duration idleTimeout;
     private final TokenCustody tokenCustody;
@@ -282,6 +287,26 @@ public final class ServerSessionBinding implements SessionBinding {
 
     @Override
     public Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement) {
+        return reissueUnderSessionLock(basis, replacement, null);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The record replace, the handle swap and the token write run under the session's lock, the lock a
+     * refresh's record write takes: that write compares the ID token the session holds, so it lands either
+     * before this step — and this compare-and-set then fails on the replaced record — or after it, when the
+     * session holds the new grant's ID token and the refresh writes nothing. A session ended by the failed
+     * token write is ended with the cause {@link SessionEndCause#LOGOUT}, as {@link #end} ends one.
+     */
+    @Override
+    public Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement, StoredToken tokens) {
+        Objects.requireNonNull(tokens, "tokens must not be null");
+        return reissueUnderSessionLock(basis, replacement, tokens);
+    }
+
+    private Optional<SessionHandle> reissueUnderSessionLock(ResolvedSession basis, SessionRecord replacement,
+            @Nullable StoredToken tokens) {
         Objects.requireNonNull(replacement, "replacement must not be null");
         Optional<String> internalSessionId = internalSessionIdOf(basis);
         if (internalSessionId.isEmpty()) {
@@ -289,15 +314,55 @@ public final class ServerSessionBinding implements SessionBinding {
         }
         String sessionId = internalSessionId.get();
         SessionHandle newHandle = SessionHandle.generate(secureRandom);
-        // The compare against the basis record and handle generation, the record replace and the handle swap
-        // are one step in the store: a session ended since the lookup above, a basis a later write replaced
-        // and a snapshot whose handle a later re-issue retired are neither written back nor given a handle.
-        // The swap runs under the session lock, so a token write or an end that checked the previous handle
-        // completes before the handle changes, and one that checks after it finds the previous handle retired.
-        boolean reissued = tokenCustody.underSessionLock(sessionId,
-                () -> sessionStore.reissue(sessionId, basis.sessionRecord(), basis.handleGeneration(), replacement,
-                        newHandle, clock.instant()));
+        // The compare against the basis record and handle generation, the record replace and the handle
+        // swap are one step in the store: a session ended since the lookup above, a basis a later write
+        // replaced and a snapshot whose handle a later re-issue retired are neither written back nor
+        // given a handle. The swap runs under the session lock, so a token write or an end that checked
+        // the previous handle completes before the handle changes, and one that checks after it finds
+        // the previous handle retired. A grant's tokens are written under the same lock: an end that
+        // removed the session meanwhile clears them once it takes the lock.
+        boolean reissued = tokenCustody.underSessionLock(sessionId, () -> {
+            if (!sessionStore.reissue(sessionId, basis.sessionRecord(), basis.handleGeneration(), replacement,
+                    newHandle, clock.instant())) {
+                return false;
+            }
+            if (tokens != null) {
+                storeOrEnd(sessionId, newHandle, tokens);
+            }
+            return true;
+        });
         return reissued ? Optional.of(newHandle) : Optional.empty();
+    }
+
+    /**
+     * Writes the tokens of a re-issue; a write that fails ends the session before the failure propagates.
+     * Runs under the session lock, and so does the end, reentrantly: no other writer of the session runs
+     * between the failed write and the end.
+     */
+    private void storeOrEnd(String sessionId, SessionHandle newHandle, StoredToken tokens) {
+        boolean stored = false;
+        try {
+            tokenCustody.store(sessionId, tokens);
+            stored = true;
+        } finally {
+            if (!stored) {
+                endUnreachable(newHandle);
+            }
+        }
+    }
+
+    /**
+     * Ends the session a handle names that no caller has received: the session of a re-issue whose token
+     * write failed. A handle that names no session — the re-issue was refused before anything was written —
+     * ends nothing.
+     */
+    private void endUnreachable(SessionHandle handle) {
+        try {
+            end(handle);
+        } catch (IllegalStateException _) {
+            // The session has ended; the failed clear of its tokens is logged. The failure of the re-issue
+            // is the one the caller is owed, and it is already on its way.
+        }
     }
 
     /**
@@ -307,8 +372,9 @@ public final class ServerSessionBinding implements SessionBinding {
      * it and reports the end on this thread, and the capture hears that report as it hears the report of
      * the end itself. An expired session this call evicts — at the first lookup or at the handle check under
      * the session lock — reads as no live session: the call returns empty, also when its tokens were cleared,
-     * and throws {@link IllegalStateException} when the clear failed. A handle a re-issue retired ends
-     * nothing.
+     * and throws {@link IllegalStateException} when the clear failed. The handle the session's latest
+     * re-issue retired ends the session like its current handle; a handle an earlier re-issue retired names
+     * no session and ends nothing. A session this call has found is ended whatever re-issues it since.
      */
     @Override
     public Optional<StoredToken> end(SessionHandle handle) {
@@ -323,22 +389,43 @@ public final class ServerSessionBinding implements SessionBinding {
      * Ends the live session {@code handle} names with {@code cause}. Runs while {@code capture} is installed,
      * so every end this call causes — an eviction of an expired session included — reaches it.
      *
-     * @return {@code true} if this call ended a live session; {@code false} when the handle names no session,
-     *         names an expired one (which this call may have evicted), or a re-issue retired it
+     * @return {@code true} if this call ended a live session; {@code false} when the handle names no session
+     *         — unknown, or retired by an earlier re-issue than the session's latest — or names an expired
+     *         one, which this call has evicted
      */
     private boolean endByHandle(SessionHandle handle, ClearCapture capture, SessionEndCause cause) {
-        Optional<SessionEntry> entry = sessionStore.resolve(handle, clock.instant());
+        Optional<SessionEntry> entry = resolveToEnd(handle);
         if (entry.isEmpty()) {
             return false;
         }
         String internalSessionId = entry.get().internalSessionId();
+        SessionRecord identity = entry.get().sessionRecord();
         capture.bindTo(internalSessionId);
-        // The handle check and the end are one step under the session lock: a re-issue that retired this
-        // handle since the lookup above leaves the session to its new handle, and nothing is ended. A session
-        // that expired since the lookup is evicted by the check and cleared under the same, reentrant, lock.
-        return tokenCustody.underSessionLock(internalSessionId,
-                () -> stillNames(handle, internalSessionId)
-                        && sessionStore.end(internalSessionId, cause).isPresent());
+        // The lookup above has found the session to end, and no re-issue since saves it: the end under the
+        // session lock goes by the session, not by the handle, so a logout in flight wins over every
+        // step-up that completes beside it, however many. A session that expired since the lookup is
+        // evicted as expired, and cleared under the same, reentrant, lock.
+        return tokenCustody.underSessionLock(internalSessionId, () -> {
+            Instant now = clock.instant();
+            Optional<SessionEntry> held = heldEntry(internalSessionId, identity);
+            if (held.isEmpty()) {
+                return false;
+            }
+            if (held.get().isExpiredAt(now, idleTimeout)) {
+                sessionStore.end(internalSessionId, SessionEndCause.EXPIRY);
+                return false;
+            }
+            return sessionStore.end(internalSessionId, cause).isPresent();
+        });
+    }
+
+    /**
+     * The live session an end under {@code handle} ends: the session the handle names or, when it names
+     * none, the session whose latest re-issue retired it.
+     */
+    private Optional<SessionEntry> resolveToEnd(SessionHandle handle) {
+        return sessionStore.resolve(handle, clock.instant())
+                .or(() -> sessionStore.resolveRetired(handle, clock.instant()));
     }
 
     @Override
@@ -378,6 +465,31 @@ public final class ServerSessionBinding implements SessionBinding {
                 .isPresent();
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The handle check and the read are one step under the session lock, the lock a re-issue writes the
+     * record, the handle and the tokens under: a snapshot taken under a handle a re-issue has retired reads
+     * nothing, so a request that carried the previous cookie never sees the grant of a step-up that
+     * completed beside it. An expired session nothing has evicted yet reads as no session; the read evicts
+     * nothing.
+     */
+    @Override
+    public Optional<StoredToken> tokens(ResolvedSession session) {
+        Optional<String> internalSessionId = internalSessionIdOf(session);
+        if (internalSessionId.isEmpty()) {
+            return Optional.empty();
+        }
+        String sessionId = internalSessionId.get();
+        return tokenCustody.underSessionLock(sessionId, () -> {
+            Instant now = clock.instant();
+            return heldEntry(sessionId, session.sessionRecord())
+                    .filter(entry -> entry.handleGeneration() == session.handleGeneration())
+                    .filter(entry -> !entry.isExpiredAt(now, idleTimeout))
+                    .flatMap(_ -> tokenCustody.held(sessionId));
+        });
+    }
+
     @Override
     public int sweep() {
         return sessionStore.sweep(clock.instant());
@@ -385,7 +497,7 @@ public final class ServerSessionBinding implements SessionBinding {
 
     private ResolvedSession snapshot(SessionEntry entry) {
         return new ResolvedSession(entry.sessionRecord(), entry.absoluteDeadline(), entry.idleDeadline(idleTimeout),
-                this, entry.creationOrder(), entry.handleGeneration());
+                snapshotOwner, entry.creationOrder(), entry.handleGeneration());
     }
 
     // Package-private hooks of the SessionRefreshCoordinator (SESSION-5). They take and return the internal
@@ -642,7 +754,7 @@ public final class ServerSessionBinding implements SessionBinding {
      */
     Optional<String> internalSessionIdOf(ResolvedSession basis) {
         Objects.requireNonNull(basis, "basis must not be null");
-        if (basis.resolvedBy() != this) {
+        if (basis.resolvedBy() != snapshotOwner) {
             throw new IllegalArgumentException("basis was resolved by another session binding");
         }
         return sessionStore.internalSessionIdOf(basis.sessionReference());

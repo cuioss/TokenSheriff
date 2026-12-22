@@ -15,8 +15,10 @@
         (ADR-0033): an immutable session record without raw tokens, a re-issuable random handle, a
         per-process store bounded in total and per subject, absolute and idle deadlines, and bind/persist
         semantics behind a server-mode binding seam; login replacement, token refresh through the engine,
-        RP-initiated and back-channel logout, and a session-ended event naming the cause of every end.
-        Tokens stay in the client engine's TokenLifecycleManager. Pure Java, no framework dependency.
+        RP-initiated and back-channel logout, and a session-ended event naming the cause of every end;
+        step-up into the same session, a cookie-level binding seam with the server-mode implementation,
+        and the session-info view. Tokens stay in the client engine's TokenLifecycleManager. Pure Java, no
+        framework dependency.
     </description>
 
     <properties>
@@ -153,6 +155,11 @@
                                         <include>de.cuioss.sheriff.token.session.SessionRefreshCoordinator</include>
                                         <include>de.cuioss.sheriff.token.session.SessionRefreshCoordinator.RefreshedClaims</include>
                                         <include>de.cuioss.sheriff.token.session.SessionLogout</include>
+                                        <include>de.cuioss.sheriff.token.session.SessionStepUp</include>
+                                        <include>de.cuioss.sheriff.token.session.internal.StepUpTransactionStore</include>
+                                        <include>de.cuioss.sheriff.token.session.ServerSessionCookieBinding</include>
+                                        <include>de.cuioss.sheriff.token.session.SessionInfoView</include>
+                                        <include>de.cuioss.sheriff.token.session.SessionInfoClaimFilter</include>
                                     </includes>
                                     <limits>
                                         <limit>

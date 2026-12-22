@@ -23,6 +23,8 @@
  * session it ends, with its cause, through
  * {@link de.cuioss.sheriff.token.session.internal.SessionEndListener} — the one seam the public
  * session-ended event of SESSION-7 is fed from — together with
+ * {@link de.cuioss.sheriff.token.session.internal.StepUpTransactionStore}, the bounded, single-use store of
+ * the step-up transactions of SESSION-8, and
  * {@link de.cuioss.sheriff.token.session.internal.SessionLogMessages}, the module's structured
  * {@code LogRecord} definitions. See {@code doc/session/architecture.adoc} for the module map.
  *

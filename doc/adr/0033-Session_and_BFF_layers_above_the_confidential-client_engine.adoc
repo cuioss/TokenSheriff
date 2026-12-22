@@ -462,8 +462,8 @@ Two engine seams that Q2 and Q5 depend on are now built in `token-sheriff-client
   (xref:../client/requirements.adoc#CLIENT-39[CLIENT-39]). It takes the bundle the session layer has
   already removed from its store, revokes the refresh token and then the access token best effort, never
   throws on a revocation failure and builds the end-session redirect when one is possible. The session
-  module does not exist yet; when it is built, its logout will call this step instead of carrying the
-  rule itself.
+  module's `SessionLogout` calls this step instead of carrying the rule itself
+  (xref:../session/requirements.adoc#SESSION-6[SESSION-6]).
 
 * *The refresh disposition Q5 reuses is published as one table*, `RefreshDisposition` in the `lifecycle`
   package (xref:../client/requirements.adoc#CLIENT-38[CLIENT-38]), so a session that drives `RefreshFlow`
@@ -493,6 +493,35 @@ Two engine seams that Q2 and Q5 depend on are now built in `token-sheriff-client
   and revokes nothing, because the presented token is still usable
   (xref:0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
   API Sheriff moving onto the session module (Q5) therefore takes on this difference.
+
+[#follow-up-cookie-seam]
+=== Follow-up (2026-12-22): the cookie-level binding seam
+
+The binding seam Q6 relies on is built in `token-sheriff-session` in two levels
+(xref:../session/requirements.adoc#SESSION-9[SESSION-9]):
+
+* *`SessionBinding` is the handle-level seam.* It names a session by its handle and therefore needs a
+  server-side store; `ServerSessionBinding` implements it.
+* *`SessionCookieBinding` is the cookie-level seam Q6 means.* It takes the raw `Cookie` header and answers
+  `Set-Cookie` values, with no handle in a signature. `ServerSessionCookieBinding` implements it for
+  server mode, layered over `SessionBinding`. The step-up
+  (xref:../session/requirements.adoc#SESSION-8[SESSION-8]) and the session-info view of Q11
+  (xref:../session/requirements.adoc#SESSION-10[SESSION-10]) are written against it only, and it states
+  whether a binding can end a session on behalf of the identity provider.
+
+*The cookie-mode follow-up is not needed.* This seam is what keeps API Sheriff's cookie mode possible.
+It can be implemented outside the module from published types alone by a binding that holds nothing but
+a key: such a binding attaches what it unsealed from the cookie to the snapshot it resolves
+(`ResolvedSession.of` with a binding state) and reads it back when the snapshot returns as the basis of a
+write. A test in another package does that with an AES-GCM sealed cookie and runs the session-info view
+and a whole step-up over it. What the seam cannot give a key-only binding is what needs server-side
+state: such a binding cannot observe a logout that happened while a step-up was under way, cannot retire
+the cookie a re-issue replaced and cannot end a session for the identity provider
+(xref:../session/requirements.adoc#SESSION-9[SESSION-9]). API Sheriff's sealed-cookie binding therefore
+stays where Q6 put it and
+implements `SessionCookieBinding` there; no cookie-mode code and no further seam work is owed in this
+repository. The risk recorded below, that the seam stays sufficient for the sealed-cookie mode, is
+checked when API Sheriff moves onto the session module.
 
 == Consequences
 
