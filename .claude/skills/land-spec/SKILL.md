@@ -41,7 +41,8 @@ Every script call is `python3 .plan/execute-script.py <notation> …`, from the 
 - The one read `ci` cannot do is a workflow run that is not a pull-request check (the Release run): read it with
   `gh run list` and `gh run view`, read-only.
 - Builds: only as under _Builds_, never `./mvnw`. Never `install`: a compile check uses `compile`, so `~/.m2` receives
-  no SNAPSHOT of this branch.
+  no SNAPSHOT of this branch. _Gates_ 1 therefore replaces the `clean install` of `AGENTS.md`, _Pre-Commit
+  Validation_ 2 with `verify`; its steps 1 and 3 still apply.
 - Sonar: `plan-marshall:workflow-integration-sonar:sonar read_open_issues` for the open findings and
   `plan-marshall:workflow-integration-sonar:sonar_rest gate-status --project <key> --pr <N>` for the conditions of the
   quality gate.
@@ -105,8 +106,10 @@ Every script call is `python3 .plan/execute-script.py <notation> …`, from the 
 
 ## Gates
 
-1. Build with `"verify -Ppre-commit"` (the canonical `quality-gate` of `resolve` omits the profile), commit what it
-   rewrote, then build with `"verify"`. Both green at the head.
+1. Build with `"verify -Ppre-commit"` (the canonical `quality-gate` of `resolve` omits the profile). Handle every
+   OpenRewrite marker it injected as `AGENTS.md`, _OpenRewrite Markers_ says (a marker is a request to act, never
+   committed), then commit what it rewrote. Then build with `"verify"`, and with the integration-test command of
+   `AGENTS.md`, _Pre-Commit Validation_ 3. All green at the head.
 2. Have one fresh agent, with `plan-marshall:persona-code-reviewer` loaded, check the diff against every "Done when".
    It reports and does not edit. Fix what holds.
 3. Open the pull request (`ci pr create`). The body lists each "Done when" with its evidence. Wait for the checks
@@ -146,7 +149,8 @@ Every script call is `python3 .plan/execute-script.py <notation> …`, from the 
        reference then takes its type from a cast), and an unnamed record component names no type (`java:S7475`). Fix
        all of them in the touched files before the first push.
      - Each `catch` clause renamed this way is a new line to cover. Predict the condition locally: build with
-       `"verify -Pcoverage"` and compare the changed lines of the main sources with the report
+       `"clean verify -Pcoverage"` (JaCoCo appends to earlier runs; `doc/client/specification/test-strategy.adoc`,
+       _Clean before every coverage run_) and compare the changed lines of the main sources with the report
        `target/site/jacoco/jacoco.xml` of each module.
      - A file you touch later, a test file for the coverage included, brings its own findings into the pull request.
 6. If `origin/main` moved in a path outside `.plan/orchestrator/`, or the pull request reports a conflict, merge it
