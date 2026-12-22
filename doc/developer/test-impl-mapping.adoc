@@ -376,7 +376,43 @@ and the re-application bounded; after a refusal a grant stored meanwhile never d
 claims a session holding another ID token or re-issued kept, and one whose token store cannot be read
 ended with the failed read attached; `SESSION-5`), `SessionWriteIntegrityTest` (a re-issue from a replaced record, a re-issue from a
 retired-handle snapshot, and a `persist` or re-issue that changes `iss` or `sub`, each refused;
-`SESSION-1`, `SESSION-3`)
+`SESSION-1`, `SESSION-3`), `SessionStepUpTest` (a step-up of the same subject merged into the session
+with its cookie re-issued and the pending action handed back, the claims of the new authentication taken
+as one set, a session that already satisfies the challenge answered without a redirect; a result of
+another subject or issuer, one that does not satisfy the challenge and a failed exchange each refused
+with nothing written; a replayed, an expired and an unknown transaction, and a callback under another
+session that neither completes nor uses up the transaction; a logout before the return, and a logout, a
+back-channel end and an expiry during the exchange, none of which brings the session back; `SESSION-8`),
+`SessionStepUpGuardsTest` (no start without a session or for another issuer, nothing stored when the
+initiation fails, the pending action returned unchanged and bounded in length, the per-session and total
+bounds of the transactions, the front-channel and the pushed (PAR) initiation through the engine's
+`StepUpHandler`, the constructor contracts; `SESSION-8`), `SessionStepUpSupersededTest` (a step-up applied
+to the record a refresh wrote during the exchange, the write attempts bounded at three, a cookie another
+re-issue retired not followed, and `SessionBinding.tokens` reading the bundle of a live session only;
+`SESSION-3`, `SESSION-8`), `SessionStepUpLimitsTest` (the defaults and the range of each limit, and
+step-up outcomes whose components must match their kind; `SESSION-8`), `ServerSessionCookieBindingTest`
+(a `Set-Cookie` value round-tripping through a `Cookie` header to the same session, the hardened
+attributes and the handle as the cookie's only content, a login replacing the presented session, a handle
+re-issue keeping the session's identity and retiring the previous cookie, a re-issue of an ended session
+writing nothing, malformed cookie headers resolving no session, the exact-name match and the first cookie
+of the name deciding, the cookie-name check, the capability flag with a back-channel end, and the session
+ended when its token write fails; `SESSION-4`, `SESSION-9`), `SessionInfoViewTest` (`401` problem JSON
+without a live session and `403` for a claim outside the allowlist, the default, explicit and full
+views, an empty allowlist, a contributor that can neither add a disallowed claim nor replace a validated
+one, the session metadata with the optional anti-CSRF token, `Cache-Control: no-store` on every outcome,
+and the idle deadline unchanged after repeated views; `SESSION-10`), `SessionInfoNativeTypesTest` (a
+signed ID token validated by a real `TokenValidator` and read through `getRawClaims`: an array stays an
+array, a number a number, a boolean a boolean, an object an object, and an expired or tampered token
+discloses nothing; `SESSION-10`), `SessionInfoClaimFilterTest` (a default view outside the allowlist and
+a blank claim name refused at construction, an empty allowlist allowing nothing, the filter by selection
+and allowlist; `SESSION-10`)
+
+|`session` (seam implemented outside the module)
+|`SessionCookieBindingSpiTest` (test package `de.cuioss.sheriff.token.session.external`: a
+`SessionCookieBinding` written from the published types alone binds, resolves and ends a session, reports
+`IdpTermination.UNSUPPORTED` with `endAll` ending nothing, carries the session-info view and the start of
+a step-up, and a snapshot of one binding — also one built through `ResolvedSession.of` naming the server
+binding as its owner — is refused by another; `SESSION-9`)
 
 |`session.internal`
 |`InMemorySessionStoreTest` (the logout indexes, the total and per-subject bounds, handle re-issue
@@ -386,18 +422,26 @@ and writes nothing, and a replacement that changes the issuer or subject of a li
 `IllegalArgumentException` before anything is written or ended; `SESSION-1`, `SESSION-3`),
 `InMemorySessionStoreCapacityAndDeadlineTest` (the absolute and idle deadlines saturated at
 `Instant.MAX`, with both bounds applied to a saturated creation; `SESSION-1`, `SESSION-2`),
-`SessionLogMessagesIdentifierTest`
+`SessionLogMessagesIdentifierTest`, `StepUpTransactionStoreTest` (a transaction taken once, by the
+session that stored it only and not after its lifetime, also by one of many concurrent takers; a session
+losing its own oldest transaction at its bound; a refusal at the total bound that keeps the stored ones;
+expired transactions dropped before a bound applies; `SESSION-8`)
 |===
 
 Fixtures that are not test classes: `FixtureBinding` (test package
 `de.cuioss.sheriff.token.sessionarchfixture`) and `FixtureStore` (its `internal` subpackage), the
 package pair
-`SessionArchitectureNegativeControlTest` checks the cycle rule against.
+`SessionArchitectureNegativeControlTest` checks the cycle rule against; `CookieSeamFixture` and
+`StepUpFixture`, the server-mode cookie binding on a settable clock and the scripted step-up over it;
+and `SealedCookieBindingFixture` (test package `de.cuioss.sheriff.token.session.external`), the
+`SessionCookieBinding` written outside the module.
 
 `token-sheriff-session/pom.xml` binds the `session-lifecycle-coverage-check` execution: a JaCoCo `check`
 rule with element `CLASS` over `internal.InMemorySessionStore`, `internal.SessionEntry`,
 `ServerSessionBinding` and its nested `TokenCustody` and `ClearCapture`, `SessionHandle`,
-`SessionRefreshCoordinator` and its nested `RefreshedClaims`, and `SessionLogout`, with floors `BRANCH >= 0.80` and
+`SessionRefreshCoordinator` and its nested `RefreshedClaims`, `SessionLogout`, `SessionStepUp`,
+`internal.StepUpTransactionStore`, `ServerSessionCookieBinding`, `SessionInfoView` and
+`SessionInfoClaimFilter`, with floors `BRANCH >= 0.80` and
 `INSTRUCTION >= 0.90`, in the same form as the xref:#refresh-path-coverage-gate[refresh-path coverage
 gate] of the client.
 

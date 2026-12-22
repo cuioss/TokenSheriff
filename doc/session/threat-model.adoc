@@ -13,7 +13,10 @@ Threat model for `token-sheriff-session`, the server-side session layer above th
 threats are those of a server-side session store: a guessed or fixed session, a leaked handle, a store
 grown without bound or exhausted by one subject, a session that outlives its logout or its deadlines,
 a late token write that brings an ended session's tokens back, a stale write that undoes a newer one,
-and a consumer listener that stalls the end of a session.
+and a consumer listener that stalls the end of a session. Three further groups come with the parts that
+face the browser through header values: a step-up that elevates the wrong session or brings an ended one
+back, a cookie header an attacker shaped, and a session-info view that discloses too much or keeps a
+session alive.
 
 The acquisition, flow and token-lifecycle threats of the engine — refresh-token theft and reuse,
 sender-constraint loss, logout that leaves tokens live at the authorization server — stay in the
@@ -23,8 +26,11 @@ threat depends on them and does not restate them.
 == System context
 
 * The module holds sessions in the memory of one process, bounded in total and per subject, and
-  binds each to an opaque handle. It never sees the browser: the consumer (API Sheriff, later the BFF
-  extension) carries the handle in a cookie and calls the binding.
+  binds each to an opaque handle. It reads no request and writes no response: the consumer (API Sheriff,
+  later the BFF extension) passes it the request's `Cookie` header and emits the `Set-Cookie` values, the
+  redirect address or the view it answers. In server mode the cookie carries the handle and nothing else.
+* A started step-up is kept in the memory of the same process, bounded in total and per session, until
+  its callback returns or its lifetime passes.
 * A session's tokens are held by the engine's `TokenLifecycleManager` over `TokenStore`, keyed by an
   internal session id the browser never receives.
 * Time comes from an injectable `Clock`; the consumer schedules the sweep.
@@ -189,6 +195,167 @@ threat depends on them and does not restate them.
   ending operation, which is a residual risk below.
 | xref:requirements.adoc#SESSION-7[SESSION-7]
 | `SessionEndedEventTest`, `SessionEndedEventPerCauseTest`, `SessionLifecycleConcurrencyTest`
+
+| [[T-STEPUP-SUBJECT-SWAP]]T-STEPUP-SUBJECT-SWAP
+| *A step-up for another user is merged into the session.* The identity provider authenticates someone
+  else during the step-up — another user at the same browser, or an attacker who gets their own
+  authorization code redeemed in the victim's callback — and the victim's session takes that user's
+  authentication and tokens.
+| `SessionStepUp.complete` verifies the returned ID token through the engine's
+  `StepUpResultVerifier.verify` against the session's own `iss` and `sub`, compared in constant time; a
+  result for another issuer or subject is refused with `StepUpSubjectMismatchException` and nothing is
+  written. `begin` starts no step-up at another issuer than the session's. The write itself refuses a
+  record with another `iss` or `sub` a second time, and reading the claims refuses a token of another
+  end-user a third.
+| xref:requirements.adoc#SESSION-8[SESSION-8], xref:../client/requirements.adoc#CLIENT-34[CLIENT-34]
+| `SessionStepUpTest`, `ServerSessionCookieBindingTest`
+
+| [[T-STEPUP-UNMET]]T-STEPUP-UNMET
+| *An authentication that does not meet the challenge counts as a step-up.* The provider returns the
+  earlier `acr` or an old `auth_time`, or omits them, and the action is performed as if the user had
+  re-authenticated.
+| The result is verified against the stored challenge with the engine's fail-closed rules: a missing
+  `acr` or `auth_time`, an `acr` outside the challenge and an `auth_time` older than `max_age` are
+  refused, and nothing is written. The pending action is handed back by a verified completion only. The
+  session takes `acr`, `amr` and `auth_time` from the new ID token as one set, so a claim the token omits
+  is cleared and an earlier login's value cannot satisfy a later challenge. A session that already
+  satisfies the challenge is answered from its stored values by the same verifier.
+| xref:requirements.adoc#SESSION-8[SESSION-8]
+| `SessionStepUpTest`
+
+| [[T-STEPUP-REPLAY]]T-STEPUP-REPLAY
+| *A step-up callback is replayed or arrives late.* A captured callback is sent again, or a callback of
+  a step-up the user abandoned is completed much later.
+| A transaction is taken at most once, atomically, and can be taken for its lifetime only (5 minutes by
+  default, at most 15). A replayed, expired or unknown `state` redeems no code, writes nothing and hands
+  back no pending action. A completion that fails after the take — a refused code, a refused result —
+  has used the transaction up.
+| xref:requirements.adoc#SESSION-8[SESSION-8]
+| `SessionStepUpTest`, `StepUpTransactionStoreTest`
+
+| [[T-STEPUP-CROSS-SESSION]]T-STEPUP-CROSS-SESSION
+| *A step-up callback is completed under another session.* An attacker who learned a victim's `state`
+  presents it under their own session to take over the pending action or to use the transaction up, or
+  plants their own callback in the victim's browser.
+| A transaction is bound to the session that started it and is handed out only to a callback whose
+  cookie resolves that session. Under another session it is neither taken nor consumed, so the owner can
+  still complete it. A callback planted in the victim's browser carries a `state` the victim's session
+  did not start; and a code redeemed for another user fails the subject check
+  (xref:#T-STEPUP-SUBJECT-SWAP[T-STEPUP-SUBJECT-SWAP]). The store looks a `state` up by its SHA-256 digest.
+| xref:requirements.adoc#SESSION-8[SESSION-8]
+| `SessionStepUpTest`, `StepUpTransactionStoreTest`
+
+| [[T-STEPUP-RESURRECTION]]T-STEPUP-RESURRECTION
+| *A step-up brings an ended session back.* The user logs out, the provider ends the session through
+  the back channel, or the session expires while the user is at the identity provider or while the code
+  is redeemed; the completing step-up then writes the session again.
+| The step-up's write is `reissue`, a compare-and-set that never creates a session. A session that ended
+  before the return is `NO_SESSION` and redeems no code; one that ended during the exchange is
+  `SESSION_GONE`: nothing is written, no cookie is issued, the step-up's tokens are not stored and the
+  pending action is not handed back. A retry after a superseded write applies to the same session only,
+  never to another one the cookie might resolve.
+| xref:requirements.adoc#SESSION-3[SESSION-3], xref:requirements.adoc#SESSION-8[SESSION-8]
+| `SessionStepUpTest`, `SessionStepUpSupersededTest`, `ServerSessionCookieBindingTest`
+
+| [[T-STEPUP-EXHAUSTION]]T-STEPUP-EXHAUSTION
+| *Started step-ups exhaust memory.* A client starts step-ups without completing them, or supplies very
+  large pending actions.
+| Only a request with a live session starts a step-up. Transactions are bounded per session (4 by
+  default: a session at its bound loses its own oldest, never another session's) and in total (10,000 by
+  default: expired ones are dropped first, then the start is refused and the stored ones are kept). A
+  pending action is bounded in length (2,048 `char` units by default); a longer one is refused before
+  anything is stored. A limit outside its range is refused at construction.
+| xref:requirements.adoc#SESSION-8[SESSION-8]
+| `SessionStepUpGuardsTest`, `StepUpTransactionStoreTest`, `SessionStepUpLimitsTest`
+
+| [[T-STEPUP-ACTION]]T-STEPUP-ACTION
+| *The pending action is altered, injected or leaked.* The action performed after the step-up is not
+  the one the user was asked to confirm, or its text reaches a log.
+| The pending action never travels through the browser: it is stored server-side with the transaction
+  and returned to the consumer, unchanged, with a verified result for the session that supplied it. The
+  module neither parses nor interprets it, so its content cannot steer the module. It appears in no log
+  line, exception message or `toString`. Whether the action is still valid is the consumer's check on
+  return.
+| xref:requirements.adoc#SESSION-8[SESSION-8]
+| `SessionStepUpGuardsTest`
+
+| [[T-COOKIE-HEADER]]T-COOKIE-HEADER
+| *A shaped `Cookie` header selects or breaks a session.* An attacker who can set cookies for the site —
+  from a sibling subdomain, or over plain HTTP — adds a second session cookie, or a client sends a
+  malformed header to provoke an error.
+| The default cookie name carries the `__Host-` prefix, and every value is `Path=/; Secure; HttpOnly`
+  with `SameSite=Lax` or `Strict`, so a browser accepts the cookie from the host itself over HTTPS only.
+  The binding reads the first pair with exactly the configured name and never falls back to a later
+  one: a second cookie of that name is not chosen over the first, and an unreadable first one names no
+  session. The value must be a handle in the one spelling `SessionHandle.parse` accepts. An absent,
+  empty or malformed header resolves no session and throws nothing. A cookie name that is no RFC 6265
+  token is refused at construction, so no configured name can inject an attribute.
+| xref:requirements.adoc#SESSION-9[SESSION-9]
+| `ServerSessionCookieBindingTest`
+
+| [[T-COOKIE-CONTENT]]T-COOKIE-CONTENT
+| *The cookie discloses or outlives the session.* A `Set-Cookie` value carries a token or a claim, stays
+  in the browser after the session's end, or reaches a log.
+| The server-mode cookie carries the handle only; record, tokens and internal id stay behind the
+  binding. `Max-Age` is the time left until the absolute deadline, and a logout emits the clearing
+  cookie whatever it found. `BoundSession`, `PersistResult`, `StepUpCompletion` and `StepUpStart` name no
+  cookie value, authorization address or pending action in `toString`.
+| xref:requirements.adoc#SESSION-9[SESSION-9]
+| `ServerSessionCookieBindingTest`, `SessionStepUpGuardsTest`
+
+| [[T-SNAPSHOT-FORGERY]]T-SNAPSHOT-FORGERY
+| *A forged snapshot writes to a session.* Code outside the module builds a `ResolvedSession` through
+  the public factory and passes it to a binding to replace a record, re-issue a handle or read tokens of
+  a session it never resolved.
+| A binding recognises its own snapshots by a token object compared by identity. `ServerSessionBinding`
+  hands its snapshots a private object no caller holds, so a snapshot built outside — also one that names
+  the binding itself as its owner — is refused with `IllegalArgumentException` by `persist`, `reissue` and
+  `tokens`.
+| xref:requirements.adoc#SESSION-9[SESSION-9]
+| `SessionCookieBindingSpiTest`
+
+| [[T-BACKCHANNEL-FALSE-END]]T-BACKCHANNEL-FALSE-END
+| *A back-channel logout is acknowledged but ends nothing.* A binding without a server-side index
+  cannot reach another browser's cookie; an endpoint above it answers the provider's logout token with
+  success, and the session lives on.
+| `SessionCookieBinding.idpTermination()` states whether the binding can end a session on behalf of the
+  provider. A binding that cannot reports `UNSUPPORTED` and returns `0` from `endAll`, so the endpoint
+  answers `404` instead of a success. The server-mode binding reports `SUPPORTED` and ends the selected
+  sessions.
+| xref:requirements.adoc#SESSION-6[SESSION-6], xref:requirements.adoc#SESSION-9[SESSION-9]
+| `ServerSessionCookieBindingTest`, `SessionCookieBindingSpiTest`
+
+| [[T-VIEW-OVER-DISCLOSURE]]T-VIEW-OVER-DISCLOSURE
+| *The session-info view discloses more than the operator allowed.* A script asks for claims the
+  operator did not release, a contributor adds a member outside the allowlist or replaces a validated
+  claim, a default view names a claim that was never allowed, or a token reaches the body.
+| The operator's allowlist caps every disclosed claim, whatever its source, and is closed by default: an
+  empty allowlist discloses none. A request that names a claim outside it is refused with `403` before
+  anything is read, without naming the claim. Contributed members pass the same allowlist and selection;
+  one with the name of a validated token claim is dropped. A default view outside the allowlist is
+  refused at construction, never narrowed. A body holds allowed claims and session metadata only: no
+  access, refresh or ID token. The claims come from an ID token validated at that moment; a token that
+  does not validate discloses nothing.
+| xref:requirements.adoc#SESSION-10[SESSION-10]
+| `SessionInfoViewTest`, `SessionInfoClaimFilterTest`, `SessionInfoNativeTypesTest`
+
+| [[T-VIEW-KEEPALIVE]]T-VIEW-KEEPALIVE
+| *The view keeps a session alive.* A page polls the view, or an attacker's script does, and an
+  unattended session never reaches its idle deadline.
+| The view only resolves the session and reads its tokens; it never records an access. Resolving extends
+  no deadline, so the idle deadline of a session that is only polled passes as if nobody had asked, and
+  the absolute deadline is moved by nothing.
+| xref:requirements.adoc#SESSION-2[SESSION-2], xref:requirements.adoc#SESSION-10[SESSION-10]
+| `SessionInfoViewTest`
+
+| [[T-VIEW-CACHE]]T-VIEW-CACHE
+| *An identity view is cached or turned into a redirect.* An intermediary or the browser stores a view
+  and serves it to another user or after logout; or a polled view answers a missing session with a
+  redirect a script follows to the identity provider.
+| Every outcome — `200`, `401` and `403` — carries `Cache-Control: no-store`. A request without a live
+  session is answered with `401` problem JSON and no `Location`.
+| xref:requirements.adoc#SESSION-10[SESSION-10]
+| `SessionInfoViewTest`
 |===
 
 == Residual risks
@@ -257,15 +424,43 @@ threat depends on them and does not restate them.
   and loses client-side refresh-token reuse detection for them (`TokenSheriffSession-100`; client
   threat `T-REFRESH-THEFT` in the xref:../client/threat-model.adoc[client threat model]).
 * *Per process.* Sessions are not shared between instances (ADR-0033 Q7). A misrouted request finds
-  no session and fails closed; it never finds another browser's session.
+  no session and fails closed; it never finds another browser's session. Step-up transactions are held
+  per process as well: a callback routed to another instance finds no transaction and no elevation
+  happens.
+* *`amr` is not checked by the step-up.* A challenge carries `acr_values` and `max_age` only. A consumer
+  whose policy requires an authentication method must check `VerifiedStepUp.amr()` itself
+  (xref:requirements.adoc#SESSION-8[SESSION-8]).
+* *A refused step-up revokes nothing.* When a step-up's result is refused, its tokens are not stored and
+  the module revokes nothing: they stay valid at the authorization server until they expire or the
+  consumer, which holds the grant, revokes them.
+* *The logout-wins rule of a step-up depends on the binding.* It rests on a binding that can observe
+  that a session ended. The server-mode binding can. A binding that seals the session into the cookie
+  holds no server-side state to compare against; what it guarantees is stated in its own threat model
+  (API Sheriff).
+* *Requests in flight lose the session at a step-up.* A completed step-up re-issues the cookie, and the
+  previous value names no session from then on. A request the browser sent with the previous cookie and
+  that is processed after the step-up finds no session and fails closed.
+* *`SameSite=Strict` and the step-up callback.* The callback is a navigation from the identity provider.
+  With `SameSite=Strict` the browser does not send the session cookie with it, and `complete` answers
+  `NO_SESSION`. A consumer that configures `Strict` answers the callback with a same-origin page that
+  navigates on (ADR-0033 Q4).
+* *The view tells the holder of a cookie whether its session lives.* That is its purpose. Its `csrf_token`
+  member, when enabled, is readable by every script that can call the view from the application's
+  origin, which is the delivery ADR-0033 Q8 decided.
+* *A contributor runs consumer code on every view.* A slow contributor delays the view, and what it
+  throws leaves the view unanswered; the caller's edge answers that without disclosing anything.
 
 == Out of scope (delegated)
 
-* *The session cookie, backend-API CSRF and the logout receivers* belong to the BFF extension and its
-  threat model in `doc/bff/`, which is not built yet. API Sheriff's threat `BFF-21`, identified in API
-  Sheriff's own threat model, moves there with it (ADR-0033 Q10); this module does not take it over.
-* *The sealed-cookie binding* and its key management stay in API Sheriff behind the `SessionBinding`
-  seam (ADR-0033 Q6).
+* *Backend-API CSRF, the anti-CSRF token itself, the callback and logout receivers and the rendering of
+  a view* belong to the BFF extension and its threat model in `doc/bff/`, which is not built yet. API
+  Sheriff's threat `BFF-21`, identified in API Sheriff's own threat model, moves there with it (ADR-0033
+  Q10); this module does not take it over. The module states the format and the attributes of the
+  server-mode session cookie (xref:requirements.adoc#SESSION-9[SESSION-9]); sending it is the caller's.
+* *The sealed-cookie binding* and its key management stay in API Sheriff behind the
+  `SessionCookieBinding` seam (ADR-0033 Q6).
+* *The code exchange of a step-up* — `state`, the response's `iss`, PKCE, `nonce` and the validation of
+  the ID token — is the engine's, in the xref:../client/threat-model.adoc[client threat model].
 * *Refresh, reuse detection, sender-constraint and revocation* of the session's tokens are the
   engine's threats in the xref:../client/threat-model.adoc[client threat model].
 

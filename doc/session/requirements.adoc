@@ -12,14 +12,35 @@ _See xref:architecture.adoc[Session Architecture] and xref:threat-model.adoc[Ses
 Requirements for `token-sheriff-session`, the opt-in, framework-neutral session layer above the
 confidential-client engine
 (xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]). The
-module holds the server-side session lifecycle without HTTP: the session record and its bounded
-store, the session deadlines, the binding of a session to an opaque handle, the operations that end or
-renew a session, and the event that reports every end. The browser-facing
-endpoints, the session cookie and the CSRF check belong to the BFF extension, which is decided and
-not yet built.
+module holds the server-side session lifecycle without an HTTP type: the session record and its bounded
+store, the session deadlines, the binding of a session to an opaque handle and, above it, to the session
+cookie as header values, the operations that end, renew or step up a session, the session-info view, and
+the event that reports every end. The module reads no request and writes no response: its caller passes
+it the `Cookie` header and renders the `Set-Cookie` values, the status, the body and the headers it
+answers. The browser-facing endpoints, the callback handling and the CSRF check belong to the BFF
+extension, which is decided and not yet built.
 
 Requirement IDs use the `SESSION-N` scheme and run sequentially in document order. Each requirement
 names the ADR-0033 question it implements.
+
+SESSION-1 to SESSION-10 are implemented and tested; no requirement of this document is open
+(xref:../developer/test-impl-mapping.adoc#session[test mapping]).
+
+[cols="1,3,1", options="header"]
+|===
+| Requirement | Implemented by | Status
+
+| xref:#SESSION-1[SESSION-1] | `SessionRecord`, `SessionHandle`, `internal.InMemorySessionStore` | complete
+| xref:#SESSION-2[SESSION-2] | `SessionConfiguration`, `ServerSessionBinding` | complete
+| xref:#SESSION-3[SESSION-3] | `SessionBinding`, `ServerSessionBinding` | complete
+| xref:#SESSION-4[SESSION-4] | `SessionBinding.bindReplacing` | complete
+| xref:#SESSION-5[SESSION-5] | `SessionRefreshCoordinator` | complete
+| xref:#SESSION-6[SESSION-6] | `SessionLogout`, `SessionBinding.endAll` | complete
+| xref:#SESSION-7[SESSION-7] | `SessionEndedListener`, `SessionEndedEvent` | complete
+| xref:#SESSION-8[SESSION-8] | `SessionStepUp`, `internal.StepUpTransactionStore` | complete
+| xref:#SESSION-9[SESSION-9] | `SessionCookieBinding`, `ServerSessionCookieBinding` | complete
+| xref:#SESSION-10[SESSION-10] | `SessionInfoView`, `SessionInfoClaimFilter` | complete
+|===
 
 [cols="1,3", options="header"]
 |===
@@ -40,6 +61,22 @@ triggers a refresh through `TokenLifecycleManager.refreshBearer` and keeps the e
 | Revoking a session's tokens at the authorization server
 | The client engine's `LogoutStep` (xref:../client/requirements.adoc#CLIENT-39[CLIENT-39]), called by
 the module's `SessionLogout` with the bundle `end` returns (xref:#SESSION-6[SESSION-6]).
+
+| Building the authorization request of a step-up, redeeming its code and verifying its result
+| The client engine's `StepUpHandler`, `AuthorizationCodeFlow` and `StepUpResultVerifier`
+(xref:../client/requirements.adoc#CLIENT-34[CLIENT-34]); the session module stores the transaction and
+merges the verified result (xref:#SESSION-8[SESSION-8]).
+
+| Validating an ID token and decoding its claims in their JSON types
+| `TokenValidator` in `token-sheriff-validation`, reached through the client engine's
+`IdTokenValidationBridge`; the session-info view reads the result and parses no token itself
+(xref:#SESSION-10[SESSION-10]).
+
+| The sealed-cookie session binding
+| API Sheriff, behind `SessionCookieBinding` (xref:#SESSION-9[SESSION-9]; ADR-0033 Q6).
+
+| Rendering a view or a redirect, the anti-CSRF token and the request checks
+| The caller's edge: a gateway pipeline or the BFF extension.
 |===
 
 == Requirements
@@ -308,6 +345,252 @@ and no internal id is reachable from an event. The event's `toString` names the 
 only, never a claim value.
 
 * Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q1, Q5.
+
+[#SESSION-8]
+=== SESSION-8: Step-up into the same session
+
+`SessionStepUp` MUST merge a stronger or fresher authentication of the session's own user into the live
+session and MUST NOT create a session for it. It works on the cookie-level seam
+(xref:#SESSION-9[SESSION-9]) in two calls: `begin(cookieHeader, challenge, pendingAction)` when the
+consumer finds that an action needs an authentication the session may not have, and
+`complete(cookieHeader, state, exchange)` when the browser returns from the identity provider. A challenge
+is the engine's `StepUpChallenge`: `acr_values`, `max_age`, or both (RFC 9470).
+
+*Start.* `begin` MUST answer `NO_SESSION` for a request without a live session and `OTHER_ISSUER` for a
+session that another issuer than the configured one established; neither stores anything or starts a
+request. It MUST then check the session's stored `acr` and `auth_time` against the challenge through the
+engine's `StepUpResultVerifier.verifyStoredSession`, with that verifier's fail-closed rules. A session that
+satisfies the challenge owes no redirect: `begin` answers `SATISFIED` with the pending action and the
+session's values, and stores nothing. Otherwise the authorization request MUST be started through the
+engine's `StepUpHandler` and the answer is `REDIRECT` with the authorization address. Two forms are
+shipped: `Initiation.frontChannel` calls `StepUpHandler.initiate`, and `Initiation.pushed` calls
+`StepUpHandler.initiatePushed` (PAR, RFC 9126). A consumer whose login uses PAR MUST use the pushed form;
+there is no fallback from the pushed form to the front channel. The request is started before the
+transaction is stored, so a refused start leaves no transaction behind.
+
+*Transaction.* A started step-up is kept as a transaction that holds the engine's `FlowContext`, the
+challenge and the pending action. A transaction MUST be:
+
+* *single-use* — it is taken at most once, atomically, and a taken transaction is gone whatever the
+  completion then finds;
+* *bounded in time* — it can be taken for the configured lifetime only, 5 minutes by default and
+  configurable from 1 to 15 minutes, the bounds of a pending login
+  (xref:../client/requirements.adoc#CLIENT-37[CLIENT-37]);
+* *bound to its session* — it is handed out only to a callback whose cookie resolves the session that
+  started it. A callback under another session takes nothing and leaves the transaction in place, so a
+  party that learned a `state` can neither complete nor use up another session's step-up. The session
+  cookie is the browser binding; the step-up sets no cookie of its own;
+* *bounded in number* — 10,000 transactions in total by default (at most 100,000) and 4 per session. A
+  session at its bound loses its own oldest transaction. At the total bound, expired transactions are
+  dropped first; a store still full refuses the start with the engine's
+  `PendingAuthorizationStoreSaturatedException` and keeps every transaction already stored.
+
+The store is keyed by the SHA-256 digest of the request's `state` and lives in the memory of one process,
+like the session store (ADR-0033 Q7).
+
+*Pending action.* The pending action is the consumer's own text. The module MUST treat it as opaque: it
+is stored and returned unchanged and is never parsed, interpreted or logged. It MUST be bounded: 2,048
+`char` units by default (at most 65,536); a longer one is refused with an `IllegalArgumentException` that
+names the two lengths and nothing of the action. It is returned in a `VerifiedStepUp`, with the `acr`,
+`amr` and `auth_time` the session holds then, by `SATISFIED` and `COMPLETED` only. The consumer re-checks
+the action against its own state before it performs it.
+
+*Completion.* `complete` MUST resolve the session from the callback's cookie first: without a live
+session it answers `NO_SESSION` and neither takes a transaction nor redeems a code. It then takes the
+transaction by `state` for that session — `UNKNOWN_TRANSACTION` for a `state` that is absent, unknown,
+expired, already used or another session's — and calls the consumer's `Exchange` once with the
+transaction's `FlowContext`. The consumer runs the engine's code exchange, which checks `state`, the
+response's `iss`, PKCE and the ID token's `nonce`, and returns the validated ID token with the token bundle
+of the grant; a bundle that does not carry that ID token is refused.
+
+The result MUST be verified through `StepUpResultVerifier.verify(challenge, idToken, iss, sub)` with the
+session's own `iss` and `sub`. A result for another issuer or subject is refused with
+`StepUpSubjectMismatchException` (xref:../client/requirements.adoc#CLIENT-34[CLIENT-34]); a result that
+does not satisfy the challenge with `ClientProtocolException`. After a refusal, and after an exchange that
+throws, nothing is written, the transaction is used up and the refused tokens are not stored. The module
+revokes nothing: the consumer holds the refused grant and may revoke it.
+
+*Write.* A verified result MUST be written through `SessionCookieBinding.reissue`
+(xref:#SESSION-3[SESSION-3]): the session keeps its identity and its absolute deadline; its record takes
+`acr`, `amr` and `auth_time` from the new ID token as one set — a claim the token omits is cleared, not
+kept from the earlier authentication — with the token's `groups`, and its `sid` when it carries one; its
+tokens become those of the step-up's grant; and its cookie is re-issued, so the previous cookie names no
+session. The answer is `COMPLETED` with the `VerifiedStepUp` and the `Set-Cookie` values.
+
+*A logout during the step-up wins.* The write is a compare-and-set that never creates a session. When it
+writes nothing, `complete` resolves the callback's cookie again. No session, or another session than the
+one the callback began under, is `SESSION_GONE`: the session ended, or another re-issue retired the
+cookie, and nothing is written. The same session with a record another write replaced meanwhile — a
+refresh, for one — takes the step-up on that record; at most three writes are attempted, then the answer
+is `SUPERSEDED` and the session lives on as the other writes left it.
+
+*`amr` is not checked.* A challenge carries `acr_values` and `max_age` only, and the engine's verifier
+checks `acr` and `auth_time`. A demand for an authentication method is therefore not supported: the session
+takes the new `amr`, `VerifiedStepUp.amr()` reports it, and a consumer whose policy names a method checks
+it on that result.
+
+* Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q1 and Q5; xref:../client/requirements.adoc#CLIENT-34[CLIENT-34].
+
+[#SESSION-9]
+=== SESSION-9: Cookie-level binding seam and its server-mode implementation
+
+The module MUST offer a second, cookie-level seam, `SessionCookieBinding`: the raw request `Cookie` header
+in, `Set-Cookie` header values out, with no handle, no store and no HTTP type in a signature. The
+handle-level seam keeps the name `SessionBinding` (xref:#SESSION-3[SESSION-3]); it presupposes a
+server-side store a handle resolves in, which a binding that seals the session into the cookie does not
+have. `SessionStepUp` (xref:#SESSION-8[SESSION-8]) and `SessionInfoView` (xref:#SESSION-10[SESSION-10]) are
+written against the cookie-level seam only.
+
+[cols="1,3", options="header"]
+|===
+| Operation | Contract
+
+| `bind(cookieHeader, record, tokens)`
+| The only creating write. Ends a live session the request's cookie names
+(xref:#SESSION-4[SESSION-4]), creates the new session and holds the grant's tokens. Empty when the
+session ended again before its tokens were held.
+
+| `resolve(cookieHeader)`
+| The live session of the request, or none. Extends no deadline.
+
+| `recordAccess(cookieHeader)`
+| The one event that moves the idle deadline. Returns the `Set-Cookie` values the binding needs emitted
+for it, possibly none.
+
+| `persist(basis, replacement)`
+| The write of a refresh: replaces the record, never creates. Returns the `PersistOutcome` and the
+`Set-Cookie` values a written replacement needs.
+
+| `reissue(basis, replacement, tokens)`
+| The write of a step-up: replaces record and tokens and re-issues what the browser holds, never creates.
+Empty when the implementation observed that the session ended or is no longer the one resolved.
+
+| `tokens(session)`
+| The token bundle a live session holds, for the server-side caller. Never sent to the browser.
+
+| `end(cookieHeader)`
+| Ends the request's session and returns the tokens it held, for the caller to revoke.
+
+| `endAll(selector)`
+| Ends the sessions a back-channel `LogoutSessionSelector` names
+(xref:../client/requirements.adoc#CLIENT-35[CLIENT-35]).
+
+| `idpTermination()`
+| `SUPPORTED` or `UNSUPPORTED`: whether the binding can end a session on behalf of the identity provider.
+
+| `clearingSetCookieHeaders()`
+| The `Set-Cookie` values that clear every cookie the binding sets; a logout emits them whatever `end`
+found.
+|===
+
+`persist` and `reissue` MUST refuse a replacement with another `iss` or `sub`, and a snapshot another
+binding resolved, with `IllegalArgumentException`. A binding that cannot end a session the identity
+provider names — it holds no server-side index — MUST report `UNSUPPORTED` and return `0` from `endAll`,
+so a back-channel logout endpoint above it answers `404` instead of reporting an end that never happened.
+
+*Server mode.* `ServerSessionCookieBinding` MUST be layered over a `SessionBinding` and hold no session
+state of its own. Its cookie carries the session handle and nothing else:
+
+* *Name and attributes.* The name is `__Host-sheriff-session` by default and configurable; a name that is
+  not an RFC 6265 token is refused at construction. Every value is `Path=/; Secure; HttpOnly` with
+  `SameSite=Lax` by default and `SameSite=Strict` on request; `None` is not offered (ADR-0033 Q4).
+  `Max-Age` is the time left until the session's absolute deadline. The clearing value is the same cookie,
+  empty, with `Max-Age=0`.
+* *Reading.* The header is split at each `;`. The first pair whose name equals the configured name
+  exactly names the session, and its value must be a handle in the one spelling `SessionHandle.parse`
+  accepts. A later pair of the same name MUST NOT be consulted, so a second cookie of that name is never
+  chosen over the first. An absent or malformed header, and a value that is no handle, name no session;
+  nothing is thrown for what a browser sent.
+* *Writes.* `bind` is `SessionBinding.bindReplacing` for a readable cookie and `bind` otherwise; `reissue`
+  is `SessionBinding.reissue`, the compare-and-set on record and handle generation. Either then stores the
+  grant's tokens under the new handle through `storeTokens`, which writes only while that handle names a
+  live session. A session that ended in between yields an empty result. When the token write throws, the
+  session, which no cookie reaches yet, is ended and the failure propagates. `persist` and `recordAccess`
+  need no cookie in server mode and return none.
+* *Capability.* It reports `SUPPORTED` and ends the selected sessions through `SessionBinding.endAll`.
+
+`SessionRefreshCoordinator` and `SessionLogout` stay on the handle-level seam, which is server mode's own;
+`ServerSessionCookieBinding.handle(cookieHeader)` gives their caller the handle of a request.
+
+*Implementable outside the module.* A binding outside the module MUST be able to implement the seam from
+published types alone. It builds its snapshots through `ResolvedSession.of`, handing each a token object
+only it holds, and recognises its own snapshots through `ResolvedSession.isResolvedBy`. A
+`ServerSessionBinding` hands its snapshots a private token, so no caller can build a snapshot it would
+take for its own.
+
+*The sealed-cookie binding stays in API Sheriff* (ADR-0033 Q6) and implements `SessionCookieBinding`
+there. The seam carries everything the step-up and the session-info view need, so no cookie-mode code is
+needed in this module: the cookie-mode follow-up is recorded as not needed
+(xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc#follow-up-cookie-seam[ADR-0033, follow-up of 2026-12-22]).
+
+* Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q4 and Q6.
+
+[#SESSION-10]
+=== SESSION-10: Session-info view and logged-in sentinel
+
+`SessionInfoView.view(cookieHeader, claimsSelection)` MUST answer whether the request carries a live
+session and, if so, as whom, as a `SessionInfoOutcome` of status, body and headers that the caller renders.
+It takes the raw `Cookie` header and the raw claim selection and no HTTP type.
+
+*Outcomes.*
+
+[cols="1,3", options="header"]
+|===
+| Status | When and what
+
+| `200`
+| A live session. The body has two members: `claims`, the disclosed claims, and `session`, the session's
+metadata. Content type `application/json`.
+
+| `401`
+| No live session: no cookie, an unreadable one, or a session that ended or expired. RFC 9457 problem
+JSON (`type` `about:blank`, `title` `No live session`, `status`), content type
+`application/problem+json`. Never a redirect: the view is polled by script, and where the browser goes
+next is the client's decision. Decided before the selection is looked at.
+
+| `403`
+| The selection names a claim outside the allowlist. Problem JSON with the `title`
+`Claim not permitted`; it does not say which name. Nothing is read or disclosed.
+|===
+
+Every outcome MUST carry `Cache-Control: no-store`.
+
+*Allowlist.* The operator's `SessionInfoClaimFilter` MUST cap every disclosed claim, whatever its source.
+It is closed by default: an empty allowlist discloses no claim, and the view then still answers `200` with
+the session's metadata. The default view — the claims answered when a request selects none — MUST be a
+subset of the allowlist; a filter whose default view names a claim outside it, and a blank claim name, are
+refused at construction with an `IllegalArgumentException`, so a start-up that builds the filter fails on
+the configuration.
+
+*Selection.* An absent or blank selection answers the default view; `*` answers every allowed claim;
+otherwise the selection is a comma-separated list of claim names, answered in that order. A selected
+claim the session does not hold is left out.
+
+*Native claim types.* The claims of the session's ID token MUST be read through
+`TokenValidator.getRawClaims` on a token the engine's `IdTokenValidationBridge` validated at that moment
+(`SessionInfoClaimSource.validated`): an array stays an array, a number a number, a boolean a boolean and
+an object an object. The view parses no token and caches no claim. When the session holds no ID token, or
+its token does not validate — it has expired, for one — the view discloses no claim of it and still
+answers `200`: the session is live, and the view is also the logged-in sentinel.
+
+*Contributors.* An application adds its own members — rights, a pseudonym, a first-login flag — through
+the framework-neutral `SessionInfoContributor` SPI, which is given the resolved session and no token.
+Contributed members appear in `claims` under the same allowlist and the same selection as a token claim:
+a contributor MUST NOT be able to widen the allowlist. A contributed member with the name of a claim the
+validated ID token holds is dropped, so a contributor cannot replace a validated claim; of two
+contributors offering the same name, the first is kept. What a contributor throws leaves the view
+unanswered and reaches the caller.
+
+*Session metadata.* `session` MUST hold `expires_at`, the absolute deadline, and, when the session's
+record holds them, `auth_time` and `acr`; the instants are ISO-8601 text. When the consumer configured a
+`CsrfTokenSource` and it has a token for the session, `session` also holds `csrf_token` (ADR-0033 Q8). The
+module mints and checks no anti-CSRF token itself. No access, refresh or ID token appears in any body.
+
+*No renewal.* The view MUST only `resolve` the session and read its tokens; it MUST NOT call
+`recordAccess`. The idle deadline of a session that is only polled therefore passes as if nobody had
+asked.
+
+* Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q8 and Q11.
 
 == See also
 

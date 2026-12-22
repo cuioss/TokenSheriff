@@ -17,7 +17,7 @@
  * Root package of the opt-in, framework-neutral Token-Sheriff <em>session</em> layer.
  * <p>
  * The module sits above the client engine ({@code token-sheriff-client}) and implements the session
- * requirements SESSION-1 to SESSION-7, which {@code doc/session/requirements.adoc} defines; the design
+ * requirements SESSION-1 to SESSION-10, which {@code doc/session/requirements.adoc} defines; the design
  * they follow was decided in
  * {@code doc/adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc}:
  * <ul>
@@ -38,12 +38,26 @@
  *       {@code endAll}, which revokes nothing;</li>
  *   <li>SESSION-7 — {@link de.cuioss.sheriff.token.session.SessionEndedListener}: one event per ended
  *       session, with its {@link de.cuioss.sheriff.token.session.SessionEndCause cause} and a stable,
- *       non-secret reference.</li>
+ *       non-secret reference;</li>
+ *   <li>SESSION-8 — {@link de.cuioss.sheriff.token.session.SessionStepUp}: a step-up of the session's own
+ *       user is merged into the live session through a single-use, bounded transaction that carries the
+ *       consumer's opaque pending action; a result for another {@code iss} or {@code sub} is refused, and
+ *       a logout during the step-up wins;</li>
+ *   <li>SESSION-9 — {@link de.cuioss.sheriff.token.session.SessionCookieBinding}: the cookie-level seam,
+ *       the raw {@code Cookie} header in and {@code Set-Cookie} values out, with the server-mode
+ *       {@link de.cuioss.sheriff.token.session.ServerSessionCookieBinding} layered over the handle-level
+ *       {@link de.cuioss.sheriff.token.session.SessionBinding}; a sealed-cookie binding stays with the
+ *       consumer that needs it and implements the same interface;</li>
+ *   <li>SESSION-10 — {@link de.cuioss.sheriff.token.session.SessionInfoView}: the session-info view and
+ *       logged-in sentinel, capped by the operator's claim allowlist, in native JSON types, answered
+ *       without renewing the session.</li>
  * </ul>
  * <p>
  * Token custody stays in the client engine: tokens are held by its {@code TokenLifecycleManager} over a
  * {@code TokenStore}, keyed by the internal session id, and every way a session ends clears them through
- * {@code TokenLifecycleManager.revokeAndClear}. The module is pure Java with no framework dependency. See
+ * {@code TokenLifecycleManager.revokeAndClear}. The module is pure Java with no framework dependency: it
+ * reads no request and writes no response, and a consumer's edge passes it header values and renders what
+ * it answers. See
  * {@code doc/session/architecture.adoc} for the module map.
  *
  * @since 1.0

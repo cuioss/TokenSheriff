@@ -155,6 +155,11 @@ public final class ServerSessionBinding implements SessionBinding {
 
     /** Per instance, never static, so a native-image build cannot capture a seeded generator. */
     private final SecureRandom secureRandom = new SecureRandom();
+    /**
+     * The token every snapshot of this binding carries and no one else holds: a snapshot built through
+     * {@link ResolvedSession#of} by another party carries another object and is refused.
+     */
+    private final Object snapshotOwner = new Object();
     private final Clock clock;
     private final Duration idleTimeout;
     private final TokenCustody tokenCustody;
@@ -378,6 +383,26 @@ public final class ServerSessionBinding implements SessionBinding {
                 .isPresent();
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The session is found through its own {@code iss} and {@code sub}, so a handle re-issued since the
+     * snapshot was taken does not hide it. An expired session nothing has evicted yet reads as no session;
+     * the read evicts nothing.
+     */
+    @Override
+    public Optional<StoredToken> tokens(ResolvedSession session) {
+        Optional<String> internalSessionId = internalSessionIdOf(session);
+        if (internalSessionId.isEmpty()) {
+            return Optional.empty();
+        }
+        String sessionId = internalSessionId.get();
+        Instant now = clock.instant();
+        return heldEntry(sessionId, session.sessionRecord())
+                .filter(entry -> !entry.isExpiredAt(now, idleTimeout))
+                .flatMap(_ -> tokenCustody.held(sessionId));
+    }
+
     @Override
     public int sweep() {
         return sessionStore.sweep(clock.instant());
@@ -385,7 +410,7 @@ public final class ServerSessionBinding implements SessionBinding {
 
     private ResolvedSession snapshot(SessionEntry entry) {
         return new ResolvedSession(entry.sessionRecord(), entry.absoluteDeadline(), entry.idleDeadline(idleTimeout),
-                this, entry.creationOrder(), entry.handleGeneration());
+                snapshotOwner, entry.creationOrder(), entry.handleGeneration());
     }
 
     // Package-private hooks of the SessionRefreshCoordinator (SESSION-5). They take and return the internal
@@ -642,7 +667,7 @@ public final class ServerSessionBinding implements SessionBinding {
      */
     Optional<String> internalSessionIdOf(ResolvedSession basis) {
         Objects.requireNonNull(basis, "basis must not be null");
-        if (basis.resolvedBy() != this) {
+        if (basis.resolvedBy() != snapshotOwner) {
             throw new IllegalArgumentException("basis was resolved by another session binding");
         }
         return sessionStore.internalSessionIdOf(basis.sessionReference());

@@ -429,6 +429,20 @@ public final class SessionRefreshCoordinator {
     }
 
     /**
+     * Rebuilds the record from the ID token of a completed step-up ({@code SESSION-8}). The token states a new
+     * authentication, so {@code acr}, {@code amr} and {@code auth_time} are taken from it as one set: a claim
+     * it omits is cleared and not kept from the earlier authentication, which it would misdescribe.
+     * {@code groups} come from the token, {@code sid} from the token when present, and {@code iss} and
+     * {@code sub} are kept. The claims are read under the rules of {@link #rebuild}, the refusal of another
+     * end-user's token included.
+     *
+     * @throws IllegalStateException as {@link #rebuild} documents; the message speaks of a refreshed ID token
+     */
+    static SessionRecord rebuildAfterStepUp(SessionRecord current, IdTokenContent idToken) {
+        return RefreshedClaims.read(current, idToken).newAuthenticationOnto(current);
+    }
+
+    /**
      * Claims still owed to a record, the fingerprint of the ID token they were read from, and the record they
      * were for.
      */
@@ -468,6 +482,23 @@ public final class SessionRefreshCoordinator {
                     .acr(acr != null ? acr : target.acr())
                     .amr(amr != null ? amr : target.amr())
                     .authTime(authTime != null ? authTime : target.authTime())
+                    .groups(groups)
+                    .build();
+        }
+
+        /**
+         * {@code target} with the token's {@code acr}, {@code amr} and {@code auth_time} as it states them, an
+         * omitted one cleared, its {@code sid} when it carries one, and its groups; {@code iss} and {@code sub}
+         * kept.
+         */
+        SessionRecord newAuthenticationOnto(SessionRecord target) {
+            return SessionRecord.builder()
+                    .iss(target.iss())
+                    .sub(target.sub())
+                    .sid(sid != null ? sid : target.sid())
+                    .acr(acr)
+                    .amr(amr != null ? amr : List.of())
+                    .authTime(authTime)
                     .groups(groups)
                     .build();
         }

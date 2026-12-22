@@ -55,7 +55,12 @@ import java.util.Optional;
  * started from, so it writes nothing once a clear has removed that bundle. Every
  * way a session ends — {@link #end}, {@link #endAll}, {@link #bindReplacing}, expiry, {@link #sweep}, the
  * per-subject bound of {@link #bind} and a refresh of {@link SessionRefreshCoordinator} that ends the
- * session — clears the session's tokens and rotation family.
+ * session — clears the session's tokens and rotation family. {@link #tokens} reads the bundle a live
+ * session holds, for the server-side caller that acts for it.
+ * <p>
+ * <strong>The cookie-level seam.</strong> This seam names a session by its handle. A caller that holds the
+ * request's {@code Cookie} header and emits {@code Set-Cookie} values works on {@link SessionCookieBinding}
+ * ({@code SESSION-9}), whose server-mode implementation is layered over this one.
  * <p>
  * Implementations are framework-agnostic and safe for concurrent use.
  *
@@ -207,6 +212,21 @@ public interface SessionBinding {
      * @return {@code true} if the bundle was written; {@code false} when the handle names no live session
      */
     boolean storeTokens(SessionHandle handle, StoredToken token);
+
+    /**
+     * Reads the token bundle a live session holds, for the server-side caller that acts for the session: the
+     * relay of its access token, or the validated claims of its ID token ({@code SESSION-10}). The bundle
+     * never goes to the browser.
+     * <p>
+     * The session is judged at a fresh instant: a session that ended or expired since it was resolved holds
+     * no tokens for this call, whatever the token store still holds. A snapshot taken under a handle a
+     * {@link #reissue} retired since reads the bundle the session holds now. The read moves no deadline.
+     *
+     * @param session the session as the caller resolved it from this binding, never {@code null}
+     * @return the bundle the session holds now; empty when the session has ended or expired, or holds none
+     * @throws IllegalArgumentException if {@code session} was resolved by another binding
+     */
+    Optional<StoredToken> tokens(ResolvedSession session);
 
     /**
      * Ends every expired session and clears its tokens and rotation family. The binding starts no thread

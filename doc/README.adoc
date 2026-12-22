@@ -112,12 +112,15 @@ absolute and idle deadlines, and keeps each session's tokens in the client engin
 `TokenLifecycleManager`, which it clears on every way a session ends. It ends the session a login
 replaces, refreshes tokens near their expiry through the engine, logs a session out before the engine
 revokes its tokens, ends the sessions a back-channel logout names, and tells a listener of every ended
-session with its cause
+session with its cause. Above the handle it offers a cookie-level binding seam with the server-mode
+implementation, a step-up that is merged into the live session, and the session-info view
 (xref:adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]). It has no
-HTTP and no cookies; those belong to the BFF extension, which is decided and not yet built.
+HTTP type: it takes the `Cookie` header as text and answers `Set-Cookie` values, a status, a body and
+headers. Reading the request and writing the response belong to the BFF extension, which is decided and
+not yet built.
 
-* xref:session/requirements.adoc[Requirements] - `SESSION-N`: record and bounded store, deadlines, bind and the compare-and-set writes, login replacement, refresh, logout, the session-ended event
-* xref:session/architecture.adoc[Architecture] - The binding seam, token custody, lock order, refresh coordination, termination paths, the session-ended event and module boundaries
+* xref:session/requirements.adoc[Requirements] - `SESSION-1` to `SESSION-10`, all implemented: record and bounded store, deadlines, bind and the compare-and-set writes, login replacement, refresh, logout, the session-ended event, step-up, the cookie-level seam, the session-info view
+* xref:session/architecture.adoc[Architecture] - The two binding seams, token custody, lock order, refresh coordination, termination paths, the session-ended event, step-up, the session-info view and module boundaries
 * xref:session/threat-model.adoc[Threat Model] - Session-layer threats, each with its mitigation and test, and the residual risks
 
 == Reference

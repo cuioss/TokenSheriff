@@ -90,7 +90,8 @@ class SessionArchitectureTest {
      * seam ({@code api}), the in-memory store ({@code store}) and the binding over it ({@code binding}). The
      * binding is the server-mode {@code ServerSessionBinding} together with the
      * {@code SessionRefreshCoordinator}, which calls package-private hooks of the binding and is therefore
-     * part of the same unit. The intended direction is {@code binding -> store -> api} and
+     * part of the same unit, and {@code SessionStepUp}, which keeps its transactions in the store package and
+     * rebuilds the record through the coordinator. The intended direction is {@code binding -> store -> api} and
      * {@code binding -> api}; any edge back — the store reaching the binding, or a value type reaching the
      * store or the binding — is a cycle this rule reports. {@code SessionArchitectureNegativeControlTest}
      * shows it can fail.
@@ -98,7 +99,7 @@ class SessionArchitectureTest {
     @ArchTest
     static final ArchRule session_layers_are_free_of_cycles =
             layersFreeOfCycles("de.cuioss.sheriff.token.session", "ServerSessionBinding",
-                    "SessionRefreshCoordinator");
+                    "SessionRefreshCoordinator", "SessionStepUp");
 
     /**
      * Builds the layer cycle rule for a session-shaped package: {@code root.internal..} is the store,
