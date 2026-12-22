@@ -56,7 +56,9 @@ import java.util.Optional;
  * that slot afterwards, and {@link #release releases} the slot when the request failed. Reserved slots
  * count against the total bound, so of several concurrent starts none builds a request the store then
  * refuses. An owner at its own bound is refused at the total bound like everyone else: nothing of its own
- * is dropped before its new request exists.
+ * is dropped before its new request exists. One owner holds no more reserved slots than it holds
+ * transactions, so its starts in flight take no more of the total than its stored transactions may: a
+ * further start of that owner is refused until one of them is stored or released.
  * <p>
  * <strong>Time does not run backwards.</strong> Every operation is evaluated at the latest instant any
  * operation has presented. A transaction stored with an instant its caller read before another caller's is
@@ -72,6 +74,8 @@ import java.util.Optional;
  */
 public final class StepUpTransactionStore<T> {
 
+    private static final String OWNER_REQUIRED = "owner must not be null";
+
     private final Duration lifetime;
     private final int maxTransactions;
     private final int maxTransactionsPerOwner;
@@ -84,6 +88,9 @@ public final class StepUpTransactionStore<T> {
 
     /** The slots reserved for transactions whose authorization request is being built. */
     private int reserved;
+
+    /** How many of the reserved slots each owner holds; an owner without one has no entry. */
+    private final Map<Object, Integer> reservedByOwner = new HashMap<>();
 
     /** The latest instant an operation has presented. */
     private Instant latest = Instant.MIN;
@@ -106,27 +113,37 @@ public final class StepUpTransactionStore<T> {
      * authorization request. The caller then {@link #put stores} the transaction or {@link #release
      * releases} the slot.
      *
-     * @param now the instant of the start, never {@code null}
+     * @param owner the owner of the session that starts, as {@link #put} takes it, never {@code null}
+     * @param now   the instant of the start, never {@code null}
      * @throws PendingAuthorizationStoreSaturatedException if the live transactions and the reserved slots
-     *                                                     together reach the total bound; nothing stored
-     *                                                     is dropped
+     *                                                     together reach the total bound, or if
+     *                                                     {@code owner} already holds as many reserved
+     *                                                     slots as one owner holds transactions; nothing
+     *                                                     stored is dropped
      */
-    public synchronized void reserve(Instant now) {
+    public synchronized void reserve(Object owner, Instant now) {
+        Objects.requireNonNull(owner, OWNER_REQUIRED);
         dropExpired(advanceTo(now));
         if (transactions.size() + reserved >= maxTransactions) {
             throw new PendingAuthorizationStoreSaturatedException(maxTransactions);
         }
+        // One owner's starts in flight take no more of the total than its stored transactions may.
+        if (reservedByOwner.getOrDefault(owner, 0) >= maxTransactionsPerOwner) {
+            throw new PendingAuthorizationStoreSaturatedException(maxTransactionsPerOwner);
+        }
         reserved++;
+        reservedByOwner.merge(owner, 1, Integer::sum);
     }
 
     /**
      * Gives back a reserved slot no transaction was stored into.
      *
-     * @throws IllegalStateException if no slot is reserved
+     * @param owner the owner the slot was reserved for, never {@code null}
+     * @throws IllegalStateException if {@code owner} holds no reserved slot
      */
-    public synchronized void release() {
-        requireReservation();
-        reserved--;
+    public synchronized void release(Object owner) {
+        Objects.requireNonNull(owner, OWNER_REQUIRED);
+        useReservation(owner);
     }
 
     /**
@@ -139,20 +156,20 @@ public final class StepUpTransactionStore<T> {
      * @param sessionReference the reference of the session that starts the step-up
      * @param transaction      what the transaction carries, never {@code null}
      * @param now              the instant of the start, never {@code null}
-     * @throws IllegalStateException if no slot is reserved, or if a live transaction is stored under
-     *                               {@code key}; that transaction is kept, whoever stored it
+     * @throws IllegalStateException if {@code owner} holds no reserved slot, or if a live transaction is
+     *                               stored under {@code key}; that transaction is kept, whoever stored it
      */
     public synchronized void put(String key, Object owner, long sessionReference, T transaction, Instant now) {
-        Objects.requireNonNull(owner, "owner must not be null");
+        Objects.requireNonNull(owner, OWNER_REQUIRED);
         Objects.requireNonNull(transaction, "transaction must not be null");
         String digest = digest(key);
-        requireReservation();
+        requireReservation(owner);
         Instant at = advanceTo(now);
         dropExpired(at);
         if (transactions.containsKey(digest)) {
             throw new IllegalStateException("A step-up transaction is already stored under this key");
         }
-        reserved--;
+        useReservation(owner);
         Deque<String> ownKeys = keysByOwner.computeIfAbsent(owner, _ -> new ArrayDeque<>());
         while (ownKeys.size() >= maxTransactionsPerOwner) {
             transactions.remove(ownKeys.removeFirst());
@@ -223,10 +240,17 @@ public final class StepUpTransactionStore<T> {
         }
     }
 
-    private void requireReservation() {
-        if (reserved == 0) {
+    private void requireReservation(Object owner) {
+        if (!reservedByOwner.containsKey(owner)) {
             throw new IllegalStateException("No slot is reserved for a step-up transaction");
         }
+    }
+
+    /** Takes one reserved slot of {@code owner} out of the count, stored into or given back. */
+    private void useReservation(Object owner) {
+        requireReservation(owner);
+        reserved--;
+        reservedByOwner.computeIfPresent(owner, (_, held) -> held == 1 ? null : held - 1);
     }
 
     /** @return the latest instant any operation has presented, {@code now} included */

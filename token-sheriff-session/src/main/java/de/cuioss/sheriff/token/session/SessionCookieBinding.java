@@ -129,9 +129,14 @@ public interface SessionCookieBinding {
     /**
      * Reads the token bundle a live session holds, for the server-side caller that acts for the session.
      * The bundle never goes to the browser.
+     * <p>
+     * A binding that can tell that the cookie {@code session} was resolved from has been replaced by a
+     * {@link #reissue} since answers empty, so a request sent with the previous cookie does not read the
+     * grant of a step-up that completed beside it; the server-mode binding does.
      *
      * @param session the session as the caller resolved it from this binding, never {@code null}
-     * @return the bundle the session holds now; empty when the session has ended or expired, or holds none
+     * @return the bundle the session holds now; empty when the session has ended or expired, when the
+     *         binding observed that its cookie was replaced, or when it holds none
      * @throws IllegalArgumentException if {@code session} was resolved by another binding
      */
     Optional<StoredToken> tokens(ResolvedSession session);

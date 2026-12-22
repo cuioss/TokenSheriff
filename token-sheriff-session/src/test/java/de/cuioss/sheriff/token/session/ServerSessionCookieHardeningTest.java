@@ -99,6 +99,27 @@ class ServerSessionCookieHardeningTest {
     }
 
     @Test
+    @DisplayName("Should read no tokens through a snapshot whose handle a re-issue has retired")
+    void shouldReadNoTokensUnderARetiredHandle() {
+        CookieSeamFixture fixture = new CookieSeamFixture();
+        ServerSessionBinding sessionBinding = fixture.sessionBinding;
+        SessionHandle handle = fixture.cookieBinding.handle(fixture.login()).orElseThrow();
+        ResolvedSession beforeTheStepUp = sessionBinding.resolve(handle).orElseThrow();
+        Optional<StoredToken> heldBefore = sessionBinding.tokens(beforeTheStepUp);
+        ResolvedSession refreshed = sessionBinding.resolve(handle).orElseThrow();
+        StoredToken grant = tokens("at-step-up", "id-step-up");
+
+        SessionHandle reissued = sessionBinding.reissue(refreshed, STEPPED_UP, grant).orElseThrow();
+
+        assertAll("the grant of a step-up is read under the re-issued handle only",
+                () -> assertEquals("at-login", heldBefore.orElseThrow().accessToken()),
+                () -> assertEquals(Optional.empty(), sessionBinding.tokens(beforeTheStepUp),
+                        "a request that carried the previous cookie reads nothing"),
+                () -> assertEquals(Optional.of(grant),
+                        sessionBinding.tokens(sessionBinding.resolve(reissued).orElseThrow())));
+    }
+
+    @Test
     @DisplayName("Should write neither record nor tokens when the basis was superseded or the session ended")
     void shouldWriteNothingForStaleBasis() {
         CookieSeamFixture fixture = new CookieSeamFixture();

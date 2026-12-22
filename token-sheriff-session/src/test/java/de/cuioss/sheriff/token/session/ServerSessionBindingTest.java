@@ -546,6 +546,34 @@ class ServerSessionBindingTest {
         }
 
         @Test
+        @DisplayName("Should end the session it found when two re-issues retired the presented handle since")
+        void shouldEndWhenTwoReissuesRetiredTheHandleAfterLookup() {
+            HookClock clock = new HookClock(CLOCK.instant());
+            ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
+                    tokenLifecycleManager, clock);
+            SessionHandle original = binding.bind(sessionRecord("sub1", null));
+            ResolvedSession basis = binding.resolve(original).orElseThrow();
+            assertTrue(binding.storeTokens(original, token("at1")), "precondition: the session holds tokens");
+            List<SessionHandle> reissued = new ArrayList<>();
+            // end reads the clock for its lookup (1) and again under the session lock (2); both re-issues
+            // land between the two, so the presented handle is no longer the latest retired one.
+            clock.armAt(2, () -> {
+                reissued.add(binding.reissue(basis, sessionRecord("sub1", null)).orElseThrow());
+                reissued.add(binding.reissue(binding.resolve(reissued.getFirst()).orElseThrow(),
+                        sessionRecord("sub1", null)).orElseThrow());
+            });
+
+            Optional<StoredToken> ended = binding.end(original);
+
+            assertAll("a logout that has found its session wins over every re-issue beside it",
+                    () -> assertTrue(clock.fired(), "precondition: the re-issues ran between lookup and end"),
+                    () -> assertEquals("at1", ended.orElseThrow().accessToken(), "the session ended"),
+                    () -> assertTrue(binding.resolve(reissued.getLast()).isEmpty(), "also under its newest handle"),
+                    () -> assertEquals(0, tokenStore.heldCount(), "and holds no tokens"),
+                    () -> assertTrue(binding.end(original).isEmpty(), "a later logout under it ends nothing"));
+        }
+
+        @Test
         @DisplayName("Should write tokens for a session still live at the re-check")
         void shouldWriteWhileLiveAtRecheck() {
             Instant bound = CLOCK.instant();

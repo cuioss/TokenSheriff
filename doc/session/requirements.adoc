@@ -154,11 +154,14 @@ step, and only while the stored record still equals the record the caller resolv
 still carries the handle the caller resolved it under. A basis whose record a `persist` or another
 re-issue replaced since the resolve, and a snapshot taken under a handle a later re-issue retired —
 also when that re-issue kept the record — re-issue nothing: the call returns empty and registers no
-handle. A retired handle resolves no session for any read or write. The handle a session's *latest*
+handle. A retired handle resolves no session for any read or write; a snapshot taken under it reads no
+tokens (`tokens`), so a request that carried the previous handle never reads the grant a step-up
+installed beside it. The handle a session's *latest*
 re-issue retired MUST still end that session, through `end` and through the end step of `bindReplacing`,
 and do nothing else: a logout or a login sent with the handle the browser held when a step-up re-issued
 it then ends the stepped-up session instead of leaving it alive. A handle an earlier re-issue retired
-names nothing. `persist` and `reissue` both refuse a replacement that changes the `iss` or `sub` of a live session
+names nothing. An end that has found its session — by the current handle or by the latest retired one —
+MUST end that session whatever re-issues it before the end takes the session's lock. `persist` and `reissue` both refuse a replacement that changes the `iss` or `sub` of a live session
 (xref:#SESSION-1[SESSION-1]).
 
 Every way a session ends — an explicit end, a back-channel logout selection, expiry, the sweep, the
@@ -202,7 +205,7 @@ MUST NOT revoke a token on this path. `SessionRefreshCoordinator.refreshIfDue` r
 reports one `SessionRefreshOutcome`:
 
 * `NOT_DUE` — the access token is not in the engine's refresh window;
-* `BACKING_OFF` — a refusal of this session is less than the back-off interval ago;
+* `BACKING_OFF` — a refusal of the grant this session holds is less than the back-off interval ago;
 * `NOT_REFRESHABLE` — the session holds no tokens, its bundle holds no refresh token, the bundle is
   sender-constrained (DPoP), or the session's `iss` is not the issuer of the coordinator's provider
   metadata, so a refresh token is never sent to a provider other than the one that issued the session; also when the engine returned no bundle while the handle still names the
@@ -237,7 +240,8 @@ subject, MUST NOT contribute any claim to the session. When the claims of the re
 read — the bridge refuses the token, a claim it carries is empty, `sid` or `acr` is not a JSON string,
 `amr` is neither a JSON string (read as a one-element list) nor an array of strings, or `auth_time` is not
 a number or lies outside the range of an instant (a NumericDate with a fraction or in exponent form is
-read, its fraction dropped, and a value with no integer digit is 0; no exponent is expanded) — or the
+read, its fraction dropped towards the earlier second as the engine's step-up verifier drops it
+(xref:../client/requirements.adoc#CLIENT-12[CLIENT-12]); no exponent is expanded) — or the
 token names another end-user, nothing is written and the failure is rethrown, its message naming no claim
 value. The session MUST then be ended with the cause `REFRESH`, and `TokenSheriffSession-3` is logged,
 unless, under its lock, its handle generation is no longer the one it was resolved under or its
@@ -267,7 +271,9 @@ handle or replaces the record before it stores its tokens can have this refresh'
 written onto its record.
 
 The back-off map MUST be keyed by internal session id and bounded: 5 seconds per entry and at most
-10,000 entries. At the bound, entries whose back-off has passed are dropped first; a failure that still
+10,000 entries. An entry holds back the grant that was refused, by the SHA-256 digest of its refresh
+token, and not the session: once a step-up has replaced the grant (xref:#SESSION-8[SESSION-8]), the entry
+is dropped at the next call and the new grant is refreshed when it is due. At the bound, entries whose back-off has passed are dropped first; a failure that still
 finds the map full is not recorded. A successful refresh, a refused refresh after which no tokens are held,
 and a refresh the engine answers with no bundle MUST remove the session's entry. A session ended on another path MAY keep its entry: nothing
 reads it again, and it is dropped with the other passed entries at the bound. The bound check, the purge and the insert are one step, so concurrent failures cannot take the map past
@@ -410,7 +416,9 @@ challenge and the pending action. A transaction MUST be:
   one who logged in once. At the total bound, expired transactions are dropped first; a store still full
   refuses the start with the engine's `PendingAuthorizationStoreSaturatedException` and keeps every
   transaction already stored — also for a user at their own bound, whose oldest transaction is dropped
-  only once the new one is stored. Slots reserved by starts in flight count against the total bound;
+  only once the new one is stored. Slots reserved by starts in flight count against the total bound, and
+  one user reserves no more slots than the per-user bound: a further concurrent start of that user is
+  refused with the same exception until one of their starts is stored or has failed;
 * *stored once* — a `state` a live transaction is stored under is not stored again: the start is refused
   with an `IllegalStateException` and the stored transaction is kept. The engine draws `state` at random,
   so this is reached only by an `Initiation` that repeats one.
@@ -517,7 +525,8 @@ Empty when the implementation observed that the session ended or is no longer th
 implementation holds the session server-side, record and tokens are replaced in one step.
 
 | `tokens(session)`
-| The token bundle a live session holds, for the server-side caller. Never sent to the browser.
+| The token bundle a live session holds, for the server-side caller. Never sent to the browser. Empty
+when the implementation observed that the cookie `session` was resolved from has been replaced since.
 
 | `end(cookieHeader)`
 | Ends the request's session and returns the tokens it held, for the caller to revoke.

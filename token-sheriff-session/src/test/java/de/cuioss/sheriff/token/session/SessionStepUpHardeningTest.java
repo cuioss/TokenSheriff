@@ -176,6 +176,43 @@ class SessionStepUpHardeningTest {
     }
 
     @Test
+    @DisplayName("Should refuse a user's concurrent starts beyond the per-user bound, and no other user's")
+    void shouldBoundOneUsersStartsInFlight() {
+        String aliceCookie = seam.login();
+        String aliceOtherSession = seam.login();
+        String bobCookie = seam.login(loginRecord("sub-bob"), tokens("at-bob", null));
+        List<StepUpStart.Kind> startedWhileBuilding = new ArrayList<>();
+        List<Throwable> refusedWhileBuilding = new ArrayList<>();
+        SessionStepUp[] perUserOne = new SessionStepUp[1];
+        boolean[] outermost = {true};
+        // While the user's first start builds its request, a second one of theirs and one of another user arrive.
+        Initiation overlapping = _ -> {
+            if (outermost[0]) {
+                outermost[0] = false;
+                refusedWhileBuilding.add(assertThrows(PendingAuthorizationStoreSaturatedException.class,
+                        () -> perUserOne[0].begin(aliceOtherSession, CHALLENGE, PENDING_ACTION)));
+                startedWhileBuilding.add(perUserOne[0].begin(bobCookie, CHALLENGE, PENDING_ACTION).kind());
+            }
+            return new StepUpRequest(ISS + "/authorize",
+                    FlowContext.create("https://rp.example.com/callback", "acr-high", 300));
+        };
+        perUserOne[0] = new SessionStepUp(seam.cookieBinding, ISS, overlapping,
+                new StepUpResultVerifier(seam.clock, Duration.ZERO),
+                SessionStepUpLimits.builder().maxTransactionsPerSubject(1).build(), seam.clock);
+
+        StepUpStart first = perUserOne[0].begin(aliceCookie, CHALLENGE, PENDING_ACTION);
+
+        assertAll("a user's starts in flight take no more of the pool than their stored transactions may",
+                () -> assertEquals(StepUpStart.Kind.REDIRECT, first.kind()),
+                () -> assertEquals(1, refusedWhileBuilding.size(), "the user's second start was refused"),
+                () -> assertEquals(List.of(StepUpStart.Kind.REDIRECT), startedWhileBuilding,
+                        "another user's start was not"),
+                () -> assertEquals(StepUpStart.Kind.REDIRECT,
+                        perUserOne[0].begin(aliceOtherSession, CHALLENGE, PENDING_ACTION).kind(),
+                        "the slot is free once the start is stored"));
+    }
+
+    @Test
     @DisplayName("Should let a logout under the cookie a completed step-up replaced end the stepped-up session")
     void shouldLetLogoutUnderTheReplacedCookieWin() {
         String cookie = seam.login();

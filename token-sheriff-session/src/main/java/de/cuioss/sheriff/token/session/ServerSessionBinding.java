@@ -372,8 +372,9 @@ public final class ServerSessionBinding implements SessionBinding {
      * it and reports the end on this thread, and the capture hears that report as it hears the report of
      * the end itself. An expired session this call evicts — at the first lookup or at the handle check under
      * the session lock — reads as no live session: the call returns empty, also when its tokens were cleared,
-     * and throws {@link IllegalStateException} when the clear failed. A handle a re-issue retired ends
-     * nothing.
+     * and throws {@link IllegalStateException} when the clear failed. The handle the session's latest
+     * re-issue retired ends the session like its current handle; a handle an earlier re-issue retired names
+     * no session and ends nothing. A session this call has found is ended whatever re-issues it since.
      */
     @Override
     public Optional<StoredToken> end(SessionHandle handle) {
@@ -388,8 +389,9 @@ public final class ServerSessionBinding implements SessionBinding {
      * Ends the live session {@code handle} names with {@code cause}. Runs while {@code capture} is installed,
      * so every end this call causes — an eviction of an expired session included — reaches it.
      *
-     * @return {@code true} if this call ended a live session; {@code false} when the handle names no session,
-     *         names an expired one (which this call may have evicted), or a re-issue retired it
+     * @return {@code true} if this call ended a live session; {@code false} when the handle names no session
+     *         — unknown, or retired by an earlier re-issue than the session's latest — or names an expired
+     *         one, which this call has evicted
      */
     private boolean endByHandle(SessionHandle handle, ClearCapture capture, SessionEndCause cause) {
         Optional<SessionEntry> entry = resolveToEnd(handle);
@@ -397,15 +399,24 @@ public final class ServerSessionBinding implements SessionBinding {
             return false;
         }
         String internalSessionId = entry.get().internalSessionId();
+        SessionRecord identity = entry.get().sessionRecord();
         capture.bindTo(internalSessionId);
-        // The handle check and the end are one step under the session lock. A re-issue that retired this
-        // handle since the lookup above does not save the session: the handle its latest re-issue retired
-        // still ends it, so a logout in flight wins over a step-up that completes beside it. A session that
-        // expired since the lookup is evicted by the check and cleared under the same, reentrant, lock.
-        return tokenCustody.underSessionLock(internalSessionId,
-                () -> resolveToEnd(handle).map(SessionEntry::internalSessionId)
-                        .filter(internalSessionId::equals).isPresent()
-                        && sessionStore.end(internalSessionId, cause).isPresent());
+        // The lookup above has found the session to end, and no re-issue since saves it: the end under the
+        // session lock goes by the session, not by the handle, so a logout in flight wins over every
+        // step-up that completes beside it, however many. A session that expired since the lookup is
+        // evicted as expired, and cleared under the same, reentrant, lock.
+        return tokenCustody.underSessionLock(internalSessionId, () -> {
+            Instant now = clock.instant();
+            Optional<SessionEntry> held = heldEntry(internalSessionId, identity);
+            if (held.isEmpty()) {
+                return false;
+            }
+            if (held.get().isExpiredAt(now, idleTimeout)) {
+                sessionStore.end(internalSessionId, SessionEndCause.EXPIRY);
+                return false;
+            }
+            return sessionStore.end(internalSessionId, cause).isPresent();
+        });
     }
 
     /**
@@ -457,9 +468,11 @@ public final class ServerSessionBinding implements SessionBinding {
     /**
      * {@inheritDoc}
      * <p>
-     * The session is found through its own {@code iss} and {@code sub}, so a handle re-issued since the
-     * snapshot was taken does not hide it. An expired session nothing has evicted yet reads as no session;
-     * the read evicts nothing.
+     * The handle check and the read are one step under the session lock, the lock a re-issue writes the
+     * record, the handle and the tokens under: a snapshot taken under a handle a re-issue has retired reads
+     * nothing, so a request that carried the previous cookie never sees the grant of a step-up that
+     * completed beside it. An expired session nothing has evicted yet reads as no session; the read evicts
+     * nothing.
      */
     @Override
     public Optional<StoredToken> tokens(ResolvedSession session) {
@@ -468,10 +481,13 @@ public final class ServerSessionBinding implements SessionBinding {
             return Optional.empty();
         }
         String sessionId = internalSessionId.get();
-        Instant now = clock.instant();
-        return heldEntry(sessionId, session.sessionRecord())
-                .filter(entry -> !entry.isExpiredAt(now, idleTimeout))
-                .flatMap(_ -> tokenCustody.held(sessionId));
+        return tokenCustody.underSessionLock(sessionId, () -> {
+            Instant now = clock.instant();
+            return heldEntry(sessionId, session.sessionRecord())
+                    .filter(entry -> entry.handleGeneration() == session.handleGeneration())
+                    .filter(entry -> !entry.isExpiredAt(now, idleTimeout))
+                    .flatMap(_ -> tokenCustody.held(sessionId));
+        });
     }
 
     @Override

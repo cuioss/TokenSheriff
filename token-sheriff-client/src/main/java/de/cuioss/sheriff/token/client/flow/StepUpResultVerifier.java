@@ -334,11 +334,14 @@ public class StepUpResultVerifier {
         // A NumericDate (RFC 7519, section 2) is a JSON number: an integer, a fraction or an exponent form.
         // The number of integer digits is checked before the scale is changed, so no exponent is ever
         // expanded; it is computed as a long, because precision minus scale overflows an int for an exponent
-        // such as 1E2147483647. Zero is 0 whatever its exponent, and a value with no integer digit truncates
-        // to 0.
+        // such as 1E2147483647. Zero is 0 whatever its exponent. A value with no integer digit lies strictly
+        // between -1 and 1: towards the earlier second that is 0 for a positive and -1 for a negative one.
         long integerDigits = (long) seconds.precision() - seconds.scale();
-        if (seconds.signum() == 0 || integerDigits <= 0) {
+        if (seconds.signum() == 0) {
             return 0L;
+        }
+        if (integerDigits <= 0) {
+            return seconds.signum() < 0 ? -1L : 0L;
         }
         if (integerDigits > MAX_EPOCH_SECOND_DIGITS) {
             throw new ClientProtocolException("step-up ID token 'auth_time' is out of range");

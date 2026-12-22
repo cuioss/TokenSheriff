@@ -52,7 +52,7 @@ class StepUpTransactionStoreTest {
 
     /** Stores a transaction the way a start does: a slot is reserved, then the transaction is put into it. */
     private void start(String key, Object owner, long sessionReference, String transaction, Instant now) {
-        store.reserve(now);
+        store.reserve(owner, now);
         store.put(key, owner, sessionReference, transaction, now);
     }
 
@@ -115,7 +115,7 @@ class StepUpTransactionStoreTest {
         StepUpTransactionStore<String> roomy = new StepUpTransactionStore<>(LIFETIME, 4, 2);
         for (String[] started : new String[][]{{"bob-1", "bob"}, {"alice-1", "alice"}, {"alice-2", "alice"},
                 {"alice-3", "alice"}}) {
-            roomy.reserve(T0);
+            roomy.reserve(started[1], T0);
             roomy.put(started[0], started[1], "bob".equals(started[1]) ? BOB : ALICE, "tx-" + started[0], T0);
         }
 
@@ -134,7 +134,7 @@ class StepUpTransactionStoreTest {
         start("alice-2", "alice", ALICE, "tx-2", T0);
         start("bob-1", "bob", BOB, "tx-bob", T0);
 
-        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.reserve(T0));
+        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.reserve("carol", T0));
 
         assertAll("refused, nothing dropped",
                 () -> assertEquals(3, store.size()),
@@ -168,14 +168,16 @@ class StepUpTransactionStoreTest {
     void shouldRefuseStoredKey() {
         start("state-1", "alice", ALICE, "tx-alice", T0);
 
-        store.reserve(T0);
+        store.reserve("bob", T0);
 
         assertThrows(IllegalStateException.class, () -> store.put("state-1", "bob", BOB, "tx-bob", T0));
 
         assertAll("the stored transaction is not burned",
                 () -> assertEquals(1, store.size()),
-                () -> assertDoesNotThrow(store::release, "the refused transaction left its slot reserved"),
-                () -> assertThrows(IllegalStateException.class, store::release, "and it is released once"),
+                () -> assertDoesNotThrow(() -> store.release("bob"),
+                        "the refused transaction left its slot reserved"),
+                () -> assertThrows(IllegalStateException.class, () -> store.release("bob"),
+                        "and it is released once"),
                 () -> assertEquals(Optional.empty(), store.take("state-1", BOB, T0)),
                 () -> assertEquals(Optional.of("tx-alice"), store.take("state-1", ALICE, T0)));
     }
@@ -213,13 +215,13 @@ class StepUpTransactionStoreTest {
     @DisplayName("Should count reserved slots against the total bound and give a released one back")
     void shouldReserveSlots() {
         start("alice-1", "alice", ALICE, "tx-1", T0);
-        store.reserve(T0);
-        store.reserve(T0);
+        store.reserve("bob", T0);
+        store.reserve("carol", T0);
 
-        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.reserve(T0),
+        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.reserve("dave", T0),
                 "one stored and two reserved reach the bound of three");
-        store.release();
-        store.reserve(T0);
+        store.release("carol");
+        store.reserve("carol", T0);
         store.put("bob-1", "bob", BOB, "tx-bob", T0);
         store.put("carol-1", "carol", 3L, "tx-carol", T0);
 
@@ -227,8 +229,33 @@ class StepUpTransactionStoreTest {
                 () -> assertEquals(3, store.size()),
                 () -> assertThrows(IllegalStateException.class,
                         () -> store.put("dave-1", "dave", 4L, "tx-dave", T0), "no slot is left reserved"),
-                () -> assertThrows(IllegalStateException.class, store::release),
-                () -> assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.reserve(T0)));
+                () -> assertThrows(IllegalStateException.class, () -> store.release("carol")),
+                () -> assertThrows(PendingAuthorizationStoreSaturatedException.class,
+                        () -> store.reserve("dave", T0)));
+    }
+
+    @Test
+    @DisplayName("Should let one owner reserve no more slots than it holds transactions")
+    void shouldBoundAnOwnersReservedSlots() {
+        StepUpTransactionStore<String> roomy = new StepUpTransactionStore<>(LIFETIME, 10, 2);
+        roomy.reserve("alice", T0);
+        roomy.reserve("alice", T0);
+
+        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> roomy.reserve("alice", T0),
+                "two starts of one owner are in flight");
+
+        assertAll("the pool stays open to the others, and a slot belongs to the owner it was reserved for",
+                () -> assertDoesNotThrow(() -> roomy.reserve("bob", T0)),
+                () -> assertThrows(IllegalStateException.class,
+                        () -> roomy.put("carol-1", "carol", 3L, "tx-carol", T0), "carol reserved none"),
+                () -> assertThrows(IllegalStateException.class, () -> roomy.release("carol")),
+                () -> assertDoesNotThrow(() -> roomy.put("alice-1", "alice", ALICE, "tx-1", T0)),
+                () -> assertDoesNotThrow(() -> roomy.reserve("alice", T0), "a stored start frees its slot"),
+                () -> assertDoesNotThrow(() -> roomy.release("alice")),
+                () -> assertDoesNotThrow(() -> roomy.release("alice")),
+                () -> assertThrows(IllegalStateException.class, () -> roomy.release("alice"),
+                        "each slot is given back once"),
+                () -> assertEquals(1, roomy.size()));
     }
 
     @Test
@@ -240,9 +267,10 @@ class StepUpTransactionStoreTest {
         Instant later = T0.plus(LIFETIME);
 
         assertAll("the slot is reserved before anything of the owner is dropped",
-                () -> assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.reserve(T0)),
+                () -> assertThrows(PendingAuthorizationStoreSaturatedException.class,
+                        () -> store.reserve("alice", T0)),
                 () -> assertEquals(Optional.of("tx-1"), store.take("alice-1", ALICE, T0), "nothing was dropped"),
-                () -> assertDoesNotThrow(() -> store.reserve(later), "expired transactions make room"),
+                () -> assertDoesNotThrow(() -> store.reserve("alice", later), "expired transactions make room"),
                 () -> assertEquals(0, store.size()));
     }
 
@@ -252,8 +280,8 @@ class StepUpTransactionStoreTest {
         StepUpTransactionStore<String> two = new StepUpTransactionStore<>(LIFETIME, 2, 2);
         Instant readFirst = T0;
         Instant readSecond = T0.plusSeconds(1);
-        two.reserve(readFirst);
-        two.reserve(readSecond);
+        two.reserve("alice", readFirst);
+        two.reserve("bob", readSecond);
         // The start that read the clock second stores first.
         two.put("bob-1", "bob", BOB, "tx-bob", readSecond);
         two.put("alice-1", "alice", ALICE, "tx-alice", readFirst);
@@ -262,10 +290,10 @@ class StepUpTransactionStoreTest {
 
         assertAll("both live one lifetime from the latest instant the store has seen",
                 () -> assertThrows(PendingAuthorizationStoreSaturatedException.class,
-                        () -> two.reserve(betweenTheTwoDeadlines), "both are live, so the store is full"),
+                        () -> two.reserve("carol", betweenTheTwoDeadlines), "both are live, so the store is full"),
                 () -> assertEquals(Optional.of("tx-alice"), two.take("alice-1", ALICE, betweenTheTwoDeadlines),
                         "the one stored last is not older than the one stored before it"),
-                () -> assertDoesNotThrow(() -> two.reserve(atTheDeadline), "the other expired and made room"),
+                () -> assertDoesNotThrow(() -> two.reserve("carol", atTheDeadline), "the other expired and made room"),
                 () -> assertEquals(0, two.size()),
                 () -> assertEquals(Optional.empty(), two.take("bob-1", BOB, readFirst),
                         "an earlier instant does not bring an expired transaction back"));
@@ -281,7 +309,9 @@ class StepUpTransactionStoreTest {
                 () -> assertThrows(NullPointerException.class, () -> store.put("state", null, ALICE, "tx", T0)),
                 () -> assertThrows(NullPointerException.class, () -> store.take(null, ALICE, T0)),
                 () -> assertThrows(NullPointerException.class, () -> store.take("state", ALICE, null)),
-                () -> assertThrows(NullPointerException.class, () -> store.reserve(null)));
+                () -> assertThrows(NullPointerException.class, () -> store.reserve("alice", null)),
+                () -> assertThrows(NullPointerException.class, () -> store.reserve(null, T0)),
+                () -> assertThrows(NullPointerException.class, () -> store.release(null)));
     }
 
     @Test
@@ -295,7 +325,7 @@ class StepUpTransactionStoreTest {
         try {
             for (int round = 0;round < rounds;round++) {
                 String key = "state-" + round;
-                shared.reserve(T0);
+                shared.reserve("alice", T0);
                 shared.put(key, "alice", ALICE, "tx-" + round, T0);
                 CountDownLatch start = new CountDownLatch(1);
                 List<Future<Optional<String>>> results = new ArrayList<>();

@@ -247,10 +247,13 @@ public interface SessionBinding {
      * <p>
      * The session is judged at a fresh instant: a session that ended or expired since it was resolved holds
      * no tokens for this call, whatever the token store still holds. A snapshot taken under a handle a
-     * {@link #reissue} retired since reads the bundle the session holds now. The read moves no deadline.
+     * {@link #reissue} has retired since reads nothing: the grant a step-up installed is read only by a
+     * caller that resolved the re-issued handle. The read moves no deadline.
+     *
      *
      * @param session the session as the caller resolved it from this binding, never {@code null}
-     * @return the bundle the session holds now; empty when the session has ended or expired, or holds none
+     * @return the bundle the session holds now; empty when the session has ended or expired, when a re-issue
+     *         has retired the handle it was resolved under, or when it holds none
      * @throws IllegalArgumentException if {@code session} was resolved by another binding
      */
     Optional<StoredToken> tokens(ResolvedSession session);

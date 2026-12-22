@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.session;
 
+import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -112,6 +113,37 @@ class SessionInfoViewTest {
                     () -> assertFalse(outcome.headers().containsKey("Location"), "never a redirect"),
                     () -> assertFalse(outcome.isDisclosed()),
                     () -> assertEquals(0, claimSourceCalls.get(), "no token is read without a session"));
+        }
+
+        @Test
+        @DisplayName("Should disclose no claim of a step-up that completed after the request's cookie was resolved")
+        void shouldNotDiscloseTheGrantOfAStepUpBesideIt() {
+            String cookie = login();
+            SessionRecord steppedUp = SessionRecord.builder().iss(ISS).sub(SUB).acr("acr-high")
+                    .amr(List.of("pwd", "otp")).authTime(T0).groups(List.of()).build();
+            StoredToken elevatedGrant = tokens("at-high", "id-high");
+            // The step-up re-issues the cookie between the view's lookup and its token read.
+            SessionCookieBinding racing = new DelegatingCookieBinding(fixture.cookieBinding) {
+
+                @Override
+                public Optional<ResolvedSession> resolve(@Nullable String cookieHeader) {
+                    Optional<ResolvedSession> resolved = super.resolve(cookieHeader);
+                    resolved.ifPresent(session -> assertTrue(
+                            reissue(session, steppedUp, elevatedGrant).isPresent()));
+                    return resolved;
+                }
+            };
+            SessionInfoView overRacing = new SessionInfoView(racing,
+                    new SessionInfoClaimFilter(ALLOWED, DEFAULT_VIEW), claimSource, List.of(), null);
+
+            SessionInfoOutcome outcome = overRacing.view(cookie, null);
+
+            assertAll("the view answers for the session the previous cookie named",
+                    () -> assertEquals(200, outcome.status()),
+                    () -> assertEquals(0, claimSourceCalls.get(), "the elevated grant's ID token is not read"),
+                    () -> assertEquals(Map.of(), claims(outcome)),
+                    () -> assertEquals("acr-login",
+                            member(outcome, SessionInfoView.SESSION_MEMBER).get("acr")));
         }
 
         @Test

@@ -28,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
@@ -343,6 +344,25 @@ class StepUpResultVerifierTest {
                     () -> assertDoesNotThrow(() -> verifier.verify(challenge, atTheBoundary)),
                     () -> assertThrows(ClientProtocolException.class,
                             () -> verifier.verify(challenge, oneSecondOlder)));
+        }
+
+        @ParameterizedTest(name = "[{index}] auth_time {0}")
+        @CsvSource({"-0.9,-1", "-1E-100000000,-1", "-1.0,-1", "-1.9,-2", "-2,-2", "-1.5E0,-2"})
+        @DisplayName("Should drop the fraction of an auth_time before the epoch towards the earlier second too")
+        void shouldFloorNegativeFractions(String authTime, long second) {
+            var exactlyMaxAgeLater = new StepUpResultVerifier(
+                    InstantSource.fixed(Instant.ofEpochSecond(second + maxAge)), Duration.ZERO);
+            var oneSecondLater = new StepUpResultVerifier(
+                    InstantSource.fixed(Instant.ofEpochSecond(second + maxAge + 1L)), Duration.ZERO);
+            var challenge = new StepUpChallenge(null, maxAge);
+            var idToken = idToken(ACR, authTime);
+
+            assertAll("auth_time " + authTime + " lies in second " + second,
+                    () -> assertDoesNotThrow(() -> exactlyMaxAgeLater.verify(challenge, idToken),
+                            "exactly max_age old"),
+                    () -> assertThrows(ClientProtocolException.class,
+                            () -> oneSecondLater.verify(challenge, idToken),
+                            "towards zero it would read one second fresher"));
         }
 
         @ParameterizedTest(name = "[{index}] auth_time {0}")

@@ -249,8 +249,8 @@ refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthTest`,
 `StepUpHandlerTest`, `StepUpResultVerifierStoredSessionTest` (stored-session verification,
 `CLIENT-34`), `StepUpResultVerifierSubjectBindingTest` (subject-bound verification, `CLIENT-34`),
 `StepUpResultVerifierTest` (the `auth_time` freshness bound with and without clock skew, and `auth_time`
-as a NumericDate: an integer, a fraction dropped towards the earlier second, an exponent form, and an
-out-of-range or non-numeric value refused; `CLIENT-12`),
+as a NumericDate: an integer, a fraction dropped towards the earlier second also before the epoch, an
+exponent form, and an out-of-range or non-numeric value refused; `CLIENT-12`),
 `TokenEndpointClientDpopBindingTest`, `TokenEndpointClientErrorMappingTest`,
 `TokenEndpointClientRequestRefusalTest`, `TokenEndpointClientScopeNonceTest`,
 `TokenEndpointClientTest`, `WiredFlowHttpsTest`, `WiredFlowNegativePathIT`,
@@ -343,7 +343,8 @@ Package prefix: `de.cuioss.sheriff.token.session`.
 |`ServerSessionBindingTest` (bind, the `persist` outcomes, a re-issue keeping the session's identity,
 the tokens cleared by `end`, `endAll`, the per-subject bound and an `end` that evicts an expired
 session, a failed clear thrown by `end` and only logged by `endAll`, a token write refused for an ended
-or expired session and under a retired handle, the boot messages; `SESSION-1`, `SESSION-3`), `SessionBackChannelTerminationTest` (`endAll` by `sid` and by `sub` ends
+or expired session and under a retired handle, an end that wins over one and over two re-issues landing
+after its lookup, the boot messages; `SESSION-1`, `SESSION-3`), `SessionBackChannelTerminationTest` (`endAll` by `sid` and by `sub` ends
 exactly the named sessions, one `BACK_CHANNEL` event each, tokens cleared, no revocation call;
 `SESSION-6`, `SESSION-7`), `SessionConfigurationTest`, `SessionDeadlineTest` (the inclusive absolute
 and idle deadlines, the recorded access, lazy eviction and the sweep on a mutable clock; `SESSION-2`),
@@ -363,9 +364,11 @@ replaced session not failing the login; `SESSION-4`), `SessionLogoutTest` (the s
 the state passed through to the redirect, no revocation for an unknown handle, an ended or expired
 session or a live session without tokens, a failed clear surfacing after the end; `SESSION-6`),
 `SessionRecordTest`, `SessionRefreshCoordinatorTest` (the claim rules, the JSON types of `sid`, `acr`
-and `amr` read from real tokens, an extreme `auth_time` exponent never expanded, `NOT_DUE`,
+and `amr` read from real tokens, an extreme `auth_time` exponent never expanded and a fraction dropped
+towards the earlier second also before the epoch, `NOT_DUE`,
 `NOT_REFRESHABLE` for a DPoP bundle with no exchange made and for a live session whose token-store
-entry was dropped in flight, `BACKING_OFF`, `GONE`, the back-off window and its 10,000-entry bound, the
+entry was dropped in flight, `BACKING_OFF`, `GONE`, the back-off window and its 10,000-entry bound, no
+back-off for the grant a re-issue installed after the refusal of the grant it replaced, the
 handle kept, only `sid` and `groups` applied to a record another write replaced and nothing written for
 unchanged claims, the session ended once with `REFRESH` when the refused refresh removed its tokens, when
 the claims of the new ID token cannot be read or its body decoded and when it names another subject;
@@ -393,7 +396,8 @@ verified ID token refused, the front-channel and the pushed (PAR) initiation thr
 demands nothing, a blank `acr_values` and a negative `max_age` refused before a session is looked at; an
 ID token without the `nonce` of the transaction's request refused with nothing merged; one user's
 repeated logins not filling the bound of started step-ups; no authorization request built for a start
-the total bound refuses, also for a start that arrives while another holds the last slot; a `state`
+the total bound refuses, also for a start that arrives while another holds the last slot; a user's
+concurrent starts beyond the per-user bound refused and no other user's; a `state`
 already stored not stored again; a retry not carried over to another session the cookie resolves to; a
 logout under the cookie a completed step-up replaced ending the stepped-up session; the pending action
 and the `state` in no log line; `SESSION-8`),
@@ -413,11 +417,13 @@ ended when the token write of a login fails; `SESSION-4`, `SESSION-9`), `ServerS
 basis and an ended session taking neither record nor tokens; a refresh that stored its bundle before a
 step-up writing nothing after it, and finding no instant at which the stepped-up record meets its
 bundle; a failed token write of a re-issue ending the session with the cause `LOGOUT`, also when the
-clear fails too; a refused identity change ending nothing; `Max-Age` rounded up so that a session in its
+clear fails too; a refused identity change ending nothing; no tokens read through a snapshot whose
+handle a re-issue has retired; `Max-Age` rounded up so that a session in its
 last half second keeps its cookie; a `Cookie` header of a million empty pairs
 read within the time limit; `SESSION-3`, `SESSION-9`), `SessionInfoViewTest` (`401` problem JSON
 without a live session and `403` for a claim outside the allowlist, the default, explicit and full
-views, an empty allowlist, a contributor that can neither add a disallowed claim nor replace a validated
+views, an empty allowlist, no claim of a step-up that completed after the request's cookie was
+resolved, a contributor that can neither add a disallowed claim nor replace a validated
 one nor supply a protocol claim, the session metadata with the optional anti-CSRF token, `Cache-Control:
 no-store` on every outcome, a session answered `401` from its end on, and the idle deadline unchanged
 after repeated views; `SESSION-10`), `SessionInfoNativeTypesTest` (a
@@ -451,7 +457,7 @@ and writes nothing, and a replacement that changes the issuer or subject of a li
 session that stored it only and not after its lifetime, also by one of many concurrent takers; an owner
 losing its own oldest transaction at its bound, counted over all of its sessions; a refusal at the total
 bound that keeps the stored ones; slots reserved before a transaction is built, counted against the
-total bound and given back when released; a key already stored refused and an expired one stored again;
+total bound, bounded per owner and given back when released; a key already stored refused and an expired one stored again;
 expired transactions dropped before a bound applies, in order of expiry also when a start presents an
 earlier instant; `SESSION-8`), `InMemorySessionStoreRetiredHandleTest` (a session found for an end by the
 handle its latest re-issue retired and by no earlier one; that handle resolving nothing and recording no

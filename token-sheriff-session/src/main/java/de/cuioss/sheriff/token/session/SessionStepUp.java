@@ -211,7 +211,7 @@ public final class SessionStepUp {
         Instant now = clock.instant();
         // The slot is reserved before the request is built: a saturated store pushes nothing to the
         // identity provider, also when several starts arrive at once.
-        transactions.reserve(now);
+        transactions.reserve(owner, now);
         boolean stored = false;
         try {
             // The request is built, and for a pushed request sent, before anything is stored: a refused
@@ -224,7 +224,7 @@ public final class SessionStepUp {
             return StepUpStart.redirect(request.authorizationUrl());
         } finally {
             if (!stored) {
-                transactions.release();
+                transactions.release(owner);
             }
         }
     }
