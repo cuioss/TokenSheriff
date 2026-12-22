@@ -287,6 +287,26 @@ public final class ServerSessionBinding implements SessionBinding {
 
     @Override
     public Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement) {
+        return reissueUnderSessionLock(basis, replacement, null);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The record replace, the handle swap and the token write run under the session's lock, the lock a
+     * refresh's record write takes: that write compares the ID token the session holds, so it lands either
+     * before this step — and this compare-and-set then fails on the replaced record — or after it, when the
+     * session holds the new grant's ID token and the refresh writes nothing. A session ended by the failed
+     * token write is ended with the cause {@link SessionEndCause#LOGOUT}, as {@link #end} ends one.
+     */
+    @Override
+    public Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement, StoredToken tokens) {
+        Objects.requireNonNull(tokens, "tokens must not be null");
+        return reissueUnderSessionLock(basis, replacement, tokens);
+    }
+
+    private Optional<SessionHandle> reissueUnderSessionLock(ResolvedSession basis, SessionRecord replacement,
+            @Nullable StoredToken tokens) {
         Objects.requireNonNull(replacement, "replacement must not be null");
         Optional<String> internalSessionId = internalSessionIdOf(basis);
         if (internalSessionId.isEmpty()) {
@@ -294,15 +314,46 @@ public final class ServerSessionBinding implements SessionBinding {
         }
         String sessionId = internalSessionId.get();
         SessionHandle newHandle = SessionHandle.generate(secureRandom);
-        // The compare against the basis record and handle generation, the record replace and the handle swap
-        // are one step in the store: a session ended since the lookup above, a basis a later write replaced
-        // and a snapshot whose handle a later re-issue retired are neither written back nor given a handle.
-        // The swap runs under the session lock, so a token write or an end that checked the previous handle
-        // completes before the handle changes, and one that checks after it finds the previous handle retired.
-        boolean reissued = tokenCustody.underSessionLock(sessionId,
-                () -> sessionStore.reissue(sessionId, basis.sessionRecord(), basis.handleGeneration(), replacement,
-                        newHandle, clock.instant()));
-        return reissued ? Optional.of(newHandle) : Optional.empty();
+        boolean completed = false;
+        try {
+            // The compare against the basis record and handle generation, the record replace and the handle
+            // swap are one step in the store: a session ended since the lookup above, a basis a later write
+            // replaced and a snapshot whose handle a later re-issue retired are neither written back nor
+            // given a handle. The swap runs under the session lock, so a token write or an end that checked
+            // the previous handle completes before the handle changes, and one that checks after it finds
+            // the previous handle retired. A grant's tokens are written under the same lock: an end that
+            // removed the session meanwhile clears them once it takes the lock.
+            boolean reissued = tokenCustody.underSessionLock(sessionId, () -> {
+                if (!sessionStore.reissue(sessionId, basis.sessionRecord(), basis.handleGeneration(), replacement,
+                        newHandle, clock.instant())) {
+                    return false;
+                }
+                if (tokens != null) {
+                    tokenCustody.store(sessionId, tokens);
+                }
+                return true;
+            });
+            completed = true;
+            return reissued ? Optional.of(newHandle) : Optional.empty();
+        } finally {
+            if (!completed) {
+                endUnreachable(newHandle);
+            }
+        }
+    }
+
+    /**
+     * Ends the session a handle names that no caller has received: the session of a re-issue whose token
+     * write failed. A handle that names no session — the re-issue was refused before anything was written —
+     * ends nothing.
+     */
+    private void endUnreachable(SessionHandle handle) {
+        try {
+            end(handle);
+        } catch (IllegalStateException _) {
+            // The session has ended; the failed clear of its tokens is logged. The failure of the re-issue
+            // is the one the caller is owed, and it is already on its way.
+        }
     }
 
     /**

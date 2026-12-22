@@ -84,6 +84,14 @@ public final class SessionInfoView {
 
     private static final CuiLogger LOGGER = new CuiLogger(SessionInfoView.class);
 
+    /**
+     * The claims of an ID token that state who was authenticated, for whom, when and how. Only the validated
+     * ID token discloses a claim of one of these names; a {@link SessionInfoContributor} never does, also
+     * while the session's ID token does not validate.
+     */
+    public static final Set<String> PROTOCOL_CLAIMS = Set.of("iss", "sub", "aud", "exp", "iat", "nbf", "jti",
+            "auth_time", "nonce", "acr", "amr", "azp", "sid", "at_hash", "c_hash");
+
     /** The selection that answers every claim the operator allows. */
     public static final String FULL_VIEW = "*";
 
@@ -215,14 +223,16 @@ public final class SessionInfoView {
     /**
      * Collects what may be disclosed for the session before the allowlist is applied: the contributed
      * members, and over them the claims of the validated ID token, which a contributed member never
-     * replaces.
+     * replaces. A contributed member with the name of a {@link #PROTOCOL_CLAIMS protocol claim} is dropped
+     * whether or not the token validates, so what identifies the user and the authentication is never
+     * application-supplied.
      */
     private Map<String, Object> candidates(ResolvedSession session) {
         Map<String, Object> tokenClaims = tokenClaims(session);
         Map<String, Object> candidates = new LinkedHashMap<>();
         for (SessionInfoContributor contributor : contributors) {
             contributor.contribute(session).forEach((name, value) -> {
-                if (value != null && !tokenClaims.containsKey(name)) {
+                if (value != null && !PROTOCOL_CLAIMS.contains(name) && !tokenClaims.containsKey(name)) {
                     candidates.putIfAbsent(name, value);
                 }
             });

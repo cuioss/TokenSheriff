@@ -27,11 +27,15 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.session.SessionCookieBinding.BoundSession;
 import de.cuioss.sheriff.token.session.internal.StepUpTransactionStore;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -56,16 +60,22 @@ import java.util.Optional;
  * like a pending login, and is bound to the session that started it: {@link #complete} hands it out only to
  * a request whose cookie resolves to that very session, so the session cookie is the browser binding and
  * no further cookie is needed. A callback under another session takes nothing and leaves the transaction in
- * place. The transactions are bounded in total and per session.
+ * place. The transactions are bounded in total and per end-user: a user at the bound loses the oldest
+ * transaction of their own sessions, so logging in again and again fills nothing, and a start the total
+ * bound refuses is refused before the authorization request is built or pushed.
  * <p>
  * <strong>The pending action is opaque.</strong> It is stored and returned unchanged, bounded in length,
  * never parsed, never logged. It comes back with the verified values, and the consumer re-checks it itself.
  * <p>
  * <strong>Merge, never create.</strong> {@link #complete} lets the consumer redeem the code through the
- * {@link Exchange}, then verifies the returned ID token through
+ * {@link Exchange}, then checks that the returned ID token carries the {@code nonce} of this transaction's
+ * authorization request — the engine's code exchange has checked it already; the module checks it again so
+ * that a token of another flow is never merged, whatever the exchange did — and verifies it through
  * {@link StepUpResultVerifier#verify(StepUpChallenge, IdTokenContent, String, String)}: it must name the
  * session's own {@code iss} and {@code sub} and satisfy the challenge. A result for another user or issuer,
  * or one that does not meet the challenge, is refused with the engine's exception and nothing is written.
+ * The exception is the record of a refused step-up: the module logs none, and the consumer that answers the
+ * callback records it.
  * A verified result is written through {@link SessionCookieBinding#reissue}: the session keeps its identity,
  * takes the {@code acr}, {@code amr} and {@code auth_time} of the new authentication as the new ID token
  * states them — one it omits is cleared, not kept from the earlier login — with its {@code groups}, and its
@@ -96,6 +106,8 @@ public final class SessionStepUp {
      * it, then one on the record of each write that superseded the last attempt.
      */
     static final int WRITE_ATTEMPTS = 3;
+
+    private static final String NONCE_CLAIM = "nonce";
 
     private final SessionCookieBinding sessionCookieBinding;
     private final String issuer;
@@ -145,30 +157,37 @@ public final class SessionStepUp {
         this.limits = Objects.requireNonNull(limits, "limits must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.transactions = new StepUpTransactionStore<>(limits.getLifetime(), limits.getMaxTransactions(),
-                limits.getMaxTransactionsPerSession());
+                limits.getMaxTransactionsPerSubject());
     }
 
     /**
      * Begins a step-up for the session a request carries.
      *
      * @param cookieHeader  the raw request {@code Cookie} header, may be absent
-     * @param challenge     the authentication the action needs, never {@code null}
+     * @param challenge     the authentication the action needs, never {@code null}; it names
+     *                      {@code acr_values}, {@code max_age} or both
      * @param pendingAction the action that needs it, as opaque text the consumer can re-check on return,
      *                      never {@code null}; at most
      *                      {@link SessionStepUpLimits#getMaxPendingActionLength()} {@code char} units
      * @return what was found; see {@link StepUpStart.Kind}
      * @throws NullPointerException     if {@code challenge} or {@code pendingAction} is {@code null}
      * @throws IllegalArgumentException if {@code pendingAction} is longer than the limit; the message names
-     *                                  both lengths and nothing of the action
+     *                                  both lengths and nothing of the action. Also if {@code challenge}
+     *                                  constrains nothing — every session would satisfy it — or cannot be
+     *                                  evaluated: blank {@code acr_values} or a negative {@code max_age}
      * @throws de.cuioss.sheriff.token.client.pending.PendingAuthorizationStoreSaturatedException
      *                                  if the total bound of step-up transactions is reached; every
-     *                                  transaction already stored is kept
+     *                                  transaction already stored is kept, and the {@link Initiation} is
+     *                                  not called
+     * @throws IllegalStateException    if the {@link Initiation} answers a {@code state} a started step-up
+     *                                  already holds; that step-up is kept
      * @throws RuntimeException         whatever the {@link Initiation} throws — a refused pushed
      *                                  authorization request, for one; nothing is stored then
      */
     public StepUpStart begin(@Nullable String cookieHeader, StepUpChallenge challenge, String pendingAction) {
         Objects.requireNonNull(challenge, "challenge must not be null");
         Objects.requireNonNull(pendingAction, "pendingAction must not be null");
+        requireEvaluable(challenge);
         if (pendingAction.length() > limits.getMaxPendingActionLength()) {
             throw new IllegalArgumentException("pendingAction must not be longer than %s char units, but was %s"
                     .formatted(limits.getMaxPendingActionLength(), pendingAction.length()));
@@ -186,12 +205,19 @@ public final class SessionStepUp {
             LOGGER.debug("Step-up challenge already satisfied by the session: no redirect owed");
             return StepUpStart.satisfied(VerifiedStepUp.of(pendingAction, held));
         }
+        // Only sessions of the configured issuer come this far, so the subject alone names the end-user
+        // the per-user bound counts by.
+        String owner = held.sub();
+        Instant now = clock.instant();
+        // A start the store could not keep is refused before the request is built: a saturated store
+        // pushes nothing to the identity provider.
+        transactions.requireCapacity(owner, now);
         // The request is built, and for a pushed request sent, before anything is stored: a refused push
         // leaves no transaction behind.
         StepUpHandler.StepUpRequest request = Objects.requireNonNull(initiation.initiate(challenge),
                 "initiation must not return null");
-        transactions.put(request.context().state(), session.sessionReference(),
-                new Transaction(request.context(), challenge, pendingAction), clock.instant());
+        transactions.put(request.context().state(), owner, session.sessionReference(),
+                new Transaction(request.context(), challenge, pendingAction), now);
         return StepUpStart.redirect(request.authorizationUrl());
     }
 
@@ -208,8 +234,9 @@ public final class SessionStepUp {
      * @throws de.cuioss.sheriff.token.client.flow.StepUpSubjectMismatchException
      *                                 if the returned ID token names another issuer or subject than the
      *                                 session; nothing is written
-     * @throws ClientProtocolException if the returned ID token does not satisfy the challenge; nothing is
-     *                                 written
+     * @throws ClientProtocolException if the returned ID token does not carry the {@code nonce} of the
+     *                                 transaction's authorization request, or does not satisfy the
+     *                                 challenge; nothing is written
      * @throws IllegalStateException   if a claim of the returned ID token cannot be read into the session's
      *                                 record, with a message that carries no claim value, and nothing is
      *                                 written; or if the session was re-issued but clearing or writing its
@@ -235,6 +262,7 @@ public final class SessionStepUp {
         Grant grant = Objects.requireNonNull(exchange.exchange(transaction.context()),
                 "exchange must not return null");
         SessionRecord held = basis.sessionRecord();
+        requireNonceOf(transaction.context(), grant.idToken());
         stepUpResultVerifier.verify(transaction.challenge(), grant.idToken(), held.iss(), held.sub());
         for (int attempt = 1;;attempt++) {
             SessionRecord replacement = SessionRefreshCoordinator.rebuildAfterStepUp(basis.sessionRecord(),
@@ -256,6 +284,40 @@ public final class SessionStepUp {
                 return StepUpCompletion.of(StepUpCompletion.Kind.SUPERSEDED);
             }
             basis = current.get();
+        }
+    }
+
+    /**
+     * Refuses a challenge the stored-session check cannot decide. One without a constraint would be
+     * satisfied by every session, so an action whose policy entry is missing would pass without any
+     * authentication; one with blank {@code acr_values} or a negative {@code max_age} can be satisfied by
+     * none, so its step-up could never complete.
+     */
+    private static void requireEvaluable(StepUpChallenge challenge) {
+        String acrValues = challenge.acrValues();
+        Integer maxAge = challenge.maxAge();
+        if (acrValues == null && maxAge == null) {
+            throw new IllegalArgumentException("challenge must name acr_values or max_age");
+        }
+        if (acrValues != null && acrValues.isBlank()) {
+            throw new IllegalArgumentException("challenge acr_values must not be blank");
+        }
+        if (maxAge != null && maxAge < 0) {
+            throw new IllegalArgumentException("challenge max_age must not be negative");
+        }
+    }
+
+    /**
+     * Refuses an ID token that does not carry the {@code nonce} of the transaction's authorization request,
+     * compared in constant time.
+     */
+    private static void requireNonceOf(FlowContext context, IdTokenContent idToken) {
+        ClaimValue nonceClaim = idToken.getClaims().get(NONCE_CLAIM);
+        String carried = nonceClaim == null ? null : nonceClaim.getOriginalString();
+        if (carried == null || !MessageDigest.isEqual(carried.getBytes(StandardCharsets.UTF_8),
+                context.nonce().getBytes(StandardCharsets.UTF_8))) {
+            throw new ClientProtocolException(
+                    "step-up ID token does not carry the nonce of its authorization request");
         }
     }
 

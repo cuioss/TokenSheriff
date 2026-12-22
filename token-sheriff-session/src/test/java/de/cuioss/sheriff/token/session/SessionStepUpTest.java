@@ -92,7 +92,7 @@ class SessionStepUpTest {
             String cookie = seam.login();
             ResolvedSession before = resolved(cookie);
             String state = fixture.begin(cookie);
-            Grant grant = elevatedGrant();
+            Grant grant = fixture.elevatedGrant();
 
             StepUpCompletion completion = stepUp.complete(cookie, state, fixture.exchange(grant));
 
@@ -123,7 +123,7 @@ class SessionStepUpTest {
 
             stepUp.complete(cookie, state, context -> {
                 seen.add(context);
-                return elevatedGrant();
+                return fixture.elevatedGrant();
             });
 
             assertEquals(List.of(fixture.initiation.contexts.getFirst()), seen);
@@ -135,7 +135,7 @@ class SessionStepUpTest {
             String cookie = seam.login();
             StepUpChallenge acrOnly = new StepUpChallenge("acr-high", null);
             stepUp.begin(cookie, acrOnly, PENDING_ACTION);
-            Grant grant = grant(ISS, SUB, "\"acr\":\"acr-high\",\"sid\":\"sid-step-up\"");
+            Grant grant = fixture.grant(ISS, SUB, "\"acr\":\"acr-high\",\"sid\":\"sid-step-up\"");
 
             StepUpCompletion completion = stepUp.complete(cookie, fixture.initiation.lastState(),
                     fixture.exchange(grant));
@@ -190,7 +190,7 @@ class SessionStepUpTest {
         void shouldRefuseAnotherSubject() {
             String cookie = seam.login();
             String state = fixture.begin(cookie);
-            Grant mallory = grant(ISS, "sub-mallory", elevatedMembers());
+            Grant mallory = fixture.grant(ISS, "sub-mallory", elevatedMembers());
 
             assertThrows(StepUpSubjectMismatchException.class,
                     () -> stepUp.complete(cookie, state, fixture.exchange(mallory)));
@@ -198,7 +198,7 @@ class SessionStepUpTest {
             assertAll("nothing written",
                     () -> assertSessionUntouched(cookie),
                     () -> assertEquals(StepUpCompletion.Kind.UNKNOWN_TRANSACTION,
-                            stepUp.complete(cookie, state, fixture.exchange(elevatedGrant())).kind(),
+                            stepUp.complete(cookie, state, fixture.exchange(fixture.elevatedGrant())).kind(),
                             "the refused transaction is used up"),
                     () -> assertEquals(1, fixture.exchanges.get()));
         }
@@ -208,7 +208,7 @@ class SessionStepUpTest {
         void shouldRefuseAnotherIssuer() {
             String cookie = seam.login();
             String state = fixture.begin(cookie);
-            Grant otherIssuer = grant("https://other-issuer.example.com", SUB, elevatedMembers());
+            Grant otherIssuer = fixture.grant("https://other-issuer.example.com", SUB, elevatedMembers());
 
             assertThrows(StepUpSubjectMismatchException.class,
                     () -> stepUp.complete(cookie, state, fixture.exchange(otherIssuer)));
@@ -227,7 +227,7 @@ class SessionStepUpTest {
             assertEquals(1_784_800_800L, T0.getEpochSecond(), "the scripted auth_time values are relative to T0");
             String cookie = seam.login();
             String state = fixture.begin(cookie);
-            Grant insufficient = grant(ISS, SUB, members);
+            Grant insufficient = fixture.grant(ISS, SUB, members);
 
             assertThrows(ClientProtocolException.class,
                     () -> stepUp.complete(cookie, state, fixture.exchange(insufficient)));
@@ -248,7 +248,7 @@ class SessionStepUpTest {
             assertAll("failed exchange",
                     () -> assertSessionUntouched(cookie),
                     () -> assertEquals(StepUpCompletion.Kind.UNKNOWN_TRANSACTION,
-                            stepUp.complete(cookie, state, fixture.exchange(elevatedGrant())).kind()));
+                            stepUp.complete(cookie, state, fixture.exchange(fixture.elevatedGrant())).kind()));
         }
     }
 
@@ -261,13 +261,13 @@ class SessionStepUpTest {
         void shouldRefuseReplayedTransaction() {
             String cookie = seam.login();
             String state = fixture.begin(cookie);
-            StepUpCompletion first = stepUp.complete(cookie, state, fixture.exchange(elevatedGrant()));
+            StepUpCompletion first = stepUp.complete(cookie, state, fixture.exchange(fixture.elevatedGrant()));
             String newCookie = cookieHeader(first.setCookieHeaders());
             StoredToken held = seam.cookieBinding.tokens(resolved(newCookie)).orElseThrow();
 
             StepUpCompletion replayOnNewCookie = stepUp.complete(newCookie, state,
-                    fixture.exchange(grant(ISS, SUB, elevatedMembers())));
-            StepUpCompletion replayOnOldCookie = stepUp.complete(cookie, state, fixture.exchange(elevatedGrant()));
+                    fixture.exchange(fixture.grant(ISS, SUB, elevatedMembers())));
+            StepUpCompletion replayOnOldCookie = stepUp.complete(cookie, state, fixture.exchange(fixture.elevatedGrant()));
 
             assertAll("replay",
                     () -> assertEquals(StepUpCompletion.Kind.COMPLETED, first.kind()),
@@ -291,9 +291,9 @@ class SessionStepUpTest {
             seam.clock.advance(SessionStepUpLimits.DEFAULT_LIFETIME.minusSeconds(1));
 
             StepUpCompletion expired = stepUp.complete(expiredCookie, expiredState,
-                    fixture.exchange(elevatedGrant()));
+                    fixture.exchange(fixture.elevatedGrant()));
             StepUpCompletion live = stepUp.complete(liveCookie, liveState, fixture.exchange(
-                    grant(ISS, "sub-bob", "\"acr\":\"acr-high\",\"auth_time\":" + T0.plusSeconds(200).getEpochSecond())));
+                    fixture.grant(ISS, "sub-bob", "\"acr\":\"acr-high\",\"auth_time\":" + T0.plusSeconds(200).getEpochSecond())));
 
             assertAll("lifetime",
                     () -> assertEquals(StepUpCompletion.Kind.UNKNOWN_TRANSACTION, expired.kind()),
@@ -311,7 +311,7 @@ class SessionStepUpTest {
             String cookie = seam.login();
             fixture.begin(cookie);
 
-            StepUpCompletion completion = stepUp.complete(cookie, state, fixture.exchange(elevatedGrant()));
+            StepUpCompletion completion = stepUp.complete(cookie, state, fixture.exchange(fixture.elevatedGrant()));
 
             assertAll("unknown state",
                     () -> assertEquals(StepUpCompletion.Kind.UNKNOWN_TRANSACTION, completion.kind()),
@@ -327,9 +327,9 @@ class SessionStepUpTest {
             String aliceState = fixture.begin(aliceCookie);
 
             StepUpCompletion underMallory = stepUp.complete(malloryCookie, aliceState,
-                    fixture.exchange(grant(ISS, "sub-mallory", elevatedMembers())));
+                    fixture.exchange(fixture.grant(ISS, "sub-mallory", elevatedMembers())));
             StepUpCompletion underAlice = stepUp.complete(aliceCookie, aliceState,
-                    fixture.exchange(elevatedGrant()));
+                    fixture.exchange(fixture.elevatedGrant()));
 
             assertAll("session-bound transaction",
                     () -> assertEquals(StepUpCompletion.Kind.UNKNOWN_TRANSACTION, underMallory.kind()),
@@ -352,7 +352,7 @@ class SessionStepUpTest {
             String state = fixture.begin(cookie);
             seam.cookieBinding.end(cookie);
 
-            StepUpCompletion completion = stepUp.complete(cookie, state, fixture.exchange(elevatedGrant()));
+            StepUpCompletion completion = stepUp.complete(cookie, state, fixture.exchange(fixture.elevatedGrant()));
 
             assertAll("logout before the return",
                     () -> assertEquals(StepUpCompletion.Kind.NO_SESSION, completion.kind()),
@@ -372,7 +372,7 @@ class SessionStepUpTest {
                 case BACK_CHANNEL -> () -> seam.cookieBinding.endAll(new LogoutSessionSelector.BySubject(ISS, SUB));
                 default -> () -> seam.clock.advance(CookieSeamFixture.IDLE_TIMEOUT);
             };
-            Grant grant = grant(ISS, SUB, "\"acr\":\"acr-high\",\"auth_time\":"
+            Grant grant = fixture.grant(ISS, SUB, "\"acr\":\"acr-high\",\"auth_time\":"
                     + T0.plus(CookieSeamFixture.IDLE_TIMEOUT).getEpochSecond());
 
             StepUpCompletion completion = stepUp.complete(cookie, state, fixture.exchange(end, grant));

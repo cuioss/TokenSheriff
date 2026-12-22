@@ -119,12 +119,18 @@ class SessionInfoViewTest {
         void shouldAnswer401AfterEndAndExpiry() {
             String ended = login();
             String expired = login();
+            int beforeTheEnd = view().view(ended, null).status();
             fixture.cookieBinding.end(ended);
+            int afterTheEnd = view().view(ended, null).status();
+            int beforeExpiry = view().view(expired, null).status();
             fixture.clock.advance(IDLE_TIMEOUT);
+            int afterExpiry = view().view(expired, null).status();
 
             assertAll("no live session",
-                    () -> assertEquals(401, view().view(ended, null).status()),
-                    () -> assertEquals(401, view().view(expired, null).status()));
+                    () -> assertEquals(200, beforeTheEnd),
+                    () -> assertEquals(401, afterTheEnd, "ended, with its idle deadline still ahead"),
+                    () -> assertEquals(200, beforeExpiry, "the other session outlived that end"),
+                    () -> assertEquals(401, afterExpiry));
         }
 
         @ParameterizedTest(name = "[{index}] claims \"{0}\"")
@@ -282,6 +288,27 @@ class SessionInfoViewTest {
                     () -> assertFalse(claims(full).containsKey("secret_claim")),
                     () -> assertFalse(full.body().toString().contains("contributed-secret")),
                     () -> assertEquals(403, requested.status(), "nor can a request name it"));
+        }
+
+        @Test
+        @DisplayName("Should never take a protocol claim from a contributor, also while the ID token does not validate")
+        void shouldNotTakeProtocolClaimsFromContributor() {
+            String cookie = login();
+            SessionInfoClaimSource failing = _ -> {
+                throw new TokenValidationException(SecurityEventCounter.EventType.TOKEN_EXPIRED, "expired");
+            };
+            SessionInfoContributor contributor = _ -> Map.of("sub", "sub-mallory", "acr", "forged-acr", "sid",
+                    "forged-sid", "rights", List.of("read"));
+            SessionInfoView view = new SessionInfoView(fixture.cookieBinding,
+                    new SessionInfoClaimFilter(List.of("sub", "acr", "sid", "rights"), List.of()), failing,
+                    List.of(contributor), null);
+
+            SessionInfoOutcome outcome = view.view(cookie, "*");
+
+            assertAll("who was authenticated is never application-supplied",
+                    () -> assertEquals(Map.of("rights", List.of("read")), claims(outcome)),
+                    () -> assertTrue(SessionInfoView.PROTOCOL_CLAIMS.containsAll(List.of("iss", "sub", "aud",
+                            "auth_time", "acr", "amr", "sid", "nonce")), SessionInfoView.PROTOCOL_CLAIMS.toString()));
         }
 
         @Test

@@ -36,22 +36,31 @@ import java.util.Optional;
  * prefix is honoured by the browser. {@code Max-Age} is the time left until the session's absolute deadline,
  * so the browser drops the cookie when the session ends.
  * <p>
- * <strong>Reading the cookie.</strong> The header is split at each {@code ;}. The first pair whose name —
- * the text before its first {@code =}, spaces and tabs around it removed — equals the configured name
- * exactly names the session, and its value must be a handle in the one spelling
- * {@link SessionHandle#parse} accepts. A later pair of the same name is never consulted, so a second cookie
- * of that name cannot be chosen over the first. Anything else — an absent or empty header, no pair of that
- * name, a value that is no handle — names no session; nothing is thrown for what a browser sent.
+ * <strong>The name carries the {@code __Host-} prefix.</strong> A browser accepts a cookie of such a name
+ * only from the host itself, over HTTPS, with {@code Path=/} and without a {@code Domain} — so a sibling
+ * host or a plain-HTTP response cannot plant a session cookie. A name without the prefix is refused at
+ * construction.
+ * <p>
+ * <strong>Reading the cookie.</strong> The header is split at each {@code ;}. A pair whose name — the text
+ * before its first {@code =}, spaces and tabs around it removed — equals the configured name exactly names
+ * the session, and its value must be a handle in the one spelling {@link SessionHandle#parse} accepts. A
+ * header that carries the name more than once names no session: under the prefix a browser holds one
+ * cookie of the name, so a second pair was not set by this host, and no rule could tell which of the two
+ * was. Anything else — an absent or empty header, no pair of that name, a value that is no handle — names no
+ * session either; nothing is thrown for what a browser sent. The scan reads each character of the header a
+ * bounded number of times.
  * <p>
  * <strong>Writes.</strong> {@link #bind} ends the session the request's cookie names and creates the new
  * one through {@link SessionBinding#bindReplacing}; without a readable cookie it is
- * {@link SessionBinding#bind}. {@link #reissue} is {@link SessionBinding#reissue}: a compare-and-set on the
- * record and on the handle the session was resolved under, so a step-up that lost to a logout, a refresh or
- * another re-issue writes nothing. Either write then stores the grant's tokens under the new handle through
- * {@link SessionBinding#storeTokens}, which writes only while that handle names a live session. A session
- * that ended in between yields an empty result. When the token write fails, the session — which no cookie
- * reaches yet — is ended and the failure reaches the caller, so no session is left behind that holds the
- * new record without its tokens.
+ * {@link SessionBinding#bind}. It then stores the grant's tokens under the new handle through
+ * {@link SessionBinding#storeTokens}, which writes only while that handle names a live session.
+ * {@link #reissue} is {@link SessionBinding#reissue(ResolvedSession, SessionRecord, StoredToken)}: a
+ * compare-and-set on the record and on the handle the session was resolved under that writes the grant's
+ * tokens in the same step, so a step-up that lost to a logout, a refresh or another re-issue writes nothing,
+ * and a refresh in flight writes nothing onto the stepped-up record. A session that ended in between yields
+ * an empty result. When the token write fails, the session — which no cookie reaches yet — is ended, with
+ * the cause {@link SessionEndCause#LOGOUT}, and the failure reaches the caller, so no session is left
+ * behind that holds the new record without its tokens.
  * <p>
  * The binding holds a server-side index and reports {@link IdpTermination#SUPPORTED}. It holds no state of
  * its own and is thread-safe when its {@link SessionBinding} is.
@@ -67,6 +76,8 @@ public final class ServerSessionCookieBinding implements SessionCookieBinding {
     private static final String NAME_SEPARATORS = "()<>@,;:\\\"/[]?={}";
 
     private static final String CLEARED_MAX_AGE = "0";
+
+    private static final String HOST_PREFIX = "__Host-";
 
     private final SessionBinding sessionBinding;
     private final String cookieName;
@@ -87,12 +98,14 @@ public final class ServerSessionCookieBinding implements SessionCookieBinding {
      * Creates a binding.
      *
      * @param sessionBinding the handle-level binding that holds the sessions, never {@code null}
-     * @param cookieName     the name of the session cookie: a non-empty RFC 6265 token, never {@code null}
+     * @param cookieName     the name of the session cookie: an RFC 6265 token that starts with
+     *                       {@code __Host-} and continues after it, never {@code null}
      * @param sameSite       the {@code SameSite} attribute of the session cookie, never {@code null}
      * @param clock          the clock a cookie's {@code Max-Age} is computed against — the clock of
      *                       {@code sessionBinding}; never {@code null}
-     * @throws IllegalArgumentException if {@code cookieName} is empty or holds a character outside the
-     *                                  token characters of RFC 6265
+     * @throws IllegalArgumentException if {@code cookieName} is empty, holds a character outside the
+     *                                  token characters of RFC 6265, or is not a name with the
+     *                                  {@code __Host-} prefix
      */
     public ServerSessionCookieBinding(SessionBinding sessionBinding, String cookieName, SameSite sameSite,
             Clock clock) {
@@ -155,7 +168,7 @@ public final class ServerSessionCookieBinding implements SessionCookieBinding {
     @Override
     public Optional<BoundSession> reissue(ResolvedSession basis, SessionRecord replacement, StoredToken tokens) {
         Objects.requireNonNull(tokens, "tokens must not be null");
-        return sessionBinding.reissue(basis, replacement).flatMap(reissued -> bound(reissued, tokens));
+        return sessionBinding.reissue(basis, replacement, tokens).flatMap(this::boundAt);
     }
 
     @Override
@@ -194,6 +207,11 @@ public final class ServerSessionCookieBinding implements SessionCookieBinding {
         if (!storeOrEnd(handle, tokens)) {
             return Optional.empty();
         }
+        return boundAt(handle);
+    }
+
+    /** The session a handle names now, with the cookie that carries the handle; empty when it has ended. */
+    private Optional<BoundSession> boundAt(SessionHandle handle) {
         return sessionBinding.resolve(handle)
                 .map(session -> new BoundSession(session, List.of(setCookie(handle, session))));
     }
@@ -231,15 +249,16 @@ public final class ServerSessionCookieBinding implements SessionCookieBinding {
     }
 
     /**
-     * The value of the first pair of the header that carries the session cookie's name.
+     * The value of the one pair of the header that carries the session cookie's name.
      *
-     * @return the value, spaces and tabs around it removed; empty when the header is absent or holds no pair
-     *         of that name
+     * @return the value, spaces and tabs around it removed; empty when the header is absent, holds no pair
+     *         of that name, or holds more than one
      */
     private Optional<String> cookieValue(@Nullable String cookieHeader) {
         if (cookieHeader == null) {
             return Optional.empty();
         }
+        String found = null;
         int start = 0;
         int length = cookieHeader.length();
         while (start <= length) {
@@ -247,14 +266,18 @@ public final class ServerSessionCookieBinding implements SessionCookieBinding {
             if (end < 0) {
                 end = length;
             }
-            int separator = cookieHeader.indexOf('=', start);
-            if (separator >= 0 && separator < end
-                    && cookieName.equals(trimBlanks(cookieHeader, start, separator))) {
-                return Optional.of(trimBlanks(cookieHeader, separator + 1, end));
+            // Searched inside the pair only: a header of many pairs without '=' is read once, not once
+            // per pair.
+            int separator = cookieHeader.indexOf('=', start, end);
+            if (separator >= 0 && cookieName.equals(trimBlanks(cookieHeader, start, separator))) {
+                if (found != null) {
+                    return Optional.empty();
+                }
+                found = trimBlanks(cookieHeader, separator + 1, end);
             }
             start = end + 1;
         }
-        return Optional.empty();
+        return Optional.ofNullable(found);
     }
 
     /** The part of {@code text} from {@code from} to {@code to} without the spaces and tabs around it. */
@@ -285,6 +308,10 @@ public final class ServerSessionCookieBinding implements SessionCookieBinding {
                         "cookieName must be an RFC 6265 token, but holds a character that is none at index "
                                 + index);
             }
+        }
+        if (!name.startsWith(HOST_PREFIX) || name.length() == HOST_PREFIX.length()) {
+            throw new IllegalArgumentException("cookieName must start with " + HOST_PREFIX
+                    + " and continue after it");
         }
         return name;
     }

@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.session;
 
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
+import de.cuioss.sheriff.token.commons.events.SecurityEventCounter.EventType;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
@@ -169,6 +170,44 @@ class SessionInfoNativeTypesTest {
                 () -> assertEquals(Map.of(), claims(view(List.of("name")).view(tamperedCookie, "*"))),
                 () -> assertEquals(200, view(List.of("name")).view(expiredCookie, "*").status(),
                         "the session is live; the view still answers its metadata"));
+    }
+
+    @Test
+    @DisplayName("Should validate an expired ID token once, however often the view is polled")
+    void shouldValidateExpiredTokenOnce() throws Exception {
+        String expired = signedIdToken(Instant.now().minusSeconds(3600), "\"name\":\"Alice\"");
+        String cookie = fixture.login(loginRecord(), tokens("at-1", expired));
+        SessionInfoView polled = view(List.of("name"));
+        long reportedBefore = tokenValidator.getSecurityEventCounter().getCount(EventType.TOKEN_EXPIRED);
+
+        List<SessionInfoOutcome> polls = List.of(polled.view(cookie, "*"), polled.view(cookie, "*"),
+                polled.view(cookie, "*"), polled.view(cookie, "*"));
+
+        assertAll("one validation, the same answer each time",
+                () -> assertEquals(1, tokenValidator.getSecurityEventCounter().getCount(EventType.TOKEN_EXPIRED)
+                        - reportedBefore, "the validator reported the expired token once"),
+                () -> assertEquals(List.of(200, 200, 200, 200), polls.stream().map(SessionInfoOutcome::status).toList()),
+                () -> assertEquals(List.of(Map.of(), Map.of(), Map.of(), Map.of()),
+                        polls.stream().map(SessionInfoNativeTypesTest::claims).toList()));
+    }
+
+    @Test
+    @DisplayName("Should validate a token refused for another reason than expiry again each time")
+    void shouldValidateTamperedTokenEachTime() throws Exception {
+        String valid = signedIdToken(Instant.now().plusSeconds(300), "\"name\":\"Alice\"");
+        String tampered = valid.substring(0, valid.lastIndexOf('.') + 1)
+                + BASE64_URL.encodeToString(new byte[256]);
+        SessionInfoClaimSource source = SessionInfoClaimSource.validated(tokenValidator,
+                new IdTokenValidationBridge(tokenValidator));
+
+        TokenValidationException first = assertThrows(TokenValidationException.class, () -> source.claims(tampered));
+        TokenValidationException second = assertThrows(TokenValidationException.class, () -> source.claims(tampered));
+
+        assertAll("not remembered: only expiry is final",
+                () -> assertNotEquals(EventType.TOKEN_EXPIRED, first.getEventType()),
+                () -> assertEquals(first.getEventType(), second.getEventType(),
+                        "the validator's own refusal again, not the remembered expiry"),
+                () -> assertEquals("Alice", source.claims(valid).get("name")));
     }
 
     @Test

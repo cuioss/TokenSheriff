@@ -45,7 +45,7 @@ import java.util.List;
  * {@link ServerSessionBinding} with a settable clock, a recording token store and the session-ended events,
  * and the ID tokens a step-up or a view reads.
  */
-final class CookieSeamFixture {
+public final class CookieSeamFixture {
 
     static final Instant T0 = Instant.parse("2026-07-23T10:00:00Z");
     static final Duration LIFETIME = Duration.ofHours(1);
@@ -127,7 +127,7 @@ final class CookieSeamFixture {
     }
 
     /** The JSON body of an ID token of {@code sub} at {@code iss}, with {@code members} added. */
-    static String body(String iss, String sub, String members) {
+    public static String body(String iss, String sub, String members) {
         return "{\"iss\":\"" + iss + "\",\"sub\":\"" + sub + "\"" + (members.isEmpty() ? "" : "," + members) + "}";
     }
 
@@ -135,7 +135,7 @@ final class CookieSeamFixture {
      * An ID token as the validation pipeline builds it from {@code jsonBody}: the claims its default
      * mappers map, and the raw token they were mapped from.
      */
-    static IdTokenContent idToken(String jsonBody) {
+    public static IdTokenContent idToken(String jsonBody) {
         ParserConfig parserConfig = ParserConfig.builder().build();
         MapRepresentation body;
         try {

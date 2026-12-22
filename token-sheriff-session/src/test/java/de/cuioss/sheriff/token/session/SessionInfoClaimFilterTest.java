@@ -68,7 +68,10 @@ class SessionInfoClaimFilterTest {
                 () -> assertThrows(IllegalArgumentException.class,
                         () -> new SessionInfoClaimFilter(withBlank, valid)),
                 () -> assertThrows(IllegalArgumentException.class,
-                        () -> new SessionInfoClaimFilter(withBlank, withBlank)));
+                        () -> new SessionInfoClaimFilter(withBlank, withBlank)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> new SessionInfoClaimFilter(valid, List.of(blank)),
+                        "a blank name in the default view alone"));
     }
 
     @Test

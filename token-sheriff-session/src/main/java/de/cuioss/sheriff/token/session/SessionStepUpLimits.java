@@ -36,8 +36,9 @@ import java.time.Duration;
  *       can be completed</td></tr>
  *   <tr><td>{@code maxTransactions}</td><td>10,000</td><td>1 to 100,000</td><td>started step-ups held in
  *       total; at this bound a new one is refused</td></tr>
- *   <tr><td>{@code maxTransactionsPerSession}</td><td>4</td><td>1 to {@code maxTransactions}</td>
- *       <td>started step-ups one session holds; at this bound a new one drops the session's oldest</td></tr>
+ *   <tr><td>{@code maxTransactionsPerSubject}</td><td>4</td><td>1 to {@code maxTransactions}</td>
+ *       <td>started step-ups one end-user holds, over all of that user's sessions; at this bound a new one drops
+ *       that user's oldest</td></tr>
  *   <tr><td>{@code maxPendingActionLength}</td><td>2,048</td><td>1 to 65,536</td><td>the longest pending
  *       action accepted, in {@code char} units</td></tr>
  * </table>
@@ -69,8 +70,8 @@ public final class SessionStepUpLimits {
     /** The largest total bound accepted. */
     public static final int MAX_TRANSACTIONS_CEILING = 100_000;
 
-    /** The default number of step-up transactions one session holds. */
-    public static final int DEFAULT_MAX_TRANSACTIONS_PER_SESSION = 4;
+    /** The default number of step-up transactions one end-user holds. */
+    public static final int DEFAULT_MAX_TRANSACTIONS_PER_SUBJECT = 4;
 
     /** The default longest pending action, in {@code char} units. */
     public static final int DEFAULT_MAX_PENDING_ACTION_LENGTH = 2_048;
@@ -84,8 +85,8 @@ public final class SessionStepUpLimits {
     /** How many started step-ups are held in total before a new one is refused. */
     private final int maxTransactions;
 
-    /** How many started step-ups one session holds before a new one drops its oldest. */
-    private final int maxTransactionsPerSession;
+    /** How many started step-ups one end-user holds, over all sessions, before a new one drops the oldest. */
+    private final int maxTransactionsPerSubject;
 
     /** The longest pending action accepted, in {@code char} units. */
     private final int maxPendingActionLength;
@@ -95,8 +96,8 @@ public final class SessionStepUpLimits {
      *
      * @param lifetime                  the transaction lifetime, {@code null} for {@link #DEFAULT_LIFETIME}
      * @param maxTransactions           the total bound, {@code null} for {@link #DEFAULT_MAX_TRANSACTIONS}
-     * @param maxTransactionsPerSession the per-session bound, {@code null} for
-     *                                  {@link #DEFAULT_MAX_TRANSACTIONS_PER_SESSION}, or for the total bound
+     * @param maxTransactionsPerSubject the bound per end-user, {@code null} for
+     *                                  {@link #DEFAULT_MAX_TRANSACTIONS_PER_SUBJECT}, or for the total bound
      *                                  when that is smaller
      * @param maxPendingActionLength    the pending-action bound, {@code null} for
      *                                  {@link #DEFAULT_MAX_PENDING_ACTION_LENGTH}
@@ -104,7 +105,7 @@ public final class SessionStepUpLimits {
      */
     @Builder
     private SessionStepUpLimits(@Nullable Duration lifetime, @Nullable Integer maxTransactions,
-            @Nullable Integer maxTransactionsPerSession, @Nullable Integer maxPendingActionLength) {
+            @Nullable Integer maxTransactionsPerSubject, @Nullable Integer maxPendingActionLength) {
         this.lifetime = lifetime == null ? DEFAULT_LIFETIME : lifetime;
         if (this.lifetime.compareTo(MIN_LIFETIME) < 0 || this.lifetime.compareTo(MAX_LIFETIME) > 0) {
             throw new IllegalArgumentException("lifetime must lie between %s and %s, but was %s"
@@ -113,18 +114,18 @@ public final class SessionStepUpLimits {
         this.maxTransactions = requireInRange(
                 maxTransactions == null ? DEFAULT_MAX_TRANSACTIONS : maxTransactions,
                 MAX_TRANSACTIONS_CEILING, "maxTransactions");
-        this.maxTransactionsPerSession = requireInRange(
-                maxTransactionsPerSession == null
-                        ? Math.min(DEFAULT_MAX_TRANSACTIONS_PER_SESSION, this.maxTransactions)
-                        : maxTransactionsPerSession,
-                this.maxTransactions, "maxTransactionsPerSession");
+        this.maxTransactionsPerSubject = requireInRange(
+                maxTransactionsPerSubject == null
+                        ? Math.min(DEFAULT_MAX_TRANSACTIONS_PER_SUBJECT, this.maxTransactions)
+                        : maxTransactionsPerSubject,
+                this.maxTransactions, "maxTransactionsPerSubject");
         this.maxPendingActionLength = requireInRange(
                 maxPendingActionLength == null ? DEFAULT_MAX_PENDING_ACTION_LENGTH : maxPendingActionLength,
                 MAX_PENDING_ACTION_LENGTH_CEILING, "maxPendingActionLength");
     }
 
     /**
-     * @return the limits with every default: 5 minutes, 10,000 transactions in total, 4 per session and a
+     * @return the limits with every default: 5 minutes, 10,000 transactions in total, 4 per end-user and a
      *         pending action of at most 2,048 {@code char} units
      */
     public static SessionStepUpLimits defaults() {

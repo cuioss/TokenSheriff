@@ -54,8 +54,15 @@ public interface SessionInfoClaimSource {
      * The shipped projection: the ID token is validated through the client engine's bridge — signature,
      * {@code iss}, {@code aud}, {@code exp} and {@code iat}, without a {@code nonce}, which a token read
      * back from the session has no flow to compare against — and its claims are then read through
-     * {@link TokenValidator#getRawClaims}, the validator's own bounded parser. Nothing is cached: every
-     * call validates and decodes again.
+     * {@link TokenValidator#getRawClaims}, the validator's own bounded parser. No claim is cached: every
+     * call for a token that can still validate validates and decodes again.
+     * <p>
+     * <strong>An expired token is validated once.</strong> A session outlives its ID token, and a page that
+     * polls the view would otherwise have the validator report the same expired token — a warning and a
+     * counted security event — on every poll. The projection therefore remembers the SHA-256 digest of a
+     * token the validator refused as expired, for up to {@value ValidatedIdTokenClaims#REMEMBERED_EXPIRED_TOKENS} tokens, and
+     * refuses such a token again without validating it. Expiry is final, so the answer cannot change; a
+     * token refused for another reason is validated again each time.
      *
      * @param tokenValidator          the validator whose native-claims view is read, never {@code null}
      * @param idTokenValidationBridge the client engine's ID-token bridge over that validator, never
@@ -67,6 +74,6 @@ public interface SessionInfoClaimSource {
             IdTokenValidationBridge idTokenValidationBridge) {
         Objects.requireNonNull(tokenValidator, "tokenValidator must not be null");
         Objects.requireNonNull(idTokenValidationBridge, "idTokenValidationBridge must not be null");
-        return idToken -> tokenValidator.getRawClaims(idTokenValidationBridge.validateRefreshedIdToken(idToken));
+        return new ValidatedIdTokenClaims(tokenValidator, idTokenValidationBridge);
     }
 }

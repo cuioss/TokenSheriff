@@ -19,7 +19,6 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector;
 import de.cuioss.sheriff.token.session.SessionStepUp.Grant;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -28,8 +27,6 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static de.cuioss.sheriff.token.session.CookieSeamFixture.*;
-import static de.cuioss.sheriff.token.session.StepUpFixture.elevatedGrant;
-import static de.cuioss.sheriff.token.session.StepUpFixture.grant;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -62,7 +59,7 @@ class SessionStepUpSupersededTest {
         ResolvedSession basis = resolved(cookie);
         Runnable refresh = () -> assertEquals(PersistOutcome.WRITTEN,
                 seam.sessionBinding.persist(basis, refreshed("sid-refreshed", "g-refreshed")));
-        Grant grant = grant(ISS, SUB, "\"acr\":\"acr-high\",\"auth_time\":" + T0.getEpochSecond());
+        Grant grant = fixture.grant(ISS, SUB, "\"acr\":\"acr-high\",\"auth_time\":" + T0.getEpochSecond());
 
         StepUpCompletion completion = fixture.stepUp.complete(cookie, state, fixture.exchange(refresh, grant));
 
@@ -93,7 +90,7 @@ class SessionStepUpSupersededTest {
         stepUp.begin(cookie, StepUpFixture.CHALLENGE, StepUpFixture.PENDING_ACTION);
 
         StepUpCompletion completion = stepUp.complete(cookie, fixture.initiation.lastState(),
-                fixture.exchange(elevatedGrant()));
+                fixture.exchange(fixture.elevatedGrant()));
 
         assertAll("bounded attempts",
                 () -> assertEquals(StepUpCompletion.Kind.SUPERSEDED, completion.kind()),
@@ -114,7 +111,7 @@ class SessionStepUpSupersededTest {
                 CookieSeamFixture.tokens("at-other", null)).isPresent());
 
         StepUpCompletion completion = fixture.stepUp.complete(cookie, state,
-                fixture.exchange(otherReissue, elevatedGrant()));
+                fixture.exchange(otherReissue, fixture.elevatedGrant()));
 
         assertAll("the presented cookie names no session any more",
                 () -> assertEquals(StepUpCompletion.Kind.SESSION_GONE, completion.kind()),
@@ -143,66 +140,5 @@ class SessionStepUpSupersededTest {
                 () -> assertEquals("at-newer", held.orElseThrow().accessToken(), "the bundle held now"),
                 () -> assertTrue(ofEnded.isEmpty()),
                 () -> assertTrue(ofExpired.isEmpty(), "an expired session hands out no token"));
-    }
-
-    /** A cookie binding that hands every call to another one, for a test to override a single operation. */
-    private static class DelegatingCookieBinding implements SessionCookieBinding {
-
-        private final SessionCookieBinding delegate;
-
-        DelegatingCookieBinding(SessionCookieBinding delegate) {
-            this.delegate = delegate;
-        }
-
-        @Override
-        public Optional<BoundSession> bind(@Nullable String cookieHeader, SessionRecord sessionRecord,
-                StoredToken tokens) {
-            return delegate.bind(cookieHeader, sessionRecord, tokens);
-        }
-
-        @Override
-        public Optional<ResolvedSession> resolve(@Nullable String cookieHeader) {
-            return delegate.resolve(cookieHeader);
-        }
-
-        @Override
-        public List<String> recordAccess(@Nullable String cookieHeader) {
-            return delegate.recordAccess(cookieHeader);
-        }
-
-        @Override
-        public PersistResult persist(ResolvedSession basis, SessionRecord replacement) {
-            return delegate.persist(basis, replacement);
-        }
-
-        @Override
-        public Optional<BoundSession> reissue(ResolvedSession basis, SessionRecord replacement, StoredToken tokens) {
-            return delegate.reissue(basis, replacement, tokens);
-        }
-
-        @Override
-        public Optional<StoredToken> tokens(ResolvedSession session) {
-            return delegate.tokens(session);
-        }
-
-        @Override
-        public Optional<StoredToken> end(@Nullable String cookieHeader) {
-            return delegate.end(cookieHeader);
-        }
-
-        @Override
-        public int endAll(LogoutSessionSelector selector) {
-            return delegate.endAll(selector);
-        }
-
-        @Override
-        public IdpTermination idpTermination() {
-            return delegate.idpTermination();
-        }
-
-        @Override
-        public List<String> clearingSetCookieHeaders() {
-            return delegate.clearingSetCookieHeaders();
-        }
     }
 }

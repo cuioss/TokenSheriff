@@ -38,6 +38,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static de.cuioss.sheriff.token.session.CookieSeamFixture.*;
 import static de.cuioss.sheriff.token.session.StepUpFixture.*;
@@ -95,21 +96,28 @@ class SessionStepUpGuardsTest {
         }
 
         @Test
-        @DisplayName("Should store nothing when the initiation fails")
-        void shouldStoreNothingWhenInitiationFails() {
+        @DisplayName("Should surface a failed initiation and leave the bound of started step-ups untouched")
+        void shouldSurfaceFailedInitiation() {
             String cookie = seam.login();
-            List<FlowContext> minted = new ArrayList<>();
-            Initiation failing = challenge -> {
-                minted.add(FlowContext.create("https://rp.example.com/callback"));
-                throw new IllegalStateException("pushed authorization request refused");
+            AtomicInteger calls = new AtomicInteger();
+            Initiation failingOnce = challenge -> {
+                if (calls.incrementAndGet() == 1) {
+                    throw new IllegalStateException("pushed authorization request refused");
+                }
+                return fixture.initiation.initiate(challenge);
             };
-            SessionStepUp failingStepUp = new SessionStepUp(seam.cookieBinding, ISS, failing,
-                    new StepUpResultVerifier(seam.clock, Duration.ZERO), SessionStepUpLimits.defaults(), seam.clock);
+            SessionStepUp oneSlot = new SessionStepUp(seam.cookieBinding, ISS, failingOnce,
+                    new StepUpResultVerifier(seam.clock, Duration.ZERO),
+                    SessionStepUpLimits.builder().maxTransactions(1).build(), seam.clock);
 
-            assertThrows(IllegalStateException.class, () -> failingStepUp.begin(cookie, CHALLENGE, PENDING_ACTION));
+            IllegalStateException failure = assertThrows(IllegalStateException.class,
+                    () -> oneSlot.begin(cookie, CHALLENGE, PENDING_ACTION));
+            StepUpStart afterwards = oneSlot.begin(cookie, CHALLENGE, PENDING_ACTION);
 
-            assertEquals(StepUpCompletion.Kind.UNKNOWN_TRANSACTION, failingStepUp.complete(cookie,
-                    minted.getFirst().state(), fixture.exchange(elevatedGrant())).kind());
+            assertAll("a failed initiation",
+                    () -> assertEquals("pushed authorization request refused", failure.getMessage()),
+                    () -> assertEquals(StepUpStart.Kind.REDIRECT, afterwards.kind(),
+                            "the failed start took none of the one slot"));
         }
 
         @Test
@@ -120,7 +128,7 @@ class SessionStepUpGuardsTest {
             stepUp.begin(cookie, CHALLENGE, action);
 
             StepUpCompletion completion = stepUp.complete(cookie, fixture.initiation.lastState(),
-                    fixture.exchange(elevatedGrant()));
+                    fixture.exchange(fixture.elevatedGrant()));
 
             assertEquals(action, completion.verified().pendingAction());
         }
@@ -150,7 +158,7 @@ class SessionStepUpGuardsTest {
             String cookie = seam.login();
             StepUpStart start = stepUp.begin(cookie, CHALLENGE, PENDING_ACTION);
             String state = fixture.initiation.lastState();
-            Grant grant = elevatedGrant();
+            Grant grant = fixture.elevatedGrant();
             StepUpCompletion completion = stepUp.complete(cookie, state, fixture.exchange(grant));
 
             assertAll("redaction",
@@ -166,10 +174,10 @@ class SessionStepUpGuardsTest {
     class Bounds {
 
         @Test
-        @DisplayName("Should drop a session's own oldest transaction at its bound, and no other session's")
+        @DisplayName("Should drop a user's own oldest transaction at the bound, and no other user's")
         void shouldEvictOwnOldest() {
             StepUpFixture bounded = new StepUpFixture(SessionStepUpLimits.builder()
-                    .maxTransactionsPerSession(2).build());
+                    .maxTransactionsPerSubject(2).build());
             String aliceCookie = bounded.seam.login();
             String bobCookie = bounded.seam.login(loginRecord("sub-bob"), tokens("at-bob", null));
             String bobState = bounded.begin(bobCookie);
@@ -177,22 +185,29 @@ class SessionStepUpGuardsTest {
             String aliceSecond = bounded.begin(aliceCookie);
             String aliceThird = bounded.begin(aliceCookie);
 
+            StepUpCompletion oldest = bounded.stepUp.complete(aliceCookie, aliceFirst,
+                    bounded.exchange(bounded.grantFor(aliceFirst, ISS, SUB, elevatedMembers())));
+            StepUpCompletion otherUser = bounded.stepUp.complete(bobCookie, bobState,
+                    bounded.exchange(bounded.grantFor(bobState, ISS, "sub-bob", elevatedMembers())));
+            StepUpCompletion second = bounded.stepUp.complete(aliceCookie, aliceSecond,
+                    bounded.exchange(bounded.grantFor(aliceSecond, ISS, SUB, elevatedMembers())));
+            StepUpCompletion third = bounded.stepUp.complete(cookieHeader(second.setCookieHeaders()), aliceThird,
+                    bounded.exchange(bounded.grantFor(aliceThird, ISS, SUB, elevatedMembers())));
+
             assertAll("own-oldest eviction",
-                    () -> assertEquals(StepUpCompletion.Kind.UNKNOWN_TRANSACTION, bounded.stepUp.complete(aliceCookie,
-                            aliceFirst, bounded.exchange(elevatedGrant())).kind(), "the oldest was dropped"),
-                    () -> assertEquals(StepUpCompletion.Kind.COMPLETED, bounded.stepUp.complete(bobCookie, bobState,
-                            bounded.exchange(StepUpFixture.grant(ISS, "sub-bob", StepUpFixture.elevatedMembers())))
-                            .kind(), "another session's transaction was kept"),
-                    () -> assertEquals(StepUpCompletion.Kind.COMPLETED, bounded.stepUp.complete(aliceCookie,
-                            aliceThird, bounded.exchange(elevatedGrant())).kind()),
-                    () -> assertNotEquals(aliceSecond, aliceThird));
+                    () -> assertEquals(StepUpCompletion.Kind.UNKNOWN_TRANSACTION, oldest.kind(),
+                            "the oldest was dropped"),
+                    () -> assertEquals(StepUpCompletion.Kind.COMPLETED, otherUser.kind(),
+                            "another user's transaction was kept"),
+                    () -> assertEquals(StepUpCompletion.Kind.COMPLETED, second.kind(), "the second was kept"),
+                    () -> assertEquals(StepUpCompletion.Kind.COMPLETED, third.kind(), "the newest was stored"));
         }
 
         @Test
         @DisplayName("Should refuse a new step-up at the total bound and keep those already started")
         void shouldRefuseAtTotalBound() {
             StepUpFixture bounded = new StepUpFixture(SessionStepUpLimits.builder()
-                    .maxTransactions(2).maxTransactionsPerSession(1).build());
+                    .maxTransactions(2).maxTransactionsPerSubject(1).build());
             String aliceCookie = bounded.seam.login();
             String bobCookie = bounded.seam.login(loginRecord("sub-bob"), tokens("at-bob", null));
             String carolCookie = bounded.seam.login(loginRecord("sub-carol"), tokens("at-carol", null));
@@ -202,8 +217,12 @@ class SessionStepUpGuardsTest {
             assertThrows(PendingAuthorizationStoreSaturatedException.class,
                     () -> bounded.stepUp.begin(carolCookie, CHALLENGE, PENDING_ACTION));
 
-            assertEquals(StepUpCompletion.Kind.COMPLETED, bounded.stepUp.complete(aliceCookie, aliceState,
-                    bounded.exchange(elevatedGrant())).kind(), "a started step-up survives the refusal");
+            assertAll("refused at the total bound",
+                    () -> assertEquals(2, bounded.initiation.challenges.size(),
+                            "no authorization request was built or pushed for the refused start"),
+                    () -> assertEquals(StepUpCompletion.Kind.COMPLETED, bounded.stepUp.complete(aliceCookie,
+                            aliceState, bounded.exchange(bounded.grantFor(aliceState, ISS, SUB, elevatedMembers())))
+                            .kind(), "a started step-up survives the refusal"));
         }
 
         @Test
@@ -349,7 +368,7 @@ class SessionStepUpGuardsTest {
         @Test
         @DisplayName("Should refuse a grant whose bundle does not carry the verified ID token")
         void shouldRefuseGrantWithAnotherIdToken() {
-            Grant grant = elevatedGrant();
+            Grant grant = fixture.elevatedGrant();
             StoredToken otherIdToken = tokens("at-1", "another-id-token");
             StoredToken noIdToken = tokens("at-1", null);
 
@@ -368,7 +387,7 @@ class SessionStepUpGuardsTest {
 
             StepUpStart start = defaults.begin(cookie, new StepUpChallenge("acr-high", null), PENDING_ACTION);
             StepUpCompletion completion = defaults.complete(cookie, fixture.initiation.lastState(),
-                    fixture.exchange(StepUpFixture.grant(ISS, SUB, "\"acr\":\"acr-high\"")));
+                    fixture.exchange(fixture.grant(ISS, SUB, "\"acr\":\"acr-high\"")));
 
             assertAll("defaults",
                     () -> assertEquals(StepUpStart.Kind.REDIRECT, start.kind()),

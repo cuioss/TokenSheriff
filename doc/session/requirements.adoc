@@ -354,7 +354,14 @@ session and MUST NOT create a session for it. It works on the cookie-level seam
 (xref:#SESSION-9[SESSION-9]) in two calls: `begin(cookieHeader, challenge, pendingAction)` when the
 consumer finds that an action needs an authentication the session may not have, and
 `complete(cookieHeader, state, exchange)` when the browser returns from the identity provider. A challenge
-is the engine's `StepUpChallenge`: `acr_values`, `max_age`, or both (RFC 9470).
+is the engine's `StepUpChallenge`: `acr_values`, `max_age`, or both (RFC 9470). A challenge that names
+neither, one whose `acr_values` is blank and one whose `max_age` is negative MUST be refused with an
+`IllegalArgumentException` before anything else happens: the first would be satisfied by every session,
+the others by none.
+
+*Precondition.* `begin` changes state on behalf of the request's session. The consumer MUST have passed
+the request through its own cross-site check (ADR-0033 Q8) before it calls `begin`; the module checks no
+`Origin` header and no anti-CSRF token.
 
 *Start.* `begin` MUST answer `NO_SESSION` for a request without a live session and `OTHER_ISSUER` for a
 session that another issuer than the configured one established; neither stores anything or starts a
@@ -365,8 +372,10 @@ session's values, and stores nothing. Otherwise the authorization request MUST b
 engine's `StepUpHandler` and the answer is `REDIRECT` with the authorization address. Two forms are
 shipped: `Initiation.frontChannel` calls `StepUpHandler.initiate`, and `Initiation.pushed` calls
 `StepUpHandler.initiatePushed` (PAR, RFC 9126). A consumer whose login uses PAR MUST use the pushed form;
-there is no fallback from the pushed form to the front channel. The request is started before the
-transaction is stored, so a refused start leaves no transaction behind.
+there is no fallback from the pushed form to the front channel. A start the store of transactions could
+not keep is refused before the request is started, so a full store sends nothing to the identity
+provider; and the request is started before the transaction is stored, so a start the identity provider
+refuses leaves no transaction behind.
 
 *Transaction.* A started step-up is kept as a transaction that holds the engine's `FlowContext`, the
 challenge and the pending action. A transaction MUST be:
@@ -380,10 +389,15 @@ challenge and the pending action. A transaction MUST be:
   started it. A callback under another session takes nothing and leaves the transaction in place, so a
   party that learned a `state` can neither complete nor use up another session's step-up. The session
   cookie is the browser binding; the step-up sets no cookie of its own;
-* *bounded in number* — 10,000 transactions in total by default (at most 100,000) and 4 per session. A
-  session at its bound loses its own oldest transaction. At the total bound, expired transactions are
-  dropped first; a store still full refuses the start with the engine's
-  `PendingAuthorizationStoreSaturatedException` and keeps every transaction already stored.
+* *bounded in number* — 10,000 transactions in total by default (at most 100,000) and 4 per end-user,
+  counted by the session's `sub` over all sessions of that user. A user at that bound loses their own
+  oldest transaction, never another user's, so a user who logs in again and again holds no more than
+  one who logged in once. At the total bound, expired transactions are dropped first; a store still full
+  refuses the start with the engine's `PendingAuthorizationStoreSaturatedException` and keeps every
+  transaction already stored;
+* *stored once* — a `state` a live transaction is stored under is not stored again: the start is refused
+  with an `IllegalStateException` and the stored transaction is kept. The engine draws `state` at random,
+  so this is reached only by an `Initiation` that repeats one.
 
 The store is keyed by the SHA-256 digest of the request's `state` and lives in the memory of one process,
 like the session store (ADR-0033 Q7).
@@ -403,24 +417,36 @@ transaction's `FlowContext`. The consumer runs the engine's code exchange, which
 response's `iss`, PKCE and the ID token's `nonce`, and returns the validated ID token with the token bundle
 of the grant; a bundle that does not carry that ID token is refused.
 
+The module MUST NOT rely on the consumer's exchange for the tie between the grant and the transaction: it
+compares the ID token's `nonce` with the `nonce` of the transaction's `FlowContext` itself, in constant
+time, and refuses a token without that `nonce` with `ClientProtocolException`. A validated ID token of
+another flow — the session's own login token, for one — is therefore not merged.
+
 The result MUST be verified through `StepUpResultVerifier.verify(challenge, idToken, iss, sub)` with the
 session's own `iss` and `sub`. A result for another issuer or subject is refused with
 `StepUpSubjectMismatchException` (xref:../client/requirements.adoc#CLIENT-34[CLIENT-34]); a result that
 does not satisfy the challenge with `ClientProtocolException`. After a refusal, and after an exchange that
-throws, nothing is written, the transaction is used up and the refused tokens are not stored. The module
-revokes nothing: the consumer holds the refused grant and may revoke it.
+throws, nothing is written, the transaction is used up and the refused tokens are not stored. The exception
+is the only record of a refusal: the module writes no log record for it and counts no event, so a consumer
+that audits refused step-ups does so where it catches the exception. The module revokes nothing: the
+consumer holds the refused grant and may revoke it, and it holds the tokens a completed step-up replaced
+the same way.
 
 *Write.* A verified result MUST be written through `SessionCookieBinding.reissue`
 (xref:#SESSION-3[SESSION-3]): the session keeps its identity and its absolute deadline; its record takes
 `acr`, `amr` and `auth_time` from the new ID token as one set — a claim the token omits is cleared, not
 kept from the earlier authentication — with the token's `groups`, and its `sid` when it carries one; its
 tokens become those of the step-up's grant; and its cookie is re-issued, so the previous cookie names no
-session. The answer is `COMPLETED` with the `VerifiedStepUp` and the `Set-Cookie` values.
+session. Record, cookie and tokens are replaced in one step: a refresh that was in flight on the previous
+tokens finds them gone and writes nothing onto the stepped-up record. The answer is `COMPLETED` with the
+`VerifiedStepUp` and the `Set-Cookie` values.
 
 *A logout during the step-up wins.* The write is a compare-and-set that never creates a session. When it
 writes nothing, `complete` resolves the callback's cookie again. No session, or another session than the
 one the callback began under, is `SESSION_GONE`: the session ended, or another re-issue retired the
-cookie, and nothing is written. The same session with a record another write replaced meanwhile — a
+cookie — a second step-up of the same session that completed first, for one — and nothing is written. The
+caller MUST NOT clear the cookie on `SESSION_GONE` alone: the browser may already hold the cookie the other
+completion answered. The same session with a record another write replaced meanwhile — a
 refresh, for one — takes the step-up on that record; at most three writes are attempted, then the answer
 is `SUPERSEDED` and the session lives on as the other writes left it.
 
@@ -463,7 +489,8 @@ for it, possibly none.
 
 | `reissue(basis, replacement, tokens)`
 | The write of a step-up: replaces record and tokens and re-issues what the browser holds, never creates.
-Empty when the implementation observed that the session ended or is no longer the one resolved.
+Empty when the implementation observed that the session ended or is no longer the one resolved. Where the
+implementation holds the session server-side, record and tokens are replaced in one step.
 
 | `tokens(session)`
 | The token bundle a live session holds, for the server-side caller. Never sent to the browser.
@@ -491,22 +518,26 @@ so a back-channel logout endpoint above it answers `404` instead of reporting an
 *Server mode.* `ServerSessionCookieBinding` MUST be layered over a `SessionBinding` and hold no session
 state of its own. Its cookie carries the session handle and nothing else:
 
-* *Name and attributes.* The name is `__Host-sheriff-session` by default and configurable; a name that is
-  not an RFC 6265 token is refused at construction. Every value is `Path=/; Secure; HttpOnly` with
+* *Name and attributes.* The name is `__Host-sheriff-session` by default and configurable. It MUST start
+  with `__Host-` and continue after it, and be an RFC 6265 token; any other name is refused at
+  construction. The prefix makes a browser accept the cookie only from a secure origin, for that host
+  alone and with `Path=/`, so a sibling host cannot plant one. Every value is `Path=/; Secure; HttpOnly` with
   `SameSite=Lax` by default and `SameSite=Strict` on request; `None` is not offered (ADR-0033 Q4).
   `Max-Age` is the time left until the session's absolute deadline. The clearing value is the same cookie,
   empty, with `Max-Age=0`.
-* *Reading.* The header is split at each `;`. The first pair whose name equals the configured name
-  exactly names the session, and its value must be a handle in the one spelling `SessionHandle.parse`
-  accepts. A later pair of the same name MUST NOT be consulted, so a second cookie of that name is never
-  chosen over the first. An absent or malformed header, and a value that is no handle, name no session;
-  nothing is thrown for what a browser sent.
-* *Writes.* `bind` is `SessionBinding.bindReplacing` for a readable cookie and `bind` otherwise; `reissue`
-  is `SessionBinding.reissue`, the compare-and-set on record and handle generation. Either then stores the
-  grant's tokens under the new handle through `storeTokens`, which writes only while that handle names a
-  live session. A session that ended in between yields an empty result. When the token write throws, the
-  session, which no cookie reaches yet, is ended and the failure propagates. `persist` and `recordAccess`
-  need no cookie in server mode and return none.
+* *Reading.* The header is split at each `;`, in one pass whose cost is linear in the header's length. The
+  pair whose name equals the configured name exactly names the session, and its value must be a handle in
+  the one spelling `SessionHandle.parse` accepts. A header that carries the name more than once names
+  no session: the binding MUST NOT choose between two cookies of its name. An absent or malformed header,
+  and a value that is no handle, name no session; nothing is thrown for what a browser sent.
+* *Writes.* `bind` is `SessionBinding.bindReplacing` for a readable cookie and `bind` otherwise, and then
+  stores the grant's tokens under the new handle through `storeTokens`, which writes only while that handle
+  names a live session; a session that ended in between yields an empty result. `reissue` is
+  `SessionBinding.reissue(basis, replacement, tokens)`: the compare-and-set on record and handle generation
+  and the write of the tokens, in one step under the session's lock (xref:#SESSION-3[SESSION-3]). When a
+  token write throws, the session, which no cookie reaches yet, is ended — its end is published with the
+  cause `LOGOUT` — and the failure propagates. `persist` and `recordAccess` need no cookie in server mode
+  and return none.
 * *Capability.* It reports `SUPPORTED` and ends the selected sessions through `SessionBinding.endAll`.
 
 `SessionRefreshCoordinator` and `SessionLogout` stay on the handle-level seam, which is server mode's own;
@@ -518,9 +549,16 @@ only it holds, and recognises its own snapshots through `ResolvedSession.isResol
 `ServerSessionBinding` hands its snapshots a private token, so no caller can build a snapshot it would
 take for its own.
 
+A binding without a store has nothing to look a snapshot up in when it returns as the basis of `persist`,
+`reissue` or `tokens`. `ResolvedSession.of` therefore takes an optional state object of the binding's own
+— what it unsealed from the cookie — and `ResolvedSession.bindingState(token, type)` returns it to the
+holder of the binding's token only. The state is not part of the snapshot's `toString`.
+
 *The sealed-cookie binding stays in API Sheriff* (ADR-0033 Q6) and implements `SessionCookieBinding`
-there. The seam carries everything the step-up and the session-info view need, so no cookie-mode code is
-needed in this module: the cookie-mode follow-up is recorded as not needed
+there. This seam is what keeps API Sheriff's cookie mode possible: the step-up and the session-info view
+run unchanged over a binding that holds nothing but a key, which `SessionCookieBindingSpiTest` shows with
+such a binding written outside the module. No cookie-mode code is needed in this module: the cookie-mode
+follow-up is recorded as not needed
 (xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc#follow-up-cookie-seam[ADR-0033, follow-up of 2026-12-22]).
 
 * Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q4 and Q6.
@@ -573,12 +611,22 @@ an object an object. The view parses no token and caches no claim. When the sess
 its token does not validate — it has expired, for one — the view discloses no claim of it and still
 answers `200`: the session is live, and the view is also the logged-in sentinel.
 
+*An expired ID token is validated once.* The view is polled, and a session commonly outlives its ID token.
+The validator reports each refused token at `WARN` and counts it, so `SessionInfoClaimSource.validated`
+MUST remember an ID token the validator refused as expired — by its SHA-256 digest, for at most 10,000
+tokens — and answer for it without calling the validator again. Only expiry is remembered, because it is
+final; a token refused for another reason is validated again at the next view.
+
 *Contributors.* An application adds its own members — rights, a pseudonym, a first-login flag — through
 the framework-neutral `SessionInfoContributor` SPI, which is given the resolved session and no token.
 Contributed members appear in `claims` under the same allowlist and the same selection as a token claim:
 a contributor MUST NOT be able to widen the allowlist. A contributed member with the name of a claim the
-validated ID token holds is dropped, so a contributor cannot replace a validated claim; of two
-contributors offering the same name, the first is kept. What a contributor throws leaves the view
+validated ID token holds is dropped, so a contributor cannot replace a validated claim. A contributed
+member with the name of a protocol claim — `iss`, `sub`, `aud`, `exp`, `iat`, `nbf`, `jti`, `auth_time`,
+`nonce`, `acr`, `amr`, `azp`, `sid`, `at_hash`, `c_hash` (`SessionInfoView.PROTOCOL_CLAIMS`) — is dropped
+whether or not the token validated, so who was authenticated, and how, is never application-supplied. For
+any other name a contributor's member stands in while the ID token does not validate; an operator who
+allows such a name accepts that. Of two contributors offering the same name, the first is kept. What a contributor throws leaves the view
 unanswered and reaches the caller.
 
 *Session metadata.* `session` MUST hold `expires_at`, the absolute deadline, and, when the session's

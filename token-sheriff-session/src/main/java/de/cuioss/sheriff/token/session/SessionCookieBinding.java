@@ -35,7 +35,9 @@ import java.util.Optional;
  * {@code SESSION-10}) are written once above it. The module ships the server-mode implementation,
  * {@link ServerSessionCookieBinding}, layered over a {@link SessionBinding}; a sealed-cookie binding stays
  * with the consumer that needs it and implements this interface, building its snapshots through
- * {@link ResolvedSession#of}.
+ * {@link ResolvedSession#of}. A binding that keeps no store attaches what it unsealed from the cookie as
+ * the snapshot's binding state and reads it back through {@link ResolvedSession#bindingState} when the
+ * snapshot returns as the basis of {@link #persist}, {@link #reissue} or {@link #tokens}.
  * <p>
  * <strong>One creating write.</strong> {@link #bind} is the only operation that creates a session.
  * {@link #persist} and {@link #reissue} update a session that already exists and never create one: an

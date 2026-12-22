@@ -99,25 +99,25 @@ class ServerSessionCookieBindingTest {
         @Test
         @DisplayName("Should emit SameSite=Strict and a configured cookie name when asked to")
         void shouldHonourNameAndSameSite() {
-            ServerSessionCookieBinding strict = new ServerSessionCookieBinding(fixture.sessionBinding, "sid",
-                    SameSite.STRICT, fixture.clock);
+            ServerSessionCookieBinding strict = new ServerSessionCookieBinding(fixture.sessionBinding,
+                    "__Host-sid", SameSite.STRICT, fixture.clock);
 
             BoundSession bound = strict.bind(null, loginRecord(), tokens("at-1", null)).orElseThrow();
             String setCookie = bound.setCookieHeaders().getFirst();
 
             assertAll("configured cookie",
-                    () -> assertTrue(setCookie.startsWith("sid="), setCookie),
+                    () -> assertTrue(setCookie.startsWith("__Host-sid="), setCookie),
                     () -> assertTrue(setCookie.endsWith("; Max-Age=3600; Path=/; Secure; HttpOnly; SameSite=Strict"),
                             setCookie),
                     () -> assertTrue(strict.resolve(cookieHeader(bound)).isPresent()),
                     () -> assertTrue(binding.resolve(cookieHeader(bound)).isEmpty(),
                             "the default-named binding reads no cookie of another name"),
-                    () -> assertEquals(List.of("sid=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict"),
+                    () -> assertEquals(List.of("__Host-sid=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict"),
                             strict.clearingSetCookieHeaders()));
         }
 
         @Test
-        @DisplayName("Should use the default name, SameSite=Lax and the system clock without configuration")
+        @DisplayName("Should use the default name and SameSite=Lax without configuration")
         void shouldApplyDefaults() {
             ServerSessionCookieBinding defaults = new ServerSessionCookieBinding(
                     new CookieSeamFixture().sessionBinding);
@@ -286,24 +286,29 @@ class ServerSessionCookieBindingTest {
         }
 
         @Test
-        @DisplayName("Should let the first cookie of the name decide and never fall back to a later one")
-        void shouldLetFirstCookieOfTheNameDecide() {
+        @DisplayName("Should name no session when the header carries the session cookie more than once")
+        void shouldRefuseDuplicateSessionCookie() {
             String aliceCookie = fixture.login();
             String bobCookie = fixture.login(loginRecord("sub-bob"), tokens("at-bob", null));
 
-            assertAll("first pair wins",
-                    () -> assertEquals(SUB, binding.resolve(aliceCookie + "; " + bobCookie)
-                            .orElseThrow().sessionRecord().sub()),
-                    () -> assertEquals("sub-bob", binding.resolve(bobCookie + "; " + aliceCookie)
-                            .orElseThrow().sessionRecord().sub()),
+            assertAll("a second cookie of the name was not set by this host: neither is chosen",
+                    () -> assertTrue(binding.resolve(aliceCookie + "; " + bobCookie).isEmpty()),
+                    () -> assertTrue(binding.resolve(bobCookie + "; " + aliceCookie).isEmpty()),
+                    () -> assertTrue(binding.resolve(aliceCookie + "; theme=dark; " + aliceCookie).isEmpty(),
+                            "also when both carry the same value"),
                     () -> assertTrue(binding.resolve(NAME + "=not-a-handle; " + aliceCookie).isEmpty(),
-                            "an unreadable first cookie is not skipped in favour of a later one"));
+                            "an unreadable cookie is not skipped in favour of another one"),
+                    () -> assertTrue(binding.handle(aliceCookie + "; " + bobCookie).isEmpty()),
+                    () -> assertTrue(binding.end(aliceCookie + "; " + bobCookie).isEmpty()),
+                    () -> assertEquals(List.of(), fixture.causes(), "the ambiguous header ended neither session"),
+                    () -> assertEquals(SUB, binding.resolve(aliceCookie).orElseThrow().sessionRecord().sub()));
         }
 
         @ParameterizedTest(name = "[{index}] \"{0}\"")
         @ValueSource(strings = {"", " ", "a b", "a;b", "a=b", "a,b", "na\tme", "näme", "a\"b", "a/b", "a(b)",
-                "a\u007fb", "a\u0000b"})
-        @DisplayName("Should refuse a cookie name that is no RFC 6265 token")
+                "a\u007fb", "a\u0000b", "__Host-a b", "__Host-a=b", "sid", "sheriff-session", "__Host-",
+                "__host-sid", "__Secure-sid", "x__Host-sid"})
+        @DisplayName("Should refuse a cookie name that is no RFC 6265 token or lacks the __Host- prefix")
         void shouldRefuseInvalidCookieName(String cookieName) {
             assertThrows(IllegalArgumentException.class, () -> new ServerSessionCookieBinding(
                     fixture.sessionBinding, cookieName, SameSite.LAX, fixture.clock));

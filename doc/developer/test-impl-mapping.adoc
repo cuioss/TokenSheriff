@@ -383,10 +383,17 @@ another subject or issuer, one that does not satisfy the challenge and a failed 
 with nothing written; a replayed, an expired and an unknown transaction, and a callback under another
 session that neither completes nor uses up the transaction; a logout before the return, and a logout, a
 back-channel end and an expiry during the exchange, none of which brings the session back; `SESSION-8`),
-`SessionStepUpGuardsTest` (no start without a session or for another issuer, nothing stored when the
-initiation fails, the pending action returned unchanged and bounded in length, the per-session and total
-bounds of the transactions, the front-channel and the pushed (PAR) initiation through the engine's
-`StepUpHandler`, the constructor contracts; `SESSION-8`), `SessionStepUpSupersededTest` (a step-up applied
+`SessionStepUpGuardsTest` (no start without a session or for another issuer, a failed initiation that
+reaches the caller and leaves no transaction, the pending action returned unchanged and bounded in
+length, the bounds of the transactions per end-user and in total, a grant whose bundle does not carry the
+verified ID token refused, the front-channel and the pushed (PAR) initiation through the engine's
+`StepUpHandler`, the constructor contracts; `SESSION-8`), `SessionStepUpHardeningTest` (a challenge that
+demands nothing, a blank `acr_values` and a negative `max_age` refused before a session is looked at; an
+ID token without the `nonce` of the transaction's request refused with nothing merged; one user's
+repeated logins not filling the bound of started step-ups; no authorization request built for a start
+the total bound refuses; a `state` already stored not stored again; a retry not carried over to another
+session the cookie resolves to; the pending action and the `state` in no log line; `SESSION-8`),
+`SessionStepUpSupersededTest` (a step-up applied
 to the record a refresh wrote during the exchange, the write attempts bounded at three, a cookie another
 re-issue retired not followed, and `SessionBinding.tokens` reading the bundle of a live session only;
 `SESSION-3`, `SESSION-8`), `SessionStepUpLimitsTest` (the defaults and the range of each limit, and
@@ -394,25 +401,37 @@ step-up outcomes whose components must match their kind; `SESSION-8`), `ServerSe
 (a `Set-Cookie` value round-tripping through a `Cookie` header to the same session, the hardened
 attributes and the handle as the cookie's only content, a login replacing the presented session, a handle
 re-issue keeping the session's identity and retiring the previous cookie, a re-issue of an ended session
-writing nothing, malformed cookie headers resolving no session, the exact-name match and the first cookie
-of the name deciding, the cookie-name check, the capability flag with a back-channel end, and the session
-ended when its token write fails; `SESSION-4`, `SESSION-9`), `SessionInfoViewTest` (`401` problem JSON
+writing nothing, malformed cookie headers resolving no session, the exact-name match, a header that
+carries the session cookie twice resolving no session, the cookie-name check with the required `__Host-`
+prefix, the capability flag with a back-channel end, and the session
+ended when the token write of a login fails; `SESSION-4`, `SESSION-9`), `ServerSessionCookieHardeningTest`
+(record, handle and tokens of a re-issue replaced in one step on the handle-level seam; a superseded
+basis and an ended session taking neither record nor tokens; a refresh that stored its bundle before a
+step-up writing nothing after it, and finding no instant at which the stepped-up record meets its
+bundle; a failed token write of a re-issue ending the session with the cause `LOGOUT`, also when the
+clear fails too; a refused identity change ending nothing; a `Cookie` header of a million empty pairs
+read within the time limit; `SESSION-3`, `SESSION-9`), `SessionInfoViewTest` (`401` problem JSON
 without a live session and `403` for a claim outside the allowlist, the default, explicit and full
 views, an empty allowlist, a contributor that can neither add a disallowed claim nor replace a validated
-one, the session metadata with the optional anti-CSRF token, `Cache-Control: no-store` on every outcome,
-and the idle deadline unchanged after repeated views; `SESSION-10`), `SessionInfoNativeTypesTest` (a
+one nor supply a protocol claim, the session metadata with the optional anti-CSRF token, `Cache-Control:
+no-store` on every outcome, a session answered `401` from its end on, and the idle deadline unchanged
+after repeated views; `SESSION-10`), `SessionInfoNativeTypesTest` (a
 signed ID token validated by a real `TokenValidator` and read through `getRawClaims`: an array stays an
-array, a number a number, a boolean a boolean, an object an object, and an expired or tampered token
-discloses nothing; `SESSION-10`), `SessionInfoClaimFilterTest` (a default view outside the allowlist and
+array, a number a number, a boolean a boolean, an object an object, an expired or tampered token
+discloses nothing, an expired token is validated once however often the view is polled, and a token
+refused for another reason is validated each time; `SESSION-10`), `SessionInfoClaimFilterTest` (a default view outside the allowlist and
 a blank claim name refused at construction, an empty allowlist allowing nothing, the filter by selection
 and allowlist; `SESSION-10`)
 
 |`session` (seam implemented outside the module)
 |`SessionCookieBindingSpiTest` (test package `de.cuioss.sheriff.token.session.external`: a
-`SessionCookieBinding` written from the published types alone binds, resolves and ends a session, reports
-`IdpTermination.UNSUPPORTED` with `endAll` ending nothing, carries the session-info view and the start of
-a step-up, and a snapshot of one binding — also one built through `ResolvedSession.of` naming the server
-binding as its owner — is refused by another; `SESSION-9`)
+`SessionCookieBinding` written from the published types alone, whose whole state is one AES-GCM key,
+binds and resolves a session from the sealed cookie value and refuses an altered value and another key's,
+hands a logout the tokens, persists a record into a new cookie, reports
+`IdpTermination.UNSUPPORTED` with `endAll` ending nothing, and carries the session-info view and a whole
+step-up; a snapshot of one binding — also one built through `ResolvedSession.of` naming the server
+binding as its owner — is refused by another, and the state a binding attached to its snapshot is handed
+to the holder of that binding's token only; `SESSION-9`)
 
 |`session.internal`
 |`InMemorySessionStoreTest` (the logout indexes, the total and per-subject bounds, handle re-issue
@@ -423,9 +442,11 @@ and writes nothing, and a replacement that changes the issuer or subject of a li
 `InMemorySessionStoreCapacityAndDeadlineTest` (the absolute and idle deadlines saturated at
 `Instant.MAX`, with both bounds applied to a saturated creation; `SESSION-1`, `SESSION-2`),
 `SessionLogMessagesIdentifierTest`, `StepUpTransactionStoreTest` (a transaction taken once, by the
-session that stored it only and not after its lifetime, also by one of many concurrent takers; a session
-losing its own oldest transaction at its bound; a refusal at the total bound that keeps the stored ones;
-expired transactions dropped before a bound applies; `SESSION-8`)
+session that stored it only and not after its lifetime, also by one of many concurrent takers; an owner
+losing its own oldest transaction at its bound, counted over all of its sessions; a refusal at the total
+bound that keeps the stored ones, also when asked for before a transaction is built; a key already
+stored refused and an expired one stored again; expired transactions dropped before a bound applies;
+`SESSION-8`)
 |===
 
 Fixtures that are not test classes: `FixtureBinding` (test package
@@ -433,8 +454,9 @@ Fixtures that are not test classes: `FixtureBinding` (test package
 package pair
 `SessionArchitectureNegativeControlTest` checks the cycle rule against; `CookieSeamFixture` and
 `StepUpFixture`, the server-mode cookie binding on a settable clock and the scripted step-up over it;
-and `SealedCookieBindingFixture` (test package `de.cuioss.sheriff.token.session.external`), the
-`SessionCookieBinding` written outside the module.
+`DelegatingCookieBinding`, a `SessionCookieBinding` that forwards to another and lets a test replace one
+operation; and `SealedCookieBindingFixture` (test package `de.cuioss.sheriff.token.session.external`),
+the `SessionCookieBinding` written outside the module that seals the session into the cookie value.
 
 `token-sheriff-session/pom.xml` binds the `session-lifecycle-coverage-check` execution: a JaCoCo `check`
 rule with element `CLASS` over `internal.InMemorySessionStore`, `internal.SessionEntry`,

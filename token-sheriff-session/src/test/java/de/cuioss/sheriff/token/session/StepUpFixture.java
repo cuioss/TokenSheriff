@@ -23,6 +23,7 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.session.SessionStepUp.Exchange;
 import de.cuioss.sheriff.token.session.SessionStepUp.Grant;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -75,15 +76,30 @@ final class StepUpFixture {
                 + ",\"groups\":[\"g-step-up\"]";
     }
 
-    /** The grant of a step-up whose ID token is of {@code sub} at {@code iss} with {@code members}. */
-    static Grant grant(String iss, String sub, String members) {
-        IdTokenContent idToken = CookieSeamFixture.idToken(CookieSeamFixture.body(iss, sub, members));
+    /**
+     * The grant of a step-up whose ID token is of {@code sub} at {@code iss} with {@code members}, and with
+     * the {@code nonce} of the step-up this fixture started last.
+     */
+    Grant grant(String iss, String sub, String members) {
+        return grant(iss, sub, members, initiation.contexts.isEmpty() ? null : initiation.contexts.getLast().nonce());
+    }
+
+    /** The grant of the step-up this fixture started with {@code state}: its ID token carries that step-up's nonce. */
+    Grant grantFor(String state, String iss, String sub, String members) {
+        return grant(iss, sub, members, initiation.nonceOf(state));
+    }
+
+    /** The grant of a step-up whose ID token carries {@code nonce}; none when {@code nonce} is absent. */
+    static Grant grant(String iss, String sub, String members, @Nullable String nonce) {
+        String withNonce = nonce == null ? members
+                : "\"nonce\":\"" + nonce + "\"" + (members.isEmpty() ? "" : "," + members);
+        IdTokenContent idToken = CookieSeamFixture.idToken(CookieSeamFixture.body(iss, sub, withNonce));
         return new Grant(idToken, new StoredToken(ACCESS_TOKEN, "refresh-" + ACCESS_TOKEN, idToken.getRawToken(),
                 null, null, sub));
     }
 
     /** The grant of a step-up of the session's own user that satisfies {@link #CHALLENGE}. */
-    static Grant elevatedGrant() {
+    Grant elevatedGrant() {
         return grant(ISS, SUB, elevatedMembers());
     }
 
@@ -121,6 +137,11 @@ final class StepUpFixture {
 
         String lastState() {
             return contexts.getLast().state();
+        }
+
+        String nonceOf(String state) {
+            return contexts.stream().filter(context -> context.state().equals(state)).findFirst()
+                    .orElseThrow(() -> new AssertionError("no step-up was started with this state")).nonce();
         }
     }
 }

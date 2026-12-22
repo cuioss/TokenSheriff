@@ -38,16 +38,20 @@ import java.util.Optional;
  * <p>
  * <strong>Bound to the session.</strong> A transaction is stored for the session that started it, named by
  * its reference, and is handed out only to that session. A take for another session yields nothing and
- * leaves the transaction in place, so a party that learned a key can neither complete nor burn another
- * session's step-up.
+ * leaves the transaction in place, and a key that is already stored is never stored again, so a party that
+ * learned a key can neither complete nor burn another session's step-up.
  * <p>
  * <strong>Single use.</strong> {@link #take} removes what it returns, under the store's monitor: of several
  * takers of one key exactly one receives the transaction.
  * <p>
  * <strong>Bounds.</strong> Every transaction lives for the configured lifetime, and an expired one is never
- * handed out. Before a bound applies, the expired transactions are dropped. A session at its own bound loses
- * its own oldest transaction, and no other session's. At the total bound a new transaction is refused with
+ * handed out. Before a bound applies, the expired transactions are dropped. The second bound is per owner —
+ * the end-user the starting session belongs to, whatever number of sessions that user has or had: an owner
+ * at its bound loses its own oldest transaction, and no other owner's, so one user who logs in again and
+ * again cannot fill the store. At the total bound a new transaction is refused with
  * {@link PendingAuthorizationStoreSaturatedException}, and every transaction already stored is kept.
+ * {@link #requireCapacity} answers that refusal before the caller has built the request the transaction
+ * belongs to.
  * <p>
  * The key is the {@code state} of the step-up's authorization request. The map is keyed by its SHA-256
  * digest, so a lookup never compares a presented value with a stored one byte by byte.
@@ -61,54 +65,77 @@ public final class StepUpTransactionStore<T> {
 
     private final Duration lifetime;
     private final int maxTransactions;
-    private final int maxTransactionsPerSession;
+    private final int maxTransactionsPerOwner;
 
     /** The transactions by key digest, oldest first: one lifetime for all, so also in order of expiry. */
     private final Map<String, Entry<T>> transactions = new LinkedHashMap<>();
 
-    /** The key digests of each session's transactions, oldest first. */
-    private final Map<Long, Deque<String>> keysBySession = new HashMap<>();
+    /** The key digests of each owner's transactions, oldest first. */
+    private final Map<Object, Deque<String>> keysByOwner = new HashMap<>();
 
     /**
-     * @param lifetime                  how long a transaction can be taken after it was stored, never
-     *                                  {@code null}
-     * @param maxTransactions           how many transactions the store holds before a new one is refused
-     * @param maxTransactionsPerSession how many transactions one session holds before a new one drops its
-     *                                  oldest
+     * @param lifetime                how long a transaction can be taken after it was stored, never
+     *                                {@code null}
+     * @param maxTransactions         how many transactions the store holds before a new one is refused
+     * @param maxTransactionsPerOwner how many transactions one owner holds before a new one drops its
+     *                                oldest
      */
-    public StepUpTransactionStore(Duration lifetime, int maxTransactions, int maxTransactionsPerSession) {
+    public StepUpTransactionStore(Duration lifetime, int maxTransactions, int maxTransactionsPerOwner) {
         this.lifetime = Objects.requireNonNull(lifetime, "lifetime must not be null");
         this.maxTransactions = maxTransactions;
-        this.maxTransactionsPerSession = maxTransactionsPerSession;
+        this.maxTransactionsPerOwner = maxTransactionsPerOwner;
+    }
+
+    /**
+     * Refuses a start the store could not keep, before the caller builds — and for a pushed request sends —
+     * the authorization request. The answer is the one {@link #put} would give at this instant for a key
+     * that is not stored yet.
+     *
+     * @param owner the owner of the session that starts the step-up, never {@code null}
+     * @param now   the instant of the start, never {@code null}
+     * @throws PendingAuthorizationStoreSaturatedException if the store holds its total bound of live
+     *                                                     transactions and the owner is not at its own
+     *                                                     bound
+     */
+    public synchronized void requireCapacity(Object owner, Instant now) {
+        Objects.requireNonNull(owner, "owner must not be null");
+        dropExpired(now);
+        Deque<String> ownKeys = keysByOwner.get(owner);
+        int freedByOwner = ownKeys == null ? 0 : Math.max(0, ownKeys.size() - maxTransactionsPerOwner + 1);
+        if (transactions.size() - freedByOwner >= maxTransactions) {
+            throw new PendingAuthorizationStoreSaturatedException(maxTransactions);
+        }
     }
 
     /**
      * Stores a transaction for a session.
      *
      * @param key              the key the callback will present, never {@code null}
+     * @param owner            the owner of the session, by which the per-owner bound is counted: a value
+     *                         with {@code equals} and {@code hashCode}, never {@code null}
      * @param sessionReference the reference of the session that starts the step-up
      * @param transaction      what the transaction carries, never {@code null}
      * @param now              the instant of the start, never {@code null}
      * @throws PendingAuthorizationStoreSaturatedException if the store holds its total bound of live
      *                                                     transactions; nothing stored is dropped
+     * @throws IllegalStateException                       if a live transaction is stored under
+     *                                                     {@code key}; it is kept, whoever stored it
      */
-    public synchronized void put(String key, long sessionReference, T transaction, Instant now) {
+    public synchronized void put(String key, Object owner, long sessionReference, T transaction, Instant now) {
+        Objects.requireNonNull(owner, "owner must not be null");
         Objects.requireNonNull(transaction, "transaction must not be null");
         String digest = digest(key);
         dropExpired(now);
-        remove(digest);
-        Deque<String> ownKeys = keysBySession.computeIfAbsent(sessionReference, _ -> new ArrayDeque<>());
-        while (ownKeys.size() >= maxTransactionsPerSession) {
+        if (transactions.containsKey(digest)) {
+            throw new IllegalStateException("A step-up transaction is already stored under this key");
+        }
+        requireCapacity(owner, now);
+        Deque<String> ownKeys = keysByOwner.computeIfAbsent(owner, _ -> new ArrayDeque<>());
+        while (ownKeys.size() >= maxTransactionsPerOwner) {
             transactions.remove(ownKeys.removeFirst());
         }
-        if (transactions.size() >= maxTransactions) {
-            if (ownKeys.isEmpty()) {
-                keysBySession.remove(sessionReference);
-            }
-            throw new PendingAuthorizationStoreSaturatedException(maxTransactions);
-        }
         ownKeys.addLast(digest);
-        transactions.put(digest, new Entry<>(sessionReference, transaction, now.plus(lifetime)));
+        transactions.put(digest, new Entry<>(owner, sessionReference, transaction, now.plus(lifetime)));
     }
 
     /**
@@ -153,23 +180,23 @@ public final class StepUpTransactionStore<T> {
                 return;
             }
             oldestFirst.remove();
-            forget(candidate.getKey(), candidate.getValue().sessionReference());
+            forget(candidate.getKey(), candidate.getValue().owner());
         }
     }
 
     private void remove(String digest) {
         Entry<T> removed = transactions.remove(digest);
         if (removed != null) {
-            forget(digest, removed.sessionReference());
+            forget(digest, removed.owner());
         }
     }
 
-    private void forget(String digest, long sessionReference) {
-        Deque<String> ownKeys = keysBySession.get(sessionReference);
+    private void forget(String digest, Object owner) {
+        Deque<String> ownKeys = keysByOwner.get(owner);
         if (ownKeys != null) {
             ownKeys.remove(digest);
             if (ownKeys.isEmpty()) {
-                keysBySession.remove(sessionReference);
+                keysByOwner.remove(owner);
             }
         }
     }
@@ -184,6 +211,6 @@ public final class StepUpTransactionStore<T> {
         }
     }
 
-    private record Entry<T>(long sessionReference, T transaction, Instant expiresAt) {
+    private record Entry<T>(Object owner, long sessionReference, T transaction, Instant expiresAt) {
     }
 }

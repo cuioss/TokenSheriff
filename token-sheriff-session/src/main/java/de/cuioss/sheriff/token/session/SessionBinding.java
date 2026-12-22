@@ -162,6 +162,29 @@ public interface SessionBinding {
     Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement);
 
     /**
+     * Replaces the session's record, hands out a new handle and stores the token bundle of a new grant, all
+     * in one step — the write of a step-up that brings its own grant. The compare-and-set is that of
+     * {@link #reissue(ResolvedSession, SessionRecord)}. The bundle is written in the same step as the
+     * record and the handle, so no record write of a refresh that started on the previous bundle lands
+     * between them: such a refresh finds the session holding another ID token and writes nothing.
+     * <p>
+     * When the token write fails, the session — which holds the new record and whose new handle no caller
+     * has received — is ended as {@link #end} ends one, and the failure propagates: no session is left that
+     * holds the record of a grant without its tokens.
+     *
+     * @param basis       the session as the caller resolved it from this binding, never {@code null}
+     * @param replacement the record to hold from now on, never {@code null}
+     * @param tokens      the token bundle of the new grant, never {@code null}
+     * @return the new handle; empty when the session has ended, when its record was replaced since the
+     *         resolve, or when the handle {@code basis} was resolved under was retired — nothing is written
+     *         and no handle is registered then
+     * @throws IllegalArgumentException if {@code basis} was resolved by another binding, or if
+     *                                  {@code replacement} carries another {@code iss} or {@code sub} than
+     *                                  the live session; nothing is written then
+     */
+    Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement, StoredToken tokens);
+
+    /**
      * Ends the session a handle names, with cause {@link SessionEndCause#LOGOUT}, and clears its tokens and
      * rotation family.
      * <p>

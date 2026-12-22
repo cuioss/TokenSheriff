@@ -35,14 +35,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class SessionStepUpLimitsTest {
 
     @Test
-    @DisplayName("Should default to five minutes, 10,000 transactions, four per session and 2,048 chars")
+    @DisplayName("Should default to five minutes, 10,000 transactions, four per end-user and 2,048 chars")
     void shouldApplyDefaults() {
         SessionStepUpLimits limits = SessionStepUpLimits.defaults();
 
         assertAll("defaults",
                 () -> assertEquals(Duration.ofMinutes(5), limits.getLifetime()),
                 () -> assertEquals(10_000, limits.getMaxTransactions()),
-                () -> assertEquals(4, limits.getMaxTransactionsPerSession()),
+                () -> assertEquals(4, limits.getMaxTransactionsPerSubject()),
                 () -> assertEquals(2_048, limits.getMaxPendingActionLength()),
                 () -> assertEquals(limits, SessionStepUpLimits.builder().build()),
                 () -> assertEquals(limits.hashCode(), SessionStepUpLimits.builder().build().hashCode()));
@@ -52,23 +52,23 @@ class SessionStepUpLimitsTest {
     @DisplayName("Should accept every limit at the edges of its range")
     void shouldAcceptRangeEdges() {
         SessionStepUpLimits lowest = SessionStepUpLimits.builder().lifetime(Duration.ofMinutes(1))
-                .maxTransactions(1).maxTransactionsPerSession(1).maxPendingActionLength(1).build();
+                .maxTransactions(1).maxTransactionsPerSubject(1).maxPendingActionLength(1).build();
         SessionStepUpLimits highest = SessionStepUpLimits.builder().lifetime(Duration.ofMinutes(15))
-                .maxTransactions(100_000).maxTransactionsPerSession(100_000).maxPendingActionLength(65_536).build();
+                .maxTransactions(100_000).maxTransactionsPerSubject(100_000).maxPendingActionLength(65_536).build();
 
         assertAll("edges",
                 () -> assertEquals(Duration.ofMinutes(1), lowest.getLifetime()),
-                () -> assertEquals(1, lowest.getMaxTransactionsPerSession()),
-                () -> assertEquals(100_000, highest.getMaxTransactionsPerSession()),
+                () -> assertEquals(1, lowest.getMaxTransactionsPerSubject()),
+                () -> assertEquals(100_000, highest.getMaxTransactionsPerSubject()),
                 () -> assertEquals(65_536, highest.getMaxPendingActionLength()));
     }
 
     @Test
-    @DisplayName("Should cap the default per-session bound at a smaller total bound")
-    void shouldCapDefaultPerSessionBound() {
+    @DisplayName("Should cap the default bound per end-user at a smaller total bound")
+    void shouldCapDefaultPerSubjectBound() {
         SessionStepUpLimits limits = SessionStepUpLimits.builder().maxTransactions(2).build();
 
-        assertEquals(2, limits.getMaxTransactionsPerSession());
+        assertEquals(2, limits.getMaxTransactionsPerSubject());
     }
 
     @ParameterizedTest(name = "[{index}] lifetime {0}")
@@ -87,8 +87,8 @@ class SessionStepUpLimitsTest {
             "maxTransactions, 0, 10000",
             "maxTransactions, -1, 10000",
             "maxTransactions, 100001, 10000",
-            "maxTransactionsPerSession, 0, 10000",
-            "maxTransactionsPerSession, 11, 10",
+            "maxTransactionsPerSubject, 0, 10000",
+            "maxTransactionsPerSubject, 11, 10",
             "maxPendingActionLength, 0, 10000",
             "maxPendingActionLength, 65537, 10000"})
     @DisplayName("Should refuse a count outside its range, naming the limit")
@@ -96,7 +96,7 @@ class SessionStepUpLimitsTest {
         var builder = SessionStepUpLimits.builder();
         switch (limit) {
             case "maxTransactions" -> builder.maxTransactions(value);
-            case "maxTransactionsPerSession" -> builder.maxTransactions(total).maxTransactionsPerSession(value);
+            case "maxTransactionsPerSubject" -> builder.maxTransactions(total).maxTransactionsPerSubject(value);
             default -> builder.maxPendingActionLength(value);
         }
 

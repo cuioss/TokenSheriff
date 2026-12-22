@@ -68,9 +68,9 @@ or to the consumer application.
   than the lifetime, is refused; no value is clamped.
 
 | `SessionBinding`
-| The handle-level seam: `bind`, `bindReplacing`, `resolve`, `recordAccess`, `persist`, `reissue`, `end`,
-  `endAll`, `storeTokens`, `tokens` and `sweep`. It names a session by its handle and so presupposes a
-  server-side store.
+| The handle-level seam: `bind`, `bindReplacing`, `resolve`, `recordAccess`, `persist`, `reissue` — with
+  and without a token bundle — `end`, `endAll`, `storeTokens`, `tokens` and `sweep`. It names a session by
+  its handle and so presupposes a server-side store.
 
 | `SessionCookieBinding`
 | The cookie-level seam (ADR-0033 Q6): the raw `Cookie` header in, `Set-Cookie` values out. `bind`,
@@ -94,7 +94,9 @@ or to the consumer application.
   basis of `persist`, which compares the record, and of `reissue`, which compares the record and the
   handle generation. It carries no token, handle or internal id. It also carries the token object of the
   binding that resolved it: `of` lets a binding outside the module build a snapshot with its own token,
-  and `isResolvedBy` lets it recognise one.
+  and `isResolvedBy` lets it recognise one. A binding without a store attaches what it unsealed as the
+  snapshot's binding state and reads it back with `bindingState`, which answers the holder of the token
+  only.
 
 | `PersistOutcome`
 | `WRITTEN`, `GONE`, `SUPERSEDED`.
@@ -117,12 +119,13 @@ or to the consumer application.
 | `SessionStepUp`
 | Step-up into the same session over a `SessionCookieBinding`: `begin` checks the stored session, starts
   the request through its `Initiation` and stores the transaction; `complete` takes the transaction,
-  calls the consumer's `Exchange`, verifies the `Grant` and merges it. Nested: `Initiation` (with the
+  calls the consumer's `Exchange`, checks the `Grant` against the transaction's `nonce`, verifies it and
+  merges it. Nested: `Initiation` (with the
   `frontChannel` and `pushed` forms over the engine's `StepUpHandler`), `Exchange` and `Grant`.
 
 | `SessionStepUpLimits`
 | The validated limits of step-up transactions: lifetime (5 minutes, 1 to 15), total bound (10,000),
-  per-session bound (4) and the longest pending action (2,048 `char` units). A value outside its range
+  bound per end-user (4) and the longest pending action (2,048 `char` units). A value outside its range
   is refused; no value is clamped.
 
 | `StepUpStart`, `StepUpCompletion`, `VerifiedStepUp`
@@ -254,6 +257,9 @@ which this module's semantics are re-authored. Because the handle and the last a
 store entry, not in the record, a recorded access or a re-issue that keeps the record does not
 supersede a concurrent `persist`.
 
+`reissue(basis, replacement, tokens)` does the same and writes the token bundle in the same step, under
+the session lock: it is the write of a step-up, whose record and tokens come from one grant.
+
 `reissue(basis, replacement)` replaces the record and swaps the handle in one step, keeping the
 internal id, the tokens, the deadlines, the last access and the creation order; the previous handle
 resolves nothing. It is a compare-and-set on two values: the stored record must still equal the basis
@@ -335,7 +341,8 @@ handle a re-issue retired names no session: `end` ends nothing and returns empty
 | Handle re-issue (`reissue`)
 | session lock -> store monitor (the record and handle-generation compare and the swap) -> released.
   An expired session the compare finds is evicted there and cleared under the same session lock,
-  reentrantly.
+  reentrantly. With a token bundle: -> `TokenLifecycleManager.store`, still under the session lock; a
+  store that throws ends the session under the new handle, reentrantly, before the failure propagates.
 
 | End by handle (`end`, and the end step of `bindReplacing`)
 | store monitor (the first lookup; an expired session is evicted there and cleared as every other end
@@ -584,8 +591,8 @@ header and calls the `SessionBinding`:
   `storeTokens(newHandle, tokens)`; then `resolve(newHandle)` for the cookie's `Max-Age`.
 
 | `reissue`
-| `reissue(basis, replacement)`, the compare-and-set on record and handle generation; then
-  `storeTokens(newHandle, tokens)` and `resolve(newHandle)`.
+| `reissue(basis, replacement, tokens)`: the compare-and-set on record and handle generation and the
+  token write, in one step under the session lock; then `resolve(newHandle)`.
 
 | `resolve`, `recordAccess`, `end`
 | `SessionHandle.parse` on the cookie value, then the operation of the same name.
@@ -594,21 +601,30 @@ header and calls the `SessionBinding`:
 | The operation of the same name.
 |===
 
-The record and the tokens of a `bind` or `reissue` are written in two steps. The second step writes only
-while the new handle names a live session, so a session that ended in between takes no tokens and the
-result is empty. When the token write throws, the session — which no cookie reaches yet — is ended
-before the failure propagates, so no session is left that holds the new record without its tokens.
+The record and the tokens of a `bind` are written in two steps: the session is new, so no other writer
+holds its handle yet. The second step writes only while the new handle names a live session, so a
+session that ended in between takes no tokens and the result is empty. A `reissue` writes both in one
+step, because the session already has writers: a refresh that stored its bundle before the step-up must
+not find the stepped-up record while the session still holds that bundle
+(xref:threat-model.adoc#T-STEPUP-STALE-REFRESH[T-STEPUP-STALE-REFRESH]). When either token write throws,
+the session — which no cookie reaches yet — is ended before the failure propagates, so no session is left
+that holds the new record without its tokens. That end is published with the cause `LOGOUT`: the session
+is ended on purpose by the write that could not complete.
 
 *Cookie.* `<name>=<handle>; Max-Age=<seconds to the absolute deadline>; Path=/; Secure; HttpOnly;
-SameSite=<Lax|Strict>`. The default name is `__Host-sheriff-session`. The header is read by a scan that
-splits at `;` and takes the first pair with exactly the configured name; no later pair of that name is
-consulted.
+SameSite=<Lax|Strict>`. The default name is `__Host-sheriff-session`; a configured name must carry the
+`__Host-` prefix. The header is read by one scan that splits at `;` and looks for the `=` inside each
+pair only, so its cost is linear in the header's length. A header in which the configured name occurs
+more than once names no session.
 
 *Outside implementations.* A snapshot is bound to the binding that resolved it by a token object compared
 by identity. `ServerSessionBinding` uses a private object, so `ResolvedSession.of` cannot produce a
 snapshot it accepts. A binding outside the module passes a token of its own to `of` and tests a snapshot
-with `isResolvedBy`. `SessionCookieBindingSpiTest` implements the seam in another package from published
-types alone and runs the session-info view and the start of a step-up over it.
+with `isResolvedBy`. A binding that keeps no store passes what it unsealed from the cookie as the
+snapshot's binding state and gets it back from `bindingState(token, type)` when the snapshot returns as
+the basis of a write or of a token read. `SessionCookieBindingSpiTest` implements the seam in another
+package from published types alone, with a binding whose whole state is one AES-GCM key, and runs the
+session-info view, a `persist` and a whole step-up over it.
 
 == Step-up
 
@@ -622,14 +638,16 @@ with the engine's `AuthorizationCodeFlow`, and the engine verifies the result (`
    resolve(cookie) ----------------------- none ----------------> NO_SESSION
    record.iss != configured issuer -----------------------------> OTHER_ISSUER
    verifyStoredSession(challenge, acr, auth_time) passes -------> SATISFIED (action, session values)
+   transactions.requireCapacity(sub)                              throws when the store is full
    Initiation.initiate(challenge)   -> StepUpHandler.initiate | initiatePushed
-   transactions.put(state, sessionReference, {FlowContext, challenge, action})
+   transactions.put(state, sub, sessionReference, {FlowContext, challenge, action})
                                                                   REDIRECT (authorization address)
 
  complete(cookie, state, exchange)
    resolve(cookie) ----------------------- none ----------------> NO_SESSION
    transactions.take(state, sessionReference) -- none ----------> UNKNOWN_TRANSACTION
    exchange(FlowContext)            -> the consumer's code exchange; Grant(idToken, tokens)
+   idToken.nonce == FlowContext.nonce                             throws on a grant of another flow
    verify(challenge, idToken, record.iss, record.sub)             throws on a refused result
    up to 3 times:
      reissue(basis, rebuilt record, tokens) -- written ---------> COMPLETED (action, values, Set-Cookie)
@@ -642,7 +660,9 @@ with the engine's `AuthorizationCodeFlow`, and the engine verifies the result (`
 proof and the mapping of the token response to a `StoredToken` with its sender-constraint binding and
 expiry. The consumer has all of it for its login already, so `complete` hands it the transaction's
 `FlowContext` and takes back the validated ID token and the bundle. A `Grant` whose bundle does not carry
-the raw text of that ID token is refused, so the session holds the token that was verified.
+the raw text of that ID token is refused, so the session holds the token that was verified. The engine's
+exchange checks the `nonce`; `complete` compares it with the transaction's once more, because the
+exchange is code the module does not own and a validated ID token of another flow would otherwise pass.
 
 *The record after a step-up.* `SessionRefreshCoordinator.rebuildAfterStepUp` reads the claims under the
 rules of a refreshed ID token — the JSON types of `sid`, `acr` and `amr`, the refusal of another
@@ -651,7 +671,10 @@ omitted one is cleared, because the token states a new authentication.
 
 *Transactions.* `internal.StepUpTransactionStore` has one monitor of its own. It is taken alone: no
 session lock and no store monitor is held while it is, and nothing is called from inside it. The
-transaction is taken before the code is redeemed, so a completion that fails has used it up.
+transaction is taken before the code is redeemed, so a completion that fails has used it up. The bound
+per end-user is counted by the session's `sub`: `begin` reaches the store only for a session of the
+configured issuer, so the subject alone names the user. `requireCapacity` runs before the request is
+built and `put` checks again, so two starts that both passed the first check cannot both pass the second.
 
 == The session-info view
 
@@ -662,12 +685,17 @@ transaction is taken before the code is redeemed, so a completion that fails has
   claims — one outside the allowlist: `403`.
 . `tokens(session)`, and for an ID token the `SessionInfoClaimSource`; a token that does not validate
   yields no claims.
-. Each `SessionInfoContributor`, in order; a member with the name of a token claim is dropped.
+. Each `SessionInfoContributor`, in order; a member with the name of a token claim or of a protocol
+  claim (`SessionInfoView.PROTOCOL_CLAIMS`) is dropped.
 . `SessionInfoClaimFilter.filter` over the candidates and the selection.
 . The metadata: `expires_at`, `auth_time`, `acr` and, when configured, `csrf_token`.
 
 The view calls `resolve` and `tokens` only. Neither moves a deadline, so a poll keeps no session alive
-(xref:#_deadlines[Deadlines]). Nothing is cached between two views: each validates the ID token again.
+(xref:#_deadlines[Deadlines]). No claim is cached between two views: each validates the ID token again.
+The one thing remembered is a refusal that cannot change: `SessionInfoClaimSource.validated` is the
+package-private `ValidatedIdTokenClaims`, which keeps the SHA-256 digests of up to 10,000 ID tokens the
+validator refused as expired and answers for those without calling the validator, so a polled view
+reports an expired token once and not at every poll.
 
 [source,json]
 ----

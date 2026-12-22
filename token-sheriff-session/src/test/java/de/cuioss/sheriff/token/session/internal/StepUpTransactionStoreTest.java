@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Pins the step-up transaction store ({@code SESSION-8}): a transaction is taken at most once, by the
- * session that stored it only, and not after its lifetime; a session at its bound loses its own oldest
+ * session that stored it only, and not after its lifetime; an owner at its bound loses its own oldest
  * transaction; and at the total bound a new transaction is refused while those stored are kept.
  */
 @DisplayName("StepUpTransactionStore")
@@ -52,7 +52,7 @@ class StepUpTransactionStoreTest {
     @Test
     @DisplayName("Should hand a transaction out once")
     void shouldTakeOnce() {
-        store.put("state-1", ALICE, "tx-1", T0);
+        store.put("state-1", "alice", ALICE, "tx-1", T0);
 
         Optional<String> first = store.take("state-1", ALICE, T0);
         Optional<String> second = store.take("state-1", ALICE, T0);
@@ -66,7 +66,7 @@ class StepUpTransactionStoreTest {
     @Test
     @DisplayName("Should hand a transaction to the session that stored it only, and keep it for that session")
     void shouldBindToTheSession() {
-        store.put("state-1", ALICE, "tx-1", T0);
+        store.put("state-1", "alice", ALICE, "tx-1", T0);
 
         Optional<String> byBob = store.take("state-1", BOB, T0);
         Optional<String> byAlice = store.take("state-1", ALICE, T0);
@@ -79,8 +79,8 @@ class StepUpTransactionStoreTest {
     @Test
     @DisplayName("Should hand a transaction out until its lifetime has passed, and not at that instant")
     void shouldExpire() {
-        store.put("state-1", ALICE, "tx-1", T0);
-        store.put("state-2", ALICE, "tx-2", T0);
+        store.put("state-1", "alice", ALICE, "tx-1", T0);
+        store.put("state-2", "alice", ALICE, "tx-2", T0);
 
         Optional<String> inside = store.take("state-1", ALICE, T0.plus(LIFETIME).minusNanos(1));
         Optional<String> atLifetime = store.take("state-2", ALICE, T0.plus(LIFETIME));
@@ -94,7 +94,7 @@ class StepUpTransactionStoreTest {
     @Test
     @DisplayName("Should answer nothing for a key that was never stored")
     void shouldAnswerNothingForUnknownKey() {
-        store.put("state-1", ALICE, "tx-1", T0);
+        store.put("state-1", "alice", ALICE, "tx-1", T0);
 
         assertAll("unknown key",
                 () -> assertEquals(Optional.empty(), store.take("state-2", ALICE, T0)),
@@ -103,13 +103,13 @@ class StepUpTransactionStoreTest {
     }
 
     @Test
-    @DisplayName("Should drop a session's own oldest transaction at its bound")
+    @DisplayName("Should drop an owner's own oldest transaction at its bound")
     void shouldEvictOwnOldest() {
-        store.put("bob-1", BOB, "tx-bob", T0);
-        store.put("alice-1", ALICE, "tx-1", T0);
-        store.put("alice-2", ALICE, "tx-2", T0);
+        store.put("bob-1", "bob", BOB, "tx-bob", T0);
+        store.put("alice-1", "alice", ALICE, "tx-1", T0);
+        store.put("alice-2", "alice", ALICE, "tx-2", T0);
 
-        store.put("alice-3", ALICE, "tx-3", T0);
+        store.put("alice-3", "alice", ALICE, "tx-3", T0);
 
         assertAll("own-oldest eviction",
                 () -> assertEquals(3, store.size()),
@@ -122,11 +122,11 @@ class StepUpTransactionStoreTest {
     @Test
     @DisplayName("Should refuse a new transaction at the total bound and keep those stored")
     void shouldRefuseAtTotalBound() {
-        store.put("alice-1", ALICE, "tx-1", T0);
-        store.put("alice-2", ALICE, "tx-2", T0);
-        store.put("bob-1", BOB, "tx-bob", T0);
+        store.put("alice-1", "alice", ALICE, "tx-1", T0);
+        store.put("alice-2", "alice", ALICE, "tx-2", T0);
+        store.put("bob-1", "bob", BOB, "tx-bob", T0);
 
-        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.put("carol-1", 3L, "tx-carol", T0));
+        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.put("carol-1", "carol", 3L, "tx-carol", T0));
 
         assertAll("refused, nothing dropped",
                 () -> assertEquals(3, store.size()),
@@ -138,13 +138,13 @@ class StepUpTransactionStoreTest {
     @Test
     @DisplayName("Should drop expired transactions before a bound applies")
     void shouldDropExpiredBeforeBounds() {
-        store.put("alice-1", ALICE, "tx-1", T0);
-        store.put("alice-2", ALICE, "tx-2", T0);
-        store.put("bob-1", BOB, "tx-bob", T0.plusSeconds(60));
+        store.put("alice-1", "alice", ALICE, "tx-1", T0);
+        store.put("alice-2", "alice", ALICE, "tx-2", T0);
+        store.put("bob-1", "bob", BOB, "tx-bob", T0.plusSeconds(60));
         Instant later = T0.plus(LIFETIME);
 
-        store.put("carol-1", 3L, "tx-carol", later);
-        store.put("alice-3", ALICE, "tx-3", later);
+        store.put("carol-1", "carol", 3L, "tx-carol", later);
+        store.put("alice-3", "alice", ALICE, "tx-3", later);
 
         assertAll("expired transactions make room",
                 () -> assertEquals(3, store.size()),
@@ -154,16 +154,65 @@ class StepUpTransactionStoreTest {
     }
 
     @Test
-    @DisplayName("Should replace a transaction stored again under the same key")
-    void shouldReplaceSameKey() {
-        store.put("state-1", ALICE, "tx-old", T0);
+    @DisplayName("Should refuse a key that is already stored and keep the stored transaction")
+    void shouldRefuseStoredKey() {
+        store.put("state-1", "alice", ALICE, "tx-alice", T0);
 
-        store.put("state-1", BOB, "tx-new", T0);
+        assertThrows(IllegalStateException.class, () -> store.put("state-1", "bob", BOB, "tx-bob", T0));
 
-        assertAll("same key",
+        assertAll("the stored transaction is not burned",
                 () -> assertEquals(1, store.size()),
-                () -> assertEquals(Optional.empty(), store.take("state-1", ALICE, T0)),
-                () -> assertEquals(Optional.of("tx-new"), store.take("state-1", BOB, T0)));
+                () -> assertEquals(Optional.empty(), store.take("state-1", BOB, T0)),
+                () -> assertEquals(Optional.of("tx-alice"), store.take("state-1", ALICE, T0)));
+    }
+
+    @Test
+    @DisplayName("Should store a key again once its transaction has expired")
+    void shouldStoreExpiredKeyAgain() {
+        store.put("state-1", "alice", ALICE, "tx-old", T0);
+        Instant later = T0.plus(LIFETIME);
+
+        store.put("state-1", "bob", BOB, "tx-new", later);
+
+        assertAll("expired key",
+                () -> assertEquals(1, store.size()),
+                () -> assertEquals(Optional.of("tx-new"), store.take("state-1", BOB, later)));
+    }
+
+    @Test
+    @DisplayName("Should count the bound per owner across that owner's sessions")
+    void shouldBoundOwnerAcrossSessions() {
+        long aliceAfterAnotherLogin = 7L;
+        store.put("alice-1", "alice", ALICE, "tx-1", T0);
+        store.put("alice-2", "alice", ALICE, "tx-2", T0);
+
+        store.put("alice-3", "alice", aliceAfterAnotherLogin, "tx-3", T0);
+
+        assertAll("one owner, two sessions",
+                () -> assertEquals(2, store.size(), "a new session of the owner opens no further room"),
+                () -> assertEquals(Optional.empty(), store.take("alice-1", ALICE, T0), "the owner's oldest"),
+                () -> assertEquals(Optional.of("tx-2"), store.take("alice-2", ALICE, T0)),
+                () -> assertEquals(Optional.of("tx-3"), store.take("alice-3", aliceAfterAnotherLogin, T0)));
+    }
+
+    @Test
+    @DisplayName("Should tell a start that the total bound is reached before anything is stored")
+    void shouldRequireCapacity() {
+        store.put("alice-1", "alice", ALICE, "tx-1", T0);
+        store.put("alice-2", "alice", ALICE, "tx-2", T0);
+        store.put("bob-1", "bob", BOB, "tx-bob", T0);
+        Instant later = T0.plus(LIFETIME);
+
+        assertAll("capacity",
+                () -> assertThrows(PendingAuthorizationStoreSaturatedException.class,
+                        () -> store.requireCapacity("carol", T0), "an owner without a transaction of its own"),
+                () -> assertThrows(PendingAuthorizationStoreSaturatedException.class,
+                        () -> store.requireCapacity("bob", T0), "an owner below its own bound frees nothing"),
+                () -> assertDoesNotThrow(() -> store.requireCapacity("alice", T0),
+                        "an owner at its bound makes room by dropping its own oldest"),
+                () -> assertDoesNotThrow(() -> store.requireCapacity("carol", later),
+                        "expired transactions make room"),
+                () -> assertThrows(NullPointerException.class, () -> store.requireCapacity(null, T0)));
     }
 
     @Test
@@ -171,8 +220,9 @@ class StepUpTransactionStoreTest {
     void shouldRefuseAbsentArguments() {
         assertAll("null guards",
                 () -> assertThrows(NullPointerException.class, () -> new StepUpTransactionStore<String>(null, 1, 1)),
-                () -> assertThrows(NullPointerException.class, () -> store.put(null, ALICE, "tx", T0)),
-                () -> assertThrows(NullPointerException.class, () -> store.put("state", ALICE, null, T0)),
+                () -> assertThrows(NullPointerException.class, () -> store.put(null, "alice", ALICE, "tx", T0)),
+                () -> assertThrows(NullPointerException.class, () -> store.put("state", "alice", ALICE, null, T0)),
+                () -> assertThrows(NullPointerException.class, () -> store.put("state", null, ALICE, "tx", T0)),
                 () -> assertThrows(NullPointerException.class, () -> store.take(null, ALICE, T0)));
     }
 
@@ -187,7 +237,7 @@ class StepUpTransactionStoreTest {
         try {
             for (int round = 0;round < rounds;round++) {
                 String key = "state-" + round;
-                shared.put(key, ALICE, "tx-" + round, T0);
+                shared.put(key, "alice", ALICE, "tx-" + round, T0);
                 CountDownLatch start = new CountDownLatch(1);
                 List<Future<Optional<String>>> results = new ArrayList<>();
                 for (int taker = 0;taker < takers;taker++) {
