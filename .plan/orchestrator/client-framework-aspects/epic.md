@@ -126,6 +126,12 @@ claims did not hold.
   were filed in its `lessons-routing` inbox as `client-framework-aspects-091` to `-095` under the 2026-11-24 standing rule
   (uncommitted there until that repository's own `land`). `-005` (word caps in the third-party `mattpocock-skills`
   `code-review` skill) is discarded: no cuioss repository owns it.
+- 2026-12-22 — **PLAN-10 widened (operator).** Folded in: the missing module documentation of `token-sheriff-session`,
+  the two integration-container defects, and an integrator's guide that shows clearly how to integrate the layer, with
+  diagrams for orientation. The guide is the extended deliverable 4; the other two are deliverables 5 and 6. PLAN-10
+  stays unsplit at 6 deliverables: the operator folded them into this plan, two of the additions are documentation of
+  the same subject, and the standing rule's cap is 10. The guide is read as covering the Quarkus extension and, in one
+  section, the session module without it.
 - 2026-11-23 — Stage everything now: A, the ADR, B and C (operator). Alternatives considered:
   "A plus the ADR now, B and C after" (recommended at the ask), and "A only". Accepted risk: B and C
   may need re-scoping once the ADR lands; the PLAN-01 annotation records that obligation.
@@ -530,12 +536,15 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   layer 3). `scripts/start-integration-container.sh` in `token-sheriff-quarkus-integration-tests` gives only the
   retry-probe directory `chmod a+rwx`; `target/` and `target/jfr-output` get none (script read 2026-12-22). The audit
   session saw the distroless app write no `target/quarkus.log` and the JFR app restart in a loop, so
-  `verify -Pbenchmark-jfr` fails; neither was re-run here, and CI is unchecked. Fits PLAN-10 by content; not folded
-  without the operator's word. No integration test reads the main app log, only the retry-probe log.
+  `verify -Pbenchmark-jfr` fails; neither was re-run here, and CI is unchecked. **Folded into PLAN-10 deliverable 6** (operator, 2026-12-22). No integration test reads the main app log, only the retry-probe log.
 - **The start script prefers a leftover `:jfr` image for every later start** (2026-12-22, `prompt-audit-002`, layer 3).
   Confirmed by reading `start-integration-container.sh`: a `token-sheriff-integration-tests:jfr` image wins over
-  `:distroless` and overwrites `DOCKER_IMAGE_TAG`. No such image existed on this machine on 2026-12-22. Same proposed
-  home as the entry above, PLAN-10, on the operator's word.
+  `:distroless` and overwrites `DOCKER_IMAGE_TAG`. No such image existed on this machine on 2026-12-22. **Folded into PLAN-10
+  deliverable 6** (operator, 2026-12-22).
+- **The start script overwrites the caller's `LOG_TARGET_DIR`** (2026-12-22, seen while specifying PLAN-10 deliverable 6,
+  layer 3). `start-integration-container.sh` exports `LOG_TARGET_DIR="${PROJECT_DIR}/target"` unconditionally, so the
+  `${wrk.results.dir}` that `benchmarking/benchmark-integration-wrk/pom.xml` passes has no effect. Read, not run. Same
+  script as deliverable 6; not folded without the operator's word.
 - **External citations of "Token Sheriff's ADR-0032" now point at the wrong ADR (2026-12-08).** PLAN-17 (#978)
   took ADR-0032 for the JWKS install rule, so PLAN-01's session/BFF ADR will be ADR-0033 (all live specs, charters and
   this file re-pointed on 2026-12-08). Outside this tree the old number remains:
