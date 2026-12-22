@@ -11,8 +11,8 @@ Cuts a new Token-Sheriff release end-to-end: determine the version, open the ver
 that triggers the release, merge it, wait for the automated Release workflow, verify the
 release landed, and reformat the auto-generated GitHub release notes.
 
-The GitHub repository is **`cuioss/TokenSheriff`** (the local working-directory name is
-`OAuthSheriff`, pre-rebrand — always pass `--repo cuioss/TokenSheriff` to `gh`).
+The GitHub repository is **`cuioss/TokenSheriff`** — always pass `--repo cuioss/TokenSheriff` to
+`gh`.
 
 ## How the release is wired (read first)
 
@@ -160,9 +160,8 @@ git checkout main && git pull --ff-only origin main
 
 ### Step 4 — Create the release branch
 
-Branch name uses the `chore/` prefix (required — the Maven CI workflow only triggers on
-`main`, `feature/*`, `fix/*`, `chore/*`, `release/*`, `dependabot/**`; other prefixes skip the
-`build` check and block auto-merge):
+Branch name uses the `chore/` prefix, matching the commit type. The PR checks run because the pull
+request targets `main` (`pull_request.branches` in `.github/workflows/maven.yml`):
 
 ```bash
 git checkout -b "chore/release_${RELEASE_VERSION}"
@@ -462,8 +461,7 @@ still needs a manual bump.
 - **Every project version is derived from `.github/project.yml`** — via the Step 1 export,
   never from `pom.xml`, a git tag, a prior release, or a literal typed into a command.
   `pom.xml` is checked *against* it, never read *as* it.
-- Always pass `--repo cuioss/TokenSheriff` to `gh` (the local checkout is named `OAuthSheriff`).
-- Branch prefix **must** be `chore/` (or another CI-accepted prefix) or the build check skips
-  and auto-merge is blocked.
+- Always pass `--repo cuioss/TokenSheriff` to `gh`.
+- The release branch is `chore/release_<version>` and its pull request targets `main`.
 - Never merge a red PR; fix and re-wait.
 - Temporary files go under `.plan/temp/`.

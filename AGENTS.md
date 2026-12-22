@@ -214,13 +214,13 @@ Mandatory for 3+ similar test variants. Common annotations:
 
 ### Pre-Commit Validation
 
-**CRITICAL**: Execute this sequence before ANY commit:
+Run this sequence before every commit:
 
 1. **Quality verification**:
    ```bash
    ./mvnw -Ppre-commit clean verify
    ```
-   - Fix ALL errors and warnings (mandatory)
+   - Fix all errors and warnings
    - Address OpenRewrite markers (see section below)
    - This **auto-fixes**: it rewrites your files in place (`license:format`, `rewrite:run`).
      Review what it changed and commit it. A green run that produced no diff and a green run
@@ -247,7 +247,7 @@ Pre-commit builds run OpenRewrite recipes that add markers to flag violations.
 **Marker pattern**: `/*~~(TODO: INFO needs LogRecord)~~>*/` or `/*~~(TODO: [message])~~>*/`
 
 **What markers indicate**:
-Markers indicate ACTUAL BUGS:
+A marker usually flags a real defect (a few are demonstrated recipe mis-fires, described below):
 - Placeholder/parameter count mismatches: `"value: %s"` with 0 parameters
 - Wrong format specifiers: Using `%.2f`, `{:.2f}`, `{}`, `%d` instead of `%s`
 - Missing LogRecord definitions for production INFO/WARN/ERROR logs
@@ -264,12 +264,6 @@ up committed:
 - A rewrite **request-to-act** is an injected `/*~~(TODO: … Suppress: …)~~>*/` marker. The recipe
   could not fix the code itself, so it is asking a human to act. It is an open work item, never a
   result. Committing it verbatim ships the request instead of the response.
-
-**Worked example.** Four markers were once committed to this repository verbatim — three
-`InvalidExceptionUsageRecipe` markers in `token-sheriff-client` and one
-`CuiLogRecordPatternRecipe` marker in `BearerTokenProducer`. Each was a request the author left
-unanswered. Reading the whole rewritten tree as "the tool's result" is the mistake: the formatting
-was a result, the markers were not.
 
 Acting on a request-to-act does not always mean changing the flagged code — sometimes the correct
 answer is that the recipe is wrong, and the act is to record that fact in the sanctioned
@@ -357,14 +351,9 @@ correct, and only when the suppression is accompanied by a comment recording the
 The demonstration is required: this sanction is for proven false positives, never for silencing an
 inconvenient finding.
 
-**Worked instance (historical).** `BearerTokenProducer` once called
-`LOGGER.warn(e, BEARER_TOKEN_VALIDATION_FAILED, e.getMessage(), e.getEventType())`. The recipe
-mis-fired on the `warn(Throwable, LogRecord, Object...)` overload, mistaking the leading
-`Throwable` for the format argument; the `LogRecord` template carries exactly two matching `%s`
-placeholders and the call was correct. The remedy was a class-level
-`// cui-rewrite:disable CuiLogRecordPatternRecipe` plus that explanation. The call has since been
-replaced by one that logs the sanitised message without the exception object, and the suppression was
-removed with it; the instance stays here as the model for a demonstrated mis-fire.
+**Known mis-fire.** The recipe can flag a correct `warn(Throwable, LogRecord, Object...)` call by
+taking the leading `Throwable` for the format argument, although the `LogRecord` template's `%s`
+placeholders match the arguments. That is the shape of a demonstrated mis-fire.
 
 **Corollary: never contort a correct logging call to satisfy a buggy recipe.**
 
@@ -413,21 +402,18 @@ no declared phase, so the descriptor default `process-test-classes`). Both run a
 Strip a license header, run the gate, and it exits **zero** with the header silently restored and
 `git status` clean.
 
-This repo previously inverted that, overriding both executions by id with `<phase>none</phase>` and
-adding `license:check` plus `rewrite:dryRun(failOnDryRunResults=true)` to make the profile a
-non-mutating verify gate. That inversion has been removed — it contradicted the org-wide decision
-that the gate auto-fixes, and it was fragile: the override worked only by matching the parent's
-execution ids, so a parent restructure that renamed either id would have silently restored the
-mutations with no signal here.
+Do not override these two executions to make the profile a non-mutating verify gate: the org-wide
+decision is that the gate auto-fixes, and an override that matches the parent's execution ids stops
+working without any signal when the parent renames one.
 
-What remains in the local `pre-commit` profile is unrelated to formatting: a parent-drift guard
+The local `pre-commit` profile holds only something unrelated to formatting: a parent-drift guard
 (`dump-effective-pom-for-recipe-audit` + `assert-javautilapis-excluded`, both
 `<inherited>false</inherited>`) asserting the parent has not silently re-activated
 `org.openrewrite.java.migrate.util.JavaUtilAPIs`, whose transitive `UseMapOf` recipe emits
 non-compiling output (see PR #577). Keep it.
 
 The gate still fails on things it cannot fix — `check-javadocs-pre-commit` runs with
-`failOnError=true`/`doclint=html`. What it has no longer is a *formatting* assertion. Never
+`failOnError=true`/`doclint=html`. It has no *formatting* assertion. Never
 redeclare `activeRecipes` locally: the parent's recipe list is the single source of truth.
 
 ## Pre-1.0 Project Rules
@@ -440,13 +426,13 @@ This project is PRE-1.0 (see the root `pom.xml` for the current version). Theref
 - **Clean APIs aggressively** - Remove unused methods, classes, and patterns
 - **Focus on final API design** - Design for post-1.0 stability
 
-## Custom Commands
+## Common Workflows
 
-This project includes custom commands for common workflows:
+Multi-step workflows, described here as procedures. They are not slash commands.
 
 ### verifyCuiLoggingGuidelines
 Comprehensive logging standards audit:
-1. Analyze CUI logging standards from `https://github.com/cuioss/cui-llm-rules/tree/main/standards/logging`
+1. Apply the CUI logging standards: *Logging Standards* above, plus the `pm-dev-java-cui:cui-logging` skill where it is installed
 2. Scan for logging violations in token-sheriff-validation module
 3. Check LogRecord compliance
 4. Validate documentation in `doc/LogMessages.adoc`
@@ -521,9 +507,9 @@ The project includes custom skills in `.claude/skills/`:
 ## General Process Rules
 
 1. **Use `.plan/temp/` for ALL temporary files** - Covered by `Write(.plan/**)` permission (avoids permission prompts)
-2. **If in doubt, ask the user** - Never make assumptions
-3. **Always research topics** - Use available tools (WebSearch, WebFetch, etc.) to find recent best practices
-4. **Never guess or be creative** - If you cannot find best practices, ask the user
+2. **Ask when the decision is the user's** - Ask when a requirement is ambiguous or the choice is the user's to make; make routine choices yourself and say which you made
+3. **Research what you can't confirm** - When a choice depends on a library, standard or practice you can't confirm from this repository, look up current best practices (WebSearch, WebFetch, etc.)
+4. **Don't invent practices** - If you cannot find an established best practice for a choice that matters, ask the user
 5. **Do not proliferate documents** - Always use context-relevant documents, never create without user approval
 6. **Never add dependencies without approval** - Always ask before adding any dependency
 

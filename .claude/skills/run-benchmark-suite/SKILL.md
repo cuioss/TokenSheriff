@@ -32,7 +32,8 @@ All benchmark commands run from `benchmarking/benchmark-integration-wrk/` relati
    grep "Requests/sec" target/benchmark-results/wrk/*.txt
    ```
 4. Analyze server logs — load `references/log-analysis-checklist.md` and follow the checklist against:
-   - `target/quarkus.log`
+   - `../../token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/target/quarkus.log`
+     (the start script mounts that directory for the log; the file is missing when the container user cannot write to it)
    - `target/benchmark-results/keycloak-logs-*.txt`
    - `target/benchmark-results/wrk/*.txt` (for non-2xx errors)
 5. Report results summary to the user.
@@ -70,14 +71,24 @@ All benchmark commands run from `benchmarking/benchmark-integration-wrk/` relati
    ```bash
    ../../mvnw clean verify -Pbenchmark-jfr
    ```
-3. Run JFR for other benchmarks (reuse containers). Supported values for `-Djfr.benchmark=`: `jwt` (default), `health`, `direct-validation`, `mock-jwt`, `ablation-baseline`, `ablation-header-only`:
+3. Run JFR for other benchmarks. Supported values for `-Djfr.benchmark=`: `jwt` (default), `health`, `direct-validation`, `mock-jwt`, `ablation-baseline`, `ablation-header-only`.
+   The run in step 2 stops its containers, and the image records once per container start (240s,
+   always into `jwt-profile.jfr`). So give each benchmark a fresh container, and rename each recording
+   after the containers have stopped:
    ```bash
-   ../../mvnw verify -Pbenchmark-jfr -Djfr.benchmark=direct-validation -Dskip.container.lifecycle=true
-   ../../mvnw verify -Pbenchmark-jfr -Djfr.benchmark=mock-jwt -Dskip.container.lifecycle=true
+   mv target/jfr-output/jwt-profile.jfr target/jfr-output/jwt.jfr
+   IT=../../token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests
+   for BENCH in direct-validation mock-jwt; do
+     COMPOSE_OVERRIDE=docker-compose.jfr.yml bash $IT/scripts/start-integration-container.sh
+     ../../mvnw verify -Pbenchmark-jfr -Djfr.benchmark=$BENCH -Dskip.container.lifecycle=true
+     COMPOSE_OVERRIDE=docker-compose.jfr.yml bash $IT/scripts/stop-integration-container.sh
+     cp $IT/target/jfr-output/jwt-profile.jfr target/jfr-output/$BENCH.jfr
+     rm -f target/jfr-output/jwt-profile.jfr
+   done
    ```
-5. JFR output is at `target/jfr-output/`. Analyze with:
+5. JFR output is at `target/jfr-output/`. Analyze each recording with:
    ```bash
-   jfr print --events ExecutionSample,ObjectAllocationSample,GarbageCollection target/jfr-output/*.jfr
+   for f in target/jfr-output/*.jfr; do jfr print --events ExecutionSample,ObjectAllocationSample,GarbageCollection "$f"; done
    ```
 6. Summarize hot methods, allocation sites, and GC activity.
 
