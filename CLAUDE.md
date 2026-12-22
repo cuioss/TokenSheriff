@@ -29,4 +29,4 @@ Branch protection on `main` forbids direct pushes. Always:
 ## Tool Usage
 
 - Use proper tools (Edit, Read, Write) instead of shell commands (echo, cat)
-- Never use Bash for file operations (find, grep, cat, ls) — use Glob, Read, Grep tools instead
+- For searches, use the Glob and Grep tools where the session has them, otherwise `find` and `grep`

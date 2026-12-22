@@ -14,7 +14,7 @@ This goes beyond what automated tools (SpotBugs, PMD, CPD, SonarQube) catch. Tho
 
 - `scope`: What to analyze. One of `all` (default), a module path (e.g., `token-sheriff-validation`), or a package path.
 - `maturity`: Project maturity context. One of `pre-1.0` (default, breaking changes are free), `stable` (breaking changes need deprecation), `frozen` (API locked, document only).
-- `output`: Output file path (default: `doc/code-findings.adoc`).
+- `output`: Output file path (default: `.plan/temp/code-findings.adoc`; write under `doc/` only when the user asks for a committed document).
 - `include-tests`: Whether to analyze test code for duplication. One of `true`, `false` (default).
 - `dimensions`: Which analysis dimensions to run. One of `all` (default), `security`, `api`, `dead-code`, `duplication`, `cleanup`. Comma-separated for multiple (e.g., `security,duplication`).
 
