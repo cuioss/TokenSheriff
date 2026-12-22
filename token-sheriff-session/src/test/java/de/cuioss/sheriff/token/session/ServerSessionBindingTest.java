@@ -574,6 +574,27 @@ class ServerSessionBindingTest {
         }
 
         @Test
+        @DisplayName("Should end nothing when another end took the session after the lookup")
+        void shouldEndNothingWhenAnotherEndWonSinceTheLookup() {
+            HookClock clock = new HookClock(CLOCK.instant());
+            ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
+                    tokenLifecycleManager, clock);
+            SessionHandle handle = binding.bind(sessionRecord("sub1", null));
+            assertTrue(binding.storeTokens(handle, token("at1")), "precondition: the session holds tokens");
+            // end reads the clock for its lookup (1) and again under the session lock (2); the back-channel
+            // logout lands between the two.
+            clock.armAt(2, () -> assertEquals(1, binding.endAll(new BySubject(ISS, "sub1"))));
+
+            Optional<StoredToken> ended = binding.end(handle);
+
+            assertAll("one end per session",
+                    () -> assertTrue(clock.fired(), "precondition: the other end ran between lookup and end"),
+                    () -> assertTrue(ended.isEmpty(), "this call ended no session and hands out no tokens"),
+                    () -> assertTrue(binding.resolve(handle).isEmpty()),
+                    () -> assertEquals(0, tokenStore.heldCount()));
+        }
+
+        @Test
         @DisplayName("Should write tokens for a session still live at the re-check")
         void shouldWriteWhileLiveAtRecheck() {
             Instant bound = CLOCK.instant();
