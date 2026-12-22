@@ -104,6 +104,7 @@ final class SealedCookieBindingFixture implements SessionCookieBinding {
     @Override
     public PersistResult persist(ResolvedSession basis, SessionRecord replacement) {
         Sealed held = stateOf(basis);
+        requireSameIdentity(held, replacement);
         if (isExpired(held)) {
             return new PersistResult(PersistOutcome.GONE, List.of());
         }
@@ -114,6 +115,7 @@ final class SealedCookieBindingFixture implements SessionCookieBinding {
     @Override
     public Optional<BoundSession> reissue(ResolvedSession basis, SessionRecord replacement, StoredToken tokens) {
         Sealed held = stateOf(basis);
+        requireSameIdentity(held, replacement);
         if (isExpired(held)) {
             return Optional.empty();
         }
@@ -144,6 +146,14 @@ final class SealedCookieBindingFixture implements SessionCookieBinding {
     @Override
     public List<String> clearingSetCookieHeaders() {
         return List.of(NAME + "=; Max-Age=0" + ATTRIBUTES);
+    }
+
+    /** A session keeps its issuer and subject: a replacement that changes either is refused. */
+    private static void requireSameIdentity(Sealed held, SessionRecord replacement) {
+        SessionRecord current = held.sessionRecord();
+        if (!current.iss().equals(replacement.iss()) || !current.sub().equals(replacement.sub())) {
+            throw new IllegalArgumentException("the replacement names another issuer or subject");
+        }
     }
 
     private boolean isExpired(Sealed sealed) {

@@ -36,7 +36,9 @@ import java.util.Optional;
  * <p>
  * <strong>Revocation is the engine's.</strong> The class has no revocation path of its own: the
  * {@link LogoutStep} revokes the refresh token first and then the access token, best effort, and never
- * throws on a revocation failure. A handle that names no live session — unknown, retired, already ended or
+ * throws on a revocation failure. The handle a session's latest re-issue retired ends that session
+ * like its current handle, so a logout that crosses a step-up still ends the session and revokes its
+ * tokens. A handle that names no live session — unknown, retired by an earlier re-issue, already ended or
  * expired — or a session that held no tokens leaves nothing to revoke: {@link LogoutStep} is not called, and
  * the result carries neither a redirect nor a state.
  * <p>

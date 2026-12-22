@@ -211,15 +211,17 @@ class SessionEndedEventTest {
             ServerSessionBinding binding = binding();
             SessionHandle handle = binding.bind(sessionRecord("sub1", "sid1"));
             ResolvedSession basis = binding.resolve(handle).orElseThrow();
-            SessionHandle reissued = binding.reissue(basis, sessionRecord("sub1", "sid1")).orElseThrow();
+            SessionHandle between = binding.reissue(basis, sessionRecord("sub1", "sid1")).orElseThrow();
+            SessionHandle reissued = binding.reissue(binding.resolve(between).orElseThrow(),
+                    sessionRecord("sub1", "sid1")).orElseThrow();
 
             binding.end(handle);
             binding.endAll(new BySession(ISS, "unknown"));
 
             assertAll("no end",
                     () -> assertTrue(binding.resolve(reissued).isPresent(), "precondition: the session lives on"),
-                    () -> assertEquals(List.of(), listener.events(), "a re-issue and an end under a retired "
-                            + "handle are no ends"));
+                    () -> assertEquals(List.of(), listener.events(), "a re-issue and an end under a handle "
+                            + "an earlier re-issue retired are no ends"));
         }
 
         @Test

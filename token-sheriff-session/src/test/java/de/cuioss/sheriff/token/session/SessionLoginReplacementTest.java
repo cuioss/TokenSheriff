@@ -133,19 +133,27 @@ class SessionLoginReplacementTest {
     }
 
     @Test
-    @DisplayName("Should end nothing for a handle a re-issue retired")
-    void shouldEndNothingForRetiredHandle() {
+    @DisplayName("Should replace the session whose latest re-issue retired the presented handle, and none before")
+    void shouldReplaceByTheLatestRetiredHandleOnly() {
         ServerSessionBinding binding = binding();
-        SessionHandle retired = binding.bind(sessionRecord("sub1", "sid1"));
-        SessionHandle reissued = binding.reissue(binding.resolve(retired).orElseThrow(),
+        SessionHandle first = binding.bind(sessionRecord("sub1", "sid1"));
+        SessionHandle second = binding.reissue(binding.resolve(first).orElseThrow(),
+                sessionRecord("sub1", "sid1")).orElseThrow();
+        SessionHandle third = binding.reissue(binding.resolve(second).orElseThrow(),
                 sessionRecord("sub1", "sid1")).orElseThrow();
 
-        SessionHandle fresh = binding.bindReplacing(retired, sessionRecord("sub1", "sid2"));
+        SessionHandle underTheEarlierOne = binding.bindReplacing(first, sessionRecord("sub1", "sid2"));
+        boolean livedOn = binding.resolve(third).isPresent();
+        List<SessionEndCause> causesBefore = List.copyOf(causes());
+        SessionHandle underTheLatestRetired = binding.bindReplacing(second, sessionRecord("sub1", "sid3"));
 
-        assertAll("nothing replaced",
-                () -> assertTrue(binding.resolve(fresh).isPresent(), "the login still binds a session"),
-                () -> assertTrue(binding.resolve(reissued).isPresent(), "the re-issued session lives on"),
-                () -> assertEquals(List.of(), causes(), "a retired handle ends nothing"));
+        assertAll("the cookie a re-issue just replaced still names the session to replace",
+                () -> assertTrue(livedOn, "a handle two re-issues back replaces nothing"),
+                () -> assertEquals(List.of(), causesBefore),
+                () -> assertTrue(binding.resolve(third).isEmpty(), "the re-issued session was replaced"),
+                () -> assertEquals(List.of(SessionEndCause.REPLACED_BY_LOGIN), causes()),
+                () -> assertTrue(binding.resolve(underTheEarlierOne).isPresent(), "each login binds a session"),
+                () -> assertTrue(binding.resolve(underTheLatestRetired).isPresent()));
     }
 
     @Test

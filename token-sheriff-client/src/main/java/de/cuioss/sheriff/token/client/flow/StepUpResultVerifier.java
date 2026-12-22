@@ -22,6 +22,8 @@ import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import org.jspecify.annotations.Nullable;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -76,6 +78,9 @@ public class StepUpResultVerifier {
 
     private static final String CLAIM_ACR = "acr";
     private static final String CLAIM_AUTH_TIME = "auth_time";
+
+    /** The decimal digits of {@link Long#MAX_VALUE}: a NumericDate with more integer digits is out of range. */
+    private static final int MAX_EPOCH_SECOND_DIGITS = 19;
 
     private static final String CHALLENGE_NOT_NULL_MESSAGE = "challenge must not be null";
 
@@ -320,10 +325,30 @@ public class StepUpResultVerifier {
             throw new ClientProtocolException(
                     "step-up ID token 'auth_time' is empty; freshness cannot be verified");
         }
+        BigDecimal seconds;
         try {
-            return Long.parseLong(raw.strip());
+            seconds = new BigDecimal(raw.strip());
         } catch (NumberFormatException e) {
             throw new ClientProtocolException("step-up ID token 'auth_time' is not a numeric date", e);
+        }
+        // A NumericDate (RFC 7519, section 2) is a JSON number: an integer, a fraction or an exponent form.
+        // The number of integer digits is checked before the scale is changed, so no exponent is ever
+        // expanded; it is computed as a long, because precision minus scale overflows an int for an exponent
+        // such as 1E2147483647. Zero is 0 whatever its exponent, and a value with no integer digit truncates
+        // to 0.
+        long integerDigits = (long) seconds.precision() - seconds.scale();
+        if (seconds.signum() == 0 || integerDigits <= 0) {
+            return 0L;
+        }
+        if (integerDigits > MAX_EPOCH_SECOND_DIGITS) {
+            throw new ClientProtocolException("step-up ID token 'auth_time' is out of range");
+        }
+        try {
+            // The fraction is dropped towards the earlier second, so a fraction never makes an
+            // authentication look fresher than it is.
+            return seconds.setScale(0, RoundingMode.FLOOR).longValueExact();
+        } catch (ArithmeticException e) {
+            throw new ClientProtocolException("step-up ID token 'auth_time' is out of range", e);
         }
     }
 }

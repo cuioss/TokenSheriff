@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector;
 import de.cuioss.sheriff.token.session.ServerSessionBinding.RefreshedRecordWrite;
+import de.cuioss.sheriff.token.session.ServerSessionBindingTest.MutableClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.RecordingTokenStore;
 import de.cuioss.sheriff.token.session.SessionCookieBinding.BoundSession;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -290,6 +292,36 @@ class ServerSessionCookieHardeningTest {
                 () -> assertEquals(List.of(), fixture.causes()),
                 () -> assertEquals("at-login", fixture.cookieBinding.tokens(
                         fixture.cookieBinding.resolve(cookie).orElseThrow()).orElseThrow().accessToken()));
+    }
+
+    @Test
+    @DisplayName("Should round Max-Age up, so a live session never gets a cookie the browser deletes")
+    void shouldRoundMaxAgeUp() {
+        MutableClock clock = new MutableClock(T0);
+        ServerSessionBinding sessionBinding = new ServerSessionBinding(
+                SessionConfiguration.builder().lifetime(Duration.ofSeconds(2)).idleTimeout(Duration.ofSeconds(2))
+                        .build(),
+                new TokenLifecycleManager(new RecordingTokenStore(), new RefreshScheduler()), clock, List.of());
+        ServerSessionCookieBinding cookieBinding = new ServerSessionCookieBinding(sessionBinding,
+                ServerSessionCookieBinding.DEFAULT_COOKIE_NAME, ServerSessionCookieBinding.SameSite.LAX, clock);
+        BoundSession login = cookieBinding.bind(null, loginRecord(), tokens("at-login", null)).orElseThrow();
+        clock.advance(Duration.ofMillis(100));
+        BoundSession early = cookieBinding.reissue(login.session(), loginRecord(), tokens("at-2", null))
+                .orElseThrow();
+        clock.advance(Duration.ofMillis(1400));
+
+        BoundSession inTheLastHalfSecond = cookieBinding.reissue(early.session(), loginRecord(),
+                tokens("at-3", null)).orElseThrow();
+
+        assertAll("whole seconds, rounded up",
+                () -> assertTrue(login.setCookieHeaders().getFirst().contains("; Max-Age=2;"),
+                        login.setCookieHeaders().toString()),
+                () -> assertTrue(early.setCookieHeaders().getFirst().contains("; Max-Age=2;"),
+                        "1.9 s left: " + early.setCookieHeaders()),
+                () -> assertTrue(inTheLastHalfSecond.setCookieHeaders().getFirst().contains("; Max-Age=1;"),
+                        "0.5 s left is a live session, not a cleared cookie: "
+                                + inTheLastHalfSecond.setCookieHeaders()),
+                () -> assertTrue(cookieBinding.resolve(cookieHeader(inTheLastHalfSecond)).isPresent()));
     }
 
     @Test

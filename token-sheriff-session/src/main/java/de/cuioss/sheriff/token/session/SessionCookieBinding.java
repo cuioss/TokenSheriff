@@ -139,6 +139,11 @@ public interface SessionCookieBinding {
     /**
      * Ends the session a request carries. The caller emits {@link #clearingSetCookieHeaders()} with its
      * answer whatever this returns, so a stale cookie is cleared too.
+     * <p>
+     * A binding that can tell which session a cookie named until a {@link #reissue} replaced it ends that
+     * session for the replaced cookie too, so that a logout sent beside a step-up is not lost; the
+     * server-mode binding does, for the cookie the latest re-issue replaced. A binding without server-side
+     * state cannot, and ends nothing but what the browser then drops.
      *
      * @param cookieHeader the raw request {@code Cookie} header, may be absent
      * @return the token bundle the live session held when it ended, for the caller to revoke at the

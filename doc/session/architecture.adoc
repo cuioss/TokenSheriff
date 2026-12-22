@@ -298,8 +298,12 @@ removes the refreshed bundle.
 `end(handle)` checks the presented handle and ends the session under it. One check-then-act step per
 session lock therefore covers both races of a handle change: a token write that checked the previous
 handle completes before the swap, or finds the handle retired and writes nothing; and an end by the
-previous handle either ends the session before the swap, or finds the handle retired and ends
-nothing, leaving the session and its tokens to the new handle.
+previous handle ends the session on either side of the swap. Before it, the handle names the session.
+After it, the store still knows the handle as the one the session's latest re-issue retired
+(`InMemorySessionStore.resolveRetired`), and the end takes the session by it — with the tokens the
+re-issue wrote, which go to the caller to revoke. That one retired handle is kept per session, for ending
+only: it resolves nothing, records no access and writes no tokens, and a handle an earlier re-issue
+retired names nothing.
 
 *Every end path clears the tokens.* The binding is the store's `SessionEndListener`. For every ended
 session it takes the same session lock and calls `TokenLifecycleManager.revokeAndClear(internalId)`,
@@ -325,7 +329,8 @@ first lookup, or at the handle check under the session lock. Such a call returns
 clear succeeded: the bundle of an expired session is not handed out. When the clear of the evicted
 session fails, `end(handle)` throws the same `IllegalStateException` as for a live session, after the
 session has ended, so a failed clear is never reported as an empty result on this path either. A
-handle a re-issue retired names no session: `end` ends nothing and returns empty.
+handle the session's latest re-issue retired ends the session like its current handle; a handle an
+earlier re-issue retired names no session: `end` ends nothing and returns empty.
 
 === Lock order
 
@@ -611,8 +616,8 @@ the session — which no cookie reaches yet — is ended before the failure prop
 that holds the new record without its tokens. That end is published with the cause `LOGOUT`: the session
 is ended on purpose by the write that could not complete.
 
-*Cookie.* `<name>=<handle>; Max-Age=<seconds to the absolute deadline>; Path=/; Secure; HttpOnly;
-SameSite=<Lax|Strict>`. The default name is `__Host-sheriff-session`; a configured name must carry the
+*Cookie.* `<name>=<handle>; Max-Age=<seconds to the absolute deadline, rounded up>; Path=/; Secure;
+HttpOnly; SameSite=<Lax|Strict>`. The default name is `__Host-sheriff-session`; a configured name must carry the
 `__Host-` prefix. The header is read by one scan that splits at `;` and looks for the `=` inside each
 pair only, so its cost is linear in the header's length. A header in which the configured name occurs
 more than once names no session.
@@ -638,9 +643,10 @@ with the engine's `AuthorizationCodeFlow`, and the engine verifies the result (`
    resolve(cookie) ----------------------- none ----------------> NO_SESSION
    record.iss != configured issuer -----------------------------> OTHER_ISSUER
    verifyStoredSession(challenge, acr, auth_time) passes -------> SATISFIED (action, session values)
-   transactions.requireCapacity(sub)                              throws when the store is full
+   transactions.reserve()                                         throws when the store is full
    Initiation.initiate(challenge)   -> StepUpHandler.initiate | initiatePushed
    transactions.put(state, sub, sessionReference, {FlowContext, challenge, action})
+                                    (a failed start releases the reserved slot)
                                                                   REDIRECT (authorization address)
 
  complete(cookie, state, exchange)
@@ -673,8 +679,12 @@ omitted one is cleared, because the token states a new authentication.
 session lock and no store monitor is held while it is, and nothing is called from inside it. The
 transaction is taken before the code is redeemed, so a completion that fails has used it up. The bound
 per end-user is counted by the session's `sub`: `begin` reaches the store only for a session of the
-configured issuer, so the subject alone names the user. `requireCapacity` runs before the request is
-built and `put` checks again, so two starts that both passed the first check cannot both pass the second.
+configured issuer, so the subject alone names the user. `reserve` takes a slot before the request is
+built, `put` stores into it and `release` gives it back when the start failed; reserved slots count
+against the total bound, so of several concurrent starts none builds a request the store then refuses.
+The store evaluates every operation at the latest instant any operation has presented: a start that read
+the clock before another but stores after it is not older than that one, so the transactions lie in
+order of expiry and the expired ones are dropped from the front.
 
 == The session-info view
 
@@ -695,7 +705,8 @@ The view calls `resolve` and `tokens` only. Neither moves a deadline, so a poll 
 The one thing remembered is a refusal that cannot change: `SessionInfoClaimSource.validated` is the
 package-private `ValidatedIdTokenClaims`, which keeps the SHA-256 digests of up to 10,000 ID tokens the
 validator refused as expired and answers for those without calling the validator, so a polled view
-reports an expired token once and not at every poll.
+reports an expired token once and not at every poll. It holds no lock while a token is validated; polls
+that overlap the first refusal each validate the token.
 
 [source,json]
 ----

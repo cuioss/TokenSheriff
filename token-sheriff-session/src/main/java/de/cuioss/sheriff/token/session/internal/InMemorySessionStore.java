@@ -131,6 +131,9 @@ public final class InMemorySessionStore {
 
     private final Map<String, SessionEntry> byId = new HashMap<>();
     private final Map<String, String> idByHandleDigest = new HashMap<>();
+
+    /** The session each handle named until that session's latest re-issue: a key to end the session by, only. */
+    private final Map<String, String> idByRetiredHandleDigest = new HashMap<>();
     private final Map<IndexKey, Set<String>> bySid = new HashMap<>();
     private final Map<IndexKey, Set<String>> bySub = new HashMap<>();
     private final Map<Long, String> idByCreationOrder = new HashMap<>();
@@ -266,14 +269,33 @@ public final class InMemorySessionStore {
      * @return the entry, or empty when the handle resolves to no live session
      */
     public Optional<SessionEntry> resolve(SessionHandle handle, Instant now) {
+        return resolveIn(idByHandleDigest, handle, now);
+    }
+
+    /**
+     * Looks up the session whose latest re-issue retired {@code handle}, evicting it when it is expired at
+     * {@code now}. A retired handle resolves no session for any read or write; this lookup exists so that
+     * the session can still be <em>ended</em> by the handle the browser held a moment ago — a logout sent
+     * with the cookie a concurrent re-issue has just replaced must not leave the session alive. Only the
+     * handle of the latest re-issue is known; an older one names nothing.
+     *
+     * @param handle the presented handle, never {@code null}
+     * @param now    the instant to evaluate the deadlines at, never {@code null}
+     * @return the entry, or empty when no live session's latest re-issue retired the handle
+     */
+    public Optional<SessionEntry> resolveRetired(SessionHandle handle, Instant now) {
+        return resolveIn(idByRetiredHandleDigest, handle, now);
+    }
+
+    private Optional<SessionEntry> resolveIn(Map<String, String> idByDigest, SessionHandle handle, Instant now) {
         Objects.requireNonNull(now, NOW_REQUIRED);
         String handleDigest = digest(handle);
         return announcingEnds(() -> {
-            String internalSessionId = idByHandleDigest.get(handleDigest);
+            String internalSessionId = idByDigest.get(handleDigest);
             if (internalSessionId == null) {
                 return Optional.empty();
             }
-            // Every registered handle names a held session: store() and removeInternal() change both maps together.
+            // Every registered handle names a held session: store() and removeInternal() change the maps together.
             SessionEntry entry = byId.get(internalSessionId);
             if (entry.isExpiredAt(now, idleTimeout)) {
                 endInternal(entry.internalSessionId(), SessionEndCause.EXPIRY);
@@ -574,6 +596,7 @@ public final class InMemorySessionStore {
         removeInternal(internalSessionId);
         byId.put(internalSessionId, entry);
         idByHandleDigest.put(entry.handleDigest(), internalSessionId);
+        entry.retiredHandleDigest().ifPresent(retired -> idByRetiredHandleDigest.put(retired, internalSessionId));
         idByCreationOrder.put(entry.creationOrder(), internalSessionId);
         SessionRecord sessionRecord = entry.sessionRecord();
         index(bySub, IndexKey.subject(sessionRecord), internalSessionId);
@@ -605,6 +628,7 @@ public final class InMemorySessionStore {
             return;
         }
         idByHandleDigest.remove(entry.handleDigest());
+        entry.retiredHandleDigest().ifPresent(idByRetiredHandleDigest::remove);
         idByCreationOrder.remove(entry.creationOrder());
         SessionRecord sessionRecord = entry.sessionRecord();
         deindex(bySub, IndexKey.subject(sessionRecord), internalSessionId);

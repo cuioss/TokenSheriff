@@ -153,6 +153,28 @@ class SessionCookieBindingSpiTest {
     }
 
     @Test
+    @DisplayName("Should refuse a replacement for another issuer or subject in both writes")
+    void shouldRefuseAnotherIdentity() {
+        BoundSession bound = sealed.bind(null, sessionRecord(), tokens()).orElseThrow();
+        ResolvedSession basis = sealed.resolve(cookieHeader(bound)).orElseThrow();
+        SessionRecord otherSubject = SessionRecord.builder().iss(ISS).sub("sub-bob").amr(List.of("pwd"))
+                .groups(List.of()).build();
+        SessionRecord otherIssuer = SessionRecord.builder().iss("https://other.example.com").sub(SUB)
+                .amr(List.of("pwd")).groups(List.of()).build();
+        StoredToken tokens = tokens();
+
+        assertAll("a session keeps its issuer and subject",
+                () -> assertThrows(IllegalArgumentException.class, () -> sealed.persist(basis, otherSubject)),
+                () -> assertThrows(IllegalArgumentException.class, () -> sealed.persist(basis, otherIssuer)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> sealed.reissue(basis, otherSubject, tokens)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> sealed.reissue(basis, otherIssuer, tokens)),
+                () -> assertTrue(sealed.reissue(basis, sessionRecord(), tokens).isPresent(),
+                        "the same identity is written"));
+    }
+
+    @Test
     @DisplayName("Should report that a binding without a server-side index cannot end a session for the provider")
     void shouldReportUnsupportedIdpTermination() {
         String cookie = cookieHeader(sealed.bind(null, sessionRecord(), tokens()).orElseThrow());

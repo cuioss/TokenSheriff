@@ -314,29 +314,38 @@ public final class ServerSessionBinding implements SessionBinding {
         }
         String sessionId = internalSessionId.get();
         SessionHandle newHandle = SessionHandle.generate(secureRandom);
-        boolean completed = false;
+        // The compare against the basis record and handle generation, the record replace and the handle
+        // swap are one step in the store: a session ended since the lookup above, a basis a later write
+        // replaced and a snapshot whose handle a later re-issue retired are neither written back nor
+        // given a handle. The swap runs under the session lock, so a token write or an end that checked
+        // the previous handle completes before the handle changes, and one that checks after it finds
+        // the previous handle retired. A grant's tokens are written under the same lock: an end that
+        // removed the session meanwhile clears them once it takes the lock.
+        boolean reissued = tokenCustody.underSessionLock(sessionId, () -> {
+            if (!sessionStore.reissue(sessionId, basis.sessionRecord(), basis.handleGeneration(), replacement,
+                    newHandle, clock.instant())) {
+                return false;
+            }
+            if (tokens != null) {
+                storeOrEnd(sessionId, newHandle, tokens);
+            }
+            return true;
+        });
+        return reissued ? Optional.of(newHandle) : Optional.empty();
+    }
+
+    /**
+     * Writes the tokens of a re-issue; a write that fails ends the session before the failure propagates.
+     * Runs under the session lock, and so does the end, reentrantly: no other writer of the session runs
+     * between the failed write and the end.
+     */
+    private void storeOrEnd(String sessionId, SessionHandle newHandle, StoredToken tokens) {
+        boolean stored = false;
         try {
-            // The compare against the basis record and handle generation, the record replace and the handle
-            // swap are one step in the store: a session ended since the lookup above, a basis a later write
-            // replaced and a snapshot whose handle a later re-issue retired are neither written back nor
-            // given a handle. The swap runs under the session lock, so a token write or an end that checked
-            // the previous handle completes before the handle changes, and one that checks after it finds
-            // the previous handle retired. A grant's tokens are written under the same lock: an end that
-            // removed the session meanwhile clears them once it takes the lock.
-            boolean reissued = tokenCustody.underSessionLock(sessionId, () -> {
-                if (!sessionStore.reissue(sessionId, basis.sessionRecord(), basis.handleGeneration(), replacement,
-                        newHandle, clock.instant())) {
-                    return false;
-                }
-                if (tokens != null) {
-                    tokenCustody.store(sessionId, tokens);
-                }
-                return true;
-            });
-            completed = true;
-            return reissued ? Optional.of(newHandle) : Optional.empty();
+            tokenCustody.store(sessionId, tokens);
+            stored = true;
         } finally {
-            if (!completed) {
+            if (!stored) {
                 endUnreachable(newHandle);
             }
         }
@@ -383,18 +392,29 @@ public final class ServerSessionBinding implements SessionBinding {
      *         names an expired one (which this call may have evicted), or a re-issue retired it
      */
     private boolean endByHandle(SessionHandle handle, ClearCapture capture, SessionEndCause cause) {
-        Optional<SessionEntry> entry = sessionStore.resolve(handle, clock.instant());
+        Optional<SessionEntry> entry = resolveToEnd(handle);
         if (entry.isEmpty()) {
             return false;
         }
         String internalSessionId = entry.get().internalSessionId();
         capture.bindTo(internalSessionId);
-        // The handle check and the end are one step under the session lock: a re-issue that retired this
-        // handle since the lookup above leaves the session to its new handle, and nothing is ended. A session
-        // that expired since the lookup is evicted by the check and cleared under the same, reentrant, lock.
+        // The handle check and the end are one step under the session lock. A re-issue that retired this
+        // handle since the lookup above does not save the session: the handle its latest re-issue retired
+        // still ends it, so a logout in flight wins over a step-up that completes beside it. A session that
+        // expired since the lookup is evicted by the check and cleared under the same, reentrant, lock.
         return tokenCustody.underSessionLock(internalSessionId,
-                () -> stillNames(handle, internalSessionId)
+                () -> resolveToEnd(handle).map(SessionEntry::internalSessionId)
+                        .filter(internalSessionId::equals).isPresent()
                         && sessionStore.end(internalSessionId, cause).isPresent());
+    }
+
+    /**
+     * The live session an end under {@code handle} ends: the session the handle names or, when it names
+     * none, the session whose latest re-issue retired it.
+     */
+    private Optional<SessionEntry> resolveToEnd(SessionHandle handle) {
+        return sessionStore.resolve(handle, clock.instant())
+                .or(() -> sessionStore.resolveRetired(handle, clock.instant()));
     }
 
     @Override

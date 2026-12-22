@@ -37,6 +37,7 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -136,6 +137,63 @@ class SessionStepUpHardeningTest {
                 () -> bounded.stepUp.begin(bobCookie, CHALLENGE, PENDING_ACTION));
 
         assertEquals(1, bounded.initiation.challenges.size(), "nothing was built or pushed for the refused start");
+    }
+
+    @Test
+    @DisplayName("Should refuse a start that arrives while another holds the last slot, before its request is built")
+    void shouldReserveTheSlotBeforeTheRequestIsBuilt() {
+        String aliceCookie = seam.login();
+        String bobCookie = seam.login(loginRecord("sub-bob"), tokens("at-bob", null));
+        List<FlowContext> built = new ArrayList<>();
+        List<Throwable> refusedWhileBuilding = new ArrayList<>();
+        SessionStepUp[] oneSlot = new SessionStepUp[1];
+        // While the first start builds its request, a second start arrives.
+        Initiation overlapping = _ -> {
+            if (built.isEmpty()) {
+                built.add(FlowContext.create("https://rp.example.com/callback", "acr-high", 300));
+                refusedWhileBuilding.add(assertThrows(PendingAuthorizationStoreSaturatedException.class,
+                        () -> oneSlot[0].begin(bobCookie, CHALLENGE, PENDING_ACTION)));
+            } else {
+                built.add(FlowContext.create("https://rp.example.com/callback", "acr-high", 300));
+            }
+            return new StepUpRequest(ISS + "/authorize", built.getLast());
+        };
+        oneSlot[0] = new SessionStepUp(seam.cookieBinding, ISS, overlapping,
+                new StepUpResultVerifier(seam.clock, Duration.ZERO),
+                SessionStepUpLimits.builder().maxTransactions(1).build(), seam.clock);
+
+        StepUpStart first = oneSlot[0].begin(aliceCookie, CHALLENGE, PENDING_ACTION);
+
+        FlowContext context = built.getFirst();
+        assertAll("the slot was held from before the request was built",
+                () -> assertEquals(StepUpStart.Kind.REDIRECT, first.kind()),
+                () -> assertEquals(1, refusedWhileBuilding.size(), "the second start was refused"),
+                () -> assertEquals(1, built.size(), "and built no request"),
+                () -> assertEquals(StepUpCompletion.Kind.COMPLETED, oneSlot[0].complete(aliceCookie, context.state(),
+                        _ -> StepUpFixture.grant(ISS, SUB, elevatedMembers(), context.nonce())).kind()),
+                () -> assertEquals(StepUpStart.Kind.REDIRECT,
+                        oneSlot[0].begin(bobCookie, CHALLENGE, PENDING_ACTION).kind(), "the slot is free again"));
+    }
+
+    @Test
+    @DisplayName("Should let a logout under the cookie a completed step-up replaced end the stepped-up session")
+    void shouldLetLogoutUnderTheReplacedCookieWin() {
+        String cookie = seam.login();
+        String state = fixture.begin(cookie);
+        StepUpCompletion completion = stepUp.complete(cookie, state, fixture.exchange(fixture.elevatedGrant()));
+        String elevated = cookieHeader(completion.setCookieHeaders());
+        boolean replacedCookieResolves = seam.cookieBinding.resolve(cookie).isPresent();
+
+        Optional<StoredToken> handedToTheLogout = seam.cookieBinding.end(cookie);
+
+        assertAll("a logout that was in flight when the cookie was re-issued",
+                () -> assertEquals(StepUpCompletion.Kind.COMPLETED, completion.kind()),
+                () -> assertFalse(replacedCookieResolves, "the replaced cookie names no session to act in"),
+                () -> assertEquals(fixture.elevatedGrant().tokens().accessToken(),
+                        handedToTheLogout.orElseThrow().accessToken(), "the step-up's grant goes to the logout"),
+                () -> assertTrue(seam.cookieBinding.resolve(elevated).isEmpty(), "the stepped-up session ended"),
+                () -> assertEquals(List.of(SessionEndCause.LOGOUT), seam.causes()),
+                () -> assertEquals(0, seam.tokenStore.heldCount()));
     }
 
     @Test

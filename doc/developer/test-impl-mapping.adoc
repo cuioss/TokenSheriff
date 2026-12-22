@@ -248,7 +248,9 @@ refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthTest`,
 `StepUpHandlerOptionsTest`, `StepUpHandlerPushedTest` (pushed step-up initiation, `CLIENT-34`),
 `StepUpHandlerTest`, `StepUpResultVerifierStoredSessionTest` (stored-session verification,
 `CLIENT-34`), `StepUpResultVerifierSubjectBindingTest` (subject-bound verification, `CLIENT-34`),
-`StepUpResultVerifierTest`,
+`StepUpResultVerifierTest` (the `auth_time` freshness bound with and without clock skew, and `auth_time`
+as a NumericDate: an integer, a fraction dropped towards the earlier second, an exponent form, and an
+out-of-range or non-numeric value refused; `CLIENT-12`),
 `TokenEndpointClientDpopBindingTest`, `TokenEndpointClientErrorMappingTest`,
 `TokenEndpointClientRequestRefusalTest`, `TokenEndpointClientScopeNonceTest`,
 `TokenEndpointClientTest`, `WiredFlowHttpsTest`, `WiredFlowNegativePathIT`,
@@ -391,8 +393,10 @@ verified ID token refused, the front-channel and the pushed (PAR) initiation thr
 demands nothing, a blank `acr_values` and a negative `max_age` refused before a session is looked at; an
 ID token without the `nonce` of the transaction's request refused with nothing merged; one user's
 repeated logins not filling the bound of started step-ups; no authorization request built for a start
-the total bound refuses; a `state` already stored not stored again; a retry not carried over to another
-session the cookie resolves to; the pending action and the `state` in no log line; `SESSION-8`),
+the total bound refuses, also for a start that arrives while another holds the last slot; a `state`
+already stored not stored again; a retry not carried over to another session the cookie resolves to; a
+logout under the cookie a completed step-up replaced ending the stepped-up session; the pending action
+and the `state` in no log line; `SESSION-8`),
 `SessionStepUpSupersededTest` (a step-up applied
 to the record a refresh wrote during the exchange, the write attempts bounded at three, a cookie another
 re-issue retired not followed, and `SessionBinding.tokens` reading the bundle of a live session only;
@@ -409,7 +413,8 @@ ended when the token write of a login fails; `SESSION-4`, `SESSION-9`), `ServerS
 basis and an ended session taking neither record nor tokens; a refresh that stored its bundle before a
 step-up writing nothing after it, and finding no instant at which the stepped-up record meets its
 bundle; a failed token write of a re-issue ending the session with the cause `LOGOUT`, also when the
-clear fails too; a refused identity change ending nothing; a `Cookie` header of a million empty pairs
+clear fails too; a refused identity change ending nothing; `Max-Age` rounded up so that a session in its
+last half second keeps its cookie; a `Cookie` header of a million empty pairs
 read within the time limit; `SESSION-3`, `SESSION-9`), `SessionInfoViewTest` (`401` problem JSON
 without a live session and `403` for a claim outside the allowlist, the default, explicit and full
 views, an empty allowlist, a contributor that can neither add a disallowed claim nor replace a validated
@@ -427,7 +432,8 @@ and allowlist; `SESSION-10`)
 |`SessionCookieBindingSpiTest` (test package `de.cuioss.sheriff.token.session.external`: a
 `SessionCookieBinding` written from the published types alone, whose whole state is one AES-GCM key,
 binds and resolves a session from the sealed cookie value and refuses an altered value and another key's,
-hands a logout the tokens, persists a record into a new cookie, reports
+hands a logout the tokens, persists a record into a new cookie, refuses a replacement for another issuer
+or subject in both writes, reports
 `IdpTermination.UNSUPPORTED` with `endAll` ending nothing, and carries the session-info view and a whole
 step-up; a snapshot of one binding — also one built through `ResolvedSession.of` naming the server
 binding as its owner — is refused by another, and the state a binding attached to its snapshot is handed
@@ -444,9 +450,12 @@ and writes nothing, and a replacement that changes the issuer or subject of a li
 `SessionLogMessagesIdentifierTest`, `StepUpTransactionStoreTest` (a transaction taken once, by the
 session that stored it only and not after its lifetime, also by one of many concurrent takers; an owner
 losing its own oldest transaction at its bound, counted over all of its sessions; a refusal at the total
-bound that keeps the stored ones, also when asked for before a transaction is built; a key already
-stored refused and an expired one stored again; expired transactions dropped before a bound applies;
-`SESSION-8`)
+bound that keeps the stored ones; slots reserved before a transaction is built, counted against the
+total bound and given back when released; a key already stored refused and an expired one stored again;
+expired transactions dropped before a bound applies, in order of expiry also when a start presents an
+earlier instant; `SESSION-8`), `InMemorySessionStoreRetiredHandleTest` (a session found for an end by the
+handle its latest re-issue retired and by no earlier one; that handle resolving nothing and recording no
+access; kept over a replaced record and a recorded access, and forgotten with the session; `SESSION-3`)
 |===
 
 Fixtures that are not test classes: `FixtureBinding` (test package
@@ -459,11 +468,10 @@ operation; and `SealedCookieBindingFixture` (test package `de.cuioss.sheriff.tok
 the `SessionCookieBinding` written outside the module that seals the session into the cookie value.
 
 `token-sheriff-session/pom.xml` binds the `session-lifecycle-coverage-check` execution: a JaCoCo `check`
-rule with element `CLASS` over `internal.InMemorySessionStore`, `internal.SessionEntry`,
-`ServerSessionBinding` and its nested `TokenCustody` and `ClearCapture`, `SessionHandle`,
-`SessionRefreshCoordinator` and its nested `RefreshedClaims`, `SessionLogout`, `SessionStepUp`,
-`internal.StepUpTransactionStore`, `ServerSessionCookieBinding`, `SessionInfoView` and
-`SessionInfoClaimFilter`, with floors `BRANCH >= 0.80` and
+rule with element `CLASS` over the classes its `<includes>` element names — the store and its entry, the
+server binding with its token custody, the handle, the refresh coordinator, the logout, the step-up with
+its transaction store, the server-mode cookie binding and the session-info view with its filter; the POM
+is the one list — with floors `BRANCH >= 0.80` and
 `INSTRUCTION >= 0.90`, in the same form as the xref:#refresh-path-coverage-gate[refresh-path coverage
 gate] of the client.
 

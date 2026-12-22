@@ -50,8 +50,17 @@ import java.util.Optional;
  * at its bound loses its own oldest transaction, and no other owner's, so one user who logs in again and
  * again cannot fill the store. At the total bound a new transaction is refused with
  * {@link PendingAuthorizationStoreSaturatedException}, and every transaction already stored is kept.
- * {@link #requireCapacity} answers that refusal before the caller has built the request the transaction
- * belongs to.
+ * <p>
+ * <strong>A slot is reserved first.</strong> A caller {@link #reserve reserves} a slot before it builds —
+ * and for a pushed request sends — the authorization request, {@link #put stores} the transaction into
+ * that slot afterwards, and {@link #release releases} the slot when the request failed. Reserved slots
+ * count against the total bound, so of several concurrent starts none builds a request the store then
+ * refuses. An owner at its own bound is refused at the total bound like everyone else: nothing of its own
+ * is dropped before its new request exists.
+ * <p>
+ * <strong>Time does not run backwards.</strong> Every operation is evaluated at the latest instant any
+ * operation has presented. A transaction stored with an instant its caller read before another caller's is
+ * therefore not older than the transactions stored before it, and the transactions lie in order of expiry.
  * <p>
  * The key is the {@code state} of the step-up's authorization request. The map is keyed by its SHA-256
  * digest, so a lookup never compares a presented value with a stored one byte by byte.
@@ -73,6 +82,12 @@ public final class StepUpTransactionStore<T> {
     /** The key digests of each owner's transactions, oldest first. */
     private final Map<Object, Deque<String>> keysByOwner = new HashMap<>();
 
+    /** The slots reserved for transactions whose authorization request is being built. */
+    private int reserved;
+
+    /** The latest instant an operation has presented. */
+    private Instant latest = Instant.MIN;
+
     /**
      * @param lifetime                how long a transaction can be taken after it was stored, never
      *                                {@code null}
@@ -87,28 +102,36 @@ public final class StepUpTransactionStore<T> {
     }
 
     /**
-     * Refuses a start the store could not keep, before the caller builds — and for a pushed request sends —
-     * the authorization request. The answer is the one {@link #put} would give at this instant for a key
-     * that is not stored yet.
+     * Reserves the slot of a transaction, before the caller builds — and for a pushed request sends — its
+     * authorization request. The caller then {@link #put stores} the transaction or {@link #release
+     * releases} the slot.
      *
-     * @param owner the owner of the session that starts the step-up, never {@code null}
-     * @param now   the instant of the start, never {@code null}
-     * @throws PendingAuthorizationStoreSaturatedException if the store holds its total bound of live
-     *                                                     transactions and the owner is not at its own
-     *                                                     bound
+     * @param now the instant of the start, never {@code null}
+     * @throws PendingAuthorizationStoreSaturatedException if the live transactions and the reserved slots
+     *                                                     together reach the total bound; nothing stored
+     *                                                     is dropped
      */
-    public synchronized void requireCapacity(Object owner, Instant now) {
-        Objects.requireNonNull(owner, "owner must not be null");
-        dropExpired(now);
-        Deque<String> ownKeys = keysByOwner.get(owner);
-        int freedByOwner = ownKeys == null ? 0 : Math.max(0, ownKeys.size() - maxTransactionsPerOwner + 1);
-        if (transactions.size() - freedByOwner >= maxTransactions) {
+    public synchronized void reserve(Instant now) {
+        dropExpired(advanceTo(now));
+        if (transactions.size() + reserved >= maxTransactions) {
             throw new PendingAuthorizationStoreSaturatedException(maxTransactions);
         }
+        reserved++;
     }
 
     /**
-     * Stores a transaction for a session.
+     * Gives back a reserved slot no transaction was stored into.
+     *
+     * @throws IllegalStateException if no slot is reserved
+     */
+    public synchronized void release() {
+        requireReservation();
+        reserved--;
+    }
+
+    /**
+     * Stores a transaction for a session, into a slot the caller {@link #reserve reserved}. The slot is used
+     * up only when the transaction is stored: after a refusal the caller still {@link #release releases} it.
      *
      * @param key              the key the callback will present, never {@code null}
      * @param owner            the owner of the session, by which the per-owner bound is counted: a value
@@ -116,26 +139,26 @@ public final class StepUpTransactionStore<T> {
      * @param sessionReference the reference of the session that starts the step-up
      * @param transaction      what the transaction carries, never {@code null}
      * @param now              the instant of the start, never {@code null}
-     * @throws PendingAuthorizationStoreSaturatedException if the store holds its total bound of live
-     *                                                     transactions; nothing stored is dropped
-     * @throws IllegalStateException                       if a live transaction is stored under
-     *                                                     {@code key}; it is kept, whoever stored it
+     * @throws IllegalStateException if no slot is reserved, or if a live transaction is stored under
+     *                               {@code key}; that transaction is kept, whoever stored it
      */
     public synchronized void put(String key, Object owner, long sessionReference, T transaction, Instant now) {
         Objects.requireNonNull(owner, "owner must not be null");
         Objects.requireNonNull(transaction, "transaction must not be null");
         String digest = digest(key);
-        dropExpired(now);
+        requireReservation();
+        Instant at = advanceTo(now);
+        dropExpired(at);
         if (transactions.containsKey(digest)) {
             throw new IllegalStateException("A step-up transaction is already stored under this key");
         }
-        requireCapacity(owner, now);
+        reserved--;
         Deque<String> ownKeys = keysByOwner.computeIfAbsent(owner, _ -> new ArrayDeque<>());
         while (ownKeys.size() >= maxTransactionsPerOwner) {
             transactions.remove(ownKeys.removeFirst());
         }
         ownKeys.addLast(digest);
-        transactions.put(digest, new Entry<>(owner, sessionReference, transaction, now.plus(lifetime)));
+        transactions.put(digest, new Entry<>(owner, sessionReference, transaction, at.plus(lifetime)));
     }
 
     /**
@@ -149,11 +172,12 @@ public final class StepUpTransactionStore<T> {
      */
     public synchronized Optional<T> take(String key, long sessionReference, Instant now) {
         String digest = digest(key);
+        Instant at = advanceTo(now);
         Entry<T> entry = transactions.get(digest);
         if (entry == null) {
             return Optional.empty();
         }
-        if (!now.isBefore(entry.expiresAt())) {
+        if (!at.isBefore(entry.expiresAt())) {
             remove(digest);
             return Optional.empty();
         }
@@ -165,7 +189,8 @@ public final class StepUpTransactionStore<T> {
     }
 
     /**
-     * @return the number of transactions held, expired ones not yet dropped included
+     * @return the number of transactions held, expired ones not yet dropped included; reserved slots are
+     *         not counted
      */
     public synchronized int size() {
         return transactions.size();
@@ -184,21 +209,33 @@ public final class StepUpTransactionStore<T> {
         }
     }
 
+    /** Removes a stored transaction. */
     private void remove(String digest) {
-        Entry<T> removed = transactions.remove(digest);
-        if (removed != null) {
-            forget(digest, removed.owner());
+        forget(digest, transactions.remove(digest).owner());
+    }
+
+    /** Takes a removed transaction out of its owner's list: every stored transaction is in one. */
+    private void forget(String digest, Object owner) {
+        Deque<String> ownKeys = keysByOwner.get(owner);
+        ownKeys.remove(digest);
+        if (ownKeys.isEmpty()) {
+            keysByOwner.remove(owner);
         }
     }
 
-    private void forget(String digest, Object owner) {
-        Deque<String> ownKeys = keysByOwner.get(owner);
-        if (ownKeys != null) {
-            ownKeys.remove(digest);
-            if (ownKeys.isEmpty()) {
-                keysByOwner.remove(owner);
-            }
+    private void requireReservation() {
+        if (reserved == 0) {
+            throw new IllegalStateException("No slot is reserved for a step-up transaction");
         }
+    }
+
+    /** @return the latest instant any operation has presented, {@code now} included */
+    private Instant advanceTo(Instant now) {
+        Objects.requireNonNull(now, "now must not be null");
+        if (now.isAfter(latest)) {
+            latest = now;
+        }
+        return latest;
     }
 
     private static String digest(String key) {

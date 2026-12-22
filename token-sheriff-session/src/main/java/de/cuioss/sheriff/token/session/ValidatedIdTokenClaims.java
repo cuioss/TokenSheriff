@@ -33,12 +33,17 @@ import java.util.Set;
  * The projection {@link SessionInfoClaimSource#validated} hands out ({@code SESSION-10}): the session's ID
  * token validated through the client engine's bridge and read through
  * {@link TokenValidator#getRawClaims}, with the ID tokens the validator refused as expired remembered by
- * their SHA-256 digest so that each is validated — and reported by the validator — once.
+ * their SHA-256 digest so that each is validated — and reported by the validator — once, apart from calls
+ * that overlap its first refusal.
  * <p>
  * Only an expiry is remembered: it is final, so the remembered answer cannot be wrong later. A token refused
  * for another reason — a key that is not published at the moment, for one — is validated again on the next
  * call. No claim and no token is kept. The memory is bounded: at the bound the digest added first is
  * dropped, and its token is validated once more when it is seen again.
+ * <p>
+ * No lock is held while a token is validated, because a validation can load keys over the network. Calls for
+ * one token that run at the same moment, before the first of them has remembered the refusal, therefore
+ * each validate it.
  * <p>
  * The class is thread-safe.
  */

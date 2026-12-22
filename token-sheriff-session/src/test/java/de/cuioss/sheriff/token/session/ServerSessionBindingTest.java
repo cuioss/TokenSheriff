@@ -522,8 +522,8 @@ class ServerSessionBindingTest {
         }
 
         @Test
-        @DisplayName("Should end nothing when a re-issue retired the presented handle after its lookup")
-        void shouldNotEndUnderRetiredHandle() {
+        @DisplayName("Should end the session when a re-issue retired the presented handle after its lookup")
+        void shouldEndWhenReissueRetiredTheHandleAfterLookup() {
             HookClock clock = new HookClock(CLOCK.instant());
             ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
                     tokenLifecycleManager, clock);
@@ -538,12 +538,11 @@ class ServerSessionBindingTest {
             Optional<StoredToken> ended = binding.end(original);
 
             SessionHandle current = reissued.getFirst();
-            assertAll("end under a retired handle",
+            assertAll("a logout in flight wins over the re-issue beside it",
                     () -> assertTrue(clock.fired(), "precondition: the re-issue ran between lookup and check"),
-                    () -> assertTrue(ended.isEmpty(), "nothing was ended"),
-                    () -> assertTrue(binding.resolve(current).isPresent(), "the session lives on"),
-                    () -> assertEquals("at1", binding.end(current).orElseThrow().accessToken(),
-                            "its tokens were kept for the new handle"));
+                    () -> assertEquals("at1", ended.orElseThrow().accessToken(), "the session ended"),
+                    () -> assertTrue(binding.resolve(current).isEmpty(), "also under its new handle"),
+                    () -> assertEquals(0, tokenStore.heldCount(), "and holds no tokens"));
         }
 
         @Test
@@ -744,18 +743,31 @@ class ServerSessionBindingTest {
         }
 
         @Test
-        @DisplayName("Should end nothing for a handle a re-issue retired")
-        void shouldEndNothingForRetiredHandle() {
+        @DisplayName("Should end a session by the handle its latest re-issue retired, and by no earlier one")
+        void shouldEndByTheLatestRetiredHandleOnly() {
             ServerSessionBinding binding = bindingOn(CLOCK);
-            SessionHandle original = binding.bind(sessionRecord("sub1", null));
-            binding.storeTokens(original, token("at1"));
-            ResolvedSession basis = binding.resolve(original).orElseThrow();
-            SessionHandle current = binding.reissue(basis, sessionRecord("sub1", null)).orElseThrow();
+            SessionHandle first = binding.bind(sessionRecord("sub1", null));
+            binding.storeTokens(first, token("at1"));
+            SessionHandle second = binding.reissue(binding.resolve(first).orElseThrow(),
+                    sessionRecord("sub1", null)).orElseThrow();
+            SessionHandle third = binding.reissue(binding.resolve(second).orElseThrow(),
+                    sessionRecord("sub1", null)).orElseThrow();
 
-            assertAll("end under a retired handle",
-                    () -> assertTrue(binding.end(original).isEmpty(), "nothing was ended"),
-                    () -> assertTrue(binding.resolve(current).isPresent(), "the session lives on"),
-                    () -> assertEquals(1, tokenStore.heldCount(), "its tokens are kept"));
+            Optional<StoredToken> underTheEarlierOne = binding.end(first);
+            boolean livesOn = binding.resolve(third).isPresent();
+            boolean retiredHandleReads = binding.resolve(second).isPresent() || binding.recordAccess(second)
+                    || binding.storeTokens(second, token("at-forged"));
+            Optional<StoredToken> underTheLatestRetired = binding.end(second);
+
+            assertAll("a retired handle ends, and does nothing else",
+                    () -> assertTrue(underTheEarlierOne.isEmpty(), "a handle two re-issues back names nothing"),
+                    () -> assertTrue(livesOn, "and the session lived on"),
+                    () -> assertFalse(retiredHandleReads, "the latest retired handle resolves and writes nothing"),
+                    () -> assertEquals("at1", underTheLatestRetired.orElseThrow().accessToken(),
+                            "but it ends the session and hands its tokens to the logout"),
+                    () -> assertTrue(binding.resolve(third).isEmpty()),
+                    () -> assertEquals(0, tokenStore.heldCount()),
+                    () -> assertTrue(binding.end(second).isEmpty(), "an ended session is ended once"));
         }
     }
 

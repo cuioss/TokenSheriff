@@ -34,7 +34,7 @@ import java.util.Optional;
  * session id stay behind the {@link SessionBinding}. Every value this class emits is
  * {@code Path=/; Secure; HttpOnly} with the configured {@code SameSite}, so a name with the {@code __Host-}
  * prefix is honoured by the browser. {@code Max-Age} is the time left until the session's absolute deadline,
- * so the browser drops the cookie when the session ends.
+ * in whole seconds rounded up, so the browser drops the cookie when the session ends and never before.
  * <p>
  * <strong>The name carries the {@code __Host-} prefix.</strong> A browser accepts a cookie of such a name
  * only from the host itself, over HTTPS, with {@code Path=/} and without a {@code Domain} — so a sibling
@@ -244,8 +244,19 @@ public final class ServerSessionCookieBinding implements SessionCookieBinding {
     }
 
     private String setCookie(SessionHandle handle, ResolvedSession session) {
-        long remaining = Math.max(0L, Duration.between(clock.instant(), session.absoluteDeadline()).toSeconds());
-        return cookieName + "=" + handle.value() + "; Max-Age=" + remaining + attributes;
+        return cookieName + "=" + handle.value() + "; Max-Age="
+                + maxAge(Duration.between(clock.instant(), session.absoluteDeadline())) + attributes;
+    }
+
+    /**
+     * The whole seconds a cookie lives for a session with {@code remaining} left: rounded up, because
+     * {@code Max-Age=0} deletes the cookie and a session in its last fraction of a second is still live.
+     */
+    private static long maxAge(Duration remaining) {
+        if (!remaining.isPositive()) {
+            return 0L;
+        }
+        return remaining.toNanosPart() == 0 ? remaining.toSeconds() : remaining.toSeconds() + 1;
     }
 
     /**

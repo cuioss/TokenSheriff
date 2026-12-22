@@ -62,7 +62,8 @@ public interface SessionInfoClaimSource {
      * counted security event — on every poll. The projection therefore remembers the SHA-256 digest of a
      * token the validator refused as expired, for up to {@value ValidatedIdTokenClaims#REMEMBERED_EXPIRED_TOKENS} tokens, and
      * refuses such a token again without validating it. Expiry is final, so the answer cannot change; a
-     * token refused for another reason is validated again each time.
+     * token refused for another reason is validated again each time. Calls that overlap the first refusal
+     * of a token each validate it: no lock is held across a validation.
      *
      * @param tokenValidator          the validator whose native-claims view is read, never {@code null}
      * @param idTokenValidationBridge the client engine's ID-token bridge over that validator, never

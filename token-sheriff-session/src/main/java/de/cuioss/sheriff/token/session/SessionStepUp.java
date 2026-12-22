@@ -209,16 +209,24 @@ public final class SessionStepUp {
         // the per-user bound counts by.
         String owner = held.sub();
         Instant now = clock.instant();
-        // A start the store could not keep is refused before the request is built: a saturated store
-        // pushes nothing to the identity provider.
-        transactions.requireCapacity(owner, now);
-        // The request is built, and for a pushed request sent, before anything is stored: a refused push
-        // leaves no transaction behind.
-        StepUpHandler.StepUpRequest request = Objects.requireNonNull(initiation.initiate(challenge),
-                "initiation must not return null");
-        transactions.put(request.context().state(), owner, session.sessionReference(),
-                new Transaction(request.context(), challenge, pendingAction), now);
-        return StepUpStart.redirect(request.authorizationUrl());
+        // The slot is reserved before the request is built: a saturated store pushes nothing to the
+        // identity provider, also when several starts arrive at once.
+        transactions.reserve(now);
+        boolean stored = false;
+        try {
+            // The request is built, and for a pushed request sent, before anything is stored: a refused
+            // push leaves no transaction behind, and its slot is released.
+            StepUpHandler.StepUpRequest request = Objects.requireNonNull(initiation.initiate(challenge),
+                    "initiation must not return null");
+            transactions.put(request.context().state(), owner, session.sessionReference(),
+                    new Transaction(request.context(), challenge, pendingAction), now);
+            stored = true;
+            return StepUpStart.redirect(request.authorizationUrl());
+        } finally {
+            if (!stored) {
+                transactions.release();
+            }
+        }
     }
 
     /**
@@ -361,6 +369,15 @@ public final class SessionStepUp {
          * A front-channel initiation through {@link StepUpHandler#initiate(ClientConfiguration,
          * ProviderMetadata, StepUpChallenge, AuthorizationRequestOptions)}: the authorization address carries
          * the request's parameters.
+         * <p>
+         * <strong>The response mode must suit the session cookie.</strong> {@code options} go to the engine
+         * unchanged, and their default response mode is {@code form_post}: the callback is then a
+         * cross-site {@code POST}, with which a browser sends neither a {@code SameSite=Lax} nor a
+         * {@code SameSite=Strict} cookie, so {@link SessionStepUp#complete} answers {@code NO_SESSION}. A
+         * consumer over {@link ServerSessionCookieBinding} either selects the {@code query} response mode,
+         * whose callback is a top-level navigation that carries a {@code Lax} cookie, or answers the
+         * {@code POST} with a same-origin page that navigates on to the completion. A callback that arrives
+         * without the cookie uses nothing up: the transaction stays until its lifetime passes.
          *
          * @param stepUpHandler the engine's step-up handler, never {@code null}
          * @param configuration the client configuration, never {@code null}
@@ -383,7 +400,8 @@ public final class SessionStepUp {
          * go to the authorization server over the authenticated back channel, and the authorization address
          * carries {@code client_id} and {@code request_uri} only. A consumer whose login uses PAR uses this
          * form for its step-up too. There is no fallback to the front channel: a provider without a PAR
-         * endpoint is refused by the engine.
+         * endpoint is refused by the engine. The response mode of {@code options} must suit the session
+         * cookie, as for {@link #frontChannel}.
          *
          * @param stepUpHandler        the engine's step-up handler, never {@code null}
          * @param configuration        the client configuration, never {@code null}

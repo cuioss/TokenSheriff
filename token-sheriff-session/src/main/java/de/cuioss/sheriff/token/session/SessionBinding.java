@@ -88,8 +88,9 @@ public interface SessionBinding {
      * then creates the new session exactly as {@link #bind} does and returns its handle. The browser never
      * keeps a session across a login, so a session fixed on it before the login is gone after it.
      * <p>
-     * A presented handle that names no live session — unknown, retired by a {@link #reissue}, or already
-     * ended — ends nothing; an expired session it names is evicted as any lookup evicts it, with cause
+     * The handle a session's latest {@link #reissue} retired names that session for this end, as for
+     * {@link #end}. A presented handle that names no live session — unknown, retired by an earlier
+     * re-issue, or already ended — ends nothing; an expired session it names is evicted as any lookup evicts it, with cause
      * {@link SessionEndCause#EXPIRY}. The replaced session's tokens and rotation family are cleared locally
      * and not revoked at the authorization server. A failed clear of the replaced session is logged and does
      * not fail the login: the replaced session has ended all the same.
@@ -199,8 +200,11 @@ public interface SessionBinding {
      * A session found expired during the call — at its first lookup or at any later check — is no live
      * session: the call evicts it, clears its tokens like any other end, and returns empty, also when the
      * clear succeeded; the bundle is not handed out. A failed clear of such a session is not swallowed
-     * either: the call throws the same {@link IllegalStateException}, after the session has ended. A handle
-     * that a {@link #reissue} retired names no session and ends nothing.
+     * either: the call throws the same {@link IllegalStateException}, after the session has ended.
+     * <p>
+     * The handle a session's latest {@link #reissue} retired still ends that session, and only ends it: a
+     * logout sent with the handle the browser held when a step-up re-issued it must not leave the
+     * stepped-up session alive. A handle an earlier re-issue retired names no session and ends nothing.
      *
      * @param handle the presented handle, never {@code null}
      * @return the token bundle the live session held when it ended, for the caller to revoke at the

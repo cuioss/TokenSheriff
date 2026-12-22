@@ -514,7 +514,11 @@ It can be implemented outside the module from published types alone by a binding
 a key: such a binding attaches what it unsealed from the cookie to the snapshot it resolves
 (`ResolvedSession.of` with a binding state) and reads it back when the snapshot returns as the basis of a
 write. A test in another package does that with an AES-GCM sealed cookie and runs the session-info view
-and a whole step-up over it. API Sheriff's sealed-cookie binding therefore stays where Q6 put it and
+and a whole step-up over it. What the seam cannot give a key-only binding is what needs server-side
+state: such a binding cannot observe a logout that happened while a step-up was under way, cannot retire
+the cookie a re-issue replaced and cannot end a session for the identity provider
+(xref:../session/requirements.adoc#SESSION-9[SESSION-9]). API Sheriff's sealed-cookie binding therefore
+stays where Q6 put it and
 implements `SessionCookieBinding` there; no cookie-mode code and no further seam work is owed in this
 repository. The risk recorded below, that the seam stays sufficient for the sealed-cookie mode, is
 checked when API Sheriff moves onto the session module.
