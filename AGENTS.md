@@ -473,6 +473,7 @@ Execute comprehensive quality verification and commit workflow for a specific mo
 
 The project includes custom skills in `.claude/skills/`:
 
+- `land-spec` - Implement one staged orchestrator spec in a single session and carry it to a merged pull request plus landing message; started by the user only (`/land-spec <spec> effort=<level>`)
 - `release` - Cut a release: bump the version in `.github/project.yml`, merge the release PR, wait for the Release workflow, then reformat the generated release notes
 - `run-benchmark-suite` - Run full benchmark suite with ablation sweep, connection sweep, JFR profiling, and doc updates
 - `semantic-code-analysis` - Semantic analysis of production code for security issues, API design problems, dead code, unnecessary complexity, and semantic duplication
