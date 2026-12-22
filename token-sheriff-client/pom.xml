@@ -203,24 +203,6 @@
                     </annotationProcessorPaths>
                 </configuration>
             </plugin>
-            <!-- Re-attach the JaCoCo agent to the unit-test tier on the DEFAULT lane.
-                 cui-java-parent configures Surefire with a literal <argLine>-Xms64m -Xmx1024m</argLine>,
-                 which REPLACES rather than extends the argLine property that jacoco:prepare-agent sets at
-                 initialize — so on a plain `mvn verify` the unit tests ran un-instrumented and the only
-                 coverage reaching target/jacoco.exec came from the Failsafe tier (which inherits no argLine
-                 override). Measured: the default lane reported BUNDLE BRANCH 0.200 while `-Pcoverage`
-                 reported 0.851 over the identical tree. That made the always-active refresh-path check below
-                 unsatisfiable, and it also made target/site/jacoco/jacoco.xml — published on every default
-                 build — an IT-only report that silently understates coverage.
-                 @{argLine} is Surefire's late-replacement syntax: it resolves after prepare-agent has run,
-                 so the agent is prepended to the JVM args the parent already sets. -->
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <argLine>@{argLine} -Xms64m -Xmx1024m</argLine>
-                </configuration>
-            </plugin>
             <!-- Bind Failsafe so the wired-flow integration tier (WiredFlowNegativePathIT, which uses
                  MockWebServer — no external infra) actually runs under `mvn verify`. The *IT class was
                  previously compiled but never executed because no Failsafe binding existed here.

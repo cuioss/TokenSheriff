@@ -22,17 +22,6 @@
         <module>e-2-e-playwright</module>
     </modules>
 
-    <properties>
-        <!--
-        Logging configuration:
-        - Use JBoss LogManager for tests (java.util.logging.manager=org.jboss.logmanager.LogManager)
-        - Configure logging.properties in each module's test resources
-        - Suppress JVM warnings with -XX:+IgnoreUnrecognizedVMOptions
-        -->
-        <!-- Default empty argLine for JaCoCo compatibility - JaCoCo will override this when active -->
-        <argLine />
-    </properties>
-
     <dependencyManagement>
         <dependencies>
             <!-- ORDER IS LOAD-BEARING: quarkus-bom MUST stay ahead of token-sheriff-bom.

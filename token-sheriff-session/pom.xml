@@ -120,20 +120,6 @@
                     </annotationProcessorPaths>
                 </configuration>
             </plugin>
-            <!-- Re-attach the JaCoCo agent to the unit-test tier on the DEFAULT lane, for the same reason
-                 as token-sheriff-client: cui-java-parent configures Surefire with a literal
-                 <argLine>-Xms64m -Xmx1024m</argLine>, which REPLACES rather than extends the argLine
-                 property jacoco:prepare-agent sets at initialize, so without this the unit tests run
-                 un-instrumented and the always-active coverage check below would grade empty data.
-                 @{argLine} is Surefire's late-replacement syntax: it resolves after prepare-agent has run.
-                 This module has no integration tier, so no Failsafe binding is declared. -->
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <argLine>@{argLine} -Xms64m -Xmx1024m</argLine>
-                </configuration>
-            </plugin>
             <!-- Session-lifecycle coverage gate (ADR-0003), bound to the always-active lane (NOT a
                  profile) for the same reason as the client's refresh-path gate: the CI Maven lane is
                  delegated to an external reusable workflow that this repository cannot hand a -P flag.
