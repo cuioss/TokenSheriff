@@ -23,7 +23,6 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.pending.PendingAuthorizationStoreSaturatedException;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.session.SessionCookieBinding.BoundSession;
-import de.cuioss.sheriff.token.session.SessionStepUp.Grant;
 import de.cuioss.sheriff.token.session.SessionStepUp.Initiation;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
@@ -89,10 +88,9 @@ class SessionStepUpHardeningTest {
     void shouldRefuseGrantOfAnotherFlow(@Nullable String nonce) {
         String cookie = seam.login();
         String state = fixture.begin(cookie);
-        Grant otherFlow = StepUpFixture.grant(ISS, SUB, elevatedMembers(), nonce);
+        var exchange = fixture.exchange(StepUpFixture.grant(ISS, SUB, elevatedMembers(), nonce));
 
-        assertThrows(ClientProtocolException.class,
-                () -> stepUp.complete(cookie, state, fixture.exchange(otherFlow)));
+        assertThrows(ClientProtocolException.class, () -> stepUp.complete(cookie, state, exchange));
 
         assertAll("nothing merged",
                 () -> assertEquals(loginRecord(), seam.cookieBinding.resolve(cookie).orElseThrow().sessionRecord()),

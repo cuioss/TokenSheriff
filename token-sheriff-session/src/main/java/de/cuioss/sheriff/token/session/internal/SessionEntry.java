@@ -44,9 +44,7 @@ public final class SessionEntry {
 
     private final String internalSessionId;
     private final SessionRecord sessionRecord;
-    private final String handleDigest;
-    private final @Nullable String retiredHandleDigest;
-    private final long handleGeneration;
+    private final Handles handles;
     private final long creationOrder;
     private final Instant absoluteDeadline;
     private final Instant lastAccess;
@@ -56,17 +54,15 @@ public final class SessionEntry {
      */
     SessionEntry(String internalSessionId, SessionRecord sessionRecord, String handleDigest, long creationOrder,
             Instant absoluteDeadline, Instant lastAccess) {
-        this(internalSessionId, sessionRecord, handleDigest, null, 0L, creationOrder, absoluteDeadline, lastAccess);
+        this(internalSessionId, sessionRecord, new Handles(handleDigest, null, 0L), creationOrder, absoluteDeadline,
+                lastAccess);
     }
 
-    private SessionEntry(String internalSessionId, SessionRecord sessionRecord, String handleDigest,
-            @Nullable String retiredHandleDigest, long handleGeneration, long creationOrder,
+    private SessionEntry(String internalSessionId, SessionRecord sessionRecord, Handles handles, long creationOrder,
             Instant absoluteDeadline, Instant lastAccess) {
         this.internalSessionId = Objects.requireNonNull(internalSessionId, "internalSessionId must not be null");
         this.sessionRecord = Objects.requireNonNull(sessionRecord, "sessionRecord must not be null");
-        this.handleDigest = Objects.requireNonNull(handleDigest, "handleDigest must not be null");
-        this.retiredHandleDigest = retiredHandleDigest;
-        this.handleGeneration = handleGeneration;
+        this.handles = handles;
         this.creationOrder = creationOrder;
         this.absoluteDeadline = Objects.requireNonNull(absoluteDeadline, "absoluteDeadline must not be null");
         this.lastAccess = Objects.requireNonNull(lastAccess, "lastAccess must not be null");
@@ -92,7 +88,7 @@ public final class SessionEntry {
      *         created with, advanced by one on every handle re-issue and by nothing else
      */
     public long handleGeneration() {
-        return handleGeneration;
+        return handles.generation();
     }
 
     /**
@@ -148,7 +144,7 @@ public final class SessionEntry {
 
     /** @return the digest of the session's current handle, the key of the store's handle map */
     String handleDigest() {
-        return handleDigest;
+        return handles.current();
     }
 
     /**
@@ -156,7 +152,7 @@ public final class SessionEntry {
      *         never re-issued. Only that one handle is remembered, and only to end the session by
      */
     Optional<String> retiredHandleDigest() {
-        return Optional.ofNullable(retiredHandleDigest);
+        return Optional.ofNullable(handles.retired());
     }
 
     /**
@@ -164,8 +160,7 @@ public final class SessionEntry {
      *         retired handle, the internal id, the creation order, the absolute deadline and the last access
      */
     SessionEntry replaced(SessionRecord replacement) {
-        return new SessionEntry(internalSessionId, replacement, handleDigest, retiredHandleDigest, handleGeneration,
-                creationOrder, absoluteDeadline, lastAccess);
+        return new SessionEntry(internalSessionId, replacement, handles, creationOrder, absoluteDeadline, lastAccess);
     }
 
     /**
@@ -174,8 +169,27 @@ public final class SessionEntry {
      *         the creation order, the absolute deadline and the last access
      */
     SessionEntry reissued(SessionRecord replacement, String newHandleDigest) {
-        return new SessionEntry(internalSessionId, replacement, newHandleDigest, handleDigest, handleGeneration + 1,
-                creationOrder, absoluteDeadline, lastAccess);
+        return new SessionEntry(internalSessionId, replacement, handles.reissued(newHandleDigest), creationOrder,
+                absoluteDeadline, lastAccess);
+    }
+
+    /**
+     * The digests of the session's handles: the current one, the one the latest re-issue retired, and how
+     * often the handle was re-issued.
+     *
+     * @param current    the digest of the handle that names the session
+     * @param retired    the digest of the handle the latest re-issue retired; {@code null} before the first
+     * @param generation {@code 0} for the handle the session was created with, advanced by one per re-issue
+     */
+    private record Handles(String current, @Nullable String retired, long generation) {
+
+        Handles {
+            Objects.requireNonNull(current, "handleDigest must not be null");
+        }
+
+        Handles reissued(String newHandleDigest) {
+            return new Handles(newHandleDigest, current, generation + 1);
+        }
     }
 
     /**
@@ -183,8 +197,7 @@ public final class SessionEntry {
      *         handle generation included
      */
     SessionEntry accessed(Instant access) {
-        return new SessionEntry(internalSessionId, sessionRecord, handleDigest, retiredHandleDigest, handleGeneration,
-                creationOrder, absoluteDeadline, access);
+        return new SessionEntry(internalSessionId, sessionRecord, handles, creationOrder, absoluteDeadline, access);
     }
 
     @Override

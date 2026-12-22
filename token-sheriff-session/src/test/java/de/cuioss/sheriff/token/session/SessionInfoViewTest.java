@@ -380,12 +380,12 @@ class SessionInfoViewTest {
             SessionInfoContributor failing = _ -> {
                 throw new IllegalStateException("contributor failure");
             };
+            SessionInfoView withFailing = view(ALLOWED, DEFAULT_VIEW, failing);
 
             assertAll("contributor",
                     () -> assertEquals("sub-alice",
                             claims(view(ALLOWED, DEFAULT_VIEW, seesSession).view(cookie, "rights")).get("rights")),
-                    () -> assertThrows(IllegalStateException.class,
-                            () -> view(ALLOWED, DEFAULT_VIEW, failing).view(cookie, null)));
+                    () -> assertThrows(IllegalStateException.class, () -> withFailing.view(cookie, null)));
         }
     }
 
@@ -460,13 +460,15 @@ class SessionInfoViewTest {
             String cookie = login();
 
             SessionInfoOutcome outcome = view().view(cookie, "*");
+            Map<String, Object> body = outcome.body();
+            Map<String, String> headers = outcome.headers();
 
             assertAll("no token, no claim value in toString",
                     () -> assertEquals("SessionInfoOutcome[status=200]", outcome.toString()),
                     () -> assertFalse(outcome.body().toString().contains(ID_TOKEN), "no ID token in a body"),
                     () -> assertFalse(outcome.body().toString().contains("at-1"), "no access token in a body"),
-                    () -> assertThrows(UnsupportedOperationException.class, () -> outcome.body().put("x", "y")),
-                    () -> assertThrows(UnsupportedOperationException.class, () -> outcome.headers().put("x", "y")));
+                    () -> assertThrows(UnsupportedOperationException.class, () -> body.put("x", "y")),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> headers.put("x", "y")));
         }
 
         @Test

@@ -63,6 +63,7 @@ class SessionInfoClaimFilterTest {
     void shouldRefuseBlankClaimName(String blank) {
         List<String> withBlank = List.of("sub", blank);
         List<String> valid = List.of("sub");
+        List<String> onlyBlank = List.of(blank);
 
         assertAll("blank names",
                 () -> assertThrows(IllegalArgumentException.class,
@@ -70,7 +71,7 @@ class SessionInfoClaimFilterTest {
                 () -> assertThrows(IllegalArgumentException.class,
                         () -> new SessionInfoClaimFilter(withBlank, withBlank)),
                 () -> assertThrows(IllegalArgumentException.class,
-                        () -> new SessionInfoClaimFilter(valid, List.of(blank)),
+                        () -> new SessionInfoClaimFilter(valid, onlyBlank),
                         "a blank name in the default view alone"));
     }
 
@@ -108,6 +109,7 @@ class SessionInfoClaimFilterTest {
                 List.of("admin"));
 
         Map<String, Object> disclosed = filter.filter(source, List.of("groups", "secret", "sub", "absent"));
+        Set<String> allowed = filter.allowedClaims();
 
         assertAll("filter",
                 () -> assertEquals(List.of("groups", "sub"), List.copyOf(disclosed.keySet())),
@@ -117,7 +119,7 @@ class SessionInfoClaimFilterTest {
                 () -> assertFalse(filter.isAllowed("secret")),
                 () -> assertFalse(filter.isAllowed("Name"), "claim names are compared exactly"),
                 () -> assertThrows(UnsupportedOperationException.class, () -> disclosed.put("x", "y")),
-                () -> assertThrows(UnsupportedOperationException.class, () -> filter.allowedClaims().add("x")),
+                () -> assertThrows(UnsupportedOperationException.class, () -> allowed.add("x")),
                 () -> assertEquals("SessionInfoClaimFilter[allowedClaims=3, defaultView=2]", filter.toString()));
     }
 }

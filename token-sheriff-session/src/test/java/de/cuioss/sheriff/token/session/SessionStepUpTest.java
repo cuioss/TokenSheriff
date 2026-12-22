@@ -190,10 +190,9 @@ class SessionStepUpTest {
         void shouldRefuseAnotherSubject() {
             String cookie = seam.login();
             String state = fixture.begin(cookie);
-            Grant mallory = fixture.grant(ISS, "sub-mallory", elevatedMembers());
+            var exchange = fixture.exchange(fixture.grant(ISS, "sub-mallory", elevatedMembers()));
 
-            assertThrows(StepUpSubjectMismatchException.class,
-                    () -> stepUp.complete(cookie, state, fixture.exchange(mallory)));
+            assertThrows(StepUpSubjectMismatchException.class, () -> stepUp.complete(cookie, state, exchange));
 
             assertAll("nothing written",
                     () -> assertSessionUntouched(cookie),
@@ -208,10 +207,10 @@ class SessionStepUpTest {
         void shouldRefuseAnotherIssuer() {
             String cookie = seam.login();
             String state = fixture.begin(cookie);
-            Grant otherIssuer = fixture.grant("https://other-issuer.example.com", SUB, elevatedMembers());
+            var exchange = fixture.exchange(
+                    fixture.grant("https://other-issuer.example.com", SUB, elevatedMembers()));
 
-            assertThrows(StepUpSubjectMismatchException.class,
-                    () -> stepUp.complete(cookie, state, fixture.exchange(otherIssuer)));
+            assertThrows(StepUpSubjectMismatchException.class, () -> stepUp.complete(cookie, state, exchange));
 
             assertSessionUntouched(cookie);
         }
@@ -227,10 +226,9 @@ class SessionStepUpTest {
             assertEquals(1_784_800_800L, T0.getEpochSecond(), "the scripted auth_time values are relative to T0");
             String cookie = seam.login();
             String state = fixture.begin(cookie);
-            Grant insufficient = fixture.grant(ISS, SUB, members);
+            var exchange = fixture.exchange(fixture.grant(ISS, SUB, members));
 
-            assertThrows(ClientProtocolException.class,
-                    () -> stepUp.complete(cookie, state, fixture.exchange(insufficient)));
+            assertThrows(ClientProtocolException.class, () -> stepUp.complete(cookie, state, exchange));
 
             assertSessionUntouched(cookie);
         }

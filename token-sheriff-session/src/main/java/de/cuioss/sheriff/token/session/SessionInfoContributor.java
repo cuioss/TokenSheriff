@@ -48,5 +48,5 @@ public interface SessionInfoContributor {
      *         {@link Map}, a {@link java.util.List}, a {@link Number}, a {@link Boolean} or a
      *         {@link String}
      */
-    Map<String, ?> contribute(ResolvedSession session);
+    Map<String, Object> contribute(ResolvedSession session);
 }

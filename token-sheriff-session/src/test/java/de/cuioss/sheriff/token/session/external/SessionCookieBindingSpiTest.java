@@ -246,8 +246,9 @@ class SessionCookieBindingSpiTest {
         ServerSessionCookieBinding server = new ServerSessionCookieBinding(serverBinding);
         BoundSession serverBound = server.bind(null, sessionRecord(), tokens()).orElseThrow();
         ResolvedSession sealedSnapshot = sealed.bind(null, sessionRecord(), tokens()).orElseThrow().session();
+        ResolvedSession serverSession = serverBound.session();
         ResolvedSession forged = ResolvedSession.of(sessionRecord(), T0.plusSeconds(3600), T0.plusSeconds(600),
-                serverBinding, serverBound.session().sessionReference());
+                serverBinding, serverSession.sessionReference());
         SessionRecord replacement = sessionRecord();
         StoredToken tokens = tokens();
 
@@ -261,9 +262,9 @@ class SessionCookieBindingSpiTest {
                 () -> assertThrows(IllegalArgumentException.class, () -> server.persist(forged, replacement)),
                 () -> assertThrows(IllegalArgumentException.class,
                         () -> server.reissue(forged, replacement, tokens)),
-                () -> assertThrows(IllegalArgumentException.class, () -> sealed.tokens(serverBound.session())),
+                () -> assertThrows(IllegalArgumentException.class, () -> sealed.tokens(serverSession)),
                 () -> assertThrows(IllegalArgumentException.class,
-                        () -> sealed.persist(serverBound.session(), replacement)),
+                        () -> sealed.persist(serverSession, replacement)),
                 () -> assertFalse(sealedSnapshot.isResolvedBy(serverBinding)),
                 () -> assertThrows(NullPointerException.class, () -> sealedSnapshot.isResolvedBy(null)));
     }
@@ -277,6 +278,9 @@ class SessionCookieBindingSpiTest {
                 token, 7L, state);
         ResolvedSession withoutState = ResolvedSession.of(sessionRecord(), T0.plusSeconds(3600),
                 T0.plusSeconds(600), token, 7L);
+        SessionRecord aRecord = sessionRecord();
+        Instant absoluteDeadline = T0.plusSeconds(3600);
+        Instant idleDeadline = T0.plusSeconds(600);
 
         assertAll("binding state",
                 () -> assertEquals(Optional.of(state), withState.bindingState(token, List.class)),
@@ -286,7 +290,7 @@ class SessionCookieBindingSpiTest {
                 () -> assertFalse(withState.toString().contains("unsealed-state"), withState.toString()),
                 () -> assertThrows(NullPointerException.class, () -> withState.bindingState(null, List.class)),
                 () -> assertThrows(NullPointerException.class, () -> withState.bindingState(token, null)),
-                () -> assertThrows(NullPointerException.class, () -> ResolvedSession.of(sessionRecord(),
-                        T0.plusSeconds(3600), T0.plusSeconds(600), token, 7L, null)));
+                () -> assertThrows(NullPointerException.class, () -> ResolvedSession.of(aRecord, absoluteDeadline,
+                        idleDeadline, token, 7L, null)));
     }
 }

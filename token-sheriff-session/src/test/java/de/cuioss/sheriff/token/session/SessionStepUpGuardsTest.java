@@ -371,12 +371,13 @@ class SessionStepUpGuardsTest {
             Grant grant = fixture.elevatedGrant();
             StoredToken otherIdToken = tokens("at-1", "another-id-token");
             StoredToken noIdToken = tokens("at-1", null);
+            var verified = grant.idToken();
 
             assertAll("the session holds the very token that was verified",
-                    () -> assertThrows(IllegalArgumentException.class, () -> new Grant(grant.idToken(), otherIdToken)),
-                    () -> assertThrows(IllegalArgumentException.class, () -> new Grant(grant.idToken(), noIdToken)),
+                    () -> assertThrows(IllegalArgumentException.class, () -> new Grant(verified, otherIdToken)),
+                    () -> assertThrows(IllegalArgumentException.class, () -> new Grant(verified, noIdToken)),
                     () -> assertThrows(NullPointerException.class, () -> new Grant(null, noIdToken)),
-                    () -> assertThrows(NullPointerException.class, () -> new Grant(grant.idToken(), null)));
+                    () -> assertThrows(NullPointerException.class, () -> new Grant(verified, null)));
         }
 
         @Test

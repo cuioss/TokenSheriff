@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.session;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -40,24 +41,26 @@ import java.util.Set;
  * <p>
  * Instances are immutable and thread-safe.
  *
+ * @param allowedClaims the operator's allowlist, in the order it was given, never {@code null}; empty
+ *                      discloses nothing. The accessor returns it unmodifiable
+ * @param defaultView   the claims disclosed when a request names none, in the order they were given, never
+ *                      {@code null}; a duplicate is kept once. The accessor returns it unmodifiable, a subset
+ *                      of {@code allowedClaims}
  * @since 1.0
  */
-public final class SessionInfoClaimFilter {
+public record SessionInfoClaimFilter(Set<String> allowedClaims, List<String> defaultView) {
 
-    private final Set<String> allowedClaims;
-    private final List<String> defaultView;
+    private static final String ALLOWED_CLAIMS_REQUIRED = "allowedClaims must not be null";
+    private static final String DEFAULT_VIEW_REQUIRED = "defaultView must not be null";
 
     /**
-     * @param allowedClaims the operator's allowlist, never {@code null}; empty discloses nothing
-     * @param defaultView   the claims disclosed when a request names none, in this order, never
-     *                      {@code null}; a duplicate is kept once
      * @throws NullPointerException     if an argument or an element is {@code null}
      * @throws IllegalArgumentException if a claim name is blank, or if {@code defaultView} names a claim
      *                                  that is not in {@code allowedClaims}; the message names the claim
      */
-    public SessionInfoClaimFilter(Collection<String> allowedClaims, Collection<String> defaultView) {
-        Objects.requireNonNull(allowedClaims, "allowedClaims must not be null");
-        Objects.requireNonNull(defaultView, "defaultView must not be null");
+    public SessionInfoClaimFilter {
+        Objects.requireNonNull(allowedClaims, ALLOWED_CLAIMS_REQUIRED);
+        Objects.requireNonNull(defaultView, DEFAULT_VIEW_REQUIRED);
         Set<String> allowed = new LinkedHashSet<>();
         for (String claim : allowedClaims) {
             allowed.add(requireName(claim, "allowedClaims"));
@@ -70,8 +73,23 @@ public final class SessionInfoClaimFilter {
             }
             view.add(claim);
         }
-        this.allowedClaims = Collections.unmodifiableSet(allowed);
-        this.defaultView = List.copyOf(view);
+        allowedClaims = Collections.unmodifiableSet(allowed);
+        defaultView = List.copyOf(view);
+    }
+
+    /**
+     * Creates a filter from any two collections, with the rules of the canonical constructor.
+     *
+     * @param allowedClaims the operator's allowlist, never {@code null}; empty discloses nothing
+     * @param defaultView   the claims disclosed when a request names none, in this order, never
+     *                      {@code null}; a duplicate is kept once
+     * @throws NullPointerException     if an argument or an element is {@code null}
+     * @throws IllegalArgumentException if a claim name is blank, or if {@code defaultView} names a claim
+     *                                  that is not in {@code allowedClaims}; the message names the claim
+     */
+    public SessionInfoClaimFilter(Collection<String> allowedClaims, Collection<String> defaultView) {
+        this(new LinkedHashSet<>(Objects.requireNonNull(allowedClaims, ALLOWED_CLAIMS_REQUIRED)),
+                new ArrayList<>(Objects.requireNonNull(defaultView, DEFAULT_VIEW_REQUIRED)));
     }
 
     /**
@@ -80,21 +98,6 @@ public final class SessionInfoClaimFilter {
      */
     public boolean isAllowed(String claim) {
         return allowedClaims.contains(Objects.requireNonNull(claim, "claim must not be null"));
-    }
-
-    /**
-     * @return the operator's allowlist, in the order it was given; unmodifiable
-     */
-    public Set<String> allowedClaims() {
-        return allowedClaims;
-    }
-
-    /**
-     * @return the claims disclosed when a request names none, in the order they were given; unmodifiable and
-     *         a subset of {@link #allowedClaims()}
-     */
-    public List<String> defaultView() {
-        return defaultView;
     }
 
     /**

@@ -84,14 +84,6 @@ public final class SessionInfoView {
 
     private static final CuiLogger LOGGER = new CuiLogger(SessionInfoView.class);
 
-    /**
-     * The claims of an ID token that state who was authenticated, for whom, when and how. Only the validated
-     * ID token discloses a claim of one of these names; a {@link SessionInfoContributor} never does, also
-     * while the session's ID token does not validate.
-     */
-    public static final Set<String> PROTOCOL_CLAIMS = Set.of("iss", "sub", "aud", "exp", "iat", "nbf", "jti",
-            "auth_time", "nonce", "acr", "amr", "azp", "sid", "at_hash", "c_hash");
-
     /** The selection that answers every claim the operator allows. */
     public static final String FULL_VIEW = "*";
 
@@ -109,6 +101,14 @@ public final class SessionInfoView {
 
     /** The metadata member that holds the session's authentication context class reference. */
     public static final String ACR = "acr";
+
+    /**
+     * The claims of an ID token that state who was authenticated, for whom, when and how. Only the validated
+     * ID token discloses a claim of one of these names; a {@link SessionInfoContributor} never does, also
+     * while the session's ID token does not validate.
+     */
+    public static final Set<String> PROTOCOL_CLAIMS = Set.of("iss", "sub", "aud", "exp", "iat", "nbf", "jti",
+            AUTH_TIME, "nonce", ACR, "amr", "azp", "sid", "at_hash", "c_hash");
 
     /** The metadata member that holds the anti-CSRF token, when one is configured. */
     public static final String CSRF_TOKEN = "csrf_token";
