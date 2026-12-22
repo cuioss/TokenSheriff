@@ -121,6 +121,11 @@ claims did not hold.
   `land` runs). The queue rows carry `lane=runbook`; emit them in the `land-spec` form, not the
   `/plan-marshall-runbook-lane` form. PLAN-07's forced-in security audit is carried as a gate in its spec header, run by a
   fresh security-expert agent, since `land-spec` has no `finalize-step-security-audit` step.
+- 2026-12-22 — **Inbox drain: 8 findings from the ad-hoc `prompt-audit` session.** `-001` and `-002` are recorded as
+  Open Defects (not folded, operator's word needed). `-003`, `-004`, `-006`, `-007`, `-008` concern plan-marshall and
+  were filed in its `lessons-routing` inbox as `client-framework-aspects-091` to `-095` under the 2026-11-24 standing rule
+  (uncommitted there until that repository's own `land`). `-005` (word caps in the third-party `mattpocock-skills`
+  `code-review` skill) is discarded: no cuioss repository owns it.
 - 2026-11-23 — Stage everything now: A, the ADR, B and C (operator). Alternatives considered:
   "A plus the ADR now, B and C after" (recommended at the ask), and "A only". Accepted risk: B and C
   may need re-scoping once the ADR lands; the PLAN-01 annotation records that obligation.
@@ -521,6 +526,16 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
 > staged plan, and the rest are historic figures of shipped plans that no later read can measure.
 
 
+- **Integration containers cannot write their logs or JFR recordings into `target/`** (2026-12-22, `prompt-audit-001`,
+  layer 3). `scripts/start-integration-container.sh` in `token-sheriff-quarkus-integration-tests` gives only the
+  retry-probe directory `chmod a+rwx`; `target/` and `target/jfr-output` get none (script read 2026-12-22). The audit
+  session saw the distroless app write no `target/quarkus.log` and the JFR app restart in a loop, so
+  `verify -Pbenchmark-jfr` fails; neither was re-run here, and CI is unchecked. Fits PLAN-10 by content; not folded
+  without the operator's word. No integration test reads the main app log, only the retry-probe log.
+- **The start script prefers a leftover `:jfr` image for every later start** (2026-12-22, `prompt-audit-002`, layer 3).
+  Confirmed by reading `start-integration-container.sh`: a `token-sheriff-integration-tests:jfr` image wins over
+  `:distroless` and overwrites `DOCKER_IMAGE_TAG`. No such image existed on this machine on 2026-12-22. Same proposed
+  home as the entry above, PLAN-10, on the operator's word.
 - **External citations of "Token Sheriff's ADR-0032" now point at the wrong ADR (2026-12-08).** PLAN-17 (#978)
   took ADR-0032 for the JWKS install rule, so PLAN-01's session/BFF ADR will be ADR-0033 (all live specs, charters and
   this file re-pointed on 2026-12-08). Outside this tree the old number remains:
