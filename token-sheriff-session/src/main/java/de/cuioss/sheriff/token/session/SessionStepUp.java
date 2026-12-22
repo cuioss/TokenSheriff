@@ -374,9 +374,10 @@ public final class SessionStepUp {
          * unchanged, and their default response mode is {@code form_post}: the callback is then a
          * cross-site {@code POST}, with which a browser sends neither a {@code SameSite=Lax} nor a
          * {@code SameSite=Strict} cookie, so {@link SessionStepUp#complete} answers {@code NO_SESSION}. A
-         * consumer over {@link ServerSessionCookieBinding} either selects the {@code query} response mode,
-         * whose callback is a top-level navigation that carries a {@code Lax} cookie, or answers the
-         * {@code POST} with a same-origin page that navigates on to the completion. A callback that arrives
+         * consumer over {@link ServerSessionCookieBinding} either selects the {@code query} response mode
+         * — with a {@code SameSite=Lax} cookie only: its callback is a cross-site top-level navigation, which
+         * carries a {@code Lax} cookie and no {@code Strict} one — or answers the callback with a same-origin
+         * page that navigates on to the completion, the only way with a {@code Strict} cookie. A callback that arrives
          * without the cookie uses nothing up: the transaction stays until its lifetime passes.
          *
          * @param stepUpHandler the engine's step-up handler, never {@code null}

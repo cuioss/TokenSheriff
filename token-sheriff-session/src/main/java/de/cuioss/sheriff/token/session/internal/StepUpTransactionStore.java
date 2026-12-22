@@ -56,9 +56,10 @@ import java.util.Optional;
  * that slot afterwards, and {@link #release releases} the slot when the request failed. Reserved slots
  * count against the total bound, so of several concurrent starts none builds a request the store then
  * refuses. An owner at its own bound is refused at the total bound like everyone else: nothing of its own
- * is dropped before its new request exists. One owner holds no more reserved slots than it holds
- * transactions, so its starts in flight take no more of the total than its stored transactions may: a
- * further start of that owner is refused until one of them is stored or released.
+ * is dropped before its new request exists. One owner holds no more reserved slots than the per-owner
+ * bound, whatever it has stored, so its starts in flight take no more of the total than its stored
+ * transactions may: a further start of that owner is refused until one of them is stored or released. An
+ * owner therefore occupies at most twice the per-owner bound of the total.
  * <p>
  * <strong>Time does not run backwards.</strong> Every operation is evaluated at the latest instant any
  * operation has presented. A transaction stored with an instant its caller read before another caller's is
@@ -118,7 +119,7 @@ public final class StepUpTransactionStore<T> {
      * @throws PendingAuthorizationStoreSaturatedException if the live transactions and the reserved slots
      *                                                     together reach the total bound, or if
      *                                                     {@code owner} already holds as many reserved
-     *                                                     slots as one owner holds transactions; nothing
+     *                                                     slots as the per-owner bound allows; nothing
      *                                                     stored is dropped
      */
     public synchronized void reserve(Object owner, Instant now) {
@@ -169,13 +170,20 @@ public final class StepUpTransactionStore<T> {
         if (transactions.containsKey(digest)) {
             throw new IllegalStateException("A step-up transaction is already stored under this key");
         }
+        // Everything that can fail has run before the first change: a put that throws changes nothing.
+        Instant expiresAt = deadline(at);
         useReservation(owner);
         Deque<String> ownKeys = keysByOwner.computeIfAbsent(owner, _ -> new ArrayDeque<>());
         while (ownKeys.size() >= maxTransactionsPerOwner) {
             transactions.remove(ownKeys.removeFirst());
         }
         ownKeys.addLast(digest);
-        transactions.put(digest, new Entry<>(owner, sessionReference, transaction, at.plus(lifetime)));
+        transactions.put(digest, new Entry<>(owner, sessionReference, transaction, expiresAt));
+    }
+
+    /** One lifetime after {@code at}; an instant that close to {@link Instant#MAX} has no later deadline. */
+    private Instant deadline(Instant at) {
+        return at.isAfter(Instant.MAX.minus(lifetime)) ? Instant.MAX : at.plus(lifetime);
     }
 
     /**

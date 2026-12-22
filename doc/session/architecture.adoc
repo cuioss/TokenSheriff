@@ -400,7 +400,8 @@ tokens. The coordinator classifies no refusal and revokes nothing.
   coordinator does not open.
 . An access token outside the engine's proactive-refresh window is `NOT_DUE`; a session whose last
   refused refresh is less than 5 seconds ago is `BACKING_OFF`, as long as it still holds the grant that
-  was refused.
+  was refused. The bundle is read through the handle check of `tokens`: a handle a step-up has retired
+  since the first step is `GONE`, and no refresh is started for it.
 . Otherwise it calls `TokenLifecycleManager.refreshBearer`, which declines a sender-constrained bundle on
   the very read whose refresh token the exchange would present, before the rotation family is touched; a
   DPoP bundle stored after the coordinator's read therefore sends no request either. An empty result means
@@ -688,8 +689,10 @@ per end-user is counted by the session's `sub`: `begin` reaches the store only f
 configured issuer, so the subject alone names the user. `reserve` takes a slot before the request is
 built, `put` stores into it and `release` gives it back when the start failed; reserved slots count
 against the total bound, so of several concurrent starts none builds a request the store then refuses.
-A slot is reserved for its owner, and one owner reserves no more slots than it holds transactions, so
-the starts one user has in flight take no more of the total than that user's stored transactions may.
+A slot is reserved for its owner, and one owner reserves no more slots than the per-owner bound, whatever
+it has stored, so the starts one user has in flight take no more of the total than that user's stored
+transactions may: at most twice the per-owner bound in all. A transaction's deadline is computed before
+anything is changed, so a `put` that fails leaves the store as it was.
 The store evaluates every operation at the latest instant any operation has presented: a start that read
 the clock before another but stores after it is not older than that one, so the transactions lie in
 order of expiry and the expired ones are dropped from the front.

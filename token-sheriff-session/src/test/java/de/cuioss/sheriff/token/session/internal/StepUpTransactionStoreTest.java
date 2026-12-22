@@ -300,6 +300,26 @@ class StepUpTransactionStoreTest {
     }
 
     @Test
+    @DisplayName("Should store a transaction at the end of time without dropping another")
+    void shouldStoreAtTheEndOfTime() {
+        StepUpTransactionStore<String> one = new StepUpTransactionStore<>(LIFETIME, 2, 1);
+        Instant nearTheEnd = Instant.MAX.minus(LIFETIME).minusSeconds(1);
+        Instant pastTheLastDeadline = Instant.MAX.minus(LIFETIME).plusSeconds(1);
+        one.reserve("bob", nearTheEnd);
+        one.put("bob-1", "bob", BOB, "tx-bob", nearTheEnd);
+        one.reserve("alice", pastTheLastDeadline);
+
+        assertDoesNotThrow(() -> one.put("alice-1", "alice", ALICE, "tx-alice", pastTheLastDeadline),
+                "an instant with no later deadline is stored with the last one there is");
+
+        assertAll("nothing was dropped and no slot is left reserved",
+                () -> assertEquals(2, one.size()),
+                () -> assertThrows(IllegalStateException.class, () -> one.release("alice")),
+                () -> assertEquals(Optional.of("tx-bob"), one.take("bob-1", BOB, pastTheLastDeadline)),
+                () -> assertEquals(Optional.of("tx-alice"), one.take("alice-1", ALICE, pastTheLastDeadline)));
+    }
+
+    @Test
     @DisplayName("Should refuse absent arguments")
     void shouldRefuseAbsentArguments() {
         assertAll("null guards",

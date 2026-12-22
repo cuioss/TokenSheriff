@@ -325,7 +325,8 @@ threat depends on them and does not restate them.
   in. A start reserves its slot before the authorization request is built and releases it when the
   start fails, so a full store pushes no request to the identity provider, also when starts arrive at
   once. One user reserves no more slots than the per-user bound, so starts held open at a slow pushed
-  request take no more of the total than that user's stored transactions may. The store's time does not run backwards, so a start that stores late cannot keep an expired
+  request take no more of the total than that user's stored transactions may: one user occupies at most
+  twice the per-user bound. The store's time does not run backwards, so a start that stores late cannot keep an expired
   transaction from being dropped. A `state` that is already stored is not stored again
   and the transaction under it is kept. A pending action is bounded in length (2,048 `char` units by
   default); a longer one is refused before anything is stored. A limit outside its range is refused at
@@ -563,10 +564,22 @@ threat depends on them and does not restate them.
 * *The holder of a replaced cookie can end the session.* The cookie a re-issue replaced opens nothing,
   but it still ends the session, for as long as no later re-issue replaces it in turn. Someone who
   captured that cookie could log the user out, as they could before the re-issue; they gain no access.
+* *A lost completion response strands the stepped-up session.* A step-up is committed before its answer
+  reaches the browser. When that answer is lost, the browser still holds the previous cookie and the
+  transaction is used up: the session lives on under a cookie nobody received, and the pending action is
+  not resumed. The previous cookie opens nothing but still ends that session, so the user's next login
+  (`bindReplacing`) or logout ends it; otherwise it ends at its deadlines. The user authenticates again
+  and restarts the action. Keeping the previous cookie valid for a while would close this and reopen the
+  window a re-issue exists to close.
+* *A refresh can start for a request under the previous cookie.* The refresh coordinator reads the
+  session's bundle through the handle check and starts nothing for a retired handle. A step-up that lands
+  between that read and the engine's own read of the token store is not seen: the refresh then presents
+  the stepped-up grant. Nothing reaches the browser of that request, and the outcome is the one the next
+  request under the re-issued cookie would cause, since the grant was due.
 * *The default response mode does not reach `complete`.* The engine's default response mode is
   `form_post`, a cross-site `POST` with which a browser sends neither a `Lax` nor a `Strict` session
   cookie. A consumer that keeps it answers the callback with a same-origin page that navigates on, or
-  selects `query` (xref:requirements.adoc#SESSION-8[SESSION-8]). A callback without the cookie is
+  — with a `Lax` cookie only — selects `query` (xref:requirements.adoc#SESSION-8[SESSION-8]). A callback without the cookie is
   answered `NO_SESSION` and uses nothing up.
 * *Expired ID tokens are remembered per claim source and up to a bound.* A deployment with more than
   10,000 sessions whose ID tokens have expired, or with several `SessionInfoClaimSource.validated`

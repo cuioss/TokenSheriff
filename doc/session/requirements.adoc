@@ -273,7 +273,14 @@ written onto its record.
 The back-off map MUST be keyed by internal session id and bounded: 5 seconds per entry and at most
 10,000 entries. An entry holds back the grant that was refused, by the SHA-256 digest of its refresh
 token, and not the session: once a step-up has replaced the grant (xref:#SESSION-8[SESSION-8]), the entry
-is dropped at the next call and the new grant is refreshed when it is due. At the bound, entries whose back-off has passed are dropped first; a failure that still
+is dropped at the next call and the new grant is refreshed when it is due. Where a step-up lands inside a
+refresh this is best effort, because the engine does not report which bundle an attempt presented: the new
+grant can be refreshed once more before it is held back, or held back for one interval without having
+been refused. A refresh is started only for a request whose handle is still the session's: the coordinator
+reads the bundle through the handle check of `tokens` (xref:#SESSION-3[SESSION-3]) and answers `GONE` for
+a handle a step-up has retired since the request resolved it. A step-up that lands after that read and
+before the engine's own read is not seen; the refresh then acts on the grant the session holds, as the
+next request under the re-issued handle would. At the bound, entries whose back-off has passed are dropped first; a failure that still
 finds the map full is not recorded. A successful refresh, a refused refresh after which no tokens are held,
 and a refresh the engine answers with no bundle MUST remove the session's entry. A session ended on another path MAY keep its entry: nothing
 reads it again, and it is dropped with the other passed entries at the bound. The bound check, the purge and the insert are one step, so concurrent failures cannot take the map past
@@ -395,8 +402,9 @@ provider refuses leaves no transaction behind.
 Their default response mode is `form_post`, whose callback is a cross-site `POST`: a browser sends
 neither a `SameSite=Lax` nor a `SameSite=Strict` cookie with it, and `complete` answers `NO_SESSION`
 (the transaction is not used up). A consumer over the server-mode cookie binding MUST either select the
-`query` response mode, whose callback is a top-level navigation that carries a `Lax` cookie, or answer
-the `POST` with a same-origin page that navigates on to the completion.
+`query` response mode — with a `SameSite=Lax` cookie only: its callback is a cross-site top-level
+navigation, which carries a `Lax` cookie and no `Strict` one — or answer the callback with a same-origin
+page that navigates on to the completion, which is the only way with a `SameSite=Strict` cookie.
 
 *Transaction.* A started step-up is kept as a transaction that holds the engine's `FlowContext`, the
 challenge and the pending action. A transaction MUST be:
@@ -417,8 +425,10 @@ challenge and the pending action. A transaction MUST be:
   refuses the start with the engine's `PendingAuthorizationStoreSaturatedException` and keeps every
   transaction already stored — also for a user at their own bound, whose oldest transaction is dropped
   only once the new one is stored. Slots reserved by starts in flight count against the total bound, and
-  one user reserves no more slots than the per-user bound: a further concurrent start of that user is
-  refused with the same exception until one of their starts is stored or has failed;
+  one user reserves no more slots than the per-user bound, whatever they have stored: a further concurrent
+  start of that user is refused with the same exception until one of their starts is stored or has failed.
+  One user therefore occupies at most twice the per-user bound of the total — the bound in stored
+  transactions and the bound in starts in flight;
 * *stored once* — a `state` a live transaction is stored under is not stored again: the start is refused
   with an `IllegalStateException` and the stored transaction is kept. The engine draws `state` at random,
   so this is reached only by an `Initiation` that repeats one.
@@ -461,12 +471,13 @@ from the store and are not handed to the consumer.
 `acr`, `amr` and `auth_time` from the new ID token as one set — a claim the token omits is cleared, not
 kept from the earlier authentication — with the token's `groups`, and its `sid` when it carries one; its
 tokens become those of the step-up's grant; and its cookie is re-issued, so the previous cookie names no
-session. Record, cookie and tokens are replaced in one step: a refresh that was in flight on the previous
+session for any read or write; it still ends the session (xref:#SESSION-3[SESSION-3]). Record, cookie and
+tokens are replaced in one step: a refresh that was in flight on the previous
 tokens finds them gone and writes nothing onto the stepped-up record. The answer is `COMPLETED` with the
 `VerifiedStepUp` and the `Set-Cookie` values.
 
-*A logout during the step-up wins.* This rule, and the rule that the previous cookie names no session,
-hold for a binding that can observe a session's end: the server-mode binding. A binding that seals the
+*A logout during the step-up wins.* This rule, and the rule that the previous cookie names no session
+except to end it, hold for a binding that can observe a session's end: the server-mode binding. A binding that seals the
 session into the cookie and keeps no state can observe neither; what a step-up over it guarantees is
 stated by that binding (xref:#SESSION-9[SESSION-9]).
 

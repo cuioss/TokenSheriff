@@ -28,6 +28,7 @@ import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
+import de.cuioss.sheriff.token.session.ServerSessionBindingTest.HookClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.MutableClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.RecordingTokenStore;
 import de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.ScriptedIdTokenBridge;
@@ -949,6 +950,32 @@ class SessionRefreshCoordinatorTest {
                     () -> assertEquals(0, coordinator.backOffEntries(), "a successful refresh drops the entry"),
                     () -> assertTrue(binding.resolve(handle).isPresent(), "the session was kept"),
                     () -> assertEquals(List.of(), causes()));
+        }
+
+        @Test
+        @DisplayName("Should start no refresh for a request whose handle a re-issue retired after it was resolved")
+        void shouldNotRefreshUnderARetiredHandle() {
+            HookClock hookClock = new HookClock(T0);
+            ServerSessionBinding hooked = new ServerSessionBinding(SessionConfiguration.defaults(),
+                    new TokenLifecycleManager(tokenStore, new RefreshScheduler()), hookClock);
+            SessionRefreshCoordinator overHooked = coordinator(hooked);
+            SessionHandle handle = hooked.bind(loginRecord("sub1"));
+            assertTrue(hooked.storeTokens(handle, new StoredToken(raw(), raw(), null, null, null, null)));
+            ResolvedSession basis = hooked.resolve(handle).orElseThrow();
+            List<SessionHandle> reissued = new ArrayList<>();
+            // refreshIfDue reads the clock when it resolves the handle (1) and again for its token read under
+            // the session lock (2); the step-up lands between the two.
+            hookClock.armAt(2, () -> reissued.add(hooked.reissue(basis, loginRecord("sub1"),
+                    new StoredToken(raw(), raw(), null, null, null, null)).orElseThrow()));
+
+            SessionRefreshOutcome underTheRetiredHandle = overHooked.refreshIfDue(handle);
+
+            assertAll("the grant of the step-up is refreshed for the re-issued handle only",
+                    () -> assertTrue(hookClock.fired(), "precondition: the re-issue ran after the handle resolved"),
+                    () -> assertEquals(SessionRefreshOutcome.GONE, underTheRetiredHandle),
+                    () -> assertEquals(0, refreshFlow.exchanges(), "no token request was sent"),
+                    () -> assertEquals(SessionRefreshOutcome.REFRESHED,
+                            overHooked.refreshIfDue(reissued.getFirst())));
         }
 
         @Test

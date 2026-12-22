@@ -254,8 +254,14 @@ public final class SessionRefreshCoordinator {
             return SessionRefreshOutcome.GONE;
         }
         String sessionId = internalSessionId.get();
-        Optional<StoredToken> held = binding.heldTokens(sessionId);
-        if (held.isEmpty() || !isRefreshable(held.get())) {
+        // Read through the handle check: a request whose handle a step-up has retired since it was resolved
+        // does not start a refresh of the grant that step-up installed.
+        Optional<StoredToken> held = binding.tokens(basis);
+        if (held.isEmpty()) {
+            return binding.resolve(handle).isPresent() ? SessionRefreshOutcome.NOT_REFRESHABLE
+                    : SessionRefreshOutcome.GONE;
+        }
+        if (!isRefreshable(held.get())) {
             return SessionRefreshOutcome.NOT_REFRESHABLE;
         }
         if (!binding.refreshDue(sessionId)) {
@@ -773,6 +779,12 @@ public final class SessionRefreshCoordinator {
     /**
      * A refusal holds back the grant that was refused, not the session: a back-off recorded for another refresh
      * token than the one {@code held} carries — a step-up has replaced the grant since — is dropped.
+     * <p>
+     * Best effort where a step-up lands inside a refresh: the engine does not report which bundle an attempt
+     * presented, so the back-off is recorded against the bundle this coordinator read before the attempt. A
+     * grant installed between that read and the engine's own read is then refreshed once more before it is
+     * held back, and a caller that joined a refresh in flight records its refusal against the grant it read
+     * itself. Either way the effect is one request or one back-off interval, and no credential is cleared.
      */
     private synchronized boolean isBackingOff(String sessionId, StoredToken held) {
         BackOff backOff = backOffUntil.get(sessionId);

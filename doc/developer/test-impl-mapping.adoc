@@ -368,7 +368,8 @@ and `amr` read from real tokens, an extreme `auth_time` exponent never expanded 
 towards the earlier second also before the epoch, `NOT_DUE`,
 `NOT_REFRESHABLE` for a DPoP bundle with no exchange made and for a live session whose token-store
 entry was dropped in flight, `BACKING_OFF`, `GONE`, the back-off window and its 10,000-entry bound, no
-back-off for the grant a re-issue installed after the refusal of the grant it replaced, the
+back-off for the grant a re-issue installed after the refusal of the grant it replaced, no refresh
+started under a handle a re-issue retired after it was resolved, the
 handle kept, only `sid` and `groups` applied to a record another write replaced and nothing written for
 unchanged claims, the session ended once with `REFRESH` when the refused refresh removed its tokens, when
 the claims of the new ID token cannot be read or its body decoded and when it names another subject;
@@ -457,7 +458,8 @@ and writes nothing, and a replacement that changes the issuer or subject of a li
 session that stored it only and not after its lifetime, also by one of many concurrent takers; an owner
 losing its own oldest transaction at its bound, counted over all of its sessions; a refusal at the total
 bound that keeps the stored ones; slots reserved before a transaction is built, counted against the
-total bound, bounded per owner and given back when released; a key already stored refused and an expired one stored again;
+total bound, bounded per owner and given back when released; a transaction stored at the end of time
+without another being dropped; a key already stored refused and an expired one stored again;
 expired transactions dropped before a bound applies, in order of expiry also when a start presents an
 earlier instant; `SESSION-8`), `InMemorySessionStoreRetiredHandleTest` (a session found for an end by the
 handle its latest re-issue retired and by no earlier one; that handle resolving nothing and recording no
