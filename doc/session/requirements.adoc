@@ -674,8 +674,9 @@ the framework-neutral `SessionInfoContributor` SPI, which is given the resolved 
 Contributed members appear in `claims` under the same allowlist and the same selection as a token claim:
 a contributor MUST NOT be able to widen the allowlist. A contributed member with the name of a claim the
 validated ID token holds is dropped, so a contributor cannot replace a validated claim. A contributed
-member with the name of a protocol claim — `iss`, `sub`, `aud`, `exp`, `iat`, `nbf`, `jti`, `auth_time`,
-`nonce`, `acr`, `amr`, `azp`, `sid`, `at_hash`, `c_hash` (`SessionInfoView.PROTOCOL_CLAIMS`) — is dropped
+member with the name of a protocol claim — a claim of the ID token that states its issuer, subject,
+audience or validity, or the authentication it stands for; `SessionInfoView.PROTOCOL_CLAIMS` is the list,
+and `SessionInfoViewTest` pins its content — is dropped
 whether or not the token validated, so who was authenticated, and how, is never application-supplied. For
 any other name a contributor's member stands in while the ID token does not validate; an operator who
 allows such a name accepts that. Of two contributors offering the same name, the first is kept. What a contributor throws leaves the view

@@ -254,8 +254,9 @@ public final class SessionRefreshCoordinator {
             return SessionRefreshOutcome.GONE;
         }
         String sessionId = internalSessionId.get();
-        // Read through the handle check: a request whose handle a step-up has retired since it was resolved
-        // does not start a refresh of the grant that step-up installed.
+        // Read through the handle check: a request whose handle a step-up has retired by the instant of this
+        // read starts no refresh. A step-up that lands after this read and before the engine's own read of
+        // the token store is not seen; the refresh then presents the grant that step-up installed.
         Optional<StoredToken> held = binding.tokens(basis);
         if (held.isEmpty()) {
             return binding.resolve(handle).isPresent() ? SessionRefreshOutcome.NOT_REFRESHABLE
@@ -784,7 +785,10 @@ public final class SessionRefreshCoordinator {
      * presented, so the back-off is recorded against the bundle this coordinator read before the attempt. A
      * grant installed between that read and the engine's own read is then refreshed once more before it is
      * held back, and a caller that joined a refresh in flight records its refusal against the grant it read
-     * itself. Either way the effect is one request or one back-off interval, and no credential is cleared.
+     * itself. A completion that arrives late — the success of a refresh of the replaced grant, or this
+     * check made with a bundle read before the step-up — can likewise drop an entry recorded for the new
+     * grant, which is then refreshed again before the interval has passed. Either way the effect is one
+     * request or one back-off interval, and no credential is cleared.
      */
     private synchronized boolean isBackingOff(String sessionId, StoredToken held) {
         BackOff backOff = backOffUntil.get(sessionId);

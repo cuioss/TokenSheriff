@@ -576,6 +576,18 @@ threat depends on them and does not restate them.
   between that read and the engine's own read of the token store is not seen: the refresh then presents
   the stepped-up grant. Nothing reaches the browser of that request, and the outcome is the one the next
   request under the re-issued cookie would cause, since the grant was due.
+* *The refresh back-off is best effort across a step-up.* The engine does not report which bundle a
+  refresh presented. A refusal can therefore be recorded for the grant a step-up installed, an entry
+  recorded for it can be dropped by a late completion on the grant it replaced, and the new grant can be
+  refreshed once more inside the interval. The effect is one token request or one interval of 5 seconds;
+  no credential is cleared by it.
+* *A token store that fails during the engine's cleanup can cost the stepped-up grant.* After a refused
+  refresh that calls for a fail-closed clear, the engine spares a stored bundle with another refresh
+  token than the one the exchange presented, which is what protects the grant of a step-up from a refresh
+  of the grant it replaced. When the `TokenStore` cannot be read for that check, the engine attempts the
+  clear all the same; when the clear then succeeds, the session holds no tokens and ends with the cause
+  `REFRESH`. That takes such a refusal and a store that fails a read at the same time, and it fails
+  closed: the user logs in again.
 * *The default response mode does not reach `complete`.* The engine's default response mode is
   `form_post`, a cross-site `POST` with which a browser sends neither a `Lax` nor a `Strict` session
   cookie. A consumer that keeps it answers the callback with a same-origin page that navigates on, or

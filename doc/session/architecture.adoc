@@ -401,7 +401,10 @@ tokens. The coordinator classifies no refusal and revokes nothing.
 . An access token outside the engine's proactive-refresh window is `NOT_DUE`; a session whose last
   refused refresh is less than 5 seconds ago is `BACKING_OFF`, as long as it still holds the grant that
   was refused. The bundle is read through the handle check of `tokens`: a handle a step-up has retired
-  since the first step is `GONE`, and no refresh is started for it.
+  by the instant of that read is `GONE`, and no refresh is started for it. A step-up that lands after the
+  read and before the engine's own read of the token store in the next step is not seen: the refresh
+  then presents the grant that step-up installed
+  (a residual risk of the xref:threat-model.adoc[threat model]).
 . Otherwise it calls `TokenLifecycleManager.refreshBearer`, which declines a sender-constrained bundle on
   the very read whose refresh token the exchange would present, before the rotation family is touched; a
   DPoP bundle stored after the coordinator's read therefore sends no request either. An empty result means
@@ -691,8 +694,9 @@ built, `put` stores into it and `release` gives it back when the start failed; r
 against the total bound, so of several concurrent starts none builds a request the store then refuses.
 A slot is reserved for its owner, and one owner reserves no more slots than the per-owner bound, whatever
 it has stored, so the starts one user has in flight take no more of the total than that user's stored
-transactions may: at most twice the per-owner bound in all. A transaction's deadline is computed before
-anything is changed, so a `put` that fails leaves the store as it was.
+transactions may: at most twice the per-owner bound in all. A transaction's deadline is computed before a
+reservation or a live transaction is touched, so a `put` that fails keeps both; it may have moved the
+store's time on and dropped expired transactions.
 The store evaluates every operation at the latest instant any operation has presented: a start that read
 the clock before another but stores after it is not older than that one, so the transactions lie in
 order of expiry and the expired ones are dropped from the front.
@@ -770,11 +774,10 @@ initialisation cannot capture a seeded generator.
   per-package slices of the module are free of cycles as well.
 * *Direction*: the client engine never depends on the session module (`ClientArchitectureTest`), and
   neither do validation and commons (`SessionDependencyDirectionTest`).
-* *Coverage*: a JaCoCo `CLASS` rule over `internal.InMemorySessionStore`, `internal.SessionEntry`,
-  `ServerSessionBinding` and its nested classes `TokenCustody` and `ClearCapture`, `SessionHandle`,
-  `SessionRefreshCoordinator` and its nested `RefreshedClaims`, `SessionLogout`, `SessionStepUp`,
-  `internal.StepUpTransactionStore`, `ServerSessionCookieBinding`, `SessionInfoView` and
-  `SessionInfoClaimFilter` at `BRANCH >= 0.80` and `INSTRUCTION >= 0.90`
+* *Coverage*: a JaCoCo `CLASS` rule at `BRANCH >= 0.80` and `INSTRUCTION >= 0.90` over the classes that
+  hold the session lifecycle, the step-up, the server-mode cookie binding and the session-info view. The
+  list is the `<includes>` element of the execution `session-lifecycle-coverage-check` in
+  `token-sheriff-session/pom.xml`, and it is kept there only
   (xref:../adr/0003-Scope_refresh-path_coverage_gates_by_class_granularity_not_module-wide_threshold.adoc[ADR-0003]).
 
 == See also

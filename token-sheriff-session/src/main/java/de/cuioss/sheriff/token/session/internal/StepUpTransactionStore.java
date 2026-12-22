@@ -170,7 +170,8 @@ public final class StepUpTransactionStore<T> {
         if (transactions.containsKey(digest)) {
             throw new IllegalStateException("A step-up transaction is already stored under this key");
         }
-        // Everything that can fail has run before the first change: a put that throws changes nothing.
+        // Everything that can fail has run before a reservation or a live transaction is touched: a put
+        // that throws keeps both. It may have moved the store's time on and dropped expired transactions.
         Instant expiresAt = deadline(at);
         useReservation(owner);
         Deque<String> ownKeys = keysByOwner.computeIfAbsent(owner, _ -> new ArrayDeque<>());

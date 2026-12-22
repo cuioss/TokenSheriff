@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static de.cuioss.sheriff.token.session.CookieSeamFixture.*;
@@ -339,8 +340,9 @@ class SessionInfoViewTest {
 
             assertAll("who was authenticated is never application-supplied",
                     () -> assertEquals(Map.of("rights", List.of("read")), claims(outcome)),
-                    () -> assertTrue(SessionInfoView.PROTOCOL_CLAIMS.containsAll(List.of("iss", "sub", "aud",
-                            "auth_time", "acr", "amr", "sid", "nonce")), SessionInfoView.PROTOCOL_CLAIMS.toString()));
+                    () -> assertEquals(SessionInfoView.PROTOCOL_CLAIMS, Set.of("iss", "sub", "aud", "exp", "iat", "nbf", "jti", "auth_time", "nonce",
+                                    "acr", "amr", "azp", "sid", "at_hash", "c_hash"),
+                            "the set is a security rule: a change to it is a change to this test"));
         }
 
         @Test
