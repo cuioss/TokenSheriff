@@ -102,7 +102,7 @@ class BffIdentityProviderTest {
     @DisplayName("passes on no value of an augmentor under a name of the session's, also when the session has none")
     void shouldNotPassOnApplicationValueUnderSessionName() {
         SecurityIdentity identity = BffIdentityProvider.identityOf(SessionRecord.builder()
-                .iss(GateFixture.ISSUER).sub(GateFixture.SUBJECT).amr(List.of()).groups(List.of()).build(),
+                        .iss(GateFixture.ISSUER).sub(GateFixture.SUBJECT).amr(List.of()).groups(List.of()).build(),
                 Map.of("acr", "urn:acr:forged", "auth_time", 1L, "sid", "forged", "tenant", "t-1"));
 
         assertEquals(Set.of("iss", "sub", "amr", "tenant"), identity.getAttributes().keySet(),
