@@ -15,7 +15,9 @@
  */
 package de.cuioss.sheriff.token.bff.quarkus.deployment;
 
+import de.cuioss.sheriff.token.bff.quarkus.BffAuthenticationMechanism;
 import de.cuioss.sheriff.token.bff.quarkus.BffEndpoints;
+import de.cuioss.sheriff.token.bff.quarkus.BffIdentityProvider;
 import de.cuioss.sheriff.token.bff.quarkus.BffRouteRegistrar;
 import de.cuioss.sheriff.token.bff.quarkus.TokenSheriffBffProducer;
 import de.cuioss.tools.logging.CuiLogger;
@@ -32,9 +34,10 @@ import io.quarkus.deployment.builditem.nativeimage.RuntimeInitializedClassBuildI
  * At augmentation it
  * <ul>
  *   <li>registers the {@code token-sheriff-bff} feature;</li>
- *   <li>contributes {@link TokenSheriffBffProducer} and {@link BffRouteRegistrar} to the CDI bean archive —
- *       the extension's runtime jar is not part of the application's bean-discovery archive, so neither
- *       would be found otherwise;</li>
+ *   <li>contributes {@link TokenSheriffBffProducer}, {@link BffRouteRegistrar},
+ *       {@link BffAuthenticationMechanism} and {@link BffIdentityProvider} to the CDI bean archive — the
+ *       extension's runtime jar is not part of the application's bean-discovery archive, so none would be
+ *       found otherwise;</li>
  *   <li>registers the extension's own classes for the native image ({@code BFF-8}).</li>
  * </ul>
  * <p>
@@ -78,17 +81,20 @@ public class TokenSheriffBffProcessor {
     }
 
     /**
-     * Contributes the extension's producer and its route registrar as beans. The registrar observes the
-     * router and is therefore never removed as unused; the beans of the producer are created only when the
-     * extension is switched on.
+     * Contributes the extension's producer, its route registrar and the two halves of its identity filter
+     * ({@code BFF-5}) as beans. The registrar observes the router and is therefore never removed as unused,
+     * and Quarkus keeps every authentication mechanism and identity provider; the beans of the producer are
+     * created only when the extension is switched on.
      *
-     * @return the {@link AdditionalBeanBuildItem} carrying both bean classes
+     * @return the {@link AdditionalBeanBuildItem} carrying the bean classes
      */
     @BuildStep
     public AdditionalBeanBuildItem additionalBeans() {
         return AdditionalBeanBuildItem.builder()
                 .addBeanClass(TokenSheriffBffProducer.class)
                 .addBeanClass(BffRouteRegistrar.class)
+                .addBeanClass(BffAuthenticationMechanism.class)
+                .addBeanClass(BffIdentityProvider.class)
                 .build();
     }
 

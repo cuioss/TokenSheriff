@@ -22,22 +22,26 @@ import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings;
 import de.cuioss.tools.logging.CuiLogger;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
 import io.vertx.core.net.SocketAddress;
 import io.vertx.ext.web.Route;
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
-import io.vertx.ext.web.handler.BodyHandler;
+import org.jspecify.annotations.Nullable;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 /**
- * Registers the endpoints of {@link BffEndpoints} as routes ({@code BFF-1}) and schedules the sweep of
- * expired sessions.
+ * Registers the endpoints of {@link BffEndpoints} as routes ({@code BFF-1}), applies the anti-CSRF check to
+ * the application's own paths ({@code BFF-4}) and schedules the sweep of expired sessions.
  * <p>
  * The routes are registered when the application starts, from the configured paths, so the root path and
  * the session-info path are runtime configuration. Each endpoint runs on a worker thread: a login, a
@@ -64,20 +68,44 @@ final class BffRoutes {
 
     private static final CuiLogger LOGGER = new CuiLogger(BffRoutes.class);
 
+    /**
+     * The order of the anti-CSRF check among the router's handlers: before the authentication, which Quarkus
+     * orders at the negative of {@code SecurityHandlerPriorities.AUTHENTICATION}, and after its CORS handler.
+     */
+    static final int CSRF_ORDER = -250;
+
     private static final String COOKIE = "Cookie";
+    private static final String BODY_KEY = "token-sheriff.bff.body";
+    private static final int PAYLOAD_TOO_LARGE = 413;
+    private static final List<String> FORWARDING_HEADERS = List.of("Forwarded", "X-Forwarded-For");
     private static final int CLIENT_ERROR = 400;
     private static final int SERVER_ERROR = 500;
 
     private final BffSettings settings;
     private final BffEndpoints endpoints;
+    private final boolean honoursForwarding;
+    private final AtomicBoolean forwardingWarned = new AtomicBoolean();
 
     /**
+     * Creates the routes of a server that honours no forwarding header.
+     *
      * @param settings  the extension's checked settings
      * @param endpoints the endpoints to register
      */
     BffRoutes(BffSettings settings, BffEndpoints endpoints) {
+        this(settings, endpoints, false);
+    }
+
+    /**
+     * @param settings          the extension's checked settings
+     * @param endpoints         the endpoints to register
+     * @param honoursForwarding whether the server takes a request's address from a forwarding header of a
+     *                          proxy it trusts ({@code quarkus.http.proxy.proxy-address-forwarding})
+     */
+    BffRoutes(BffSettings settings, BffEndpoints endpoints, boolean honoursForwarding) {
         this.settings = Objects.requireNonNull(settings, "settings must not be null");
         this.endpoints = Objects.requireNonNull(endpoints, "endpoints must not be null");
+        this.honoursForwarding = honoursForwarding;
     }
 
     /**
@@ -88,8 +116,13 @@ final class BffRoutes {
      */
     void register(Router router) {
         BffSettings.Paths paths = settings.paths();
-        serve(router.get(paths.login()), endpoints::login);
+        // Before the authentication, so that a request the check refuses is never authenticated.
+        router.route().order(CSRF_ORDER).handler(this::checkCrossSite);
+        serve(router.get(paths.login()).handler(this::warnAboutForwardingHeader), endpoints::login);
         serve(router.get(paths.callback()), endpoints::callback);
+        // Registered whatever SameSite is, so that the path is never free for the session-info path; the
+        // endpoint answers 404 unless the session cookie is Strict.
+        serve(router.get(paths.loginReturn()), endpoints::loginReturn);
         // Every method reaches the endpoint, which refuses all but POST with 405.
         serve(router.route(paths.logout()), endpoints::logout);
         serve(router.get(paths.sessionInfo()), endpoints::sessionInfo);
@@ -98,10 +131,115 @@ final class BffRoutes {
             serve(router.get(paths.stepUpReturn()), endpoints::stepUpReturn);
         }
         if (settings.logout().backChannelSettings().isPresent()) {
-            serve(router.route(paths.backChannelLogout())
-                    .handler(BodyHandler.create(false).setBodyLimit(MAX_BODY_BYTES)), endpoints::backChannelLogout);
+            serve(router.route(paths.backChannelLogout()).handler(BffRoutes::readBody), endpoints::backChannelLogout);
         }
         LOGGER.info(INFO.ENDPOINTS_REGISTERED, paths.root(), paths.sessionInfo(), settings.sessionCookie().sameSite());
+    }
+
+    /**
+     * The anti-CSRF check of the application's own paths ({@code BFF-4}): every unsafe request that carries
+     * the session cookie. A request without it rides on no session. The extension's own paths are left to
+     * their endpoints: the logout checks itself, whatever it carries; the authorization callback and the
+     * back-channel receiver are the two exceptions; the rest serve {@code GET} only.
+     */
+    private void checkCrossSite(RoutingContext context) {
+        HttpServerRequest request = context.request();
+        String cookieHeader = cookieHeader(request);
+        if (CsrfDefence.isSafe(request.method().name()) || settings.paths().isOwn(relativePath(context))
+                || !carriesSessionCookie(cookieHeader)) {
+            context.next();
+            return;
+        }
+        BffRequest.Proof proof = proof(request);
+        CsrfDefence csrf = endpoints.csrf();
+        Optional<String> refusal = csrf.originRefusal(proof);
+        if (refusal.isPresent() || !csrf.checksToken()) {
+            proceed(context, refusal);
+            return;
+        }
+        // The token is the session's, and resolving a session may block. The body is held back meanwhile.
+        request.pause();
+        context.vertx().executeBlocking(() -> csrf.tokenRefusal(proof, cookieHeader), false)
+                .onComplete(result -> {
+                    request.resume();
+                    if (result.failed()) {
+                        context.fail(result.cause());
+                    } else {
+                        proceed(context, result.result());
+                    }
+                });
+    }
+
+    private static void proceed(RoutingContext context, Optional<String> refusal) {
+        if (refusal.isEmpty()) {
+            context.next();
+            return;
+        }
+        LOGGER.warn(WARN.CROSS_SITE_REQUEST_REFUSED, refusal.get());
+        write(context, BffProblem.CROSS_SITE_REQUEST.response().build());
+    }
+
+    /** Whether the header holds a cookie of the session cookie's name, whatever its value. */
+    private boolean carriesSessionCookie(@Nullable String cookieHeader) {
+        if (cookieHeader == null) {
+            return false;
+        }
+        String prefix = settings.sessionCookie().name() + "=";
+        for (String pair : cookieHeader.split(";")) {
+            if (pair.strip().startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Says once that a login start carries a forwarding header this server does not honour: the address
+     * the pending-login store counts by is then the proxy's. The header never becomes that address — only
+     * the server's proxy settings decide whom to trust — and its value is not logged.
+     */
+    private void warnAboutForwardingHeader(RoutingContext context) {
+        if (!honoursForwarding && !forwardingWarned.get()) {
+            FORWARDING_HEADERS.stream().filter(context.request().headers()::contains).findFirst()
+                    .filter(_ -> forwardingWarned.compareAndSet(false, true))
+                    .ifPresent(header -> LOGGER.warn(WARN.FORWARDING_HEADER_NOT_HONOURED, header));
+        }
+        context.next();
+    }
+
+    /**
+     * Reads the body of a back-channel logout itself, up to {@link #MAX_BODY_BYTES}, and keeps it for
+     * {@link #read}. The server's form decoder is not used: it bounds one form attribute at
+     * {@code quarkus.http.limits.max-form-attribute-size}, 2048 characters by default, and a logout token
+     * is a signed JWT that is commonly longer.
+     */
+    private static void readBody(RoutingContext context) {
+        HttpServerRequest request = context.request();
+        if (request.isEnded()) {
+            // Nothing is left to read: a handler before this one consumed the body, so there is none to offer.
+            context.next();
+            return;
+        }
+        Buffer body = Buffer.buffer();
+        AtomicBoolean refused = new AtomicBoolean();
+        request.handler(chunk -> {
+            if (refused.get()) {
+                return;
+            }
+            if (body.length() + (long) chunk.length() > MAX_BODY_BYTES) {
+                refused.set(true);
+                context.fail(PAYLOAD_TOO_LARGE);
+                return;
+            }
+            body.appendBuffer(chunk);
+        });
+        request.endHandler(_ -> {
+            if (!refused.get()) {
+                context.put(BODY_KEY, body.toString(StandardCharsets.UTF_8));
+                context.next();
+            }
+        });
+        request.resume();
     }
 
     /**
@@ -138,16 +276,46 @@ final class BffRoutes {
 
     private static BffRequest read(RoutingContext context) {
         HttpServerRequest request = context.request();
-        // HTTP/2 may split the cookies over several header fields (RFC 9113, section 8.2.3).
-        List<String> cookies = request.headers().getAll(COOKIE);
         SocketAddress remote = request.remoteAddress();
-        return new BffRequest(request.method().name(), cookies.isEmpty() ? null : String.join("; ", cookies),
+        return new BffRequest(request.method().name(), cookieHeader(request),
                 request.query(), SourceKeys.of(remote == null ? null : remote.hostAddress()),
-                context.body().asString(), request.getHeader(BffRequest.SEC_FETCH_SITE), mountPoint(context));
+                context.get(BODY_KEY), proof(request), mountPoint(context));
     }
 
-    /** Quarkus mounts the application's routes under {@code quarkus.http.root-path} when that is not the root. */
-    private static String mountPoint(RoutingContext context) {
+    private static BffRequest.Proof proof(HttpServerRequest request) {
+        return new BffRequest.Proof(request.getHeader(BffRequest.ORIGIN), request.getHeader(BffRequest.SEC_FETCH_SITE),
+                request.getHeader(BffRequest.CSRF_TOKEN));
+    }
+
+    /**
+     * @param request the request
+     * @return its cookies as one header value, or {@code null} when it carries none
+     */
+    static @Nullable String cookieHeader(HttpServerRequest request) {
+        // HTTP/2 may split the cookies over several header fields (RFC 9113, section 8.2.3).
+        List<String> cookies = request.headers().getAll(COOKIE);
+        return cookies.isEmpty() ? null : String.join("; ", cookies);
+    }
+
+    /**
+     * @param context the request's routing context
+     * @return the request's normalized path without the path the application's routes are mounted under, so
+     *         that it compares with a configured path
+     */
+    static String relativePath(RoutingContext context) {
+        String path = context.normalizedPath();
+        String mountPoint = mountPoint(context);
+        return !mountPoint.isEmpty() && path.startsWith(mountPoint) ? path.substring(mountPoint.length()) : path;
+    }
+
+    /**
+     * Quarkus mounts the application's routes under {@code quarkus.http.root-path} when that is not the root.
+     *
+     * @param context the request's routing context
+     * @return the path the application's routes are mounted under, without a trailing slash; empty for the
+     *         root
+     */
+    static String mountPoint(RoutingContext context) {
         String mountPoint = context.mountPoint();
         if (mountPoint == null) {
             return "";
@@ -155,7 +323,11 @@ final class BffRoutes {
         return mountPoint.endsWith("/") ? mountPoint.substring(0, mountPoint.length() - 1) : mountPoint;
     }
 
-    private static void write(RoutingContext context, BffResponse response) {
+    /**
+     * @param context  the request's routing context
+     * @param response the answer to write and end
+     */
+    static void write(RoutingContext context, BffResponse response) {
         HttpServerResponse out = context.response().setStatusCode(response.status());
         response.headers().forEach(header -> out.headers().add(header.name(), header.value()));
         String body = response.body();

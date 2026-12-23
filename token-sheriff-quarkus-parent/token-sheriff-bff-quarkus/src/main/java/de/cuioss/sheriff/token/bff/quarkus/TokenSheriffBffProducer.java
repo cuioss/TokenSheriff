@@ -29,6 +29,7 @@ import de.cuioss.sheriff.token.client.dpop.DpopProofGenerator;
 import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.flow.AuthorizationCodeFlow;
 import de.cuioss.sheriff.token.client.flow.IssValidator;
+import de.cuioss.sheriff.token.client.flow.RefreshFlow;
 import de.cuioss.sheriff.token.client.flow.StepUpResultVerifier;
 import de.cuioss.sheriff.token.client.flow.TokenEndpointClient;
 import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
@@ -48,6 +49,7 @@ import de.cuioss.sheriff.token.session.SessionEndedListener;
 import de.cuioss.sheriff.token.session.SessionInfoClaimSource;
 import de.cuioss.sheriff.token.session.SessionInfoView;
 import de.cuioss.sheriff.token.session.SessionLogout;
+import de.cuioss.sheriff.token.session.SessionRefreshCoordinator;
 import de.cuioss.sheriff.token.session.SessionStepUp;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.logout.LogoutTokenValidator;
@@ -67,12 +69,14 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
+import java.security.SecureRandom;
 import java.security.interfaces.ECKey;
 import java.security.interfaces.RSAKey;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.InstantSource;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -126,6 +130,7 @@ public class TokenSheriffBffProducer {
     static final Duration DEFAULT_DISCOVERY_RETRY = Duration.ofSeconds(5);
 
     /** The one ES algorithm of a key on P-256. */
+    private static final String HTTP_ROOT_PATH = "quarkus.http.root-path";
     private static final String P256_ALGORITHM = "ES256";
     private static final String DPOP_ALGORITHM = P256_ALGORITHM;
     private static final String DPOP_CURVE = "secp256r1";
@@ -213,15 +218,132 @@ public class TokenSheriffBffProducer {
      * @param sessions                the cookie-level seam
      * @param tokenValidator          the validator of the validation extension
      * @param idTokenValidationBridge the client engine's ID-token bridge
+     * @param csrfTokens              the sessions' anti-CSRF tokens, delivered by the view when that token
+     *                                is enabled ({@code BFF-4})
+     * @param contributors            the application's contributors of domain members ({@code BFF-6})
      * @return the session module's identity and session view over the configured allowlist and default view
      */
     @Produces
     // Singleton: the type is final, so it has no client proxy; it is created when the routes are set up.
     @Singleton
     public SessionInfoView sessionInfoView(BffSettings settings, ServerSessionCookieBinding sessions,
-            TokenValidator tokenValidator, IdTokenValidationBridge idTokenValidationBridge) {
+            TokenValidator tokenValidator, IdTokenValidationBridge idTokenValidationBridge, CsrfTokens csrfTokens,
+            @Any Instance<SessionViewContributor> contributors) {
         return new SessionInfoView(sessions, settings.sessionInfoClaims(),
-                SessionInfoClaimSource.validated(tokenValidator, idTokenValidationBridge));
+                SessionInfoClaimSource.validated(tokenValidator, idTokenValidationBridge),
+                List.copyOf(contributors.stream().toList()), settings.csrf().token() ? csrfTokens : null);
+    }
+
+    /**
+     * Produces the source of the sessions' anti-CSRF tokens ({@code BFF-4}); it is asked only when
+     * {@code sheriff.bff.csrf.token.enabled} is {@code true}.
+     *
+     * @return the tokens, under a key drawn now
+     */
+    @Produces
+    // Singleton: the type is final, so it has no client proxy.
+    @Singleton
+    CsrfTokens csrfTokens() {
+        return new CsrfTokens(new SecureRandom());
+    }
+
+    /**
+     * Produces what the extension keeps per session beside the session module's record. It is a
+     * {@link SessionEndedListener}, so the session binding tells it of every session that ends.
+     *
+     * @return the table, empty
+     */
+    @Produces
+    // Singleton: the type is final, so it has no client proxy.
+    @Singleton
+    SessionSideTable sessionSideTable() {
+        return new SessionSideTable(InstantSource.system());
+    }
+
+    /**
+     * Produces the default {@link ReturnAddressPolicy} ({@code BFF-6}): a path of this origin, else
+     * {@code /}. A bean of the application replaces it.
+     *
+     * @return the default policy
+     */
+    @Produces
+    @Singleton
+    @Reserve
+    @Priority(0)
+    public ReturnAddressPolicy returnAddressPolicy() {
+        return ReturnAddresses::checked;
+    }
+
+    /**
+     * Produces the default {@link StepUpRequirement} ({@code BFF-6}): the address of the extension's step-up
+     * endpoint, under the path the application's routes are mounted at, with the challenge and the pending
+     * action as its query. A bean of the application replaces it.
+     *
+     * @param settings the extension's settings
+     * @return the default requirement
+     */
+    @Produces
+    @Singleton
+    @Reserve
+    @Priority(0)
+    public StepUpRequirement stepUpRequirement(BffSettings settings) {
+        String root = config.getOptionalValue(HTTP_ROOT_PATH, String.class).orElse("/");
+        String mountPoint = root.endsWith("/") ? root.substring(0, root.length() - 1) : root;
+        return new StepUpAddresses(mountPoint + settings.paths().stepUp(),
+                settings.limits().stepUpSettings().isPresent());
+    }
+
+    /**
+     * Produces the gate of the identity filter ({@code BFF-5}, {@code BFF-10}).
+     *
+     * @param sessions   the cookie-level seam of the session module
+     * @param refresher  refreshes a session's tokens when they are due
+     * @param sideTable  what the extension keeps per session
+     * @param augmentors the application's augmentors; with one, a session without stored values is not
+     *                   admitted
+     * @return the gate
+     */
+    @Produces
+    // Singleton: the type is final, so it has no client proxy.
+    @Singleton
+    SessionGate sessionGate(ServerSessionCookieBinding sessions, SessionRefresher refresher,
+            SessionSideTable sideTable, @Any Instance<SessionAugmentor> augmentors) {
+        return new SessionGate(sessions, refresher, sideTable, augmentors.stream().findAny().isPresent());
+    }
+
+    /**
+     * Produces the refresher of the sessions' tokens ({@code BFF-10}): one coordinator of the session module
+     * per metadata instance the discovery returns, on the client authentication the logins use.
+     *
+     * @param discovery      resolves the identity provider's metadata
+     * @param sessionBinding the binding whose sessions are refreshed
+     * @param refreshFlow    the refresh-token exchange of the client engine
+     * @param exchange       the engine's parts of a token exchange
+     * @param flow           the flow of the logins, for its client authentication
+     * @param revocation     revokes what a refused refresh owes
+     * @return the refresher
+     */
+    @Produces
+    // Singleton: the type is final, so it has no client proxy.
+    @Singleton
+    SessionRefresher sessionRefresher(Discovery discovery, ServerSessionBinding sessionBinding,
+            RefreshFlow refreshFlow, Exchange exchange, ClientEngine.Flow flow, RevocationClient revocation) {
+        return new SessionRefresher(discovery.metadata(), metadata -> new SessionRefreshCoordinator(sessionBinding,
+                metadata, refreshFlow, revocation, exchange.idTokenValidationBridge(), flow.clientAuthentication()));
+    }
+
+    /**
+     * Produces the cached discovery of the identity provider's metadata: one cache for the endpoints and
+     * the refresh.
+     *
+     * @param discoveryResolver the resolver of the client extension
+     * @return the discovery
+     */
+    @Produces
+    // Singleton: a record is final, so it has no client proxy.
+    @Singleton
+    Discovery discovery(DiscoveryResolver discoveryResolver) {
+        return new Discovery(cachingResolver(discoveryResolver)::resolve);
     }
 
     /**
@@ -295,7 +417,7 @@ public class TokenSheriffBffProducer {
     /**
      * @param settings          the extension's settings
      * @param configuration     the client's configuration
-     * @param discoveryResolver the client extension's discovery resolver
+     * @param discovery         the cached discovery of the identity provider's metadata
      * @param flow              the authorization-code flow
      * @param logout            what a logout runs on
      * @param tokenValidator    the validator of the validation extension
@@ -304,10 +426,10 @@ public class TokenSheriffBffProducer {
     @Produces
     // Singleton: a client proxy would create the engine at the first request, not at start.
     @Singleton
-    BffEngine bffEngine(BffSettings settings, ClientConfiguration configuration, DiscoveryResolver discoveryResolver,
+    BffEngine bffEngine(BffSettings settings, ClientConfiguration configuration, Discovery discovery,
             ClientEngine.Flow flow, ClientEngine.Logout logout, TokenValidator tokenValidator) {
-        Supplier<ProviderMetadata> metadata = cachingResolver(discoveryResolver)::resolve;
-        return new ClientEngine(configuration, metadata, flow, logout, tokenValidator::getRawClaims, settings);
+        return new ClientEngine(configuration, discovery.metadata(), flow, logout, tokenValidator::getRawClaims,
+                settings);
     }
 
     /**
@@ -316,13 +438,14 @@ public class TokenSheriffBffProducer {
      * @param engine         the engine
      * @param stores         the stores the endpoints run on
      * @param tokenValidator the validator of the validation extension
+     * @param hooks          the anti-CSRF check and the application's hooks
      * @return the endpoints
      */
     @Produces
     // Singleton: the type is final, so it has no client proxy; it is created when the routes are set up.
     @Singleton
     public BffEndpoints bffEndpoints(BffSettings settings, ClientConfiguration configuration, BffEngine engine,
-            Stores stores, TokenValidator tokenValidator) {
+            Stores stores, TokenValidator tokenValidator, BffEndpoints.Hooks hooks) {
         // The verifier is given the configured clock-skew allowance, none by default.
         SessionStepUp stepUp = settings.limits().stepUpSettings()
                 .map(stepUpSettings -> new SessionStepUp(stores.sessions(), configuration.getIssuer(),
@@ -341,7 +464,28 @@ public class TokenSheriffBffProducer {
                         .build()))
                 .orElse(null);
         return new BffEndpoints(settings, new BffEndpoints.Parts(engine, stores.pendingLogins(), stores.sessions(),
-                stores.sessionInfo(), stepUp, backChannelLogout));
+                stores.sessionInfo(), stepUp, backChannelLogout, hooks));
+    }
+
+    /**
+     * Produces the anti-CSRF check and the application's hooks, as the endpoints use them.
+     *
+     * @param settings        the extension's settings
+     * @param sessions        the cookie-level seam of the session module
+     * @param csrfTokens      the sessions' anti-CSRF tokens
+     * @param returnAddresses the application's {@link ReturnAddressPolicy}, or the default
+     * @param augmentors      the application's augmentors
+     * @param sideTable       where the augmentors' values are kept
+     * @return the hooks
+     */
+    @Produces
+    // Singleton: a record is final, so it has no client proxy.
+    @Singleton
+    BffEndpoints.Hooks hooks(BffSettings settings, ServerSessionCookieBinding sessions, CsrfTokens csrfTokens,
+            ReturnAddressPolicy returnAddresses, @Any Instance<SessionAugmentor> augmentors,
+            SessionSideTable sideTable) {
+        return new BffEndpoints.Hooks(new CsrfDefence(settings.csrf(), sessions, csrfTokens), returnAddresses,
+                new LoginAugmentation(augmentors.stream().toList(), sideTable));
     }
 
     /**
@@ -429,6 +573,14 @@ public class TokenSheriffBffProducer {
      * @param sessions      the cookie-level seam
      * @param sessionInfo   the session-info view
      */
+    /**
+     * The cached discovery of the identity provider's metadata.
+     *
+     * @param metadata resolves the metadata, from the cache while it is fresh; may fail
+     */
+    record Discovery(Supplier<ProviderMetadata> metadata) {
+    }
+
     record Stores(PendingAuthorizationStore pendingLogins, ServerSessionCookieBinding sessions,
     SessionInfoView sessionInfo) {
     }

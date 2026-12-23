@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.DiscoveryResolver;
 import de.cuioss.sheriff.token.client.flow.IssValidator;
+import de.cuioss.sheriff.token.client.flow.RefreshFlow;
 import de.cuioss.sheriff.token.client.flow.TokenEndpointClient;
 import de.cuioss.sheriff.token.client.lifecycle.InMemoryTokenStore;
 import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
@@ -45,6 +46,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * The beans of {@link TokenSheriffBffProducer}, wired by hand as the container wires them: every bean comes
@@ -63,12 +65,26 @@ final class ProducedBff {
     final ClientEngine.Flow flow;
     final BffEngine engine;
     final BffEndpoints endpoints;
+    final SessionSideTable sideTable;
+    final SessionGate gate;
 
     /**
      * @param issuer     the issuer identifier of the provider
      * @param properties the properties added to those of a switched-on extension over a shared-secret client
      */
     ProducedBff(String issuer, Map<String, String> properties) {
+        this(issuer, properties, new Bridges(IdTokenValidationBridge::new, TokenValidationBridge::new));
+    }
+
+    /**
+     * @param issuer         the issuer identifier of the provider
+     * @param properties     the properties added to those of a switched-on extension over a shared-secret
+     *                       client
+     * @param bridges    build the validation bridges over the validator; a test replaces the signature
+     *                   check of refreshed tokens through them
+     */
+    ProducedBff(String issuer, Map<String, String> properties,
+            Bridges bridges) {
         Map<String, String> all = new HashMap<>(BffFixture.baseProperties());
         all.put(ClientRuntimeConfig.ISSUER, issuer);
         all.put(ClientRuntimeConfig.ALLOW_INSECURE_HTTP, "true");
@@ -83,25 +99,46 @@ final class ProducedBff {
                 .issuerConfig(IssuerConfig.builder().issuerIdentifier(issuer).jwksContent("{\"keys\":[]}")
                         .audienceValidationDisabled(true).build())
                 .build();
-        IdTokenValidationBridge idTokenBridge = new IdTokenValidationBridge(tokenValidator);
+        IdTokenValidationBridge idTokenBridge = bridges.idToken().apply(tokenValidator);
         SessionEndedListener listener = endedSessions::add;
+        sideTable = producer.sessionSideTable();
         sessionBinding = producer.serverSessionBinding(settings,
                 new TokenLifecycleManager(new InMemoryTokenStore(), new RefreshScheduler()),
-                new FixedInstance<>(listener));
+                new FixedInstance<>(listener, sideTable));
         sessions = producer.serverSessionCookieBinding(settings, sessionBinding);
         pendingLogins = producer.pendingAuthorizationStore(settings);
-        SessionInfoView sessionInfo = producer.sessionInfoView(settings, sessions, tokenValidator, idTokenBridge);
-        TokenSheriffBffProducer.Exchange exchange = producer.exchange(new TokenEndpointClient(client),
-                new TokenValidationBridge(tokenValidator), idTokenBridge, new IssValidator());
+        CsrfTokens csrfTokens = producer.csrfTokens();
+        SessionInfoView sessionInfo = producer.sessionInfoView(settings, sessions, tokenValidator, idTokenBridge,
+                csrfTokens, new FixedInstance<>());
+        TokenEndpointClient tokenEndpointClient = new TokenEndpointClient(client);
+        TokenValidationBridge tokenBridge = bridges.accessToken().apply(tokenValidator);
+        TokenSheriffBffProducer.Exchange exchange = producer.exchange(tokenEndpointClient, tokenBridge, idTokenBridge,
+                new IssValidator());
         // The client extension's own authentication bean: a shared secret, as its producer builds it.
         ClientAuthentication sharedSecret = new ClientSecretBasicAuth(client.getClientId(),
                 client.getClientSecret() == null ? "unused" : client.getClientSecret());
         flow = producer.engineFlow(settings, client, exchange, new FixedInstance<>(sharedSecret));
-        ClientEngine.Logout logout = producer.engineLogout(settings, client, sessionBinding, sessions,
-                new RevocationClient(client));
-        engine = producer.bffEngine(settings, client, new DiscoveryResolver(client), flow, logout, tokenValidator);
+        RevocationClient revocation = new RevocationClient(client);
+        ClientEngine.Logout logout = producer.engineLogout(settings, client, sessionBinding, sessions, revocation);
+        TokenSheriffBffProducer.Discovery discovery = producer.discovery(new DiscoveryResolver(client));
+        engine = producer.bffEngine(settings, client, discovery, flow, logout, tokenValidator);
         endpoints = producer.bffEndpoints(settings, client, engine,
-                producer.stores(pendingLogins, sessions, sessionInfo), tokenValidator);
+                producer.stores(pendingLogins, sessions, sessionInfo), tokenValidator,
+                producer.hooks(settings, sessions, csrfTokens, producer.returnAddressPolicy(), new FixedInstance<>(),
+                        sideTable));
+        gate = producer.sessionGate(sessions, producer.sessionRefresher(discovery, sessionBinding,
+                new RefreshFlow(client, tokenEndpointClient, tokenBridge, sharedSecret), exchange, flow, revocation),
+                sideTable, new FixedInstance<>());
+    }
+
+    /**
+     * What builds the validation bridges of the client engine.
+     *
+     * @param idToken     builds the ID-token bridge
+     * @param accessToken builds the access-token bridge
+     */
+    record Bridges(Function<TokenValidator, IdTokenValidationBridge> idToken,
+    Function<TokenValidator, TokenValidationBridge> accessToken) {
     }
 
     /** The properties that switch every optional endpoint on. */

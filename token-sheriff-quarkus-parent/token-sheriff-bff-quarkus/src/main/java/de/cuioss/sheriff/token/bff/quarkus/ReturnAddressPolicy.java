@@ -1,0 +1,50 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.bff.quarkus;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Decides which address a browser is sent to after a login or a step-up ({@code BFF-6}): the hook for an
+ * application whose canonical addresses the extension cannot know.
+ * <p>
+ * The extension asks the policy twice for one address: when the login or step-up starts, for the address
+ * the request names, and again when it completes, for the address it stored — so a policy that tightens
+ * between the two is obeyed. The address it returns becomes the {@code Location} of a redirect, or the
+ * target of the navigation page, unchanged.
+ * <p>
+ * The default, used when the application supplies no bean of this type, allows a path of this origin only:
+ * it starts with a single {@code /}, holds neither {@code //} at its start nor a {@code \} anywhere, is
+ * printable ASCII and at most 512 characters long; everything else becomes {@code /}. An application that
+ * supplies its own bean takes over that rule entirely: a policy that returns an absolute URL sends the
+ * browser to another origin, and one that returns what the request named without checking it is an open
+ * redirect.
+ * <p>
+ * Implementations are safe for concurrent use and do not block.
+ *
+ * @since 1.0
+ */
+@FunctionalInterface
+public interface ReturnAddressPolicy {
+
+    /**
+     * @param requested the address a request named or the extension stored; {@code null} when none was
+     *                  named. It comes from the request and is untrusted
+     * @return the address to send the browser to, never {@code null}: {@code requested} when the policy
+     *         allows it, else the policy's fallback
+     */
+    String allowed(@Nullable String requested);
+}

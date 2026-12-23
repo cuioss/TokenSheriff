@@ -49,7 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BffEndpointsLoginStartTest {
 
     private static BffRequest from(String source) {
-        return new BffRequest("GET", null, null, source, null, null, "");
+        return new BffRequest("GET", null, null, source, null, BffRequest.Proof.NONE, "");
     }
 
     @Test
@@ -169,7 +169,9 @@ class BffEndpointsLoginStartTest {
             }
         };
         BffEndpoints endpoints = new BffEndpoints(fixture.settings, new BffEndpoints.Parts(fixture.engine, store,
-                fixture.sessions, fixture.sessionInfo, null, null));
+                fixture.sessions, fixture.sessionInfo, null, null, new BffEndpoints.Hooks(
+                        new CsrfDefence(fixture.settings.csrf(), fixture.sessions, fixture.csrfTokens),
+                        ReturnAddresses::checked, fixture.augmentation)));
         BffRequest request = get(null, null);
 
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> endpoints.login(request));

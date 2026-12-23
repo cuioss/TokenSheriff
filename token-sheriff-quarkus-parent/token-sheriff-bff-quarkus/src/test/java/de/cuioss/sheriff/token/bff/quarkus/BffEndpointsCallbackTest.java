@@ -37,6 +37,7 @@ import static de.cuioss.sheriff.token.bff.quarkus.BffFixture.get;
 import static de.cuioss.sheriff.token.bff.quarkus.BffFixture.stateOf;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -124,24 +125,77 @@ class BffEndpointsCallbackTest {
         void shouldAnswerNavigationPageWithStrict() {
             BffFixture fixture = new BffFixture(Map.of(BffRuntimeConfig.SESSION_COOKIE_SAME_SITE, "strict"));
 
-            BffResponse response = fixture.endpoints.callback(callbackOf(fixture, "return=%2Fapp%3Fa%3D1%26b%3D2"));
+            BffRequest callback = callbackOf(fixture, "return=%2Fapp%3Fa%3D1%26b%3D2");
+
+            BffResponse response = fixture.endpoints.callback(callback);
+            int redeemedByPage = fixture.engine.redemptions;
+            BffResponse completed = fixture.endpoints.loginReturn(callback);
 
             String body = response.body();
             assertNotNull(body);
+            String target = "/auth/login/return?" + String.valueOf(callback.rawQuery()).replace("&", "&amp;");
             assertAll(
                     () -> assertEquals(200, response.status()),
                     () -> assertEquals(List.of(), response.headerValues(BffResponse.LOCATION),
                             "a redirect would carry no Strict cookie to its target"),
                     () -> assertEquals(List.of("text/html; charset=utf-8"),
                             response.headerValues(BffResponse.CONTENT_TYPE)),
-                    () -> assertTrue(body.contains(
-                            "<meta http-equiv=\"refresh\" content=\"0;url=/app?a=1&amp;b=2\">"), body),
-                    () -> assertTrue(body.contains("<a href=\"/app?a=1&amp;b=2\">"), body),
+                    () -> assertTrue(body.contains("<meta http-equiv=\"refresh\" content=\"0;url=" + target + "\">"),
+                            body),
+                    () -> assertTrue(body.contains("<a href=\"" + target + "\">"), body),
                     () -> assertEquals(List.of("default-src 'none'; frame-ancestors 'none'"),
                             response.headerValues("Content-Security-Policy")),
-                    () -> assertTrue(cookieAttributes(response).contains("SameSite=Strict")),
+                    () -> assertEquals(List.of(), response.headerValues(BffResponse.SET_COOKIE),
+                            "the page neither sets the session cookie nor clears the pending login"),
+                    () -> assertEquals(0, redeemedByPage, "the page redeems nothing"),
                     () -> assertEquals(List.of("no-store"), response.headerValues(BffResponse.CACHE_CONTROL)),
-                    () -> assertEquals(List.of("no-referrer"), response.headerValues("Referrer-Policy")));
+                    () -> assertEquals(List.of("no-referrer"), response.headerValues("Referrer-Policy")),
+                    () -> assertEquals(302, completed.status()),
+                    () -> assertEquals(List.of("/app?a=1&b=2"), completed.headerValues(BffResponse.LOCATION)),
+                    () -> assertTrue(cookieAttributes(completed).contains("SameSite=Strict")));
+        }
+
+        @Test
+        @DisplayName("ends the session the browser holds when the Strict return completes the login")
+        void shouldReplaceHeldSessionAtStrictReturn() {
+            BffFixture fixture = new BffFixture(Map.of(BffRuntimeConfig.SESSION_COOKIE_SAME_SITE, "strict"));
+            String held = fixture.login();
+            BffRequest callback = callbackOf(fixture, null);
+
+            BffResponse completed = fixture.endpoints.loginReturn(
+                    get(held + "; " + callback.cookieHeader(), callback.rawQuery()));
+
+            String replaced = cookiePair(completed, fixture.settings.sessionCookie().name());
+            assertAll(
+                    () -> assertEquals(401, fixture.endpoints.sessionInfo(get(held, null)).status()),
+                    () -> assertEquals(200, fixture.endpoints.sessionInfo(get(replaced, null)).status()));
+        }
+
+        @Test
+        @DisplayName("refuses a Strict return without the pending-login cookie of its login, and uses up nothing")
+        void shouldRefuseStrictReturnWithoutPendingLoginCookie() {
+            BffFixture fixture = new BffFixture(Map.of(BffRuntimeConfig.SESSION_COOKIE_SAME_SITE, "strict"));
+            BffRequest callback = callbackOf(fixture, null);
+
+            BffResponse forged = fixture.endpoints.loginReturn(get(null, callback.rawQuery()));
+            BffResponse repeated = fixture.endpoints.loginReturn(get(callback.cookieHeader(), "code=c1&state=s&state=t"));
+            BffResponse completed = fixture.endpoints.loginReturn(callback);
+
+            assertAll(
+                    () -> assertEquals(400, forged.status()),
+                    () -> assertEquals(List.of(), forged.headerValues(BffResponse.SET_COOKIE)),
+                    () -> assertEquals(400, repeated.status()),
+                    () -> assertEquals(302, completed.status(), "the forged return used up nothing"));
+        }
+
+        @Test
+        @DisplayName("does not serve the Strict return while the session cookie is Lax")
+        void shouldNotServeReturnWithLax() {
+            BffFixture fixture = new BffFixture();
+            BffRequest callback = callbackOf(fixture, null);
+
+            assertEquals(404, fixture.endpoints.loginReturn(callback).status());
+            assertEquals(302, fixture.endpoints.callback(callback).status(), "the login is still pending");
         }
 
         @Test
@@ -149,12 +203,15 @@ class BffEndpointsCallbackTest {
         void shouldEscapeReturnAddressInNavigationPage() {
             BffFixture fixture = new BffFixture(Map.of(BffRuntimeConfig.SESSION_COOKIE_SAME_SITE, "strict"));
 
-            BffResponse response = fixture.endpoints.callback(
-                    callbackOf(fixture, "return=%2Fa%22%3E%3Cscript%3Ealert(1)%3C%2Fscript%3E%27"));
+            BffRequest callback = callbackOf(fixture, null);
+
+            BffResponse response = fixture.endpoints.callback(get(callback.cookieHeader(),
+                    callback.rawQuery() + "&x=%22%3E%3Cscript%3Ealert(1)%3C/script%3E'"));
 
             String body = response.body();
             assertNotNull(body);
-            assertTrue(body.contains("url=/a&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;&#39;\""), body);
+            assertTrue(body.contains("&amp;x=%22%3E%3Cscript%3Ealert(1)%3C/script%3E&#39;\""), body);
+            assertFalse(body.contains("<script"), body);
         }
 
         private static List<String> cookieAttributes(BffResponse response) {

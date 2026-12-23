@@ -132,13 +132,27 @@ public class BffRuntimeConfig {
     public static final String PRIVATE_KEY_JWT_ALGORITHM = PREFIX + ".private-key-jwt.algorithm";
 
     /**
+     * Origins trusted by the anti-CSRF check ({@code BFF-4}) besides the origin of the client's redirect URI,
+     * which is always trusted: each an {@code https} origin without a path, such as
+     * {@code https://admin.example.com}. No key switches the check off.
+     */
+    public static final String CSRF_TRUSTED_ORIGINS = PREFIX + ".csrf.trusted-origins";
+
+    /**
+     * Adds the anti-CSRF token as a second proof ({@code BFF-4}); default off. The session-info view then
+     * delivers the token, and an unsafe request of a session must carry it in the {@code X-CSRF-Token} header.
+     */
+    public static final String CSRF_TOKEN_ENABLED = PREFIX + ".csrf.token.enabled";
+
+    /**
      * The name of the pending-login cookie ({@code BFF-2}). It is not configurable; the session cookie must
      * not take it.
      */
     public static final String PENDING_LOGIN_COOKIE_NAME = "__Host-sheriff-login";
 
     /** The keys that hold a list, and so may be written element by element with an index suffix. */
-    static final Set<String> LIST_KEYS = Set.of(SESSION_INFO_ALLOWED_CLAIMS, SESSION_INFO_DEFAULT_VIEW);
+    static final Set<String> LIST_KEYS = Set.of(SESSION_INFO_ALLOWED_CLAIMS, SESSION_INFO_DEFAULT_VIEW,
+            CSRF_TRUSTED_ORIGINS);
 
     /** The keys that need {@link #STEP_UP_ENABLED}. */
     static final Set<String> STEP_UP_KEYS = Set.of(STEP_UP_LIFETIME, STEP_UP_MAX_TRANSACTIONS,
@@ -160,5 +174,5 @@ public class BffRuntimeConfig {
             BACK_CHANNEL_LOGOUT_REPLAY_CAPACITY, STEP_UP_ENABLED, STEP_UP_LIFETIME, STEP_UP_MAX_TRANSACTIONS,
             STEP_UP_MAX_TRANSACTIONS_PER_SUBJECT, STEP_UP_ALLOWED_CLOCK_SKEW, SESSION_INFO_PATH, SESSION_INFO_ALLOWED_CLAIMS,
             SESSION_INFO_DEFAULT_VIEW, DPOP_ENABLED, PRIVATE_KEY_JWT_KEY_FILE, PRIVATE_KEY_JWT_KEY_ID,
-            PRIVATE_KEY_JWT_ALGORITHM);
+            PRIVATE_KEY_JWT_ALGORITHM, CSRF_TRUSTED_ORIGINS, CSRF_TOKEN_ENABLED);
 }

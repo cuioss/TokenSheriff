@@ -36,9 +36,9 @@ import java.util.Set;
  * @param sourceKey    what the pending-login store counts started logins by: the address the request came
  *                     from as the server sees it, never a value the client chose
  * @param body         the request body of a form post, or {@code null}
- * @param fetchSite    the value of the {@code Sec-Fetch-Site} header, or {@code null} when the request
- *                     carries none. A browser sets the header itself and a page cannot change it, so it
- *                     tells whether the request was caused by a page of this origin
+ * @param proof        what the request says about where it comes from: {@code Origin},
+ *                     {@code Sec-Fetch-Site} and the anti-CSRF token. A browser sets the first two itself
+ *                     and a page cannot change them
  * @param mountPoint   the path the application's routes are mounted under, without a trailing slash —
  *                     {@code /app} for {@code quarkus.http.root-path=/app}, empty for the root. It is what
  *                     the server mounted, never what the client sent, and it is prefixed to a path of the
@@ -46,19 +46,26 @@ import java.util.Set;
  * @since 1.0
  */
 public record BffRequest(String method, @Nullable String cookieHeader, @Nullable String rawQuery, String sourceKey,
-@Nullable String body, @Nullable String fetchSite, String mountPoint) {
+@Nullable String body, Proof proof, String mountPoint) {
 
     /** The header a browser states the relation of a request's initiator to its target in. */
     public static final String SEC_FETCH_SITE = "Sec-Fetch-Site";
 
+    /** The header a browser names the origin of a request's initiator in. */
+    public static final String ORIGIN = "Origin";
+
+    /** The header a request carries the anti-CSRF token in, when that token is enabled ({@code BFF-4}). */
+    public static final String CSRF_TOKEN = "X-CSRF-Token";
+
     private static final String SAME_ORIGIN = "same-origin";
 
     /**
-     * @throws NullPointerException if {@code method}, {@code sourceKey} or {@code mountPoint} is {@code null}
+     * @throws NullPointerException if {@code method}, {@code sourceKey}, {@code proof} or {@code mountPoint} is {@code null}
      */
     public BffRequest {
         Objects.requireNonNull(method, "method must not be null");
         Objects.requireNonNull(sourceKey, "sourceKey must not be null");
+        Objects.requireNonNull(proof, "proof must not be null");
         Objects.requireNonNull(mountPoint, "mountPoint must not be null");
     }
 
@@ -71,7 +78,7 @@ public record BffRequest(String method, @Nullable String cookieHeader, @Nullable
      * @return {@code true} only for {@code same-origin}
      */
     public boolean isSameOrigin() {
-        return SAME_ORIGIN.equals(fetchSite);
+        return proof.isSameOrigin();
     }
 
     /**
@@ -135,6 +142,25 @@ public record BffRequest(String method, @Nullable String cookieHeader, @Nullable
             return URLDecoder.decode(raw, StandardCharsets.UTF_8);
         } catch (IllegalArgumentException _) {
             return null;
+        }
+    }
+
+    /**
+     * What a request says about where it comes from: the headers the anti-CSRF check reads ({@code BFF-4}).
+     *
+     * @param origin     the {@code Origin} header, or {@code null}
+     * @param fetchSite  the {@code Sec-Fetch-Site} header, or {@code null}
+     * @param csrfToken  the {@value BffRequest#CSRF_TOKEN} header, or {@code null}
+     * @since 1.0
+     */
+    public record Proof(@Nullable String origin, @Nullable String fetchSite, @Nullable String csrfToken) {
+
+        /** A request that says nothing about where it comes from. */
+        public static final Proof NONE = new Proof(null, null, null);
+
+        /** @return {@code true} only for {@code Sec-Fetch-Site: same-origin} */
+        public boolean isSameOrigin() {
+            return SAME_ORIGIN.equals(fetchSite);
         }
     }
 }

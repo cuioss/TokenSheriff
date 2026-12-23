@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The checked configuration of the BFF extension ({@code BFF-8}): what
@@ -40,10 +41,11 @@ import java.util.Optional;
  * @param logout            what the two logout endpoints need
  * @param sessionInfoClaims the allowlist and default view the session-info view filters by
  *                          ({@code SESSION-10}); the extension holds no second filter
+ * @param csrf              what the anti-CSRF check of unsafe requests runs on ({@code BFF-4})
  * @since 1.0
  */
 public record BffSettings(Paths paths, SessionCookie sessionCookie, Limits limits, Flow flow, Logout logout,
-SessionInfoClaimFilter sessionInfoClaims) {
+SessionInfoClaimFilter sessionInfoClaims, Csrf csrf) {
 
     /**
      * @throws NullPointerException if a component is {@code null}
@@ -55,12 +57,14 @@ SessionInfoClaimFilter sessionInfoClaims) {
         Objects.requireNonNull(flow, "flow must not be null");
         Objects.requireNonNull(logout, "logout must not be null");
         Objects.requireNonNull(sessionInfoClaims, "sessionInfoClaims must not be null");
+        Objects.requireNonNull(csrf, "csrf must not be null");
     }
 
     /**
-     * Whether the callback answers with a page that navigates on instead of a redirect: a
-     * {@code SameSite=Strict} cookie is not sent on the request the identity provider's redirect causes,
-     * so the page lets the browser make a same-site request (ADR-0033 Q4).
+     * Whether the callback answers with a page that navigates on instead of completing the login or the
+     * step-up itself: a {@code SameSite=Strict} cookie is not sent on the request the identity provider's
+     * redirect causes, so the page lets the browser make a same-site request, which carries the cookie
+     * (ADR-0033 Q4).
      *
      * @return {@code true} for {@code SameSite=Strict}
      */
@@ -99,12 +103,27 @@ SessionInfoClaimFilter sessionInfoClaims) {
          *         session-info endpoint, whose path is configured on its own and must be none of these
          */
         public List<String> flowEndpoints() {
-            return List.of(login(), callback(), logout(), backChannelLogout(), stepUp(), stepUpReturn());
+            return List.of(login(), loginReturn(), callback(), logout(), backChannelLogout(), stepUp(),
+                    stepUpReturn());
+        }
+
+        /**
+         * @param path a request's path, relative to where the application's routes are mounted
+         * @return whether the path is one of the extension's own: a flow endpoint or the session-info
+         *         endpoint. The identity filter leaves these alone
+         */
+        public boolean isOwn(String path) {
+            return sessionInfo.equals(path) || flowEndpoints().contains(path);
         }
 
         /** @return the path a login starts at */
         public String login() {
             return root + "/login";
+        }
+
+        /** @return the path the navigation page of a {@code SameSite=Strict} login callback leads to */
+        public String loginReturn() {
+            return root + "/login/return";
         }
 
         /** @return the path the identity provider redirects back to, for a login and for a step-up */
@@ -130,6 +149,27 @@ SessionInfoClaimFilter sessionInfoClaims) {
         /** @return the path the navigation page of a {@code SameSite=Strict} step-up return leads to */
         public String stepUpReturn() {
             return root + "/step-up/return";
+        }
+    }
+
+    /**
+     * What the anti-CSRF check runs on ({@code BFF-4}). The check itself has no switch.
+     *
+     * @param trustedOrigins the origins an {@code Origin} header may name, each in its serialized form
+     *                       ({@code scheme://host[:port]}, lower case, no default port); the origin of the
+     *                       client's redirect URI is always among them
+     * @param token          whether an unsafe request of a session must also carry the anti-CSRF token
+     * @since 1.0
+     */
+    public record Csrf(Set<String> trustedOrigins, boolean token) {
+
+        /**
+         * Copies the origins.
+         *
+         * @throws NullPointerException if {@code trustedOrigins} is {@code null}
+         */
+        public Csrf {
+            trustedOrigins = Set.copyOf(Objects.requireNonNull(trustedOrigins, "trustedOrigins must not be null"));
         }
     }
 

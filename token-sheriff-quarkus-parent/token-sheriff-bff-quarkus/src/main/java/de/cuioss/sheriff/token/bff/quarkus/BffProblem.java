@@ -15,6 +15,8 @@
  */
 package de.cuioss.sheriff.token.bff.quarkus;
 
+import java.util.Map;
+
 /**
  * The refusals of the extension's endpoints, each rendered as an RFC 9457 problem document
  * ({@code COMMONS-11}). Every member of a document is a constant of this enum: nothing a request carried and
@@ -89,6 +91,9 @@ enum BffProblem {
     /** The value of {@link #REFERRER_POLICY} on every answer of an endpoint. */
     static final String NO_REFERRER = "no-referrer";
 
+    /** The member of the {@code 401} challenge that names the address a login starts at. */
+    static final String LOGIN_MEMBER = "login";
+
     /** The seconds a client is asked to wait after a {@code 503}. */
     static final String RETRY_AFTER_SECONDS = "60";
 
@@ -115,6 +120,23 @@ enum BffProblem {
     static BffResponse.Builder routerRefusal(int status) {
         return BffResponse.status(status).header(REFERRER_POLICY, NO_REFERRER).body(PROBLEM_JSON,
                 document(status, "request-refused", "Request refused", "The request was not accepted."));
+    }
+
+    /**
+     * The challenge of a request that needs a session and carries none ({@code BFF-5}): the
+     * {@link #NO_SESSION} problem with the address a login starts at as its {@code login} member, for a
+     * script that cannot follow a redirect to the identity provider.
+     *
+     * @param loginAddress the path of the login start, as the server mounted it; never a value of the
+     *                     request
+     * @return a response builder with status {@code 401} and that problem document
+     */
+    static BffResponse.Builder noSession(String loginAddress) {
+        String document = NO_SESSION.body;
+        // The member is appended to the constant document; JsonWriter escapes the address.
+        return BffResponse.status(NO_SESSION.status).header(REFERRER_POLICY, NO_REFERRER).body(PROBLEM_JSON,
+                document.substring(0, document.length() - 1) + ","
+                        + JsonWriter.write(Map.of(LOGIN_MEMBER, loginAddress)).substring(1));
     }
 
     /** @return the HTTP status of the refusal */

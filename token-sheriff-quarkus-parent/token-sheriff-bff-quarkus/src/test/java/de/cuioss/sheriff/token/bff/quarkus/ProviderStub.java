@@ -18,6 +18,8 @@ package de.cuioss.sheriff.token.bff.quarkus;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -48,7 +50,16 @@ final class ProviderStub implements AutoCloseable {
     /** The {@code DPoP} header of every pushed authorization request that carried one. */
     final List<String> dpopProofs = new CopyOnWriteArrayList<>();
 
-    /** The decoded form parameters of every request to the token endpoint, which refuses each. */
+    /** The status the token endpoint refuses every request with. */
+    volatile int tokenStatus = 400;
+
+    /** The RFC 6749 error code of that refusal. */
+    volatile String tokenError = "invalid_grant";
+
+    /** The JSON the token endpoint answers every request with as {@code 200}; {@code null} to refuse each. */
+    volatile @Nullable String tokenResponse;
+
+    /** The decoded form parameters of every request to the token endpoint. */
     final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
 
     /** The {@code DPoP} header of every request to the token endpoint that carried one. */
@@ -84,7 +95,12 @@ final class ProviderStub implements AutoCloseable {
             if (proof != null) {
                 tokenProofs.add(proof);
             }
-            respond(exchange, 400, "{\"error\":\"invalid_grant\"}");
+            String success = tokenResponse;
+            if (success != null) {
+                respond(exchange, 200, success);
+            } else {
+                respond(exchange, tokenStatus, "{\"error\":\"" + tokenError + "\"}");
+            }
         });
         server.start();
     }

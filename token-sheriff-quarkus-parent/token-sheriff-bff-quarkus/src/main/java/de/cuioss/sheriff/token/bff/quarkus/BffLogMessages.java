@@ -143,6 +143,46 @@ public final class BffLogMessages {
                 .identifier(106)
                 .template("Sweep of expired sessions failed: %s")
                 .build();
+
+        /**
+         * Logged once when a login start carries a forwarding header the server is not configured to honour:
+         * every browser then counts against the reverse proxy's address in the pending-login bound. The
+         * argument is the name of the header, never its value.
+         */
+        public static final LogRecord FORWARDING_HEADER_NOT_HONOURED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(107)
+                .template("A login start carries the forwarding header '%s', which this server does not honour:"
+                        + " all logins behind the proxy share one pending-login bound. Configure"
+                        + " 'quarkus.http.proxy' for the proxy in front of this application")
+                .build();
+
+        /** Logged when the anti-CSRF check refused an unsafe request; the argument is a fixed reason. */
+        public static final LogRecord CROSS_SITE_REQUEST_REFUSED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(108)
+                .template("Unsafe request refused by the anti-CSRF check: %s")
+                .build();
+
+        /**
+         * Logged when a session's token refresh was refused and the request went on with the session as it
+         * is; the argument is the type of the failure, never its message.
+         */
+        public static final LogRecord SESSION_REFRESH_REFUSED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(109)
+                .template("Token refresh of a session refused, the session is kept: %s")
+                .build();
+
+        /**
+         * Logged when a session's tokens could not be refreshed because the identity provider's metadata was
+         * not available; the argument is the type of the failure. The request goes on.
+         */
+        public static final LogRecord SESSION_REFRESH_SKIPPED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(110)
+                .template("Token refresh of a session skipped, the identity provider's metadata is unavailable: %s")
+                .build();
     }
 
     /**
@@ -170,6 +210,17 @@ public final class BffLogMessages {
                 .prefix(PREFIX)
                 .identifier(201)
                 .template("Request to '%s' failed unexpectedly: %s")
+                .build();
+
+        /**
+         * Logged when the identity provider refused this client's authentication: the client's credential or
+         * its registration is wrong, and no login succeeds until an operator corrects it. The argument is the
+         * operation.
+         */
+        public static final LogRecord CLIENT_AUTHENTICATION_REFUSED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(202)
+                .template("The identity provider refused the client authentication during %s")
                 .build();
     }
 }

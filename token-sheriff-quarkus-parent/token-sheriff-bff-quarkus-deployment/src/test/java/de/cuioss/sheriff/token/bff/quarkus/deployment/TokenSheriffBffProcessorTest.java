@@ -59,11 +59,13 @@ class TokenSheriffBffProcessorTest {
     }
 
     @Test
-    @DisplayName("contributes the producer and the route registrar as beans")
+    @DisplayName("contributes the producer, the route registrar and the identity filter's pair as beans")
     void shouldContributeBeans() {
         AdditionalBeanBuildItem beans = processor.additionalBeans();
 
-        assertEquals(Set.of(TokenSheriffBffProducer.class.getName(), BffRouteRegistrar.class.getName()),
+        assertEquals(Set.of(TokenSheriffBffProducer.class.getName(), BffRouteRegistrar.class.getName(),
+                        "de.cuioss.sheriff.token.bff.quarkus.BffAuthenticationMechanism",
+                        "de.cuioss.sheriff.token.bff.quarkus.BffIdentityProvider"),
                 Set.copyOf(beans.getBeanClasses()));
     }
 

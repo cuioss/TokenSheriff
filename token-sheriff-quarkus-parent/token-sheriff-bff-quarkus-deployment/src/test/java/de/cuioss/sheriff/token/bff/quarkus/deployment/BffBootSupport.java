@@ -45,6 +45,7 @@ final class BffBootSupport {
                 .overrideConfigKey(ClientRuntimeConfig.CLIENT_ID, "bff-boot-client")
                 .overrideConfigKey(ClientRuntimeConfig.CLIENT_SECRET, "bff-boot-client-secret")
                 .overrideConfigKey(ClientRuntimeConfig.REDIRECT_URI, "https://app.example.com/auth/callback")
+                .overrideConfigKey(ClientRuntimeConfig.SCOPES, "openid")
                 .overrideConfigKey(ClientRuntimeConfig.ALLOW_INSECURE_HTTP, "true")
                 .overrideConfigKey(ClientRuntimeConfig.ALLOW_LOOPBACK_EGRESS, "true");
     }
