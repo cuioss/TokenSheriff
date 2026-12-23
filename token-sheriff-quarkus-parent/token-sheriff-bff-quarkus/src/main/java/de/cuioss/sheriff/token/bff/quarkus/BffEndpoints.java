@@ -206,7 +206,7 @@ public final class BffEndpoints {
             // A Strict session cookie is not on this request: the page makes the browser ask again, same-site.
             return settings.navigatesByPage()
                     ? navigationPage(request.mountPoint() + settings.paths().stepUpReturn() + "?" + request.rawQuery(),
-                            List.of())
+                    List.of())
                     : completeStepUp(request, parameters);
         }
         // The pending-login cookie is left alone: a forged callback must not end a login in progress.

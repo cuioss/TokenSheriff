@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.bff.quarkus.BffLogMessages.INFO;
 import de.cuioss.sheriff.token.bff.quarkus.BffLogMessages.WARN;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings;
 import de.cuioss.tools.logging.CuiLogger;
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
@@ -112,24 +113,22 @@ final class BffRoutes {
      * @return the id of the periodic timer
      */
     static long scheduleSweep(Vertx vertx, Runnable sweep, Duration interval) {
-        return vertx.setPeriodic(interval.toMillis(), _ -> vertx.executeBlocking(() -> {
-            runSweep(sweep);
-            return null;
-        }, false));
+        return vertx.setPeriodic(interval.toMillis(), _ -> sweepOnce(vertx, sweep));
     }
 
     /**
-     * Runs one sweep. A sweep that fails is logged and the next one still runs: without the message a sweep
-     * that fails every time would go unseen while expired sessions pile up.
+     * Runs one sweep on a worker thread. A sweep that fails is logged and the next one still runs: without
+     * the message a sweep that fails every time would go unseen while expired sessions pile up.
      *
+     * @param vertx the Vert.x instance of the application
      * @param sweep the sweep
+     * @return the outcome of the sweep
      */
-    static void runSweep(Runnable sweep) {
-        try {
+    static Future<Void> sweepOnce(Vertx vertx, Runnable sweep) {
+        return vertx.<Void>executeBlocking(() -> {
             sweep.run();
-        } catch (RuntimeException e) {
-            LOGGER.warn(WARN.SWEEP_FAILED, e.getClass().getSimpleName());
-        }
+            return null;
+        }, false).onFailure(failure -> LOGGER.warn(WARN.SWEEP_FAILED, failure.getClass().getSimpleName()));
     }
 
     private static void serve(Route route, Function<BffRequest, BffResponse> endpoint) {

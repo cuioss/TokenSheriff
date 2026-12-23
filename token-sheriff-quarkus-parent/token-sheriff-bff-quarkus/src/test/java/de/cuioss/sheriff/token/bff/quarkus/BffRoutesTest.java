@@ -37,14 +37,17 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -261,14 +264,19 @@ class BffRoutesTest {
     }
 
     @Test
-    @DisplayName("logs a sweep that fails by the type of its failure, and does not pass the failure on")
+    @DisplayName("logs a sweep that fails by the type of its failure, never by its message")
     void shouldLogFailedSweep() {
         Runnable failing = () -> {
             throw new IllegalStateException("store-detail");
         };
+        long seconds = TIMEOUT.toSeconds();
 
-        assertDoesNotThrow(() -> BffRoutes.runSweep(failing));
+        CompletableFuture<Void> outcome = BffRoutes.sweepOnce(vertx, failing).toCompletionStage()
+                .toCompletableFuture();
 
+        ExecutionException failure = assertThrows(ExecutionException.class,
+                () -> outcome.get(seconds, TimeUnit.SECONDS));
+        assertInstanceOf(IllegalStateException.class, failure.getCause());
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
                 "TokenSheriffBff-106: Sweep of expired sessions failed: IllegalStateException");
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "store-detail");
