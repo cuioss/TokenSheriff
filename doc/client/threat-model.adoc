@@ -277,7 +277,7 @@ The client engine:
   default, at most 15) limits how long a record holds a place, and expired records are purged before
   either bound applies. The per-source bound only helps when the application derives the source key
   from something an attacker cannot vary at will.
-| xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q3; API Sheriff threat BFF-20 (cited, not restated)
+| xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q3; API Sheriff threat BFF&#8209;20, taken over as xref:../bff/threat-model.adoc#T-BFF-PENDING-FLOOD[T-BFF-PENDING-FLOOD]
 | xref:requirements.adoc#CLIENT-37[CLIENT-37]
 
 | [[T-LOGIN-CSRF]]T-LOGIN-CSRF

@@ -93,7 +93,8 @@ class BffEndpointsStepUpTest {
             String session = fixture.login();
 
             BffResponse response = fixture.endpoints.stepUp(
-                    new BffRequest("GET", session, START, BffFixture.SOURCE, null, fetchSite, ""));
+                    new BffRequest("GET", session, START, BffFixture.SOURCE, null,
+                            new BffRequest.Proof(null, fetchSite, null), ""));
 
             assertAll(
                     () -> assertEquals(403, response.status()),
@@ -374,7 +375,7 @@ class BffEndpointsStepUpTest {
             String query = "code=c2&state=s2";
 
             BffResponse page = fixture.endpoints.callback(
-                    new BffRequest("GET", null, query, BffFixture.SOURCE, null, null, "/app"));
+                    new BffRequest("GET", null, query, BffFixture.SOURCE, null, BffRequest.Proof.NONE, "/app"));
 
             String body = page.body();
             assertNotNull(body);

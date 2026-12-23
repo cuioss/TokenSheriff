@@ -164,6 +164,15 @@
                                         <include>de.cuioss.sheriff.token.bff.quarkus.JsonWriter</include>
                                         <include>de.cuioss.sheriff.token.bff.quarkus.ClientEngine</include>
                                         <include>de.cuioss.sheriff.token.bff.quarkus.TokenSheriffBffProducer</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.CsrfDefence</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.CsrfTokens</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.SessionGate</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.SessionSideTable</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.SessionRefresher</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.LoginAugmentation</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.StepUpAddresses</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.BffIdentityProvider</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.BffAuthenticationMechanism</include>
                                         <include>de.cuioss.sheriff.token.bff.quarkus.config.BffConfigMapper</include>
                                     </includes>
                                     <limits>

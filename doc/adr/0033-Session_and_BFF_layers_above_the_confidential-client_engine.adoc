@@ -220,7 +220,7 @@ xref:../client/requirements.adoc#CLIENT-37[CLIENT-37]. The pending-login store i
 states its limits: lifetime 1 to 15 minutes, per source 1 to 10,000 and at most the total, total 100 to
 100,000.
 
-*Rationale.* API Sheriff's values are the ones hardened against a threat (its threat BFF-20, numbered in API Sheriff's threat model, and ADR-0085,
+*Rationale.* API Sheriff's values are the ones hardened against a threat (its threat BFF&#8209;20, numbered in API Sheriff's threat model, and ADR-0085,
 which evicts a source's own oldest record and refuses only at saturation). Five minutes covers an interactive
 login and keeps the window for a stale pending record short. A consumer that needs longer, as Audit Notary's
 10 minutes shows, configures it.
@@ -360,7 +360,7 @@ switches them on without new code.
   model.
 * One new log-message identifier range per module, allocated after the highest range in
   xref:../LogMessages.adoc[Log Messages].
-* API Sheriff's threats BFF-20 and BFF-21 (identifiers in API Sheriff's threat model, not requirement
+* API Sheriff's threats BFF&#8209;20 and BFF&#8209;21 (identifiers in API Sheriff's threat model, not requirement
   identifiers of the new `BFF-*` prefix) move into the `doc/bff/` threat model, which cites their API Sheriff
   identifiers; the gateway-specific threats stay in API Sheriff.
 

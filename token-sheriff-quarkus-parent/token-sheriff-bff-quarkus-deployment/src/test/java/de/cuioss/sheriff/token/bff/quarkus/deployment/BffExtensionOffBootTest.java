@@ -63,6 +63,7 @@ class BffExtensionOffBootTest {
                 ClientRuntimeConfig.CLIENT_ID, "bff-boot-client",
                 ClientRuntimeConfig.CLIENT_SECRET, "bff-boot-client-secret",
                 ClientRuntimeConfig.REDIRECT_URI, "https://app.example.com/auth/callback",
+                ClientRuntimeConfig.SCOPES, "openid",
                 ClientRuntimeConfig.ALLOW_INSECURE_HTTP, "true",
                 ClientRuntimeConfig.ALLOW_LOOPBACK_EGRESS, "true")).build()).paths();
         List<String> paths = new ArrayList<>(defaults.flowEndpoints());

@@ -674,10 +674,29 @@ over the session-info view only), `BffMessagesTest` (`BffRequest`, `BffResponse`
 `PendingLoginCookie`, `SourceKeys`, `LoginRecords`), `BffRoutesTest` (the routes over a real Vert.x
 HTTP server, `BffRouteRegistrar`), `TokenSheriffBffProducerTest` (the flow defaults through the real
 engine against `ProviderStub`, the opt-ins, the wiring, the check at start),
-`TokenSheriffBffProducerKeyTest` (the `private_key_jwt` key against its algorithm, at start)
+`TokenSheriffBffProducerKeyTest` (the `private_key_jwt` key against its algorithm, at start),
+`BffEndpointsProviderRefusalTest` (a code or a client authentication the token endpoint refuses, for a
+login and a step-up, with the exceptions the engine throws; `BFF-7`), `BffRoutesLoginTest` (a `Strict`
+login that replaces the held session, a login start that ends none, the warning about a forwarding
+header; `BFF-1`, `BFF-8`), `CsrfDefenceTest` (the origin and `Sec-Fetch-Site` matrix, the safe methods,
+the token; `BFF-4`), `BffRoutesCsrfTest` (the check on the application's paths over a real Vert.x HTTP
+server: what it refuses and passes, its two exceptions, no access recorded for a refused request;
+`BFF-4`), `BffEndpointsHooksTest` (the logout under the check, the default and an overridden
+return-address policy, the augmentors, a contributor, the default step-up address; `BFF-4`, `BFF-6`),
+`SessionGateTest` (admission, the idle deadline, the fail-closed augmented session, every refresh
+outcome, the refresh bound; `BFF-5`, `BFF-10`), `BffIdentityProviderTest` (principal, roles, attributes,
+the work inside `runBlocking`; `BFF-5`), `BffAuthenticationMechanismTest` (the identity filter over a
+real Vert.x HTTP server: `401` against the redirect of a navigation, the session-info path, the
+clearing cookie, the work off the event loop; `BFF-5`, `BFF-10`), `SessionRefreshTest` (the refresh
+through the produced beans against `ProviderStub`: the new groups on the request, one token request for
+requests in a row; `BFF-10`), `SessionRefresherTest` (the coordinator kept and rebuilt, unavailable
+metadata), `SessionSideTableTest` and `LoginAugmentationTest` (what is kept per session and when it is
+dropped; `BFF-6`, `BFF-10`)
 
 |`config`
 |`BffConfigMapperTest` (defaults, mapped keys, and every refusal of the `sheriff.bff.*` check),
+`BffConfigMapperRequestSideTest` (the `openid` scope, the trusted origins, the token switch, and that no
+key disables the check; `BFF-3`, `BFF-4`),
 `BffRuntimeConfigTest` (the key sets against the key constants the class declares, read from the class;
 the indexed spelling of a list key and of a single-valued key)
 |===
@@ -685,14 +704,18 @@ the indexed spelling of a list key and of a single-valued key)
 Fixtures that are not test classes: `BffFixture`, the endpoints over the real session and pending-login
 stores with a scripted engine; `ProducedBff`, every bean wired through the producer's own methods;
 `ProviderStub`, an identity provider on the loopback interface that serves the discovery document, a
-token endpoint that refuses every request and, when asked to, a pushed-authorization-request endpoint; `LogoutTokens`, signed logout tokens with the
+token endpoint that refuses every request unless a test gives it a response and, when asked to, a pushed-authorization-request endpoint; `LogoutTokens`, signed logout tokens with the
 handler that accepts them; `DelegatingSessions`, a `SessionCookieBinding` that forwards to another and
-lets a test replace one operation; and `FixedInstance`, a CDI `Instance` over given objects.
+lets a test replace one operation; `FixedInstance`, a CDI `Instance` over given objects; `GateFixture`,
+the real session stores on a clock a test moves; and `ProtectedApplication`, an application behind the
+extension on a Vert.x HTTP server, wired in the order Quarkus uses: the anti-CSRF check, the
+authentication, a route that needs an identity.
 
 `token-sheriff-bff-quarkus/pom.xml` binds the `bff-edge-coverage-check` execution: a JaCoCo `check` rule
 with element `CLASS` over the classes its `<includes>` element names — the endpoints, the routes with
 their registrar, the request, the response, the problems, the pending-login cookie, the return-address
-check, the configuration check and the wiring; the POM is the one list — with floors `BRANCH >= 0.80`
+check, the anti-CSRF check with its token, the session gate with its refresher and side table, the
+identity filter's pair, the configuration check and the wiring; the POM is the one list — with floors `BRANCH >= 0.80`
 and `INSTRUCTION >= 0.90`, in the same form as the xref:#refresh-path-coverage-gate[refresh-path
 coverage gate] of the client.
 
@@ -714,7 +737,14 @@ with the `401`, the `403` and `no-store` of the view unchanged), `BffExtensionOf
 extension on the class path but not switched on), `BffHttpRootPathBootTest` (the endpoints and the
 `Strict` navigation page under `quarkus.http.root-path`), `BffConfigRefusalBootTest` (each
 configuration refusal fails the start), `BffPendingStoreReplacementBootTest` (an application's
-`PendingAuthorizationStore` bean takes the place of the extension's reserve)
+`PendingAuthorizationStore` bean takes the place of the extension's reserve), `BffIdentityBootTest` (a
+started application whose paths Quarkus protects: the identity of a session, a `roles-allowed` policy
+decided by its groups, the challenge, the anti-CSRF check before the authentication; `BFF-4`, `BFF-5`),
+`BffCsrfTokenBootTest` (a started application under `quarkus.http.root-path` with the anti-CSRF token on:
+the body of a request the token check passes reaches the application's route, a request without the
+token is refused, the session-info path with a slash at its end is no access; `BFF-4`, `BFF-9`),
+`BffBackChannelLogoutBootTest` (a logout token above the server's form-attribute limit is read, a body
+above the endpoint's own limit is refused; `BFF-7`)
 |===
 
 Fixture that is not a test class: `BffBootSupport`, the application the boot tests share and the

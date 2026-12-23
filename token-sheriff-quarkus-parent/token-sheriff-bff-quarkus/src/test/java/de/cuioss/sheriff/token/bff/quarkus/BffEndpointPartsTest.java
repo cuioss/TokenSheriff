@@ -28,9 +28,11 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -172,13 +174,18 @@ class BffEndpointPartsTest {
         }
 
         @Test
-        @DisplayName("replaces a foreign return address when it is written and when it is read")
-        void shouldCheckReturnAddressBothWays() {
-            String written = pairOf(cookie("s", "https://evil.example/").setCookieHeader(Duration.ofMinutes(1)));
-            String forged = "__Host-sheriff-login=r.b.d.aHR0cHM6Ly9ldmlsLmV4YW1wbGUv";
+        @DisplayName("keeps the return address as it is, for the policy to decide, and bounds its length both ways")
+        void shouldCarryReturnAddressUpToItsBound() {
+            String absolute = "https://portal.example/";
+            String overlong = "/" + "a".repeat(ReturnAddresses.MAX_LENGTH);
+            String written = pairOf(cookie("s", absolute).setCookieHeader(Duration.ofMinutes(1)));
+            String writtenOverlong = pairOf(cookie("s", overlong).setCookieHeader(Duration.ofMinutes(1)));
+            String forgedOverlong = "__Host-sheriff-login=r.b.d." + Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(overlong.getBytes(StandardCharsets.UTF_8));
 
-            assertEquals("/", PendingLoginCookie.read(written).orElseThrow().returnAddress());
-            assertEquals("/", PendingLoginCookie.read(forged).orElseThrow().returnAddress());
+            assertEquals(absolute, PendingLoginCookie.read(written).orElseThrow().returnAddress());
+            assertEquals("/", PendingLoginCookie.read(writtenOverlong).orElseThrow().returnAddress());
+            assertEquals("/", PendingLoginCookie.read(forgedOverlong).orElseThrow().returnAddress());
         }
 
         @ParameterizedTest(name = "{0}")

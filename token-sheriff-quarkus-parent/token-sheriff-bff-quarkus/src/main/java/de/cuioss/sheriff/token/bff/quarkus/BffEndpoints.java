@@ -21,6 +21,8 @@ import de.cuioss.sheriff.token.bff.quarkus.BffLogMessages.WARN;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings;
 import de.cuioss.sheriff.token.client.flow.AuthorizationCodeFlow.AuthorizationRedirect;
 import de.cuioss.sheriff.token.client.flow.CallbackParameters;
+import de.cuioss.sheriff.token.client.flow.ClientAuthenticationFailedException;
+import de.cuioss.sheriff.token.client.flow.CredentialRejectedException;
 import de.cuioss.sheriff.token.client.flow.FlowContext;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
 import de.cuioss.sheriff.token.client.logout.BackChannelLogoutHandler;
@@ -64,11 +66,19 @@ import java.util.Optional;
  * {@link #callback} completes it. A callback is a login's only when the request carries the pending-login
  * cookie of the login its {@code state} names; a callback without that cookie is refused and uses up
  * nothing. The code is redeemed, the session is created through the cookie-level seam of the session module
- * ({@code SESSION-9}), the pending-login cookie is cleared and the session cookie set. With
- * {@code SameSite=Lax}, the default, the answer is {@code 302} to the checked return address. With
- * {@code SameSite=Strict} it is a page of this origin that navigates there: a browser does not send a
- * {@code Strict} cookie on the request a cross-site redirect leads to, but does on the navigation the page
- * starts (ADR-0033 Q4).
+ * ({@code SESSION-9}), the pending-login cookie is cleared and the session cookie set, and the answer is
+ * {@code 302} to the return address the {@link ReturnAddressPolicy} allows. With {@code SameSite=Lax}, the
+ * default, the callback does that itself. With {@code SameSite=Strict} the callback completes nothing: a
+ * browser does not send a {@code Strict} cookie on the request a cross-site redirect leads to, so the
+ * session the browser holds could not be ended and replaced ({@code SESSION-4}). It answers a page of this
+ * origin that navigates to {@link #loginReturn}; that navigation is same-site, carries both cookies, and
+ * completes the login (ADR-0033 Q4). A login start ends no session, so a page of another site cannot end
+ * one by sending the browser there.
+ * <p>
+ * An identity provider that refuses the code ({@code invalid_grant}) or this client's authentication
+ * ({@code invalid_client}) answers a request error, not an outage: the callback answers {@code 400}, and a
+ * refused client authentication is logged at ERROR, since no login succeeds until an operator corrects the
+ * credential. Only a provider that cannot be reached or answers out of contract is {@code 502}.
  *
  * <h2>The URL leak of {@code response_mode=query}</h2>
  * The extension asks for {@code response_mode=query} ({@code BFF-3}), so the callback's address holds
@@ -80,7 +90,9 @@ import java.util.Optional;
  * single-use and bound to the PKCE verifier only this process holds.
  *
  * <h2>Logout</h2>
- * {@link #logout} serves {@code POST} only, never {@code GET}, over {@code SESSION-6}: the session is ended,
+ * {@link #logout} serves {@code POST} only, never {@code GET}, and only a request that passes the anti-CSRF
+ * check ({@link CsrfDefence}, {@code BFF-4}); a request that fails it is answered {@code 403}, keeps its
+ * session and gets no cookie cleared. Then, over {@code SESSION-6}: the session is ended,
  * its tokens are revoked best effort, and the answer names the end-session redirect when one was built.
  * The clearing cookies are emitted whatever was found. {@link #backChannelLogout} ends the sessions a
  * validated logout token names; over a binding that cannot end a session on the identity provider's behalf
@@ -126,6 +138,8 @@ public final class BffEndpoints {
     private static final CuiLogger LOGGER = new CuiLogger(BffEndpoints.class);
 
     private static final String POST = "POST";
+    private static final String CODE_EXCHANGE = "code exchange";
+    private static final String STEP_UP_CODE_EXCHANGE = "step-up code exchange";
     private static final String APPLICATION_JSON = "application/json";
     private static final String TEXT_HTML = "text/html; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY = "Content-Security-Policy";
@@ -158,7 +172,7 @@ public final class BffEndpoints {
      *                               cookie; the pending login is released first
      */
     public BffResponse login(BffRequest request) {
-        String returnAddress = ReturnAddresses.checked(request.queryParameter(RETURN_PARAMETER).orElse(null));
+        String returnAddress = returnAddress(request.queryParameter(RETURN_PARAMETER).orElse(null));
         AuthorizationRedirect redirect;
         try {
             redirect = parts.engine().authorize();
@@ -191,8 +205,9 @@ public final class BffEndpoints {
      * Completes a login, or a step-up when the callback is no login's and the step-up is switched on.
      *
      * @param request the request the identity provider redirected the browser to
-     * @return for a login {@code 302} to the return address, or the navigation page with
-     *         {@code SameSite=Strict}, with the session cookie set and the pending-login cookie cleared;
+     * @return for a login {@code 302} to the return address, with the session cookie set and the
+     *         pending-login cookie cleared, or with {@code SameSite=Strict} the navigation page that sends
+     *         the browser to {@link #loginReturn}, with no cookie;
      *         {@code 400} for a refused one, and for a callback without the pending-login cookie of its
      *         login while the step-up is off; {@code 502} and {@code 503} as {@link #login} answers them.
      *         With the step-up on, a callback that belongs to no pending login is taken as a step-up's
@@ -209,7 +224,12 @@ public final class BffEndpoints {
         Optional<PendingLoginCookie> cookie = PendingLoginCookie.read(request.cookieHeader())
                 .filter(candidate -> candidate.belongsTo(parameters.state()));
         if (cookie.isPresent()) {
-            return completeLogin(request, cookie.get(), parameters);
+            // A Strict session cookie is not on this request, so the session the browser holds could not be
+            // replaced here: the page makes the browser ask again, same-site, and that request completes.
+            return settings.navigatesByPage()
+                    ? navigationPage(request.mountPoint() + settings.paths().loginReturn() + "?" + request.rawQuery(),
+                    List.of())
+                    : completeLogin(request, cookie.get(), parameters);
         }
         if (parts.stepUp() != null && parameters.state() != null) {
             // A Strict session cookie is not on this request: the page makes the browser ask again, same-site.
@@ -227,13 +247,22 @@ public final class BffEndpoints {
      * Ends the session of the request and logs it out at the identity provider.
      *
      * @param request the request
-     * @return {@code 405} for any method but {@code POST}; else {@code 200} with a JSON object naming the
+     * @return {@code 405} for any method but {@code POST}; {@code 403}, with the session and its cookie
+     *         untouched, for a request that fails the anti-CSRF check; else {@code 200} with a JSON object
+     *         naming the
      *         end-session {@code redirect}, or {@code 204} when none was built, each with the clearing
      *         cookies; {@code 500} when the session's tokens could not be cleared
      */
     public BffResponse logout(BffRequest request) {
         if (!POST.equals(request.method())) {
             return BffProblem.METHOD_NOT_ALLOWED.response().build();
+        }
+        Optional<String> refusal = parts.hooks().csrf().refusal(request.method(), request.proof(),
+                request.cookieHeader());
+        if (refusal.isPresent()) {
+            // Neither the session nor a cookie is touched: a forged logout must change nothing.
+            LOGGER.warn(WARN.CROSS_SITE_REQUEST_REFUSED, refusal.get());
+            return BffProblem.CROSS_SITE_REQUEST.response().build();
         }
         List<String> clearing = parts.sessions().clearingSetCookieHeaders();
         LogoutResult result;
@@ -300,7 +329,7 @@ public final class BffEndpoints {
             LOGGER.warn(WARN.STEP_UP_REFUSED, "the start is not a same-origin request");
             return BffProblem.CROSS_SITE_REQUEST.response().build();
         }
-        String pendingAction = ReturnAddresses.checked(request.queryParameter(RETURN_PARAMETER).orElse(null));
+        String pendingAction = returnAddress(request.queryParameter(RETURN_PARAMETER).orElse(null));
         StepUpStart start;
         try {
             StepUpChallenge challenge = new StepUpChallenge(request.queryParameter(ACR_VALUES_PARAMETER).orElse(null),
@@ -346,6 +375,35 @@ public final class BffEndpoints {
     }
 
     /**
+     * Completes a login for a request that carries the session cookie: the target of the navigation page
+     * {@link #callback} answers a login's return with under {@code SameSite=Strict}. The session the
+     * browser holds is ended and replaced by the new one ({@code SESSION-4}).
+     *
+     * @param request the request
+     * @return {@code 302} to the return address, with the session cookie set and the pending-login cookie
+     *         cleared; {@code 400} for a return that carries no pending-login cookie of its login or that
+     *         the identity provider refused; {@code 502} and {@code 503} as {@link #login} answers them;
+     *         {@code 404} when the session cookie is not {@code SameSite=Strict}
+     */
+    public BffResponse loginReturn(BffRequest request) {
+        if (!settings.navigatesByPage()) {
+            return BffProblem.NOT_FOUND.response().build();
+        }
+        Optional<CallbackParameters> parsed = parameters(request);
+        if (parsed.isEmpty()) {
+            LOGGER.warn(WARN.LOGIN_REFUSED, "the return repeats a parameter or cannot be decoded");
+            return BffProblem.INVALID_REQUEST.response().build();
+        }
+        Optional<PendingLoginCookie> cookie = PendingLoginCookie.read(request.cookieHeader())
+                .filter(candidate -> candidate.belongsTo(parsed.get().state()));
+        if (cookie.isEmpty()) {
+            LOGGER.warn(WARN.LOGIN_REFUSED, "the request carries no pending-login cookie for the return's state");
+            return BffProblem.LOGIN_REFUSED.response().build();
+        }
+        return completeLogin(request, cookie.get(), parsed.get());
+    }
+
+    /**
      * Serves the session-info view ({@code BFF-9}): the outcome of the session module's view, unchanged.
      *
      * @param request the request; its {@code claims} query parameter selects claims
@@ -370,11 +428,20 @@ public final class BffEndpoints {
         try {
             grant = parts.engine().redeem(context.get(), parameters);
             sessionRecord = parts.engine().loginRecord(grant.idToken());
+        } catch (ClientAuthenticationFailedException _) {
+            LOGGER.error(ERROR.CLIENT_AUTHENTICATION_REFUSED, CODE_EXCHANGE);
+            return loginRefused(ClientAuthenticationFailedException.class.getSimpleName(), clearing);
         } catch (TransportException e) {
-            return providerUnusable("code exchange", e, clearing);
+            // A code the provider rejects is the request's fault; any other transport failure is the provider's.
+            return e instanceof CredentialRejectedException
+                    ? loginRefused(e.getClass().getSimpleName(), clearing)
+                    : providerUnusable(CODE_EXCHANGE, e, clearing);
         } catch (TokenSheriffException | IllegalStateException | IllegalArgumentException e) {
             return loginRefused(e.getClass().getSimpleName(), clearing);
         }
+        // Before the session exists: an augmentor or a return-address policy that fails leaves no session behind.
+        Map<String, Object> augmented = parts.hooks().augmentation().valuesOf(sessionRecord);
+        String target = returnAddress(cookie.returnAddress());
         Optional<BoundSession> bound;
         try {
             bound = parts.sessions().bind(request.cookieHeader(), sessionRecord, grant.tokens());
@@ -384,12 +451,11 @@ public final class BffEndpoints {
         if (bound.isEmpty()) {
             return loginRefused("the session ended while the login completed", clearing);
         }
+        parts.hooks().augmentation().remember(bound.get().session(), augmented, parts.sessions());
         List<String> cookies = new ArrayList<>(bound.get().setCookieHeaders());
         cookies.addAll(clearing);
         LOGGER.info(INFO.LOGIN_COMPLETED, sessionRecord.iss());
-        String returnAddress = ReturnAddresses.checked(cookie.returnAddress());
-        return settings.navigatesByPage() ? navigationPage(returnAddress, cookies)
-                : answer(FOUND).header(BffResponse.LOCATION, returnAddress).cookies(cookies).build();
+        return answer(FOUND).header(BffResponse.LOCATION, target).cookies(cookies).build();
     }
 
     private BffResponse completeStepUp(BffRequest request, CallbackParameters parameters) {
@@ -398,8 +464,13 @@ public final class BffEndpoints {
         try {
             completion = stepUp.complete(request.cookieHeader(), parameters.state(),
                     context -> parts.engine().redeem(context, parameters));
+        } catch (ClientAuthenticationFailedException _) {
+            LOGGER.error(ERROR.CLIENT_AUTHENTICATION_REFUSED, STEP_UP_CODE_EXCHANGE);
+            return stepUpRefused(ClientAuthenticationFailedException.class.getSimpleName());
         } catch (TransportException e) {
-            return providerUnusable("step-up code exchange", e);
+            return e instanceof CredentialRejectedException
+                    ? stepUpRefused(e.getClass().getSimpleName())
+                    : providerUnusable(STEP_UP_CODE_EXCHANGE, e);
         } catch (TokenSheriffException | IllegalStateException | IllegalArgumentException e) {
             return stepUpRefused(e.getClass().getSimpleName());
         }
@@ -409,7 +480,7 @@ public final class BffEndpoints {
             case SUPERSEDED -> BffProblem.SUPERSEDED.response().build();
             case COMPLETED -> {
                 LOGGER.info(INFO.STEP_UP_COMPLETED);
-                String target = ReturnAddresses.checked(Objects.requireNonNull(completion.verified()).pendingAction());
+                String target = returnAddress(Objects.requireNonNull(completion.verified()).pendingAction());
                 yield answer(FOUND).header(BffResponse.LOCATION, target).cookies(completion.setCookieHeaders())
                         .build();
             }
@@ -439,6 +510,16 @@ public final class BffEndpoints {
         } catch (IllegalArgumentException _) {
             return Optional.empty();
         }
+    }
+
+    private String returnAddress(@Nullable String requested) {
+        return Objects.requireNonNull(parts.hooks().returnAddresses().allowed(requested),
+                "the ReturnAddressPolicy must not return null");
+    }
+
+    /** @return the anti-CSRF check the endpoints run on, for the routes that apply it to the application */
+    CsrfDefence csrf() {
+        return parts.hooks().csrf();
     }
 
     private static BffResponse loginRefused(String reason, List<String> cookies) {
@@ -512,9 +593,11 @@ public final class BffEndpoints {
      * @param stepUp            the step-up into the same session ({@code SESSION-8}), or {@code null} when
      *                          the step-up is off
      * @param backChannelLogout validates a logout token, or {@code null} when the back-channel logout is off
+     * @param hooks             the anti-CSRF check and what the application supplies
      */
     record Parts(BffEngine engine, PendingAuthorizationStore pendingLogins, SessionCookieBinding sessions,
-    SessionInfoView sessionInfo, @Nullable SessionStepUp stepUp, @Nullable BackChannelLogoutHandler backChannelLogout) {
+    SessionInfoView sessionInfo, @Nullable SessionStepUp stepUp, @Nullable BackChannelLogoutHandler backChannelLogout,
+    Hooks hooks) {
 
         /**
          * @throws NullPointerException if a component that is always present is {@code null}
@@ -524,6 +607,26 @@ public final class BffEndpoints {
             Objects.requireNonNull(pendingLogins, "pendingLogins must not be null");
             Objects.requireNonNull(sessions, "sessions must not be null");
             Objects.requireNonNull(sessionInfo, "sessionInfo must not be null");
+            Objects.requireNonNull(hooks, "hooks must not be null");
+        }
+    }
+
+    /**
+     * The anti-CSRF check and the hooks of the application ({@code BFF-4}, {@code BFF-6}).
+     *
+     * @param csrf            the anti-CSRF check of unsafe requests
+     * @param returnAddresses decides which address a browser is sent to after a login or a step-up
+     * @param augmentation    the values the application adds to a session at login
+     */
+    record Hooks(CsrfDefence csrf, ReturnAddressPolicy returnAddresses, LoginAugmentation augmentation) {
+
+        /**
+         * @throws NullPointerException if a component is {@code null}
+         */
+        Hooks {
+            Objects.requireNonNull(csrf, "csrf must not be null");
+            Objects.requireNonNull(returnAddresses, "returnAddresses must not be null");
+            Objects.requireNonNull(augmentation, "augmentation must not be null");
         }
     }
 }

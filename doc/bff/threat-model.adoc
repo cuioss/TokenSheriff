@@ -1,0 +1,301 @@
+= BFF Threat Model
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+== Overview
+
+_See xref:requirements.adoc[BFF Requirements] and xref:architecture.adoc[BFF Architecture]._
+
+Threat model for `token-sheriff-bff-quarkus`, the part of the stack a browser talks to. Its threats are
+those of an edge that authenticates by a cookie: a request another site makes the browser send, a login
+or a logout the user did not ask for, a redirect to a foreign address, a cookie that can be read or
+overwritten, a session kept alive or kept privileged longer than it should be, and an edge that
+discloses or does too much when it refuses.
+
+The threats of the layers below are not restated here. A guessed, fixed or leaked session handle, the
+store's bounds, the deadlines and the session-info view are in the
+xref:../session/threat-model.adoc[session threat model]; the authorization-code, refresh and logout
+exchanges, the pending-login store and token custody are in the
+xref:../client/threat-model.adoc[client threat model]. This document cites them where a threat of the
+edge depends on them.
+
+Two threats were first identified in API Sheriff's threat model and move here with the BFF edge
+(xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q10). They
+are cited below by their API Sheriff identifiers, written BFF&#8209;20 and BFF&#8209;21. Those are
+identifiers of API Sheriff's threat model and no requirements of this repository; the threats that
+concern a gateway only stay in API Sheriff.
+
+== System context
+
+* A browser application and its backend are served from one origin. The browser holds the session
+  cookie and, during a login, the pending-login cookie; it never holds a token.
+* The extension runs inside the application's Quarkus process and registers its handlers on the
+  application's router. It sees every request of the application.
+* The identity provider is reached from the server: for discovery, the token endpoint and revocation. It
+  reaches the server at the back-channel logout receiver, when that is switched on.
+* The application may run behind a reverse proxy. The extension trusts no header of a proxy by itself;
+  whether forwarding headers are honoured is the server's setting.
+* Sessions, pending logins and what the extension keeps per session live in the memory of one process.
+
+== Threats
+
+[cols="1,2,3,1,1", options="header"]
+|===
+| ID | Threat | Mitigation | Requirement | Test
+
+| [[T-BFF-CSRF]]T-BFF-CSRF
+| *Cross-site request forgery against the backend.* A page of another origin makes the browser send an
+  unsafe request to the application, and the session cookie rides along. This is API Sheriff's threat
+  BFF&#8209;21.
+| Every unsafe request that carries the session cookie's name must name a trusted origin in `Origin` or
+  carry `Sec-Fetch-Site: same-origin`; a browser sets both itself, and a page cannot forge them. The
+  check runs before the authentication, so a refused request is not authenticated, starts no token
+  refresh and does not move the idle deadline. The session cookie's `SameSite=Lax` already keeps it off
+  cross-site subrequests in current browsers; the check does not rely on it.
+| xref:requirements.adoc#BFF-4[BFF-4], xref:requirements.adoc#BFF-2[BFF-2]
+| `CsrfDefenceTest`, `BffRoutesCsrfTest`, `BffIdentityBootTest`
+
+| [[T-BFF-CSRF-OFF]]T-BFF-CSRF-OFF
+| *The check is switched off.* An operator disables the check to make a client work, or an attacker with
+  access to the configuration does.
+| No key disables the check. A key under `sheriff.bff.csrf` other than the two the extension knows fails
+  the start as unknown. The origin check also stays in force when the token is enabled.
+| xref:requirements.adoc#BFF-4[BFF-4], xref:requirements.adoc#BFF-8[BFF-8]
+| `BffConfigMapperRequestSideTest`, `CsrfDefenceTest`
+
+| [[T-BFF-CSRF-BYPASS]]T-BFF-CSRF-BYPASS
+| *The check is bypassed by the shape of the request.* A malformed or doubled session cookie, an origin
+  that only resembles a trusted one, `Origin: null`, or `Sec-Fetch-Site: same-site` from a sibling
+  subdomain is used to get past the check.
+| Whether the check applies is decided by the cookie's name, never by whether its value resolves a
+  session. An origin is compared whole, as scheme, host and port; `null` and a longer host are refused.
+  Only the value `same-origin` passes, so a sibling subdomain is treated as a foreign site.
+| xref:requirements.adoc#BFF-4[BFF-4]
+| `CsrfDefenceTest`, `BffRoutesCsrfTest`
+
+| [[T-BFF-LOGOUT-CSRF]]T-BFF-LOGOUT-CSRF
+| *Forced logout.* A page of another origin ends the user's session, or clears its cookie.
+| The logout is `POST` only and passes the same check, with the token when that is enabled. A refused
+  logout leaves the session as it is and answers no `Set-Cookie` header, so it cannot clear the cookie
+  either. The login start ends no session.
+| xref:requirements.adoc#BFF-4[BFF-4], xref:requirements.adoc#BFF-1[BFF-1]
+| `BffEndpointsHooksTest`, `BffEndpointsLogoutTest`, `BffRoutesLoginTest`
+
+| [[T-BFF-LOGIN-CSRF]]T-BFF-LOGIN-CSRF
+| *Login CSRF.* An attacker starts a login in a browser of their own and makes the victim's browser
+  follow the callback address, so the victim is logged in as the attacker and what the victim then
+  enters lands in the attacker's account.
+| The callback is exempt from the anti-CSRF check, because it is a cross-site navigation by design. It
+  is protected by the pending login instead: the record of `state` is taken only together with the
+  browser-binding value of the pending-login cookie, which only the browser that started the login
+  holds. A callback without that cookie, or with the cookie of another login, is refused, and the
+  pending record is taken once.
+| xref:requirements.adoc#BFF-2[BFF-2], xref:requirements.adoc#BFF-4[BFF-4],
+  xref:../client/requirements.adoc#CLIENT-37[CLIENT-37]
+| `BffEndpointsCallbackTest`, `BffRoutesCsrfTest`
+
+| [[T-BFF-SESSION-SWAP]]T-BFF-SESSION-SWAP
+| *A login leaves the earlier session alive.* With `SameSite=Strict` the cross-site callback carries no
+  session cookie, so a new login would bind a second session beside the one the browser holds.
+| The callback then completes nothing: it answers a page that navigates to a same-origin return
+  endpoint, where both cookies are present and the login replaces the held session.
+| xref:requirements.adoc#BFF-1[BFF-1], xref:../session/requirements.adoc#SESSION-4[SESSION-4]
+| `BffEndpointsCallbackTest`, `BffRoutesLoginTest`
+
+| [[T-BFF-OPEN-REDIRECT]]T-BFF-OPEN-REDIRECT
+| *Open redirect.* The `return` parameter of a login or a step-up, or the address a challenge builds
+  from the request, sends the browser to a foreign site after the login.
+| The return address passes the return-address policy at the start and again at the end. The default
+  allows a path of this origin only: no scheme, no `//` at its start, no backslash, no control character, at most 512
+  characters; everything else becomes `/`. The address a challenge names is the request's own path and
+  query, percent-encoded, and passes the same policy at the login start.
+| xref:requirements.adoc#BFF-6[BFF-6], xref:requirements.adoc#BFF-5[BFF-5]
+| `BffEndpointsHooksTest`, `BffEndpointPartsTest`, `BffAuthenticationMechanismTest`
+
+| [[T-BFF-COOKIE]]T-BFF-COOKIE
+| *Cookie theft or overwrite.* A script reads the session cookie, a sibling subdomain or a plain-HTTP
+  response overwrites it, or a cache stores a response that sets it.
+| Every cookie is `__Host-`, `HttpOnly`, `Secure`, `Path=/` and has no `Domain`, so only this host can
+  set it and no script can read it. Every response of the extension is `Cache-Control: no-store`.
+| xref:requirements.adoc#BFF-2[BFF-2]
+| `BffMessagesTest`, `BffEndpointPartsTest`, `BffRoutesTest`
+
+| [[T-BFF-CODE-LEAK]]T-BFF-CODE-LEAK
+| *The authorization code leaks from the URL.* With `response_mode=query` the code is part of the
+  callback address and could reach a third party through a `Referer` header or the browser history.
+| Every answer of the extension carries `Referrer-Policy: no-referrer`, the callback answers a redirect
+  or a page that navigates on, and the code is bound to PKCE and redeemed once.
+| xref:requirements.adoc#BFF-3[BFF-3]
+| `BffMessagesTest`, `TokenSheriffBffProducerTest`
+
+| [[T-BFF-KEEPALIVE]]T-BFF-KEEPALIVE
+| *A session is kept alive without its user.* A page that polls the session-info view, or requests the
+  edge refuses, move the idle deadline for ever.
+| Only an admitted request is recorded as an access. The session-info path, a request the anti-CSRF
+  check refuses and a request that is challenged or redirected are not.
+| xref:requirements.adoc#BFF-5[BFF-5], xref:requirements.adoc#BFF-9[BFF-9]
+| `SessionGateTest`, `BffRoutesCsrfTest`, `BffAuthenticationMechanismTest`, `BffIdentityBootTest`
+
+| [[T-BFF-STALE-ROLES]]T-BFF-STALE-ROLES
+| *A session keeps roles the user has lost.* The identity provider removes a user from a group, and the
+  session goes on with the groups of its login.
+| An admitted request refreshes the session's tokens when they are due, before the identity is built,
+  and the record is rebuilt from the new ID token, so the request itself already sees the new groups. A
+  refresh the identity provider refuses for good ends the session. A refresh that brings no ID token
+  leaves the record as it is; see the residual risks.
+| xref:requirements.adoc#BFF-10[BFF-10], xref:../session/requirements.adoc#SESSION-5[SESSION-5]
+| `SessionRefreshTest`, `SessionGateTest`
+
+| [[T-BFF-REFRESH-FLOOD]]T-BFF-REFRESH-FLOOD
+| *The edge floods the identity provider.* The identity provider states no `expires_in`, or cannot be
+  reached, and every request of every session sends a token request.
+| At most one token request is sent per session in 30 seconds, whether it was answered or refused. Requests
+  of one session that overlap decide one after the other. The session-info path and requests refused
+  before their authentication send none. The refresh runs on a worker thread, so a slow
+  identity provider does not stall the event loop.
+| xref:requirements.adoc#BFF-10[BFF-10]
+| `SessionRefreshTest`, `SessionGateTest`, `SessionSideTableTest`, `BffIdentityProviderTest`
+
+| [[T-BFF-COOKIE-RACE]]T-BFF-COOKIE-RACE
+| *A late answer clears a newer cookie.* A request that still carries a handle a step-up has retired is
+  answered with a clearing cookie, which logs the user out of the session they just elevated.
+| A request under the handle the last step-up retired is answered as one without a session, and no
+  clearing cookie is sent. Only a session that is gone clears the cookie. For a handle retired by an
+  earlier step-up, and for a session a new login replaced in the meantime, see the
+  xref:#_residual_risks[residual risks].
+| xref:requirements.adoc#BFF-10[BFF-10]
+| `SessionGateTest`, `BffAuthenticationMechanismTest`
+
+| [[T-BFF-AUGMENT-OPEN]]T-BFF-AUGMENT-OPEN
+| *A session is admitted without the values the application adds.* The application decides by a value
+  an augmentor adds, such as a tenant, and a session reaches it without that value.
+| While an augmentor is present, a session without stored values is not admitted. A login whose
+  augmentor fails creates no session. An augmented value never replaces an identity value, and
+  one under the name of an identity value the session does not hold is left out.
+| xref:requirements.adoc#BFF-6[BFF-6], xref:requirements.adoc#BFF-5[BFF-5]
+| `SessionGateTest`, `BffEndpointsHooksTest`, `LoginAugmentationTest`, `BffIdentityProviderTest`
+
+| [[T-BFF-PENDING-FLOOD]]T-BFF-PENDING-FLOOD
+| *Pending logins exhaust the store.* An attacker starts logins without completing them until no user
+  can start one. This is API Sheriff's threat BFF&#8209;20.
+| The pending-login store is bounded in total and per source, evicts a source's own oldest record first
+  and refuses only at saturation; the extension answers that with `503` and `Retry-After`. The store and
+  its bounds are the client engine's
+  (xref:../client/threat-model.adoc[client threat model]).
+| xref:requirements.adoc#BFF-7[BFF-7], xref:../client/requirements.adoc#CLIENT-37[CLIENT-37]
+| `BffEndpointsLoginStartTest`
+
+| [[T-BFF-SOURCE-SPOOF]]T-BFF-SOURCE-SPOOF
+| *A forged forwarding header defeats the per-source bound.* A client sends `X-Forwarded-For` with a new
+  value for every login start, so each counts as another source.
+| The source key is the address of the connection as the server reports it. A forwarding header never
+  becomes the key by the extension's doing; only the server's proxy settings decide whom to trust. A
+  login start that carries such a header while the server does not honour it is logged at `WARN`, once
+  and without the header's value, because behind a proxy every login then counts against one source.
+| xref:requirements.adoc#BFF-8[BFF-8]
+| `BffRoutesLoginTest`
+
+| [[T-BFF-BODY-FLOOD]]T-BFF-BODY-FLOOD
+| *An oversized body.* The back-channel logout receiver reads its body itself and is reachable without a
+  session.
+| The body is read up to 64 KiB and refused with `413` above. The logout token is validated before any
+  session is ended, and its replay store is bounded.
+| xref:requirements.adoc#BFF-7[BFF-7], xref:../client/requirements.adoc#CLIENT-35[CLIENT-35]
+| `BffRoutesTest`, `BffBackChannelLogoutBootTest`
+
+| [[T-BFF-DISCLOSURE]]T-BFF-DISCLOSURE
+| *A refusal discloses.* A problem body or a log record repeats a token, a cookie, an origin an attacker
+  chose or the identity provider's answer.
+| Problem bodies are constant texts. Log records name the kind of a refusal and the type of an
+  exception, never its message, a header's value or a token. A contributor of the session view that
+  throws is answered `500` without anything of the session.
+| xref:requirements.adoc#BFF-7[BFF-7], xref:requirements.adoc#BFF-6[BFF-6]
+| `BffMessagesTest`, `BffEndpointsProviderRefusalTest`, `BffRoutesCsrfTest`, `SessionRefresherTest`
+
+| [[T-BFF-MISCONFIG]]T-BFF-MISCONFIG
+| *A misconfiguration weakens the edge silently.* A mistyped key leaves a limit at a value nobody chose,
+  or the client asks for no `openid` scope and every login fails at the callback.
+| An unknown key, a key of a feature that is off, a value outside its range and scopes without `openid`
+  each fail the start, naming the key.
+| xref:requirements.adoc#BFF-8[BFF-8], xref:requirements.adoc#BFF-3[BFF-3]
+| `BffConfigMapperTest`, `BffConfigMapperRequestSideTest`, `BffConfigRefusalBootTest`
+|===
+
+== Residual risks
+
+* *A browser that sends neither header is refused.* The check passes a request that names a trusted
+  origin or is marked same-origin. A client that sends neither on an unsafe request — a browser from
+  before `Sec-Fetch-Site` that also omits `Origin`, or a script outside a browser that sends the session
+  cookie — gets `403`. That is the intended direction of the failure.
+* *A trusted origin is trusted fully.* A page of an origin in `sheriff.bff.csrf.trusted-origins` can
+  send any unsafe request with the user's session. A cross-site scripting defect in the application's own
+  origin defeats the check altogether, with or without the token.
+* *The anti-CSRF token does not change during a session.* It is the same for the session's life and is
+  delivered to every page of the origin that reads the session-info view. It ends with the session, and
+  with the process.
+* *A WebSocket handshake is not checked.* It is a `GET`, so the check does not apply to it; a WebSocket
+  endpoint that acts on the session relies on the `SameSite` attribute of the session cookie and has to
+  check the `Origin` of the handshake itself.
+* *Tokens of a login that then fails are not revoked.* When the identity provider has redeemed the code
+  and the login fails afterwards — an augmentor throws, or the session store is at its bound — no
+  session exists, and the tokens of that exchange are dropped without a revocation call. They stay valid
+  at the identity provider until they expire. No party holds them: they never left the process.
+* *A late answer to an ended session can clear the cookie of the login that replaced it.* A request of a
+  session is waiting for its refresh while a new login in the same browser replaces that session; the
+  refresh then finds the old session gone and the answer clears the cookie, which by then is the new
+  session's. The new session stays on the server until its idle time ends, and the user logs in again.
+  Both requests have to be under way at the same moment in one browser.
+* *A request under a handle retired twice is answered as gone.* The session module tells a retired
+  handle from an ended session for the handle the last step-up retired. A request that is still waiting
+  for its refresh while two step-ups of the session complete carries an older handle, is answered as
+  gone, and the answer clears the cookie of the elevated session, which stays live on the server; the
+  user logs in again.
+* *A refresh asked for under a retired handle acts on the session's current tokens.* The session module
+  checks the handle when it reads the tokens to refresh, and the client engine then selects the tokens
+  of the session again. A step-up that completes between the two makes the refresh act on the elevated
+  grant, and a refusal of the identity provider that is final then ends the elevated session.
+* *Sessions with DPoP-bound tokens are not refreshed.* The session module declines them
+  (xref:../session/requirements.adoc#SESSION-5[SESSION-5]), so such a session keeps the groups of its
+  login until it ends, and its access token expires without renewal.
+* *A change of groups takes effect at the next refresh that brings an ID token.* A refresh is due near
+  the expiry of the access token and is sent at most once in 30 seconds per session. Until then a session
+  keeps its roles. An identity provider may answer a refresh without an ID token; the session record is
+  then left as it is, and a group the user has lost stays a role until a refresh brings an ID token or the
+  session ends. An
+  application that must withdraw access at once ends the user's sessions through the back-channel logout.
+* *A request refused by a role policy counts as an access.* It was sent by the session's user and was
+  admitted to the session; the policy refused the operation, not the user.
+* *Behind a proxy that is not trusted, the per-source bound is one bound.* Every login start then counts
+  against the proxy's address, so one client can use up the source's share and other users' oldest
+  pending logins are evicted. The warning of xref:#T-BFF-SOURCE-SPOOF[T-BFF-SOURCE-SPOOF] names the
+  condition; the remedy is the server's proxy configuration.
+* *What the extension keeps per session is lost with the process.* That is true of the sessions too, so
+  no session survives whose values are missing. A new coordinator after a change of the identity
+  provider's metadata forgets a running back-off, which costs at most one more token request per session.
+* *Hooks run application code on the request path.* A slow `ReturnAddressPolicy`, `SessionAugmentor` or
+  `SessionViewContributor` delays the request it serves; a policy that allows a foreign address reopens
+  xref:#T-BFF-OPEN-REDIRECT[T-BFF-OPEN-REDIRECT].
+
+== Out of scope (delegated)
+
+* *Domain authorization* — which user may do what — is the application's. The extension delivers the
+  groups as roles and the application's own values as attributes.
+* *The session store, its handles and its deadlines* are the session module's
+  (xref:../session/threat-model.adoc[session threat model]).
+* *The protocol exchanges and token custody* are the client engine's
+  (xref:../client/threat-model.adoc[client threat model]).
+* *The sealed-cookie binding, a gateway pipeline and the gateway-specific threats* stay in API Sheriff
+  (ADR-0033 Q6, Q10).
+* *Response headers of the application's own pages*, such as a content security policy, are the
+  application's.
+
+== See also
+
+* xref:requirements.adoc[BFF Requirements]
+* xref:architecture.adoc[BFF Architecture]
+* xref:../session/threat-model.adoc[Session Threat Model]
+* xref:../client/threat-model.adoc[Client Threat Model]
+* xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]

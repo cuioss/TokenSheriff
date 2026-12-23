@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.bff.quarkus.config;
 
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings.BackChannel;
+import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings.Csrf;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings.Flow;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings.Limits;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings.Logout;
@@ -44,6 +45,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -61,8 +63,9 @@ import java.util.regex.Pattern;
  *       a key of the step-up, the back-channel logout or {@code private_key_jwt} while that feature is not
  *       switched on — the key would be ignored without a word (ADR-0026);</li>
  *   <li>a value that does not parse, and a limit outside the range its owner allows;</li>
- *   <li>a client the endpoints cannot run a login with: not configured, without a redirect URI, or with a
- *       client authentication the extension cannot present.</li>
+ *   <li>a client the endpoints cannot run a login with: not configured, without a redirect URI, without
+ *       the {@code openid} scope — no ID token would come back, so every login would fail — or with a client
+ *       authentication the extension cannot present.</li>
  * </ul>
  * An application that has the extension on its class path and sets no {@code sheriff.bff.*} key passes.
  * <p>
@@ -103,7 +106,14 @@ public class BffConfigMapper {
      */
     static final int MAX_PATH_LENGTH = 256;
 
+    /** The scope that makes an authorization request an OpenID Connect authentication request. */
+    static final String OPENID_SCOPE = "openid";
+
     private static final String SESSION_INFO_SEGMENT = "/session";
+    private static final String HTTPS = "https";
+    private static final String HTTP = "http";
+    private static final int HTTPS_PORT = 443;
+    private static final int HTTP_PORT = 80;
     private static final String HOST_PREFIX = "__Host-";
     private static final String BFF = "Token-Sheriff BFF property '";
     private static final String NOT_TRUE = "' is not true";
@@ -171,7 +181,7 @@ public class BffConfigMapper {
                 new Flow(parMode(config), flag(config, BffRuntimeConfig.DPOP_ENABLED),
                         privateKeyJwt ? privateKeyJwt(config) : null),
                 new Logout(postLogoutRedirectUri(config, client), backChannel ? backChannel(config) : null),
-                sessionInfoClaims(config));
+                sessionInfoClaims(config), csrf(config, client));
     }
 
     private static void refuseUnknownKeys(Config config) {
@@ -244,6 +254,12 @@ public class BffConfigMapper {
             throw new IllegalStateException("'" + BffRuntimeConfig.ENABLED + "' is true but '"
                     + ClientRuntimeConfig.REDIRECT_URI + "' is not set. Set it to the public address of the"
                     + " callback endpoint, '<origin><" + BffRuntimeConfig.ROOT_PATH + ">/callback'.");
+        }
+        if (!client.getScopes().contains(OPENID_SCOPE)) {
+            throw new IllegalStateException("'" + BffRuntimeConfig.ENABLED + "' is true but '"
+                    + ClientRuntimeConfig.SCOPES + "' does not hold '" + OPENID_SCOPE + "'. Without that scope the"
+                    + " identity provider issues no ID token and every login fails. Add '" + OPENID_SCOPE
+                    + "' to the scopes.");
         }
         ClientAuthMethod method = client.getAuthMethod();
         if (method == ClientAuthMethod.TLS_CLIENT_AUTH) {
@@ -414,12 +430,62 @@ public class BffConfigMapper {
     private static boolean isRedirectUri(String value, boolean allowInsecureHttp) {
         try {
             URI uri = new URI(value);
-            boolean scheme = "https".equalsIgnoreCase(uri.getScheme())
-                    || (allowInsecureHttp && "http".equalsIgnoreCase(uri.getScheme()));
+            boolean scheme = HTTPS.equalsIgnoreCase(uri.getScheme())
+                    || (allowInsecureHttp && HTTP.equalsIgnoreCase(uri.getScheme()));
             return scheme && uri.getHost() != null && uri.getRawFragment() == null;
         } catch (URISyntaxException _) {
             return false;
         }
+    }
+
+    /**
+     * The origin of the redirect URI is this application's own, as the identity provider knows it; the
+     * operator adds the origins of other applications allowed to call.
+     */
+    private static Csrf csrf(Config config, ClientConfiguration client) {
+        Set<String> origins = new TreeSet<>();
+        origins.add(originOf(Objects.requireNonNull(client.getRedirectUri(), "the redirect URI is checked before"),
+                true, true).orElseThrow(() -> new IllegalStateException("'" + ClientRuntimeConfig.REDIRECT_URI
+                + "' names no origin the anti-CSRF check can trust. Set it to an absolute http(s) URI"
+                + " with a host.")));
+        for (String configured : list(config, BffRuntimeConfig.CSRF_TRUSTED_ORIGINS)) {
+            origins.add(originOf(configured.strip(), client.isAllowInsecureHttp(), false)
+                    .orElseThrow(() -> new IllegalStateException(BFF + BffRuntimeConfig.CSRF_TRUSTED_ORIGINS
+                            + "' holds a value that is no origin. An origin is a scheme, a host and an optional"
+                            + " port, such as 'https://admin.example.com', without a path; the scheme is https.")));
+        }
+        return new Csrf(origins, flag(config, BffRuntimeConfig.CSRF_TOKEN_ENABLED));
+    }
+
+    /**
+     * The serialized origin of a URI (RFC 6454, section 6.2): scheme and host in lower case, the port only
+     * when it is not the scheme's default.
+     *
+     * @param value             the URI
+     * @param allowInsecureHttp whether {@code http} is accepted beside {@code https}
+     * @param withPath          whether the URI may carry a path and a query, as a redirect URI does
+     * @return the origin; empty when the value is no absolute URI of an accepted scheme with a host, or
+     *         carries a part an origin does not have
+     */
+    private static Optional<String> originOf(String value, boolean allowInsecureHttp, boolean withPath) {
+        URI uri;
+        try {
+            uri = new URI(value);
+        } catch (URISyntaxException _) {
+            return Optional.empty();
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        boolean accepted = HTTPS.equals(scheme) || (allowInsecureHttp && HTTP.equals(scheme));
+        // An opaque URI, as "https:app.example.com", has no path at all and no host.
+        String path = uri.getRawPath();
+        boolean bare = path != null && path.isEmpty() && uri.getRawQuery() == null;
+        if (!accepted || uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null
+                || !(withPath || bare)) {
+            return Optional.empty();
+        }
+        int defaultPort = HTTPS.equals(scheme) ? HTTPS_PORT : HTTP_PORT;
+        String port = uri.getPort() < 0 || uri.getPort() == defaultPort ? "" : ":" + uri.getPort();
+        return Optional.of(scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT) + port);
     }
 
     private static SessionInfoClaimFilter sessionInfoClaims(Config config) {

@@ -1,0 +1,176 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.bff.quarkus;
+
+import de.cuioss.sheriff.token.bff.quarkus.SessionGate.Admission;
+import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
+import de.cuioss.sheriff.token.session.ServerSessionCookieBinding;
+import de.cuioss.sheriff.token.session.ServerSessionCookieBinding.SameSite;
+import de.cuioss.sheriff.token.session.SessionBinding;
+import de.cuioss.sheriff.token.session.SessionHandle;
+import de.cuioss.sheriff.token.session.SessionRefreshOutcome;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * {@link SessionGate} against what changes while a request is decided ({@code BFF-5}, {@code BFF-10}): a
+ * session that ends, a handle a step-up retires, and a second request of the same session.
+ */
+@DisplayName("Session gate: a session that changes while a request is decided")
+class SessionGateRaceTest {
+
+    private final GateFixture fixture = new GateFixture();
+    private final List<SessionHandle> refreshCalls = new ArrayList<>();
+    private SessionGate.Refresh scripted = _ -> SessionRefreshOutcome.NOT_DUE;
+
+    private SessionGate gate(boolean augmented) {
+        return new SessionGate(fixture.sessions, handle -> {
+            refreshCalls.add(handle);
+            return scripted.refreshIfDue(handle);
+        }, fixture.sideTable, augmented);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = SessionRefreshOutcome.class, names = {"NOT_DUE", "BACKING_OFF", "NOT_REFRESHABLE"})
+    @DisplayName("does not admit a session that ended while the refresh was asked for, whatever it answers")
+    void shouldNotAdmitWhenSessionEndedWhileAsking(SessionRefreshOutcome outcome) {
+        String cookie = fixture.login();
+        scripted = _ -> {
+            // As a back-channel logout does while the provider's metadata is waited for.
+            fixture.sessions.end(cookie);
+            return outcome;
+        };
+
+        Admission admission = gate(false).admit(cookie);
+
+        assertFalse(admission.isAdmitted(), outcome.name());
+        assertEquals(List.of(), admission.setCookieHeaders());
+    }
+
+    @Test
+    @DisplayName("reads the session again when no refresh is asked for: one that ended in the meantime is not admitted")
+    void shouldNotAdmitSessionThatEndedBeforeRefreshWasSkipped() {
+        String cookie = fixture.login();
+        AtomicBoolean endAtIntervalCheck = new AtomicBoolean();
+        // The interval check reads the clock: the session ends there, as it does for a request that waited
+        // for another request's refresh.
+        SessionSideTable table = new SessionSideTable(() -> {
+            if (endAtIntervalCheck.get()) {
+                fixture.sessions.end(cookie);
+            }
+            return fixture.clock.instant();
+        }, 100);
+        SessionGate gate = new SessionGate(fixture.sessions, _ -> SessionRefreshOutcome.REFRESHED, table, false);
+        boolean first = gate.admit(cookie).isAdmitted();
+        endAtIntervalCheck.set(true);
+
+        Admission second = gate.admit(cookie);
+
+        assertTrue(first);
+        assertFalse(second.isAdmitted(), "admitted from what was read before the interval check");
+    }
+
+    @Test
+    @DisplayName("keeps the refresh instant of a session whose handle a step-up retired during the refresh")
+    void shouldKeepInstantOfSessionWithRetiredHandle() {
+        String cookie = fixture.login();
+        scripted = _ -> {
+            // As a step-up does: the session lives on under a new handle, the request's cookie is retired.
+            fixture.sessions.reissue(fixture.resolved(cookie), GateFixture.recordOf("g-1"),
+                    new StoredToken("at-2", "rt-2", null, null, null, GateFixture.SUBJECT)).orElseThrow();
+            return SessionRefreshOutcome.REFRESHED;
+        };
+
+        Admission admission = gate(false).admit(cookie);
+
+        assertFalse(admission.isAdmitted());
+        assertEquals(List.of(), admission.setCookieHeaders());
+        assertEquals(1, fixture.sideTable.refreshEntries(), "the session lives, and so does its interval");
+    }
+
+    @Test
+    @DisplayName("builds the admission from a read made after the access: a session the access no longer finds is not admitted")
+    void shouldNotAdmitSessionTheAccessNoLongerFinds() {
+        String cookie = fixture.login();
+        // The session ends between the gate's last check and the access it records.
+        SessionBinding endingAtAccess = (SessionBinding) Proxy.newProxyInstance(
+                SessionBinding.class.getClassLoader(), new Class<?>[]{SessionBinding.class},
+                (_, method, arguments) -> {
+                    if ("recordAccess".equals(method.getName())) {
+                        fixture.sessions.end(cookie);
+                    }
+                    return method.invoke(fixture.binding, arguments);
+                });
+        SessionGate gate = new SessionGate(new ServerSessionCookieBinding(endingAtAccess,
+                        ServerSessionCookieBinding.DEFAULT_COOKIE_NAME, SameSite.LAX, fixture.clock),
+                _ -> SessionRefreshOutcome.NOT_DUE, fixture.sideTable, false);
+
+        assertFalse(gate.admit(cookie).isAdmitted());
+    }
+
+    @Test
+    @DisplayName("sends one token request for two requests of a session that overlap")
+    void shouldSendOneTokenRequestForOverlappingRequests() throws Exception {
+        String cookie = fixture.login();
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger tokenRequests = new AtomicInteger();
+        SessionGate gate = new SessionGate(fixture.sessions, _ -> {
+            tokenRequests.incrementAndGet();
+            entered.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+            // Due again at once, as with an identity provider that states no expires_in.
+            return SessionRefreshOutcome.REFRESHED;
+        }, fixture.sideTable, false);
+        List<Admission> admissions = new CopyOnWriteArrayList<>();
+        Thread first = new Thread(() -> admissions.add(gate.admit(cookie)));
+        Thread second = new Thread(() -> admissions.add(gate.admit(cookie)));
+        first.start();
+        assertTrue(entered.await(10, TimeUnit.SECONDS), "the first request asks for the refresh");
+
+        second.start();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (second.getState() != Thread.State.BLOCKED && tokenRequests.get() == 1
+                && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        release.countDown();
+        first.join(10_000);
+        second.join(10_000);
+
+        assertEquals(1, tokenRequests.get(), "the second request waits and finds the refresh done");
+        assertEquals(List.of(true, true), admissions.stream().map(Admission::isAdmitted).toList());
+    }
+}

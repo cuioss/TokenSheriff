@@ -38,10 +38,13 @@ import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.session.ServerSessionBinding;
 import de.cuioss.sheriff.token.session.ServerSessionCookieBinding;
 import de.cuioss.sheriff.token.session.SessionCookieBinding;
+import de.cuioss.sheriff.token.session.SessionInfoContributor;
 import de.cuioss.sheriff.token.session.SessionInfoView;
 import de.cuioss.sheriff.token.session.SessionRecord;
 import de.cuioss.sheriff.token.session.SessionStepUp;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
+import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import de.cuioss.sheriff.token.validation.json.JwtHeader;
 import de.cuioss.sheriff.token.validation.json.MapRepresentation;
@@ -53,6 +56,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -78,6 +82,7 @@ final class BffFixture {
     static final String SOURCE = "192.0.2.7";
     static final String SUBJECT = "sub-alice";
     static final String ACCESS_TOKEN = "at-login";
+    static final BffRequest.Proof SAME_ORIGIN = new BffRequest.Proof(null, "same-origin", null);
 
     final ScriptedEngine engine;
     final BffSettings settings;
@@ -86,6 +91,9 @@ final class BffFixture {
     final InMemoryPendingAuthorizationStore pendingLogins;
     final SessionInfoView sessionInfo;
     final BffEndpoints endpoints;
+    final SessionSideTable sideTable;
+    final CsrfTokens csrfTokens;
+    final LoginAugmentation augmentation;
 
     BffFixture() {
         this(Map.of());
@@ -102,9 +110,22 @@ final class BffFixture {
      */
     BffFixture(Map<String, String> properties, UnaryOperator<SessionCookieBinding> sessionsDecorator,
             @Nullable BackChannelLogoutHandler backChannelLogout) {
+        this(properties, sessionsDecorator, backChannelLogout, Application.NONE);
+    }
+
+    /**
+     * @param properties        the properties added to {@link #baseProperties()}
+     * @param sessionsDecorator wraps the cookie-level seam the endpoints and the step-up are given
+     * @param backChannelLogout the back-channel logout handler, or {@code null} to leave it off
+     * @param application       the hooks the application supplies
+     */
+    BffFixture(Map<String, String> properties, UnaryOperator<SessionCookieBinding> sessionsDecorator,
+            @Nullable BackChannelLogoutHandler backChannelLogout, Application application) {
         settings = BffConfigMapper.map(configOf(properties));
+        sideTable = new SessionSideTable(InstantSource.system(), settings.limits().session().getMaxSessions());
         sessionBinding = new ServerSessionBinding(settings.limits().session(),
-                new TokenLifecycleManager(new InMemoryTokenStore(), new RefreshScheduler()));
+                new TokenLifecycleManager(new InMemoryTokenStore(), new RefreshScheduler()), Clock.systemUTC(),
+                List.of(sideTable));
         sessions = new ServerSessionCookieBinding(sessionBinding, settings.sessionCookie().name(),
                 settings.sessionCookie().sameSite(), Clock.systemUTC());
         pendingLogins = new InMemoryPendingAuthorizationStore(settings.limits().pendingLogin(), Clock.systemUTC());
@@ -115,10 +136,14 @@ final class BffFixture {
                         new StepUpResultVerifier(InstantSource.system(), stepUpSettings.allowedClockSkew()),
                         stepUpSettings.limits(), Clock.systemUTC()))
                 .orElse(null);
+        csrfTokens = new CsrfTokens(new SecureRandom());
         sessionInfo = new SessionInfoView(sessions, settings.sessionInfoClaims(),
-                BffFixture::nativeClaimsOfToken);
+                BffFixture::nativeClaimsOfToken, application.contributors(),
+                settings.csrf().token() ? csrfTokens : null);
+        augmentation = new LoginAugmentation(application.augmentors(), sideTable);
         endpoints = new BffEndpoints(settings, new BffEndpoints.Parts(engine, pendingLogins, seam, sessionInfo,
-                stepUp, backChannelLogout));
+                stepUp, backChannelLogout, new BffEndpoints.Hooks(new CsrfDefence(settings.csrf(), seam, csrfTokens),
+                        application.returnAddresses(), augmentation)));
     }
 
     /** The properties of a switched-on extension over a shared-secret client. */
@@ -129,6 +154,7 @@ final class BffFixture {
         properties.put(ClientRuntimeConfig.CLIENT_ID, CLIENT_ID);
         properties.put(ClientRuntimeConfig.CLIENT_SECRET, "bff-client-secret-for-tests");
         properties.put(ClientRuntimeConfig.REDIRECT_URI, REDIRECT_URI);
+        properties.put(ClientRuntimeConfig.SCOPES, "openid");
         return properties;
     }
 
@@ -144,16 +170,35 @@ final class BffFixture {
     }
 
     static BffRequest get(@Nullable String cookieHeader, @Nullable String rawQuery) {
-        return new BffRequest("GET", cookieHeader, rawQuery, SOURCE, null, null, "");
+        return new BffRequest("GET", cookieHeader, rawQuery, SOURCE, null, BffRequest.Proof.NONE, "");
     }
 
     /** A {@code GET} a page of this origin caused. */
     static BffRequest sameOriginGet(@Nullable String cookieHeader, @Nullable String rawQuery) {
-        return new BffRequest("GET", cookieHeader, rawQuery, SOURCE, null, "same-origin", "");
+        return new BffRequest("GET", cookieHeader, rawQuery, SOURCE, null, SAME_ORIGIN, "");
     }
 
+    /** A {@code POST} a page of this origin caused. */
     static BffRequest post(@Nullable String cookieHeader, @Nullable String body) {
-        return new BffRequest("POST", cookieHeader, null, SOURCE, body, null, "");
+        return post(cookieHeader, body, SAME_ORIGIN);
+    }
+
+    static BffRequest post(@Nullable String cookieHeader, @Nullable String body, BffRequest.Proof proof) {
+        return new BffRequest("POST", cookieHeader, null, SOURCE, body, proof, "");
+    }
+
+    /**
+     * The hooks an application supplies.
+     *
+     * @param returnAddresses the return-address policy
+     * @param augmentors      the augmentors asked at a login
+     * @param contributors    the contributors of the session-info view
+     */
+    record Application(ReturnAddressPolicy returnAddresses, List<SessionAugmentor> augmentors,
+    List<SessionInfoContributor> contributors) {
+
+        /** An application that supplies no hook: the extension's defaults. */
+        static final Application NONE = new Application(ReturnAddresses::checked, List.of(), List.of());
     }
 
     /** The {@code name=value} pair of the one cookie named {@code name} a response sets. */
@@ -176,9 +221,11 @@ final class BffFixture {
     /** Runs a whole login and answers the {@code Cookie} header of the session it opened. */
     String login() {
         BffResponse start = endpoints.login(get(null, null));
-        BffResponse callback = endpoints.callback(get(cookiePair(start, PendingLoginCookie.NAME),
-                "code=c1&state=" + stateOf(start)));
-        return cookiePair(callback, settings.sessionCookie().name());
+        BffRequest request = get(cookiePair(start, PendingLoginCookie.NAME), "code=c1&state=" + stateOf(start));
+        // With SameSite=Strict the callback only sends the browser on; the return completes the login.
+        BffResponse completed = settings.navigatesByPage() ? endpoints.loginReturn(request)
+                : endpoints.callback(request);
+        return cookiePair(completed, settings.sessionCookie().name());
     }
 
     static String jwt(String jsonBody) {
@@ -199,6 +246,16 @@ final class BffFixture {
     /** An ID token as the validation pipeline hands it out, built without a signature check. */
     static IdTokenContent idToken(String jsonBody) {
         String rawToken = jwt(jsonBody);
+        return new IdTokenContent(claimsOf(jsonBody, rawToken), rawToken);
+    }
+
+    /** An access token as the validation pipeline hands it out, built without a signature check. */
+    static AccessTokenContent accessToken(String jsonBody) {
+        String rawToken = jwt(jsonBody);
+        return new AccessTokenContent(claimsOf(jsonBody, rawToken), rawToken);
+    }
+
+    private static Map<String, ClaimValue> claimsOf(String jsonBody, String rawToken) {
         JwtHeader header = new JwtHeader(null, null, null, null, null, null, null, null, null, null);
         DecodedJwt decodedJwt = new DecodedJwt(header, parsed(jsonBody), null, new String[]{"", "", ""}, rawToken);
         IssuerConfig issuerConfig = IssuerConfig.builder()
@@ -206,8 +263,7 @@ final class BffFixture {
                 .jwksContent("{\"keys\":[]}")
                 .audienceValidationDisabled(true)
                 .build();
-        return new IdTokenContent(new TokenBuilder(issuerConfig, new SecurityEventCounter()).mapClaims(decodedJwt),
-                rawToken);
+        return new TokenBuilder(issuerConfig, new SecurityEventCounter()).mapClaims(decodedJwt);
     }
 
     /** The claims of a raw token of {@link #jwt}, in their JSON types. */

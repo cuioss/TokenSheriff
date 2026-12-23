@@ -65,6 +65,7 @@ class BffConfigMapperTest {
         properties.put(ClientRuntimeConfig.CLIENT_ID, "bff-client");
         properties.put(ClientRuntimeConfig.CLIENT_SECRET, "bff-client-secret-for-tests");
         properties.put(ClientRuntimeConfig.REDIRECT_URI, "https://app.example.com/auth/callback");
+        properties.put(ClientRuntimeConfig.SCOPES, "openid");
         properties.putAll(more);
         properties.values().removeIf(String::isEmpty);
         return config(properties);

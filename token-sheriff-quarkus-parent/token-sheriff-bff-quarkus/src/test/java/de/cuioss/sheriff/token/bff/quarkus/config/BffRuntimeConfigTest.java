@@ -72,6 +72,7 @@ class BffRuntimeConfigTest {
         properties.put(ClientRuntimeConfig.CLIENT_ID, "bff-client");
         properties.put(ClientRuntimeConfig.CLIENT_SECRET, "bff-client-secret-for-tests");
         properties.put(ClientRuntimeConfig.REDIRECT_URI, "https://app.example.com/auth/callback");
+        properties.put(ClientRuntimeConfig.SCOPES, "openid");
         properties.putAll(more);
         return new SmallRyeConfigBuilder().withDefaultValues(properties).build();
     }
@@ -106,13 +107,15 @@ class BffRuntimeConfigTest {
     @DisplayName("reads a list key that is written element by element")
     void shouldAcceptIndexedListKeys() {
         Map<String, String> indexed = new HashMap<>();
-        BffRuntimeConfig.LIST_KEYS.forEach(key -> indexed.put(key + "[0]", "name"));
+        BffRuntimeConfig.LIST_KEYS.forEach(key -> indexed.put(key + "[0]",
+                BffRuntimeConfig.CSRF_TRUSTED_ORIGINS.equals(key) ? "https://admin.example.com" : "name"));
         Config config = enabled(indexed);
 
         BffSettings settings = BffConfigMapper.map(config);
 
         assertEquals(Set.of("name"), settings.sessionInfoClaims().allowedClaims());
         assertEquals(List.of("name"), settings.sessionInfoClaims().defaultView());
+        assertEquals(Set.of("https://app.example.com", "https://admin.example.com"), settings.csrf().trustedOrigins());
         assertDoesNotThrow(() -> BffConfigMapper.validate(config));
     }
 

@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.bff.quarkus.deployment;
 
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
+import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
 import io.quarkus.test.QuarkusExtensionTest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -54,6 +55,22 @@ class BffConfigRefusalBootTest {
 
         @Test
         @DisplayName("fails the start, naming the key")
+        void shouldFailStart() {
+            shouldNotHaveStarted();
+        }
+    }
+
+    @Nested
+    @DisplayName("Client scopes without openid")
+    class ScopesWithoutOpenid {
+
+        @RegisterExtension
+        static final QuarkusExtensionTest unitTest = BffBootSupport.enabledApplication()
+                .overrideConfigKey(ClientRuntimeConfig.SCOPES, "profile,email")
+                .assertException(thrown -> BffBootSupport.assertRefusedNaming(thrown, ClientRuntimeConfig.SCOPES));
+
+        @Test
+        @DisplayName("fail the start, naming the key")
         void shouldFailStart() {
             shouldNotHaveStarted();
         }

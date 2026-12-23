@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import io.quarkus.runtime.ShutdownEvent;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpServer;
 import io.vertx.ext.web.Route;
@@ -37,6 +38,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
@@ -49,6 +51,7 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -184,7 +187,8 @@ class BffRoutesTest {
         serve(fixture);
 
         HttpResponse<String> get = send(request("/auth/logout"));
-        HttpResponse<String> post = send(request("/auth/logout").POST(HttpRequest.BodyPublishers.noBody()));
+        HttpResponse<String> post = send(request("/auth/logout").header("Sec-Fetch-Site", "same-origin")
+                .POST(HttpRequest.BodyPublishers.noBody()));
 
         assertEquals(405, get.statusCode());
         assertEquals(List.of("POST"), get.headers().allValues("Allow"));
@@ -296,7 +300,8 @@ class BffRoutesTest {
             }
         }, null));
 
-        HttpResponse<String> response = send(request("/auth/logout").POST(HttpRequest.BodyPublishers.noBody()));
+        HttpResponse<String> response = send(request("/auth/logout").header("Sec-Fetch-Site", "same-origin")
+                .POST(HttpRequest.BodyPublishers.noBody()));
 
         assertAll(
                 () -> assertEquals(500, response.statusCode()),
@@ -330,7 +335,8 @@ class BffRoutesTest {
 
         new BffRoutes(fixture.settings, fixture.endpoints).register(router);
 
-        assertEquals(catalogued, router.getRoutes().stream().map(Route::getPath)
+        // The one route without a path is the anti-CSRF check, which sees every request.
+        assertEquals(catalogued, router.getRoutes().stream().map(Route::getPath).filter(Objects::nonNull)
                         .collect(Collectors.toCollection(TreeSet::new)),
                 "a route the catalogue does not hold could be taken by the session-info path");
     }
@@ -346,8 +352,15 @@ class BffRoutesTest {
 
         registrar.registerRoutes(router);
 
-        assertEquals(List.of("/auth/login", "/auth/callback", "/auth/logout", "/auth/session"),
-                router.getRoutes().stream().map(Route::getPath).toList());
+        assertEquals(List.of("/auth/login", "/auth/callback", "/auth/login/return", "/auth/logout", "/auth/session"),
+                router.getRoutes().stream().map(Route::getPath).filter(Objects::nonNull).toList());
+        assertTrue(registrar.isSweepScheduled(), "the tokens of an expired session are cleared only by the sweep");
+        long timer = registrar.sweepTimer();
+
+        registrar.cancelSweep(new ShutdownEvent());
+
+        assertFalse(registrar.isSweepScheduled(), "no sweep starts on a stopping application");
+        assertFalse(vertx.cancelTimer(timer), "the timer was cancelled at the stop, so nothing is left to cancel");
     }
 
     @Test
