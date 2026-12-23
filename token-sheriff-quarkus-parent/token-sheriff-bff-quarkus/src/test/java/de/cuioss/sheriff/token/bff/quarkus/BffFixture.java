@@ -227,16 +227,20 @@ final class BffFixture {
         int logouts;
 
         /** Thrown by {@link #authorize} and {@link #initiateStepUp} when set. */
-        @Nullable RuntimeException authorizeFailure;
+        @Nullable
+        RuntimeException authorizeFailure;
 
         /** Thrown by {@link #redeem} when set. */
-        @Nullable RuntimeException redeemFailure;
+        @Nullable
+        RuntimeException redeemFailure;
 
         /** Thrown by {@link #logout} when set, before anything is ended. */
-        @Nullable RuntimeException logoutFailure;
+        @Nullable
+        RuntimeException logoutFailure;
 
         /** The end-session redirect {@link #logout} answers for a live session; none when {@code null}. */
-        @Nullable String logoutRedirect;
+        @Nullable
+        String logoutRedirect;
 
         /** The members the next ID token carries besides {@code iss}, {@code sub} and {@code nonce}. */
         String idTokenMembers = "\"sid\":\"sid-1\",\"acr\":\"acr-login\",\"amr\":[\"pwd\"],\"auth_time\":"

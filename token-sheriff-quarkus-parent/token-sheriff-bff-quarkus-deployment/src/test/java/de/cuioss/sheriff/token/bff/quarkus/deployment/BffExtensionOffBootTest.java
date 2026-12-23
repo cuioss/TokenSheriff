@@ -53,7 +53,7 @@ class BffExtensionOffBootTest {
         try (HttpClient client = HttpClient.newHttpClient()) {
             for (String path : new String[]{"/auth/login", "/auth/session", "/auth/logout"}) {
                 HttpResponse<String> response = client.send(HttpRequest.newBuilder(
-                        URI.create(base.toString()).resolve(path)).timeout(Duration.ofSeconds(20)).build(),
+                                URI.create(base.toString()).resolve(path)).timeout(Duration.ofSeconds(20)).build(),
                         HttpResponse.BodyHandlers.ofString());
 
                 assertEquals(404, response.statusCode(), path);

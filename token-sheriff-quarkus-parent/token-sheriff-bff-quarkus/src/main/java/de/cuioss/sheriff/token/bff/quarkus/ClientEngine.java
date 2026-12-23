@@ -108,7 +108,7 @@ final class ClientEngine implements BffEngine {
         ProviderMetadata resolved = metadata.get();
         return pushes(resolved)
                 ? stepUpHandler.initiatePushed(configuration, resolved, challenge, flow.clientAuthentication(),
-                        queryMode())
+                queryMode())
                 : stepUpHandler.initiate(configuration, resolved, challenge, queryMode());
     }
 

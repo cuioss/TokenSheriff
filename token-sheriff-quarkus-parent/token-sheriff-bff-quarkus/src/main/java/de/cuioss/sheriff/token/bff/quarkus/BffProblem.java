@@ -26,7 +26,7 @@ enum BffProblem {
 
     /** A callback that completes no login: no pending login for it, or the provider refused it. */
     LOGIN_REFUSED(400, "login-refused", "Login refused",
-            "The login could not be completed. Start it again."),
+        "The login could not be completed. Start it again."),
 
     /** A request whose parameters cannot be read. */
     INVALID_REQUEST(400, "invalid-request", "Invalid request",

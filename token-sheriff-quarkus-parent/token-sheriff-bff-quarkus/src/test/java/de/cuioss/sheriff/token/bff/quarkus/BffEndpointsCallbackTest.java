@@ -104,7 +104,7 @@ class BffEndpointsCallbackTest {
             BffResponse response = fixture.endpoints.callback(callbackOf(fixture, null));
 
             assertTrue(response.headerValues(BffResponse.SET_COOKIE).contains(
-                    "__Host-sheriff-login=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax"),
+                            "__Host-sheriff-login=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax"),
                     () -> "the callback clears the pending-login cookie: "
                             + response.headerValues(BffResponse.SET_COOKIE).size() + " cookies set");
         }

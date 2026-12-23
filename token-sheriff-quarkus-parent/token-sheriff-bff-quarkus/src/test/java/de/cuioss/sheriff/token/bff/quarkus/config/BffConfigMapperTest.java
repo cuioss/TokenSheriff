@@ -456,8 +456,8 @@ class BffConfigMapperTest {
                             ClientRuntimeConfig.CLIENT_SECRET, "",
                             BffRuntimeConfig.PRIVATE_KEY_JWT_KEY_ID, "key-1"), BffRuntimeConfig.PRIVATE_KEY_JWT_KEY_FILE),
                     Arguments.of(Map.of(ClientRuntimeConfig.AUTH_METHOD, "private_key_jwt",
-                            ClientRuntimeConfig.CLIENT_SECRET, "",
-                            BffRuntimeConfig.PRIVATE_KEY_JWT_KEY_FILE, "/key.pem"),
+                                    ClientRuntimeConfig.CLIENT_SECRET, "",
+                                    BffRuntimeConfig.PRIVATE_KEY_JWT_KEY_FILE, "/key.pem"),
                             BffRuntimeConfig.PRIVATE_KEY_JWT_KEY_ID));
         }
 

@@ -89,8 +89,8 @@ final class ProviderStub implements AutoCloseable {
                 + "\"token_endpoint\":\"" + issuer + "/token\",\"jwks_uri\":\"" + issuer + "/jwks\","
                 + "\"end_session_endpoint\":\"" + issuer + "/logout\","
                 + (pushedAuthorizationRequests
-                        ? "\"pushed_authorization_request_endpoint\":\"" + issuer + "/par\","
-                        : "")
+                ? "\"pushed_authorization_request_endpoint\":\"" + issuer + "/par\","
+                : "")
                 + "\"code_challenge_methods_supported\":[\"S256\"],"
                 + "\"dpop_signing_alg_values_supported\":[\"ES256\"],"
                 + "\"token_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"private_key_jwt\"]}";

@@ -263,7 +263,7 @@ class TokenSheriffBffProducerTest {
 
         @Test
         @DisplayName("authenticates with a signed assertion when the client uses private_key_jwt")
-        void shouldAuthenticateWithPrivateKeyJwt() throws IOException, GeneralSecurityException {
+        void shouldAuthenticateWithPrivateKeyJwt() throws Exception {
             ProducedBff bff = new ProducedBff(provider(true).issuer(), privateKeyJwt(keyFile()));
 
             BffResponse response = bff.endpoints.login(get(null, null));
@@ -280,7 +280,7 @@ class TokenSheriffBffProducerTest {
 
         @Test
         @DisplayName("refuses a key file that is no key pair, naming the keys to check")
-        void shouldRefuseUnusableKeyFile() throws IOException {
+        void shouldRefuseUnusableKeyFile() throws Exception {
             Path file = directory.resolve("not-a-key.pem");
             Files.writeString(file, "not a key");
             String issuer = provider(true).issuer();
@@ -388,7 +388,7 @@ class TokenSheriffBffProducerTest {
 
         @Test
         @DisplayName("stores the tokens as issued, with the access token's expiry, the subject and the sender constraint")
-        void shouldMapAuthenticationResult() throws GeneralSecurityException {
+        void shouldMapAuthenticationResult() throws Exception {
             OffsetDateTime expiry = OffsetDateTime.of(2030, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
             AccessTokenContent accessToken = new AccessTokenContent(Map.of(ClaimName.EXPIRATION.getName(),
                     ClaimValue.forDateTime(String.valueOf(expiry.toEpochSecond()), expiry)), "raw-access-token");
