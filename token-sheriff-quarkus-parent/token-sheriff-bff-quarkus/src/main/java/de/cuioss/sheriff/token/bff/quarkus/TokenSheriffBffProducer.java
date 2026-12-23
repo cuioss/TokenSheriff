@@ -259,7 +259,10 @@ public class TokenSheriffBffProducer {
     // Singleton: the type is final, so it has no client proxy.
     @Singleton
     SessionSideTable sessionSideTable(BffSettings settings) {
-        return new SessionSideTable(InstantSource.system(), settings.limits().session().getMaxSessions());
+        // An instant is recorded before its session is read again, so one per request that records now
+        // may be held beside those of the live sessions.
+        return new SessionSideTable(InstantSource.system(),
+                settings.limits().session().getMaxSessions() + SessionGate.REFRESH_LOCKS);
     }
 
     /**

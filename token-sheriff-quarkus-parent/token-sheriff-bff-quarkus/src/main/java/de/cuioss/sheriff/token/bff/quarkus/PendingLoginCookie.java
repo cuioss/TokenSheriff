@@ -44,7 +44,7 @@ import java.util.Optional;
  *       was called with <em>before</em> it asks the store, so a callback forged with another {@code state}
  *       — a cross-site link, for one — does not use up the login the user has in progress;</li>
  *   <li>the address to return to after the login: the one the application's {@link ReturnAddressPolicy}
- *       allowed at the start, kept as it is up to {@value ReturnAddresses#MAX_LENGTH} characters. The
+ *       allowed at the start, kept as it is up to {@value ReturnAddresses#MAX_LENGTH} bytes of UTF-8. The
  *       cookie decides nothing about it: a value changed in the browser is put to the policy again before
  *       the redirect, as every stored address is.</li>
  * </ul>
@@ -182,14 +182,14 @@ record PendingLoginCookie(String reference, String binding, String stateDigest, 
     /**
      * The return address the cookie carries for the one the application's {@link ReturnAddressPolicy}
      * allowed. The cookie keeps the policy's answer as it is, an absolute address included; only an answer
-     * longer than {@value ReturnAddresses#MAX_LENGTH} characters, which the cookie has no room for, becomes
-     * {@code /}. The address read back is no decision: the policy is asked again before the redirect.
+     * longer than {@value ReturnAddresses#MAX_LENGTH} bytes of UTF-8, which the cookie has no room for,
+     * becomes {@code /}. The address read back is no decision: the policy is asked again before the redirect.
      *
      * @param allowed the address the policy allowed
      * @return the address the cookie carries
      */
     static String carried(String allowed) {
-        return allowed.length() > ReturnAddresses.MAX_LENGTH ? "/" : allowed;
+        return allowed.getBytes(StandardCharsets.UTF_8).length > ReturnAddresses.MAX_LENGTH ? "/" : allowed;
     }
 
     private String value() {

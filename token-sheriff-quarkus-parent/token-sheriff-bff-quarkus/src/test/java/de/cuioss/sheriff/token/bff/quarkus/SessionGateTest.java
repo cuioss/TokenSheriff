@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -192,6 +193,47 @@ class SessionGateTest {
 
             assertFalse(admission.isAdmitted(), outcome.name());
             assertEquals(List.of(), admission.setCookieHeaders());
+        }
+
+        @Test
+        @DisplayName("reads the session again when no refresh is asked for: one that ended in the meantime is not admitted")
+        void shouldNotAdmitSessionThatEndedBeforeRefreshWasSkipped() {
+            String cookie = fixture.login();
+            AtomicBoolean endAtIntervalCheck = new AtomicBoolean();
+            // The interval check reads the clock: the session ends there, as it does for a request that waited
+            // for another request's refresh.
+            SessionSideTable table = new SessionSideTable(() -> {
+                if (endAtIntervalCheck.get()) {
+                    fixture.sessions.end(cookie);
+                }
+                return fixture.clock.instant();
+            }, 100);
+            SessionGate gate = new SessionGate(fixture.sessions, _ -> SessionRefreshOutcome.REFRESHED, table, false);
+            boolean first = gate.admit(cookie).isAdmitted();
+            endAtIntervalCheck.set(true);
+
+            Admission second = gate.admit(cookie);
+
+            assertTrue(first);
+            assertFalse(second.isAdmitted(), "admitted from what was read before the interval check");
+        }
+
+        @Test
+        @DisplayName("keeps no refresh instant of a session that ended while the instant was recorded")
+        void shouldKeepNoInstantOfSessionThatEndedWhileRecording() {
+            String cookie = fixture.login();
+            // The recording reads the clock: the session ends there, after its end was announced to nobody
+            // who could still drop the instant.
+            SessionSideTable table = new SessionSideTable(() -> {
+                fixture.sessions.end(cookie);
+                return fixture.clock.instant();
+            }, 100);
+            SessionGate gate = new SessionGate(fixture.sessions, _ -> SessionRefreshOutcome.REFRESHED, table, false);
+
+            Admission admission = gate.admit(cookie);
+
+            assertFalse(admission.isAdmitted());
+            assertEquals(0, table.refreshEntries(), "an instant of an ended session would take a live one's place");
         }
 
         @Test

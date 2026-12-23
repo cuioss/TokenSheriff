@@ -177,9 +177,10 @@ were stored drops them itself.
 
 | Instant of the last token request, per session
 | `SessionSideTable`; as many entries as the session store holds sessions
-(`sheriff.bff.session.max-sessions`), so none of a live session is dropped.
-| When the session ends. At the bound, which is reached only when an end was not announced, the oldest
-entry is dropped.
+(`sheriff.bff.session.max-sessions`), and one more for each request that can record at the same
+time, so none of a live session is dropped.
+| When the session ends, and at once when the cookie names no session any more after the refresh. At
+the bound, which is reached only when an end was not announced, the oldest entry is dropped.
 
 | The refresh coordinator
 | `SessionRefresher`, one instance.

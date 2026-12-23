@@ -25,7 +25,7 @@ import org.jspecify.annotations.Nullable;
  * the request names, and again when it completes, for the address it stored — so a policy that tightens
  * between the two is obeyed. The address it returns becomes the {@code Location} of a redirect, or the
  * target of the navigation page, unchanged. Between the two it is kept in the pending-login cookie, which has
- * room for 512 characters of it: a longer address the policy allows for a login start becomes {@code /}.
+ * room for 512 bytes of it in UTF-8: a longer address the policy allows for a login start becomes {@code /}.
  * <p>
  * The default, used when the application supplies no bean of this type, allows a path of this origin only:
  * it starts with a single {@code /}, holds neither {@code //} at its start nor a {@code \} anywhere, is

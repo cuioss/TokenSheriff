@@ -219,10 +219,12 @@ class BffEndpointsHooksTest {
             assertEquals(List.of(portal), callback.headerValues(BffResponse.LOCATION));
         }
 
-        @Test
+        @ParameterizedTest(name = "{0} times \"{1}\"")
+        @CsvSource({"512, a", "511, \u754c", "171, \u754c"})
         @DisplayName("an address of the policy the pending-login cookie has no room for becomes the root")
-        void shouldNotCarryOverlongAddressOfPolicy() {
-            String overlong = "/" + "a".repeat(ReturnAddresses.MAX_LENGTH);
+        void shouldNotCarryOverlongAddressOfPolicy(int count, String character) {
+            // Counted in the bytes the cookie holds: 171 characters of three bytes each are 514 with the slash.
+            String overlong = "/" + character.repeat(count);
             List<String> asked = new ArrayList<>();
             BffFixture fixture = withApplication(new Application(requested -> {
                 asked.add(String.valueOf(requested));

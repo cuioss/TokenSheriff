@@ -70,8 +70,9 @@ final class SessionSideTable implements SessionEndedListener {
 
     /**
      * @param clock             the clock the refresh interval is measured on
-     * @param maxRefreshEntries the most refresh instants kept; the bound of the session store, so that no
-     *                          instant of a live session is dropped
+     * @param maxRefreshEntries the most refresh instants kept: the bound of the session store and the
+     *                          requests that can record an instant at the same time, so that no instant
+     *                          of a live session is dropped
      */
     SessionSideTable(InstantSource clock, int maxRefreshEntries) {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
@@ -118,6 +119,16 @@ final class SessionSideTable implements SessionEndedListener {
             refreshedAt.remove(refreshedAt.keySet().iterator().next());
         }
         refreshedAt.put(sessionReference, clock.instant());
+    }
+
+    /**
+     * Drops the instant recorded for a session, and nothing else of it: for a cookie that names no session
+     * any more after its refresh, whether the session ended or a step-up retired the handle.
+     *
+     * @param sessionReference the session's reference
+     */
+    synchronized void notRefreshed(long sessionReference) {
+        refreshedAt.remove(sessionReference);
     }
 
     /**
