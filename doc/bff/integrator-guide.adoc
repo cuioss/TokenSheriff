@@ -1,0 +1,644 @@
+= BFF Integrator's Guide
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+How to put a Quarkus application behind `token-sheriff-bff-quarkus`: what to register at the identity
+provider, what to configure, how to protect a route, and which parts stay yours. The order is the order
+an integrator works in.
+
+The code and the configuration in this guide are taken from the application the integration tests run
+against, `token-sheriff-quarkus-integration-tests`. That application runs as a native image against
+Keycloak in every CI run, so each snippet is one that works. The marked regions it quotes are named
+below each snippet.
+
+For the rules behind the behaviour see the xref:requirements.adoc[BFF Requirements], the
+xref:architecture.adoc[BFF Architecture] and the xref:threat-model.adoc[BFF Threat Model].
+
+== What you get
+
+The extension makes your application the backend of a browser-based front end (a "backend for
+frontend"). The browser holds one session cookie. The tokens of the identity provider stay on the
+server. The extension serves the login, the callback, the logout, the back-channel logout, the step-up
+and a session-info endpoint, checks state-changing requests against cross-site request forgery, gives
+each request of a session a Quarkus `SecurityIdentity`, and refreshes the session's tokens.
+
+image::../resources/diagrams/bff-components.svg["The parts of a BFF deployment — the browser holds two cookies and no token; the application holds your resources and hook beans above token-sheriff-bff-quarkus, token-sheriff-session and the client engine; the application calls the identity provider over the back channel and the identity provider calls the application for a back-channel logout", align=center]
+
+Three layers are involved, and you depend on the top one only:
+
+[cols="2,3,2", options="header"]
+|===
+|Artifact |What it does |Do you depend on it?
+
+|`token-sheriff-bff-quarkus`
+|The browser-facing edge: endpoints, cookies, anti-CSRF check, security identity, token refresh.
+|Yes. It brings the two below.
+
+|`token-sheriff-session`
+|Framework-neutral session layer: sessions, deadlines, token custody, logout, step-up, session-info
+view.
+|Only for its types in your hook beans, which arrive with the extension.
+
+|`token-sheriff-client-quarkus` with `token-sheriff-client`
+|The OIDC client engine and its configuration under `sheriff.client.*`.
+|Arrives with the extension. You configure it.
+|===
+
+The extension is opt-in. Without `sheriff.bff.enabled=true` it registers no endpoint and produces no
+bean.
+
+== Register the client at the identity provider
+
+Register one confidential client for the application. The table uses `https://app.example.com` for the
+public origin of the application and the default root path `/auth`.
+
+[cols="2,3,3", options="header"]
+|===
+|Setting at the identity provider |Value |Remarks
+
+|Flow
+|Authorization code with PKCE (`S256`)
+|The extension always sends PKCE. No implicit flow, no password grant.
+
+|Redirect URI
+|`\https://app.example.com/auth/callback`
+|Exactly one. It is also the value of `sheriff.client.redirect-uri`, character for character.
+
+|Back-channel logout URI
+|`\https://app.example.com/auth/backchannel-logout`
+|Only when you switch the endpoint on. The identity provider calls it from its server, so it must reach
+the application at this address and trust its certificate. Ask for the session id in the logout token
+(Keycloak: _Backchannel logout session required_).
+
+|Post-logout redirect URI
+|A public page of the application, for example `\https://app.example.com/signed-out`
+|Only when the browser shall return after a logout. Also the value of
+`sheriff.bff.logout.post-logout-redirect-uri`.
+
+|Client authentication
+|`client_secret_basic` (default), `client_secret_post` or `private_key_jwt`
+|`tls_client_auth` is not offered and fails the start.
+
+|Scopes
+|`openid`, and what your claims need
+|Without `openid` the start fails: no ID token, no login.
+
+|Group claim
+|A `groups` claim in the ID token
+|The groups become the roles of the identity. Without the claim the identity has no role.
+|===
+
+For a step-up the identity provider has to honour `max_age` and, when you ask for authentication
+contexts, `acr_values`. In Keycloak the client's _ACR to LoA mapping_ names the contexts.
+
+The integration tests register this client in the realm file
+`token-sheriff-quarkus-integration-tests/src/main/docker/keycloak/integration-realm.json` (`bff-client`).
+
+== Add the dependency
+
+Import the BOM and add the extension. Nothing else is needed: the client extension and the session
+module arrive with it.
+
+[source,xml]
+----
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>de.cuioss.sheriff.token</groupId>
+            <artifactId>token-sheriff-bom</artifactId>
+            <version>${token-sheriff.version}</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+
+<dependencies>
+    <dependency>
+        <groupId>de.cuioss.sheriff.token</groupId>
+        <artifactId>token-sheriff-bff-quarkus</artifactId>
+    </dependency>
+</dependencies>
+----
+
+The tokens of a login are validated by the validation extension, which the BFF extension brings along.
+It needs an issuer entry for your identity provider under `sheriff.token.issuers.*`, as a resource
+server has one (see the
+xref:../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[validation configuration reference]).
+The client id of the BFF client has to be one of the issuer's `expected-client-id` values.
+
+== Minimal working configuration
+
+The client, in `application.properties`. Region `bff-client` of the test application:
+
+[source,properties]
+----
+# The client registered at the identity provider. The issuer is the public address the browser is sent
+# to; the redirect URI is this application's callback path, exactly as it is registered.
+sheriff.client.issuer=https://localhost:1443/realms/integration
+sheriff.client.client-id=bff-client
+sheriff.client.client-secret=bff-secret
+sheriff.client.redirect-uri=https://localhost:10443/auth/callback
+sheriff.client.scopes=openid,profile
+----
+
+In your application the secret comes from the environment, not from the file:
+`sheriff.client.client-secret=${BFF_CLIENT_SECRET}`.
+
+The extension. Region `bff-extension` of the test application:
+
+[source,properties]
+----
+sheriff.bff.enabled=true
+sheriff.bff.session-cookie.name=__Host-sheriff-session
+sheriff.bff.logout.post-logout-redirect-uri=https://localhost:10443/bff-app/signed-out
+sheriff.bff.back-channel-logout.enabled=true
+sheriff.bff.step-up.enabled=true
+sheriff.bff.session-info.allowed-claims=sub,preferred_username,groups,display_name
+sheriff.bff.session-info.default-view=sub,preferred_username
+----
+
+Only the first line is required. The second repeats the default name and is there to show the key. The
+others switch on what the later sections of this guide use.
+
+Every key is described in the
+xref:../../token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[BFF configuration reference],
+the keys of the client in the
+xref:../../token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[client configuration reference].
+
+The application must be served over HTTPS. The cookies carry the `__Host-` prefix, which a browser
+accepts only from a secure origin, with `Path=/` and without a `Domain`.
+
+=== When the application reaches the identity provider at another address
+
+In a container network the application often cannot reach the public address of the identity provider.
+Keep the public issuer and name the internal origin for the server's own calls. Region
+`bff-back-channel-origin` of the test application:
+
+[source,properties]
+----
+# Split horizon: inside the compose network the public issuer address is not reachable, so the
+# application calls the identity provider at its internal address. The issuer, the "iss" checks and
+# the address the browser is sent to stay the public ones. TEST CONFIG ONLY: the internal host resolves
+# to a site-local address, which the egress guard refuses unless the host is listed.
+sheriff.client.back-channel-origin=https://keycloak:8443
+sheriff.client.allowed-egress-hosts=keycloak
+----
+
+List a host under `allowed-egress-hosts` only when you know why its address is a private one.
+
+=== Behind a reverse proxy
+
+Set `quarkus.http.proxy.*` so that Quarkus honours the forwarding headers of your proxy, at least
+`quarkus.http.proxy.proxy-address-forwarding=true` together with the setting that names the header your
+proxy sends. Without it every login start counts against the address of the proxy:
+`sheriff.bff.pending-login.max-per-source` then is one bound for all users, and one client can use it
+up. The extension logs a warning once when a login start carries a forwarding header that the server
+does not honour. It never reads such a header itself.
+
+== Protect a route and read the identity
+
+Protect your paths with the HTTP permissions of Quarkus. Region `bff-protection` of the test
+application:
+
+[source,properties]
+----
+# The application's own paths need a session; a request without one is challenged by the extension.
+quarkus.http.auth.permission.bff-app.paths=/bff-app/*
+quarkus.http.auth.permission.bff-app.policy=authenticated
+# One of them is open to one group only: the groups of the session are the roles of the identity.
+quarkus.http.auth.policy.bff-auditors.roles-allowed=bff-auditors
+quarkus.http.auth.permission.bff-audit.paths=/bff-app/audit
+quarkus.http.auth.permission.bff-audit.policy=bff-auditors
+# The page the browser returns to after a logout is public.
+quarkus.http.auth.permission.bff-public.paths=/bff-app/signed-out
+quarkus.http.auth.permission.bff-public.policy=permit
+----
+
+A request without a live session is challenged by the extension:
+
+* A navigation is redirected to the login start with the address it asked for,
+  `302 /auth/login?return=<address>`. A navigation is a `GET` with `Sec-Fetch-Mode: navigate`, or, from
+  a browser that sends no such header, a `GET` whose `Accept` holds `text/html`.
+* Every other request is answered `401` with a problem document (`application/problem+json`) whose
+  member `login` names the login start. Your front end reads it and navigates there.
+
+IMPORTANT: A permission on `/*` covers the extension's own paths too, and a login could then never
+start. Add a `permit` rule for them: `quarkus.http.auth.permission.bff-endpoints.paths=/auth/*` with
+`quarkus.http.auth.permission.bff-endpoints.policy=permit`. The extension protects its endpoints
+itself.
+
+NOTE: The `401` of a JAX-RS resource that is protected by an annotation (`@Authenticated`,
+`@RolesAllowed`) instead of an HTTP permission has no body at present. Use HTTP permissions, as above,
+when your front end relies on the problem document.
+
+The identity of a request is the `SecurityIdentity` of Quarkus. The principal is the subject (`sub`),
+the roles are the groups of the session, and the attributes hold `iss`, `sub`, `sid`, `acr`, `amr`,
+`auth_time` and the values your `SessionAugmentor` added. Region `read-identity` of
+`BffApplicationResource`:
+
+[source,java]
+----
+@GET
+@Path("/me")
+public Map<String, Object> me() {
+    Map<String, Object> view = new LinkedHashMap<>();
+    view.put("sub", identity.getPrincipal().getName());
+    view.put("roles", new TreeSet<>(identity.getRoles()));
+    view.put("acr", identity.getAttribute(BffIdentityProvider.ACR));
+    view.put("auth_time", String.valueOf(identity.<Instant>getAttribute(BffIdentityProvider.AUTH_TIME)));
+    view.put("tenant", identity.getAttribute(BffTenantAugmentor.TENANT));
+    return view;
+}
+----
+
+`identity` is the injected `io.quarkus.security.identity.SecurityIdentity`.
+
+image::../resources/diagrams/bff-request-refresh-sequence.svg["An authenticated request — an unsafe method passes the anti-CSRF check first; the session is resolved and the access recorded; when the access token ends within thirty seconds the engine refreshes the tokens and the groups; the request gets its SecurityIdentity, the application policy and the resource run; without a live session a navigation is redirected to the login and a scripted request gets 401", align=center]
+
+Three things follow from the order in the diagram:
+
+* *Groups change with the refresh.* A group the user gains or loses at the identity provider becomes a
+  role, or stops being one, when the session's tokens are next refreshed, not at the next request.
+* *A `403` of a role policy counts as a use of the session.* The request came from the session's user,
+  so it moves the idle deadline. A request the anti-CSRF check refuses does not.
+* *Sessions with DPoP-bound tokens are not refreshed.* With `sheriff.bff.dpop.enabled=true` a session
+  lives until its access token ends or its deadlines pass, whichever is first, and the user logs in
+  again.
+
+== Login, logout and back-channel logout
+
+=== Login with a return address
+
+Send the browser to `GET /auth/login?return=<address>`. After the login the browser is redirected to
+that address, when your `ReturnAddressPolicy` allows it (see xref:#_returnaddresspolicy[the hook]).
+
+image::../resources/diagrams/bff-login-sequence.svg["Login sequence — the browser asks for the login start with a return address; the extension keeps the pending login, pushes the authorization request and redirects the browser to the identity provider with a pending-login cookie; after the user signed in, the callback matches the pending login, the engine redeems the code and validates the tokens, the session is bound, and the browser returns to its address with the session cookie", align=center]
+
+What to know:
+
+* The session cookie is `__Host-sheriff-session` with `Path=/; Secure; HttpOnly; SameSite=Lax`. With
+  `sheriff.bff.session-cookie.same-site=strict` the extension adds one more redirect after the
+  callback, because a `Strict` cookie is not sent on the navigation that comes from the identity
+  provider.
+* *One login at a time per browser.* A started login is bound to the browser by one cookie. A second
+  login start, for example in another tab, replaces it, and the callback of the first is then refused
+  with `400`. The user starts again.
+* A started login has to be completed within `sheriff.bff.pending-login.lifetime` (five minutes).
+* Started logins are bounded, per source address and in total. A login start beyond the bound is
+  answered `503` with `Retry-After: 60`.
+* A login in a browser that already holds a session replaces that session.
+
+=== Logout
+
+The front end sends `POST /auth/logout` from its own origin; any other method is answered `405`. The
+session ends at once, its tokens are revoked at the identity provider, and the answer clears the
+cookie. With a post-logout redirect URI configured the answer is `200` with
+`{"redirect": "<end-session address>"}`, and the front end navigates there, which ends the session at
+the identity provider and brings the browser back to your public page. Without one the answer is
+`204`.
+
+=== Back-channel logout
+
+With `sheriff.bff.back-channel-logout.enabled=true` the identity provider can end sessions without a
+browser: when the user logs out elsewhere, or an administrator ends the session, it posts a signed
+logout token to `POST /auth/backchannel-logout`. The extension validates the token and ends the session
+it names by `sid`, or every session of the subject when it names only `sub`. A token that is refused is
+answered `400` and ends nothing.
+
+image::../resources/diagrams/bff-logout-sequence.svg["Logout and back-channel logout — a logout by the user passes the anti-CSRF check, ends the session, revokes the tokens and answers with the cleared cookie and the end-session address of the identity provider; a back-channel logout is a signed logout token the identity provider posts to the application, which validates it and ends the sessions it selects, so the next request of the browser finds no session", align=center]
+
+== CSRF: your own state-changing requests
+
+The extension checks every request with an unsafe method (`POST`, `PUT`, `PATCH`, `DELETE`) that
+carries the session cookie, on your paths as well as on its own. Such a request is served only when one
+of these holds:
+
+* its `Origin` header is the origin of the redirect URI, or one of
+  `sheriff.bff.csrf.trusted-origins`;
+* it carries `Sec-Fetch-Site: same-origin`.
+
+Everything else is answered `403` with the problem type `cross-site-request`, before authentication and
+before your code. A browser sends both headers by itself for a `fetch` from your own page, so a front
+end served from the application's origin needs no change. Two cases need your attention:
+
+* A front end on another origin, such as `\https://admin.example.com`: list that origin under
+  `sheriff.bff.csrf.trusted-origins`. Its requests also need the session cookie, which `SameSite=Lax`
+  sends cross-site only for top-level navigations, so in practice serve the front end from the
+  application's own site.
+* A client that is no browser, such as a test or a script: it has to send one of the two headers
+  itself.
+
+No key switches the check off. `sheriff.bff.csrf.token.enabled=true` adds a second proof: the
+session-info view then delivers a token as `session.csrf_token`, and each unsafe request has to carry
+it in the `X-CSRF-Token` header.
+
+Do not change state in a `GET`. The check does not cover safe methods.
+
+== The session-info endpoint
+
+`GET /auth/session` tells the front end whether it is logged in and who the user is. It answers `401`
+without a session, and otherwise:
+
+[source,json]
+----
+{
+  "claims": { "sub": "…", "preferred_username": "bff-user" },
+  "session": { "expires_at": "…", "auth_time": "…", "acr": "…" }
+}
+----
+
+The view discloses only claims that `sheriff.bff.session-info.allowed-claims` names. Without a query it
+holds the claims of `sheriff.bff.session-info.default-view`; `?claims=groups,display_name` selects
+others, and a claim outside the allowed ones is answered `403`. The view never holds a token.
+
+Reading the view is no use of the session: polling it does not move the idle deadline, so a front end
+may poll it to notice that the session ended.
+
+== Step-up
+
+A step-up asks the user to authenticate again, or more strongly, without ending the session. Switch it
+on with `sheriff.bff.step-up.enabled=true`. Your code decides when one is needed; the extension runs
+it.
+
+Region `step-up-requirement` of `BffApplicationResource`: an action that is served only when the
+session's authentication is recent enough, and otherwise tells the front end where the step-up starts.
+
+[source,java]
+----
+@GET
+@Path("/sensitive")
+public Response sensitive(@QueryParam(CONFIRMED_AFTER) long confirmedAfter) {
+    Instant authTime = identity.getAttribute(BffIdentityProvider.AUTH_TIME);
+    if (authTime != null && authTime.getEpochSecond() >= confirmedAfter) {
+        return Response.ok(Map.of("confirmed", true, "auth_time", authTime.toString())).build();
+    }
+    // max_age=0 asks the identity provider for a new authentication, whatever the session holds.
+    String stepUp = stepUpRequirement.stepUpAddress(new StepUpChallenge(null, 0),
+            SENSITIVE_PATH + "?" + CONFIRMED_AFTER + "=" + confirmedAfter);
+    return Response.status(Response.Status.FORBIDDEN).entity(Map.of("step_up", stepUp)).build();
+}
+----
+
+`StepUpChallenge(acrValues, maxAge)` names what is asked for: authentication contexts, a maximum age in
+seconds, or both. The second argument of `stepUpAddress` is the pending action, the address the browser
+returns to.
+
+The front end then navigates to the address it was given, `GET /auth/step-up?…`. The start must be a
+same-origin navigation (`Sec-Fetch-Site: same-origin`); anything else is answered `403`. After the user
+authenticated, the new authentication goes into the *same* session: the session keeps its identity at
+your application, gets a new cookie, and the old cookie stops working. The browser returns to the
+pending action.
+
+Two rules for your code:
+
+* *Check again after the return.* The return only says that a step-up completed. Whether the pending
+  action is still the one the user confirmed is your check, as in the method above, which is asked
+  again and decides from the session's `auth_time`.
+* *`max_age=0` and clocks.* `auth_time` is the identity provider's clock. When that clock runs behind
+  yours, a fresh authentication can look older than the start of the step-up and is refused. Give the
+  difference an allowance with `sheriff.bff.step-up.allowed-clock-skew`, at most five minutes. An
+  allowance also widens the start: an authentication younger than the allowance satisfies a
+  `max_age=0` without a new prompt.
+
+== The hooks
+
+A hook is a CDI bean of your application. Without one the extension uses its default.
+
+image::../resources/diagrams/bff-hooks.svg["Where the hooks plug in — five columns for login, each request, step-up, session-info and session end; each names what the extension does, the hook bean it calls (ReturnAddressPolicy and SessionAugmentor at login, StepUpRequirement and ReturnAddressPolicy at step-up, SessionViewContributor at session-info, SessionEndedListener at session end) and the part that stays in the application", align=center]
+
+=== ReturnAddressPolicy
+
+Decides where the browser may be sent after a login and after a step-up. The default allows paths of
+the application's own origin. Your bean replaces the default, so the whole rule is yours: the value you
+return is used unchanged as the target of a redirect. Region `return-address-policy` of
+`BffReturnAddresses`:
+
+[source,java]
+----
+@ApplicationScoped
+public class BffReturnAddresses implements ReturnAddressPolicy {
+
+    /** Where the browser goes when the requested address is not allowed. */
+    static final String START_PAGE = "/bff-app/me";
+
+    private static final String OWN_AREA = "/bff-app/";
+    private static final int MAX_LENGTH = 512;
+
+    @Override
+    public String allowed(@Nullable String requested) {
+        if (requested == null || requested.length() > MAX_LENGTH || !requested.startsWith(OWN_AREA)
+                || requested.indexOf('\\') >= 0 || !requested.chars().allMatch(c -> c > 0x20 && c < 0x7f)) {
+            return START_PAGE;
+        }
+        return requested;
+    }
+}
+----
+
+Never return an address of another origin that came from the request: that is an open redirect.
+
+=== SessionAugmentor
+
+Runs once, at login, and adds values to the session that become attributes of every request's
+identity. Use it for what you derive from the identity once: a tenant, a directory entry, a first-login
+gate. Region `session-augmentor` of `BffTenantAugmentor`:
+
+[source,java]
+----
+@ApplicationScoped
+public class BffTenantAugmentor implements SessionAugmentor {
+
+    /** The name of the attribute. */
+    public static final String TENANT = "tenant";
+
+    @Override
+    public Map<String, Object> augment(SessionRecord sessionRecord) {
+        return Map.of(TENANT, sessionRecord.groups().contains("bff-readers") ? "readers" : "guests");
+    }
+}
+----
+
+The values are kept for the life of the session. They are not computed again at a refresh.
+
+=== StepUpRequirement
+
+The one hook your code calls instead of implementing: inject it and ask it for the address that starts
+a step-up, as the `sensitive` method under xref:#_step_up[Step-up] does. A bean of your own replaces
+the default only when the step-up shall start somewhere else.
+
+=== SessionViewContributor
+
+Adds members of your own to the session-info view. A member is disclosed only when
+`sheriff.bff.session-info.allowed-claims` names it, like a claim. Region `session-view-contributor` of
+`BffDisplayNameContributor`:
+
+[source,java]
+----
+@ApplicationScoped
+public class BffDisplayNameContributor implements SessionViewContributor {
+
+    /** The name of the contributed member. */
+    public static final String DISPLAY_NAME = "display_name";
+
+    @Override
+    public Map<String, Object> contribute(ResolvedSession session) {
+        return Map.of(DISPLAY_NAME, "Member of " + String.join(", ", session.sessionRecord().groups()));
+    }
+}
+----
+
+=== SessionEndedListener
+
+The session module's listener (`SESSION-7`), not a type of the extension: a bean that implements
+`de.cuioss.sheriff.token.session.SessionEndedListener` is told about every session that ends, with the
+cause: `LOGOUT`, `BACK_CHANNEL`, `EXPIRY`, `BOUND` (a limit removed it) or `REPLACED_BY_LOGIN`. Close
+here what you hold for the session, such as a server-sent-event stream. Region
+`session-ended-listener` of `BffSessionEndRecorder`:
+
+[source,java]
+----
+@ApplicationScoped
+public class BffSessionEndRecorder implements SessionEndedListener {
+
+    private final Map<SessionEndCause, AtomicInteger> ended = new ConcurrentHashMap<>();
+
+    @Override
+    public void sessionEnded(SessionEndedEvent event) {
+        ended.computeIfAbsent(event.cause(), _ -> new AtomicInteger()).incrementAndGet();
+    }
+----
+
+The listener is called on the thread that ended the session. Return quickly and do not call back into
+the session.
+
+== What stays in your application
+
+The extension authenticates and keeps the session. It does not know your domain.
+
+[cols="2,3", options="header"]
+|===
+|Stays with you |Where it plugs in
+
+|Rights derived from groups
+|Your policies and your code, from the roles and attributes of the `SecurityIdentity`.
+
+|Which addresses are yours
+|`ReturnAddressPolicy`.
+
+|What the front end is shown about the user
+|`sheriff.bff.session-info.allowed-claims` and a `SessionViewContributor`.
+
+|A first-login gate, a directory lookup, values derived at login
+|`SessionAugmentor`.
+
+|Deciding that an operation needs a step-up, and checking the pending action again after it
+|Your code, with `StepUpRequirement` for the address.
+
+|Closing your own streams and caches when a session ends
+|`SessionEndedListener`.
+
+|Proxying requests to other services, relaying tokens, widening scopes per route
+|Not offered. These are gateway concerns.
+|===
+
+== More than one instance
+
+Sessions, started logins and started step-ups live in the memory of one process. Nothing is shared and
+nothing survives a restart.
+
+* *Route by session.* With several replicas the load balancer has to send a browser to the replica
+  that holds its session (sticky sessions), for the login as well: the callback must reach the replica
+  that started the login.
+* *A back-channel logout reaches one replica only.* The identity provider posts the logout token to
+  one address. The replica that receives it ends the sessions it holds; a session on another replica
+  lives on until its deadlines or the end of its tokens. If you need back-channel logout to be
+  reliable, run one instance.
+* *A restart logs everyone out.* The cookie then names no session, and the next request is challenged.
+
+== When the start fails
+
+The extension checks its configuration when the application starts and refuses to start on a mistake,
+naming the key. The usual causes:
+
+[cols="3,3", options="header"]
+|===
+|The message says |Fix
+
+|`Unknown Token-Sheriff BFF property …`
+|A misspelt key under `sheriff.bff.`. Correct or remove it.
+
+|`… is set but '…' is not true, so it would be ignored`
+|A key of a feature that is off, such as `sheriff.bff.step-up.lifetime` without
+`sheriff.bff.step-up.enabled=true`, or any key while `sheriff.bff.enabled` is not `true`. Switch the
+feature on or remove the key.
+
+|`… the Token-Sheriff client is not configured`
+|Set `sheriff.client.issuer` and `sheriff.client.client-id`.
+
+|`… 'sheriff.client.redirect-uri' is not set`
+|Set it to the public address of the callback, `<origin>/auth/callback`.
+
+|`… 'sheriff.client.scopes' does not hold 'openid'`
+|Add `openid` to the scopes.
+
+|`… needs a client secret but 'sheriff.client.client-secret' is not set`
+|Set the secret, or choose `private_key_jwt` with `sheriff.bff.private-key-jwt.key-file`.
+
+|`… is tls_client_auth, which the BFF extension does not offer`
+|Use `client_secret_basic`, `client_secret_post` or `private_key_jwt`.
+
+|`'sheriff.bff.session-cookie.name' must start with '__Host-' …`
+|Keep the prefix. The name also must not be `__Host-sheriff-login`.
+
+|`… must be 'lax' or 'strict'`
+|`SameSite=None` is not offered.
+
+|`… is not a usable path`
+|`sheriff.bff.root-path` and `sheriff.bff.session-info.path` are absolute paths without a trailing
+slash.
+
+|`… cannot be read as the type the key expects`
+|A duration is an ISO-8601 value such as `PT5M`, a bound is a whole number, a switch is `true` or
+`false`.
+
+|`… must be an absolute https URI …`
+|`sheriff.bff.logout.post-logout-redirect-uri`, as registered at the identity provider.
+|===
+
+The identity provider is not contacted at the start. A wrong issuer or an unreachable provider shows at
+the first login, as `502` with the problem type `idp-communication`.
+
+== Using the session module without the Quarkus extension
+
+`token-sheriff-session` is framework-neutral and has no dependency on Quarkus, CDI or an HTTP server.
+An application on another stack uses it directly and writes the edge itself.
+
+. Depend on `token-sheriff-session`. It brings the client engine.
+. Build the engine's `TokenLifecycleManager`, a `ServerSessionBinding` over it, and a
+  `ServerSessionCookieBinding` over that. The module's
+  xref:../../token-sheriff-session/README.adoc[README] shows the three lines.
+. Run the login with the engine's `AuthorizationCodeFlow`, build a `SessionRecord` from the validated
+  ID token, and call `bind`. Add the `Set-Cookie` headers it returns to your response.
+. On each request call `resolve` with the `Cookie` header, and `recordAccess` when the request is a use
+  of the session.
+. End a session with `SessionLogout`, and add the clearing `Set-Cookie` headers.
+
+What the extension does and the module does not, and so becomes your work: the HTTP endpoints, the
+pending-login store and its cookie, the anti-CSRF check, the challenge of a request without a session,
+the mapping to your framework's identity, the periodic sweep of expired sessions, and the wiring of the
+listeners. The xref:../session/architecture.adoc[Session Architecture] describes the seams, the
+xref:../session/threat-model.adoc[Session Threat Model] what each of these parts defends against.
+
+== See also
+
+* xref:requirements.adoc[BFF Requirements]
+* xref:architecture.adoc[BFF Architecture]
+* xref:threat-model.adoc[BFF Threat Model]
+* xref:../../token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[BFF Configuration Reference]
+* xref:../../token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[Client Configuration Reference]
+* xref:../../token-sheriff-session/README.adoc[token-sheriff-session]
+* xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]

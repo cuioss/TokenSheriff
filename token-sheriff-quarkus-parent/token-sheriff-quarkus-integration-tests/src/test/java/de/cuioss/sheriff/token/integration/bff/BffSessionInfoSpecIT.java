@@ -31,6 +31,7 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -57,7 +58,9 @@ class BffSessionInfoSpecIT extends BaseIntegrationTest {
                 () -> assertEquals(401, answer.statusCode()),
                 () -> assertTrue(answer.contentType().startsWith(BffBrowser.PROBLEM_JSON),
                         "got " + answer.contentType()),
-                () -> assertTrue(answer.jsonPath().getString("type").endsWith("/no-session")),
+                () -> assertEquals(401, answer.jsonPath().getInt("status")),
+                () -> assertNull(answer.jsonPath().get("login"),
+                        "the view is read by a script: it is told the state, not where to navigate"),
                 () -> assertEquals("no-store", answer.getHeader("Cache-Control")));
     }
 

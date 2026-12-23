@@ -57,9 +57,14 @@ final class BffBrowser {
     /** The origin of the application, as a browser states it: the origin of the client's redirect URI. */
     static final String ORIGIN = "https://localhost:" + System.getProperty("test.https.port", "10443");
 
+    /** The public origin of Keycloak, which the test JVM reaches through the host port mapping. */
+    static final String PROVIDER_ORIGIN = "https://localhost:1443";
+
     /** The public address of the realm's authorization endpoint. */
     static final String AUTHORIZATION_ENDPOINT =
-            "https://localhost:1443/realms/integration/protocol/openid-connect/auth";
+            PROVIDER_ORIGIN + "/realms/integration/protocol/openid-connect/auth";
+
+    private static final int MAX_PROVIDER_HOPS = 5;
 
     static final String USERNAME = "bff-user";
     static final String PASSWORD = "bff-password";
@@ -118,7 +123,18 @@ final class BffBrowser {
      * @return the answer of the login start
      */
     Response startLogin(@Nullable String returnAddress) {
-        return get(returnAddress == null ? LOGIN_PATH : LOGIN_PATH + "?return=" + encode(returnAddress));
+        return startLogin(returnAddress, Map.of());
+    }
+
+    /**
+     * Starts a login with request headers of its own.
+     *
+     * @param returnAddress the address to return to, not encoded; {@code null} for none
+     * @param headers       the request headers, by name
+     * @return the answer of the login start
+     */
+    Response startLogin(@Nullable String returnAddress, Map<String, String> headers) {
+        return get(returnAddress == null ? LOGIN_PATH : LOGIN_PATH + "?return=" + encode(returnAddress), headers);
     }
 
     /**
@@ -144,15 +160,34 @@ final class BffBrowser {
         assertNotNull(authorizationUrl, "the application must name the authorization request");
         assertTrue(authorizationUrl.startsWith(AUTHORIZATION_ENDPOINT),
                 "the browser must be sent to the realm's public authorization endpoint");
-        Response answer = remember(provider().header("Accept", "text/html").get(authorizationUrl), providerCookies);
+        Response answer = atProvider(authorizationUrl);
         if (answer.statusCode() == 200) {
-            answer = submitCredentials(answer);
+            answer = withinProvider(submitCredentials(answer));
         }
         assertEquals(302, answer.statusCode(), "Keycloak must redirect back to the application");
         String callback = answer.getHeader(LOCATION);
         assertTrue(callback.startsWith(ORIGIN + CALLBACK_PATH + "?"),
-                "Keycloak must redirect to the registered redirect URI");
+                "Keycloak must redirect to the registered redirect URI, got " + callback);
         return callback.substring(ORIGIN.length());
+    }
+
+    /** A page of Keycloak, reached through the redirects Keycloak makes within its own origin. */
+    private Response atProvider(String url) {
+        return withinProvider(remember(provider().header("Accept", "text/html").get(url), providerCookies));
+    }
+
+    /**
+     * Follows the redirects Keycloak makes within its own origin, as the one from the authorization
+     * endpoint to its login page, and stops at a page or at a redirect that leaves Keycloak.
+     */
+    private Response withinProvider(Response first) {
+        Response answer = first;
+        for (int hop = 0; hop < MAX_PROVIDER_HOPS && answer.statusCode() == 302
+                && answer.getHeader(LOCATION).startsWith(PROVIDER_ORIGIN + "/"); hop++) {
+            answer = remember(provider().header("Accept", "text/html").get(answer.getHeader(LOCATION)),
+                    providerCookies);
+        }
+        return answer;
     }
 
     /**
@@ -161,16 +196,16 @@ final class BffBrowser {
      *         once on a session it holds
      */
     boolean asksForCredentialsAt(String authorizationUrl) {
-        return remember(provider().header("Accept", "text/html").get(authorizationUrl), providerCookies)
-                .statusCode() == 200;
+        return atProvider(authorizationUrl).statusCode() == 200;
     }
 
     /**
      * @param url an address at Keycloak
-     * @return the answer, with Keycloak's cookies of this browser
+     * @return the answer, with Keycloak's cookies of this browser: a page of Keycloak or the redirect
+     *         that leaves it
      */
     Response getAtProvider(String url) {
-        return remember(provider().get(url), providerCookies);
+        return atProvider(url);
     }
 
     private Response submitCredentials(Response loginPage) {
