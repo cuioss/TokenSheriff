@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-07",
+  "slug": "session-step-up-and-binding-seam",
+  "workstream": "WS-03",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "07-session-step-up-and-binding-seam",
+  "pr": "#1022",
+  "landing": "landings/PLAN-07.md",
+  "seq": 7
+}

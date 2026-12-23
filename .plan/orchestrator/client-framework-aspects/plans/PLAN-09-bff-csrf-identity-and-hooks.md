@@ -78,7 +78,7 @@ filter has no example in either consumer: neither uses `SecurityIdentity`.
 
 **Done when:**
 
-- `./mvnw verify` is green across the reactor.
+- `verify` is green across the reactor, run through the build skill.
 - BFF-4 to BFF-7 are covered by tests that fail at the PLAN-08 merge commit.
 - A refused request provably does not move the idle deadline (a test).
 - The pull request's open Sonar read at the head lists zero new-code issues and zero hotspots left to
@@ -129,7 +129,7 @@ filter has no example in either consumer: neither uses `SecurityIdentity`.
 ## Hand-Off Command
 
 ```text
-/plan-marshall task="implement .plan/orchestrator/client-framework-aspects/plans/PLAN-09-bff-csrf-identity-and-hooks.md"
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/client-framework-aspects/plans/PLAN-09-bff-csrf-identity-and-hooks.md effort=high
 ```
 
 ## Write-Boundary

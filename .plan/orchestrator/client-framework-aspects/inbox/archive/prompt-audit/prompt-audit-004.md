@@ -1,0 +1,16 @@
+envelope_version=1
+sender_type=plan
+sender_id=prompt-audit
+epic=client-framework-aspects
+kind=finding
+created=2026-12-22T11:48:50Z
+
+## plan-marshall: skill descriptions narrate internals instead of saying when to use the skill
+
+Source: ad-hoc prompt-audit session of 2026-12-22 (not a plan). Audit fixes landed as PR #1020 (c26c8d85); this item was not part of it.
+
+Belongs to the plan-marshall repository, not TokenSheriff; route outward. Audited version 0.1.2311.
+
+Frontmatter descriptions of 600-720 characters in `manage-lessons`, `manage-references`, `plan-orchestrator`, `persona-module-tester` and `runbook-lane`. They load in every session.
+
+Suggested fix: state the kinds of request that should trigger the skill; move mechanics into the body. Confidence: medium.
