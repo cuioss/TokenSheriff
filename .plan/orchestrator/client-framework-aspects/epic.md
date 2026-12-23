@@ -102,6 +102,7 @@ claims did not hold.
 - **PLAN-07** shipped 2026-12-22 (#1022, `aab711a7`, `SESSION-8` to `SESSION-10`, `landings/PLAN-07.md`): the session
   module is feature-complete and WS-03 has no plan left.
 - **PLAN-08** running since 2026-12-23 (operator).
+- **PLAN-20** (WS-07, cleanup) runs beside PLAN-08; PLAN-10 waits for it.
 - **PLAN-08 to PLAN-10:** run strictly in order, for the same reason; they resolve inside
   `token-sheriff-quarkus-parent/`.
 
@@ -129,6 +130,11 @@ claims did not hold.
   stays unsplit at 6 deliverables: the operator folded them into this plan, two of the additions are documentation of
   the same subject, and the standing rule's cap is 10. The guide is read as covering the Quarkus extension and, in one
   section, the session module without it.
+- 2026-12-23 — **PLAN-20 staged (operator): the cleanup plan.** It takes PLAN-10's former deliverables 5 (session
+  module docs) and 6 (start script), plus PLAN-07 L3-1 (`max_age=0`), L3-2 (`GONE` after a step-up) and the Javadoc
+  L3-3, so the free slot beside PLAN-08 is used. PLAN-10 is back to 4 deliverables and depends on PLAN-20. The
+  operator passed a note to the running PLAN-08 session: a cross-site check on the step-up start, the `max_age=0`
+  workaround, and `job_status` on build waits.
 - 2026-11-23 — Stage everything now: A, the ADR, B and C (operator). Alternatives considered:
   "A plus the ADR now, B and C after" (recommended at the ask), and "A only". Accepted risk: B and C
   may need re-scoping once the ADR lands; the PLAN-01 annotation records that obligation.
@@ -527,8 +533,8 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
 
 - **PLAN-07 landing is incomplete on `total_tokens`** (2026-12-23, message `rb-07-session-step-up-and-binding-seam-001.md`,
   `missing_keys: total_tokens`). The `land-spec` session measures none; nothing else is missing.
-- **PLAN-07 layer-3 minors** (2026-12-23, `landings/PLAN-07.md` L3-1 to L3-4; none fixed, a spec only on the operator's
-  word). L3-1: a `max_age=0` challenge is accepted, but the default verifier has zero skew, so the re-authentication is
+- **PLAN-07 layer-3 minors** (2026-12-23, `landings/PLAN-07.md` L3-1 to L3-4). L3-1 to L3-3 are in PLAN-20
+  (operator); L3-4 is not planned. L3-1: a `max_age=0` challenge is accepted, but the default verifier has zero skew, so the re-authentication is
   refused as stale once `auth_time` is a second old. L3-2: `refreshIfDue` answers `GONE` for a session that lives under
   the handle a concurrent step-up issued. L3-3: stale `ServerSessionBinding` Javadoc on where grants are written. L3-4:
   the step-up store's time never goes back after a forward clock jump.
@@ -541,15 +547,15 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   layer 3). `scripts/start-integration-container.sh` in `token-sheriff-quarkus-integration-tests` gives only the
   retry-probe directory `chmod a+rwx`; `target/` and `target/jfr-output` get none (script read 2026-12-22). The audit
   session saw the distroless app write no `target/quarkus.log` and the JFR app restart in a loop, so
-  `verify -Pbenchmark-jfr` fails; neither was re-run here, and CI is unchecked. **Folded into PLAN-10 deliverable 6** (operator, 2026-12-22). No integration test reads the main app log, only the retry-probe log.
+  `verify -Pbenchmark-jfr` fails; neither was re-run here, and CI is unchecked. **In PLAN-20 deliverable 2** (operator, 2026-12-23). No integration test reads the main app log, only the retry-probe log.
 - **The start script prefers a leftover `:jfr` image for every later start** (2026-12-22, `prompt-audit-002`, layer 3).
   Confirmed by reading `start-integration-container.sh`: a `token-sheriff-integration-tests:jfr` image wins over
-  `:distroless` and overwrites `DOCKER_IMAGE_TAG`. No such image existed on this machine on 2026-12-22. **Folded into PLAN-10
-  deliverable 6** (operator, 2026-12-22).
+  `:distroless` and overwrites `DOCKER_IMAGE_TAG`. No such image existed on this machine on 2026-12-22. **In PLAN-20
+  deliverable 2** (operator, 2026-12-23).
 - **The start script overwrites the caller's `LOG_TARGET_DIR`** (2026-12-22, seen while specifying PLAN-10 deliverable 6,
   layer 3). `start-integration-container.sh` exports `LOG_TARGET_DIR="${PROJECT_DIR}/target"` unconditionally, so the
   `${wrk.results.dir}` that `benchmarking/benchmark-integration-wrk/pom.xml` passes has no effect. Read, not run.
-  **Folded into PLAN-10 deliverable 6** (operator, 2026-12-23).
+  **In PLAN-20 deliverable 2** (operator, 2026-12-23).
 - **External citations of "Token Sheriff's ADR-0032" now point at the wrong ADR (2026-12-08).** PLAN-17 (#978)
   took ADR-0032 for the JWKS install rule, so PLAN-01's session/BFF ADR will be ADR-0033 (all live specs, charters and
   this file re-pointed on 2026-12-08). Outside this tree the old number remains:
@@ -658,6 +664,10 @@ The `DiscoveryResolver` item is now a drift guard only: re-grounding at `cedbcc0
 checked (PLAN-16 claim verdict).
 
 ## Watches
+
+- **No staged plan refreshes tokens or sweeps expired sessions in the extension** (2026-12-23). PLAN-08 lists both as
+  not done, and neither PLAN-09 nor PLAN-10 includes them, while PLAN-10's guide asks for a token-refresh diagram.
+  PLAN-09 fits by content; asked of the operator, not yet decided.
 
 - **Engine has no hand-back of the displaced grant** (2026-12-23, PLAN-07 residue): no exchange returns it and no
   refresh takes the expected grant; four residual risks of the session threat model rest on that. No follow-up is staged.
