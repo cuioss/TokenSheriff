@@ -508,3 +508,18 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   (`ffb17f83`) and has a `Sec-Fetch-Site: same-origin` check on the step-up start; verify both at the landing.
 - **The expired-session sweep ships with PLAN-08** (2026-12-23): seen on its branch, not merged. Verify at the landing; if it
   is missing, PLAN-09 needs it. Token refresh is PLAN-09 deliverable 6.
+
+## PLAN-08 minors and two watches (closed by PLAN-09, retired 2026-12-23)
+
+- **PLAN-08 minors, reported to the operator** (2026-12-23, `landings/PLAN-08.md`). **In PLAN-09 deliverable 7** (operator, 2026-12-23). L3-1: a refused
+  code or client secret answers `502`, not `400`, and the test for it (L2-2) injects an exception the engine does not throw.
+  L3-4: under `SameSite=Strict` a new login leaves the old session live. L3-5: the sweep timer is never cancelled, and no
+  test covers its scheduling (L2-1). L3-6: a logout token over 2048 characters is probably refused by Quarkus's form limit.
+  L3-7: a missing `openid` scope passes the start and fails every login. L3-8: behind an unconfigured proxy all users
+  share one pending-login bound. L3-2 (logout check) and L3-3 (no `recordAccess`) are PLAN-09 scope already.
+- **`HANDLE_RETIRED` must not clear the session cookie** (2026-12-23, PLAN-20): the new `SessionRefreshOutcome` says the
+  session lives under a newer handle. No extension code calls the refresh yet, so this binds PLAN-09
+  deliverable 6, which states it. After two re-issues in one request a live session still answers `GONE`.
+- **No release between PLAN-08 and PLAN-09** (2026-12-23): `main` holds the BFF extension without its logout check
+  (ADR-0033 Q8), and no request renews a session, so an active user is logged out after 30 minutes. PLAN-09 closes both.
+  Nothing technical stops a release cut from `main` before that. Retire when PLAN-09 lands.

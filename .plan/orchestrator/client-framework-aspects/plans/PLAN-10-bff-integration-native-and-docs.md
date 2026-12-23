@@ -9,6 +9,18 @@ workstream: WS-04
 > **Decided by the operator (2026-12-23).** The suite below stays as wide as it is, and this plan amends ADR-0033's
 > binding CI mitigation, which allowed only the BFF login integration test (deliverable 5).
 > The integration-test stack is one per machine: do not run it beside another plan that starts the stack.
+>
+> **Re-grounded on the merged PLAN-08 and PLAN-09 (`ea419013`, 2026-12-23).** What the code there means for this plan:
+> - `doc/bff/` holds the requirements, architecture and threat model. `doc/README.adoc` says that the integration tests, the
+>   native build and the user guide are not written yet: correct that sentence.
+> - The configuration reference is a `quarkus-config-doc.adoc` in the extension module, as the client extension has one.
+> - `ClientEngine.redeem` with a real token response, and a refresh against a real provider, are proven nowhere before this
+>   plan's integration tests.
+> - The guide has to say: a permission on `/*` needs a `permit` rule for the extension's paths; behind a proxy
+>   `quarkus.http.proxy.*` must be set; one login at a time per browser; with several replicas a back-channel logout reaches
+>   one of them only; DPoP-bound sessions are not refreshed; a role-policy `403` counts as access.
+> - Known defect, not in scope unless a deliverable below names it: the `401` of a REST endpoint protected by
+>   `@Authenticated` or `@RolesAllowed` has no body (`landings/PLAN-09.md` L3-1). Do not assert that as intended behaviour.
 
 ## Objective
 
@@ -111,18 +123,19 @@ step how to integrate the layer: the configuration, the hooks, and what the appl
 ## Claim Labels
 
 - OBSERVED: the integration-test module and an e2e Playwright module exist under the quarkus parent — read at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/` and `token-sheriff-quarkus-parent/e-2-e-playwright/` § directory listing (orchestrator ls 2026-11-23).
-  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: quarkus-parent integration-tests and e-2-e-playwright modules
+  - verdict: corroborated | checked_at: ea419013 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: quarkus-parent holds the integration-tests and e-2-e-playwright modules
 - OBSERVED: Audit Notary's ITs against Keycloak cover cookie flags, logout, CSRF and the return address — read at `Audit-Notary/integration-tests/src/test/java/` § `WebLoginIT`, `LogoutIT`, `CsrfIT`, `ReturnAddressIT` (leaf report). They are the model for the flows, not code to copy.
-  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Audit-Notary WebLoginIT LogoutIT CsrfIT ReturnAddressIT
+  - verdict: corroborated | checked_at: ea419013 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: Audit-Notary WebLoginIT LogoutIT CsrfIT ReturnAddressIT present in the local checkout
 - HYPOTHESIS: the integration tests already run a Keycloak realm that can be extended with a back-channel logout client and an `acr` level — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/` § the realm import file (verify-at-outline).
-  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Keycloak realm files exist without acr map or backchannel url
+  - verdict: corroborated | checked_at: ea419013 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: four Keycloak realm files; none has an acr.loa.map; the back-channel client is created by KeycloakAdminSupport
 - HYPOTHESIS: the integration-test application is already built natively in CI — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/pom.xml` § native profile (verify-at-outline).
-  - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: integration-tests workflow builds native
+  - verdict: corroborated | checked_at: ea419013 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: integration-tests pom distroless profile builds native in a container; merge-group integration run passed on PR 1040
 
 ## Expected Surface
 
 - OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/`
-- HYPOTHESIS: `doc/bff/` — documentation set (verify-at-outline)
+- OBSERVED: `doc/bff/`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/` — the configuration reference (deliverable 4)
 - OBSERVED: `doc/README.adoc`
 - OBSERVED: `doc/resources/diagrams/` — where the repository keeps its SVG diagrams
 - HYPOTHESIS: `token-sheriff-session/README.adoc` — created by PLAN-20

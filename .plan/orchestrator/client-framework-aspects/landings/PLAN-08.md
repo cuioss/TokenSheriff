@@ -114,7 +114,8 @@ re-read: the missing reservation in `PendingAuthorizationStore` and Sonar S5738.
 
 ## Minors kept here (no deliverable)
 
-All of the findings above stay here until the operator decides otherwise; L3-2 and L3-3 are already PLAN-09 scope.
+PLAN-09 carries L3-2 and L3-3 (BFF-4, BFF-5) and, by operator decision, L3-1, L3-4 to L3-8, L2-1 and L2-2. The rest
+stay here.
 
 ## Metrics and Anomalies
 
@@ -147,6 +148,6 @@ All of the findings above stay here until the operator decides otherwise; L3-2 a
 
 Profile `default`: nothing becomes a spec without the operator's word.
 
-- L3-1, L3-4 to L3-8, L2-1 and L2-2: Open Defect in `epic.md`, reported to the operator, proposed for PLAN-09.
+- L3-1, L3-4 to L3-8, L2-1 and L2-2: in PLAN-09 deliverable 7 (operator, 2026-12-23).
 - No release between PLAN-08 and PLAN-09: Watch.
 - The run's findings against the session and client modules: Open Defect in `epic.md`.
