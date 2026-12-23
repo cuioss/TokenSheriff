@@ -1,0 +1,161 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.bff.quarkus;
+
+import de.cuioss.tools.logging.LogRecord;
+import de.cuioss.tools.logging.LogRecordModel;
+import lombok.experimental.UtilityClass;
+
+/**
+ * DSL-style {@link LogRecord} catalogue of the Token-Sheriff BFF extension.
+ * <p>
+ * Structured {@code INFO} / {@code WARN} / {@code ERROR} messages carry the {@code TokenSheriffBff} prefix
+ * and a stable numeric identifier inside the prefix's per-severity range (INFO 1-99, WARN 100-199, ERROR
+ * 200-299). No message takes a token, a session handle, a cookie value, a {@code state} or a query string as
+ * an argument: the arguments are configured paths, the issuer, counts, and the fixed names of a reason or
+ * an exception type.
+ *
+ * @since 1.0
+ */
+@UtilityClass
+public final class BffLogMessages {
+
+    private static final String PREFIX = "TokenSheriffBff";
+
+    /**
+     * Info-level messages (INFO range 1-99).
+     */
+    @UtilityClass
+    public static final class INFO {
+
+        /** Logged once when the endpoints are registered. */
+        public static final LogRecord ENDPOINTS_REGISTERED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(1)
+                .template("BFF endpoints registered under '%s', session-info at '%s', session cookie SameSite=%s")
+                .build();
+
+        /** Logged when a login ended with a new session. */
+        public static final LogRecord LOGIN_COMPLETED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(2)
+                .template("Login completed for issuer '%s'")
+                .build();
+
+        /** Logged when an RP-initiated logout ended; the argument says whether an end-session redirect was built. */
+        public static final LogRecord LOGOUT_COMPLETED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(3)
+                .template("Logout completed, end-session redirect built: %s")
+                .build();
+
+        /** Logged when an accepted back-channel logout token ended sessions. */
+        public static final LogRecord BACK_CHANNEL_LOGOUT_COMPLETED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(4)
+                .template("Back-channel logout ended %s session(s)")
+                .build();
+
+        /** Logged when a step-up was written into its session. */
+        public static final LogRecord STEP_UP_COMPLETED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(5)
+                .template("Step-up completed")
+                .build();
+    }
+
+    /**
+     * Warn-level messages (WARN range 100-199).
+     */
+    @UtilityClass
+    public static final class WARN {
+
+        /** Logged when a callback could not complete a login; the argument is a fixed reason. */
+        public static final LogRecord LOGIN_REFUSED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(100)
+                .template("Login refused: %s")
+                .build();
+
+        /** Logged when a store's bound refused a login or a step-up; the argument names the store. */
+        public static final LogRecord CAPACITY_REACHED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(101)
+                .template("Request refused with 503: the %s is at its bound")
+                .build();
+
+        /**
+         * Logged when the identity provider could not be used; the arguments are the operation and the type of
+         * the failure, never its message.
+         */
+        public static final LogRecord PROVIDER_UNUSABLE = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(102)
+                .template("Identity provider unusable during %s: %s")
+                .build();
+
+        /** Logged when a back-channel logout token was refused; the argument is the check it failed. */
+        public static final LogRecord BACK_CHANNEL_LOGOUT_REFUSED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(103)
+                .template("Back-channel logout token refused by check %s")
+                .build();
+
+        /**
+         * Logged when a logout could only end the session locally, because the provider's metadata was not
+         * available: no token was revoked and no end-session redirect built.
+         */
+        public static final LogRecord LOGOUT_LOCAL_ONLY = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(104)
+                .template("Logout ended the session locally only, nothing revoked: %s")
+                .build();
+
+        /** Logged when a step-up could not be started or completed; the argument is a fixed reason. */
+        public static final LogRecord STEP_UP_REFUSED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(105)
+                .template("Step-up refused: %s")
+                .build();
+    }
+
+    /**
+     * Error-level messages (ERROR range 200-299).
+     */
+    @UtilityClass
+    public static final class ERROR {
+
+        /**
+         * Logged when a logout could not clear the tokens of the session it ended; the argument is the type
+         * of the failure.
+         */
+        public static final LogRecord LOGOUT_FAILED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(200)
+                .template("Logout failed while the session's tokens were cleared: %s")
+                .build();
+
+        /**
+         * Logged when an endpoint ended with a failure no rule of the extension answers; the arguments are
+         * the request's path and the type of the failure.
+         */
+        public static final LogRecord UNEXPECTED_FAILURE = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(201)
+                .template("Request to '%s' failed unexpectedly: %s")
+                .build();
+    }
+}

@@ -1,0 +1,185 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.bff.quarkus;
+
+import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
+import org.jspecify.annotations.Nullable;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * The pending-login cookie ({@code BFF-2}): what ties the browser that started a login to the callback that
+ * completes it.
+ * <p>
+ * The cookie is {@code __Host-}, {@code HttpOnly}, {@code Secure}, {@code Path=/} and {@code SameSite=Lax} —
+ * {@code Lax} and not {@code Strict}, because it must arrive on the top-level navigation the identity
+ * provider's redirect causes. It lives as long as the pending-login store keeps the login, and it is cleared
+ * by the callback that uses it. Its value holds four fields:
+ * <ul>
+ *   <li>the <em>reference</em> the pending-login store returned for the login;</li>
+ *   <li>the <em>browser binding</em>, a random value the store releases the login for only when it is
+ *       presented again ({@code CLIENT-37}) — a callback from a browser that does not hold it is
+ *       refused;</li>
+ *   <li>a SHA-256 digest of the login's {@code state}. The callback compares it with the {@code state} it
+ *       was called with <em>before</em> it asks the store, so a callback forged with another {@code state}
+ *       — a cross-site link, for one — does not use up the login the user has in progress;</li>
+ *   <li>the address to return to after the login. It is checked when the cookie is written and again when
+ *       it is read ({@link ReturnAddresses}), so a value changed in the browser still names a path of this
+ *       origin.</li>
+ * </ul>
+ * The cookie is not signed: the store accepts a reference only with its binding, and every other field is
+ * checked on use. Nothing in it is a credential of the identity provider.
+ *
+ * @param reference     the pending-login store's reference
+ * @param binding       the browser-binding value
+ * @param stateDigest   the digest of the login's {@code state}, base64url
+ * @param returnAddress the address to return to
+ * @since 1.0
+ */
+record PendingLoginCookie(String reference, String binding, String stateDigest, String returnAddress) {
+
+    /** The cookie's name. */
+    static final String NAME = BffRuntimeConfig.PENDING_LOGIN_COOKIE_NAME;
+
+    /** The attributes of every value of the cookie, the clearing one included. */
+    static final String ATTRIBUTES = "; Path=/; Secure; HttpOnly; SameSite=Lax";
+
+    /** The longest value that is read; a longer one names no login. */
+    static final int MAX_VALUE_LENGTH = 2_048;
+
+    private static final int BINDING_BYTES = 32;
+    private static final int FIELDS = 4;
+    private static final String SEPARATOR = ".";
+    private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
+    private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
+
+    /**
+     * @throws NullPointerException if a component is {@code null}
+     */
+    PendingLoginCookie {
+        Objects.requireNonNull(reference, "reference must not be null");
+        Objects.requireNonNull(binding, "binding must not be null");
+        Objects.requireNonNull(stateDigest, "stateDigest must not be null");
+        Objects.requireNonNull(returnAddress, "returnAddress must not be null");
+    }
+
+    /**
+     * @param random the source of the value; the caller holds it per instance, never in a static field
+     * @return a fresh browser-binding value of 256 random bits, base64url
+     */
+    static String newBinding(SecureRandom random) {
+        byte[] bytes = new byte[BINDING_BYTES];
+        random.nextBytes(bytes);
+        return ENCODER.encodeToString(bytes);
+    }
+
+    /**
+     * @param state the {@code state} of an authorization request
+     * @return its SHA-256 digest, base64url
+     */
+    static String digestOf(String state) {
+        try {
+            return ENCODER.encodeToString(
+                    MessageDigest.getInstance("SHA-256").digest(state.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available", e);
+        }
+    }
+
+    /**
+     * Reads the cookie from a request. The header is split at each {@code ;}; a header that carries the name
+     * more than once names no login, and neither does a value that does not hold the four fields.
+     *
+     * @param cookieHeader the raw {@code Cookie} header, may be absent
+     * @return the cookie, or empty; nothing is thrown for what a browser sent
+     */
+    static Optional<PendingLoginCookie> read(@Nullable String cookieHeader) {
+        if (cookieHeader == null) {
+            return Optional.empty();
+        }
+        String found = null;
+        for (String pair : cookieHeader.split(";")) {
+            int separator = pair.indexOf('=');
+            if (separator > 0 && NAME.equals(pair.substring(0, separator).strip())) {
+                if (found != null) {
+                    return Optional.empty();
+                }
+                found = pair.substring(separator + 1).strip();
+            }
+        }
+        return found == null ? Optional.empty() : decode(found);
+    }
+
+    private static Optional<PendingLoginCookie> decode(String value) {
+        if (value.length() > MAX_VALUE_LENGTH) {
+            return Optional.empty();
+        }
+        String[] fields = value.split("\\.", -1);
+        if (fields.length != FIELDS || fields[0].isEmpty() || fields[1].isEmpty() || fields[2].isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            String returnAddress = new String(DECODER.decode(fields[3]), StandardCharsets.UTF_8);
+            return Optional.of(new PendingLoginCookie(fields[0], fields[1], fields[2],
+                    ReturnAddresses.checked(returnAddress)));
+        } catch (IllegalArgumentException _) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * @param state the {@code state} a callback was called with, may be absent
+     * @return whether it is the {@code state} of the login this cookie belongs to; compared in constant time
+     */
+    boolean belongsTo(@Nullable String state) {
+        return state != null && MessageDigest.isEqual(stateDigest.getBytes(StandardCharsets.UTF_8),
+                digestOf(state).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * @param lifetime how long the pending-login store keeps the login
+     * @return the {@code Set-Cookie} value that sets this cookie for that time
+     */
+    String setCookieHeader(Duration lifetime) {
+        String value = String.join(SEPARATOR, reference, binding, stateDigest,
+                ENCODER.encodeToString(ReturnAddresses.checked(returnAddress).getBytes(StandardCharsets.UTF_8)));
+        return NAME + "=" + value + "; Max-Age=" + lifetime.toSeconds() + ATTRIBUTES;
+    }
+
+    /**
+     * @return the {@code Set-Cookie} value that clears the cookie
+     */
+    static String clearingSetCookieHeader() {
+        return NAME + "=; Max-Age=0" + ATTRIBUTES;
+    }
+
+    /**
+     * Names no field: reference and binding together release a pending login.
+     *
+     * @return a representation without any value of the cookie
+     */
+    @Override
+    public String toString() {
+        return "PendingLoginCookie[redacted]";
+    }
+}

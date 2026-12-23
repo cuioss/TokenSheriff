@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>de.cuioss.sheriff.token</groupId>
+        <artifactId>token-sheriff-quarkus-parent</artifactId>
+        <version>0.9.11-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>token-sheriff-bff-quarkus</artifactId>
+    <packaging>jar</packaging>
+    <name>Token-Sheriff BFF Quarkus Integration - Runtime</name>
+    <description>Runtime module of the opt-in Quarkus extension for the backend-for-frontend layer
+        (ADR-0033): the browser-facing login, callback, logout, back-channel logout, step-up and
+        session-info endpoints, their hardened cookies and the sheriff.bff configuration, on top of
+        token-sheriff-session and the Token-Sheriff client extension.
+    </description>
+
+    <properties>
+        <maven.jar.plugin.automatic.module.name>de.cuioss.sheriff.token.bff.quarkus</maven.jar.plugin.automatic.module.name>
+    </properties>
+
+    <dependencies>
+        <!-- The framework-neutral session layer whose lifecycle this extension binds to HTTP -->
+        <dependency>
+            <groupId>de.cuioss.sheriff.token</groupId>
+            <artifactId>token-sheriff-session</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- The client extension: the engine beans (configuration, discovery, bridges, token lifecycle) -->
+        <dependency>
+            <groupId>de.cuioss.sheriff.token</groupId>
+            <artifactId>token-sheriff-client-quarkus</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- The HTTP layer the endpoints are registered on as routes. Already part of the reactor
+             through token-sheriff-validation-quarkus; declared because this module uses it directly. -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-vertx-http</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-params</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Test data generators. -->
+        <dependency>
+            <groupId>de.cuioss.test</groupId>
+            <artifactId>cui-test-generator</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- ArchUnit: the extension uses published engine and session packages only (ADR-0033 Q12) -->
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>io.quarkus</groupId>
+                <artifactId>quarkus-extension-maven-plugin</artifactId>
+                <version>${version.quarkus}</version>
+                <executions>
+                    <execution>
+                        <phase>compile</phase>
+                        <goals>
+                            <goal>extension-descriptor</goal>
+                        </goals>
+                        <configuration>
+                            <deployment>${project.groupId}:token-sheriff-bff-quarkus-deployment:${project.version}</deployment>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.quarkus</groupId>
+                            <artifactId>quarkus-extension-processor</artifactId>
+                        </path>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <!-- BFF edge coverage gate (ADR-0003), bound to the always-active lane (NOT a profile) for the
+                 same reason as the session-lifecycle gate of token-sheriff-session: the CI Maven lane is
+                 an external reusable workflow that this repository cannot hand a -P flag. prepare-agent
+                 and report carry the execution ids of the coverage profile of the parent, so the
+                 profile merges into them instead of attaching a second agent.
+
+                 element=CLASS over the classes that decide what a browser is answered: the endpoints,
+                 the routes, the cookies, the return-address check, the configuration check and the
+                 wiring. The include entries are dotted FQCNs (a nested class is Outer.Nested); a
+                 misspelled entry is NOT an error, jacoco never evaluates a limit for it. Every edit to
+                 the list is discharged by a negative control as token-sheriff-session/pom.xml
+                 describes: disable the tests of the listed class, run `clean verify`, see RED. -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/site/jacoco</outputDirectory>
+                            <formats>
+                                <format>XML</format>
+                                <format>HTML</format>
+                            </formats>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>bff-edge-coverage-check</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <rule>
+                                    <element>CLASS</element>
+                                    <includes>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.BffEndpoints</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.BffRoutes</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.BffRouteRegistrar</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.BffRequest</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.BffResponse</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.BffResponse.Builder</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.BffProblem</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.PendingLoginCookie</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.ReturnAddresses</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.LoginRecords</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.SourceKeys</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.JsonWriter</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.ClientEngine</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.TokenSheriffBffProducer</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.config.BffConfigMapper</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.80</minimum>
+                                        </limit>
+                                        <limit>
+                                            <counter>INSTRUCTION</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.90</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

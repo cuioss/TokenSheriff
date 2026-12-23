@@ -1,0 +1,90 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.bff.quarkus.deployment;
+
+import de.cuioss.sheriff.token.bff.quarkus.BffEndpoints;
+import de.cuioss.sheriff.token.bff.quarkus.BffRouteRegistrar;
+import de.cuioss.sheriff.token.bff.quarkus.TokenSheriffBffProducer;
+import de.cuioss.test.juli.LogAsserts;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
+import io.quarkus.deployment.annotations.BuildStep;
+import io.quarkus.deployment.builditem.FeatureBuildItem;
+import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
+import io.quarkus.deployment.builditem.nativeimage.RuntimeInitializedClassBuildItem;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The build steps of the BFF extension, called as plain methods: the feature, the beans the runtime jar
+ * contributes, and the native-image registration of the extension's own classes ({@code BFF-8}).
+ */
+@EnableTestLogger
+@DisplayName("TokenSheriffBffProcessor build steps")
+class TokenSheriffBffProcessorTest {
+
+    private final TokenSheriffBffProcessor processor = new TokenSheriffBffProcessor();
+
+    @Test
+    @DisplayName("registers the token-sheriff-bff feature")
+    void shouldRegisterFeature() {
+        FeatureBuildItem feature = processor.feature();
+
+        assertEquals("token-sheriff-bff", feature.getName());
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO,
+                "TokenSheriffBff_Q_D-1: Token-Sheriff BFF feature registered");
+    }
+
+    @Test
+    @DisplayName("contributes the producer and the route registrar as beans")
+    void shouldContributeBeans() {
+        AdditionalBeanBuildItem beans = processor.additionalBeans();
+
+        assertEquals(Set.of(TokenSheriffBffProducer.class.getName(), BffRouteRegistrar.class.getName()),
+                Set.copyOf(beans.getBeanClasses()));
+    }
+
+    @Test
+    @DisplayName("initialises the class that holds the extension's SecureRandom at run time in a native image")
+    void shouldInitialiseEndpointsAtRunTime() {
+        RuntimeInitializedClassBuildItem item = processor.runtimeInitializedClasses();
+
+        assertEquals(BffEndpoints.class.getName(), item.getClassName());
+    }
+
+    @Test
+    @DisplayName("declares exactly these build steps, and none that registers a class for reflection")
+    void shouldDeclareBuildSteps() {
+        List<Method> buildSteps = Arrays.stream(TokenSheriffBffProcessor.class.getDeclaredMethods())
+                .filter(method -> method.isAnnotationPresent(BuildStep.class)).toList();
+
+        assertEquals(Set.of("feature", "additionalBeans", "runtimeInitializedClasses"),
+                buildSteps.stream().map(Method::getName).collect(Collectors.toSet()),
+                "a method without @BuildStep is never invoked by Quarkus");
+        assertTrue(buildSteps.stream().noneMatch(method -> method.getReturnType() == ReflectiveClassBuildItem.class),
+                "the extension reads none of its own types reflectively; the engine's are the client jar's");
+    }
+}

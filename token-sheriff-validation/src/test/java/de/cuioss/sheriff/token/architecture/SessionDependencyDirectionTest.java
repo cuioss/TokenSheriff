@@ -23,12 +23,12 @@ import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /**
- * Enforces the dependency direction between the session module and the layers below it
- * (ADR-0033 Q12).
+ * Enforces the dependency direction between the session module, the BFF extension above it and the
+ * layers below them (ADR-0033 Q12).
  * <p>
- * {@code token-sheriff-session} depends on validation and the commons base layer; neither of them may
- * depend on the session packages. The client engine carries the same rule in its own
- * {@code ClientArchitectureTest}.
+ * {@code token-sheriff-session} depends on validation and the commons base layer, and the BFF extension
+ * depends on the session module; neither validation nor commons may depend on the session or the BFF
+ * packages. The client engine carries the same rules in its own {@code ClientArchitectureTest}.
  */
 @AnalyzeClasses(packages = "de.cuioss.sheriff.token", importOptions = ImportOption.DoNotIncludeTests.class)
 class SessionDependencyDirectionTest {
@@ -45,4 +45,11 @@ class SessionDependencyDirectionTest {
             .should().dependOnClassesThat().resideInAPackage("de.cuioss.sheriff.token.session..")
             .because("the commons base layer depends on nothing above it, the session layer included"
                     + " (doc/commons/architecture.adoc)");
+
+    @ArchTest
+    static final ArchRule validation_and_commons_never_depend_on_bff = noClasses()
+            .that().resideInAnyPackage("de.cuioss.sheriff.token.validation..", "de.cuioss.sheriff.token.commons..")
+            .should().dependOnClassesThat().resideInAPackage("de.cuioss.sheriff.token.bff..")
+            .because("the BFF extension is the top layer: it depends on the session module and the engine,"
+                    + " never the reverse (ADR-0033 Q12)");
 }

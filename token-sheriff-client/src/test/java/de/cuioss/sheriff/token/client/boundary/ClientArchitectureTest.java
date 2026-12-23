@@ -65,6 +65,12 @@ class ClientArchitectureTest {
             .because("the session layer depends on the engine, never the reverse (ADR-0033 Q12)");
 
     @ArchTest
+    static final ArchRule engine_never_depends_on_bff = noClasses()
+            .that().resideInAPackage("de.cuioss.sheriff.token.client..")
+            .should().dependOnClassesThat().resideInAPackage("de.cuioss.sheriff.token.bff..")
+            .because("the BFF extension depends on the engine, never the reverse (ADR-0033 Q12)");
+
+    @ArchTest
     static final ArchRule client_slices_are_free_of_cycles = slices()
             .matching("de.cuioss.sheriff.token.client.(*)..")
             .should().beFreeOfCycles();

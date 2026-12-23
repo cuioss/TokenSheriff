@@ -85,6 +85,17 @@
                 <artifactId>token-sheriff-client-quarkus</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- Opt-in backend-for-frontend extension above the session layer (ADR-0033): a consumer
+                 receives it only by depending on it explicitly. Every module of this reactor, this one
+                 included, is released with the reactor's one version, and this BOM manages them all at
+                 that version (ADR-0033 Q12). Only the runtime artifact is managed: a Quarkus
+                 application depends on it, and the build resolves its deployment artifact from the
+                 extension descriptor. -->
+            <dependency>
+                <groupId>de.cuioss.sheriff.token</groupId>
+                <artifactId>token-sheriff-bff-quarkus</artifactId>
+                <version>${project.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 </project>

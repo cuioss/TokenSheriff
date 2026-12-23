@@ -1,0 +1,396 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.bff.quarkus;
+
+import de.cuioss.sheriff.token.bff.quarkus.config.BffConfigMapper;
+import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
+import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings;
+import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
+import de.cuioss.sheriff.token.client.auth.PemKeyPairLoader;
+import de.cuioss.sheriff.token.client.auth.PrivateKeyJwtAuth;
+import de.cuioss.sheriff.token.client.config.ClientConfiguration;
+import de.cuioss.sheriff.token.client.discovery.CachingDiscoveryResolver;
+import de.cuioss.sheriff.token.client.discovery.DiscoveryResolver;
+import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
+import de.cuioss.sheriff.token.client.dpop.DpopProofGenerator;
+import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
+import de.cuioss.sheriff.token.client.flow.AuthorizationCodeFlow;
+import de.cuioss.sheriff.token.client.flow.IssValidator;
+import de.cuioss.sheriff.token.client.flow.StepUpResultVerifier;
+import de.cuioss.sheriff.token.client.flow.TokenEndpointClient;
+import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
+import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
+import de.cuioss.sheriff.token.client.logout.BackChannelLogoutHandler;
+import de.cuioss.sheriff.token.client.logout.EndSessionFlow;
+import de.cuioss.sheriff.token.client.logout.LogoutStep;
+import de.cuioss.sheriff.token.client.logout.PostLogoutRedirectValidator;
+import de.cuioss.sheriff.token.client.pending.InMemoryPendingAuthorizationStore;
+import de.cuioss.sheriff.token.client.pending.PendingAuthorizationStore;
+import de.cuioss.sheriff.token.client.quarkus.config.ClientConfigMapper;
+import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
+import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
+import de.cuioss.sheriff.token.session.ServerSessionBinding;
+import de.cuioss.sheriff.token.session.ServerSessionCookieBinding;
+import de.cuioss.sheriff.token.session.SessionEndedListener;
+import de.cuioss.sheriff.token.session.SessionInfoClaimSource;
+import de.cuioss.sheriff.token.session.SessionInfoView;
+import de.cuioss.sheriff.token.session.SessionLogout;
+import de.cuioss.sheriff.token.session.SessionStepUp;
+import de.cuioss.sheriff.token.validation.TokenValidator;
+import de.cuioss.sheriff.token.validation.logout.LogoutTokenValidator;
+import io.quarkus.arc.DefaultBean;
+import io.quarkus.runtime.StartupEvent;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.inject.Any;
+import jakarta.enterprise.inject.Instance;
+import jakarta.enterprise.inject.Produces;
+import jakarta.inject.Singleton;
+import org.eclipse.microprofile.config.Config;
+
+import java.security.InvalidAlgorithmParameterException;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
+import java.security.spec.ECGenParameterSpec;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.InstantSource;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Supplier;
+
+/**
+ * Assembles the BFF layer from the configuration and the beans of the client extension, and checks the
+ * {@code sheriff.bff.*} configuration when the application starts ({@code BFF-8}).
+ * <p>
+ * <strong>The check.</strong> {@link #validateConfigurationOnStartup} runs {@link BffConfigMapper#validate}
+ * on every start, whether the extension is switched on or not: an unknown key, a key whose feature is off
+ * and a limit out of range fail the start instead of being ignored. It reads the configuration only.
+ * <p>
+ * <strong>The beans.</strong> They are created only when {@code sheriff.bff.enabled} is {@code true}, when
+ * {@link BffRouteRegistrar} asks for them while the HTTP server is set up; their constructors run the
+ * remaining checks — the key file of {@code private_key_jwt} is read, for one — so those fail the start as
+ * well. All are {@link Singleton}: most of the types are final and cannot be proxied.
+ * <ul>
+ *   <li>{@link ServerSessionBinding} and {@link ServerSessionCookieBinding}: the session store of this
+ *       process and its cookie-level seam ({@code SESSION-9}). The extension ships server mode only
+ *       (ADR-0033 Q6). Every {@link SessionEndedListener} bean of the application is told of each session
+ *       that ends ({@code SESSION-7}).</li>
+ *   <li>{@link PendingAuthorizationStore}: the in-memory store of {@code CLIENT-37}, as a
+ *       {@link DefaultBean} an application can replace.</li>
+ *   <li>{@link SessionInfoView}: the session module's view, given the configured allowlist and default view
+ *       ({@code BFF-9}).</li>
+ *   <li>{@link BffEndpoints}: the endpoints.</li>
+ * </ul>
+ * <p>
+ * <strong>The opt-ins of ADR-0033 Q9.</strong> With {@code sheriff.bff.dpop.enabled} the flow is given a
+ * DPoP sender constraint over an EC P-256 key generated for this process; the key lives as long as the
+ * sessions do, which are held in this process as well. With {@code sheriff.client.auth-method=private_key_jwt}
+ * the client authenticates with an assertion signed by the key of
+ * {@code sheriff.bff.private-key-jwt.key-file}; the client extension's own {@link ClientAuthentication} bean
+ * does not offer that method and is not asked for it then.
+ * <p>
+ * <strong>Discovery.</strong> The provider's metadata is read through a {@link CachingDiscoveryResolver}: a
+ * login start is an unauthenticated request and must not cost the identity provider a discovery call each
+ * time. The cache takes the client extension's {@code sheriff.client.discovery-cache.*} settings when that
+ * cache is enabled, and a time to live of {@link #DEFAULT_DISCOVERY_TTL} otherwise.
+ *
+ * @since 1.0
+ */
+@ApplicationScoped
+public class TokenSheriffBffProducer {
+
+    /** How long the provider's metadata is reused when the client's discovery cache is not configured. */
+    static final Duration DEFAULT_DISCOVERY_TTL = Duration.ofMinutes(5);
+
+    /** The shortest time between a failed discovery and the next attempt, with the default cache. */
+    static final Duration DEFAULT_DISCOVERY_RETRY = Duration.ofSeconds(5);
+
+    private static final String DPOP_ALGORITHM = "ES256";
+    private static final String DPOP_CURVE = "secp256r1";
+
+    private final Config config;
+
+    /**
+     * @param config the application's configuration
+     */
+    public TokenSheriffBffProducer(Config config) {
+        this.config = config;
+    }
+
+    /**
+     * Checks the {@code sheriff.bff.*} configuration when the application starts.
+     *
+     * @param event the startup event
+     * @throws IllegalStateException as {@link BffConfigMapper#validate} documents
+     */
+    void validateConfigurationOnStartup(@Observes StartupEvent event) {
+        BffConfigMapper.validate(config);
+    }
+
+    /**
+     * @return the checked settings
+     * @throws IllegalStateException if the extension is not switched on, or its configuration is invalid
+     */
+    @Produces
+    @Singleton
+    public BffSettings bffSettings() {
+        if (!BffConfigMapper.isEnabled(config)) {
+            throw new IllegalStateException("The Token-Sheriff BFF extension is on the classpath but is not"
+                    + " switched on. Set '" + BffRuntimeConfig.ENABLED + "=true' to use it.");
+        }
+        return BffConfigMapper.map(config);
+    }
+
+    /**
+     * @param settings              the extension's settings
+     * @param tokenLifecycleManager the client engine's token custody
+     * @param listeners             the application's listeners for ended sessions
+     * @return the session store of this process
+     */
+    @Produces
+    @Singleton
+    public ServerSessionBinding serverSessionBinding(BffSettings settings, TokenLifecycleManager tokenLifecycleManager,
+            @Any Instance<SessionEndedListener> listeners) {
+        return new ServerSessionBinding(settings.limits().session(), tokenLifecycleManager, Clock.systemUTC(),
+                listeners.stream().toList());
+    }
+
+    /**
+     * @param settings       the extension's settings
+     * @param sessionBinding the session store
+     * @return the cookie-level seam over the session store, with the configured cookie name and
+     *         {@code SameSite} attribute
+     */
+    @Produces
+    @Singleton
+    public ServerSessionCookieBinding serverSessionCookieBinding(BffSettings settings,
+            ServerSessionBinding sessionBinding) {
+        return new ServerSessionCookieBinding(sessionBinding, settings.sessionCookie().name(),
+                settings.sessionCookie().sameSite(), Clock.systemUTC());
+    }
+
+    /**
+     * @param settings the extension's settings
+     * @return the in-memory pending-login store with the configured limits; replaced by an application's
+     *         own bean of the type
+     */
+    @Produces
+    @Singleton
+    @DefaultBean
+    public PendingAuthorizationStore pendingAuthorizationStore(BffSettings settings) {
+        return new InMemoryPendingAuthorizationStore(settings.limits().pendingLogin(), Clock.systemUTC());
+    }
+
+    /**
+     * @param settings                the extension's settings
+     * @param sessions                the cookie-level seam
+     * @param tokenValidator          the validator of the validation extension
+     * @param idTokenValidationBridge the client engine's ID-token bridge
+     * @return the session module's identity and session view over the configured allowlist and default view
+     */
+    @Produces
+    @Singleton
+    public SessionInfoView sessionInfoView(BffSettings settings, ServerSessionCookieBinding sessions,
+            TokenValidator tokenValidator, IdTokenValidationBridge idTokenValidationBridge) {
+        return new SessionInfoView(sessions, settings.sessionInfoClaims(),
+                SessionInfoClaimSource.validated(tokenValidator, idTokenValidationBridge));
+    }
+
+    /**
+     * @param settings              the extension's settings
+     * @param configuration         the client's configuration
+     * @param exchange              what the code exchange runs on
+     * @param clientAuthentication  the client extension's client authentication; asked for only when the
+     *                              client authenticates with a shared secret
+     * @return the authorization-code flow with the opt-ins of ADR-0033 Q9 applied
+     * @throws IllegalStateException if the key file of {@code private_key_jwt} is refused or does not fit
+     *                               the configured algorithm; the message names the keys, never the file's
+     *                               content
+     */
+    @Produces
+    @Singleton
+    ClientEngine.Flow engineFlow(BffSettings settings, ClientConfiguration configuration, Exchange exchange,
+            Instance<ClientAuthentication> clientAuthentication) {
+        SenderConstraint constraint = settings.flow().dpop() ? SenderConstraint.dpop(
+                new DpopProofGenerator(newProofKey(), DPOP_ALGORITHM)) : null;
+        AuthorizationCodeFlow codeFlow = new AuthorizationCodeFlow(configuration, exchange.tokenEndpointClient(),
+                exchange.tokenValidationBridge(), exchange.idTokenValidationBridge(), exchange.issValidator(),
+                constraint);
+        ClientAuthentication authentication = settings.flow().privateKeyJwtSettings()
+                .map(key -> privateKeyJwt(configuration, key))
+                .orElseGet(clientAuthentication::get);
+        return new ClientEngine.Flow(codeFlow, authentication, constraint == null ? null : constraint.binding());
+    }
+
+    /**
+     * @param tokenEndpointClient     the token-endpoint transport
+     * @param tokenValidationBridge   the access-token bridge
+     * @param idTokenValidationBridge the ID-token bridge
+     * @param issValidator            the RFC 9207 {@code iss} check
+     * @return what the code exchange runs on
+     */
+    @Produces
+    @Singleton
+    Exchange exchange(TokenEndpointClient tokenEndpointClient, TokenValidationBridge tokenValidationBridge,
+            IdTokenValidationBridge idTokenValidationBridge, IssValidator issValidator) {
+        return new Exchange(tokenEndpointClient, tokenValidationBridge, idTokenValidationBridge, issValidator);
+    }
+
+    /**
+     * @param settings         the extension's settings
+     * @param configuration    the client's configuration
+     * @param sessionBinding   the session store
+     * @param sessions         the cookie-level seam
+     * @param revocationClient the revocation transport
+     * @return what an RP-initiated logout runs on ({@code SESSION-6})
+     */
+    @Produces
+    @Singleton
+    ClientEngine.Logout engineLogout(BffSettings settings, ClientConfiguration configuration,
+            ServerSessionBinding sessionBinding, ServerSessionCookieBinding sessions,
+            RevocationClient revocationClient) {
+        String postLogoutRedirectUri = settings.logout().postLogoutRedirectUri();
+        // The validator wants one registered URI. Without a post-logout redirect URI no redirect is built
+        // and the validator is never asked, so it is given the client's redirect URI to hold.
+        String registered = postLogoutRedirectUri != null ? postLogoutRedirectUri
+                : Objects.requireNonNull(configuration.getRedirectUri(), "the redirect URI is checked at the start");
+        EndSessionFlow endSessionFlow = new EndSessionFlow(new PostLogoutRedirectValidator(Set.of(registered)),
+                configuration.isAllowInsecureHttp());
+        return new ClientEngine.Logout(sessions,
+                new SessionLogout(sessionBinding, new LogoutStep(revocationClient, endSessionFlow)),
+                postLogoutRedirectUri);
+    }
+
+    /**
+     * @param settings          the extension's settings
+     * @param configuration     the client's configuration
+     * @param discoveryResolver the client extension's discovery resolver
+     * @param flow              the authorization-code flow
+     * @param logout            what a logout runs on
+     * @param tokenValidator    the validator of the validation extension
+     * @return the engine the endpoints ask the identity provider through
+     */
+    @Produces
+    @Singleton
+    BffEngine bffEngine(BffSettings settings, ClientConfiguration configuration, DiscoveryResolver discoveryResolver,
+            ClientEngine.Flow flow, ClientEngine.Logout logout, TokenValidator tokenValidator) {
+        Supplier<ProviderMetadata> metadata = cachingResolver(discoveryResolver)::resolve;
+        return new ClientEngine(configuration, metadata, flow, logout, tokenValidator::getRawClaims, settings);
+    }
+
+    /**
+     * @param settings       the extension's settings
+     * @param configuration  the client's configuration
+     * @param engine         the engine
+     * @param stores         the stores the endpoints run on
+     * @param tokenValidator the validator of the validation extension
+     * @return the endpoints
+     */
+    @Produces
+    @Singleton
+    public BffEndpoints bffEndpoints(BffSettings settings, ClientConfiguration configuration, BffEngine engine,
+            Stores stores, TokenValidator tokenValidator) {
+        // The verifier's default allows no clock skew, which refuses a max_age of 0 as stale once the
+        // authentication is a second old; the configured allowance covers the browser's way back.
+        SessionStepUp stepUp = settings.limits().stepUpSettings()
+                .map(stepUpSettings -> new SessionStepUp(stores.sessions(), configuration.getIssuer(),
+                        engine::initiateStepUp,
+                        new StepUpResultVerifier(InstantSource.system(), stepUpSettings.allowedClockSkew()),
+                        stepUpSettings.limits(), Clock.systemUTC()))
+                .orElse(null);
+        BackChannelLogoutHandler backChannelLogout = settings.logout().backChannelSettings()
+                .map(backChannel -> new BackChannelLogoutHandler(LogoutTokenValidator.builder()
+                        .tokenValidator(tokenValidator)
+                        .expectedIssuer(configuration.getIssuer())
+                        .expectedAudience(configuration.getClientId())
+                        .freshnessWindow(backChannel.freshnessWindow())
+                        .replayGuardCapacity(backChannel.replayCapacity())
+                        .clock(Clock.systemUTC())
+                        .build()))
+                .orElse(null);
+        return new BffEndpoints(settings, new BffEndpoints.Parts(engine, stores.pendingLogins(), stores.sessions(),
+                stores.sessionInfo(), stepUp, backChannelLogout));
+    }
+
+    /**
+     * @param pendingLogins the pending-login store
+     * @param sessions      the cookie-level seam
+     * @param sessionInfo   the session-info view
+     * @return the stores the endpoints run on
+     */
+    @Produces
+    @Singleton
+    Stores stores(PendingAuthorizationStore pendingLogins, ServerSessionCookieBinding sessions,
+            SessionInfoView sessionInfo) {
+        return new Stores(pendingLogins, sessions, sessionInfo);
+    }
+
+    private CachingDiscoveryResolver cachingResolver(DiscoveryResolver discoveryResolver) {
+        return ClientConfigMapper.mapDiscoveryCache(config)
+                .map(cache -> cache.create(discoveryResolver, InstantSource.system()))
+                .orElseGet(() -> new CachingDiscoveryResolver(discoveryResolver, DEFAULT_DISCOVERY_TTL, Duration.ZERO,
+                        DEFAULT_DISCOVERY_RETRY, Duration.ZERO, InstantSource.system()));
+    }
+
+    private static ClientAuthentication privateKeyJwt(ClientConfiguration configuration,
+            BffSettings.PrivateKeyJwt key) {
+        try {
+            KeyPair keyPair = PemKeyPairLoader.load(key.keyFile());
+            // The audience is the issuer identifier, the one value every authorization server accepts.
+            return new PrivateKeyJwtAuth(configuration.getClientId(), configuration.getIssuer(), keyPair.getPrivate(),
+                    key.keyId(), key.algorithm());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("The key of private_key_jwt client authentication is not usable: "
+                    + e.getMessage() + ". Check '" + BffRuntimeConfig.PRIVATE_KEY_JWT_KEY_FILE + "' and '"
+                    + BffRuntimeConfig.PRIVATE_KEY_JWT_ALGORITHM + "'.", e);
+        }
+    }
+
+    private static KeyPair newProofKey() {
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+            generator.initialize(new ECGenParameterSpec(DPOP_CURVE));
+            return generator.generateKeyPair();
+        } catch (NoSuchAlgorithmException | InvalidAlgorithmParameterException e) {
+            throw new IllegalStateException("EC P-256 key generation is not available", e);
+        }
+    }
+
+    /**
+     * What the code exchange runs on.
+     *
+     * @param tokenEndpointClient     the token-endpoint transport
+     * @param tokenValidationBridge   the access-token bridge
+     * @param idTokenValidationBridge the ID-token bridge
+     * @param issValidator            the RFC 9207 {@code iss} check
+     */
+    record Exchange(TokenEndpointClient tokenEndpointClient, TokenValidationBridge tokenValidationBridge,
+    IdTokenValidationBridge idTokenValidationBridge, IssValidator issValidator) {
+    }
+
+    /**
+     * The stores the endpoints run on.
+     *
+     * @param pendingLogins the pending-login store
+     * @param sessions      the cookie-level seam
+     * @param sessionInfo   the session-info view
+     */
+    record Stores(PendingAuthorizationStore pendingLogins, ServerSessionCookieBinding sessions,
+    SessionInfoView sessionInfo) {
+    }
+}
