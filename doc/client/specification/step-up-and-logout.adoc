@@ -119,6 +119,22 @@ A challenge whose `max_age` is negative is rejected (fail-closed) before this ar
 whatever the `auth_time` and the allowance: a negative `max_age` is no meaningful bound, and
 evaluating it would let the allowance widen it into an accepting one.
 
+A `max_age` of zero asks for a new authentication. Measured as an age it is met only in the second of
+the `auth_time`, which the end-user's return from the authorization server never is. A caller that kept
+the instant it started the step-up at therefore passes it:
+`StepUpResultVerifier.verify(StepUpChallenge, IdTokenContent, Instant stepUpStartedAt)`, its subject-bound
+form with the expected issuer and subject, or
+`StepUpHandler.verifyResult(StepUpChallenge, IdTokenContent, Instant)`. On these entry points:
+
+* a `max_age` of zero is met when `auth_time` is not older than `stepUpStartedAt` less the clock-skew
+  allowance. Both are compared in whole seconds, the precision of `auth_time`, with the fraction of the
+  start dropped. The verifier's clock is not read. The `acr_values` of the challenge go through the
+  two-argument `verify` as a challenge without `max_age`, so its `acr` rule and any override of it apply;
+* every other challenge — a `max_age` above zero, a negative one, none — goes through the two-argument
+  `verify` unchanged, and the start is not read.
+
+The entry points without a start instant measure a `max_age` of zero as an age, as before.
+
 [[_step_up_session_seams]]
 === Session seams: subject binding, stored-session verification, pushed initiation
 

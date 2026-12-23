@@ -68,6 +68,14 @@ import java.util.Optional;
  * stored since — or cannot be read, whose failure is then attached to the refusal as suppressed, the session
  * is kept and a back-off is recorded. Either way the refusal itself is rethrown.
  * <p>
+ * <strong>A handle a re-issue retired.</strong> A request can carry the handle a step-up has just replaced:
+ * the browser sent it before it received the new cookie. Such a handle resolves no session, yet its session
+ * lives. Wherever this class finds that the handle resolves nothing — when it looks the session up, when it
+ * reads the tokens through the handle check, and when the engine returned no bundle — it asks the binding
+ * whether the latest re-issue of a live session retired the handle, and answers
+ * {@link SessionRefreshOutcome#HANDLE_RETIRED} then and {@link SessionRefreshOutcome#GONE} otherwise. A caller
+ * that clears the session cookie on {@code GONE} therefore does not clear the cookie the step-up has set.
+ * <p>
  * <strong>What is not refreshed.</strong> A session whose {@code iss} is not the issuer of the provider
  * metadata, a session whose access token is not inside the engine's proactive-refresh window, a session whose
  * last refusal is younger than {@value #BACK_OFF_SECONDS} seconds, and a session without a refresh token are
@@ -241,7 +249,7 @@ public final class SessionRefreshCoordinator {
         Objects.requireNonNull(handle, "handle must not be null");
         Optional<ResolvedSession> resolved = binding.resolve(handle);
         if (resolved.isEmpty()) {
-            return SessionRefreshOutcome.GONE;
+            return withoutSession(handle);
         }
         ResolvedSession basis = resolved.get();
         // A binding may hold sessions of several providers: a refresh token goes only to the one that
@@ -259,8 +267,7 @@ public final class SessionRefreshCoordinator {
         // the token store is not seen; the refresh then presents the grant that step-up installed.
         Optional<StoredToken> held = binding.tokens(basis);
         if (held.isEmpty()) {
-            return binding.resolve(handle).isPresent() ? SessionRefreshOutcome.NOT_REFRESHABLE
-                    : SessionRefreshOutcome.GONE;
+            return withoutBundle(handle);
         }
         if (!isRefreshable(held.get())) {
             return SessionRefreshOutcome.NOT_REFRESHABLE;
@@ -276,13 +283,32 @@ public final class SessionRefreshCoordinator {
             // The engine found no refreshable bundle, before its exchange or when it came to write the result.
             // Every end of the session causes that, but so does a bundle without a refresh token or a
             // sender-constrained bundle stored, or a token store that dropped its entry, since the read above:
-            // only a handle that no longer resolves makes the session gone.
+            // only a handle that no longer resolves, and that no re-issue of a live session retired, makes
+            // the session gone.
             clearBackOff(sessionId);
-            return binding.resolve(handle).isPresent() ? SessionRefreshOutcome.NOT_REFRESHABLE
-                    : SessionRefreshOutcome.GONE;
+            return withoutBundle(handle);
         }
         clearBackOff(sessionId);
         return writeRecord(basis, sessionId, held.get(), refreshed.get());
+    }
+
+    /**
+     * The outcome of a call that found no bundle to refresh, or got none back: the session is not refreshable
+     * while the handle still names it, and otherwise what {@link #withoutSession} finds.
+     */
+    private SessionRefreshOutcome withoutBundle(SessionHandle handle) {
+        return binding.resolve(handle).isPresent() ? SessionRefreshOutcome.NOT_REFRESHABLE
+                : withoutSession(handle);
+    }
+
+    /**
+     * The outcome for a handle that resolves no session: {@link SessionRefreshOutcome#HANDLE_RETIRED} when the
+     * latest re-issue of a live session retired it — the session lives under the handle that re-issue
+     * returned, so the caller must not clear the cookie — and {@link SessionRefreshOutcome#GONE} otherwise.
+     */
+    private SessionRefreshOutcome withoutSession(SessionHandle handle) {
+        return binding.retiredByLatestReissue(handle) ? SessionRefreshOutcome.HANDLE_RETIRED
+                : SessionRefreshOutcome.GONE;
     }
 
     /** A bundle the engine's {@code refreshBearer} refreshes: a refresh token, and no sender-constraint. */

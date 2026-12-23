@@ -62,11 +62,14 @@ import java.util.function.Supplier;
  * when they find one, and by {@link #sweep}.
  * <p>
  * <strong>Token writes are ordered against session end.</strong> Tokens for a session are written on two
- * paths. {@code TokenLifecycleManager.store} writes unconditionally, so a new grant is written only through
- * {@link #storeTokens}: it takes the session's lock — one stripe of a fixed array, indexed by the internal
- * id — checks inside it, against a fresh instant of the clock, that the presented handle still resolves to
- * that live session, and only then calls {@code TokenLifecycleManager.store}. A session found expired there
- * is evicted like any other expired session. Every way a session ends removes it from the store first; the
+ * paths. {@code TokenLifecycleManager.store} writes unconditionally, so a new grant is written only under
+ * the session's lock — one stripe of a fixed array, indexed by the internal id — by one of two methods.
+ * {@link #storeTokens} checks inside the lock, against a fresh instant of the clock, that the presented
+ * handle still resolves to that live session, and only then calls {@code TokenLifecycleManager.store}; a
+ * session found expired there is evicted like any other expired session.
+ * {@link #reissue(ResolvedSession, SessionRecord, StoredToken)} writes the grant of a step-up in the step
+ * that replaces the record and swaps the handle: the store's compare-and-set against the basis is its check
+ * that the session is live, and a write that fails ends the session. Every way a session ends removes it from the store first; the
  * store then reports the end after it has left its monitor, and the binding takes the same session lock
  * around {@code TokenLifecycleManager.revokeAndClear}, which removes the session's {@code TokenStore} entry
  * and rotation family. Either the end removed the session before the handle check, and nothing is written,
@@ -758,6 +761,20 @@ public final class ServerSessionBinding implements SessionBinding {
             throw new IllegalArgumentException("basis was resolved by another session binding");
         }
         return sessionStore.internalSessionIdOf(basis.sessionReference());
+    }
+
+    /**
+     * Whether {@code handle} is the handle the latest re-issue of a live session retired. Such a handle
+     * resolves no session for any read or write, but its session lives on under the handle that re-issue
+     * returned. An unknown handle, a handle an earlier re-issue than the latest retired, and the handle of a
+     * session that has ended answer {@code false}; so does the retired handle of a session that is expired
+     * now, which this lookup evicts. Also a hook of the {@link SessionRefreshCoordinator}.
+     *
+     * @param handle the handle a request presented, never {@code null}
+     * @return {@code true} when a live session's latest re-issue retired {@code handle}
+     */
+    boolean retiredByLatestReissue(SessionHandle handle) {
+        return sessionStore.resolveRetired(handle, clock.instant()).isPresent();
     }
 
     /**

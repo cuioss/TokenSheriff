@@ -1,0 +1,33 @@
+= Token-Sheriff Session — Module Documentation
+:toc: left
+:toclevels: 3
+:source-highlighter: highlight.js
+:toc-title: Table of Contents
+:sectnums:
+
+Module-level documentation hub for `token-sheriff-session` (usage, configuration, development).
+
+== Capability documentation
+
+The conceptual *session capability* docs (requirements, architecture, threat model) live at the
+repository root under xref:../../doc/session/[`doc/session/`], as a peer capability to `doc/client/`,
+`doc/validation/` and `doc/commons/`.
+They are the normative reference for the implemented session layer:
+
+* xref:../../doc/session/architecture.adoc[Architecture] — the two binding seams, token custody, the
+  lock order, refresh coordination, the termination paths, step-up and the session-info view
+* xref:../../doc/session/requirements.adoc[Requirements] (`SESSION-N`)
+* xref:../../doc/session/threat-model.adoc[Threat Model] — the session-layer threats, each with its
+  mitigation and test, and the residual risks
+* xref:../../doc/adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] —
+  the decision for the session and BFF layers above the client engine
+
+== Module entry points
+
+* The module xref:../README.adoc[README] carries the feature summary (by package) and the quick start.
+* Log messages of the module (`TokenSheriffSession-*` identifiers) are registered in the global
+  xref:../../doc/LogMessages.adoc[Log Messages] registry.
+* The tests that exercise each class are listed in the
+  xref:../../doc/developer/test-impl-mapping.adoc[Test-to-Implementation Mapping].
+* The client engine the module sits on is documented under
+  xref:../../token-sheriff-client/doc/README.adoc[token-sheriff-client/doc/].

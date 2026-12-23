@@ -247,6 +247,19 @@ authentication assurance (`acr_values` and/or `max_age`) on the authorization re
 MUST handle a resource server's `insufficient_user_authentication` challenge (RFC 9470) by
 re-driving authorization with the requested `acr_values` / `max_age` and then verifying the
 resulting `acr` / `auth_time` before treating the operation as sufficiently authenticated.
+
+`max_age` is measured as the age of the authentication at the time of the check: the time the result is
+verified, or the time a stored session is checked, minus `auth_time`. The result is refused when that
+age exceeds `max_age` plus the verifier's clock-skew allowance, which is zero unless a caller sets it.
+A `max_age` of 0 asks for a new authentication, and no result is verified in the second of its
+`auth_time`: measured as an age, a new authentication is stale once it is a second old. The verifier
+MUST therefore offer entry points that take the instant the step-up was started at
+(`verify(StepUpChallenge, IdTokenContent, Instant)`, its subject-bound form, and
+`StepUpHandler.verifyResult(StepUpChallenge, IdTokenContent, Instant)`). On them a `max_age` of 0 is
+satisfied when `auth_time` is not older than that start, less the clock-skew allowance, compared in
+whole seconds; an older `auth_time` is refused. A `max_age` above 0 MUST be measured as an age on every
+entry point, and the entry points without a start instant are unchanged.
+
 `auth_time` is read as a NumericDate (RFC 7519, section 2) — an integer, a fraction or an exponent
 form — with a fraction dropped towards the earlier second, so that it never makes an authentication look
 fresher than it is; a value that is no number or outside the range of a 64-bit second count is refused.
@@ -923,6 +936,12 @@ value — an absent `sub` never matches — with `StepUpSubjectMismatchException
 It MUST then apply the two-argument `verify(StepUpChallenge, IdTokenContent)` unchanged, so the
 `acr` / `auth_time` rules of xref:#CLIENT-12[], and any subclass override of that method, still apply.
 A step-up completed by another user can therefore never elevate the session.
+The subject-bound form that takes the start of the step-up MUST go through the subject-bound form above,
+so the same binding, and any subclass override of that method or of the two-argument one, still apply. It
+passes the whole challenge on, or for a `max_age` of 0 the challenge's `acr_values` alone, and then
+measures the `auth_time` against the start as xref:#CLIENT-12[] defines it. An override of a form without
+the start therefore does not see a `max_age` of 0; a subclass with a rule of its own for a new
+authentication overrides the form that takes the start.
 
 The verifier MUST also check an `acr` and `auth_time` the session layer already holds against a new
 challenge, `verifyStoredSession(StepUpChallenge, acr, authTime)`, so a session that already satisfies

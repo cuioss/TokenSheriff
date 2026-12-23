@@ -137,6 +137,8 @@ not yet built.
 ** xref:../token-sheriff-validation/doc/UnitTesting.adoc[Unit Testing]
 * xref:../token-sheriff-client/README.adoc[token-sheriff-client] - Framework-agnostic OIDC/OAuth client engine
 ** xref:../token-sheriff-client/doc/README.adoc[Module Documentation]
+* xref:../token-sheriff-session/README.adoc[token-sheriff-session] - Opt-in, framework-neutral session layer above the client engine
+** xref:../token-sheriff-session/doc/README.adoc[Module Documentation]
 * xref:../token-sheriff-quarkus-parent/README.adoc[token-sheriff-quarkus-parent] - Quarkus extensions
 ** xref:../token-sheriff-quarkus-parent/doc/README.adoc[Module Documentation]
 ** `token-sheriff-validation-quarkus` (+ `-deployment`) - validation extension

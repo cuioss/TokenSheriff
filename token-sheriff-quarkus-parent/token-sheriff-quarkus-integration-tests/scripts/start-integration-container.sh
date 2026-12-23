@@ -3,6 +3,8 @@
 
 set -e
 
+# The directory the caller started the script in: a relative LOG_TARGET_DIR is read against it
+CALLER_DIR="$(pwd)"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 ROOT_DIR="$(dirname "$(dirname "$PROJECT_DIR")")"
@@ -27,26 +29,95 @@ fi
 
 cd "${PROJECT_DIR}"
 
+# Tells whether a container of a compose service of this module is running.
+service_running() {
+    [[ -n "$(docker ps -q \
+        --filter "label=com.docker.compose.project.working_dir=${PROJECT_DIR}" \
+        --filter "label=com.docker.compose.service=$1" 2>/dev/null)" ]]
+}
+
+# Creates the file a container writes through a bind mount of its directory, and gives every user write
+# access to that one file. The application containers run as a non-root user (`USER nonroot` and
+# `USER 1001` in the Dockerfiles) that is not the user of this script and cannot create a file in a
+# directory of this user. The directory gets no write access for others: with the default log directory
+# it is this module's `target/`, which holds the native executable too.
+#
+# Without a second argument the file is a new, empty one, and a file an earlier start left is removed,
+# not emptied: a container of that start which still writes keeps the file it holds, and nothing of it
+# reaches the new one. Empty the file has to be for a container that starts: Quarkus renames a non-empty
+# log file at start, which needs write access to the directory.
+#
+# With `keep` as second argument a file that exists is left as it is and only a missing one is created.
+# That is for an application that is running, whose container goes on writing to the file it has.
+writable_file_for_containers() {
+    local file="$1"
+    local existing="${2:-replace}"
+    local dir
+    dir="$(dirname "$file")"
+    mkdir -p "$dir"
+    # To reach the file the container user needs search permission on the directory, which a build
+    # under a umask of 077 does not give. It lets a user open a file it can name, and nothing else
+    if ! chmod a+x "$dir" 2>/dev/null && [[ -z "$(find "$dir" -maxdepth 0 -perm -001 2>/dev/null)" ]]; then
+        echo "Error: cannot give the container user access to ${dir}"
+        echo "The directory belongs to another user, as one Docker created for a bind mount does. Remove it and start again."
+        exit 1
+    fi
+    if [[ "$existing" != "keep" || ! -e "$file" ]]; then
+        # A file that cannot be removed is not emptied in its place: an earlier writer would add to it
+        if ! { rm -f "$file" && true >"$file"; } 2>/dev/null; then
+            echo "Error: cannot replace ${file}"
+            echo "The file or its directory belongs to another user, as a directory Docker created for a bind mount does. Remove it and start again."
+            exit 1
+        fi
+    fi
+    # A file of another user cannot be changed here, and needs no change when every user can write to it
+    if ! chmod a+rw "$file" 2>/dev/null && [[ -z "$(find "$file" -maxdepth 0 -perm -006 2>/dev/null)" ]]; then
+        echo "Error: cannot give the container user write access to ${file}"
+        echo "The file belongs to another user. Remove it and start again."
+        exit 1
+    fi
+}
+
 # Check build approach - Native executable + Docker copy vs Docker build
 RUNNER_FILE=$(find target/ -name "*-runner" -type f 2>/dev/null | head -n 1)
-# Detect image type - prefer JFR if available, fallback to distroless
-JFR_IMAGE=$(docker images --format "{{.Repository}}:{{.Tag}}" | grep "^token-sheriff-integration-tests:jfr$" || true)
-DISTROLESS_IMAGE=$(docker images --format "{{.Repository}}:{{.Tag}}" | grep "^token-sheriff-integration-tests:distroless$" || true)
 
-if [[ -n "$JFR_IMAGE" ]]; then
-    AVAILABLE_IMAGE="$JFR_IMAGE"
-    IMAGE_TYPE="jfr"
-    export DOCKER_IMAGE_TAG="jfr"
-    export DOCKERFILE="Dockerfile.native.jfr"
-elif [[ -n "$DISTROLESS_IMAGE" ]]; then
-    AVAILABLE_IMAGE="$DISTROLESS_IMAGE"
-    IMAGE_TYPE="distroless"
-    export DOCKER_IMAGE_TAG="distroless"
-    export DOCKERFILE="Dockerfile.native.distroless"
-else
-    AVAILABLE_IMAGE=""
-    IMAGE_TYPE="none"
+# Image variant. The caller decides it: a DOCKER_IMAGE_TAG it passes is kept as it is, and without one
+# the JFR compose overlay selects `jfr`. Everything else runs `distroless`. Which images exist decides
+# nothing: a `:jfr` image left over from a profiling run must not replace the image under test.
+JFR_OVERLAY="docker-compose.jfr.yml"
+JFR_OVERLAY_ACTIVE="false"
+if [[ -n "${COMPOSE_OVERRIDE:-}" && "$(basename "$COMPOSE_OVERRIDE")" == "$JFR_OVERLAY" ]]; then
+    JFR_OVERLAY_ACTIVE="true"
 fi
+if [[ -z "${DOCKER_IMAGE_TAG:-}" ]]; then
+    if [[ "$JFR_OVERLAY_ACTIVE" == "true" ]]; then
+        DOCKER_IMAGE_TAG="jfr"
+    else
+        DOCKER_IMAGE_TAG="distroless"
+    fi
+fi
+export DOCKER_IMAGE_TAG
+export DOCKERFILE="${DOCKERFILE:-Dockerfile.native.${DOCKER_IMAGE_TAG}}"
+
+# The `jfr` image records to /tmp/jfr-output and exits at start when it cannot write there. Under
+# docker-compose.yml alone the directory is missing, since /tmp is a tmpfs on a read-only root file
+# system, and the restart policy would start the application again and again. The JFR overlay mounts
+# the directory, so a caller that asks for the `jfr` tag alone gets the overlay as well.
+if [[ "$DOCKER_IMAGE_TAG" == "jfr" && -z "${COMPOSE_OVERRIDE:-}" ]]; then
+    export COMPOSE_OVERRIDE="$JFR_OVERLAY"
+    JFR_OVERLAY_ACTIVE="true"
+fi
+
+# The JFR overlay names the `:jfr` image for the application itself, whatever the tag says, while the
+# retry probe runs the image of the tag. A caller that passes the overlay and another tag would start two
+# different images, so that is refused, and the tag is left as the caller passed it.
+if [[ "$JFR_OVERLAY_ACTIVE" == "true" && "$DOCKER_IMAGE_TAG" != "jfr" ]]; then
+    echo "Error: COMPOSE_OVERRIDE=${COMPOSE_OVERRIDE} runs the jfr image, but DOCKER_IMAGE_TAG is '${DOCKER_IMAGE_TAG}'"
+    echo "Pass DOCKER_IMAGE_TAG=jfr with the JFR overlay, or neither."
+    exit 1
+fi
+IMAGE_TYPE="$DOCKER_IMAGE_TAG"
+AVAILABLE_IMAGE=$(docker images --format "{{.Repository}}:{{.Tag}}" | grep -Fx "token-sheriff-integration-tests:${IMAGE_TYPE}" || true)
 
 IMAGE_EXISTS=$([ ! -z "$AVAILABLE_IMAGE" ] && echo "true" || echo "false")
 
@@ -60,8 +131,8 @@ elif [[ "$IMAGE_EXISTS" == "true" ]]; then
     COMPOSE_FILE="docker-compose.yml"
     MODE="native (Docker-built) - $IMAGE_TYPE"
 else
-    echo "Error: Neither native executable nor Docker image found"
-    echo "Expected: target/*-runner file and token-sheriff-integration-tests image"
+    echo "Error: Docker image token-sheriff-integration-tests:${IMAGE_TYPE} not found"
+    echo "Expected: target/*-runner file and the token-sheriff-integration-tests:${IMAGE_TYPE} image"
     echo "Available images:"
     docker images | grep token-sheriff || echo "  No token-sheriff images found"
     echo "Run: mvnw verify -Pintegration-tests -pl token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests"
@@ -69,8 +140,18 @@ else
 fi
 
 
-# Set LOG_TARGET_DIR to project's target directory for Quarkus file logging
-export LOG_TARGET_DIR="${PROJECT_DIR}/target"
+# The directory Quarkus writes quarkus.log to, mounted as /logs. A LOG_TARGET_DIR the caller passes is
+# kept; the project's target directory is the default. A relative one names a directory below the
+# caller's working directory, not below this module. It is created here and passed on as an absolute
+# path: Compose would read a relative one without a leading "./" as the name of a volume. The log file
+# in it is prepared further down, once it is known whether the application is started anew.
+LOG_TARGET_DIR="${LOG_TARGET_DIR:-${PROJECT_DIR}/target}"
+if [[ "$LOG_TARGET_DIR" != /* ]]; then
+    LOG_TARGET_DIR="${CALLER_DIR}/${LOG_TARGET_DIR}"
+fi
+mkdir -p "$LOG_TARGET_DIR"
+LOG_TARGET_DIR="$(cd "$LOG_TARGET_DIR" && pwd)"
+export LOG_TARGET_DIR
 
 # Start with Docker Compose (includes Keycloak)
 # Support multi-IDP profiles via COMPOSE_PROFILES environment variable
@@ -115,13 +196,26 @@ PROBE_ENABLED="false"
 PROBE_PORT="${RETRY_PROBE_HTTPS_PORT:-10444}"
 if [[ "$COMPOSE_PROFILES" == *"retry-probe"* ]]; then
     PROBE_ENABLED="true"
-    # The probe writes its own log file. The directory is created here, because a directory that
-    # Docker creates for a bind mount belongs to root and the container user could not write to it.
-    # A log left over from an earlier run is removed: the file is appended to, and the test counts lines.
+    # The probe writes its own log file, into a directory of its own. Every start gives it a new file:
+    # it is appended to, and the test counts lines. A probe of an interrupted earlier start, which is
+    # removed only when the probe is held back below, writes to the file it holds and not to this one.
     export RETRY_PROBE_LOG_DIR="${RETRY_PROBE_LOG_DIR:-${PROJECT_DIR}/target/retry-probe}"
-    mkdir -p "${RETRY_PROBE_LOG_DIR}"
-    chmod a+rwx "${RETRY_PROBE_LOG_DIR}"
-    rm -f "${RETRY_PROBE_LOG_DIR}/quarkus.log"
+    writable_file_for_containers "${RETRY_PROBE_LOG_DIR}/quarkus.log"
+fi
+
+# The log file of the application under test, and for the `jfr` image its recording, which the JFR
+# overlay mounts from target/jfr-output. A start that finds the application running keeps the files that
+# are there: Compose keeps a container whose configuration is unchanged, and that container goes on
+# writing. It replaces the container when the image or the log directory has changed, and the
+# replacement needs its files too, so a missing one is created. With the multi-IDP profile the
+# application is held back and started anew.
+APP_FILES="replace"
+if [[ "$DEFER_APP_START" != "true" ]] && service_running "$APP_SERVICE"; then
+    APP_FILES="keep"
+fi
+writable_file_for_containers "${LOG_TARGET_DIR}/quarkus.log" "$APP_FILES"
+if [[ "$DOCKER_IMAGE_TAG" == "jfr" ]]; then
+    writable_file_for_containers "${PROJECT_DIR}/target/jfr-output/jwt-profile.jfr" "$APP_FILES"
 fi
 
 # Services that the first `up` call must not start yet, as `--scale <service>=0` arguments.
@@ -136,7 +230,6 @@ fi
 echo "Starting Docker containers (Quarkus $MODE + Keycloak${PROFILE_INFO})..."
 echo "Quarkus logs will be written to: ${LOG_TARGET_DIR}/quarkus.log"
 if [[ -n "$COMPOSE_OVERRIDE" ]]; then
-    mkdir -p "${PROJECT_DIR}/target/jfr-output"
     echo "Using compose overlay: $COMPOSE_OVERRIDE"
 fi
 if [[ "$DEFER_APP_START" == "true" ]]; then

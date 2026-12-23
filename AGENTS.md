@@ -63,6 +63,7 @@ invocation. Activate the profiles and narrow to the module that the claim is act
 Multi-module Maven project:
 - `token-sheriff-validation/` - The core Token-Sheriff validation library
 - `token-sheriff-client/` - The framework-agnostic OIDC/OAuth client engine
+- `token-sheriff-session/` - The opt-in, framework-neutral session layer above the client engine
 - `token-sheriff-quarkus-parent/` - Quarkus framework integration
 - `benchmarking/` - Performance benchmarking modules
 - `bom/` - Bill of Materials for dependency management

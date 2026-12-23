@@ -132,7 +132,10 @@ public final class InMemorySessionStore {
     private final Map<String, SessionEntry> byId = new HashMap<>();
     private final Map<String, String> idByHandleDigest = new HashMap<>();
 
-    /** The session each handle named until that session's latest re-issue: a key to end the session by, only. */
+    /**
+     * The session each handle named until that session's latest re-issue: a key to end the session by, and
+     * to tell that the session lives under another handle. It resolves no session for a read or a write.
+     */
     private final Map<String, String> idByRetiredHandleDigest = new HashMap<>();
     private final Map<IndexKey, Set<String>> bySid = new HashMap<>();
     private final Map<IndexKey, Set<String>> bySub = new HashMap<>();
@@ -276,7 +279,8 @@ public final class InMemorySessionStore {
      * Looks up the session whose latest re-issue retired {@code handle}, evicting it when it is expired at
      * {@code now}. A retired handle resolves no session for any read or write; this lookup exists so that
      * the session can still be <em>ended</em> by the handle the browser held a moment ago — a logout sent
-     * with the cookie a concurrent re-issue has just replaced must not leave the session alive. Only the
+     * with the cookie a concurrent re-issue has just replaced must not leave the session alive — and so
+     * that a refresh under that handle can be told that the session lives and is not gone. Only the
      * handle of the latest re-issue is known; an older one names nothing.
      *
      * @param handle the presented handle, never {@code null}

@@ -687,7 +687,10 @@ an isolated-component or server-capability test alone does not qualify the row a
 | — (no OP behaviour to observe) | all
 
 | xref:../requirements.adoc#CLIENT-34[CLIENT-34] | T-STEPUP, T-PARAM-INTEGRITY
-| `StepUpResultVerifierSubjectBindingTest`: the subject-bound `verify` refuses every `null` argument
+| `StepUpResultVerifierStepUpStartTest` (also xref:../requirements.adoc#CLIENT-12[CLIENT-12]): on the entry points that take the start of the step-up, a
+  `max_age` of 0 is met by an `auth_time` in or after the second of the start and refused for the second
+  before it, the clock-skew allowance widens that bound by exactly its length, and a `max_age` above 0 is
+  still an age at the verification. `StepUpResultVerifierSubjectBindingTest`: the subject-bound `verify` refuses every `null` argument
   with `NullPointerException`, and an issuer or subject mismatch, an absent `iss` and an absent `sub`
   with `StepUpSubjectMismatchException`, whose
   message carries no claim value, and applies the two-argument `acr` / `auth_time` rules after a
