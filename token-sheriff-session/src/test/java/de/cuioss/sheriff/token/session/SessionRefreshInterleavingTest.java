@@ -56,7 +56,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
-import static de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.CLIENT_CONFIGURATION;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
