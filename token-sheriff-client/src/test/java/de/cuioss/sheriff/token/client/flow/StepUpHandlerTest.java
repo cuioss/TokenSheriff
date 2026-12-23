@@ -35,7 +35,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -308,6 +310,27 @@ class StepUpHandlerTest {
 
             assertDoesNotThrow(() -> stepUpHandler.verifyResult(challenge, idToken),
                     "a step-up whose acr and auth_time satisfy the challenge is accepted");
+        }
+
+        @Test
+        @DisplayName("Should measure a max_age of 0 from the start of the step-up when the caller passes it")
+        void shouldMeasureZeroMaxAgeFromTheStart() {
+            var challenge = new StepUpChallenge(ACR, 0);
+            Instant startedAt = Instant.ofEpochSecond(1_700_000_000L);
+            var verifiedHalfAMinuteLater = new StepUpHandler(new AuthorizationRequestBuilder(),
+                    new StepUpResultVerifier(InstantSource.fixed(startedAt.plusSeconds(30)), Duration.ZERO));
+            var afterTheStart = idToken(ACR, startedAt.getEpochSecond() + 10);
+            var beforeTheStart = idToken(ACR, startedAt.getEpochSecond() - 10);
+
+            assertAll("a new authentication, 20 seconds old when its result is verified",
+                    () -> assertDoesNotThrow(
+                            () -> verifiedHalfAMinuteLater.verifyResult(challenge, afterTheStart, startedAt)),
+                    () -> assertThrows(ClientProtocolException.class,
+                            () -> verifiedHalfAMinuteLater.verifyResult(challenge, beforeTheStart, startedAt),
+                            "an authentication older than the start is not a new one"),
+                    () -> assertThrows(ClientProtocolException.class,
+                            () -> verifiedHalfAMinuteLater.verifyResult(challenge, afterTheStart),
+                            "measured as an age at the verification it is stale"));
         }
 
         @Test

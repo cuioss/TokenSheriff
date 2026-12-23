@@ -149,7 +149,8 @@ public final class SessionEntry {
 
     /**
      * @return the digest of the handle the session's latest re-issue retired; empty for a session that was
-     *         never re-issued. Only that one handle is remembered, and only to end the session by
+     *         never re-issued. Only that one handle is remembered, to end the session by and to tell that
+     *         the session lives under another handle; it resolves the session for no read or write
      */
     Optional<String> retiredHandleDigest() {
         return Optional.ofNullable(handles.retired());

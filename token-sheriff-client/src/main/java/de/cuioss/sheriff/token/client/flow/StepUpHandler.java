@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
@@ -50,7 +51,9 @@ import java.util.Objects;
  *       endpoint; there is no fallback to a front-channel request.</li>
  * </ul>
  * Once the elevated exchange completes, {@link #verifyResult(StepUpChallenge, IdTokenContent)} checks that
- * the step-up was actually satisfied; a session layer binds the result to its own subject and checks stored
+ * the step-up was actually satisfied; a caller that kept the instant it started the step-up at passes it to
+ * {@link #verifyResult(StepUpChallenge, IdTokenContent, Instant)}, which a {@code max_age} of {@code 0}
+ * needs. A session layer binds the result to its own subject and checks stored
  * session values through {@link StepUpResultVerifier} directly.
  *
  * @since 1.0
@@ -230,6 +233,29 @@ public class StepUpHandler {
      */
     public void verifyResult(StepUpChallenge challenge, IdTokenContent idToken) {
         resultVerifier.verify(challenge, idToken);
+    }
+
+    /**
+     * Verifies that a completed step-up actually satisfied the challenge, for a caller that kept the
+     * instant it started the step-up at. It is {@link #verifyResult(StepUpChallenge, IdTokenContent)} with
+     * one difference: a {@code max_age} of {@code 0} is measured against {@code stepUpStartedAt} and not as
+     * an age at this call, so a new authentication is not refused for the seconds the end-user took
+     * ({@link StepUpResultVerifier#verify(StepUpChallenge, IdTokenContent, Instant)}, {@code CLIENT-12}).
+     *
+     * @param challenge       the step-up challenge that drove the re-authentication; must not be
+     *                        {@code null}
+     * @param idToken         the validated ID token returned by the elevated exchange; must not be
+     *                        {@code null}
+     * @param stepUpStartedAt the instant the caller read before it called {@code initiate} or
+     *                        {@code initiatePushed}; must not be {@code null}
+     * @throws ClientProtocolException if the {@code acr} is not among the required values, the
+     *                                  challenge's {@code max_age} is negative, the authentication is
+     *                                  older than a {@code max_age} above {@code 0}, or — for a
+     *                                  {@code max_age} of {@code 0} — its {@code auth_time} is older than
+     *                                  {@code stepUpStartedAt} less the verifier's clock-skew allowance
+     */
+    public void verifyResult(StepUpChallenge challenge, IdTokenContent idToken, Instant stepUpStartedAt) {
+        resultVerifier.verify(challenge, idToken, stepUpStartedAt);
     }
 
     /**

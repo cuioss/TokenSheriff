@@ -5,7 +5,7 @@ Run this checklist after each benchmark run to validate results.
 ## 1. Application Errors
 
 ```bash
-grep -i "ERROR\|SEVERE\|FATAL" ../../token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/target/quarkus.log
+grep -i "ERROR\|SEVERE\|FATAL" target/benchmark-results/quarkus.log
 ```
 
 - Any errors during the benchmark window invalidate that run.
@@ -14,7 +14,7 @@ grep -i "ERROR\|SEVERE\|FATAL" ../../token-sheriff-quarkus-parent/token-sheriff-
 ## 2. Token Validation Issues
 
 ```bash
-grep -i "expired\|invalid.*token\|unauthorized\|401" ../../token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/target/quarkus.log
+grep -i "expired\|invalid.*token\|unauthorized\|401" target/benchmark-results/quarkus.log
 ```
 
 - Expired tokens indicate the benchmark ran too long or token TTL is too short.
@@ -23,7 +23,7 @@ grep -i "expired\|invalid.*token\|unauthorized\|401" ../../token-sheriff-quarkus
 ## 3. GC Pauses
 
 ```bash
-grep -i "GC\|pause\|safepoint" ../../token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/target/quarkus.log
+grep -i "GC\|pause\|safepoint" target/benchmark-results/quarkus.log
 ```
 
 - Long GC pauses (>50ms) can skew latency percentiles.
