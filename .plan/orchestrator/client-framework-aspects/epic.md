@@ -97,7 +97,8 @@ claims did not hold.
   validation's `TokenBuilder` now maps an `amr` array of strings to a string list. **PLAN-07 is unblocked by it.**
 - **Release 0.9.11 is not tagged yet (latest tag 0.9.10, 2026-12-14)** and `main` now carries PLAN-03, PLAN-04 and PLAN-05, which
   were planned for a later release: a 0.9.11 cut from `main` includes all three, the new module among them.
-- **PLAN-09** has 7 deliverables since 2026-12-23: token refresh (BFF-10) and the PLAN-08 minors were added. Re-grounded on `b58a0ba8`.
+- **PLAN-09** has 7 deliverables since 2026-12-23: token refresh (BFF-10) and the PLAN-08 minors were added. Re-grounded on `b58a0ba8`. Running since 2026-12-23
+  (operator).
 - **PLAN-10** has 6 deliverables since 2026-12-23: the ADR-0033 amendment for its wider suite, and PLAN-20 L3-1 to L3-4.
 - **PLAN-07** shipped 2026-12-22 (#1022, `aab711a7`, `SESSION-8` to `SESSION-10`, `landings/PLAN-07.md`): the session
   module is feature-complete and WS-03 has no plan left.
