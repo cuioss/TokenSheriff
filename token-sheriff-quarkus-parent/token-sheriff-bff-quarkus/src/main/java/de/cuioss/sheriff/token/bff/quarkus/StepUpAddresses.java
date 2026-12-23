@@ -43,6 +43,20 @@ final class StepUpAddresses implements StepUpRequirement {
         this.switchedOn = switchedOn;
     }
 
+    /**
+     * @param rootPath the value of {@code quarkus.http.root-path}, with or without a slash at its start and
+     *                 its end
+     * @return the path the application's routes are mounted under: with a slash at its start and none at
+     *         its end; empty for the root
+     */
+    static String mountPointOf(String rootPath) {
+        String path = rootPath.strip();
+        while (path.endsWith("/")) {
+            path = path.substring(0, path.length() - 1);
+        }
+        return path.isEmpty() || path.startsWith("/") ? path : "/" + path;
+    }
+
     @Override
     public String stepUpAddress(StepUpChallenge challenge, String pendingAction) {
         Objects.requireNonNull(challenge, "challenge must not be null");

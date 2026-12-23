@@ -99,12 +99,12 @@ public class BffRouteRegistrar {
         }
     }
 
-    /** @return whether the sweep is scheduled */
     /** @return the id of the sweep's timer, or {@link #NO_TIMER} */
     long sweepTimer() {
         return sweepTimer.get();
     }
 
+    /** @return whether the sweep is scheduled */
     boolean isSweepScheduled() {
         return sweepTimer.get() != NO_TIMER;
     }

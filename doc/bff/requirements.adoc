@@ -159,7 +159,8 @@ and never by whether its value resolves a session.
 The extension MUST give a request with a live session a Quarkus `SecurityIdentity`: the session's `sub`
 as principal, its `groups` as roles, and the identity values `iss`, `sub`, `sid`, `acr`, `amr` and
 `auth_time` as attributes, together with the values the application's augmentors added at login
-(xref:#BFF-6[BFF-6]). An identity value is never replaced by an augmented one. The identity holds no
+(xref:#BFF-6[BFF-6]). An identity value is never replaced by an augmented one, and an augmented value
+under the name of an identity value the session does not hold is left out. The identity holds no
 token.
 
 An admitted request MUST be recorded as an access to its session, which moves the idle deadline
@@ -286,7 +287,10 @@ may already hold the newer one.
 session.
 |===
 
-The session-info path and a request that is refused or redirected MUST NOT start a refresh. An identity
+The session-info path and a request that is refused before it is authenticated — by the anti-CSRF
+check, or for want of a session — MUST NOT start a refresh. A request that is admitted and then refused
+by a role policy of the application has had its refresh by then. Requests of one session that overlap
+decide about the refresh one after the other, so that they send one token request. An identity
 provider that states no `expires_in` makes every call due, so the extension MUST bound how often one
 session is refreshed: at most one token request per session in 30 seconds, whether it was answered or
 refused. A session whose tokens are bound to a DPoP key is not refreshed: the session module declines

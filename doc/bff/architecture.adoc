@@ -96,9 +96,10 @@ before the authentication:
 
 | `-250`
 | Anti-CSRF check (`BffRoutes`)
-| Refuses an unsafe request that carries the session cookie's name and neither proof, with `403`. The
-extension's own paths pass here: the logout checks itself, the callback and the back-channel receiver
-are the two exceptions.
+| Refuses an unsafe request that carries the session cookie's name and neither proof, with `403`. Three
+of the extension's own paths pass here: the logout checks itself, the callback and the back-channel
+receiver are the two exceptions. An unsafe request to another of its paths, which serve `GET` only, is
+checked like one to the application.
 
 | `-200`
 | Authentication (Quarkus, asking `BffAuthenticationMechanism`)
@@ -175,9 +176,10 @@ bound is its bound.
 were stored drops them itself.
 
 | Instant of the last token request, per session
-| `SessionSideTable`; at most 10,000 entries, the oldest dropped first.
-| When the session ends, or as the oldest entry. A dropped entry costs one more token request and
-nothing else.
+| `SessionSideTable`; as many entries as the session store holds sessions
+(`sheriff.bff.session.max-sessions`), so none of a live session is dropped.
+| When the session ends. At the bound, which is reached only when an end was not announced, the oldest
+entry is dropped.
 
 | The refresh coordinator
 | `SessionRefresher`, one instance.

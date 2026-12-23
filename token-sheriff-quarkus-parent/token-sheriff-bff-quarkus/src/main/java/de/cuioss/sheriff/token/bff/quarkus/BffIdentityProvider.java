@@ -72,6 +72,9 @@ public class BffIdentityProvider implements IdentityProvider<SessionAuthenticati
     /** The attribute that holds the time of the authentication, a {@link java.time.Instant}. */
     public static final String AUTH_TIME = "auth_time";
 
+    /** The attribute names that are the session's; a value of an augmentor under one of them is not passed on. */
+    static final Set<String> SESSION_ATTRIBUTES = Set.of(ISS, SUB, SID, ACR, AMR, AUTH_TIME);
+
     private final Instance<SessionGate> gate;
 
     /**
@@ -111,8 +114,6 @@ public class BffIdentityProvider implements IdentityProvider<SessionAuthenticati
         QuarkusSecurityIdentity.Builder identity = QuarkusSecurityIdentity.builder()
                 .setPrincipal(new QuarkusPrincipal(sessionRecord.sub()))
                 .addRoles(Set.copyOf(sessionRecord.groups()))
-                // First, so that a value of the application never replaces one of the session's.
-                .addAttributes(values)
                 .addAttribute(ISS, sessionRecord.iss())
                 .addAttribute(SUB, sessionRecord.sub())
                 .addAttribute(AMR, sessionRecord.amr());
@@ -125,6 +126,13 @@ public class BffIdentityProvider implements IdentityProvider<SessionAuthenticati
         if (sessionRecord.authTime() != null) {
             identity.addAttribute(AUTH_TIME, sessionRecord.authTime());
         }
+        // A name of the session's is never the application's, also when the session has no value for it: an
+        // absent acr or auth_time must read as absent, not as what an augmentor stored under that name.
+        values.forEach((name, value) -> {
+            if (!SESSION_ATTRIBUTES.contains(name)) {
+                identity.addAttribute(name, value);
+            }
+        });
         return identity.build();
     }
 }

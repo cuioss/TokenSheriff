@@ -27,7 +27,8 @@ import java.util.Map;
  * keeps the values for the session's life, in this process. They become attributes of the request's
  * {@code SecurityIdentity} ({@code BFF-5}) under the names the augmentor chose; when two augmentors return
  * the same name, the value of the first one asked is kept, and a name the extension sets itself
- * ({@code iss}, {@code sub}, {@code sid}, {@code acr}, {@code amr}, {@code auth_time}) is never replaced.
+ * ({@code iss}, {@code sub}, {@code sid}, {@code acr}, {@code amr}, {@code auth_time}) is never the
+ * application's: a value under one of them is left out, also when the session holds none.
  * The values never reach the browser: the session-info view is fed by {@link SessionViewContributor}.
  * <p>
  * <strong>Failing closed.</strong> Whatever an augmentor throws fails the login with {@code 500}; no session

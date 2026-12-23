@@ -33,6 +33,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -165,6 +167,22 @@ class BffRoutesLoginTest {
                 () -> assertEquals(302, secondCallback.statusCode()));
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffBff-107:");
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "203.0.113");
+    }
+
+    @Test
+    @DisplayName("a return address changed in the pending-login cookie is put to the policy before the redirect")
+    void shouldCheckAddressOfForgedCookieAtCompletion() {
+        BffFixture fixture = new BffFixture();
+        BffResponse start = fixture.endpoints.login(BffFixture.get(null, "return=%2Fapp"));
+        String pending = BffFixture.cookiePair(start, PendingLoginCookie.NAME);
+        String forged = pending.substring(0, pending.lastIndexOf('.') + 1) + Base64.getUrlEncoder()
+                .withoutPadding().encodeToString("https://evil.example/".getBytes(StandardCharsets.UTF_8));
+
+        BffResponse callback = fixture.endpoints.callback(BffFixture.get(forged,
+                "code=c1&state=" + BffFixture.stateOf(start)));
+
+        assertEquals(302, callback.status());
+        assertEquals(List.of("/"), callback.headerValues(BffResponse.LOCATION));
     }
 
     @Test

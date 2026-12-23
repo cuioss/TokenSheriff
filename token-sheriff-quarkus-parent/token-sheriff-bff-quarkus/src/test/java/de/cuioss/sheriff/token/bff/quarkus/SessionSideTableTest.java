@@ -38,7 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SessionSideTableTest {
 
     private final GateFixture.TestClock clock = new GateFixture.TestClock(Instant.parse("2026-01-01T00:00:00Z"));
-    private final SessionSideTable table = new SessionSideTable(clock);
+    private static final int BOUND = 100;
+
+    private final SessionSideTable table = new SessionSideTable(clock, BOUND);
 
     @Test
     @DisplayName("keeps a copy of a session's values")
@@ -92,16 +94,16 @@ class SessionSideTableTest {
     @Test
     @DisplayName("keeps at most the bound of refresh instants and drops the oldest for a new one")
     void shouldBoundRefreshEntries() {
-        for (long reference = 0; reference < SessionSideTable.MAX_REFRESH_ENTRIES; reference++) {
+        for (long reference = 0; reference < BOUND; reference++) {
             table.refreshed(reference);
         }
         // Refreshed again: session 0 is now the youngest entry, session 1 the oldest.
         table.refreshed(0);
 
-        table.refreshed(SessionSideTable.MAX_REFRESH_ENTRIES);
+        table.refreshed(BOUND);
 
         assertAll(
-                () -> assertEquals(SessionSideTable.MAX_REFRESH_ENTRIES, table.refreshEntries()),
+                () -> assertEquals(BOUND, table.refreshEntries()),
                 () -> assertFalse(table.mayRefresh(0), "a session refreshed again is not the oldest"),
                 () -> assertTrue(table.mayRefresh(1), "the oldest entry was dropped: one more refresh, nothing lost"),
                 () -> assertFalse(table.mayRefresh(2)));

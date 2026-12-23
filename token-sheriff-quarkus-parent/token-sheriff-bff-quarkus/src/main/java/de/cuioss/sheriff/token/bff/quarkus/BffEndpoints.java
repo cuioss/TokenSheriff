@@ -431,10 +431,11 @@ public final class BffEndpoints {
         } catch (ClientAuthenticationFailedException _) {
             LOGGER.error(ERROR.CLIENT_AUTHENTICATION_REFUSED, CODE_EXCHANGE);
             return loginRefused(ClientAuthenticationFailedException.class.getSimpleName(), clearing);
-        } catch (CredentialRejectedException e) {
-            return loginRefused(e.getClass().getSimpleName(), clearing);
         } catch (TransportException e) {
-            return providerUnusable(CODE_EXCHANGE, e, clearing);
+            // A code the provider rejects is the request's fault; any other transport failure is the provider's.
+            return e instanceof CredentialRejectedException
+                    ? loginRefused(e.getClass().getSimpleName(), clearing)
+                    : providerUnusable(CODE_EXCHANGE, e, clearing);
         } catch (TokenSheriffException | IllegalStateException | IllegalArgumentException e) {
             return loginRefused(e.getClass().getSimpleName(), clearing);
         }
@@ -466,10 +467,10 @@ public final class BffEndpoints {
         } catch (ClientAuthenticationFailedException _) {
             LOGGER.error(ERROR.CLIENT_AUTHENTICATION_REFUSED, STEP_UP_CODE_EXCHANGE);
             return stepUpRefused(ClientAuthenticationFailedException.class.getSimpleName());
-        } catch (CredentialRejectedException e) {
-            return stepUpRefused(e.getClass().getSimpleName());
         } catch (TransportException e) {
-            return providerUnusable(STEP_UP_CODE_EXCHANGE, e);
+            return e instanceof CredentialRejectedException
+                    ? stepUpRefused(e.getClass().getSimpleName())
+                    : providerUnusable(STEP_UP_CODE_EXCHANGE, e);
         } catch (TokenSheriffException | IllegalStateException | IllegalArgumentException e) {
             return stepUpRefused(e.getClass().getSimpleName());
         }

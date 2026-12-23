@@ -43,9 +43,10 @@ import java.util.Optional;
  *   <li>a SHA-256 digest of the login's {@code state}. The callback compares it with the {@code state} it
  *       was called with <em>before</em> it asks the store, so a callback forged with another {@code state}
  *       — a cross-site link, for one — does not use up the login the user has in progress;</li>
- *   <li>the address to return to after the login. It is checked when the cookie is written and again when
- *       it is read ({@link ReturnAddresses}), so a value changed in the browser still names a path of this
- *       origin.</li>
+ *   <li>the address to return to after the login: the one the application's {@link ReturnAddressPolicy}
+ *       allowed at the start, kept as it is up to {@value ReturnAddresses#MAX_LENGTH} characters. The
+ *       cookie decides nothing about it: a value changed in the browser is put to the policy again before
+ *       the redirect, as every stored address is.</li>
  * </ul>
  * The cookie is not signed: the store accepts a reference only with its binding, and every other field is
  * checked on use. Nothing in it is a credential of the identity provider.
@@ -146,7 +147,7 @@ record PendingLoginCookie(String reference, String binding, String stateDigest, 
         try {
             String returnAddress = new String(DECODER.decode(value.substring(third + 1)), StandardCharsets.UTF_8);
             return Optional.of(new PendingLoginCookie(value.substring(0, first), value.substring(first + 1, second),
-                    value.substring(second + 1, third), ReturnAddresses.checked(returnAddress)));
+                    value.substring(second + 1, third), carried(returnAddress)));
         } catch (IllegalArgumentException _) {
             return Optional.empty();
         }
@@ -178,9 +179,22 @@ record PendingLoginCookie(String reference, String binding, String stateDigest, 
         return value().length() <= MAX_VALUE_LENGTH;
     }
 
+    /**
+     * The return address the cookie carries for the one the application's {@link ReturnAddressPolicy}
+     * allowed. The cookie keeps the policy's answer as it is, an absolute address included; only an answer
+     * longer than {@value ReturnAddresses#MAX_LENGTH} characters, which the cookie has no room for, becomes
+     * {@code /}. The address read back is no decision: the policy is asked again before the redirect.
+     *
+     * @param allowed the address the policy allowed
+     * @return the address the cookie carries
+     */
+    static String carried(String allowed) {
+        return allowed.length() > ReturnAddresses.MAX_LENGTH ? "/" : allowed;
+    }
+
     private String value() {
         return String.join(SEPARATOR, reference, binding, stateDigest,
-                ENCODER.encodeToString(ReturnAddresses.checked(returnAddress).getBytes(StandardCharsets.UTF_8)));
+                ENCODER.encodeToString(carried(returnAddress).getBytes(StandardCharsets.UTF_8)));
     }
 
     /**

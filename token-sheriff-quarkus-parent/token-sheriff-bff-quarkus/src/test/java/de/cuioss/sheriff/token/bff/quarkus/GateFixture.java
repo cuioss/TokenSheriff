@@ -43,7 +43,7 @@ final class GateFixture {
     static final String SUBJECT = "sub-alice";
 
     final TestClock clock = new TestClock(Instant.parse("2026-01-01T00:00:00Z"));
-    final SessionSideTable sideTable = new SessionSideTable(clock);
+    final SessionSideTable sideTable = new SessionSideTable(clock, SessionConfiguration.defaults().getMaxSessions());
     final ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
             new TokenLifecycleManager(new InMemoryTokenStore(), new RefreshScheduler()), clock, List.of(sideTable));
     final ServerSessionCookieBinding sessions = new ServerSessionCookieBinding(binding,

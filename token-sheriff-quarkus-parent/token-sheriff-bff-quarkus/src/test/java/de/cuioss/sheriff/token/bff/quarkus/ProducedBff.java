@@ -106,7 +106,7 @@ final class ProducedBff {
                 .build();
         IdTokenValidationBridge idTokenBridge = bridges.idToken().apply(tokenValidator);
         SessionEndedListener listener = endedSessions::add;
-        sideTable = producer.sessionSideTable();
+        sideTable = producer.sessionSideTable(settings);
         sessionBinding = producer.serverSessionBinding(settings,
                 new TokenLifecycleManager(new InMemoryTokenStore(), new RefreshScheduler()),
                 new FixedInstance<>(listener, sideTable));

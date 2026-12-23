@@ -476,7 +476,9 @@ public class BffConfigMapper {
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         boolean accepted = HTTPS.equals(scheme) || (allowInsecureHttp && HTTP.equals(scheme));
-        boolean bare = uri.getRawPath().isEmpty() && uri.getRawQuery() == null;
+        // An opaque URI, as "https:app.example.com", has no path at all and no host.
+        String path = uri.getRawPath();
+        boolean bare = path != null && path.isEmpty() && uri.getRawQuery() == null;
         if (!accepted || uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null
                 || !(withPath || bare)) {
             return Optional.empty();

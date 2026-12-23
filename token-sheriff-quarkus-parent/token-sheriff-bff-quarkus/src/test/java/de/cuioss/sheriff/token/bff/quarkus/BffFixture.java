@@ -122,7 +122,7 @@ final class BffFixture {
     BffFixture(Map<String, String> properties, UnaryOperator<SessionCookieBinding> sessionsDecorator,
             @Nullable BackChannelLogoutHandler backChannelLogout, Application application) {
         settings = BffConfigMapper.map(configOf(properties));
-        sideTable = new SessionSideTable(InstantSource.system());
+        sideTable = new SessionSideTable(InstantSource.system(), settings.limits().session().getMaxSessions());
         sessionBinding = new ServerSessionBinding(settings.limits().session(),
                 new TokenLifecycleManager(new InMemoryTokenStore(), new RefreshScheduler()), Clock.systemUTC(),
                 List.of(sideTable));

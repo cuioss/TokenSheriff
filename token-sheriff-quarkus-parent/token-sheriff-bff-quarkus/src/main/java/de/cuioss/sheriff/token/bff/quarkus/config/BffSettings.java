@@ -118,6 +118,17 @@ SessionInfoClaimFilter sessionInfoClaims, Csrf csrf) {
             return sessionInfo.equals(exact) || flowEndpoints().contains(exact);
         }
 
+        /**
+         * @param path a request's path, relative to where the application's routes are mounted
+         * @return whether the endpoint at the path decides about an unsafe request itself: the logout, which
+         *         runs the anti-CSRF check on every request, and the check's two exceptions, the
+         *         authorization callback and the back-channel logout receiver ({@code BFF-4})
+         */
+        public boolean checksCrossSiteItself(String path) {
+            String exact = path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+            return logout().equals(exact) || callback().equals(exact) || backChannelLogout().equals(exact);
+        }
+
         /** @return the path a login starts at */
         public String login() {
             return root + "/login";

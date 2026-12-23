@@ -144,15 +144,17 @@ concern a gateway only stay in API Sheriff.
   session goes on with the groups of its login.
 | An admitted request refreshes the session's tokens when they are due, before the identity is built,
   and the record is rebuilt from the new ID token, so the request itself already sees the new groups. A
-  refresh the identity provider refuses for good ends the session.
+  refresh the identity provider refuses for good ends the session. A refresh that brings no ID token
+  leaves the record as it is; see the residual risks.
 | xref:requirements.adoc#BFF-10[BFF-10], xref:../session/requirements.adoc#SESSION-5[SESSION-5]
 | `SessionRefreshTest`, `SessionGateTest`
 
 | [[T-BFF-REFRESH-FLOOD]]T-BFF-REFRESH-FLOOD
 | *The edge floods the identity provider.* The identity provider states no `expires_in`, or cannot be
   reached, and every request of every session sends a token request.
-| At most one token request is sent per session in 30 seconds, whether it was answered or refused. The
-  session-info path and refused requests send none. The refresh runs on a worker thread, so a slow
+| At most one token request is sent per session in 30 seconds, whether it was answered or refused. Requests
+  of one session that overlap decide one after the other. The session-info path and requests refused
+  before their authentication send none. The refresh runs on a worker thread, so a slow
   identity provider does not stall the event loop.
 | xref:requirements.adoc#BFF-10[BFF-10]
 | `SessionRefreshTest`, `SessionGateTest`, `SessionSideTableTest`, `BffIdentityProviderTest`
@@ -161,7 +163,8 @@ concern a gateway only stay in API Sheriff.
 | *A late answer clears a newer cookie.* A request that still carries a handle a step-up has retired is
   answered with a clearing cookie, which logs the user out of the session they just elevated.
 | A request under a retired handle is answered as one without a session, and no clearing cookie is sent.
-  Only a session that is gone clears the cookie.
+  Only a session that is gone clears the cookie; for a session a new login replaced in the meantime, see
+  the residual risks.
 | xref:requirements.adoc#BFF-10[BFF-10]
 | `SessionGateTest`, `BffAuthenticationMechanismTest`
 
@@ -169,7 +172,8 @@ concern a gateway only stay in API Sheriff.
 | *A session is admitted without the values the application adds.* The application decides by a value
   an augmentor adds, such as a tenant, and a session reaches it without that value.
 | While an augmentor is present, a session without stored values is not admitted. A login whose
-  augmentor fails creates no session. An augmented value never replaces an identity value.
+  augmentor fails creates no session. An augmented value never replaces an identity value, and
+  one under the name of an identity value the session does not hold is left out.
 | xref:requirements.adoc#BFF-6[BFF-6], xref:requirements.adoc#BFF-5[BFF-5]
 | `SessionGateTest`, `BffEndpointsHooksTest`, `LoginAugmentationTest`, `BffIdentityProviderTest`
 
@@ -238,11 +242,19 @@ concern a gateway only stay in API Sheriff.
   and the login fails afterwards — an augmentor throws, or the session store is at its bound — no
   session exists, and the tokens of that exchange are dropped without a revocation call. They stay valid
   at the identity provider until they expire. No party holds them: they never left the process.
+* *A late answer to an ended session can clear the cookie of the login that replaced it.* A request of a
+  session is waiting for its refresh while a new login in the same browser replaces that session; the
+  refresh then finds the old session gone and the answer clears the cookie, which by then is the new
+  session's. The new session stays on the server until its idle time ends, and the user logs in again.
+  Both requests have to be under way at the same moment in one browser.
 * *Sessions with DPoP-bound tokens are not refreshed.* The session module declines them
   (xref:../session/requirements.adoc#SESSION-5[SESSION-5]), so such a session keeps the groups of its
   login until it ends, and its access token expires without renewal.
-* *A change of groups takes effect at the next refresh.* A refresh is due near the expiry of the access
-  token and is sent at most once in 30 seconds per session. Until then a session keeps its roles. An
+* *A change of groups takes effect at the next refresh that brings an ID token.* A refresh is due near
+  the expiry of the access token and is sent at most once in 30 seconds per session. Until then a session
+  keeps its roles. An identity provider may answer a refresh without an ID token; the session record is
+  then left as it is, and a group the user has lost stays a role until a refresh brings an ID token or the
+  session ends. An
   application that must withdraw access at once ends the user's sessions through the back-channel logout.
 * *A request refused by a role policy counts as an access.* It was sent by the session's user and was
   admitted to the session; the policy refused the operation, not the user.

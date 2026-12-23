@@ -42,9 +42,9 @@ import java.util.Objects;
  *       session is bound, so an end in between would be announced before there is anything to drop. The
  *       caller checks that the session still lives after storing and {@linkplain #forget(long) drops} the
  *       values when it does not.</li>
- *   <li><strong>Refresh instants above the bound.</strong> At most {@value #MAX_REFRESH_ENTRIES} are kept;
- *       the oldest is dropped for a new one. A dropped instant only means that the session may be
- *       refreshed again sooner.</li>
+ *   <li><strong>Refresh instants above the bound.</strong> As many are kept as the session store holds
+ *       sessions, so none of a live session is dropped; the bound holds when an end was not announced, and
+ *       the oldest is then dropped for a new one.</li>
  *   <li><strong>Restart.</strong> Nothing is kept across one. {@link SessionGate} does not admit a session
  *       whose values are missing when the application has an augmentor.</li>
  * </ul>
@@ -57,10 +57,10 @@ final class SessionSideTable implements SessionEndedListener {
     /** The time after a refresh, or a refused one, in which no token request is sent for the session. */
     static final Duration MIN_REFRESH_INTERVAL = Duration.ofSeconds(30);
 
-    /** The most refresh instants kept. */
-    static final int MAX_REFRESH_ENTRIES = 10_000;
-
     private final InstantSource clock;
+
+    /** The most refresh instants kept: the most sessions the session store holds. */
+    private final int maxRefreshEntries;
 
     /** Guarded by {@code this}. */
     private final Map<Long, Map<String, Object>> values = new LinkedHashMap<>();
@@ -69,10 +69,13 @@ final class SessionSideTable implements SessionEndedListener {
     private final Map<Long, Instant> refreshedAt = new LinkedHashMap<>();
 
     /**
-     * @param clock the clock the refresh interval is measured on
+     * @param clock             the clock the refresh interval is measured on
+     * @param maxRefreshEntries the most refresh instants kept; the bound of the session store, so that no
+     *                          instant of a live session is dropped
      */
-    SessionSideTable(InstantSource clock) {
+    SessionSideTable(InstantSource clock, int maxRefreshEntries) {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.maxRefreshEntries = maxRefreshEntries;
     }
 
     /**
@@ -111,7 +114,7 @@ final class SessionSideTable implements SessionEndedListener {
     synchronized void refreshed(long sessionReference) {
         // Removed first, so that the entry moves to the young end.
         refreshedAt.remove(sessionReference);
-        if (refreshedAt.size() >= MAX_REFRESH_ENTRIES) {
+        if (refreshedAt.size() >= maxRefreshEntries) {
             refreshedAt.remove(refreshedAt.keySet().iterator().next());
         }
         refreshedAt.put(sessionReference, clock.instant());

@@ -33,6 +33,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -156,17 +160,76 @@ class SessionGateTest {
     class Refreshing {
 
         @ParameterizedTest(name = "{0}")
-        @EnumSource(value = SessionRefreshOutcome.class, names = {"NOT_DUE", "BACKING_OFF", "NOT_REFRESHABLE",
-                "REFRESHED"})
-        @DisplayName("lets the request go on")
+        @EnumSource(SessionRefreshOutcome.class)
+        @DisplayName("lets the request go on, but for a session that is gone or a handle that is retired")
         void shouldContinue(SessionRefreshOutcome outcome) {
             String cookie = fixture.login("g-1");
             scripted = _ -> outcome;
+            // Exhaustive: an outcome added to the enum has to be given its answer here.
+            boolean expected = switch (outcome) {
+                case NOT_DUE, BACKING_OFF, NOT_REFRESHABLE, REFRESHED -> true;
+                case GONE, HANDLE_RETIRED -> false;
+            };
 
             Admission admission = gate(false).admit(cookie);
 
-            assertTrue(admission.isAdmitted(), outcome.name());
+            assertEquals(expected, admission.isAdmitted(), outcome.name());
             assertEquals(1, refreshCalls.size());
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(value = SessionRefreshOutcome.class, names = {"NOT_DUE", "BACKING_OFF", "NOT_REFRESHABLE"})
+        @DisplayName("does not admit a session that ended while the refresh was asked for, whatever it answers")
+        void shouldNotAdmitWhenSessionEndedWhileAsking(SessionRefreshOutcome outcome) {
+            String cookie = fixture.login();
+            scripted = _ -> {
+                // As a back-channel logout does while the provider's metadata is waited for.
+                fixture.sessions.end(cookie);
+                return outcome;
+            };
+
+            Admission admission = gate(false).admit(cookie);
+
+            assertFalse(admission.isAdmitted(), outcome.name());
+            assertEquals(List.of(), admission.setCookieHeaders());
+        }
+
+        @Test
+        @DisplayName("sends one token request for two requests of a session that overlap")
+        void shouldSendOneTokenRequestForOverlappingRequests() throws Exception {
+            String cookie = fixture.login();
+            CountDownLatch entered = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            AtomicInteger tokenRequests = new AtomicInteger();
+            SessionGate gate = new SessionGate(fixture.sessions, _ -> {
+                tokenRequests.incrementAndGet();
+                entered.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                }
+                // Due again at once, as with an identity provider that states no expires_in.
+                return SessionRefreshOutcome.REFRESHED;
+            }, fixture.sideTable, false);
+            List<Admission> admissions = new CopyOnWriteArrayList<>();
+            Thread first = new Thread(() -> admissions.add(gate.admit(cookie)));
+            Thread second = new Thread(() -> admissions.add(gate.admit(cookie)));
+            first.start();
+            assertTrue(entered.await(10, TimeUnit.SECONDS), "the first request asks for the refresh");
+
+            second.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (second.getState() != Thread.State.BLOCKED && tokenRequests.get() == 1
+                    && System.nanoTime() < deadline) {
+                Thread.onSpinWait();
+            }
+            release.countDown();
+            first.join(10_000);
+            second.join(10_000);
+
+            assertEquals(1, tokenRequests.get(), "the second request waits and finds the refresh done");
+            assertEquals(List.of(true, true), admissions.stream().map(Admission::isAdmitted).toList());
         }
 
         @Test

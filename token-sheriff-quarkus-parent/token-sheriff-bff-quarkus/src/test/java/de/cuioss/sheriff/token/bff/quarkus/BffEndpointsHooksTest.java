@@ -19,20 +19,26 @@ import de.cuioss.sheriff.token.bff.quarkus.BffFixture.Application;
 import de.cuioss.sheriff.token.bff.quarkus.BffRequest.Proof;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
+import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.session.SessionInfoContributor;
+import de.cuioss.sheriff.token.session.SessionRecord;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static de.cuioss.sheriff.token.bff.quarkus.BffFixture.cookiePair;
 import static de.cuioss.sheriff.token.bff.quarkus.BffFixture.get;
@@ -200,6 +206,39 @@ class BffEndpointsHooksTest {
         }
 
         @Test
+        @DisplayName("an absolute address the application's policy allows is kept until the login completes")
+        void shouldKeepAbsoluteAddressOfPolicy() {
+            String portal = "https://portal.example/after-login";
+            BffFixture fixture = withApplication(new Application(
+                    requested -> portal.equals(requested) ? portal : "/", List.of(), List.of()));
+
+            BffResponse start = fixture.endpoints.login(get(null, "return=https%3A%2F%2Fportal.example%2Fafter-login"));
+            BffResponse callback = fixture.endpoints.callback(get(cookiePair(start, PendingLoginCookie.NAME),
+                    "code=c1&state=" + stateOf(start)));
+
+            assertEquals(List.of(portal), callback.headerValues(BffResponse.LOCATION));
+        }
+
+        @Test
+        @DisplayName("an address of the policy the pending-login cookie has no room for becomes the root")
+        void shouldNotCarryOverlongAddressOfPolicy() {
+            String overlong = "/" + "a".repeat(ReturnAddresses.MAX_LENGTH);
+            List<String> asked = new ArrayList<>();
+            BffFixture fixture = withApplication(new Application(requested -> {
+                asked.add(String.valueOf(requested));
+                return "/app".equals(requested) ? overlong : String.valueOf(requested);
+            }, List.of(), List.of()));
+
+            BffResponse start = fixture.endpoints.login(get(null, "return=%2Fapp"));
+            BffResponse callback = fixture.endpoints.callback(get(cookiePair(start, PendingLoginCookie.NAME),
+                    "code=c1&state=" + stateOf(start)));
+
+            assertEquals(302, start.status());
+            assertEquals(List.of("/"), callback.headerValues(BffResponse.LOCATION));
+            assertEquals(List.of("/app", "/"), asked);
+        }
+
+        @Test
         @DisplayName("a policy of the application decides the address a step-up returns to")
         void shouldUseOverriddenPolicyForStepUp() {
             BffFixture fixture = withApplication(new Application(_ -> "/canonical", List.of(), List.of()));
@@ -275,7 +314,15 @@ class BffEndpointsHooksTest {
         @Test
         @DisplayName("fails the login when an augmentor fails, and creates no session")
         void shouldFailLoginWhenAugmentorFails() {
-            BffFixture fixture = withApplication(new Application(ReturnAddresses::checked, List.of(_ -> {
+            AtomicInteger bound = new AtomicInteger();
+            BffFixture fixture = new BffFixture(Map.of(), sessions -> new DelegatingSessions(sessions) {
+                @Override
+                public Optional<BoundSession> bind(@Nullable String cookieHeader, SessionRecord sessionRecord,
+                        StoredToken tokens) {
+                    bound.incrementAndGet();
+                    return super.bind(cookieHeader, sessionRecord, tokens);
+                }
+            }, null, new Application(ReturnAddresses::checked, List.of(_ -> {
                 throw new IllegalStateException("directory unavailable");
             }), List.of()));
             BffResponse start = fixture.endpoints.login(get(null, null));
@@ -284,7 +331,7 @@ class BffEndpointsHooksTest {
             assertThrows(IllegalStateException.class, () -> fixture.endpoints.callback(callback));
 
             assertEquals(0, fixture.sideTable.valueEntries());
-            assertEquals(0, fixture.sessionBinding.sweep(), "nothing was bound that a sweep could find");
+            assertEquals(0, bound.get(), "no session was bound");
         }
     }
 
@@ -325,6 +372,13 @@ class BffEndpointsHooksTest {
                                     "/docs/7?rev=3&sign=true")),
                     () -> assertEquals("/app/auth/step-up?max_age=0&return=%2F",
                             requirement.stepUpAddress(new StepUpChallenge(null, 0), "/")));
+        }
+
+        @ParameterizedTest(name = "root path \"{0}\" is mounted at \"{1}\"")
+        @CsvSource({"/, ''", "'', ''", "/app, /app", "/app/, /app", "app, /app", "app/, /app", "/a/b/, /a/b"})
+        @DisplayName("the default reads the root path with or without a slash at its start and its end")
+        void shouldNormaliseRootPath(String rootPath, String mountPoint) {
+            assertEquals(mountPoint, StepUpAddresses.mountPointOf(rootPath));
         }
 
         @Test

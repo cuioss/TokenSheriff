@@ -138,14 +138,15 @@ final class BffRoutes {
 
     /**
      * The anti-CSRF check of the application's own paths ({@code BFF-4}): every unsafe request that carries
-     * the session cookie. A request without it rides on no session. The extension's own paths are left to
-     * their endpoints: the logout checks itself, whatever it carries; the authorization callback and the
-     * back-channel receiver are the two exceptions; the rest serve {@code GET} only.
+     * the session cookie. A request without it rides on no session. Three of the extension's own paths are
+     * left to their endpoints: the logout checks itself, whatever it carries, and the authorization callback
+     * and the back-channel receiver are the two exceptions. Its other paths serve {@code GET} only, and an
+     * unsafe request to one of them is checked here like any other.
      */
     private void checkCrossSite(RoutingContext context) {
         HttpServerRequest request = context.request();
         String cookieHeader = cookieHeader(request);
-        if (CsrfDefence.isSafe(request.method().name()) || settings.paths().isOwn(relativePath(context))
+        if (CsrfDefence.isSafe(request.method().name()) || settings.paths().checksCrossSiteItself(relativePath(context))
                 || !carriesSessionCookie(cookieHeader)) {
             context.next();
             return;

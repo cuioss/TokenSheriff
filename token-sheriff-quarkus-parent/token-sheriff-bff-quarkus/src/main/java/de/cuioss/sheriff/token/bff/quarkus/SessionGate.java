@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * Admits a request by its session ({@code BFF-5}, {@code BFF-10}): the framework-free half of the identity
@@ -51,7 +52,9 @@ import java.util.Optional;
  * the third step refuses has had its refresh by then.
  *
  * <h2>The outcomes of a refresh</h2>
- * {@code REFRESHED}, {@code NOT_DUE}, {@code BACKING_OFF} and {@code NOT_REFRESHABLE} let the request go on.
+ * {@code REFRESHED}, {@code NOT_DUE}, {@code BACKING_OFF} and {@code NOT_REFRESHABLE} let the request go on
+ * when its cookie still names a session afterwards: the session is read again, since it may have ended while
+ * the identity provider, or the discovery of its metadata, was waited for.
  * {@code GONE} — the session ended, by the refresh or before it — is answered as a request without a
  * session, and the session cookie is cleared. {@code HANDLE_RETIRED} is answered the same way but the
  * cookie is left alone: a step-up re-issued it, the browser may already hold the new one under the same
@@ -68,10 +71,15 @@ final class SessionGate {
 
     private static final CuiLogger LOGGER = new CuiLogger(SessionGate.class);
 
+    private static final int REFRESH_LOCKS = 64;
+
     private final ServerSessionCookieBinding sessions;
     private final Refresh refresh;
     private final SessionSideTable sideTable;
     private final boolean augmented;
+
+    /** Striped by the session's reference: a fixed number, whatever the number of sessions. */
+    private final Object[] refreshLocks = Stream.generate(Object::new).limit(REFRESH_LOCKS).toArray();
 
     /**
      * @param sessions  the cookie-level seam of the session module
@@ -100,32 +108,36 @@ final class SessionGate {
             return Admission.NO_SESSION;
         }
         long reference = resolved.get().sessionReference();
-        if (sideTable.mayRefresh(reference)) {
-            SessionRefreshOutcome outcome = refreshed(handle.get());
-            if (outcome == SessionRefreshOutcome.GONE) {
-                return new Admission(null, Map.of(), sessions.clearingSetCookieHeaders());
-            }
-            if (outcome == SessionRefreshOutcome.HANDLE_RETIRED) {
-                return Admission.NO_SESSION;
-            }
-            if (outcome == null || outcome == SessionRefreshOutcome.REFRESHED) {
-                resolved = resolvedAfterRefresh(cookieHeader, reference);
+        // One request of a session at a time decides about a refresh: a second one waits, and then finds the
+        // instant the first one recorded, so that overlapping requests send one token request, not one each.
+        synchronized (refreshLocks[Math.floorMod(Long.hashCode(reference), refreshLocks.length)]) {
+            if (sideTable.mayRefresh(reference)) {
+                return admittedAfterRefresh(cookieHeader, handle.get(), reference);
             }
         }
-        return resolved.map(session -> admitted(cookieHeader, session)).orElse(Admission.NO_SESSION);
+        return admitted(cookieHeader, resolved.get());
     }
 
     /**
-     * Reads the session again after a refresh or a refused one: the record may have been rebuilt from the
-     * new ID token, or the session ended. The instant of the refresh is kept only for a session that lives;
-     * one that ended was announced before, and its entry is dropped.
+     * Asks for the refresh and reads the session again, whatever the outcome: the record may have been
+     * rebuilt from the new ID token, and the session may have ended while the identity provider, or the
+     * discovery of its metadata, was waited for. The instant is kept only when a token request was sent,
+     * answered or refused, and only for a session that lives: one that ended was announced before, and its
+     * entry is dropped.
      */
-    private Optional<ResolvedSession> resolvedAfterRefresh(@Nullable String cookieHeader, long reference) {
+    private Admission admittedAfterRefresh(@Nullable String cookieHeader, SessionHandle handle, long reference) {
+        SessionRefreshOutcome outcome = refreshed(handle);
+        if (outcome == SessionRefreshOutcome.GONE) {
+            return new Admission(null, Map.of(), sessions.clearingSetCookieHeaders());
+        }
+        if (outcome == SessionRefreshOutcome.HANDLE_RETIRED) {
+            return Admission.NO_SESSION;
+        }
         Optional<ResolvedSession> resolved = sessions.resolve(cookieHeader);
-        if (resolved.isPresent()) {
+        if (resolved.isPresent() && (outcome == null || outcome == SessionRefreshOutcome.REFRESHED)) {
             sideTable.refreshed(reference);
         }
-        return resolved;
+        return resolved.map(session -> admitted(cookieHeader, session)).orElse(Admission.NO_SESSION);
     }
 
     /** The last two steps: the values of an augmented session, then the access. */

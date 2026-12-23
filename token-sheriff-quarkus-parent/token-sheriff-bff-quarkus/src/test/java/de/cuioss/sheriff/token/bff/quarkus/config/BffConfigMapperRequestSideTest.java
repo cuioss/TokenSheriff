@@ -130,7 +130,8 @@ class BffConfigMapperRequestSideTest {
         @ParameterizedTest(name = "\"{0}\"")
         @ValueSource(strings = {"https://app example.com", "app.example.com", "https://app.example.com/path", "https://app.example.com/",
                 "https://app.example.com?x=1", "https://app.example.com#top", "https://user@app.example.com",
-                "ftp://app.example.com", "http://app.example.com", "https://", "null", "*", "not a uri"})
+                "ftp://app.example.com", "http://app.example.com", "https://", "https:app.example.com", "null", "*",
+                "not a uri"})
         @DisplayName("refuses a trusted origin that is no https origin, naming the key")
         void shouldRefuseInvalidOrigin(String origin) {
             Config config = enabled(Map.of(BffRuntimeConfig.CSRF_TRUSTED_ORIGINS, origin));

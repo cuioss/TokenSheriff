@@ -31,7 +31,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -51,19 +50,14 @@ class BffIdentityProviderTest {
     private final AtomicBoolean insideRunBlocking = new AtomicBoolean();
 
     /** Runs the supplier inline and records that the gate's work ran inside {@code runBlocking} only. */
-    private final AuthenticationRequestContext context = new AuthenticationRequestContext() {
-        @Override
-        public Uni<SecurityIdentity> runBlocking(Supplier<SecurityIdentity> function) {
-            return Uni.createFrom().item(() -> {
-                insideRunBlocking.set(true);
-                try {
-                    return function.get();
-                } finally {
-                    insideRunBlocking.set(false);
-                }
-            });
+    private final AuthenticationRequestContext context = function -> Uni.createFrom().item(() -> {
+        insideRunBlocking.set(true);
+        try {
+            return function.get();
+        } finally {
+            insideRunBlocking.set(false);
         }
-    };
+    });
 
     private BffIdentityProvider provider(boolean augmented) {
         SessionGate gate = new SessionGate(fixture.sessions, _ -> {
@@ -102,6 +96,17 @@ class BffIdentityProviderTest {
 
         assertEquals("t-1", identity.getAttribute("tenant"));
         assertEquals(GateFixture.SUBJECT, identity.getAttribute("sub"));
+    }
+
+    @Test
+    @DisplayName("passes on no value of an augmentor under a name of the session's, also when the session has none")
+    void shouldNotPassOnApplicationValueUnderSessionName() {
+        SecurityIdentity identity = BffIdentityProvider.identityOf(SessionRecord.builder()
+                .iss(GateFixture.ISSUER).sub(GateFixture.SUBJECT).amr(List.of()).groups(List.of()).build(),
+                Map.of("acr", "urn:acr:forged", "auth_time", 1L, "sid", "forged", "tenant", "t-1"));
+
+        assertEquals(Set.of("iss", "sub", "amr", "tenant"), identity.getAttributes().keySet(),
+                "an absent acr, auth_time or sid reads as absent, not as what the application stored");
     }
 
     @Test

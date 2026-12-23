@@ -175,6 +175,21 @@ class BffRoutesCsrfTest {
         }
     }
 
+    @ParameterizedTest(name = "POST {0}")
+    @ValueSource(strings = {"/auth/login", "/auth/session", "/auth/session/", "/auth/step-up"})
+    @DisplayName("checks an unsafe request to a path of the extension that serves GET only, or serves nothing")
+    void shouldCheckUnsafeRequestToOwnPath(String path) throws Exception {
+        try (ProtectedApplication application = new ProtectedApplication(Map.of())) {
+            String session = application.fixture.login();
+
+            HttpResponse<String> response = application.send(application.request(path).header("Cookie", session)
+                    .header(ORIGIN, EVIL).POST(HttpRequest.BodyPublishers.noBody()));
+
+            assertEquals(403, response.statusCode());
+            assertEquals(BffProblem.CROSS_SITE_REQUEST.body(), response.body());
+        }
+    }
+
     @Test
     @DisplayName("exception: the authorization callback is reached cross-site, and is protected by its own checks")
     void shouldNotCheckCallback() throws Exception {

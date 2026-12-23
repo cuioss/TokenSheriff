@@ -252,13 +252,14 @@ public class TokenSheriffBffProducer {
      * Produces what the extension keeps per session beside the session module's record. It is a
      * {@link SessionEndedListener}, so the session binding tells it of every session that ends.
      *
+     * @param settings the extension's settings
      * @return the table, empty
      */
     @Produces
     // Singleton: the type is final, so it has no client proxy.
     @Singleton
-    SessionSideTable sessionSideTable() {
-        return new SessionSideTable(InstantSource.system());
+    SessionSideTable sessionSideTable(BffSettings settings) {
+        return new SessionSideTable(InstantSource.system(), settings.limits().session().getMaxSessions());
     }
 
     /**
@@ -288,8 +289,8 @@ public class TokenSheriffBffProducer {
     @Reserve
     @Priority(0)
     public StepUpRequirement stepUpRequirement(BffSettings settings) {
-        String root = config.getOptionalValue(HTTP_ROOT_PATH, String.class).orElse("/");
-        String mountPoint = root.endsWith("/") ? root.substring(0, root.length() - 1) : root;
+        String mountPoint = StepUpAddresses.mountPointOf(
+                config.getOptionalValue(HTTP_ROOT_PATH, String.class).orElse("/"));
         return new StepUpAddresses(mountPoint + settings.paths().stepUp(),
                 settings.limits().stepUpSettings().isPresent());
     }
