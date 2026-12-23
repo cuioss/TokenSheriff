@@ -99,12 +99,9 @@ claims did not hold.
   were planned for a later release: a 0.9.11 cut from `main` includes all three, the new module among them.
 - **PLAN-10:** ⛔ before it is emitted the operator decides one conflict: ADR-0033's CI mitigation lets only the BFF
   login IT join the integration-test module, while the spec's suite is wider. The spec header states it.
-- **PLAN-07:** the module `token-sheriff-session/` exists since #998 and PLAN-06 shipped into it, but the gate still cannot see
-  overlaps inside the new module (it works through `Depends on:`, not the disjointness gate), so PLAN-07 is sequenced by its
-  `Depends on:` line. Before it is emitted, read the PLAN-06 landing's open items (see Open Defects): the internal
-  `NonValidatingJwtParser` import, stale groups after three superseded writes, and `end(handle)` can still throw after the
-  session is gone (lesson `2026-12-15-17-008`). PLAN-07 extends the same module and should use the new `bindReplacing`,
-  `SessionEndedListener` and `SessionEndCause`, not a second path.
+- **PLAN-07** shipped 2026-12-22 (#1022, `aab711a7`, `SESSION-8` to `SESSION-10`, `landings/PLAN-07.md`): the session
+  module is feature-complete and WS-03 has no plan left.
+- **PLAN-08** running since 2026-12-23 (operator).
 - **PLAN-08 to PLAN-10:** run strictly in order, for the same reason; they resolve inside
   `token-sheriff-quarkus-parent/`.
 
@@ -127,7 +124,7 @@ claims did not hold.
   (uncommitted there until that repository's own `land`). `-005` (word caps in the third-party `mattpocock-skills`
   `code-review` skill) is discarded: no cuioss repository owns it.
 - 2026-12-22 — **PLAN-10 widened (operator).** Folded in: the missing module documentation of `token-sheriff-session`,
-  the two integration-container defects, and an integrator's guide that shows clearly how to integrate the layer, with
+  the two integration-container defects (the third, the overwritten `LOG_TARGET_DIR`, on 2026-12-23), and an integrator's guide that shows clearly how to integrate the layer, with
   diagrams for orientation. The guide is the extended deliverable 4; the other two are deliverables 5 and 6. PLAN-10
   stays unsplit at 6 deliverables: the operator folded them into this plan, two of the additions are documentation of
   the same subject, and the standing rule's cap is 10. The guide is read as covering the Quarkus extension and, in one
@@ -528,6 +525,14 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
 
 ## Open Defects
 
+- **PLAN-07 landing is incomplete on `total_tokens`** (2026-12-23, message `rb-07-session-step-up-and-binding-seam-001.md`,
+  `missing_keys: total_tokens`). The `land-spec` session measures none; nothing else is missing.
+- **PLAN-07 layer-3 minors** (2026-12-23, `landings/PLAN-07.md` L3-1 to L3-4; none fixed, a spec only on the operator's
+  word). L3-1: a `max_age=0` challenge is accepted, but the default verifier has zero skew, so the re-authentication is
+  refused as stale once `auth_time` is a second old. L3-2: `refreshIfDue` answers `GONE` for a session that lives under
+  the handle a concurrent step-up issued. L3-3: stale `ServerSessionBinding` Javadoc on where grants are written. L3-4:
+  the step-up store's time never goes back after a forward clock jump.
+
 > ↪ Archived to history.md § "Open Defects" — every archived entry is settled: each residual is carried by a live
 > staged plan, and the rest are historic figures of shipped plans that no later read can measure.
 
@@ -543,8 +548,8 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   deliverable 6** (operator, 2026-12-22).
 - **The start script overwrites the caller's `LOG_TARGET_DIR`** (2026-12-22, seen while specifying PLAN-10 deliverable 6,
   layer 3). `start-integration-container.sh` exports `LOG_TARGET_DIR="${PROJECT_DIR}/target"` unconditionally, so the
-  `${wrk.results.dir}` that `benchmarking/benchmark-integration-wrk/pom.xml` passes has no effect. Read, not run. Same
-  script as deliverable 6; not folded without the operator's word.
+  `${wrk.results.dir}` that `benchmarking/benchmark-integration-wrk/pom.xml` passes has no effect. Read, not run.
+  **Folded into PLAN-10 deliverable 6** (operator, 2026-12-23).
 - **External citations of "Token Sheriff's ADR-0032" now point at the wrong ADR (2026-12-08).** PLAN-17 (#978)
   took ADR-0032 for the JWKS install rule, so PLAN-01's session/BFF ADR will be ADR-0033 (all live specs, charters and
   this file re-pointed on 2026-12-08). Outside this tree the old number remains:
@@ -653,6 +658,16 @@ The `DiscoveryResolver` item is now a drift guard only: re-grounding at `cedbcc0
 checked (PLAN-16 claim verdict).
 
 ## Watches
+
+- **Engine has no hand-back of the displaced grant** (2026-12-23, PLAN-07 residue): no exchange returns it and no
+  refresh takes the expected grant; four residual risks of the session threat model rest on that. No follow-up is staged.
+- **A sealed-cookie binding cannot observe that a session ended** (2026-12-23, PLAN-07 residue): logout-wins does not
+  hold over it. API Sheriff has to state that when it adopts the seam; PLAN-10's integrator guide is the place to say it.
+- **PLAN-07's security audit covered the diff at `413b8350`, before five review rounds of fixes** (2026-12-23). Those
+  fixes were reviewed by CodeRabbit but not audited again, and three final commits by no reviewer.
+- **`land-spec` says to wait on `build_server wait` "until the status is terminal"** (2026-12-23): the job's state is
+  `job_status`, `status` reports the call. The PLAN-07 run read five running builds as finished. The wording is this
+  repository's skill, `.claude/skills/land-spec/SKILL.md`.
 
 - **ADR-0031 deployment scope check on interface default methods** (2026-11-24, from PLAN-15's finding `-001`): the
   check evaluates a default method's scopes on their own, so a merged set (class-level `@BearerAuth` plus the

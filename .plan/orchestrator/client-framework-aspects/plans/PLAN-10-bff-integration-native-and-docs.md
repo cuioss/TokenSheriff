@@ -34,7 +34,7 @@ integrator's guide, written for a consumer like Audit Notary and illustrated wit
 step how to integrate the layer: the configuration, the hooks, and what the application still owns.
 
 On the operator's word (2026-12-22) the plan also closes the session module's missing module
-documentation and two defects in the integration-container start script.
+documentation and three defects in the integration-container start script.
 
 ## Deliverables
 
@@ -93,6 +93,9 @@ documentation and two defects in the integration-container start script.
      compose overlay). A leftover `:jfr` image must not win over `distroless`, and the script must not
      overwrite a tag the caller passed. The JFR profile's start execution in the module's `pom.xml`
      passes the tag it needs.
+   - Keep a `LOG_TARGET_DIR` the caller passes. The script exports `${PROJECT_DIR}/target`
+     unconditionally, so the `${wrk.results.dir}` of `benchmarking/benchmark-integration-wrk/pom.xml`
+     has no effect; `target/` stays the default when none is passed.
    - Skills: pm-dev-oci:oci-standards, pm-dev-java:junit-integration
    - Persona: implementer
 
@@ -108,7 +111,8 @@ documentation and two defects in the integration-container start script.
   `doc/README.adoc` name the module.
 - After a start on a fresh `target/`, the application under test has written `quarkus.log`; a JFR run
   starts without a restart loop and leaves a recording; with a `:jfr` image present, the default
-  integration-test start runs `distroless`.
+  integration-test start runs `distroless`; a `LOG_TARGET_DIR` passed by the caller is where
+  `quarkus.log` appears.
 - The pull request's open Sonar read at the head lists zero new-code issues and zero hotspots left to
   review, with the rules left open named. A failed read is recorded as `unknown`, never as `0`.
 
