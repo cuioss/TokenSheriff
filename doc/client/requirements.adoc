@@ -936,9 +936,10 @@ value — an absent `sub` never matches — with `StepUpSubjectMismatchException
 It MUST then apply the two-argument `verify(StepUpChallenge, IdTokenContent)` unchanged, so the
 `acr` / `auth_time` rules of xref:#CLIENT-12[], and any subclass override of that method, still apply.
 A step-up completed by another user can therefore never elevate the session.
-The subject-bound form that takes the start of the step-up applies the same binding first and then the
-rules of xref:#CLIENT-12[] for a known start. An override of the two-argument method still applies there:
-it receives the whole challenge, or for a `max_age` of 0 the challenge's `acr_values` alone.
+The subject-bound form that takes the start of the step-up MUST go through the subject-bound form above,
+so the same binding, and any subclass override of that method or of the two-argument one, still apply. It
+passes the whole challenge on, or for a `max_age` of 0 the challenge's `acr_values` alone, and then
+measures the `auth_time` against the start as xref:#CLIENT-12[] defines it.
 
 The verifier MUST also check an `acr` and `auth_time` the session layer already holds against a new
 challenge, `verifyStoredSession(StepUpChallenge, acr, authTime)`, so a session that already satisfies

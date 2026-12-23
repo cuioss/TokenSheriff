@@ -67,8 +67,8 @@ public enum SessionRefreshOutcome {
 
     /**
      * The handle names no live session, and no live session's latest re-issue retired it: it named none when
-     * the call looked the session up, the session ended before its rebuilt record was written, or the engine
-     * returned no bundle and the handle no longer resolves. A logged-out and an expired session are gone under
+     * the call looked the session up, the session ended before its tokens were read or before its rebuilt
+     * record was written, or the engine returned no bundle and the handle no longer resolves. A logged-out and an expired session are gone under
      * every handle they had. So is, for this call, a session re-issued more than once since the handle was
      * current: only the handle of the latest re-issue is known as retired.
      */

@@ -3,6 +3,8 @@
 
 set -e
 
+# The directory the caller started the script in: a relative LOG_TARGET_DIR is read against it
+CALLER_DIR="$(pwd)"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 ROOT_DIR="$(dirname "$(dirname "$PROJECT_DIR")")"
@@ -35,6 +37,11 @@ cd "${PROJECT_DIR}"
 writable_for_containers() {
     local dir="$1"
     mkdir -p "$dir"
+    # A directory that every user can write to already is left as it is: it may belong to another user,
+    # whose directory this script cannot change and does not need to
+    if [[ "$(stat -c '%A' "$dir")" == d??????rw[xt] ]]; then
+        return 0
+    fi
     if ! chmod a+rwx "$dir"; then
         echo "Error: cannot give the container user write access to ${dir}"
         echo "The directory may belong to root, as one Docker created for a bind mount does. Remove it and start again."
@@ -72,12 +79,15 @@ if [[ "$DOCKER_IMAGE_TAG" == "jfr" && -z "${COMPOSE_OVERRIDE:-}" ]]; then
     JFR_OVERLAY_ACTIVE="true"
 fi
 
-# The image of the application service: the JFR overlay names `:jfr` itself, whatever the tag.
-if [[ "$JFR_OVERLAY_ACTIVE" == "true" ]]; then
-    IMAGE_TYPE="jfr"
-else
-    IMAGE_TYPE="$DOCKER_IMAGE_TAG"
+# The JFR overlay names the `:jfr` image for the application itself, whatever the tag says, while the
+# retry probe runs the image of the tag. A caller that passes the overlay and another tag would start two
+# different images, so that is refused, and the tag is left as the caller passed it.
+if [[ "$JFR_OVERLAY_ACTIVE" == "true" && "$DOCKER_IMAGE_TAG" != "jfr" ]]; then
+    echo "Error: COMPOSE_OVERRIDE=${COMPOSE_OVERRIDE} runs the jfr image, but DOCKER_IMAGE_TAG is '${DOCKER_IMAGE_TAG}'"
+    echo "Pass DOCKER_IMAGE_TAG=jfr with the JFR overlay, or neither."
+    exit 1
 fi
+IMAGE_TYPE="$DOCKER_IMAGE_TAG"
 AVAILABLE_IMAGE=$(docker images --format "{{.Repository}}:{{.Tag}}" | grep -Fx "token-sheriff-integration-tests:${IMAGE_TYPE}" || true)
 
 IMAGE_EXISTS=$([ ! -z "$AVAILABLE_IMAGE" ] && echo "true" || echo "false")
@@ -102,13 +112,22 @@ fi
 
 
 # The directory Quarkus writes quarkus.log to, mounted as /logs. A LOG_TARGET_DIR the caller passes is
-# kept; the project's target directory is the default. It is created here and made writable for the
+# kept; the project's target directory is the default. A relative one names a directory below the
+# caller's working directory, not below this module. It is created here and made writable for the
 # container user, and passed on as an absolute path: Compose would read a relative one without a
 # leading "./" as the name of a volume.
 LOG_TARGET_DIR="${LOG_TARGET_DIR:-${PROJECT_DIR}/target}"
+if [[ "$LOG_TARGET_DIR" != /* ]]; then
+    LOG_TARGET_DIR="${CALLER_DIR}/${LOG_TARGET_DIR}"
+fi
 writable_for_containers "$LOG_TARGET_DIR"
 LOG_TARGET_DIR="$(cd "$LOG_TARGET_DIR" && pwd)"
 export LOG_TARGET_DIR
+# A quarkus.log an earlier start left is removed. It belongs to the user of the image that wrote it,
+# which is another user for the other image variant, and that variant could not append to it.
+if ! rm -f "${LOG_TARGET_DIR}/quarkus.log"; then
+    echo "Warning: cannot remove ${LOG_TARGET_DIR}/quarkus.log of an earlier start; the application may not be able to write its log"
+fi
 
 # Start with Docker Compose (includes Keycloak)
 # Support multi-IDP profiles via COMPOSE_PROFILES environment variable

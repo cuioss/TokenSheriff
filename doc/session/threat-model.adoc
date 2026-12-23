@@ -230,7 +230,10 @@ threat depends on them and does not restate them.
   re-authenticated.
 | The result is verified against the stored challenge with the engine's fail-closed rules: a missing
   `acr` or `auth_time`, an `acr` outside the challenge and an `auth_time` older than `max_age` are
-  refused, and nothing is written. The pending action is handed back by a verified completion only. The
+  refused, and nothing is written. A `max_age` above 0 is the age of the authentication at the completion.
+  A `max_age` of 0 is measured against the start of the step-up, which the transaction holds on the
+  server: an `auth_time` older than that start, less the verifier's clock-skew allowance, is refused, so an
+  authentication the user made before the step-up was asked for never counts. The pending action is handed back by a verified completion only. The
   session takes `acr`, `amr` and `auth_time` from the new ID token as one set, so a claim the token omits
   is cleared and an earlier login's value cannot satisfy a later challenge. A session that already
   satisfies the challenge is answered from its stored values by the same verifier. A challenge that
@@ -238,7 +241,7 @@ threat depends on them and does not restate them.
   with `IllegalArgumentException`, as are a blank `acr_values` and a negative `max_age`, before a session
   is looked at.
 | xref:requirements.adoc#SESSION-8[SESSION-8]
-| `SessionStepUpTest`, `SessionStepUpHardeningTest`
+| `SessionStepUpTest`, `SessionStepUpHardeningTest`, `SessionStepUpReauthenticationTest`
 
 | [[T-STEPUP-REPLAY]]T-STEPUP-REPLAY
 | *A step-up callback is replayed or arrives late.* A captured callback is sent again, or a callback of
@@ -582,6 +585,12 @@ threat depends on them and does not restate them.
   (`bindReplacing`) or logout ends it; otherwise it ends at its deadlines. The user authenticates again
   and restarts the action. Keeping the previous cookie valid for a while would close this and reopen the
   window a re-issue exists to close.
+* *A `max_age` of 0 accepts an authentication as old as the step-up.* Measured against the start of the
+  step-up, an authentication counts as new for as long as the transaction can be completed: its lifetime
+  (5 minutes by default, 15 at most) plus the verifier's clock-skew allowance, not the second of the
+  callback. One authentication also satisfies every step-up of the session that was started before it and
+  is still pending. An `auth_time` that lies in the future is not refused here, as it is not under the age
+  rule either; the ID token's signature and the engine's validation are what vouch for the claim.
 * *A refresh can start for a request under the previous cookie.* The refresh coordinator reads the
   session's bundle through the handle check and starts nothing for a retired handle. It answers
   `HANDLE_RETIRED` for it and not `GONE`, so a caller that clears the cookie when a session is gone does not

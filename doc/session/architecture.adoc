@@ -305,7 +305,9 @@ it or, after a swap, as the session whose latest re-issue retired that handle
 (`InMemorySessionStore.resolveRetired`) — and then ends that session under its lock by its internal id,
 not by the handle. No re-issue between the lookup and the lock saves the session, however many there are,
 and the caller receives the tokens the session holds at that moment, to revoke. A session found expired
-under the lock is evicted as expired. One retired handle is kept per session, for ending only: it
+under the lock is evicted as expired. One retired handle is kept per session, to end the session by and
+to tell a refresh under it that the session lives (`HANDLE_RETIRED`, see
+xref:#_refresh_coordination[Refresh coordination]): it
 resolves nothing, records no access, reads and writes no tokens, and a handle an earlier re-issue retired
 names nothing to a request that arrives with it.
 

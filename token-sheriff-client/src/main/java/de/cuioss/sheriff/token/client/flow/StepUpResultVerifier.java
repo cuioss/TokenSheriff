@@ -96,9 +96,11 @@ public class StepUpResultVerifier {
     private static final int MAX_EPOCH_SECOND_DIGITS = 19;
 
     private static final String CHALLENGE_NOT_NULL_MESSAGE = "challenge must not be null";
+
     private static final String ID_TOKEN_NOT_NULL_MESSAGE = "idToken must not be null";
     private static final String EXPECTED_ISSUER_NOT_NULL_MESSAGE = "expectedIssuer must not be null";
     private static final String EXPECTED_SUBJECT_NOT_NULL_MESSAGE = "expectedSubject must not be null";
+    private static final String STEP_UP_STARTED_AT_NOT_NULL_MESSAGE = "stepUpStartedAt must not be null";
 
     private static final String ID_TOKEN_MISSING_ACR_MESSAGE =
             "step-up ID token carries no 'acr' claim; the required step-up was not satisfied";
@@ -225,13 +227,12 @@ public class StepUpResultVerifier {
     public void verify(StepUpChallenge challenge, IdTokenContent idToken, Instant stepUpStartedAt) {
         Objects.requireNonNull(challenge, CHALLENGE_NOT_NULL_MESSAGE);
         Objects.requireNonNull(idToken, ID_TOKEN_NOT_NULL_MESSAGE);
-        Objects.requireNonNull(stepUpStartedAt, "stepUpStartedAt must not be null");
-        Integer maxAge = challenge.maxAge();
-        if (maxAge == null || maxAge != 0) {
+        Objects.requireNonNull(stepUpStartedAt, STEP_UP_STARTED_AT_NOT_NULL_MESSAGE);
+        if (!asksForNewAuthentication(challenge)) {
             verify(challenge, idToken);
             return;
         }
-        verify(new StepUpChallenge(challenge.acrValues(), null), idToken);
+        verify(withoutMaxAge(challenge), idToken);
         verifyAuthTimeNotBefore(stepUpStartedAt, idToken);
     }
 
@@ -239,9 +240,13 @@ public class StepUpResultVerifier {
      * Verifies that the completed step-up belongs to the expected session and then that it satisfies
      * the challenge, for a caller that knows when the step-up started ({@code CLIENT-34}).
      * <p>
-     * The binding is that of {@link #verify(StepUpChallenge, IdTokenContent, String, String)}. Only when
-     * {@code iss} and {@code sub} match is {@link #verify(StepUpChallenge, IdTokenContent, Instant)}
-     * applied, which measures a {@code max_age} of {@code 0} against {@code stepUpStartedAt}.
+     * The call goes through {@link #verify(StepUpChallenge, IdTokenContent, String, String)}, so its
+     * binding of {@code iss} and {@code sub}, its {@code acr} rule and any override of it or of
+     * {@link #verify(StepUpChallenge, IdTokenContent)} apply. A challenge whose {@code max_age} is not
+     * {@code 0} is passed to it unchanged, and {@code stepUpStartedAt} is not read. A challenge whose
+     * {@code max_age} is {@code 0} is passed to it without the {@code max_age}, and the {@code auth_time} is
+     * then measured against {@code stepUpStartedAt} as
+     * {@link #verify(StepUpChallenge, IdTokenContent, Instant)} measures it.
      *
      * @param challenge       the step-up challenge; must not be {@code null}
      * @param idToken         the validated ID token returned by the elevated exchange; must not be
@@ -261,9 +266,13 @@ public class StepUpResultVerifier {
         Objects.requireNonNull(idToken, ID_TOKEN_NOT_NULL_MESSAGE);
         Objects.requireNonNull(expectedIssuer, EXPECTED_ISSUER_NOT_NULL_MESSAGE);
         Objects.requireNonNull(expectedSubject, EXPECTED_SUBJECT_NOT_NULL_MESSAGE);
-        Objects.requireNonNull(stepUpStartedAt, "stepUpStartedAt must not be null");
-        requireBoundTo(idToken, expectedIssuer, expectedSubject);
-        verify(challenge, idToken, stepUpStartedAt);
+        Objects.requireNonNull(stepUpStartedAt, STEP_UP_STARTED_AT_NOT_NULL_MESSAGE);
+        if (!asksForNewAuthentication(challenge)) {
+            verify(challenge, idToken, expectedIssuer, expectedSubject);
+            return;
+        }
+        verify(withoutMaxAge(challenge), idToken, expectedIssuer, expectedSubject);
+        verifyAuthTimeNotBefore(stepUpStartedAt, idToken);
     }
 
     /**
@@ -338,6 +347,24 @@ public class StepUpResultVerifier {
             throw new ClientProtocolException(
                     "step-up authentication is stale: auth_time is older than the required max_age");
         }
+    }
+
+    /**
+     * @param challenge the step-up challenge
+     * @return {@code true} if the challenge's {@code max_age} is {@code 0}, the one value that asks for an
+     *         authentication made for this step-up
+     */
+    private static boolean asksForNewAuthentication(StepUpChallenge challenge) {
+        Integer maxAge = challenge.maxAge();
+        return maxAge != null && maxAge == 0;
+    }
+
+    /**
+     * @param challenge the step-up challenge
+     * @return the challenge's {@code acr_values} as a challenge of their own
+     */
+    private static StepUpChallenge withoutMaxAge(StepUpChallenge challenge) {
+        return new StepUpChallenge(challenge.acrValues(), null);
     }
 
     /**

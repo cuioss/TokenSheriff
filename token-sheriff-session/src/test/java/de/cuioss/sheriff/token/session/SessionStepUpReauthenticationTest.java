@@ -19,8 +19,10 @@ import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge
 import de.cuioss.sheriff.token.client.flow.StepUpResultVerifier;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.session.SessionStepUp.Exchange;
+import de.cuioss.sheriff.token.session.SessionStepUp.Initiation;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -41,6 +43,12 @@ class SessionStepUpReauthenticationTest {
     /** A challenge that asks for a new authentication and names no {@code acr_values}. */
     private static final StepUpChallenge REAUTHENTICATE = new StepUpChallenge(null, 0);
 
+    /** The refusal of an {@code auth_time} measured against the start of the step-up. */
+    private static final String OLDER_THAN_THE_START = "auth_time is older than the start of the step-up";
+
+    /** The refusal of an {@code auth_time} measured as an age. */
+    private static final String OLDER_THAN_MAX_AGE = "auth_time is older than the required max_age";
+
     private final StepUpFixture fixture = new StepUpFixture();
     private final CookieSeamFixture seam = fixture.seam;
 
@@ -54,6 +62,12 @@ class SessionStepUpReauthenticationTest {
     /** The exchange of a step-up of the session's own user whose ID token states {@code members}. */
     private Exchange exchangeStating(String members) {
         return fixture.exchange(fixture.grant(ISS, SUB, members));
+    }
+
+    /** Asserts that {@code call} is refused, and for {@code reason}: every refusal has the same type. */
+    private static void assertRefusedFor(String reason, Executable call) {
+        ClientProtocolException refusal = assertThrows(ClientProtocolException.class, call);
+        assertTrue(refusal.getMessage().contains(reason), () -> "refused for another reason: " + refusal.getMessage());
     }
 
     private static String authTime(Instant authTime) {
@@ -106,8 +120,7 @@ class SessionStepUpReauthenticationTest {
         seam.clock.advance(Duration.ofSeconds(20));
         Exchange exchange = exchangeStating(authTime(T0.minusSeconds(1)));
 
-        assertThrows(ClientProtocolException.class, () -> fixture.stepUp.complete(cookie, state, exchange),
-                "the identity provider answered with an authentication it already held");
+        assertRefusedFor(OLDER_THAN_THE_START, () -> fixture.stepUp.complete(cookie, state, exchange));
 
         assertAll("nothing written, and the transaction is used up",
                 () -> assertEquals(loginRecord(), seam.cookieBinding.resolve(cookie).orElseThrow().sessionRecord()),
@@ -131,8 +144,7 @@ class SessionStepUpReauthenticationTest {
         Exchange fiveSecondsBefore = fixture.exchange(
                 fixture.grantFor(acceptedState, ISS, SUB, authTime(T0.minusSeconds(5))));
 
-        assertThrows(ClientProtocolException.class, () -> skewed.complete(cookie, refusedState, sixSecondsBefore),
-                "one second past the skew is older than the start");
+        assertRefusedFor(OLDER_THAN_THE_START, () -> skewed.complete(cookie, refusedState, sixSecondsBefore));
         StepUpCompletion completion = skewed.complete(cookie, acceptedState, fiveSecondsBefore);
 
         assertEquals(StepUpCompletion.Kind.COMPLETED, completion.kind(),
@@ -152,9 +164,7 @@ class SessionStepUpReauthenticationTest {
         Exchange tenSecondsOld = fixture.exchange(
                 fixture.grantFor(acceptedState, ISS, SUB, authTime(T0.plusSeconds(10))));
 
-        assertThrows(ClientProtocolException.class,
-                () -> fixture.stepUp.complete(cookie, refusedState, nineteenSecondsOld),
-                "made after the step-up began, but 19 seconds old against a max_age of 10");
+        assertRefusedFor(OLDER_THAN_MAX_AGE, () -> fixture.stepUp.complete(cookie, refusedState, nineteenSecondsOld));
         StepUpCompletion completion = fixture.stepUp.complete(cookie, acceptedState, tenSecondsOld);
 
         assertEquals(StepUpCompletion.Kind.COMPLETED, completion.kind(), "exactly max_age old at completion");
@@ -168,8 +178,7 @@ class SessionStepUpReauthenticationTest {
         seam.clock.advance(Duration.ofSeconds(20));
         Exchange exchange = exchangeStating("\"acr\":\"acr-login\"," + authTime(T0.plusSeconds(10)));
 
-        assertThrows(ClientProtocolException.class, () -> fixture.stepUp.complete(cookie, state, exchange),
-                "a fresh authentication of the wrong class does not satisfy the challenge");
+        assertRefusedFor("'acr' does not satisfy the challenge", () -> fixture.stepUp.complete(cookie, state, exchange));
     }
 
     @Test
@@ -179,7 +188,26 @@ class SessionStepUpReauthenticationTest {
         String state = begin(fixture.stepUp, cookie, REAUTHENTICATE);
         Exchange exchange = exchangeStating("\"acr\":\"acr-high\"");
 
-        assertThrows(ClientProtocolException.class, () -> fixture.stepUp.complete(cookie, state, exchange),
-                "freshness cannot be verified without auth_time");
+        assertRefusedFor("carries no 'auth_time' claim", () -> fixture.stepUp.complete(cookie, state, exchange));
+    }
+
+    @Test
+    @DisplayName("Should measure from the instant read before the authorization request was built")
+    void shouldReadTheStartBeforeTheRequestIsBuilt() {
+        Initiation pushed = challenge -> {
+            var request = fixture.initiation.initiate(challenge);
+            seam.clock.advance(Duration.ofSeconds(10));
+            return request;
+        };
+        SessionStepUp stepUp = new SessionStepUp(seam.cookieBinding, ISS, pushed,
+                new StepUpResultVerifier(seam.clock, Duration.ZERO), SessionStepUpLimits.defaults(), seam.clock);
+        String cookie = seam.login();
+        String state = begin(stepUp, cookie, REAUTHENTICATE);
+        Exchange exchange = exchangeStating(authTime(T0.plusSeconds(3)));
+
+        StepUpCompletion completion = stepUp.complete(cookie, state, exchange);
+
+        assertEquals(StepUpCompletion.Kind.COMPLETED, completion.kind(),
+                "a pushed request takes its time; the step-up started when it was asked for");
     }
 }

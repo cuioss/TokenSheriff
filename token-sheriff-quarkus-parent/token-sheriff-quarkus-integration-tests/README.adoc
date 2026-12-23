@@ -498,16 +498,21 @@ kept; the script sets a default only for a variable that is unset or empty.
 |The image variant to run, `distroless` or `jfr`. Without it the script runs `distroless`, or `jfr` when
 `COMPOSE_OVERRIDE` is `docker-compose.jfr.yml`. Which images exist on the host decides nothing: a `:jfr`
 image left over from a profiling run is not started by the `integration-tests` profile. The script fails
-when the image it is to run does not exist. The `jfr` Maven profile passes `jfr`.
+when the image it is to run does not exist, and when another tag than `jfr` is passed together with
+`docker-compose.jfr.yml`, which names the `jfr` image for the application itself. The `jfr` Maven profile
+passes `jfr`.
 
 |`COMPOSE_OVERRIDE`
 |A compose file laid over `docker-compose.yml`. For the tag `jfr` the script adds
 `docker-compose.jfr.yml` itself when none is passed: the `jfr` image records to `/tmp/jfr-output`, which
-only that file mounts, and exits at start without it.
+only that file mounts, and exits at start without it. A caller that passes the tag `jfr` with a compose
+file of its own mounts that directory there.
 
 |`LOG_TARGET_DIR`
-|The directory the application writes `quarkus.log` to. The default is this module's `target/`. The
-benchmark module passes its own results directory.
+|The directory the application writes `quarkus.log` to. The default is this module's `target/`. A
+relative path names a directory below the caller's working directory. The benchmark module passes its
+own results directory. A `quarkus.log` that an earlier start left there is removed: it belongs to the
+user of the image that wrote it, and the other image variant could not append to it.
 
 |`COMPOSE_PROFILES`
 |The compose profiles to start, see xref:#_retry_probe[Retry Probe] and
@@ -517,8 +522,10 @@ xref:#_multi_idp_testing[Multi-IDP Testing].
 The application containers run as a user other than the one that runs the script (`nonroot` in the
 distroless image, uid 1001 in the JFR image). Before the containers start, the script therefore creates
 the log directory, the retry probe's log directory and `target/jfr-output` and makes each writable for
-every user. A directory that belongs to another user, as one that Docker created for a bind mount does,
-cannot be opened this way: the script then stops with a message that names the directory.
+every user; with the default log directory that is this module's whole `target/`. A directory that every
+user can write to already is left as it is. One that belongs to another user and is not writable for
+everyone, as one that Docker created for a bind mount is, cannot be opened this way: the script then
+stops with a message that names the directory.
 
 `stop-integration-container.sh` stops the services of every compose profile, so the retry probe and the
 multi-IDP providers do not outlive the run that started them.

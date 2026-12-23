@@ -214,7 +214,8 @@ reports one `SessionRefreshOutcome`:
   a completed step-up for one (xref:#SESSION-8[SESSION-8]), retired the handle. It is reported when the
   session is looked up, when its tokens are read, and after the engine returned no bundle;
 * `GONE` — the handle names no live session and no live session's latest re-issue retired it: when the
-  session is looked up, when the rebuilt record is written, or after the engine returned no bundle;
+  session is looked up, when its tokens are read, when the rebuilt record is written, or after the engine
+  returned no bundle;
 * `REFRESHED` — the engine returned the refreshed bundle, or the bundle of a newer grant stored while
   the exchange was in flight, and the record write did not find the session ended.
 

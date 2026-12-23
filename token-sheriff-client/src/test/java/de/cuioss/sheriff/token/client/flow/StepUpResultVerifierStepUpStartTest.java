@@ -29,6 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -53,6 +54,13 @@ class StepUpResultVerifierStepUpStartTest {
     private static final String CLAIM_ACR = "acr";
     private static final String CLAIM_AUTH_TIME = "auth_time";
     private static final StepUpChallenge REAUTHENTICATE = new StepUpChallenge(null, 0);
+
+    /** The refusal of an {@code auth_time} measured against the start of the step-up. */
+    private static final String OLDER_THAN_THE_START = "auth_time is older than the start of the step-up";
+
+    /** The refusal of an {@code auth_time} measured as an age. */
+    private static final String OLDER_THAN_MAX_AGE = "auth_time is older than the required max_age";
+    private static final String NO_AUTH_TIME = "carries no 'auth_time' claim";
 
     /** The second the step-up started in. */
     private long startSecond;
@@ -103,6 +111,12 @@ class StepUpResultVerifierStepUpStartTest {
         return idToken(ACR, Long.toString(epochSecond));
     }
 
+    /** Asserts that {@code call} is refused, and for {@code reason}: every refusal has the same type. */
+    private static void assertRefusedFor(String reason, Executable call) {
+        ClientProtocolException refusal = assertThrows(ClientProtocolException.class, call);
+        assertTrue(refusal.getMessage().contains(reason), () -> "refused for another reason: " + refusal.getMessage());
+    }
+
     @Nested
     @DisplayName("max_age = 0")
     class Reauthentication {
@@ -114,9 +128,7 @@ class StepUpResultVerifierStepUpStartTest {
 
             assertAll("a new authentication, at least a second old when it is verified",
                     () -> assertDoesNotThrow(() -> verifier.verify(REAUTHENTICATE, idToken, startedAt)),
-                    () -> assertThrows(ClientProtocolException.class,
-                            () -> verifier.verify(REAUTHENTICATE, idToken),
-                            "measured as an age it is stale, which is why the start is passed"));
+                    () -> assertRefusedFor(OLDER_THAN_MAX_AGE, () -> verifier.verify(REAUTHENTICATE, idToken)));
         }
 
         @Test
@@ -127,9 +139,8 @@ class StepUpResultVerifierStepUpStartTest {
 
             assertAll("auth_time is a whole second, so the fraction of the start is dropped",
                     () -> assertDoesNotThrow(() -> verifier.verify(REAUTHENTICATE, sameSecond, startedAt)),
-                    () -> assertThrows(ClientProtocolException.class,
-                            () -> verifier.verify(REAUTHENTICATE, secondBefore, startedAt),
-                            "an authentication the provider already held is not a new one"));
+                    () -> assertRefusedFor(OLDER_THAN_THE_START,
+                            () -> verifier.verify(REAUTHENTICATE, secondBefore, startedAt)));
         }
 
         @Test
@@ -142,11 +153,10 @@ class StepUpResultVerifierStepUpStartTest {
 
             assertAll("the provider's clock may lag by the allowance",
                     () -> assertDoesNotThrow(() -> skewed.verify(REAUTHENTICATE, atTheAllowance, startedAt)),
-                    () -> assertThrows(ClientProtocolException.class,
+                    () -> assertRefusedFor(OLDER_THAN_THE_START,
                             () -> skewed.verify(REAUTHENTICATE, pastTheAllowance, startedAt)),
-                    () -> assertThrows(ClientProtocolException.class,
-                            () -> verifier.verify(REAUTHENTICATE, atTheAllowance, startedAt),
-                            "without an allowance the same token is older than the start"));
+                    () -> assertRefusedFor(OLDER_THAN_THE_START,
+                            () -> verifier.verify(REAUTHENTICATE, atTheAllowance, startedAt)));
         }
 
         @Test
@@ -176,8 +186,7 @@ class StepUpResultVerifierStepUpStartTest {
             var noNumber = idToken(ACR, "yesterday");
 
             assertAll("freshness cannot be verified",
-                    () -> assertThrows(ClientProtocolException.class,
-                            () -> verifier.verify(REAUTHENTICATE, missing, startedAt)),
+                    () -> assertRefusedFor(NO_AUTH_TIME, () -> verifier.verify(REAUTHENTICATE, missing, startedAt)),
                     () -> assertThrows(ClientProtocolException.class,
                             () -> verifier.verify(REAUTHENTICATE, noNumber, startedAt)));
         }
@@ -232,9 +241,8 @@ class StepUpResultVerifierStepUpStartTest {
 
             assertAll("an authentication made at the start, verified " + age + " seconds later",
                     () -> assertDoesNotThrow(() -> verifier.verify(exactlyThatOld, madeAtTheStart, startedAt)),
-                    () -> assertThrows(ClientProtocolException.class,
-                            () -> verifier.verify(oneSecondLess, madeAtTheStart, startedAt),
-                            "not older than the start, but older than max_age"));
+                    () -> assertRefusedFor(OLDER_THAN_MAX_AGE,
+                            () -> verifier.verify(oneSecondLess, madeAtTheStart, startedAt)));
         }
 
         @Test
@@ -309,10 +317,30 @@ class StepUpResultVerifierStepUpStartTest {
         void shouldRefuseAnOlderAuthTimeOfTheOwnSubject() {
             var idToken = authenticatedAt(startSecond - 1);
 
-            ClientProtocolException refusal = assertThrows(ClientProtocolException.class,
+            assertRefusedFor(OLDER_THAN_THE_START,
                     () -> verifier.verify(REAUTHENTICATE, idToken, issuer, subject, startedAt));
+        }
 
-            assertFalse(refusal instanceof StepUpSubjectMismatchException, "the binding held; the freshness did not");
+        @Test
+        @DisplayName("Should go through an override of the subject-bound verify, with and without a max_age of 0")
+        void shouldApplyAnOverrideOfTheSubjectBoundForm() {
+            List<StepUpChallenge> seen = new ArrayList<>();
+            var overriding = new StepUpResultVerifier(InstantSource.fixed(completedAt), Duration.ZERO) {
+                @Override
+                public void verify(StepUpChallenge challenge, IdTokenContent idToken, String expectedIssuer,
+                        String expectedSubject) {
+                    seen.add(challenge);
+                    super.verify(challenge, idToken, expectedIssuer, expectedSubject);
+                }
+            };
+            var anHour = new StepUpChallenge(ACR, 3600);
+            var idToken = authenticatedAt(startSecond + 1);
+
+            overriding.verify(new StepUpChallenge(ACR, 0), idToken, issuer, subject, startedAt);
+            overriding.verify(anHour, idToken, issuer, subject, startedAt);
+
+            assertEquals(List.of(new StepUpChallenge(ACR, null), anHour), seen,
+                    "the override sees the acr constraint alone for a max_age of 0, and every other challenge whole");
         }
     }
 
