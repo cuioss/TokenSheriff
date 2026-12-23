@@ -31,7 +31,9 @@ import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.pending.PendingAuthorizationStore;
 import de.cuioss.sheriff.token.client.quarkus.config.ClientConfigMapper;
 import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
+import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
+import de.cuioss.sheriff.token.session.SessionRefreshCoordinator;
 import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
 import de.cuioss.sheriff.token.session.ServerSessionBinding;
 import de.cuioss.sheriff.token.session.ServerSessionCookieBinding;
@@ -55,6 +57,9 @@ import java.util.function.Function;
 final class ProducedBff {
 
     final List<SessionEndedEvent> endedSessions = new ArrayList<>();
+
+    /** Builds a refresh coordinator over this fixture's session binding, for a metadata instance. */
+    final Function<ProviderMetadata, SessionRefreshCoordinator> coordinators;
     final Config config;
     final TokenSheriffBffProducer producer;
     final BffSettings settings;
@@ -126,8 +131,11 @@ final class ProducedBff {
                 producer.stores(pendingLogins, sessions, sessionInfo), tokenValidator,
                 producer.hooks(settings, sessions, csrfTokens, producer.returnAddressPolicy(), new FixedInstance<>(),
                         sideTable));
+        RefreshFlow refreshFlow = new RefreshFlow(client, tokenEndpointClient, tokenBridge, sharedSecret);
+        coordinators = metadata -> new SessionRefreshCoordinator(sessionBinding, metadata, refreshFlow, revocation,
+                idTokenBridge, sharedSecret);
         gate = producer.sessionGate(sessions, producer.sessionRefresher(discovery, sessionBinding,
-                new RefreshFlow(client, tokenEndpointClient, tokenBridge, sharedSecret), exchange, flow, revocation),
+                refreshFlow, exchange, flow, revocation),
                 sideTable, new FixedInstance<>());
     }
 

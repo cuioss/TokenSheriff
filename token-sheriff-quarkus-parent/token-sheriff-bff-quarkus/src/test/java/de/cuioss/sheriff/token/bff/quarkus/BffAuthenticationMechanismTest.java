@@ -141,6 +141,49 @@ class BffAuthenticationMechanismTest {
     }
 
     @Test
+    @DisplayName("describes the challenge it sends: 401 for an API call, 302 with the login address for a navigation")
+    void shouldDescribeChallenge() throws Exception {
+        try (ProtectedApplication application = new ProtectedApplication(Map.of())) {
+            HttpResponse<String> call = application.send(application.request("/api/documents"));
+            HttpResponse<String> navigation = application.send(application.request("/api/documents")
+                    .header("Sec-Fetch-Mode", "navigate"));
+
+            assertEquals(List.of("401"), call.headers().allValues(ProtectedApplication.CHALLENGE));
+            assertEquals(List.of("302 Location: /auth/login?return=%2Fapi%2Fdocuments"),
+                    navigation.headers().allValues(ProtectedApplication.CHALLENGE));
+        }
+    }
+
+    @Test
+    @DisplayName("asks for no authentication of a request whose session cookie is sent twice")
+    void shouldNotAuthenticateAmbiguousCookie() throws Exception {
+        try (ProtectedApplication application = new ProtectedApplication(Map.of())) {
+            String session = application.fixture.login();
+
+            HttpResponse<String> response = application.send(application.request("/api/documents")
+                    .header("Cookie", session + "; " + session));
+
+            assertEquals(401, response.statusCode());
+            assertEquals(List.of(), application.refreshThreads);
+        }
+    }
+
+    @Test
+    @DisplayName("fails the request when the authentication fails for a reason other than a refused session")
+    void shouldFailRequestOnUnexpectedFailure() throws Exception {
+        try (ProtectedApplication application = new ProtectedApplication(Map.of())) {
+            String session = application.fixture.login();
+            application.authenticationFailure = new IllegalStateException("the session store is unavailable");
+
+            HttpResponse<String> response = application.send(application.request("/api/documents")
+                    .header("Cookie", session));
+
+            assertEquals(500, response.statusCode(), "not served as an anonymous request");
+            assertEquals(List.of(), application.reached);
+        }
+    }
+
+    @Test
     @DisplayName("treats a request whose cookie names no live session as one without, and leaves the cookie alone")
     void shouldChallengeStaleCookie() throws Exception {
         try (ProtectedApplication application = new ProtectedApplication(Map.of())) {

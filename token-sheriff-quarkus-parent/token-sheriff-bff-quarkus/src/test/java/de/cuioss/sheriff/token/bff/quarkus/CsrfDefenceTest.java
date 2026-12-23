@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.bff.quarkus.BffRequest.Proof;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings;
 import org.jspecify.annotations.Nullable;
+import de.cuioss.sheriff.token.session.ResolvedSession;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -159,6 +161,34 @@ class CsrfDefenceTest {
             String token = fixture.csrfTokens.csrfToken(fixture.sessions.resolve(session).orElseThrow()).orElseThrow();
 
             assertEquals(Optional.empty(), defence(true).refusal("POST", with(token), session));
+        }
+
+        @Test
+        @DisplayName("is the same for the session's life, and of no use under another instance's key")
+        void shouldBeStablePerSessionAndKey() {
+            String session = fixture.login();
+            ResolvedSession resolved = fixture.sessions.resolve(session).orElseThrow();
+            CsrfTokens restarted = new CsrfTokens(new SecureRandom());
+
+            String first = fixture.csrfTokens.csrfToken(resolved).orElseThrow();
+            String second = fixture.csrfTokens.csrfToken(fixture.sessions.resolve(session).orElseThrow()).orElseThrow();
+
+            assertAll(
+                    () -> assertEquals(first, second),
+                    () -> assertEquals(43, first.length(), "256 bits, base64url without padding"),
+                    () -> assertTrue(fixture.csrfTokens.matches(resolved, first)),
+                    () -> assertFalse(restarted.matches(resolved, first), "a restart draws a new key"));
+        }
+
+        @Test
+        @DisplayName("fails at creation, not at the first request, when the platform lacks the algorithm")
+        void shouldFailAtCreationWithoutAlgorithm() {
+            SecureRandom random = new SecureRandom();
+
+            IllegalStateException failure = assertThrows(IllegalStateException.class,
+                    () -> new CsrfTokens(random, "HmacNoSuchDigest"));
+
+            assertTrue(failure.getMessage().contains("HmacNoSuchDigest"), failure.getMessage());
         }
 
         @Test

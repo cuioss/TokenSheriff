@@ -49,15 +49,33 @@ final class CsrfTokens implements SessionInfoView.CsrfTokenSource {
     private static final String ALGORITHM = "HmacSHA256";
     private static final int KEY_BYTES = 32;
 
-    private final SecretKeySpec key;
+    /** Keyed once; {@code doFinal} returns it to that state. Guarded by itself. */
+    private final Mac mac;
 
     /**
      * @param random the source of the key
+     * @throws IllegalStateException if the platform offers no HMAC-SHA256
      */
     CsrfTokens(SecureRandom random) {
+        this(random, ALGORITHM);
+    }
+
+    /**
+     * @param random    the source of the key
+     * @param algorithm the name of the MAC algorithm
+     * @throws IllegalStateException if the platform does not offer the algorithm; thrown here, at the start
+     *                               of the application, and not on the first request
+     */
+    CsrfTokens(SecureRandom random, String algorithm) {
         byte[] bytes = new byte[KEY_BYTES];
         random.nextBytes(bytes);
-        this.key = new SecretKeySpec(bytes, ALGORITHM);
+        try {
+            mac = Mac.getInstance(algorithm);
+            mac.init(new SecretKeySpec(bytes, algorithm));
+        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+            throw new IllegalStateException("The MAC algorithm of the anti-CSRF token is not available: "
+                    + algorithm, e);
+        }
     }
 
     @Override
@@ -79,16 +97,15 @@ final class CsrfTokens implements SessionInfoView.CsrfTokenSource {
     }
 
     private String tokenOf(ResolvedSession session) {
-        try {
-            Mac mac = Mac.getInstance(ALGORITHM);
-            mac.init(key);
-            mac.update(ByteBuffer.allocate(2 * Long.BYTES)
-                    .putLong(session.sessionReference())
-                    .putLong(session.absoluteDeadline().getEpochSecond())
-                    .array());
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal());
-        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
-            throw new IllegalStateException("HmacSHA256 is not available", e);
+        byte[] message = ByteBuffer.allocate(2 * Long.BYTES)
+                .putLong(session.sessionReference())
+                .putLong(session.absoluteDeadline().getEpochSecond())
+                .array();
+        byte[] tag;
+        // A Mac is not thread-safe; the computation over sixteen bytes is too short to contend on.
+        synchronized (mac) {
+            tag = mac.doFinal(message);
         }
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(tag);
     }
 }

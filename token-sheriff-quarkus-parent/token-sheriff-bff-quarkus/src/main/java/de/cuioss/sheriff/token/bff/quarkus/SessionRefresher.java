@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -63,6 +64,7 @@ final class SessionRefresher implements SessionGate.Refresh {
     private final AtomicLong lastWarned = new AtomicLong(NEVER);
     private final Supplier<ProviderMetadata> metadata;
     private final Function<ProviderMetadata, SessionRefreshCoordinator> coordinators;
+    private final LongSupplier nanoTime;
 
     /** Guarded by {@code this}. */
     private @Nullable ProviderMetadata current;
@@ -76,8 +78,19 @@ final class SessionRefresher implements SessionGate.Refresh {
      */
     SessionRefresher(Supplier<ProviderMetadata> metadata,
             Function<ProviderMetadata, SessionRefreshCoordinator> coordinators) {
+        this(metadata, coordinators, System::nanoTime);
+    }
+
+    /**
+     * @param metadata     resolves the identity provider's metadata; may fail
+     * @param coordinators builds the coordinator of a metadata instance
+     * @param nanoTime     the monotonic time the log bound is measured by
+     */
+    SessionRefresher(Supplier<ProviderMetadata> metadata,
+            Function<ProviderMetadata, SessionRefreshCoordinator> coordinators, LongSupplier nanoTime) {
         this.metadata = Objects.requireNonNull(metadata, "metadata must not be null");
         this.coordinators = Objects.requireNonNull(coordinators, "coordinators must not be null");
+        this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime must not be null");
     }
 
     @Override
@@ -94,7 +107,7 @@ final class SessionRefresher implements SessionGate.Refresh {
 
     /** At most once per {@link #WARN_INTERVAL_NANOS}: every request of every session would log it. */
     private void warnSkipped(RuntimeException cause) {
-        long now = System.nanoTime();
+        long now = nanoTime.getAsLong();
         long last = lastWarned.get();
         if ((last == NEVER || now - last >= WARN_INTERVAL_NANOS) && lastWarned.compareAndSet(last, now)) {
             LOGGER.warn(WARN.SESSION_REFRESH_SKIPPED, cause.getClass().getSimpleName());

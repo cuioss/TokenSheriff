@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 /**
  * An application behind the extension on a real Vert.x HTTP server, wired as Quarkus wires it: the anti-CSRF
@@ -49,6 +50,9 @@ final class ProtectedApplication implements AutoCloseable {
     /** The order Quarkus gives its authentication handler: the negative of its priority, 200. */
     static final int AUTHENTICATION_ORDER = -200;
 
+    /** The response header that carries what {@code getChallenge} answered for the request. */
+    static final String CHALLENGE = "X-Test-Challenge";
+
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     final BffFixture fixture;
@@ -58,6 +62,9 @@ final class ProtectedApplication implements AutoCloseable {
 
     /** The name of the thread of every call to the refresh, and with it of the gate. */
     final List<String> refreshThreads = new CopyOnWriteArrayList<>();
+
+    /** A failure of the authentication that is no refused credential, for the next requests. */
+    volatile RuntimeException authenticationFailure;
 
     /** The method of every request that reached the application's route. */
     final List<String> reached = new CopyOnWriteArrayList<>();
@@ -78,6 +85,10 @@ final class ProtectedApplication implements AutoCloseable {
         IdentityProviderManager manager = new IdentityProviderManager() {
             @Override
             public Uni<SecurityIdentity> authenticate(AuthenticationRequest request) {
+                RuntimeException failure = authenticationFailure;
+                if (failure != null) {
+                    return Uni.createFrom().failure(failure);
+                }
                 return provider.authenticate((SessionAuthenticationRequest) request,
                         work -> Uni.createFrom().completionStage(
                                 () -> vertx.executeBlocking(work::get, false).toCompletionStage()));
@@ -98,6 +109,10 @@ final class ProtectedApplication implements AutoCloseable {
         router.route("/api/*").handler(context -> {
             SecurityIdentity identity = context.get(SecurityIdentity.class.getName());
             if (identity == null) {
+                mechanism.getChallenge(context).subscribe().with(challenge -> context.response().putHeader(
+                        CHALLENGE, challenge.status + challenge.getHeaders().entrySet().stream()
+                                .map(header -> " " + header.getKey() + ": " + header.getValue())
+                                .collect(Collectors.joining())), context::fail);
                 mechanism.sendChallenge(context).subscribe().with(_ -> {
                 }, context::fail);
             } else {
