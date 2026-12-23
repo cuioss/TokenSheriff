@@ -511,8 +511,9 @@ file of its own mounts that directory there.
 |`LOG_TARGET_DIR`
 |The directory the application writes `quarkus.log` to. The default is this module's `target/`. A
 relative path names a directory below the caller's working directory. The benchmark module passes its
-own results directory. The script empties a `quarkus.log` that an earlier start left there, unless the
-application is still running and keeps its container.
+own results directory. The script replaces a `quarkus.log` that an earlier start left there with an
+empty file. When the application is running it keeps the file and creates one only where there is none,
+as in a log directory that has changed.
 
 |`COMPOSE_PROFILES`
 |The compose profiles to start, see xref:#_retry_probe[Retry Probe] and

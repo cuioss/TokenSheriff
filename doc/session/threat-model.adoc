@@ -591,7 +591,11 @@ threat depends on them and does not restate them.
   transaction can be taken: its lifetime (5 minutes by default, 15 at most) plus the verifier's clock-skew
   allowance. The lifetime bounds the taking of the transaction, not the end of the completion: a callback
   that takes it in time is verified against the stored start after the consumer's `Exchange` has returned,
-  however long that call took, and no deadline is checked again. One authentication also satisfies every step-up of the session that was started before it and
+  however long that call took, and no deadline is checked again. The lifetime is also not counted from the
+  start that is compared: `begin` reads the start, has the request built — for a pushed request, sent — and
+  then stores the transaction, and the store counts the lifetime from the latest instant any of its
+  operations has presented. A slow initiation with other step-ups starting meanwhile therefore adds up to
+  its own duration to the window. One authentication also satisfies every step-up of the session that was started before it and
   is still pending. An `auth_time` that lies in the future is not refused here, as it is not under the age
   rule either; the ID token's signature and the engine's validation are what vouch for the claim.
 * *A refresh can start for a request under the previous cookie.* The refresh coordinator reads the

@@ -36,18 +36,22 @@ service_running() {
         --filter "label=com.docker.compose.service=$1" 2>/dev/null)" ]]
 }
 
-# Creates the empty file a container writes through a bind mount of its directory, and gives every user
-# write access to that one file. The application containers run as a non-root user (`USER nonroot` and
+# Creates the file a container writes through a bind mount of its directory, and gives every user write
+# access to that one file. The application containers run as a non-root user (`USER nonroot` and
 # `USER 1001` in the Dockerfiles) that is not the user of this script and cannot create a file in a
 # directory of this user. The directory gets no write access for others: with the default log directory
 # it is this module's `target/`, which holds the native executable too.
 #
-# The file is emptied where it is, so its path stays the one a container may still hold open. Empty it
-# has to be: Quarkus renames a non-empty log file at start, which needs write access to the directory.
-# A file that cannot be emptied belongs to the container user of a start by an earlier version of this
-# script; it is replaced.
+# Without a second argument the file is a new, empty one, and a file an earlier start left is removed,
+# not emptied: a container of that start which still writes keeps the file it holds, and nothing of it
+# reaches the new one. Empty the file has to be for a container that starts: Quarkus renames a non-empty
+# log file at start, which needs write access to the directory.
+#
+# With `keep` as second argument a file that exists is left as it is and only a missing one is created.
+# That is for an application that is running, whose container goes on writing to the file it has.
 writable_file_for_containers() {
     local file="$1"
+    local existing="${2:-replace}"
     local dir
     dir="$(dirname "$file")"
     mkdir -p "$dir"
@@ -58,9 +62,10 @@ writable_file_for_containers() {
         echo "The directory belongs to another user, as one Docker created for a bind mount does. Remove it and start again."
         exit 1
     fi
-    if ! true 2>/dev/null >"$file"; then
-        if ! { rm -f "$file" && true >"$file"; } 2>/dev/null; then
-            echo "Error: cannot create or empty ${file}"
+    if [[ "$existing" != "keep" || ! -e "$file" ]]; then
+        # In a directory of another user the file cannot be removed; one it can write to is emptied
+        if ! { { rm -f "$file" && true >"$file"; } || true >"$file"; } 2>/dev/null; then
+            echo "Error: cannot create ${file}"
             echo "The file or its directory belongs to another user, as a directory Docker created for a bind mount does. Remove it and start again."
             exit 1
         fi
@@ -191,23 +196,26 @@ PROBE_ENABLED="false"
 PROBE_PORT="${RETRY_PROBE_HTTPS_PORT:-10444}"
 if [[ "$COMPOSE_PROFILES" == *"retry-probe"* ]]; then
     PROBE_ENABLED="true"
-    # The probe writes its own log file, into a directory of its own. The file is emptied at every
-    # start: it is appended to, and the test counts lines. The probe is held back below, so no container
-    # of an earlier start goes on writing to it.
+    # The probe writes its own log file, into a directory of its own. Every start gives it a new file:
+    # it is appended to, and the test counts lines. A probe of an interrupted earlier start, which is
+    # removed only when the probe is held back below, writes to the file it holds and not to this one.
     export RETRY_PROBE_LOG_DIR="${RETRY_PROBE_LOG_DIR:-${PROJECT_DIR}/target/retry-probe}"
     writable_file_for_containers "${RETRY_PROBE_LOG_DIR}/quarkus.log"
 fi
 
-# The log file of the application under test. A start that finds the application running leaves the
-# file alone: Compose keeps a container whose configuration is unchanged, and that container goes on
-# writing its log. With the multi-IDP profile the application is held back and started anew.
-# The same holds for the recording of the `jfr` image, which the JFR overlay mounts from
-# target/jfr-output.
-if [[ "$DEFER_APP_START" == "true" ]] || ! service_running "$APP_SERVICE"; then
-    writable_file_for_containers "${LOG_TARGET_DIR}/quarkus.log"
-    if [[ "$DOCKER_IMAGE_TAG" == "jfr" ]]; then
-        writable_file_for_containers "${PROJECT_DIR}/target/jfr-output/jwt-profile.jfr"
-    fi
+# The log file of the application under test, and for the `jfr` image its recording, which the JFR
+# overlay mounts from target/jfr-output. A start that finds the application running keeps the files that
+# are there: Compose keeps a container whose configuration is unchanged, and that container goes on
+# writing. It replaces the container when the image or the log directory has changed, and the
+# replacement needs its files too, so a missing one is created. With the multi-IDP profile the
+# application is held back and started anew.
+APP_FILES="replace"
+if [[ "$DEFER_APP_START" != "true" ]] && service_running "$APP_SERVICE"; then
+    APP_FILES="keep"
+fi
+writable_file_for_containers "${LOG_TARGET_DIR}/quarkus.log" "$APP_FILES"
+if [[ "$DOCKER_IMAGE_TAG" == "jfr" ]]; then
+    writable_file_for_containers "${PROJECT_DIR}/target/jfr-output/jwt-profile.jfr" "$APP_FILES"
 fi
 
 # Services that the first `up` call must not start yet, as `--scale <service>=0` arguments.

@@ -23,7 +23,9 @@ answers. It is the layer a Backend-For-Frontend (BFF) is built on — it is not 
 ----
 
 The declaration names no version: it takes it from the `token-sheriff-bom`, imported in
-`dependencyManagement`. Without the BOM, add the `<version>` of the release.
+`dependencyManagement`. Without the BOM, add the `<version>` of the release. In the import below,
+`${token-sheriff.version}` stands for that release: define the property in the `<properties>` of the
+POM, or write the version in its place.
 
 [source,xml]
 ----
@@ -196,9 +198,9 @@ older than the start of the step-up. Both are compared in whole seconds, and bot
 the `StepUpResultVerifier` was built with (none by default): the `auth_time` may lie in the second of
 the start, or before it by no more than that allowance.
 
-`begin` answers from the session's stored `acr` and `auth_time` first, by the age rule. With a
-`max_age` of 0 a stored authentication meets the challenge only while it is no older than the clock-skew
-allowance. A verifier built with an allowance therefore lets `begin` answer `SATISFIED`, without a
+`begin` answers from the session's stored `acr` and `auth_time` first, by the age rule, which compares
+whole seconds too. With a `max_age` of 0 a stored authentication meets the challenge only while it is no
+older than the clock-skew allowance; without an allowance that is the second it was made in. A verifier built with an allowance therefore lets `begin` answer `SATISFIED`, without a
 redirect, for an authentication made within it; a `max_age` of 0 does not prompt the user in every case.
 
 == Documentation

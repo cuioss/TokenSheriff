@@ -208,7 +208,9 @@ public class StepUpResultVerifier {
      * authentication made in the second the step-up started in counts as fresh. As for an age, an
      * {@code auth_time} ahead of the clock is not refused. The {@code acr_values} of such a challenge go
      * through {@link #verify(StepUpChallenge, IdTokenContent)} as a challenge of their own, without the
-     * {@code max_age}, so that method's {@code acr} rule, and any override of it, still applies.
+     * {@code max_age}, so that method's {@code acr} rule, and any override of it, still applies. Such an
+     * override does not see the {@code max_age} of {@code 0}: a subclass that adds a rule of its own for a
+     * new authentication overrides this method.
      * <p>
      * Every other challenge — a {@code max_age} above {@code 0}, a negative one, none — is passed to
      * {@link #verify(StepUpChallenge, IdTokenContent)} unchanged, and {@code stepUpStartedAt} is not read.
@@ -246,7 +248,9 @@ public class StepUpResultVerifier {
      * {@code 0} is passed to it unchanged, and {@code stepUpStartedAt} is not read. A challenge whose
      * {@code max_age} is {@code 0} is passed to it without the {@code max_age}, and the {@code auth_time} is
      * then measured against {@code stepUpStartedAt} as
-     * {@link #verify(StepUpChallenge, IdTokenContent, Instant)} measures it.
+     * {@link #verify(StepUpChallenge, IdTokenContent, Instant)} measures it. An override of the forms
+     * without a start therefore does not see a {@code max_age} of {@code 0}: a subclass that adds a rule
+     * of its own for a new authentication overrides this method, which a session's step-up calls.
      *
      * @param challenge       the step-up challenge; must not be {@code null}
      * @param idToken         the validated ID token returned by the elevated exchange; must not be
