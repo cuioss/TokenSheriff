@@ -33,9 +33,6 @@ are proven against a native image. The
 integrator's guide, written for a consumer like Audit Notary and illustrated with diagrams, shows step by
 step how to integrate the layer: the configuration, the hooks, and what the application still owns.
 
-On the operator's word (2026-12-22) the plan also closes the session module's missing module
-documentation and three defects in the integration-container start script.
-
 ## Deliverables
 
 1. **Integration-test wiring.** The new runtime artifact at compile scope and the deployment artifact at
@@ -75,30 +72,11 @@ documentation and three defects in the integration-container start script.
      ITs prove them.
    - A configuration reference for `sheriff.bff.*`, generated with `quarkus-config-doc` as the client
      and validation extensions do.
+   - Link the guide from `doc/README.adoc` and from the session module's README and documentation hub (both
+     created by PLAN-20), and add the BFF extension to the module table in `README.md` and to the project
+     structure in `AGENTS.md`.
    - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation, pm-documents:ref-svg-diagrams
    - Persona: documenter
-5. **Module documentation** (operator, 2026-12-22).
-   - `token-sheriff-session/README.adoc`: feature summary by package and a quick start.
-   - `token-sheriff-session/doc/README.adoc`: a hub linking to `doc/session/` and to the integrator's
-     guide, in the shape of `token-sheriff-client/doc/README.adoc`.
-   - The missing entries: the module table in `README.md` (session module and BFF extension), the
-     project structure in `AGENTS.md`, and the module list in `doc/README.adoc`.
-   - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation
-   - Persona: documenter
-6. **Integration-container start script** (operator, 2026-12-22), in
-   `token-sheriff-quarkus-integration-tests/scripts/start-integration-container.sh`.
-   - The application containers run as a non-root user. Before they start, give that user write access to
-     the log directory and to `target/jfr-output`, as the script already does for the retry probe.
-   - Start the `jfr` image only when the caller asks for it (an explicit `DOCKER_IMAGE_TAG` or the JFR
-     compose overlay). A leftover `:jfr` image must not win over `distroless`, and the script must not
-     overwrite a tag the caller passed. The JFR profile's start execution in the module's `pom.xml`
-     passes the tag it needs.
-   - Keep a `LOG_TARGET_DIR` the caller passes. The script exports `${PROJECT_DIR}/target`
-     unconditionally, so the `${wrk.results.dir}` of `benchmarking/benchmark-integration-wrk/pom.xml`
-     has no effect; `target/` stays the default when none is passed.
-   - Skills: pm-dev-oci:oci-standards, pm-dev-java:junit-integration
-   - Persona: implementer
-
 **Done when:**
 
 - The new ITs pass in CI against the native container: they are new and fail at the PLAN-09 merge commit.
@@ -106,13 +84,8 @@ documentation and three defects in the integration-container start script.
 - The integrator's guide embeds the diagrams named in deliverable 4; every `image::` and `xref:` in it
   resolves; every `sheriff.bff.*` key it names is in the configuration reference; its snippets match the
   integration-test application.
-- The integrator's guide is linked from `doc/README.adoc` and from the session module's README.
-- `token-sheriff-session` has its README and documentation hub, and `README.md`, `AGENTS.md` and
-  `doc/README.adoc` name the module.
-- After a start on a fresh `target/`, the application under test has written `quarkus.log`; a JFR run
-  starts without a restart loop and leaves a recording; with a `:jfr` image present, the default
-  integration-test start runs `distroless`; a `LOG_TARGET_DIR` passed by the caller is where
-  `quarkus.log` appears.
+- The integrator's guide is linked from `doc/README.adoc`, the session module's README and its documentation hub,
+  and `README.md` and `AGENTS.md` name the BFF extension.
 - The pull request's open Sonar read at the head lists zero new-code issues and zero hotspots left to
   review, with the rules left open named. A failed read is recorded as `unknown`, never as `0`.
 
@@ -137,8 +110,6 @@ documentation and three defects in the integration-container start script.
   - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: Keycloak realm files exist without acr map or backchannel url
 - HYPOTHESIS: the integration-test application is already built natively in CI — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/pom.xml` § native profile (verify-at-outline).
   - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: integration-tests workflow builds native
-- OBSERVED: `start-integration-container.sh` gives write access only to the retry-probe log directory, and prefers a `token-sheriff-integration-tests:jfr` image over `distroless`, overwriting `DOCKER_IMAGE_TAG`; the application images run as `USER nonroot` and `USER 1001` — script and Dockerfiles read 2026-12-22 at `f6e5b2a7`. The resulting runtime failures were reported by an audit session and not re-run.
-- OBSERVED: `token-sheriff-session` has no `README.adoc` and no `doc/` folder; the other three modules have both — directory listing 2026-12-22 at `f6e5b2a7`.
 
 ## Expected Surface
 
@@ -146,14 +117,14 @@ documentation and three defects in the integration-container start script.
 - HYPOTHESIS: `doc/bff/` — documentation set (verify-at-outline)
 - OBSERVED: `doc/README.adoc`
 - OBSERVED: `doc/resources/diagrams/` — where the repository keeps its SVG diagrams
-- HYPOTHESIS: `token-sheriff-session/README.adoc` — new file
-- HYPOTHESIS: `token-sheriff-session/doc/` — new folder
+- HYPOTHESIS: `token-sheriff-session/README.adoc` — created by PLAN-20
+- HYPOTHESIS: `token-sheriff-session/doc/` — created by PLAN-20
 - OBSERVED: `README.md`
 - OBSERVED: `AGENTS.md`
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14, PLAN-09, PLAN-07
+- Depends on: PLAN-14, PLAN-09, PLAN-07, PLAN-20
 - Sequencing note: PLAN-14 is the documentation baseline and runs first.
 - Overlaps with: PLAN-09 shares `doc/bff/` and `doc/README.adoc`, and is already sequenced.
 - Adjacent to: `token-sheriff-quarkus-parent/e-2-e-playwright/` (left untouched unless the outline finds
