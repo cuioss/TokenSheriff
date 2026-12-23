@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-08",
+  "slug": "bff-extension-core",
+  "workstream": "WS-04",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "08-bff-extension-core",
+  "pr": "1033",
+  "landing": "landings/PLAN-08.md",
+  "seq": 8
+}

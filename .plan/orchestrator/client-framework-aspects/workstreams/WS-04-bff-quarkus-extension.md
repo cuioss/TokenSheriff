@@ -30,8 +30,8 @@ integration tests against Keycloak, and proven in native mode.
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-08-bff-extension-core | staged | scaffold, BFF-1, BFF-2, BFF-3, BFF-8, BFF-9 (session-info sentinel) |
-| PLAN-09-bff-csrf-identity-and-hooks | staged | BFF-4..BFF-7 |
+| PLAN-08-bff-extension-core | shipped (#1033) | scaffold, BFF-1, BFF-2, BFF-3, BFF-8, BFF-9 (session-info sentinel) |
+| PLAN-09-bff-csrf-identity-and-hooks | staged | BFF-4..BFF-7, BFF-10 (token refresh) |
 | PLAN-10-bff-integration-native-and-docs | staged | Keycloak ITs, native, user docs |
 
 ## Sequencing and Surface Notes

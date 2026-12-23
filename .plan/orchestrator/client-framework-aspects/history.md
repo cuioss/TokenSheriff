@@ -501,3 +501,10 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   refused as stale once `auth_time` is a second old. L3-2: `refreshIfDue` answers `GONE` for a session that lives under
   the handle a concurrent step-up issued. L3-3: stale `ServerSessionBinding` Javadoc on where grants are written. L3-4:
   the step-up store's time never goes back after a forward clock jump.
+
+## Two PLAN-08 watches (verified at its landing, retired 2026-12-23)
+
+- **PLAN-08's step-up allowance** (2026-12-23): after #1030 a `max_age` of 0 needs none. The branch defaults it to none
+  (`ffb17f83`) and has a `Sec-Fetch-Site: same-origin` check on the step-up start; verify both at the landing.
+- **The expired-session sweep ships with PLAN-08** (2026-12-23): seen on its branch, not merged. Verify at the landing; if it
+  is missing, PLAN-09 needs it. Token refresh is PLAN-09 deliverable 6.
