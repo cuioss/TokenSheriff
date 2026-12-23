@@ -267,7 +267,7 @@ public class TokenSheriffBffProducer {
      * @return the default policy
      */
     @Produces
-    @Singleton
+    @ApplicationScoped
     @Reserve
     @Priority(0)
     public ReturnAddressPolicy returnAddressPolicy() {
@@ -283,7 +283,7 @@ public class TokenSheriffBffProducer {
      * @return the default requirement
      */
     @Produces
-    @Singleton
+    @ApplicationScoped
     @Reserve
     @Priority(0)
     public StepUpRequirement stepUpRequirement(BffSettings settings) {
