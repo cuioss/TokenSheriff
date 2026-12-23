@@ -166,6 +166,57 @@
         "oauth2.device.authorization.grant.enabled": "false",
         "backchannel.logout.revoke.offline.tokens": "false"
       }
+    },
+    {
+      "clientId": "bff-client",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "bff-secret",
+      "redirectUris": ["https://localhost:10443/auth/callback"],
+      "webOrigins": [],
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "serviceAccountsEnabled": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": ["openid", "profile", "email", "roles", "web-origins", "read"],
+      "optionalClientScopes": ["address", "phone", "offline_access", "microprofile-jwt"],
+      "attributes": {
+        "post.logout.redirect.uris": "https://localhost:10443/bff-app/signed-out",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "backchannel.logout.url": "https://token-sheriff-integration-tests:8443/auth/backchannel-logout",
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.revoke.offline.tokens": "false",
+        "pkce.code.challenge.method": "S256",
+        "access.token.lifespan": "40",
+        "acr.loa.map": "{\"silver\":\"1\",\"gold\":\"2\"}"
+      },
+      "protocolMappers": [
+        {
+          "name": "bff-acr",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-acr-mapper",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "bff-auth-time",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "AUTH_TIME",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "auth_time",
+            "jsonType.label": "long"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -184,12 +235,44 @@
       ],
       "realmRoles": ["user"],
       "groups": ["/test-group"]
+    },
+    {
+      "username": "bff-user",
+      "enabled": true,
+      "firstName": "Bff",
+      "lastName": "User",
+      "email": "bff-user@example.com",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "bff-password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["user"],
+      "groups": ["/bff-readers"]
     }
   ],
   "groups": [
     {
       "name": "test-group",
       "path": "/test-group",
+      "attributes": {},
+      "realmRoles": [],
+      "clientRoles": {},
+      "subGroups": []
+    },
+    {
+      "name": "bff-readers",
+      "path": "/bff-readers",
+      "attributes": {},
+      "realmRoles": [],
+      "clientRoles": {},
+      "subGroups": []
+    },
+    {
+      "name": "bff-auditors",
+      "path": "/bff-auditors",
       "attributes": {},
       "realmRoles": [],
       "clientRoles": {},

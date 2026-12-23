@@ -135,7 +135,18 @@ else
     echo "Expected: target/*-runner file and the token-sheriff-integration-tests:${IMAGE_TYPE} image"
     echo "Available images:"
     docker images | grep token-sheriff || echo "  No token-sheriff images found"
-    echo "Run: mvnw verify -Pintegration-tests -pl token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests"
+    # The profile that builds the image asked for: `jfr` is built by the profile of that name only, and
+    # the `integration-tests` profile builds `distroless`.
+    if [[ "$IMAGE_TYPE" == "jfr" ]]; then
+        BUILD_PROFILE="jfr"
+    else
+        BUILD_PROFILE="integration-tests"
+    fi
+    if [[ "$IMAGE_TYPE" == "jfr" || "$IMAGE_TYPE" == "distroless" ]]; then
+        echo "Run: mvnw verify -P${BUILD_PROFILE} -pl token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests"
+    else
+        echo "No Maven profile of this module builds an image with the tag '${IMAGE_TYPE}': the tags are 'distroless' (-Pintegration-tests) and 'jfr' (-Pjfr)"
+    fi
     exit 1
 fi
 

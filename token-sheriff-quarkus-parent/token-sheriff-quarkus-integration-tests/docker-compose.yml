@@ -48,6 +48,13 @@ services:
       - KC_HTTP_ENABLED=false
       - KC_HTTPS_PORT=8443
       - KC_HOSTNAME=https://localhost:1443
+      # Back-channel logout to the application under test (BffBackChannelLogoutSpecIT): Keycloak posts the
+      # logout token to https://token-sheriff-integration-tests:8443/auth/backchannel-logout inside the
+      # compose network. The application serves the self-signed test certificate, which Keycloak trusts
+      # through this file, and whose subject alternative names do not hold the compose service name, so
+      # the host name is not verified. TEST CONFIG ONLY: it applies to Keycloak's outgoing calls only.
+      - KC_TRUSTSTORE_PATHS=/opt/keycloak/certificates/localhost.crt
+      - KC_TLS_HOSTNAME_VERIFIER=ANY
 
       # HTTP Access Logging Configuration (Quarkus-based)
       # Enable comprehensive request/response logging for JWKS endpoint diagnostics

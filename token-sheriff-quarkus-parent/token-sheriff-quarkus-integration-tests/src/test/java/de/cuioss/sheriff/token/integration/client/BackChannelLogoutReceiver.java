@@ -48,7 +48,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * do not see each other's tokens. The sink is plain HTTP and test scope only (see the module README).
  * This class logs no token value.
  */
-final class BackChannelLogoutReceiver implements AutoCloseable {
+public final class BackChannelLogoutReceiver implements AutoCloseable {
 
     private static final CuiLogger LOGGER = new CuiLogger(BackChannelLogoutReceiver.class);
 
@@ -73,7 +73,7 @@ final class BackChannelLogoutReceiver implements AutoCloseable {
      * @param clientId the run-unique {@code clientId} the logout URL is registered for
      * @return the back-channel logout URL Keycloak reaches the sink on for that client
      */
-    String url(String clientId) {
+    public String url(String clientId) {
         return SINK_URL + "?" + clientQuery(clientId);
     }
 
@@ -85,7 +85,7 @@ final class BackChannelLogoutReceiver implements AutoCloseable {
      * @throws IOException          if the sink cannot be read
      * @throws InterruptedException if the reading thread is interrupted
      */
-    void clear(String clientId) throws IOException, InterruptedException {
+    public void clear(String clientId) throws IOException, InterruptedException {
         consumed.put(clientId, captured(clientId).size());
     }
 
@@ -99,7 +99,7 @@ final class BackChannelLogoutReceiver implements AutoCloseable {
      *                               delivered request carried none
      * @throws InterruptedException  if the waiting thread is interrupted
      */
-    String awaitToken(String clientId, Duration timeout) throws InterruptedException {
+    public String awaitToken(String clientId, Duration timeout) throws InterruptedException {
         int seen = consumed.getOrDefault(clientId, 0);
         Instant deadline = Instant.now().plus(timeout);
         @Nullable IOException lastFailure = null;
