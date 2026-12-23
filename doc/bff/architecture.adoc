@@ -1,0 +1,259 @@
+= BFF Architecture
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+== Overview
+
+_See xref:requirements.adoc[BFF Requirements] and xref:threat-model.adoc[BFF Threat Model]._
+
+`token-sheriff-bff-quarkus` is the Quarkus edge of the session layer: it turns HTTP requests into calls
+of `token-sheriff-session` and of the client engine, and their results into responses
+(xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]). It holds
+no session logic of its own. This document describes its parts, the order in which a request passes
+them, what the extension keeps between requests, and where an application plugs in.
+
+== Position in the module architecture
+
+[cols="1,3", options="header"]
+|===
+| Module | Role for the extension
+
+| `token-sheriff-bff-quarkus`
+| Runtime module: routes, endpoints, the anti-CSRF check, the identity filter, the hooks, the
+`sheriff.bff.*` configuration and the CDI wiring.
+
+| `token-sheriff-bff-quarkus-deployment`
+| Build-time module: registers the feature, the beans and the classes of the native image.
+
+| `token-sheriff-session`
+| The session record, store, deadlines, cookie binding, refresh coordination, step-up, logout and the
+session-info view (xref:../session/architecture.adoc[Session Architecture]).
+
+| `token-sheriff-client`, `token-sheriff-client-quarkus`
+| The protocol exchanges, the pending-login store, token custody and the client configuration
+(xref:../client/architecture.adoc[Client Architecture]).
+|===
+
+The extension depends on Vert.x Web and on the security SPI that `quarkus-vertx-http` brings. It adds
+no dependency for the identity filter.
+
+== Components
+
+[cols="1,3", options="header"]
+|===
+| Component | Responsibility
+
+| `BffRoutes`, `BffRouteRegistrar`
+| Register the routes on the application's router, read a request into a `BffRequest`, write a
+`BffResponse`, run the anti-CSRF check of the application's paths, and schedule the sweep of expired
+sessions, which is cancelled when the application stops.
+
+| `BffEndpoints`
+| The endpoints as functions from `BffRequest` to `BffResponse`, free of Vert.x types
+(xref:requirements.adoc#BFF-1[BFF-1]).
+
+| `CsrfDefence`, `CsrfTokens`
+| The anti-CSRF check and the optional token (xref:requirements.adoc#BFF-4[BFF-4]).
+
+| `BffAuthenticationMechanism`, `BffIdentityProvider`
+| The pair Quarkus asks for the identity of a request (xref:requirements.adoc#BFF-5[BFF-5]). The
+mechanism decides whether a request is its concern and sends the challenge; the provider builds the
+identity on a worker thread.
+
+| `SessionGate`
+| Admits a request to its session: resolve, refresh, record the access
+(xref:requirements.adoc#BFF-5[BFF-5], xref:requirements.adoc#BFF-10[BFF-10]). It has no Quarkus type,
+so its rules are tested without a server.
+
+| `SessionRefresher`
+| Holds the session module's `SessionRefreshCoordinator` for the identity provider's current metadata.
+
+| `SessionSideTable`
+| What the extension keeps per session between requests.
+
+| `ReturnAddressPolicy`, `SessionAugmentor`, `StepUpRequirement`, `SessionViewContributor`
+| The hooks of the application (xref:requirements.adoc#BFF-6[BFF-6]).
+
+| `config.BffRuntimeConfig`, `config.BffConfigMapper`, `config.BffSettings`
+| The configuration keys, their check at start and the immutable settings
+(xref:requirements.adoc#BFF-8[BFF-8]).
+
+| `TokenSheriffBffProducer`
+| Produces every bean. The defaults of the hooks are reserves: a bean of the application replaces them.
+|===
+
+== The order of a request
+
+Quarkus runs the handlers of the application's router by their order. The extension places its check
+before the authentication:
+
+[cols="1,1,3", options="header"]
+|===
+| Order | Handler | What it does
+
+| `-250`
+| Anti-CSRF check (`BffRoutes`)
+| Refuses an unsafe request that carries the session cookie's name and neither proof, with `403`. The
+extension's own paths pass here: the logout checks itself, the callback and the back-channel receiver
+are the two exceptions.
+
+| `-200`
+| Authentication (Quarkus, asking `BffAuthenticationMechanism`)
+| Resolves the session, refreshes its tokens when due, records the access and builds the
+`SecurityIdentity`. The extension's own paths and a request without a readable session cookie are left
+alone.
+
+| after
+| Authorization (Quarkus) and the route
+| Applies the application's policies. A request without an identity that needs one is challenged by the
+mechanism: `401` with the login address, or `302` for a navigation.
+|===
+
+Because the check runs first, a request it refuses is never authenticated: it starts no token refresh
+and does not move the idle deadline. A request that is admitted and then refused by a role policy was an
+access by the session's user and is recorded as one.
+
+Whether the anti-CSRF check applies is decided by the presence of a cookie with the session cookie's
+name, not by whether its value resolves a session. The first is known without a lookup, and it cannot be
+turned into a way around the check by a malformed value.
+
+=== The anti-CSRF token
+
+With the origin check passed and the token enabled, the token of the request is compared with the
+session's. That needs the session, and resolving a session may block, so the handler pauses the request,
+runs the comparison on a worker thread and resumes. A failure of the comparison fails the request; it
+never passes it.
+
+The token is an HMAC-SHA256 over the session's reference and its absolute deadline, under a key the
+process draws at start. Nothing is stored per session. The token is the same for the life of the
+session and of no use after a restart, when a page reads the session-info view again.
+
+== Admission, refresh and the identity
+
+`SessionGate.admit` does, in this order:
+
+. Resolve the session of the `Cookie` header. Without one the request is not admitted.
+. Ask the side table whether a token request may be sent for the session, and if so call
+  `SessionRefreshCoordinator.refreshIfDue`.
+. Read the outcome as xref:requirements.adoc#BFF-10[BFF-10] states it. After a refresh, and after a
+  refused one, the session is resolved again: its record may have been rebuilt from the new ID token, or
+  it may have ended.
+. When the application supplies an augmentor, read the values stored for the session; a session without
+  them is not admitted.
+. Record the access, last, so that only an admitted request moves the idle deadline.
+
+`BffIdentityProvider` runs the gate through `AuthenticationRequestContext.runBlocking`: a refresh calls
+the identity provider and must not run on the event loop. A request that is not admitted fails the
+authentication, which the mechanism turns into a request without an identity; the `Set-Cookie` values
+the gate decided — the clearing cookie of a session that is gone — are added to the response.
+
+=== The refresh coordinator and the metadata
+
+A `SessionRefreshCoordinator` is built for one instance of the identity provider's metadata.
+`SessionRefresher` keeps one coordinator and builds a new one when the discovery cache hands out another
+instance. The old coordinator's memory goes with it: the back-off of a session whose refresh was refused
+moments ago, and the claims of a refreshed ID token whose record write failed. The session's tokens and
+record are not affected; both live in the session binding. A refresh that runs on the old coordinator
+while it is replaced completes on it. While the metadata cannot be resolved, no token request is sent
+and the request goes on with the tokens the session holds; that is logged at most once a minute.
+
+== State kept between requests
+
+[cols="1,2,2", options="header"]
+|===
+| State | Where and how it is bounded | When it is dropped
+
+| Values of the augmentors, per session
+| `SessionSideTable`, keyed by the session's reference; one entry per session, so the session store's
+bound is its bound.
+| When the session ends, through the session-ended event. A login whose session ended before its values
+were stored drops them itself.
+
+| Instant of the last token request, per session
+| `SessionSideTable`; at most 10,000 entries, the oldest dropped first.
+| When the session ends, or as the oldest entry. A dropped entry costs one more token request and
+nothing else.
+
+| The refresh coordinator
+| `SessionRefresher`, one instance.
+| When the metadata instance changes.
+
+| The key of the anti-CSRF token
+| `CsrfTokens`, one key per process.
+| At the stop of the process.
+|===
+
+None of it survives a restart, as the sessions themselves do not
+(xref:../session/architecture.adoc[Session Architecture]). After a restart there is no session whose
+values could be missing.
+
+== A login under `SameSite=Strict`
+
+The callback is a navigation that starts at the identity provider, so a `Strict` session cookie is not
+sent with it. The extension therefore splits the completion: the callback answers a page, without a
+cookie and without redeeming anything, that navigates to `{root}/login/return` with the same query. That
+second request is same-origin and carries the pending-login cookie and the session cookie, so the login
+is completed there and replaces the session the browser holds
+(xref:requirements.adoc#BFF-1[BFF-1]). The return endpoint answers `404` unless `Strict` is configured.
+
+== Hooks
+
+Each hook is a CDI bean the application may supply (xref:requirements.adoc#BFF-6[BFF-6]).
+
+* `ReturnAddressPolicy` is asked at the start of a login or step-up and again at its end, so an address
+  stored at the start passes the policy a second time. Its answer is used unchanged; an answer of `null`
+  is a defect of the policy and fails the request.
+* `SessionAugmentor` beans are asked once, when a login has validated its tokens and before the session
+  is bound. A failing augmentor therefore leaves no session behind. The tokens the identity provider
+  issued for that login are not revoked (xref:threat-model.adoc[threat model], residual risks).
+* `StepUpRequirement` is for the application's own code: when one of its operations needs a stronger
+  authentication, it asks the bean for the address to send the browser to.
+* `SessionViewContributor` beans are handed to the session-info view as its contributors.
+
+== Configuration
+
+The keys and their check at start are described in xref:requirements.adoc#BFF-8[BFF-8]. The keys this
+document's parts read:
+
+[cols="2,3", options="header"]
+|===
+| Key | Meaning
+
+| `sheriff.bff.csrf.trusted-origins`
+| Origins beside the application's own that may send unsafe requests: scheme, host and optional port,
+without a path; `https` unless the client allows insecure HTTP.
+
+| `sheriff.bff.csrf.token.enabled`
+| Whether an unsafe request must also carry the anti-CSRF token. Default `false`.
+
+| `sheriff.bff.session-cookie.same-site`
+| `lax` (default) or `strict`.
+
+| `quarkus.http.proxy.proxy-address-forwarding`
+| Read, not owned: whether the server honours forwarding headers, which decides the warning about a
+forwarding header that is not honoured.
+|===
+
+== Boundaries enforced
+
+* The endpoints, the gate, the check and the hooks hold no Vert.x or Quarkus type. The classes that do
+  are the routes with their registrar, the mechanism, the provider with its authentication request, and
+  the producer.
+* The extension uses no internal package of the engine or of the session module, does not depend on
+  Quarkus OIDC, and its packages are free of cycles; `BffArchitectureTest` holds the three rules.
+* The extension implements no allowlist, no claim projection and no session rule: those are the session
+  module's.
+* Domain authorization, canonical addresses, the domain members of the session view and a first-login
+  gate are the application's. The extension offers the hooks above and no implementation.
+
+== See also
+
+* xref:requirements.adoc[BFF Requirements]
+* xref:threat-model.adoc[BFF Threat Model]
+* xref:../session/architecture.adoc[Session Architecture]
+* xref:../client/architecture.adoc[Client Architecture]
+* xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]
+* xref:../LogMessages.adoc[Log Messages]

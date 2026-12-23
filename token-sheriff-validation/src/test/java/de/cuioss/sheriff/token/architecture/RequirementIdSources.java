@@ -62,7 +62,8 @@ final class RequirementIdSources {
         COMMONS("doc/commons/requirements.adoc"),
         VALIDATION("doc/validation/requirements.adoc"),
         CLIENT("doc/client/requirements.adoc"),
-        SESSION("doc/session/requirements.adoc");
+        SESSION("doc/session/requirements.adoc"),
+        BFF("doc/bff/requirements.adoc");
 
         private final String document;
 

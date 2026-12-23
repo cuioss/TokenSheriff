@@ -156,6 +156,23 @@ class BffRoutesCsrfTest {
     }
 
     @Test
+    @DisplayName("fails the request, and never passes it, when the token check itself fails")
+    void shouldFailClosedWhenTokenCheckFails() throws Exception {
+        try (ProtectedApplication application = new ProtectedApplication(
+                Map.of(BffRuntimeConfig.CSRF_TOKEN_ENABLED, "true"))) {
+            String session = application.fixture.login();
+            String token = application.fixture.csrfTokens
+                    .csrfToken(application.fixture.sessions.resolve(session).orElseThrow()).orElseThrow();
+            application.tokenCheckFailure = new IllegalStateException("the session store is unavailable");
+
+            HttpResponse<String> response = application.post(session, FETCH_SITE, "same-origin", "X-CSRF-Token", token);
+
+            assertEquals(500, response.statusCode());
+            assertEquals(List.of(), application.reached);
+        }
+    }
+
+    @Test
     @DisplayName("exception: the authorization callback is reached cross-site, and is protected by its own checks")
     void shouldNotCheckCallback() throws Exception {
         try (ProtectedApplication application = new ProtectedApplication(Map.of())) {

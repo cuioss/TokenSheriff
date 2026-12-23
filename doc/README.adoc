@@ -83,9 +83,8 @@ tokens, holds and refreshes them server-side, and drives the flows on top of the
 transport. It is the engine a Backend-For-Frontend (BFF) is built on; it is not itself a BFF.
 The session and BFF layers above it are separate, opt-in modules decided by
 xref:adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]: the
-session module is built (see xref:#_session[Session]); the BFF extension `token-sheriff-bff-quarkus` is under
-construction: it serves the login, callback, logout, step-up and session-info endpoints, and it does not yet
-check the origin of an unsafe request (ADR-0033 Q8), so it is not ready for use.
+session module is built (see xref:#_session[Session]), and so is the BFF extension
+`token-sheriff-bff-quarkus` (see xref:#_bff[BFF]).
 The `token-sheriff-client` module (and its `token-sheriff-client-quarkus` extension) is
 implemented; this document set remains the normative specification.
 
@@ -118,12 +117,28 @@ session with its cause. Above the handle it offers a cookie-level binding seam w
 implementation, a step-up that is merged into the live session, and the session-info view
 (xref:adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]). It has no
 HTTP type: it takes the `Cookie` header as text and answers `Set-Cookie` values, a status, a body and
-headers. Reading the request and writing the response belong to the BFF extension, which is under
-construction and not ready for use.
+headers. Reading the request and writing the response belong to the BFF extension
+(see xref:#_bff[BFF]).
 
 * xref:session/requirements.adoc[Requirements] - `SESSION-1` to `SESSION-10`, all implemented: record and bounded store, deadlines, bind and the compare-and-set writes, login replacement, refresh, logout, the session-ended event, step-up, the cookie-level seam, the session-info view
 * xref:session/architecture.adoc[Architecture] - The two binding seams, token custody, lock order, refresh coordination, termination paths, the session-ended event, step-up, the session-info view and module boundaries
 * xref:session/threat-model.adoc[Threat Model] - Session-layer threats, each with its mitigation and test, and the residual risks
+
+== BFF
+
+The opt-in Quarkus extension `token-sheriff-bff-quarkus`, the browser-facing edge over the session
+module. It serves the login, callback, logout, back-channel logout, step-up and session-info endpoints,
+sets the `__Host-` cookies, checks every unsafe request of a session against cross-site request forgery,
+gives a request with a session its Quarkus `SecurityIdentity` with the session's groups as roles, and
+refreshes the session's tokens when they are due
+(xref:adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]). Domain
+authorization stays in the application, which plugs in through four hooks. The extension is tested
+against an identity-provider stub; its integration tests against a real identity provider, its native
+build and its user guide are not written yet.
+
+* xref:bff/requirements.adoc[Requirements] - `BFF-1` to `BFF-10`, all implemented: endpoints, cookies, flow defaults, the anti-CSRF check, the security identity, the hooks, limits and answers, configuration, the session-info endpoint, token refresh
+* xref:bff/architecture.adoc[Architecture] - The parts, the order of a request, admission and refresh, the state kept between requests, the `Strict` login, the hooks and the boundaries
+* xref:bff/threat-model.adoc[Threat Model] - Threats of the browser-facing edge, each with its mitigation and test, the two threats taken over from API Sheriff, and the residual risks
 
 == Reference
 

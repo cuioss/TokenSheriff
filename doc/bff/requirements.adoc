@@ -1,0 +1,294 @@
+= BFF Requirements
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+== Overview
+
+_See xref:architecture.adoc[BFF Architecture] and xref:threat-model.adoc[BFF Threat Model]._
+
+Requirements for `token-sheriff-bff-quarkus`, the opt-in Quarkus extension that serves the
+Backend-for-Frontend endpoints of a browser application over `token-sheriff-session` and the
+confidential-client engine
+(xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]). The
+extension reads the request and writes the response: the login, callback, logout, back-channel logout,
+step-up and session-info endpoints, the cookies, the anti-CSRF check, the Quarkus `SecurityIdentity` of a
+request with a session, and the refresh of that session's tokens. The session lifecycle itself is the
+session module's (xref:../session/requirements.adoc[Session Requirements]); the protocol exchanges are
+the client engine's (xref:../client/requirements.adoc[Client Requirements]).
+
+Requirement IDs use the `BFF-N` scheme and run sequentially in document order. Each requirement names
+the ADR-0033 question it implements.
+
+BFF-1 to BFF-10 are implemented and tested; no requirement of this document is open
+(xref:../developer/test-impl-mapping.adoc#bff-quarkus[test mapping]).
+
+[cols="1,3,1", options="header"]
+|===
+| Requirement | Implemented by | Status
+
+| xref:#BFF-1[BFF-1] | `BffEndpoints`, `BffRoutes`, `BffRouteRegistrar` | complete
+| xref:#BFF-2[BFF-2] | `PendingLoginCookie`, `BffResponse`, the session module's `ServerSessionCookieBinding` | complete
+| xref:#BFF-3[BFF-3] | `TokenSheriffBffProducer`, `ClientEngine` | complete
+| xref:#BFF-4[BFF-4] | `CsrfDefence`, `CsrfTokens`, `BffRoutes`, `BffEndpoints.logout` | complete
+| xref:#BFF-5[BFF-5] | `BffAuthenticationMechanism`, `BffIdentityProvider`, `SessionGate` | complete
+| xref:#BFF-6[BFF-6] | `ReturnAddressPolicy`, `SessionAugmentor`, `StepUpRequirement`, `SessionViewContributor` | complete
+| xref:#BFF-7[BFF-7] | `BffProblem`, `BffEndpoints`, `config.BffConfigMapper` | complete
+| xref:#BFF-8[BFF-8] | `config.BffRuntimeConfig`, `config.BffConfigMapper`, the deployment module's `TokenSheriffBffProcessor` | complete
+| xref:#BFF-9[BFF-9] | `BffEndpoints.sessionInfo` over the session module's `SessionInfoView` | complete
+| xref:#BFF-10[BFF-10] | `SessionGate`, `SessionRefresher`, `SessionSideTable` | complete
+|===
+
+[cols="1,3", options="header"]
+|===
+| Not owned here | Where it lives
+
+| The session record, its store, its deadlines and every way a session ends
+| `token-sheriff-session` (xref:../session/requirements.adoc#SESSION-1[SESSION-1] to
+xref:../session/requirements.adoc#SESSION-7[SESSION-7]).
+
+| The session-info view: the allowlist, the default view, the claim types
+| `SessionInfoView` of the session module (xref:../session/requirements.adoc#SESSION-10[SESSION-10]); the
+extension configures and renders it (xref:#BFF-9[BFF-9]).
+
+| The pending-login store and its bounds
+| The client engine's `PendingAuthorizationStore`
+(xref:../client/requirements.adoc#CLIENT-37[CLIENT-37]).
+
+| The authorization-code, refresh, step-up and logout exchanges, and token validation
+| The client engine and `token-sheriff-validation`.
+
+| Domain authorization, canonical addresses of the application, the domain members of the session view
+and a first-login gate
+| The application. The extension offers hooks for them (xref:#BFF-6[BFF-6]) and implements none.
+
+| The sealed-cookie session binding and a gateway pipeline
+| API Sheriff (ADR-0033 Q6).
+|===
+
+== Requirements
+
+[#BFF-1]
+=== BFF-1: Endpoints
+
+The extension MUST serve, under a configurable root (`sheriff.bff.root-path`, default `/auth`):
+
+* the login start (`GET {root}/login`), which stores a pending login, sets the pending-login cookie and
+  redirects to the identity provider;
+* the authorization callback (`GET {root}/callback`), which completes a login or a step-up;
+* the logout (`POST {root}/logout` only), which ends the session and answers the end-session address;
+* the back-channel logout receiver (`POST {root}/backchannel-logout`), when it is switched on;
+* the step-up start (`GET {root}/step-up`), when it is switched on.
+
+A completed login MUST answer `302` to the return address the return-address policy allows
+(xref:#BFF-6[BFF-6]). With the session cookie's `SameSite=Strict` opt-in the callback is a cross-site
+navigation that carries no session cookie, so it MUST answer a same-origin page that navigates on to
+`{root}/login/return` or `{root}/step-up/return`, where the cookies are present and the exchange is
+completed (ADR-0033 Q4). The page itself completes nothing and sets no cookie.
+
+A new login MUST replace the session the browser already holds
+(xref:../session/requirements.adoc#SESSION-4[SESSION-4]), also with `SameSite=Strict`. The login start
+ends no session: a page of another origin that sends the browser to the login start MUST NOT be able to
+end the user's session that way.
+
+The endpoints an application has not switched on MUST answer `404`. Under a non-root
+`quarkus.http.root-path` every address the extension emits MUST carry that path.
+
+[#BFF-2]
+=== BFF-2: Cookies
+
+Every cookie the extension sets MUST carry the `__Host-` prefix and the attributes `HttpOnly`, `Secure`
+and `Path=/`, and no `Domain`. The pending-login cookie is `SameSite=Lax` and is taken once; it carries
+the browser-binding value of the pending-login store, and the callback takes the pending record only
+with that value (ADR-0033 Q3). A callback without the cookie MUST be refused. The session cookie's
+`SameSite` defaults to `Lax`; `Strict` is an opt-in (`sheriff.bff.session-cookie.same-site`).
+
+Every response that sets or clears a cookie MUST be `Cache-Control: no-store`; the extension applies
+that centrally, to every response it writes.
+
+[#BFF-3]
+=== BFF-3: Flow defaults
+
+The extension MUST request `response_mode=query`, PKCE with `S256` and, when the identity provider
+offers it and `sheriff.bff.par` does not switch it off, a pushed authorization request. The callback is
+therefore a top-level `GET` that carries the `Lax` pending-login cookie. Because the authorization code
+then travels in a URL, every answer of the extension carries `Referrer-Policy: no-referrer` and the code
+is redeemed once. DPoP and `private_key_jwt` are opt-in (ADR-0033 Q9).
+
+The client's scopes MUST hold `openid`: without it the identity provider issues no ID token and every
+login fails, so the start of the application is refused, naming `sheriff.client.scopes`.
+
+[#BFF-4]
+=== BFF-4: Anti-CSRF check
+
+Every request with an unsafe method — every method other than `GET`, `HEAD` and `OPTIONS` — that rides
+on a session MUST pass the anti-CSRF check before it is authenticated, on the application's own paths as
+on the logout. A request passes when its `Origin` header names a trusted origin, or when it carries
+`Sec-Fetch-Site: same-origin` (ADR-0033 Q8). The trusted origins are the origin of the client's redirect
+URI and the origins of `sheriff.bff.csrf.trusted-origins`; an origin is compared as scheme, host and
+port, in lower case. A request with neither proof MUST be refused.
+
+The check MUST NOT be switchable: no configuration key turns it off, and a key that looks like one
+fails the start as unknown (xref:#BFF-8[BFF-8]).
+
+With `sheriff.bff.csrf.token.enabled=true` a request MUST also carry the session's anti-CSRF token in
+the `X-CSRF-Token` header. The token is delivered through the session-info view
+(xref:#BFF-9[BFF-9]) and compared in constant time. It is a second proof and never a substitute for the
+origin check.
+
+A refused request MUST be answered `403` with a problem body, MUST leave the session as it is — it is
+neither ended nor counted as an access — and MUST NOT carry a `Set-Cookie` header. That holds for the
+logout too: a refused logout clears no cookie.
+
+Two endpoints are exempt, each protected by a proof of its own:
+
+* the authorization callback, a cross-site navigation by design, is protected by `state` and the
+  browser-bound pending login (xref:#BFF-2[BFF-2]);
+* the back-channel logout receiver, called by the identity provider without a browser, is protected by
+  the signed logout token.
+
+A request that carries no cookie with the session cookie's name rides on no session and is not checked:
+it gets no identity (xref:#BFF-5[BFF-5]). Whether a request is checked is decided by the cookie's name
+and never by whether its value resolves a session.
+
+[#BFF-5]
+=== BFF-5: Security identity
+
+The extension MUST give a request with a live session a Quarkus `SecurityIdentity`: the session's `sub`
+as principal, its `groups` as roles, and the identity values `iss`, `sub`, `sid`, `acr`, `amr` and
+`auth_time` as attributes, together with the values the application's augmentors added at login
+(xref:#BFF-6[BFF-6]). An identity value is never replaced by an augmented one. The identity holds no
+token.
+
+An admitted request MUST be recorded as an access to its session, which moves the idle deadline
+(xref:../session/requirements.adoc#SESSION-2[SESSION-2]). A request that is refused by the anti-CSRF
+check, challenged, or redirected MUST NOT be recorded.
+
+A request without a live session to a path the application protects MUST be answered `401` with a
+problem body that names the login address in its `login` member; a navigation — a `GET` with
+`Sec-Fetch-Mode: navigate`, or without that header and with an `Accept` that holds `text/html` — is
+answered `302` to the login start with the requested address as `return`.
+
+The extension's own paths are exempt: the session-info path never records an access and is never
+redirected, and the flow endpoints authenticate nothing through the filter.
+
+[#BFF-6]
+=== BFF-6: Hooks the application supplies
+
+The extension MUST offer these hooks as CDI beans, each with the stated default:
+
+[cols="1,3,2", options="header"]
+|===
+| Hook | Purpose | Default
+
+| `ReturnAddressPolicy`
+| Decides the address a login or a step-up returns to, at its start and again at its end.
+| A path of this origin of at most 512 characters, without `//`, a backslash, a control character or a
+scheme; everything else becomes `/`.
+
+| `SessionAugmentor`
+| Adds values to a session at login; they become attributes of the identity. Any number of beans; the
+first one's value wins on a shared name. An augmentor that throws fails the login, and no session is
+created.
+| None.
+
+| `StepUpRequirement`
+| Turns a step-up challenge and the pending action into the address that starts the step-up.
+| The step-up endpoint with `acr_values`, `max_age` and `return`.
+
+| `SessionViewContributor`
+| Adds the application's members to the session-info view. It is the CDI form of the session module's
+`SessionInfoContributor`; the allowlist of the view applies to its members unchanged
+(xref:../session/requirements.adoc#SESSION-10[SESSION-10]).
+| None.
+|===
+
+A default MUST step back when the application supplies a bean of the type. A contributor that throws
+MUST answer `500` with a problem body that discloses nothing of the session.
+
+The values of the augmentors are kept in the memory of the process with the session and dropped when it
+ends. While an application supplies an augmentor, a session without stored values MUST NOT be admitted.
+
+[#BFF-7]
+=== BFF-7: Limits and answers
+
+Every refusal MUST be answered with a problem body (`application/problem+json`,
+xref:../commons/requirements.adoc#COMMONS-11[COMMONS-11]) whose text is constant: nothing of the
+request, of a token or of the identity provider's answer is echoed.
+
+[cols="1,3", options="header"]
+|===
+| Status | When
+
+| `400` | A login, step-up or logout token is refused, including an authorization code or a client
+authentication the identity provider refuses. A refused client authentication is also logged at `ERROR`.
+| `401` | The request carries no live session.
+| `403` | The anti-CSRF check refuses the request; a claim outside the allowlist is requested.
+| `404`, `405` | The endpoint is not switched on; the method is not the endpoint's.
+| `409` | A step-up was superseded by a newer one.
+| `413` | A back-channel logout body exceeds the endpoint's limit of 64 KiB. The endpoint reads its body
+itself, so the server's form-attribute limit, 2048 characters by default, does not bound a logout token.
+| `500` | A failure no rule answers.
+| `502` | The identity provider cannot be reached or its answer cannot be used.
+| `503` with `Retry-After` | The pending-login store, the session store or the step-up store is at its
+bound.
+|===
+
+[#BFF-8]
+=== BFF-8: Configuration
+
+The extension is configured under `sheriff.bff.*` and is off unless `sheriff.bff.enabled` is `true`.
+Every limit MUST be checked at the start of the application. An unknown key under the prefix, a key
+whose feature is not switched on, and a value outside its range MUST each fail the start, naming the
+key. The extension registers its classes for the native image.
+
+A login start that carries a `Forwarded` or `X-Forwarded-For` header while the server does not honour
+forwarding headers (`quarkus.http.proxy.proxy-address-forwarding`) MUST be logged at `WARN`, once, without
+the header's value. The header MUST NOT become the source key the pending-login store counts by.
+
+The periodic sweep of expired sessions MUST be cancelled when the application stops.
+
+[#BFF-9]
+=== BFF-9: Session-info endpoint
+
+The extension MUST serve the session-info view of the session module
+(xref:../session/requirements.adoc#SESSION-10[SESSION-10]) at one configurable path
+(`sheriff.bff.session-info.path`, default `{root}/session`). It configures the view's allowlist and
+default view from `sheriff.bff.session-info.*` and renders the outcome the view returns; it MUST NOT
+filter or project claims itself. Without a session the endpoint answers `401`, never a redirect. A read
+of the view MUST NOT move the idle deadline and MUST NOT start a token refresh.
+
+[#BFF-10]
+=== BFF-10: Token refresh
+
+For an admitted request the extension MUST call the session module's refresh
+(xref:../session/requirements.adoc#SESSION-5[SESSION-5]) before it builds the identity, off the event
+loop, so that groups the identity provider changed take effect on that request.
+
+[cols="1,3", options="header"]
+|===
+| Outcome of the refresh | Answer
+
+| Refreshed, not due, backing off, not refreshable
+| The request goes on with the session as it now is.
+
+| The session is gone
+| The request is answered as one without a session, and the session cookie is cleared.
+
+| The handle was retired by a newer one
+| The request is answered as one without a session. The session cookie MUST NOT be cleared: the browser
+may already hold the newer one.
+
+| The refresh is refused with an exception
+| The request goes on while the session still resolves; otherwise it is answered as one without a
+session.
+|===
+
+The session-info path and a request that is refused or redirected MUST NOT start a refresh. An identity
+provider that states no `expires_in` makes every call due, so the extension MUST bound how often one
+session is refreshed: at most one token request per session in 30 seconds, whether it was answered or
+refused. A session whose tokens are bound to a DPoP key is not refreshed: the session module declines
+it and sends no token request. The extension schedules no
+second sweep for the refresh.

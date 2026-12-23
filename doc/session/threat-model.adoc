@@ -644,9 +644,10 @@ threat depends on them and does not restate them.
 == Out of scope (delegated)
 
 * *Backend-API CSRF, the anti-CSRF token itself, the callback and logout receivers and the rendering of
-  a view* belong to the BFF extension and its threat model in `doc/bff/`, which is not built yet. API
-  Sheriff's threat `BFF-21`, identified in API Sheriff's own threat model, moves there with it (ADR-0033
-  Q10); this module does not take it over. The module states the format and the attributes of the
+  a view* belong to the BFF extension and its xref:../bff/threat-model.adoc[threat model]. API
+  Sheriff's threat BFF&#8209;21, an identifier of API Sheriff's own threat model, is taken over there
+  as xref:../bff/threat-model.adoc#T-BFF-CSRF[T-BFF-CSRF] (ADR-0033 Q10); this module does not take it
+  over. The module states the format and the attributes of the
   server-mode session cookie (xref:requirements.adoc#SESSION-9[SESSION-9]); sending it is the caller's.
 * *The sealed-cookie binding* and its key management stay in API Sheriff behind the
   `SessionCookieBinding` seam (ADR-0033 Q6).

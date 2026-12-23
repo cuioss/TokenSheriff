@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.bff.quarkus;
 
+import de.cuioss.sheriff.token.session.ResolvedSession;
 import de.cuioss.sheriff.token.session.SessionRefreshOutcome;
 import io.quarkus.security.identity.IdentityProviderManager;
 import io.quarkus.security.identity.SecurityIdentity;
@@ -24,6 +25,7 @@ import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpServer;
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.net.URI;
@@ -34,6 +36,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -66,6 +69,9 @@ final class ProtectedApplication implements AutoCloseable {
     /** A failure of the authentication that is no refused credential, for the next requests. */
     volatile RuntimeException authenticationFailure;
 
+    /** A failure of the session lookup of the anti-CSRF token check, for the next requests. */
+    volatile RuntimeException tokenCheckFailure;
+
     /** The method of every request that reached the application's route. */
     final List<String> reached = new CopyOnWriteArrayList<>();
 
@@ -74,7 +80,16 @@ final class ProtectedApplication implements AutoCloseable {
     private final HttpServer server;
 
     ProtectedApplication(Map<String, String> properties) throws Exception {
-        fixture = new BffFixture(properties);
+        fixture = new BffFixture(properties, sessions -> new DelegatingSessions(sessions) {
+            @Override
+            public Optional<ResolvedSession> resolve(@Nullable String cookieHeader) {
+                RuntimeException failure = tokenCheckFailure;
+                if (failure != null) {
+                    throw failure;
+                }
+                return super.resolve(cookieHeader);
+            }
+        }, null);
         SessionGate gate = new SessionGate(fixture.sessions, _ -> {
             refreshThreads.add(Thread.currentThread().getName());
             return refreshOutcome;

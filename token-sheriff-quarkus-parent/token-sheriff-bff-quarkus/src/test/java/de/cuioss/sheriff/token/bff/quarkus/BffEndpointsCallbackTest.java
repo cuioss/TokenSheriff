@@ -206,11 +206,13 @@ class BffEndpointsCallbackTest {
             BffRequest callback = callbackOf(fixture, null);
 
             BffResponse response = fixture.endpoints.callback(get(callback.cookieHeader(),
-                    callback.rawQuery() + "&x=%22%3E%3Cscript%3Ealert(1)%3C/script%3E'"));
+                    callback.rawQuery() + "&x=%22%3E%3Cscript%3Ealert(1)%3C/script%3E'&y=<b>\"q\"</b>"));
 
             String body = response.body();
             assertNotNull(body);
-            assertTrue(body.contains("&amp;x=%22%3E%3Cscript%3Ealert(1)%3C/script%3E&#39;\""), body);
+            assertTrue(body.contains("&amp;x=%22%3E%3Cscript%3Ealert(1)%3C/script%3E&#39;"
+                    + "&amp;y=&lt;b&gt;&quot;q&quot;&lt;/b&gt;\""), body);
+            assertFalse(body.contains("<b>"), body);
             assertFalse(body.contains("<script"), body);
         }
 

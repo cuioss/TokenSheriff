@@ -18,7 +18,7 @@ cookie as header values, the operations that end, renew or step up a session, th
 the event that reports every end. The module reads no request and writes no response: its caller passes
 it the `Cookie` header and renders the `Set-Cookie` values, the status, the body and the headers it
 answers. The browser-facing endpoints, the callback handling and the CSRF check belong to the BFF
-extension, which is under construction and not ready for use.
+extension (xref:../bff/requirements.adoc[BFF Requirements]).
 
 Requirement IDs use the `SESSION-N` scheme and run sequentially in document order. Each requirement
 names the ADR-0033 question it implements.

@@ -128,7 +128,7 @@ class BffConfigMapperRequestSideTest {
         }
 
         @ParameterizedTest(name = "\"{0}\"")
-        @ValueSource(strings = {"app.example.com", "https://app.example.com/path", "https://app.example.com/",
+        @ValueSource(strings = {"https://app example.com", "app.example.com", "https://app.example.com/path", "https://app.example.com/",
                 "https://app.example.com?x=1", "https://app.example.com#top", "https://user@app.example.com",
                 "ftp://app.example.com", "http://app.example.com", "https://", "null", "*", "not a uri"})
         @DisplayName("refuses a trusted origin that is no https origin, naming the key")
