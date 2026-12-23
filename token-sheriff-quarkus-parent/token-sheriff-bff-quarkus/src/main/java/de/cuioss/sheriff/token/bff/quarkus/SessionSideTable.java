@@ -23,7 +23,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.Objects;
 
 /**
@@ -42,6 +44,10 @@ import java.util.Objects;
  *       session is bound, so an end in between would be announced before there is anything to drop. The
  *       caller checks that the session still lives after storing and {@linkplain #forget(long) drops} the
  *       values when it does not.</li>
+ *   <li><strong>A refresh that ends after its session.</strong> A token request can still be running when
+ *       its session ends, and would record its instant after the entries were dropped. The table remembers
+ *       the last {@value #MAX_ENDED_ENTRIES} sessions whose end was announced and records no instant for
+ *       one of them. A handle a step-up retires ends no session: its instant stays.</li>
  *   <li><strong>Refresh instants above the bound.</strong> As many are kept as the session store holds
  *       sessions, so none of a live session is dropped; the bound holds when an end was not announced, and
  *       the oldest is then dropped for a new one.</li>
@@ -57,10 +63,22 @@ final class SessionSideTable implements SessionEndedListener {
     /** The time after a refresh, or a refused one, in which no token request is sent for the session. */
     static final Duration MIN_REFRESH_INTERVAL = Duration.ofSeconds(30);
 
+    /**
+     * The most ended sessions remembered. Only a request whose refresh is still running when its session
+     * ends needs the entry, so the number is that of such requests, not that of the sessions.
+     */
+    static final int MAX_ENDED_ENTRIES = 1_024;
+
     private final InstantSource clock;
 
     /** The most refresh instants kept: the most sessions the session store holds. */
     private final int maxRefreshEntries;
+
+    /**
+     * The sessions whose end was announced last, oldest first; guarded by {@code this}. A reference names
+     * one session for the life of the process, so an entry never stands for a later session.
+     */
+    private final Set<Long> ended = new LinkedHashSet<>();
 
     /** Guarded by {@code this}. */
     private final Map<Long, Map<String, Object>> values = new LinkedHashMap<>();
@@ -70,9 +88,8 @@ final class SessionSideTable implements SessionEndedListener {
 
     /**
      * @param clock             the clock the refresh interval is measured on
-     * @param maxRefreshEntries the most refresh instants kept: the bound of the session store and the
-     *                          requests that can record an instant at the same time, so that no instant
-     *                          of a live session is dropped
+     * @param maxRefreshEntries the most refresh instants kept; the bound of the session store, so that no
+     *                          instant of a live session is dropped
      */
     SessionSideTable(InstantSource clock, int maxRefreshEntries) {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
@@ -113,22 +130,16 @@ final class SessionSideTable implements SessionEndedListener {
      * @param sessionReference the session's reference
      */
     synchronized void refreshed(long sessionReference) {
+        if (ended.contains(sessionReference)) {
+            // The end was announced while the refresh ran: an instant recorded now would outlive its session.
+            return;
+        }
         // Removed first, so that the entry moves to the young end.
         refreshedAt.remove(sessionReference);
         if (refreshedAt.size() >= maxRefreshEntries) {
             refreshedAt.remove(refreshedAt.keySet().iterator().next());
         }
         refreshedAt.put(sessionReference, clock.instant());
-    }
-
-    /**
-     * Drops the instant recorded for a session, and nothing else of it: for a cookie that names no session
-     * any more after its refresh, whether the session ended or a step-up retired the handle.
-     *
-     * @param sessionReference the session's reference
-     */
-    synchronized void notRefreshed(long sessionReference) {
-        refreshedAt.remove(sessionReference);
     }
 
     /**
@@ -139,6 +150,10 @@ final class SessionSideTable implements SessionEndedListener {
     synchronized void forget(long sessionReference) {
         values.remove(sessionReference);
         refreshedAt.remove(sessionReference);
+        if (ended.size() >= MAX_ENDED_ENTRIES) {
+            ended.remove(ended.iterator().next());
+        }
+        ended.add(sessionReference);
     }
 
     @Override

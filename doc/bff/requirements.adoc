@@ -289,8 +289,9 @@ session.
 
 The session-info path and a request that is refused before it is authenticated — by the anti-CSRF
 check, or for want of a session — MUST NOT start a refresh. A request that is admitted and then refused
-by a role policy of the application has had its refresh by then. Requests of one session that overlap
-decide about the refresh one after the other, so that they send one token request. An identity
+by a role policy of the application may already have refreshed the session. Requests of one session
+that overlap decide about the refresh one after the other, so that the bound of one token request in 30
+seconds holds for them too. An identity
 provider that states no `expires_in` makes every call due, so the extension MUST bound how often one
 session is refreshed: at most one token request per session in 30 seconds, whether it was answered or
 refused. A session whose tokens are bound to a DPoP key is not refreshed: the session module declines

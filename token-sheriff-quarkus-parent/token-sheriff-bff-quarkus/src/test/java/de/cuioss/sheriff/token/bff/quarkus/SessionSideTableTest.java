@@ -92,6 +92,27 @@ class SessionSideTableTest {
     }
 
     @Test
+    @DisplayName("records an instant under the largest bound a session store can be given")
+    void shouldRecordUnderLargestBound() {
+        SessionSideTable largest = new SessionSideTable(clock, Integer.MAX_VALUE);
+
+        largest.refreshed(1);
+
+        assertFalse(largest.mayRefresh(1));
+    }
+
+    @Test
+    @DisplayName("records no instant for a session whose end was announced, however late the record comes")
+    void shouldRecordNoInstantAfterEnd() {
+        table.remember(7, Map.of());
+        table.forget(7);
+
+        table.refreshed(7);
+
+        assertEquals(0, table.refreshEntries());
+    }
+
+    @Test
     @DisplayName("keeps at most the bound of refresh instants and drops the oldest for a new one")
     void shouldBoundRefreshEntries() {
         for (long reference = 0; reference < BOUND; reference++) {

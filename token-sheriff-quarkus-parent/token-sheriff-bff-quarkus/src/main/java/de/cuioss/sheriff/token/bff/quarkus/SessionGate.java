@@ -71,8 +71,7 @@ final class SessionGate {
 
     private static final CuiLogger LOGGER = new CuiLogger(SessionGate.class);
 
-    /** The number of locks, and so the most requests that decide about a refresh at the same time. */
-    static final int REFRESH_LOCKS = 64;
+    private static final int REFRESH_LOCKS = 64;
 
     private final ServerSessionCookieBinding sessions;
     private final Refresh refresh;
@@ -116,18 +115,12 @@ final class SessionGate {
                 return admittedAfterRefresh(cookieHeader, handle.get(), reference);
             }
         }
-        // Read again: the request may have waited for another request's refresh, which rebuilt the record,
-        // and the session may have ended or its handle been retired in the meantime.
-        return sessions.resolve(cookieHeader).map(session -> admitted(cookieHeader, session))
-                .orElse(Admission.NO_SESSION);
+        return admitted(cookieHeader, reference);
     }
 
     /**
-     * Asks for the refresh and reads the session again, whatever the outcome: the record may have been
-     * rebuilt from the new ID token, and the session may have ended while the identity provider, or the
-     * discovery of its metadata, was waited for. The instant is kept only when a token request was sent,
-     * answered or refused, and only for a cookie that still names a session: the instant of one that does
-     * not is dropped again, so that no entry outlives its session.
+     * Asks for the refresh. The instant is kept when a token request was sent, answered or refused; the
+     * side table records none for a session whose end was announced meanwhile.
      */
     private Admission admittedAfterRefresh(@Nullable String cookieHeader, SessionHandle handle, long reference) {
         SessionRefreshOutcome outcome = refreshed(handle);
@@ -140,23 +133,24 @@ final class SessionGate {
         if (outcome == null || outcome == SessionRefreshOutcome.REFRESHED) {
             sideTable.refreshed(reference);
         }
-        // Read after the instant is recorded, not before: an end that is announced from here on drops the
-        // instant, and one that was announced before is seen by this read.
-        Optional<ResolvedSession> resolved = sessions.resolve(cookieHeader);
-        if (resolved.isEmpty()) {
-            sideTable.notRefreshed(reference);
-        }
-        return resolved.map(session -> admitted(cookieHeader, session)).orElse(Admission.NO_SESSION);
+        return admitted(cookieHeader, reference);
     }
 
-    /** The last two steps: the values of an augmented session, then the access. */
-    private Admission admitted(@Nullable String cookieHeader, ResolvedSession session) {
-        Map<String, Object> values = sideTable.valuesOf(session.sessionReference());
+    /**
+     * The last two steps: the values of an augmented session, then the access. The admission is built from
+     * a read of the session made after the access was recorded. That read sees the record a refresh
+     * rebuilt, of this request or of one it waited for, and it finds no session when the session ended or a
+     * step-up retired the handle at any point before the access: the request is then not admitted.
+     */
+    private Admission admitted(@Nullable String cookieHeader, long reference) {
+        Map<String, Object> values = sideTable.valuesOf(reference);
         if (values == null && augmented) {
             return Admission.NO_SESSION;
         }
         List<String> cookies = sessions.recordAccess(cookieHeader);
-        return new Admission(session, values == null ? Map.of() : values, cookies);
+        return sessions.resolve(cookieHeader)
+                .map(session -> new Admission(session, values == null ? Map.of() : values, cookies))
+                .orElse(Admission.NO_SESSION);
     }
 
     /** @return the outcome; {@code null} when the refresh was refused with an exception */

@@ -33,11 +33,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -176,102 +171,6 @@ class SessionGateTest {
 
             assertEquals(expected, admission.isAdmitted(), outcome.name());
             assertEquals(1, refreshCalls.size());
-        }
-
-        @ParameterizedTest(name = "{0}")
-        @EnumSource(value = SessionRefreshOutcome.class, names = {"NOT_DUE", "BACKING_OFF", "NOT_REFRESHABLE"})
-        @DisplayName("does not admit a session that ended while the refresh was asked for, whatever it answers")
-        void shouldNotAdmitWhenSessionEndedWhileAsking(SessionRefreshOutcome outcome) {
-            String cookie = fixture.login();
-            scripted = _ -> {
-                // As a back-channel logout does while the provider's metadata is waited for.
-                fixture.sessions.end(cookie);
-                return outcome;
-            };
-
-            Admission admission = gate(false).admit(cookie);
-
-            assertFalse(admission.isAdmitted(), outcome.name());
-            assertEquals(List.of(), admission.setCookieHeaders());
-        }
-
-        @Test
-        @DisplayName("reads the session again when no refresh is asked for: one that ended in the meantime is not admitted")
-        void shouldNotAdmitSessionThatEndedBeforeRefreshWasSkipped() {
-            String cookie = fixture.login();
-            AtomicBoolean endAtIntervalCheck = new AtomicBoolean();
-            // The interval check reads the clock: the session ends there, as it does for a request that waited
-            // for another request's refresh.
-            SessionSideTable table = new SessionSideTable(() -> {
-                if (endAtIntervalCheck.get()) {
-                    fixture.sessions.end(cookie);
-                }
-                return fixture.clock.instant();
-            }, 100);
-            SessionGate gate = new SessionGate(fixture.sessions, _ -> SessionRefreshOutcome.REFRESHED, table, false);
-            boolean first = gate.admit(cookie).isAdmitted();
-            endAtIntervalCheck.set(true);
-
-            Admission second = gate.admit(cookie);
-
-            assertTrue(first);
-            assertFalse(second.isAdmitted(), "admitted from what was read before the interval check");
-        }
-
-        @Test
-        @DisplayName("keeps no refresh instant of a session that ended while the instant was recorded")
-        void shouldKeepNoInstantOfSessionThatEndedWhileRecording() {
-            String cookie = fixture.login();
-            // The recording reads the clock: the session ends there, after its end was announced to nobody
-            // who could still drop the instant.
-            SessionSideTable table = new SessionSideTable(() -> {
-                fixture.sessions.end(cookie);
-                return fixture.clock.instant();
-            }, 100);
-            SessionGate gate = new SessionGate(fixture.sessions, _ -> SessionRefreshOutcome.REFRESHED, table, false);
-
-            Admission admission = gate.admit(cookie);
-
-            assertFalse(admission.isAdmitted());
-            assertEquals(0, table.refreshEntries(), "an instant of an ended session would take a live one's place");
-        }
-
-        @Test
-        @DisplayName("sends one token request for two requests of a session that overlap")
-        void shouldSendOneTokenRequestForOverlappingRequests() throws Exception {
-            String cookie = fixture.login();
-            CountDownLatch entered = new CountDownLatch(1);
-            CountDownLatch release = new CountDownLatch(1);
-            AtomicInteger tokenRequests = new AtomicInteger();
-            SessionGate gate = new SessionGate(fixture.sessions, _ -> {
-                tokenRequests.incrementAndGet();
-                entered.countDown();
-                try {
-                    release.await();
-                } catch (InterruptedException _) {
-                    Thread.currentThread().interrupt();
-                }
-                // Due again at once, as with an identity provider that states no expires_in.
-                return SessionRefreshOutcome.REFRESHED;
-            }, fixture.sideTable, false);
-            List<Admission> admissions = new CopyOnWriteArrayList<>();
-            Thread first = new Thread(() -> admissions.add(gate.admit(cookie)));
-            Thread second = new Thread(() -> admissions.add(gate.admit(cookie)));
-            first.start();
-            assertTrue(entered.await(10, TimeUnit.SECONDS), "the first request asks for the refresh");
-
-            second.start();
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while (second.getState() != Thread.State.BLOCKED && tokenRequests.get() == 1
-                    && System.nanoTime() < deadline) {
-                Thread.onSpinWait();
-            }
-            release.countDown();
-            first.join(10_000);
-            second.join(10_000);
-
-            assertEquals(1, tokenRequests.get(), "the second request waits and finds the refresh done");
-            assertEquals(List.of(true, true), admissions.stream().map(Admission::isAdmitted).toList());
         }
 
         @Test

@@ -247,6 +247,15 @@ concern a gateway only stay in API Sheriff.
   refresh then finds the old session gone and the answer clears the cookie, which by then is the new
   session's. The new session stays on the server until its idle time ends, and the user logs in again.
   Both requests have to be under way at the same moment in one browser.
+* *A request under a handle retired twice is answered as gone.* The session module tells a retired
+  handle from an ended session for the handle the last step-up retired. A request that is still waiting
+  for its refresh while two step-ups of the session complete carries an older handle, is answered as
+  gone, and the answer clears the cookie of the elevated session, which stays live on the server; the
+  user logs in again.
+* *A refresh asked for under a retired handle acts on the session's current tokens.* The session module
+  checks the handle when it reads the tokens to refresh, and the client engine then selects the tokens
+  of the session again. A step-up that completes between the two makes the refresh act on the elevated
+  grant, and a refusal of the identity provider that is final then ends the elevated session.
 * *Sessions with DPoP-bound tokens are not refreshed.* The session module declines them
   (xref:../session/requirements.adoc#SESSION-5[SESSION-5]), so such a session keeps the groups of its
   login until it ends, and its access token expires without renewal.
