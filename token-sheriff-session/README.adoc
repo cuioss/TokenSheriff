@@ -22,6 +22,24 @@ answers. It is the layer a Backend-For-Frontend (BFF) is built on — it is not 
 </dependency>
 ----
 
+The declaration names no version: it takes it from the `token-sheriff-bom`, imported in
+`dependencyManagement`. Without the BOM, add the `<version>` of the release.
+
+[source,xml]
+----
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>de.cuioss.sheriff.token</groupId>
+            <artifactId>token-sheriff-bom</artifactId>
+            <version>${token-sheriff.version}</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+----
+
 The module depends on `token-sheriff-client` and `token-sheriff-validation` and brings both in.
 
 == Features
@@ -174,7 +192,14 @@ session and answers the `Set-Cookie` values of the re-issued cookie together wit
 
 A challenge's `max_age` above 0 is measured as the age of the authentication at the completion. A
 `max_age` of 0 asks for a new authentication: it is met when the `auth_time` of the result is not
-older than the start of the step-up.
+older than the start of the step-up. Both are compared in whole seconds, and both allow the clock skew
+the `StepUpResultVerifier` was built with (none by default): the `auth_time` may lie in the second of
+the start, or before it by no more than that allowance.
+
+`begin` answers from the session's stored `acr` and `auth_time` first, by the age rule. With a
+`max_age` of 0 a stored authentication meets the challenge only while it is no older than the clock-skew
+allowance. A verifier built with an allowance therefore lets `begin` answer `SATISFIED`, without a
+redirect, for an authentication made within it; a `max_age` of 0 does not prompt the user in every case.
 
 == Documentation
 

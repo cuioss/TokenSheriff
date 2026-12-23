@@ -33,7 +33,7 @@ All benchmark commands run from `benchmarking/benchmark-integration-wrk/` relati
    ```
 4. Analyze server logs — load `references/log-analysis-checklist.md` and follow the checklist against:
    - `target/benchmark-results/quarkus.log`
-     (the benchmark passes that directory to the start script as `LOG_TARGET_DIR`; the script creates it and makes it writable for the container user)
+     (the benchmark passes that directory to the start script as `LOG_TARGET_DIR`; the script creates the log file there, writable for the container user)
    - `target/benchmark-results/keycloak-logs-*.txt`
    - `target/benchmark-results/wrk/*.txt` (for non-2xx errors)
 5. Report results summary to the user.
@@ -49,8 +49,9 @@ All benchmark commands run from `benchmarking/benchmark-integration-wrk/` relati
 1. Navigate to `benchmarking/benchmark-integration-wrk/`
 2. Start containers:
    ```bash
-   bash ../../token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/scripts/start-integration-container.sh
+   LOG_TARGET_DIR=target/benchmark-results bash ../../token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/scripts/start-integration-container.sh
    ```
+   `LOG_TARGET_DIR` puts the server log where the Maven-driven workflows put it and where the checklist reads it: `target/benchmark-results/quarkus.log` of this module. Without it the log is `target/quarkus.log` of the integration-test module.
 3. Loop over connection counts (default: 50, 100, 150, 200, 250, 300):
    ```bash
    ../../mvnw verify -Pbenchmark -Dwrk.connections=$CONNS -Dskip.container.lifecycle=true

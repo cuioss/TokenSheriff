@@ -29,22 +29,37 @@ fi
 
 cd "${PROJECT_DIR}"
 
-# Creates a directory that a container bind-mounts and gives every user write access to it. The
-# application containers run as a non-root user (`USER nonroot` and `USER 1001` in the Dockerfiles) that
-# is not the user of this script: a directory Docker creates for a bind mount belongs to root, and one
-# this script or the build creates is writable for its owner only. In both the application could not
-# create a file.
-writable_for_containers() {
-    local dir="$1"
-    mkdir -p "$dir"
-    # A directory that every user can write to already is left as it is: it may belong to another user,
-    # whose directory this script cannot change and does not need to
-    if [[ "$(stat -c '%A' "$dir")" == d??????rw[xt] ]]; then
-        return 0
+# Tells whether a container of a compose service of this module is running.
+service_running() {
+    [[ -n "$(docker ps -q \
+        --filter "label=com.docker.compose.project.working_dir=${PROJECT_DIR}" \
+        --filter "label=com.docker.compose.service=$1" 2>/dev/null)" ]]
+}
+
+# Creates the empty file a container writes through a bind mount of its directory, and gives every user
+# write access to that one file. The application containers run as a non-root user (`USER nonroot` and
+# `USER 1001` in the Dockerfiles) that is not the user of this script and cannot create a file in a
+# directory of this user. The directory itself stays as it is: with the default log directory it is this
+# module's `target/`, which holds the native executable too.
+#
+# The file is emptied where it is, so its path stays the one a container may still hold open. Empty it
+# has to be: Quarkus renames a non-empty log file at start, which needs write access to the directory.
+# A file that cannot be emptied belongs to the container user of a start by an earlier version of this
+# script; it is replaced.
+writable_file_for_containers() {
+    local file="$1"
+    mkdir -p "$(dirname "$file")"
+    if ! true 2>/dev/null >"$file"; then
+        if ! { rm -f "$file" && true >"$file"; } 2>/dev/null; then
+            echo "Error: cannot create or empty ${file}"
+            echo "The file or its directory belongs to another user, as a directory Docker created for a bind mount does. Remove it and start again."
+            exit 1
+        fi
     fi
-    if ! chmod a+rwx "$dir"; then
-        echo "Error: cannot give the container user write access to ${dir}"
-        echo "The directory may belong to root, as one Docker created for a bind mount does. Remove it and start again."
+    # A file of another user cannot be changed here, and needs no change when every user can write to it
+    if ! chmod a+rw "$file" 2>/dev/null && [[ -z "$(find "$file" -maxdepth 0 -perm -006 2>/dev/null)" ]]; then
+        echo "Error: cannot give the container user write access to ${file}"
+        echo "The file belongs to another user. Remove it and start again."
         exit 1
     fi
 }
@@ -113,21 +128,16 @@ fi
 
 # The directory Quarkus writes quarkus.log to, mounted as /logs. A LOG_TARGET_DIR the caller passes is
 # kept; the project's target directory is the default. A relative one names a directory below the
-# caller's working directory, not below this module. It is created here and made writable for the
-# container user, and passed on as an absolute path: Compose would read a relative one without a
-# leading "./" as the name of a volume.
+# caller's working directory, not below this module. It is created here and passed on as an absolute
+# path: Compose would read a relative one without a leading "./" as the name of a volume. The log file
+# in it is prepared further down, once it is known whether the application is started anew.
 LOG_TARGET_DIR="${LOG_TARGET_DIR:-${PROJECT_DIR}/target}"
 if [[ "$LOG_TARGET_DIR" != /* ]]; then
     LOG_TARGET_DIR="${CALLER_DIR}/${LOG_TARGET_DIR}"
 fi
-writable_for_containers "$LOG_TARGET_DIR"
+mkdir -p "$LOG_TARGET_DIR"
 LOG_TARGET_DIR="$(cd "$LOG_TARGET_DIR" && pwd)"
 export LOG_TARGET_DIR
-# A quarkus.log an earlier start left is removed. It belongs to the user of the image that wrote it,
-# which is another user for the other image variant, and that variant could not append to it.
-if ! rm -f "${LOG_TARGET_DIR}/quarkus.log"; then
-    echo "Warning: cannot remove ${LOG_TARGET_DIR}/quarkus.log of an earlier start; the application may not be able to write its log"
-fi
 
 # Start with Docker Compose (includes Keycloak)
 # Support multi-IDP profiles via COMPOSE_PROFILES environment variable
@@ -172,11 +182,23 @@ PROBE_ENABLED="false"
 PROBE_PORT="${RETRY_PROBE_HTTPS_PORT:-10444}"
 if [[ "$COMPOSE_PROFILES" == *"retry-probe"* ]]; then
     PROBE_ENABLED="true"
-    # The probe writes its own log file, into a directory of its own that the container user can write
-    # to. A log left over from an earlier run is removed: the file is appended to, and the test counts lines.
+    # The probe writes its own log file, into a directory of its own. The file is emptied at every
+    # start: it is appended to, and the test counts lines. The probe is held back below, so no container
+    # of an earlier start goes on writing to it.
     export RETRY_PROBE_LOG_DIR="${RETRY_PROBE_LOG_DIR:-${PROJECT_DIR}/target/retry-probe}"
-    writable_for_containers "${RETRY_PROBE_LOG_DIR}"
-    rm -f "${RETRY_PROBE_LOG_DIR}/quarkus.log"
+    writable_file_for_containers "${RETRY_PROBE_LOG_DIR}/quarkus.log"
+fi
+
+# The log file of the application under test. A start that finds the application running leaves the
+# file alone: Compose keeps a container whose configuration is unchanged, and that container goes on
+# writing its log. With the multi-IDP profile the application is held back and started anew.
+# The same holds for the recording of the `jfr` image, which the JFR overlay mounts from
+# target/jfr-output.
+if [[ "$DEFER_APP_START" == "true" ]] || ! service_running "$APP_SERVICE"; then
+    writable_file_for_containers "${LOG_TARGET_DIR}/quarkus.log"
+    if [[ "$DOCKER_IMAGE_TAG" == "jfr" ]]; then
+        writable_file_for_containers "${PROJECT_DIR}/target/jfr-output/jwt-profile.jfr"
+    fi
 fi
 
 # Services that the first `up` call must not start yet, as `--scale <service>=0` arguments.
@@ -191,9 +213,6 @@ fi
 echo "Starting Docker containers (Quarkus $MODE + Keycloak${PROFILE_INFO})..."
 echo "Quarkus logs will be written to: ${LOG_TARGET_DIR}/quarkus.log"
 if [[ -n "$COMPOSE_OVERRIDE" ]]; then
-    # The JFR overlay mounts this directory for the recording; the application writes it as the
-    # container user.
-    writable_for_containers "${PROJECT_DIR}/target/jfr-output"
     echo "Using compose overlay: $COMPOSE_OVERRIDE"
 fi
 if [[ "$DEFER_APP_START" == "true" ]]; then

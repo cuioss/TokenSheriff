@@ -511,8 +511,8 @@ file of its own mounts that directory there.
 |`LOG_TARGET_DIR`
 |The directory the application writes `quarkus.log` to. The default is this module's `target/`. A
 relative path names a directory below the caller's working directory. The benchmark module passes its
-own results directory. A `quarkus.log` that an earlier start left there is removed: it belongs to the
-user of the image that wrote it, and the other image variant could not append to it.
+own results directory. The script empties a `quarkus.log` that an earlier start left there, unless the
+application is still running and keeps its container.
 
 |`COMPOSE_PROFILES`
 |The compose profiles to start, see xref:#_retry_probe[Retry Probe] and
@@ -520,12 +520,18 @@ xref:#_multi_idp_testing[Multi-IDP Testing].
 |===
 
 The application containers run as a user other than the one that runs the script (`nonroot` in the
-distroless image, uid 1001 in the JFR image). Before the containers start, the script therefore creates
-the log directory, the retry probe's log directory and `target/jfr-output` and makes each writable for
-every user; with the default log directory that is this module's whole `target/`. A directory that every
-user can write to already is left as it is. One that belongs to another user and is not writable for
-everyone, as one that Docker created for a bind mount is, cannot be opened this way: the script then
-stops with a message that names the directory.
+distroless image, uid 1001 in the JFR image) and cannot create a file in a directory of that user.
+Before the containers start, the script therefore creates the files they write, empty and writable for
+every user: `quarkus.log` in the log directory and in the retry probe's log directory, and for the `jfr`
+image `target/jfr-output/jwt-profile.jfr`. The directories keep their permissions; with the default log
+directory that is this module's `target/`, which holds the native executable too.
+
+* A JFR run that ends before the recording is written leaves `jwt-profile.jfr` empty, not missing.
+* Quarkus renames a non-empty log file when it starts, which needs write access to the directory. An
+application container that restarts therefore reports one `LogManager` error on its console and goes on
+appending to `quarkus.log`. The same happens at the rotation size of 100 MB.
+* When a file or its directory belongs to another user, as a directory that Docker created for a bind
+mount does, the script stops with a message that names the file.
 
 `stop-integration-container.sh` stops the services of every compose profile, so the retry probe and the
 multi-IDP providers do not outlive the run that started them.

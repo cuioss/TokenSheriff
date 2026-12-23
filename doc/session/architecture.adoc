@@ -114,7 +114,8 @@ or to the consumer application.
   cannot be taken, and keeps a bounded back-off map.
 
 | `SessionRefreshOutcome`
-| `REFRESHED`, `NOT_DUE`, `BACKING_OFF`, `NOT_REFRESHABLE`, `HANDLE_RETIRED`, `GONE`.
+| The answer of `SessionRefreshCoordinator.refreshIfDue`, one constant per case. The enum is the list;
+  xref:requirements.adoc#SESSION-5[SESSION-5] says what each constant means.
 
 | `SessionStepUp`
 | Step-up into the same session over a `SessionCookieBinding`: `begin` checks the stored session, starts

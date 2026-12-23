@@ -127,7 +127,7 @@ class SessionRefreshCoordinatorTest {
         ProviderMetadata metadata = new ProviderMetadata();
         metadata.issuer = issuer;
         return new SessionRefreshCoordinator(sessionBinding, metadata, refreshFlow,
-                new RevocationClient(CLIENT_CONFIGURATION), idTokenBridge, clientAuthentication);
+                new SessionRefreshDispositionTest.RecordingRevocationClient(), idTokenBridge, clientAuthentication);
     }
 
     private static String raw() {

@@ -18,7 +18,6 @@ package de.cuioss.sheriff.token.session;
 import de.cuioss.sheriff.token.client.dpop.ConstraintBinding;
 import de.cuioss.sheriff.token.client.flow.CredentialRejectedException;
 import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
-import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySession;
@@ -94,7 +93,7 @@ class SessionRefreshInterleavingTest {
             new TokenLifecycleManager(tokenStore, scheduler), clock, List.<SessionEndedListener>of(events::add));
     private final SessionRefreshCoordinator coordinator = new SessionRefreshCoordinator(binding,
             SessionRefreshDispositionTest.metadataWithRevocationEndpoint(), refreshFlow,
-            new RevocationClient(CLIENT_CONFIGURATION), idTokenBridge,
+            new SessionRefreshDispositionTest.RecordingRevocationClient(), idTokenBridge,
             SessionRefreshDispositionTest.clientAuthentication());
 
     private static String raw() {

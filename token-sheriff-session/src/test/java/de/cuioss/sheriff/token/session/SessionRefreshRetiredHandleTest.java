@@ -16,7 +16,6 @@
 package de.cuioss.sheriff.token.session;
 
 import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
-import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.HookClock;
@@ -72,7 +71,7 @@ class SessionRefreshRetiredHandleTest {
     private SessionRefreshCoordinator coordinator(ServerSessionBinding sessionBinding) {
         return new SessionRefreshCoordinator(sessionBinding,
                 SessionRefreshDispositionTest.metadataWithRevocationEndpoint(), refreshFlow,
-                new RevocationClient(CLIENT_CONFIGURATION), new ScriptedIdTokenBridge(),
+                new SessionRefreshDispositionTest.RecordingRevocationClient(), new ScriptedIdTokenBridge(),
                 SessionRefreshDispositionTest.clientAuthentication());
     }
 
