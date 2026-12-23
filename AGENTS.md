@@ -106,6 +106,26 @@ enough: it skips only the stop script, while `clean` still deletes the module's 
 (`${LOG_TARGET_DIR:-./target}` and `${RETRY_PROBE_LOG_DIR:-./target/retry-probe}`, the log
 `WellKnownRetryConfigSpecIT` reads).
 
+**One integration stack per machine.** The Compose project takes its name from the module directory,
+`token-sheriff-quarkus-integration-tests`, and that name, the image tags
+(`token-sheriff-integration-tests:distroless` and `:jfr`) and the published host ports are the same in
+every checkout and git worktree. Two integration, JFR or benchmark runs on one machine therefore share
+one stack: the `clean` of one removes the containers and the images of the other, whose tests then fail
+with connection errors that its change did not cause. Run one at a time. Before a start, look for a
+Maven process of another checkout with `-Pintegration-tests`, `-Pjfr` or `-Pbenchmark` and for
+containers of the project (`docker ps`).
+
+**How the container user writes its log.** The application containers run as a user that is not the
+user of the build (`nonroot` in the distroless image, uid 1001 in the JFR image).
+`start-integration-container.sh` therefore creates the files they write before it starts them, empty and
+writable for every user (`a+rw`): `quarkus.log` in each log directory and, for the `jfr` image,
+`target/jfr-output/jwt-profile.jfr`. Their directory gets search permission (`a+x`) and no write access
+for others, because the default log directory is the module's `target/`, which holds the native
+executable. The search permission is needed: a build under a umask of 077, as the build server runs it,
+creates `target/` with mode 700, and the container user then cannot reach a file in it. A start by hand
+in a shell with a umask of 022 does not show that. A change to the script is tested under `umask 077`
+too.
+
 **What the single-test command skips, and what it cannot check.** `-Dtest` selects Surefire tests
 only. Without `-DskipITs=true`, `verify` still runs every Failsafe suite of the selected module (in
 `token-sheriff-client`, `WiredFlowNegativePathIT`); without `-Djacoco.skip=true`, a focused run of
