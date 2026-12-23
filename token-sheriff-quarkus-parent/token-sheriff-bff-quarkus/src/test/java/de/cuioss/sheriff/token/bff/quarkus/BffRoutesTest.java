@@ -331,7 +331,7 @@ class BffRoutesTest {
         new BffRoutes(fixture.settings, fixture.endpoints).register(router);
 
         assertEquals(catalogued, router.getRoutes().stream().map(Route::getPath)
-                .collect(Collectors.toCollection(TreeSet::new)),
+                        .collect(Collectors.toCollection(TreeSet::new)),
                 "a route the catalogue does not hold could be taken by the session-info path");
     }
 
