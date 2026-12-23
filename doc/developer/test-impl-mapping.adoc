@@ -652,6 +652,78 @@ deployment module has no client on its class path), `DefaultBeanReplacementTest`
 `TokenSheriffClientProcessorTest`
 |===
 
+[#bff-quarkus]
+== token-sheriff-bff-quarkus
+
+The opt-in Quarkus extension that serves the Backend-for-Frontend endpoints over the session module
+(xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]).
+
+Package prefix: `de.cuioss.sheriff.token.bff.quarkus`.
+
+[cols="1,3",options="header"]
+|===
+|Production package |Test classes
+
+|`quarkus`
+|`BffEndpointsLoginStartTest` (the pending-login cookie, `503` and `502`),
+`BffEndpointsCallbackTest` (the `302`, the navigation page of the `Strict` opt-in, a callback without
+the pending-login cookie), `BffEndpointsLogoutTest` (`POST` only, the back-channel logout),
+`BffEndpointsStepUpTest` (start, return, the cross-site start), `BffEndpointsSessionInfoTest` (the edge
+over the session-info view only), `BffMessagesTest` (`BffRequest`, `BffResponse` with its central
+`no-store`, `BffProblem`, `JsonWriter`), `BffEndpointPartsTest` (`ReturnAddresses`,
+`PendingLoginCookie`, `SourceKeys`, `LoginRecords`), `BffRoutesTest` (the routes over a real Vert.x
+HTTP server, `BffRouteRegistrar`), `TokenSheriffBffProducerTest` (the flow defaults through the real
+engine against `ProviderStub`, the opt-ins, the wiring, the check at start),
+`TokenSheriffBffProducerKeyTest` (the `private_key_jwt` key against its algorithm, at start)
+
+|`config`
+|`BffConfigMapperTest` (defaults, mapped keys, and every refusal of the `sheriff.bff.*` check),
+`BffRuntimeConfigTest` (the key sets against the key constants the class declares, read from the class;
+the indexed spelling of a list key and of a single-valued key)
+|===
+
+Fixtures that are not test classes: `BffFixture`, the endpoints over the real session and pending-login
+stores with a scripted engine; `ProducedBff`, every bean wired through the producer's own methods;
+`ProviderStub`, an identity provider on the loopback interface that serves the discovery document, a
+token endpoint that refuses every request and, when asked to, a pushed-authorization-request endpoint; `LogoutTokens`, signed logout tokens with the
+handler that accepts them; `DelegatingSessions`, a `SessionCookieBinding` that forwards to another and
+lets a test replace one operation; and `FixedInstance`, a CDI `Instance` over given objects.
+
+`token-sheriff-bff-quarkus/pom.xml` binds the `bff-edge-coverage-check` execution: a JaCoCo `check` rule
+with element `CLASS` over the classes its `<includes>` element names — the endpoints, the routes with
+their registrar, the request, the response, the problems, the pending-login cookie, the return-address
+check, the configuration check and the wiring; the POM is the one list — with floors `BRANCH >= 0.80`
+and `INSTRUCTION >= 0.90`, in the same form as the xref:#refresh-path-coverage-gate[refresh-path
+coverage gate] of the client.
+
+[#bff-quarkus-deployment]
+== token-sheriff-bff-quarkus-deployment
+
+The build-time (deployment) module of the BFF extension.
+
+Package prefix: `de.cuioss.sheriff.token.bff.quarkus`.
+
+[cols="1,3",options="header"]
+|===
+|Production package |Test classes
+
+|`deployment`
+|`TokenSheriffBffProcessorTest` (the build steps as plain methods), `BffExtensionBootTest` (a started
+application: the endpoints under the configured root, the session-info endpoint at its configured path
+with the `401`, the `403` and `no-store` of the view unchanged), `BffExtensionOffBootTest` (the
+extension on the class path but not switched on), `BffHttpRootPathBootTest` (the endpoints and the
+`Strict` navigation page under `quarkus.http.root-path`), `BffConfigRefusalBootTest` (each
+configuration refusal fails the start), `BffPendingStoreReplacementBootTest` (an application's
+`PendingAuthorizationStore` bean takes the place of the extension's reserve)
+|===
+
+Fixture that is not a test class: `BffBootSupport`, the application the boot tests share and the
+assertion on a refused start.
+
+`token-sheriff-bff-quarkus-deployment/pom.xml` binds the `bff-processor-coverage-check` execution: a
+JaCoCo `check` rule with element `CLASS` over `TokenSheriffBffProcessor`, with the floor
+`INSTRUCTION >= 0.90`.
+
 [#cross-cutting-guards]
 == Cross-cutting guards
 
@@ -664,19 +736,26 @@ These tests check the code base as a whole rather than one package.
 |Architecture and source-scan rules
 |token-sheriff-validation
 |`CommonsLayeringTest`, `DocumentedPackagePatternTest`, `DslJsonTruncatedEscapeGuardTest`,
-`SessionDependencyDirectionTest` (validation and commons never depend on the session module),
+`SessionDependencyDirectionTest` (validation and commons never depend on the session module or the BFF
+extension),
 `UncheckedThrowBoundaryTest` (test package `architecture`)
 
 |Architecture boundaries of the client
 |token-sheriff-client
-|`ClientArchitectureTest` (including the rule that the engine never depends on the session module),
+|`ClientArchitectureTest` (including the rules that the engine never depends on the session module or the
+BFF extension),
 `CommonsTransportReuseTest`, `RefreshPathCoverageGuardTest` (test package `client.boundary`)
 
 |Architecture boundaries of the session module
 |token-sheriff-session
 |`SessionArchitectureTest` (framework-agnostic, no `..internal..` package of client or validation,
-no dependency on `RefreshFailureClassification`, slices and units free of cycles),
+no dependency on `RefreshFailureClassification` or on the BFF extension, slices and units free of cycles),
 `SessionArchitectureNegativeControlTest` (the unit cycle rule reports a cycle in a fixture package)
+
+|Architecture boundaries of the BFF extension
+|token-sheriff-bff-quarkus
+|`BffArchitectureTest` (no `..internal..` package of client, validation, commons or session, no
+`quarkus-oidc`, slices free of cycles)
 
 |Log sanitisation and log message identifiers
 |token-sheriff-validation

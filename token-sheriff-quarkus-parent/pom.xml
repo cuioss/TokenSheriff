@@ -18,6 +18,8 @@
         <module>token-sheriff-validation-quarkus-deployment</module>
         <module>token-sheriff-client-quarkus</module>
         <module>token-sheriff-client-quarkus-deployment</module>
+        <module>token-sheriff-bff-quarkus</module>
+        <module>token-sheriff-bff-quarkus-deployment</module>
         <module>token-sheriff-quarkus-integration-tests</module>
         <module>e-2-e-playwright</module>
     </modules>
@@ -395,6 +397,8 @@
                     token-sheriff-validation-quarkus-deployment/target/site/jacoco/jacoco.xml,
                     token-sheriff-client-quarkus/target/site/jacoco/jacoco.xml,
                     token-sheriff-client-quarkus-deployment/target/site/jacoco/jacoco.xml,
+                    token-sheriff-bff-quarkus/target/site/jacoco/jacoco.xml,
+                    token-sheriff-bff-quarkus-deployment/target/site/jacoco/jacoco.xml,
                     ../target/site/jacoco/jacoco.xml
                 </sonar.coverage.jacoco.xmlReportPaths>
             </properties>

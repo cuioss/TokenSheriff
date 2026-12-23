@@ -16,7 +16,7 @@ deadlines, keeps its tokens in the engine, ends and renews sessions, and tells c
 Above the handle it offers a cookie-level seam, the step-up into a live session and the session-info
 view. It has no HTTP type and no CDI: it takes the request's `Cookie` header as text and answers
 `Set-Cookie` values, an authorization address, or a status with a body and headers. Reading the request
-and writing the response belong to the BFF extension `token-sheriff-bff-quarkus` (decided, not yet built)
+and writing the response belong to the BFF extension `token-sheriff-bff-quarkus` (under construction, not ready for use)
 or to the consumer application.
 
 == Position in the module architecture

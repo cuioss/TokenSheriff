@@ -1,0 +1,140 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.bff.quarkus;
+
+import org.jspecify.annotations.Nullable;
+
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * What an endpoint of the extension reads from an HTTP request, without a type of the HTTP framework
+ * ({@code BFF-1}).
+ *
+ * @param method       the request method, upper case
+ * @param cookieHeader the raw {@code Cookie} header, or {@code null} when the request carries none
+ * @param rawQuery     the raw query string without its {@code ?}, or {@code null}
+ * @param sourceKey    what the pending-login store counts started logins by: the address the request came
+ *                     from as the server sees it, never a value the client chose
+ * @param body         the request body of a form post, or {@code null}
+ * @param fetchSite    the value of the {@code Sec-Fetch-Site} header, or {@code null} when the request
+ *                     carries none. A browser sets the header itself and a page cannot change it, so it
+ *                     tells whether the request was caused by a page of this origin
+ * @param mountPoint   the path the application's routes are mounted under, without a trailing slash —
+ *                     {@code /app} for {@code quarkus.http.root-path=/app}, empty for the root. It is what
+ *                     the server mounted, never what the client sent, and it is prefixed to a path of the
+ *                     extension that a browser is sent to
+ * @since 1.0
+ */
+public record BffRequest(String method, @Nullable String cookieHeader, @Nullable String rawQuery, String sourceKey,
+@Nullable String body, @Nullable String fetchSite, String mountPoint) {
+
+    /** The header a browser states the relation of a request's initiator to its target in. */
+    public static final String SEC_FETCH_SITE = "Sec-Fetch-Site";
+
+    private static final String SAME_ORIGIN = "same-origin";
+
+    /**
+     * @throws NullPointerException if {@code method}, {@code sourceKey} or {@code mountPoint} is {@code null}
+     */
+    public BffRequest {
+        Objects.requireNonNull(method, "method must not be null");
+        Objects.requireNonNull(sourceKey, "sourceKey must not be null");
+        Objects.requireNonNull(mountPoint, "mountPoint must not be null");
+    }
+
+    /**
+     * Whether a page of this origin caused the request: {@code Sec-Fetch-Site: same-origin}. A request
+     * without the header is not taken as same-origin — a browser too old to send it, or a client that is no
+     * browser — and neither is {@code same-site}, which a sibling host can cause, nor {@code none}, the value
+     * of a navigation the user started from the address bar or a bookmark.
+     *
+     * @return {@code true} only for {@code same-origin}
+     */
+    public boolean isSameOrigin() {
+        return SAME_ORIGIN.equals(fetchSite);
+    }
+
+    /**
+     * @param name the parameter's name
+     * @return the value of the query parameter, empty when the query does not carry it, carries it more
+     *         than once or carries it in an encoding that cannot be decoded
+     */
+    public Optional<String> queryParameter(String name) {
+        return parameter(rawQuery, name);
+    }
+
+    /**
+     * @param name the parameter's name
+     * @return the value of the parameter of the {@code application/x-www-form-urlencoded} body, empty as
+     *         {@link #queryParameter} documents
+     */
+    public Optional<String> formParameter(String name) {
+        return parameter(body, name);
+    }
+
+    /**
+     * Names the method only: the cookie header, the query and the body can each hold a credential.
+     *
+     * @return a representation without any request content
+     */
+    @Override
+    public String toString() {
+        return "BffRequest[method=" + method + "]";
+    }
+
+    /** A parameter the input repeats is not chosen between: it counts as absent. */
+    private static Optional<String> parameter(@Nullable String encoded, String name) {
+        if (encoded == null || encoded.isEmpty()) {
+            return Optional.empty();
+        }
+        Map<String, String> values = new HashMap<>();
+        Set<String> seen = new HashSet<>();
+        Set<String> repeated = new HashSet<>();
+        for (String pair : encoded.split("&")) {
+            int separator = pair.indexOf('=');
+            String decodedName = decoded(separator < 0 ? pair : pair.substring(0, separator));
+            if (decodedName == null) {
+                continue;
+            }
+            // The name counts before its value is decoded: an occurrence with a malformed value is still an
+            // occurrence, and must not let another one of the name supply the value.
+            if (!seen.add(decodedName)) {
+                repeated.add(decodedName);
+            }
+            String decodedValue = decoded(separator < 0 ? "" : pair.substring(separator + 1));
+            if (decodedValue != null) {
+                values.putIfAbsent(decodedName, decodedValue);
+            }
+        }
+        return repeated.contains(name) ? Optional.empty() : Optional.ofNullable(values.get(name));
+    }
+
+    /** The decoded text, or {@code null} for a malformed percent-escape. */
+    private static @Nullable String decoded(String raw) {
+        try {
+            return URLDecoder.decode(raw, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException _) {
+            return null;
+        }
+    }
+}

@@ -65,6 +65,12 @@ class SessionArchitectureTest {
                     + " an internal package of another module (ADR-0033 Q5)");
 
     @ArchTest
+    static final ArchRule session_never_depends_on_bff = noClasses()
+            .that().resideInAPackage("de.cuioss.sheriff.token.session..")
+            .should().dependOnClassesThat().resideInAPackage("de.cuioss.sheriff.token.bff..")
+            .because("the BFF extension depends on the session module, never the reverse (ADR-0033 Q12)");
+
+    @ArchTest
     static final ArchRule session_slices_are_free_of_cycles = slices()
             .matching("de.cuioss.sheriff.token.session.(*)..")
             .should().beFreeOfCycles();

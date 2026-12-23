@@ -1,0 +1,13 @@
+name: Token-Sheriff BFF
+description: Opt-in backend-for-frontend layer for Quarkus - login, callback, logout, back-channel logout, step-up and session-info endpoints with hardened cookies, on top of the Token-Sheriff session module and client extension
+metadata:
+  keywords:
+    - oidc
+    - oauth
+    - bff
+    - session
+    - security
+  guide: https://github.com/cuioss/TokenSheriff/tree/main/token-sheriff-quarkus-parent
+  categories:
+    - "security"
+  status: "experimental"

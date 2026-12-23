@@ -32,7 +32,7 @@ marks a record whose content moved into those documents.
 * xref:adr/0030-An_opt-in_unknown-kid_refresh_claims_one_window_per_loader_and_installs_only_a_key_set_holding_the_kid.adoc[ADR-0030: An opt-in unknown-kid refresh claims one window per loader] - An opt-in refresh on an unknown `kid` claims one compare-and-set window per loader without I/O on the caller and never counts a failed attempt; a separate opt-in retries a failed initial load with a bounded backoff; its install rule is superseded by ADR-0032
 * xref:adr/0031-Bearer_extraction_scope_challenge_sanitiser_escape_and_bounded_body_reads_are_public_commons_helpers.adoc[ADR-0031: Bearer extraction, the scope challenge, the sanitiser escape and bounded body reads are public commons helpers] - `BearerCredentials`, `BearerChallenge`, `ErrorTextSanitizer.escapeNonPrintableAscii` and one `BoundedBodyHandler` are public commons classes; an annotation scope outside the grammar fails the deployment
 * xref:adr/0032-An_unknown-kid_refresh_installs_a_key_set_that_adds_a_key_id_and_loaders_report_their_load_state.adoc[ADR-0032: An unknown-kid refresh installs a key set that adds a key id, and loaders report their load state] - An unknown-`kid` fetch is installed when it adds a key id the installed and retired-in-grace key sets lack and the installed key set is unchanged since the claim, whatever `kid` triggered it; a non-fetching `JwksLoadState` reading on every loader and `IssuerStatusView` feeds the readiness key `issuer.N.loadState` (`LOADED` / `DEGRADED` / `NEVER_LOADED`)
-* xref:adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033: Session and BFF layers above the confidential-client engine] - Two opt-in modules for this reactor instead of Quarkus OIDC web-app mode: `token-sheriff-session`, built (see xref:#_session[Session]), and the Quarkus extension `token-sheriff-bff-quarkus`, decided and not yet built; the engine still implements neither BFF binding shape; twelve settled questions and measurable split-out triggers
+* xref:adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033: Session and BFF layers above the confidential-client engine] - Two opt-in modules for this reactor instead of Quarkus OIDC web-app mode: `token-sheriff-session`, built (see xref:#_session[Session]), and the Quarkus extension `token-sheriff-bff-quarkus`, under construction and not ready for use; the engine still implements neither BFF binding shape; twelve settled questions and measurable split-out triggers
 
 == Commons (base layer)
 
@@ -83,7 +83,9 @@ tokens, holds and refreshes them server-side, and drives the flows on top of the
 transport. It is the engine a Backend-For-Frontend (BFF) is built on; it is not itself a BFF.
 The session and BFF layers above it are separate, opt-in modules decided by
 xref:adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]: the
-session module is built (see xref:#_session[Session]), the BFF extension is not yet built.
+session module is built (see xref:#_session[Session]); the BFF extension `token-sheriff-bff-quarkus` is under
+construction: it serves the login, callback, logout, step-up and session-info endpoints, and it does not yet
+check the origin of an unsafe request (ADR-0033 Q8), so it is not ready for use.
 The `token-sheriff-client` module (and its `token-sheriff-client-quarkus` extension) is
 implemented; this document set remains the normative specification.
 
@@ -116,8 +118,8 @@ session with its cause. Above the handle it offers a cookie-level binding seam w
 implementation, a step-up that is merged into the live session, and the session-info view
 (xref:adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]). It has no
 HTTP type: it takes the `Cookie` header as text and answers `Set-Cookie` values, a status, a body and
-headers. Reading the request and writing the response belong to the BFF extension, which is decided and
-not yet built.
+headers. Reading the request and writing the response belong to the BFF extension, which is under
+construction and not ready for use.
 
 * xref:session/requirements.adoc[Requirements] - `SESSION-1` to `SESSION-10`, all implemented: record and bounded store, deadlines, bind and the compare-and-set writes, login replacement, refresh, logout, the session-ended event, step-up, the cookie-level seam, the session-info view
 * xref:session/architecture.adoc[Architecture] - The two binding seams, token custody, lock order, refresh coordination, termination paths, the session-ended event, step-up, the session-info view and module boundaries
