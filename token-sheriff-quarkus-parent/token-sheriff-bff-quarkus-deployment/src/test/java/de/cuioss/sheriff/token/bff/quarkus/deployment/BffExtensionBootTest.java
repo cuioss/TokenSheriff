@@ -142,7 +142,7 @@ class BffExtensionBootTest {
 
     @Test
     @DisplayName("never serves the logout for GET, and the step-up start only for a same-origin request")
-    void shouldGuardLogoutAndStepUp() throws Exception {
+    void shouldGuardLogoutAndStepUp() {
         assertAll(
                 () -> assertEquals(405, send("/bff/logout").statusCode()),
                 () -> assertEquals(403, send("/bff/step-up?max_age=5").statusCode()),

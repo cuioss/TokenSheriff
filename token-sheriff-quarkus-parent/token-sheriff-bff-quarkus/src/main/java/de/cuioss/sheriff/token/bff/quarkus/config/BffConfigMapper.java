@@ -105,8 +105,8 @@ public class BffConfigMapper {
     private static final String BFF = "Token-Sheriff BFF property '";
     private static final String NOT_TRUE = "' is not true";
 
-    /** One or more segments of unreserved characters, each led by a slash; no trailing slash. */
-    private static final Pattern PATH = Pattern.compile("(/[A-Za-z0-9._~-]+)+");
+    /** The characters of a path: the unreserved ones and the slash between its segments. */
+    private static final Pattern PATH_CHARACTERS = Pattern.compile("[/A-Za-z0-9._~-]+");
 
     /** An RFC 6265 cookie name: an RFC 7230 token. */
     private static final Pattern COOKIE_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
@@ -234,19 +234,19 @@ public class BffConfigMapper {
                     + ClientRuntimeConfig.REDIRECT_URI + "' is not set. Set it to the public address of the"
                     + " callback endpoint, '<origin><" + BffRuntimeConfig.ROOT_PATH + ">/callback'.");
         }
-        switch (client.getAuthMethod()) {
-            case CLIENT_SECRET_BASIC, CLIENT_SECRET_POST -> {
-                if (client.getClientSecret() == null) {
-                    throw new IllegalStateException("'" + ClientRuntimeConfig.AUTH_METHOD + "' needs a client secret"
-                            + " but '" + ClientRuntimeConfig.CLIENT_SECRET + "' is not set.");
-                }
-            }
-            case PRIVATE_KEY_JWT -> {
-                // Its key is read from the sheriff.bff.private-key-jwt keys, see privateKeyJwt(Config).
-            }
-            case TLS_CLIENT_AUTH -> throw new IllegalStateException("'" + ClientRuntimeConfig.AUTH_METHOD
+        ClientAuthMethod method = client.getAuthMethod();
+        if (method == ClientAuthMethod.TLS_CLIENT_AUTH) {
+            throw new IllegalStateException("'" + ClientRuntimeConfig.AUTH_METHOD
                     + "' is tls_client_auth, which the BFF extension does not offer (ADR-0012). Use"
                     + " client_secret_basic, client_secret_post or private_key_jwt.");
+        }
+        // private_key_jwt needs no secret: its key is read from the sheriff.bff.private-key-jwt keys, see
+        // privateKeyJwt(Config).
+        boolean secretBased = method == ClientAuthMethod.CLIENT_SECRET_BASIC
+                || method == ClientAuthMethod.CLIENT_SECRET_POST;
+        if (secretBased && client.getClientSecret() == null) {
+            throw new IllegalStateException("'" + ClientRuntimeConfig.AUTH_METHOD + "' needs a client secret"
+                    + " but '" + ClientRuntimeConfig.CLIENT_SECRET + "' is not set.");
         }
         return client;
     }
@@ -264,9 +264,15 @@ public class BffConfigMapper {
         return paths;
     }
 
+    /** One or more non-empty segments of unreserved characters, each led by a slash; no trailing slash. */
+    private static boolean isSegments(String value) {
+        return value.startsWith("/") && !value.endsWith("/") && !value.contains("//")
+                && PATH_CHARACTERS.matcher(value).matches();
+    }
+
     private static String path(Config config, String key, String defaultValue) {
         String value = read(config, key, String.class).orElse(defaultValue);
-        if (value.length() > MAX_PATH_LENGTH || !PATH.matcher(value).matches() || value.contains("/./")
+        if (value.length() > MAX_PATH_LENGTH || !isSegments(value) || value.contains("/./")
                 || value.contains("/../") || value.endsWith("/.") || value.endsWith("/..")) {
             throw new IllegalStateException(BFF + key + "' is not a usable path. Set it to an absolute path of"
                     + " letters, digits, '.', '_', '~' and '-' that does not end with a slash, such as '"

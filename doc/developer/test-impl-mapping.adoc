@@ -699,7 +699,8 @@ application: the endpoints under the configured root, the session-info endpoint 
 with the `401`, the `403` and `no-store` of the view unchanged), `BffExtensionOffBootTest` (the
 extension on the class path but not switched on), `BffHttpRootPathBootTest` (the endpoints and the
 `Strict` navigation page under `quarkus.http.root-path`), `BffConfigRefusalBootTest` (each
-configuration refusal fails the start)
+configuration refusal fails the start), `BffPendingStoreReplacementBootTest` (an application's
+`PendingAuthorizationStore` bean takes the place of the extension's reserve)
 |===
 
 Fixture that is not a test class: `BffBootSupport`, the application the boot tests share and the

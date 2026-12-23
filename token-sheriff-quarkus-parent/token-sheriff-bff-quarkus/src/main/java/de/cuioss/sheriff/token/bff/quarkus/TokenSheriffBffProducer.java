@@ -51,13 +51,14 @@ import de.cuioss.sheriff.token.session.SessionLogout;
 import de.cuioss.sheriff.token.session.SessionStepUp;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.logout.LogoutTokenValidator;
-import io.quarkus.arc.DefaultBean;
 import io.quarkus.runtime.StartupEvent;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
+import jakarta.enterprise.inject.Reserve;
 import jakarta.inject.Singleton;
 import org.eclipse.microprofile.config.Config;
 
@@ -84,14 +85,15 @@ import java.util.function.Supplier;
  * <strong>The beans.</strong> They are created only when {@code sheriff.bff.enabled} is {@code true}, when
  * {@link BffRouteRegistrar} asks for them while the HTTP server is set up; their constructors run the
  * remaining checks — the key file of {@code private_key_jwt} is read, for one — so those fail the start as
- * well. All are {@link Singleton}: most of the types are final and cannot be proxied.
+ * well. All are {@link Singleton}: most of the types are final and have no client proxy, and a proxy
+ * would move the creation of the others from the start to the first request.
  * <ul>
  *   <li>{@link ServerSessionBinding} and {@link ServerSessionCookieBinding}: the session store of this
  *       process and its cookie-level seam ({@code SESSION-9}). The extension ships server mode only
  *       (ADR-0033 Q6). Every {@link SessionEndedListener} bean of the application is told of each session
  *       that ends ({@code SESSION-7}).</li>
  *   <li>{@link PendingAuthorizationStore}: the in-memory store of {@code CLIENT-37}, as a
- *       {@link DefaultBean} an application can replace.</li>
+ *       {@link Reserve} bean: an application's own bean of the type takes its place.</li>
  *   <li>{@link SessionInfoView}: the session module's view, given the configured allowlist and default view
  *       ({@code BFF-9}).</li>
  *   <li>{@link BffEndpoints}: the endpoints.</li>
@@ -147,6 +149,7 @@ public class TokenSheriffBffProducer {
      * @throws IllegalStateException if the extension is not switched on, or its configuration is invalid
      */
     @Produces
+    // Singleton: a record is final, so it has no client proxy; an invalid configuration fails the start.
     @Singleton
     public BffSettings bffSettings() {
         if (!BffConfigMapper.isEnabled(config)) {
@@ -163,6 +166,7 @@ public class TokenSheriffBffProducer {
      * @return the session store of this process
      */
     @Produces
+    // Singleton: the type is final, so it has no client proxy; it is created when the routes are set up.
     @Singleton
     public ServerSessionBinding serverSessionBinding(BffSettings settings, TokenLifecycleManager tokenLifecycleManager,
             @Any Instance<SessionEndedListener> listeners) {
@@ -177,6 +181,7 @@ public class TokenSheriffBffProducer {
      *         {@code SameSite} attribute
      */
     @Produces
+    // Singleton: the type is final, so it has no client proxy; it is created when the routes are set up.
     @Singleton
     public ServerSessionCookieBinding serverSessionCookieBinding(BffSettings settings,
             ServerSessionBinding sessionBinding) {
@@ -190,8 +195,10 @@ public class TokenSheriffBffProducer {
      *         own bean of the type
      */
     @Produces
+    // Singleton: created with the endpoints at start, and reached without a client proxy at every login.
     @Singleton
-    @DefaultBean
+    @Reserve
+    @Priority(0)
     public PendingAuthorizationStore pendingAuthorizationStore(BffSettings settings) {
         return new InMemoryPendingAuthorizationStore(settings.limits().pendingLogin(), Clock.systemUTC());
     }
@@ -204,6 +211,7 @@ public class TokenSheriffBffProducer {
      * @return the session module's identity and session view over the configured allowlist and default view
      */
     @Produces
+    // Singleton: the type is final, so it has no client proxy; it is created when the routes are set up.
     @Singleton
     public SessionInfoView sessionInfoView(BffSettings settings, ServerSessionCookieBinding sessions,
             TokenValidator tokenValidator, IdTokenValidationBridge idTokenValidationBridge) {
@@ -223,6 +231,7 @@ public class TokenSheriffBffProducer {
      *                               content
      */
     @Produces
+    // Singleton: a record is final, so it has no client proxy; its key checks fail the start.
     @Singleton
     ClientEngine.Flow engineFlow(BffSettings settings, ClientConfiguration configuration, Exchange exchange,
             Instance<ClientAuthentication> clientAuthentication) {
@@ -245,6 +254,7 @@ public class TokenSheriffBffProducer {
      * @return what the code exchange runs on
      */
     @Produces
+    // Singleton: a record is final, so it has no client proxy.
     @Singleton
     Exchange exchange(TokenEndpointClient tokenEndpointClient, TokenValidationBridge tokenValidationBridge,
             IdTokenValidationBridge idTokenValidationBridge, IssValidator issValidator) {
@@ -260,6 +270,7 @@ public class TokenSheriffBffProducer {
      * @return what an RP-initiated logout runs on ({@code SESSION-6})
      */
     @Produces
+    // Singleton: a record is final, so it has no client proxy.
     @Singleton
     ClientEngine.Logout engineLogout(BffSettings settings, ClientConfiguration configuration,
             ServerSessionBinding sessionBinding, ServerSessionCookieBinding sessions,
@@ -286,6 +297,7 @@ public class TokenSheriffBffProducer {
      * @return the engine the endpoints ask the identity provider through
      */
     @Produces
+    // Singleton: a client proxy would create the engine at the first request, not at start.
     @Singleton
     BffEngine bffEngine(BffSettings settings, ClientConfiguration configuration, DiscoveryResolver discoveryResolver,
             ClientEngine.Flow flow, ClientEngine.Logout logout, TokenValidator tokenValidator) {
@@ -302,6 +314,7 @@ public class TokenSheriffBffProducer {
      * @return the endpoints
      */
     @Produces
+    // Singleton: the type is final, so it has no client proxy; it is created when the routes are set up.
     @Singleton
     public BffEndpoints bffEndpoints(BffSettings settings, ClientConfiguration configuration, BffEngine engine,
             Stores stores, TokenValidator tokenValidator) {
@@ -334,6 +347,7 @@ public class TokenSheriffBffProducer {
      * @return the stores the endpoints run on
      */
     @Produces
+    // Singleton: a record is final, so it has no client proxy.
     @Singleton
     Stores stores(PendingAuthorizationStore pendingLogins, ServerSessionCookieBinding sessions,
             SessionInfoView sessionInfo) {
