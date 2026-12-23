@@ -22,8 +22,9 @@
  * {@link de.cuioss.sheriff.token.bff.quarkus.config.BffSettings}. The values are read directly through
  * MicroProfile {@code Config}, not through a {@code @ConfigMapping} interface, so the surface stays
  * native-image-safe and an application that has the extension on its class path and sets none of its keys
- * starts as it did without it. A key that is set while the extension is switched off fails the start, like
- * every other key whose feature is absent.
+ * starts as it did without it, as does one that sets only {@code sheriff.bff.enabled=false}. Any other key
+ * that is set while the extension is switched off fails the start, like every other key whose feature is
+ * absent.
  * <p>
  * All keys are prefixed with {@code sheriff.bff}.
  *

@@ -322,6 +322,15 @@ class BffConfigMapperTest {
         }
 
         @Test
+        @DisplayName("accepts the switch alone while the extension is not switched on")
+        void shouldAcceptSwitchAloneWhileOff() {
+            Config config = config(Map.of(BffRuntimeConfig.ENABLED, "false"));
+
+            assertDoesNotThrow(() -> BffConfigMapper.validate(config),
+                    "the switch names the feature itself, so it is no key of an absent feature");
+        }
+
+        @Test
         @DisplayName("refuses a list key written element by element while the extension is not switched on")
         void shouldRefuseIndexedKeyWhileOff() {
             Config config = config(Map.of(BffRuntimeConfig.SESSION_INFO_ALLOWED_CLAIMS + "[0]", "email"));

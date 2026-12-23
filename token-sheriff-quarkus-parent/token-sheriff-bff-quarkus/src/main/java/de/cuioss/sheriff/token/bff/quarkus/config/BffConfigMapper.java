@@ -57,9 +57,9 @@ import java.util.regex.Pattern;
  * {@link IllegalStateException} that names the key and never a secret value:
  * <ul>
  *   <li>a key under the prefix the extension does not know;</li>
- *   <li>any key while {@link BffRuntimeConfig#ENABLED} is not {@code true}, and a key of the step-up, the
- *       back-channel logout or {@code private_key_jwt} while that feature is not switched on — the key would
- *       be ignored without a word (ADR-0026);</li>
+ *   <li>any key other than {@link BffRuntimeConfig#ENABLED} itself while that key is not {@code true}, and
+ *       a key of the step-up, the back-channel logout or {@code private_key_jwt} while that feature is not
+ *       switched on — the key would be ignored without a word (ADR-0026);</li>
  *   <li>a value that does not parse, and a limit outside the range its owner allows;</li>
  *   <li>a client the endpoints cannot run a login with: not configured, without a redirect URI, or with a
  *       client authentication the extension cannot present.</li>
