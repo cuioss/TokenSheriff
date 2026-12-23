@@ -97,7 +97,7 @@ claims did not hold.
   validation's `TokenBuilder` now maps an `amr` array of strings to a string list. **PLAN-07 is unblocked by it.**
 - **Release 0.9.11 is not tagged yet (latest tag 0.9.10, 2026-12-14)** and `main` now carries PLAN-03, PLAN-04 and PLAN-05, which
   were planned for a later release: a 0.9.11 cut from `main` includes all three, the new module among them.
-- **PLAN-09** has 6 deliverables since 2026-12-23: token refresh (BFF-10) was added. Re-grounded on `b58a0ba8`.
+- **PLAN-09** has 7 deliverables since 2026-12-23: token refresh (BFF-10) and the PLAN-08 minors were added. Re-grounded on `b58a0ba8`.
 - **PLAN-10** has 6 deliverables since 2026-12-23: the ADR-0033 amendment for its wider suite, and PLAN-20 L3-1 to L3-4.
 - **PLAN-07** shipped 2026-12-22 (#1022, `aab711a7`, `SESSION-8` to `SESSION-10`, `landings/PLAN-07.md`): the session
   module is feature-complete and WS-03 has no plan left.
@@ -137,6 +137,9 @@ claims did not hold.
   L3-3, so the free slot beside PLAN-08 is used. PLAN-10 is back to 4 deliverables and depends on PLAN-20. The
   operator passed a note to the running PLAN-08 session: a cross-site check on the step-up start, the `max_age=0`
   workaround, and `job_status` on build waits.
+- 2026-12-23 — **PLAN-09 takes the PLAN-08 minors as deliverable 7 (operator):** L3-1, L3-4 to L3-8, L2-1 and L2-2. It
+  stays unsplit at 7 deliverables: the fixes are small and in the module the plan already changes, a separate plan would
+  have to wait for it, and the standing rule's cap is 10. The findings against the session and client modules stay unplanned.
 - 2026-12-23 — **Three operator decisions after the PLAN-20 landing.** (1) PLAN-09 takes token refresh as deliverable 6
   (BFF-10). The operator also approved the expired-session sweep; it is not added, because PLAN-08's branch already
   runs it once a minute (`BffRoutes.java:60,115`, read at `5c7108d5`); check it at the landing. The deliverable also
@@ -548,7 +551,7 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   recurrence of the PLAN-07 entry above; nothing else is missing.
 - **PLAN-08 landing is incomplete on `total_tokens`** (2026-12-23, `rb-08-bff-extension-core-001.md`): a further
   recurrence of the PLAN-07 entry above; nothing else is missing.
-- **PLAN-08 minors, reported to the operator** (2026-12-23, `landings/PLAN-08.md`, proposed for PLAN-09). L3-1: a refused
+- **PLAN-08 minors, reported to the operator** (2026-12-23, `landings/PLAN-08.md`). **In PLAN-09 deliverable 7** (operator, 2026-12-23). L3-1: a refused
   code or client secret answers `502`, not `400`, and the test for it (L2-2) injects an exception the engine does not throw.
   L3-4: under `SameSite=Strict` a new login leaves the old session live. L3-5: the sweep timer is never cancelled, and no
   test covers its scheduling (L2-1). L3-6: a logout token over 2048 characters is probably refused by Quarkus's form limit.
