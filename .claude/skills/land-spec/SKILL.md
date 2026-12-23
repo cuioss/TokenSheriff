@@ -249,10 +249,13 @@ although every step succeeded, and the command after it is then not run: read th
        - `java:S1130`, a `throws` clause for an exception the method cannot throw, as `throws Exception` on a test.
 6. If `origin/main` moved, or the pull request reports a conflict, merge it into the branch and pass gates 1 and 3 to 5
    again. A move confined to these paths needs no merge: `.plan/orchestrator/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`
-   and `.github/workflows/`. No local build reads them, and the merge queue builds the merge. After a merge, read what
-   it changed in the main sources of the modules your change calls, also when it merged without a conflict and every
-   test stays green: a default or a contract that changed there can take the reason from a decision of the plan, as a
-   new measure for `max_age=0` in the session module did from a clock-skew default. Then
+   and `.github/workflows/`. No local build reads them, and the merge queue builds the merge with the workflows that
+   run there by their `merge_group` trigger (`maven.yml`, `integration-tests.yml`, `e2e-tests.yml`). A workflow without
+   that trigger, as `dependency-review.yml`, is not run again when `main` changes it: its last run for your pull
+   request stands. After a merge, read what it changed in the main sources of the modules your change calls, also when
+   it merged without a conflict and every test stays green: a default or a contract that changed there can take the
+   reason from a decision of the plan, as a new measure for `max_age=0` in the session module did from a clock-skew
+   default. Then
    `ci pr merge-queue --pr-number <N>` and `ci pr wait-for-queue-settle --pr-number <N> --timeout 540`, until it
    settles `merged`. A `settle: timeout` with the pull request still in the queue is no failure, another pull request
    may be ahead of it: call it again. Confirm with `ci pr view` that the state reads `merged` with a merge commit. If
@@ -266,8 +269,8 @@ although every step succeeded, and the command after it is then not run: read th
 1. Do what the spec asks for after a merge. Then, from the main checkout: `git worktree remove <worktree>` (never with
    force), `git-workflow prune-local-and-remote-ref --project-dir . --head <branch>` for every branch of the plan,
    `git-workflow switch-and-pull --project-dir . --base main`. Never `git branch -D`. When the main checkout is on a
-   branch that is not of this plan, another session works there: leave the checkout as it is, skip `switch-and-pull`
-   and name that in the landing.
+   branch that is neither `main` nor one of this plan, another session works there: leave the checkout as it is, skip
+   `switch-and-pull` and name that in the landing.
 2. Run `resolve` again for the current stamp. Write the landing file and send it with the inbox write command. It
    starts with this block, then short sections: Deliverables (with every pull request of the plan), Hypotheses,
    Findings, Decisions taken without asking (the commits no reviewer saw among them), Questions asked, Residue (what
