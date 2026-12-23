@@ -162,9 +162,10 @@ concern a gateway only stay in API Sheriff.
 | [[T-BFF-COOKIE-RACE]]T-BFF-COOKIE-RACE
 | *A late answer clears a newer cookie.* A request that still carries a handle a step-up has retired is
   answered with a clearing cookie, which logs the user out of the session they just elevated.
-| A request under a retired handle is answered as one without a session, and no clearing cookie is sent.
-  Only a session that is gone clears the cookie; for a session a new login replaced in the meantime, see
-  the residual risks.
+| A request under the handle the last step-up retired is answered as one without a session, and no
+  clearing cookie is sent. Only a session that is gone clears the cookie. For a handle retired by an
+  earlier step-up, and for a session a new login replaced in the meantime, see the
+  xref:#_residual_risks[residual risks].
 | xref:requirements.adoc#BFF-10[BFF-10]
 | `SessionGateTest`, `BffAuthenticationMechanismTest`
 
