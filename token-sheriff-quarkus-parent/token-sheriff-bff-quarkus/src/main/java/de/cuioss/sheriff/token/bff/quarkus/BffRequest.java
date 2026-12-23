@@ -108,20 +108,33 @@ public record BffRequest(String method, @Nullable String cookieHeader, @Nullable
             return Optional.empty();
         }
         Map<String, String> values = new HashMap<>();
+        Set<String> seen = new HashSet<>();
         Set<String> repeated = new HashSet<>();
         for (String pair : encoded.split("&")) {
             int separator = pair.indexOf('=');
-            String rawName = separator < 0 ? pair : pair.substring(0, separator);
-            String rawValue = separator < 0 ? "" : pair.substring(separator + 1);
-            try {
-                String decodedName = URLDecoder.decode(rawName, StandardCharsets.UTF_8);
-                if (values.putIfAbsent(decodedName, URLDecoder.decode(rawValue, StandardCharsets.UTF_8)) != null) {
-                    repeated.add(decodedName);
-                }
-            } catch (IllegalArgumentException _) {
-                // A malformed percent-escape: the pair names nothing.
+            String decodedName = decoded(separator < 0 ? pair : pair.substring(0, separator));
+            if (decodedName == null) {
+                continue;
+            }
+            // The name counts before its value is decoded: an occurrence with a malformed value is still an
+            // occurrence, and must not let another one of the name supply the value.
+            if (!seen.add(decodedName)) {
+                repeated.add(decodedName);
+            }
+            String decodedValue = decoded(separator < 0 ? "" : pair.substring(separator + 1));
+            if (decodedValue != null) {
+                values.putIfAbsent(decodedName, decodedValue);
             }
         }
         return repeated.contains(name) ? Optional.empty() : Optional.ofNullable(values.get(name));
+    }
+
+    /** The decoded text, or {@code null} for a malformed percent-escape. */
+    private static @Nullable String decoded(String raw) {
+        try {
+            return URLDecoder.decode(raw, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException _) {
+            return null;
+        }
     }
 }

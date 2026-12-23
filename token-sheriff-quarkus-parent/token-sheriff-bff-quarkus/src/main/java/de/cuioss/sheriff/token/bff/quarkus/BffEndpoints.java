@@ -154,6 +154,8 @@ public final class BffEndpoints {
      * @return {@code 302} to the identity provider with the pending-login cookie; {@code 503} with
      *         {@code Retry-After} when the pending-login store is full; {@code 502} when the identity
      *         provider cannot be used
+     * @throws IllegalStateException if the pending-login store's reference does not fit the pending-login
+     *                               cookie; the pending login is released first
      */
     public BffResponse login(BffRequest request) {
         String returnAddress = ReturnAddresses.checked(request.queryParameter(RETURN_PARAMETER).orElse(null));
@@ -172,6 +174,13 @@ public final class BffEndpoints {
         }
         PendingLoginCookie cookie = new PendingLoginCookie(reference, binding,
                 PendingLoginCookie.digestOf(redirect.context().state()), returnAddress);
+        if (!cookie.fits()) {
+            // The callback would not read the cookie back: no login is started that cannot be completed.
+            parts.pendingLogins().release(reference);
+            throw new IllegalStateException("The reference of the pending-login store is too long for the"
+                    + " pending-login cookie, whose value holds at most " + PendingLoginCookie.MAX_VALUE_LENGTH
+                    + " characters");
+        }
         return answer(FOUND)
                 .header(BffResponse.LOCATION, redirect.authorizationUrl())
                 .cookies(List.of(cookie.setCookieHeader(settings.limits().pendingLogin().lifetime())))

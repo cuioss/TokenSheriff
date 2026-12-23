@@ -16,21 +16,28 @@
 package de.cuioss.sheriff.token.bff.quarkus;
 
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
+import de.cuioss.sheriff.token.client.flow.FlowContext;
+import de.cuioss.sheriff.token.client.pending.PendingAuthorizationStore;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static de.cuioss.sheriff.token.bff.quarkus.BffFixture.get;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -137,6 +144,38 @@ class BffEndpointsLoginStartTest {
                 () -> assertEquals(List.of("no-store"), response.headerValues(BffResponse.CACHE_CONTROL)));
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
                 BffLogMessages.WARN.CAPACITY_REACHED.resolveIdentifierString());
+    }
+
+    @Test
+    @DisplayName("starts no login whose store reference does not fit the cookie, and releases its record")
+    void shouldReleaseLoginThatDoesNotFitCookie() {
+        BffFixture fixture = new BffFixture();
+        List<String> released = new ArrayList<>();
+        String reference = "r".repeat(PendingLoginCookie.MAX_VALUE_LENGTH);
+        PendingAuthorizationStore store = new PendingAuthorizationStore() {
+            @Override
+            public String put(String sourceKey, String binding, FlowContext context) {
+                return reference;
+            }
+
+            @Override
+            public Optional<FlowContext> take(@Nullable String taken, @Nullable String binding) {
+                return Optional.empty();
+            }
+
+            @Override
+            public boolean release(@Nullable String releasedReference) {
+                return released.add(releasedReference);
+            }
+        };
+        BffEndpoints endpoints = new BffEndpoints(fixture.settings, new BffEndpoints.Parts(fixture.engine, store,
+                fixture.sessions, fixture.sessionInfo, null, null));
+        BffRequest request = get(null, null);
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> endpoints.login(request));
+
+        assertEquals(List.of(reference), released, "the record of the login that cannot be completed is released");
+        assertFalse(failure.getMessage().contains(reference), "the reference is not quoted");
     }
 
     @Test

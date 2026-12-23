@@ -97,6 +97,25 @@ class BffEndpointPartsTest {
             return setCookieHeader.substring(0, setCookieHeader.indexOf(';'));
         }
 
+        @ParameterizedTest(name = "{0} characters over the limit: fits {1}")
+        @CsvSource({"0, true", "1, false"})
+        @DisplayName("fits exactly when its value is one the reader accepts")
+        void shouldFitExactlyWhatIsRead(int over, boolean fits) {
+            PendingLoginCookie shortest = new PendingLoginCookie("", PendingLoginCookie.newBinding(new SecureRandom()),
+                    PendingLoginCookie.digestOf("state"), "/app");
+            int fixed = pairOf(shortest.setCookieHeader(Duration.ofMinutes(5))).length()
+                    - PendingLoginCookie.NAME.length() - 1;
+            PendingLoginCookie cookie = new PendingLoginCookie(
+                    "r".repeat(PendingLoginCookie.MAX_VALUE_LENGTH - fixed + over), shortest.binding(),
+                    shortest.stateDigest(), shortest.returnAddress());
+
+            Optional<PendingLoginCookie> read = PendingLoginCookie.read(
+                    pairOf(cookie.setCookieHeader(Duration.ofMinutes(5))));
+
+            assertEquals(fits, cookie.fits());
+            assertEquals(fits, read.isPresent(), "what is written is read back exactly when it fits");
+        }
+
         @Test
         @DisplayName("survives the round trip through its Set-Cookie value")
         void shouldRoundTrip() {

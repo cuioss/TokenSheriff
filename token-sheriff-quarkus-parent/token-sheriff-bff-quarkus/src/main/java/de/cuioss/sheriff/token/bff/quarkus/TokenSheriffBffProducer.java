@@ -66,6 +66,9 @@ import java.security.InvalidAlgorithmParameterException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
+import java.security.PrivateKey;
+import java.security.interfaces.ECKey;
+import java.security.interfaces.RSAKey;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
 import java.time.Duration;
@@ -122,7 +125,9 @@ public class TokenSheriffBffProducer {
     /** The shortest time between a failed discovery and the next attempt, with the default cache. */
     static final Duration DEFAULT_DISCOVERY_RETRY = Duration.ofSeconds(5);
 
-    private static final String DPOP_ALGORITHM = "ES256";
+    /** The one ES algorithm of a key on P-256. */
+    private static final String P256_ALGORITHM = "ES256";
+    private static final String DPOP_ALGORITHM = P256_ALGORITHM;
     private static final String DPOP_CURVE = "secp256r1";
 
     private final Config config;
@@ -366,12 +371,33 @@ public class TokenSheriffBffProducer {
         try {
             KeyPair keyPair = PemKeyPairLoader.load(key.keyFile());
             // The audience is the issuer identifier, the one value every authorization server accepts.
-            return new PrivateKeyJwtAuth(configuration.getClientId(), configuration.getIssuer(), keyPair.getPrivate(),
-                    key.keyId(), key.algorithm());
+            ClientAuthentication authentication = new PrivateKeyJwtAuth(configuration.getClientId(),
+                    configuration.getIssuer(), keyPair.getPrivate(), key.keyId(), key.algorithm());
+            requireKeyOf(key.algorithm(), keyPair.getPrivate());
+            return authentication;
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("The key of private_key_jwt client authentication is not usable: "
                     + e.getMessage() + ". Check '" + BffRuntimeConfig.PRIVATE_KEY_JWT_KEY_FILE + "' and '"
                     + BffRuntimeConfig.PRIVATE_KEY_JWT_ALGORITHM + "'.", e);
+        }
+    }
+
+    /**
+     * The authentication signs first at the first login, so a key of another type than the algorithm's would
+     * start an application that cannot log anyone in. {@code algorithm} is one {@link PrivateKeyJwtAuth}
+     * accepted; the key is one {@link PemKeyPairLoader} admits, which for an EC key is one on P-256.
+     */
+    private static void requireKeyOf(String algorithm, PrivateKey key) {
+        boolean ellipticCurve = algorithm.startsWith("ES");
+        if (ellipticCurve && !(key instanceof ECKey)) {
+            throw new IllegalArgumentException("the algorithm " + algorithm + " needs an EC key");
+        }
+        if (ellipticCurve && !P256_ALGORITHM.equals(algorithm)) {
+            throw new IllegalArgumentException("an EC key on P-256 signs " + P256_ALGORITHM + " only, not "
+                    + algorithm);
+        }
+        if (!ellipticCurve && !(key instanceof RSAKey)) {
+            throw new IllegalArgumentException("the algorithm " + algorithm + " needs an RSA key");
         }
     }
 

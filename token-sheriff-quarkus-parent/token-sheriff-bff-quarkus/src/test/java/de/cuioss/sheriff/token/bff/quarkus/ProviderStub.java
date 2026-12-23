@@ -20,7 +20,6 @@ import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
 import java.io.OutputStream;
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -35,6 +34,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * pushed-authorization-request endpoint, and records what it was sent.
  */
 final class ProviderStub implements AutoCloseable {
+
+    /** The address the stub listens on, and the host of its issuer identifier. */
+    private static final String LOOPBACK = "127.0.0.1";
 
     static final String REQUEST_URI = "urn:ietf:params:oauth:request_uri:bff-test";
 
@@ -59,7 +61,7 @@ final class ProviderStub implements AutoCloseable {
      */
     ProviderStub(boolean pushedAuthorizationRequests) {
         try {
-            server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+            server = HttpServer.create(new InetSocketAddress(LOOPBACK, 0), 0);
         } catch (IOException e) {
             throw new AssertionError("the provider stub cannot be started", e);
         }
@@ -89,7 +91,7 @@ final class ProviderStub implements AutoCloseable {
 
     /** The issuer identifier: the origin the stub listens on. */
     String issuer() {
-        return "http://127.0.0.1:" + server.getAddress().getPort();
+        return "http://" + LOOPBACK + ":" + server.getAddress().getPort();
     }
 
     @Override

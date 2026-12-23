@@ -33,9 +33,9 @@ import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -76,15 +76,15 @@ class TokenSheriffBffProcessorTest {
     }
 
     @Test
-    @DisplayName("declares exactly these build steps, and none that registers a class for reflection")
+    @DisplayName("declares every method as a build step, and none that registers a class for reflection")
     void shouldDeclareBuildSteps() {
-        List<Method> buildSteps = Arrays.stream(TokenSheriffBffProcessor.class.getDeclaredMethods())
-                .filter(method -> method.isAnnotationPresent(BuildStep.class)).toList();
+        List<Method> methods = Arrays.stream(TokenSheriffBffProcessor.class.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic()).toList();
 
-        assertEquals(Set.of("feature", "additionalBeans", "runtimeInitializedClasses"),
-                buildSteps.stream().map(Method::getName).collect(Collectors.toSet()),
-                "a method without @BuildStep is never invoked by Quarkus");
-        assertTrue(buildSteps.stream().noneMatch(method -> method.getReturnType() == ReflectiveClassBuildItem.class),
+        assertFalse(methods.isEmpty(), "the processor declares its build steps as methods");
+        assertEquals(List.of(), methods.stream().filter(method -> !method.isAnnotationPresent(BuildStep.class))
+                .map(Method::getName).toList(), "a method without @BuildStep is never invoked by Quarkus");
+        assertTrue(methods.stream().noneMatch(method -> method.getReturnType() == ReflectiveClassBuildItem.class),
                 "the extension reads none of its own types reflectively; the engine's are the client jar's");
     }
 }

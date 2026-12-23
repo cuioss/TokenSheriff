@@ -37,12 +37,15 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -315,6 +318,21 @@ class BffRoutesTest {
         registrar.registerRoutes(router);
 
         assertEquals(List.of(), router.getRoutes());
+    }
+
+    @Test
+    @DisplayName("registers, with every feature on, exactly the paths the session-info path is checked against")
+    void shouldRegisterExactlyTheCataloguedPaths() {
+        BffFixture fixture = new BffFixture(allOn(Map.of()));
+        Router router = Router.router(vertx);
+        Set<String> catalogued = new TreeSet<>(fixture.settings.paths().flowEndpoints());
+        catalogued.add(fixture.settings.paths().sessionInfo());
+
+        new BffRoutes(fixture.settings, fixture.endpoints).register(router);
+
+        assertEquals(catalogued, router.getRoutes().stream().map(Route::getPath)
+                .collect(Collectors.toCollection(TreeSet::new)),
+                "a route the catalogue does not hold could be taken by the session-info path");
     }
 
     @Test

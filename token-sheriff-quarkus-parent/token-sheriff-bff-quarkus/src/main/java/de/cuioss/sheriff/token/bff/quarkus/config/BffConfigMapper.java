@@ -174,8 +174,7 @@ public class BffConfigMapper {
     private static void refuseUnknownKeys(Config config) {
         Set<String> unknown = new TreeSet<>();
         for (String name : config.getPropertyNames()) {
-            if (name.startsWith(BffRuntimeConfig.PREFIX + ".")
-                    && !BffRuntimeConfig.KNOWN_KEYS.contains(INDEX_SUFFIX.matcher(name).replaceFirst(""))) {
+            if (name.startsWith(BffRuntimeConfig.PREFIX + ".") && !BffRuntimeConfig.KNOWN_KEYS.contains(keyOf(name))) {
                 unknown.add(name);
             }
         }
@@ -184,6 +183,15 @@ public class BffConfigMapper {
                     + unknown + ". The extension knows no such key, so the value would be ignored."
                     + " Correct the spelling or remove it.");
         }
+    }
+
+    /**
+     * The key a property name stands for: an index suffix is dropped for a key that holds a list. Any other
+     * name is its own key, so an indexed spelling of a single-valued key is unknown instead of ignored.
+     */
+    private static String keyOf(String name) {
+        String plain = INDEX_SUFFIX.matcher(name).replaceFirst("");
+        return BffRuntimeConfig.LIST_KEYS.contains(plain) ? plain : name;
     }
 
     private static void refuseKeysWithout(Config config, Set<String> keys, String missingSwitch) {
@@ -195,7 +203,7 @@ public class BffConfigMapper {
         }
         // A list written element by element, as YAML writes it, has no value under the plain key.
         for (String name : config.getPropertyNames()) {
-            String key = INDEX_SUFFIX.matcher(name).replaceFirst("");
+            String key = keyOf(name);
             if (!key.equals(name) && keys.contains(key)) {
                 present.add(key);
             }
@@ -256,8 +264,7 @@ public class BffConfigMapper {
         Paths defaults = new Paths(root, root + SESSION_INFO_SEGMENT);
         String sessionInfo = path(config, BffRuntimeConfig.SESSION_INFO_PATH, defaults.sessionInfo());
         Paths paths = new Paths(root, sessionInfo);
-        if (Set.of(paths.login(), paths.callback(), paths.logout(), paths.backChannelLogout(), paths.stepUp(),
-                paths.stepUpReturn()).contains(sessionInfo)) {
+        if (paths.flowEndpoints().contains(sessionInfo)) {
             throw new IllegalStateException(BFF + BffRuntimeConfig.SESSION_INFO_PATH + "' names the path of another"
                     + " endpoint of the extension. Choose a path of its own.");
         }

@@ -61,6 +61,16 @@ class BffMessagesTest {
             assertEquals(List.of("a=b"), response.headerValues(BffResponse.SET_COOKIE));
         }
 
+        @ParameterizedTest(name = "{0}")
+        @CsvSource(delimiter = '|', value = {"public, max-age=600|public, max-age=600, no-store",
+                "private|private, no-store", "no-storey|no-storey, no-store", "private, NO-STORE|private, NO-STORE"})
+        @DisplayName("adds no-store to a Cache-Control the caller set without it")
+        void shouldAddNoStoreToCallersCacheControl(String callers, String expected) {
+            BffResponse response = BffResponse.status(200).header("Cache-Control", callers).build();
+
+            assertEquals(List.of(expected), response.headerValues(BffResponse.CACHE_CONTROL));
+        }
+
         @Test
         @DisplayName("keeps a Cache-Control the caller set, whatever its case")
         void shouldKeepCallersCacheControl() {
@@ -114,7 +124,8 @@ class BffMessagesTest {
         }
 
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {"other=1", "return=a&return=b", "return=%zz", "%72eturn=a&return=b"})
+        @ValueSource(strings = {"other=1", "return=a&return=b", "return=%zz", "%72eturn=a&return=b",
+                "return=%2Fa&return=%zz", "return=%zz&return=%2Fa", "%zz=1"})
         @DisplayName("answers nothing for a parameter that is absent, repeated or undecodable")
         void shouldAnswerNothingForUnusableParameter(String rawQuery) {
             assertEquals(Optional.empty(), withQuery(rawQuery).queryParameter("return"));

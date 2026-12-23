@@ -662,10 +662,13 @@ over the session-info view only), `BffMessagesTest` (`BffRequest`, `BffResponse`
 `no-store`, `BffProblem`, `JsonWriter`), `BffEndpointPartsTest` (`ReturnAddresses`,
 `PendingLoginCookie`, `SourceKeys`, `LoginRecords`), `BffRoutesTest` (the routes over a real Vert.x
 HTTP server, `BffRouteRegistrar`), `TokenSheriffBffProducerTest` (the flow defaults through the real
-engine against `ProviderStub`, the opt-ins, the wiring, the check at start)
+engine against `ProviderStub`, the opt-ins, the wiring, the check at start),
+`TokenSheriffBffProducerKeyTest` (the `private_key_jwt` key against its algorithm, at start)
 
 |`config`
-|`BffConfigMapperTest` (defaults, mapped keys, and every refusal of the `sheriff.bff.*` check)
+|`BffConfigMapperTest` (defaults, mapped keys, and every refusal of the `sheriff.bff.*` check),
+`BffRuntimeConfigTest` (the key sets against the key constants the class declares, read from the class;
+the indexed spelling of a list key and of a single-valued key)
 |===
 
 Fixtures that are not test classes: `BffFixture`, the endpoints over the real session and pending-login

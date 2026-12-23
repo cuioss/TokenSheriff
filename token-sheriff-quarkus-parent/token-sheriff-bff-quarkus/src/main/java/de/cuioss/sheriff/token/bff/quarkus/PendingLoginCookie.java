@@ -166,9 +166,21 @@ record PendingLoginCookie(String reference, String binding, String stateDigest, 
      * @return the {@code Set-Cookie} value that sets this cookie for that time
      */
     String setCookieHeader(Duration lifetime) {
-        String value = String.join(SEPARATOR, reference, binding, stateDigest,
+        return NAME + "=" + value() + "; Max-Age=" + lifetime.toSeconds() + ATTRIBUTES;
+    }
+
+    /**
+     * @return whether the value of this cookie is one {@link #read} accepts: at most
+     *         {@value #MAX_VALUE_LENGTH} characters. The binding, the digest and the return address are
+     *         bounded; the reference is the pending-login store's, and a replacement store chooses its length
+     */
+    boolean fits() {
+        return value().length() <= MAX_VALUE_LENGTH;
+    }
+
+    private String value() {
+        return String.join(SEPARATOR, reference, binding, stateDigest,
                 ENCODER.encodeToString(ReturnAddresses.checked(returnAddress).getBytes(StandardCharsets.UTF_8)));
-        return NAME + "=" + value + "; Max-Age=" + lifetime.toSeconds() + ATTRIBUTES;
     }
 
     /**

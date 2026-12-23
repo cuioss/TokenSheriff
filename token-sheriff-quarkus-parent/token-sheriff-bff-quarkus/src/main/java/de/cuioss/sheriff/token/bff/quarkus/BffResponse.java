@@ -53,16 +53,37 @@ public record BffResponse(int status, List<Header> headers, @Nullable String bod
     public static final String CONTENT_TYPE = "Content-Type";
 
     /**
-     * Copies the headers and adds {@code Cache-Control: no-store} when no {@code Cache-Control} is among them.
+     * Copies the headers and makes sure the response says {@code no-store}: a {@code Cache-Control} header
+     * without the directive is given it, and a response without the header is given
+     * {@code Cache-Control: no-store}.
      *
      * @throws NullPointerException if {@code headers} is {@code null}
      */
     public BffResponse {
-        List<Header> copy = new ArrayList<>(Objects.requireNonNull(headers, "headers must not be null"));
-        if (copy.stream().noneMatch(header -> CACHE_CONTROL.equalsIgnoreCase(header.name()))) {
+        List<Header> copy = new ArrayList<>();
+        boolean named = false;
+        for (Header header : Objects.requireNonNull(headers, "headers must not be null")) {
+            if (CACHE_CONTROL.equalsIgnoreCase(header.name())) {
+                named = true;
+                copy.add(saysNoStore(header.value()) ? header
+                        : new Header(header.name(), header.value() + ", " + NO_STORE));
+            } else {
+                copy.add(header);
+            }
+        }
+        if (!named) {
             copy.add(new Header(CACHE_CONTROL, NO_STORE));
         }
         headers = List.copyOf(copy);
+    }
+
+    private static boolean saysNoStore(String cacheControl) {
+        for (String directive : cacheControl.split(",")) {
+            if (NO_STORE.equalsIgnoreCase(directive.strip())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

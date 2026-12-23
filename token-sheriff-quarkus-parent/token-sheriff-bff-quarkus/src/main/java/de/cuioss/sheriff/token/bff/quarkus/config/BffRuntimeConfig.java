@@ -135,6 +135,9 @@ public class BffRuntimeConfig {
      */
     public static final String PENDING_LOGIN_COOKIE_NAME = "__Host-sheriff-login";
 
+    /** The keys that hold a list, and so may be written element by element with an index suffix. */
+    static final Set<String> LIST_KEYS = Set.of(SESSION_INFO_ALLOWED_CLAIMS, SESSION_INFO_DEFAULT_VIEW);
+
     /** The keys that need {@link #STEP_UP_ENABLED}. */
     static final Set<String> STEP_UP_KEYS = Set.of(STEP_UP_LIFETIME, STEP_UP_MAX_TRANSACTIONS,
             STEP_UP_MAX_TRANSACTIONS_PER_SUBJECT, STEP_UP_ALLOWED_CLOCK_SKEW);

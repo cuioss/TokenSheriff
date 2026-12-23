@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -92,6 +93,14 @@ SessionInfoClaimFilter sessionInfoClaims) {
      * @since 1.0
      */
     public record Paths(String root, String sessionInfo) {
+
+        /**
+         * @return the paths under {@link #root}: every endpoint the extension can register but the
+         *         session-info endpoint, whose path is configured on its own and must be none of these
+         */
+        public List<String> flowEndpoints() {
+            return List.of(login(), callback(), logout(), backChannelLogout(), stepUp(), stepUpReturn());
+        }
 
         /** @return the path a login starts at */
         public String login() {
