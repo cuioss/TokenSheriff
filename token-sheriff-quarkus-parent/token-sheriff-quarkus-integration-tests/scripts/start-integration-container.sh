@@ -63,9 +63,9 @@ writable_file_for_containers() {
         exit 1
     fi
     if [[ "$existing" != "keep" || ! -e "$file" ]]; then
-        # In a directory of another user the file cannot be removed; one it can write to is emptied
-        if ! { { rm -f "$file" && true >"$file"; } || true >"$file"; } 2>/dev/null; then
-            echo "Error: cannot create ${file}"
+        # A file that cannot be removed is not emptied in its place: an earlier writer would add to it
+        if ! { rm -f "$file" && true >"$file"; } 2>/dev/null; then
+            echo "Error: cannot replace ${file}"
             echo "The file or its directory belongs to another user, as a directory Docker created for a bind mount does. Remove it and start again."
             exit 1
         fi
