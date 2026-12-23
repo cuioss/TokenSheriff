@@ -47,8 +47,8 @@ import java.util.Optional;
  *   <li>Last, and only then, the access is recorded, which moves the session's idle deadline
  *       ({@code SESSION-2}).</li>
  * </ol>
- * A request that fails one of the first three is not admitted: no access is recorded for it, and nothing
- * after the failed step runs.
+ * A request that fails one of the first three is not admitted, and no access is recorded for it. A session
+ * the third step refuses has had its refresh by then.
  *
  * <h2>The outcomes of a refresh</h2>
  * {@code REFRESHED}, {@code NOT_DUE}, {@code BACKING_OFF} and {@code NOT_REFRESHABLE} let the request go on.
@@ -109,20 +109,33 @@ final class SessionGate {
                 return Admission.NO_SESSION;
             }
             if (outcome == null || outcome == SessionRefreshOutcome.REFRESHED) {
-                // The record may have been rebuilt from the new ID token, or the session ended.
-                resolved = sessions.resolve(cookieHeader);
-                if (resolved.isPresent()) {
-                    // Only for a session that lives: one that ended was announced before this line.
-                    sideTable.refreshed(reference);
-                }
+                resolved = resolvedAfterRefresh(cookieHeader, reference);
             }
         }
-        Map<String, Object> values = sideTable.valuesOf(reference);
-        if (resolved.isEmpty() || (augmented && values == null)) {
+        return resolved.map(session -> admitted(cookieHeader, session)).orElse(Admission.NO_SESSION);
+    }
+
+    /**
+     * Reads the session again after a refresh or a refused one: the record may have been rebuilt from the
+     * new ID token, or the session ended. The instant of the refresh is kept only for a session that lives;
+     * one that ended was announced before, and its entry is dropped.
+     */
+    private Optional<ResolvedSession> resolvedAfterRefresh(@Nullable String cookieHeader, long reference) {
+        Optional<ResolvedSession> resolved = sessions.resolve(cookieHeader);
+        if (resolved.isPresent()) {
+            sideTable.refreshed(reference);
+        }
+        return resolved;
+    }
+
+    /** The last two steps: the values of an augmented session, then the access. */
+    private Admission admitted(@Nullable String cookieHeader, ResolvedSession session) {
+        Map<String, Object> values = sideTable.valuesOf(session.sessionReference());
+        if (values == null && augmented) {
             return Admission.NO_SESSION;
         }
         List<String> cookies = sessions.recordAccess(cookieHeader);
-        return new Admission(resolved.get(), values == null ? Map.of() : values, cookies);
+        return new Admission(session, values == null ? Map.of() : values, cookies);
     }
 
     /** @return the outcome; {@code null} when the refresh was refused with an exception */

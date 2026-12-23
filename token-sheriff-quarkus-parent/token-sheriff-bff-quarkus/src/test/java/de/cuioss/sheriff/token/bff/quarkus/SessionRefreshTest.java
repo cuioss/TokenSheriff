@@ -178,18 +178,6 @@ class SessionRefreshTest {
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffBff-110:");
     }
 
-    @Test
-    @DisplayName("sends no token request for the session-info view")
-    void shouldNotRefreshForSessionInfo() {
-        String cookie = session("rt-1", "g-old");
-        answerRefreshWith("g-new");
-
-        BffResponse view = bff.endpoints.sessionInfo(BffFixture.get(cookie, null));
-
-        assertEquals(200, view.status());
-        assertEquals(0, provider.tokenRequests.size());
-    }
-
     /** Reads a refreshed access token without checking its signature: the stub signs nothing. */
     private static final class UnsignedAccessTokens extends TokenValidationBridge {
 

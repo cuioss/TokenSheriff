@@ -129,8 +129,9 @@ public class TokenSheriffBffProducer {
     /** The shortest time between a failed discovery and the next attempt, with the default cache. */
     static final Duration DEFAULT_DISCOVERY_RETRY = Duration.ofSeconds(5);
 
-    /** The one ES algorithm of a key on P-256. */
     private static final String HTTP_ROOT_PATH = "quarkus.http.root-path";
+
+    /** The one ES algorithm of a key on P-256. */
     private static final String P256_ALGORITHM = "ES256";
     private static final String DPOP_ALGORITHM = P256_ALGORITHM;
     private static final String DPOP_CURVE = "secp256r1";
@@ -567,13 +568,6 @@ public class TokenSheriffBffProducer {
     }
 
     /**
-     * The stores the endpoints run on.
-     *
-     * @param pendingLogins the pending-login store
-     * @param sessions      the cookie-level seam
-     * @param sessionInfo   the session-info view
-     */
-    /**
      * The cached discovery of the identity provider's metadata.
      *
      * @param metadata resolves the metadata, from the cache while it is fresh; may fail
@@ -581,6 +575,13 @@ public class TokenSheriffBffProducer {
     record Discovery(Supplier<ProviderMetadata> metadata) {
     }
 
+    /**
+     * The stores the endpoints run on.
+     *
+     * @param pendingLogins the pending-login store
+     * @param sessions      the cookie-level seam
+     * @param sessionInfo   the session-info view
+     */
     record Stores(PendingAuthorizationStore pendingLogins, ServerSessionCookieBinding sessions,
     SessionInfoView sessionInfo) {
     }

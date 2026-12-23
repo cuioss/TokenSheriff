@@ -438,8 +438,9 @@ public final class BffEndpoints {
         } catch (TokenSheriffException | IllegalStateException | IllegalArgumentException e) {
             return loginRefused(e.getClass().getSimpleName(), clearing);
         }
-        // Before the session exists: an augmentor that fails leaves no session behind.
+        // Before the session exists: an augmentor or a return-address policy that fails leaves no session behind.
         Map<String, Object> augmented = parts.hooks().augmentation().valuesOf(sessionRecord);
+        String target = returnAddress(cookie.returnAddress());
         Optional<BoundSession> bound;
         try {
             bound = parts.sessions().bind(request.cookieHeader(), sessionRecord, grant.tokens());
@@ -453,8 +454,7 @@ public final class BffEndpoints {
         List<String> cookies = new ArrayList<>(bound.get().setCookieHeaders());
         cookies.addAll(clearing);
         LOGGER.info(INFO.LOGIN_COMPLETED, sessionRecord.iss());
-        return answer(FOUND).header(BffResponse.LOCATION, returnAddress(cookie.returnAddress())).cookies(cookies)
-                .build();
+        return answer(FOUND).header(BffResponse.LOCATION, target).cookies(cookies).build();
     }
 
     private BffResponse completeStepUp(BffRequest request, CallbackParameters parameters) {

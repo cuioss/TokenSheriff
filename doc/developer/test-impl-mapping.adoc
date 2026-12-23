@@ -740,6 +740,9 @@ configuration refusal fails the start), `BffPendingStoreReplacementBootTest` (an
 `PendingAuthorizationStore` bean takes the place of the extension's reserve), `BffIdentityBootTest` (a
 started application whose paths Quarkus protects: the identity of a session, a `roles-allowed` policy
 decided by its groups, the challenge, the anti-CSRF check before the authentication; `BFF-4`, `BFF-5`),
+`BffCsrfTokenBootTest` (a started application under `quarkus.http.root-path` with the anti-CSRF token on:
+the body of a request the token check passes reaches the application's route, a request without the
+token is refused, the session-info path with a slash at its end is no access; `BFF-4`, `BFF-9`),
 `BffBackChannelLogoutBootTest` (a logout token above the server's form-attribute limit is read, a body
 above the endpoint's own limit is refused; `BFF-7`)
 |===

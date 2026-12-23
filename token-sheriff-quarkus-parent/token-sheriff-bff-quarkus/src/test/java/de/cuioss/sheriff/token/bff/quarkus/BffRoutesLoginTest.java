@@ -33,11 +33,13 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -163,6 +165,39 @@ class BffRoutesLoginTest {
                 () -> assertEquals(302, secondCallback.statusCode()));
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffBff-107:");
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "203.0.113");
+    }
+
+    @Test
+    @DisplayName("does not warn about a forwarding header the server honours")
+    void shouldNotWarnAboutHonouredForwardingHeader() throws Exception {
+        BffFixture fixture = new BffFixture();
+        Router router = Router.router(vertx);
+        new BffRoutes(fixture.settings, fixture.endpoints, true).register(router);
+        server = vertx.createHttpServer().requestHandler(router).listen(0, "127.0.0.1")
+                .toCompletionStage().toCompletableFuture().get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+
+        assertEquals(302, send(request("/auth/login").header("X-Forwarded-For", "203.0.113.9")).statusCode());
+
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "TokenSheriffBff-107:");
+    }
+
+    @Test
+    @DisplayName("answers 500 with a problem body, and nothing of the session, when a contributor of the view fails")
+    void shouldAnswer500WhenContributorFails() throws Exception {
+        BffFixture fixture = new BffFixture(Map.of(), sessions -> sessions, null,
+                new BffFixture.Application(ReturnAddresses::checked, List.of(), List.of(_ -> {
+                    throw new IllegalStateException("contributor failed for " + BffFixture.SUBJECT);
+                })));
+        serve(fixture);
+
+        HttpResponse<String> view = send(request("/auth/session").header("Cookie", fixture.login()));
+
+        assertAll(
+                () -> assertEquals(500, view.statusCode()),
+                () -> assertTrue(view.body().contains("\"status\":500"), view.body()),
+                () -> assertFalse(view.body().contains(BffFixture.SUBJECT), view.body()));
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.ERROR, "TokenSheriffBff-201:");
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.ERROR, BffFixture.SUBJECT);
     }
 
     @Test

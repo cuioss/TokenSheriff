@@ -355,10 +355,12 @@ class BffRoutesTest {
         assertEquals(List.of("/auth/login", "/auth/callback", "/auth/login/return", "/auth/logout", "/auth/session"),
                 router.getRoutes().stream().map(Route::getPath).filter(Objects::nonNull).toList());
         assertTrue(registrar.isSweepScheduled(), "the tokens of an expired session are cleared only by the sweep");
+        long timer = registrar.sweepTimer();
 
         registrar.cancelSweep(new ShutdownEvent());
 
         assertFalse(registrar.isSweepScheduled(), "no sweep starts on a stopping application");
+        assertFalse(vertx.cancelTimer(timer), "the timer was cancelled at the stop, so nothing is left to cancel");
     }
 
     @Test

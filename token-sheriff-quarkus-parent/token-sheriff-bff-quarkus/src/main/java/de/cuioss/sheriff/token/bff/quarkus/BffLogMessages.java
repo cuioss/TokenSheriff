@@ -165,13 +165,13 @@ public final class BffLogMessages {
                 .build();
 
         /**
-         * Logged when a session's token refresh was refused and the request went on with the session as it
-         * is; the argument is the type of the failure, never its message.
+         * Logged when a session's token refresh was refused, whether the session is kept or the refusal
+         * ended it; the argument is the type of the failure, never its message.
          */
         public static final LogRecord SESSION_REFRESH_REFUSED = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(109)
-                .template("Token refresh of a session refused, the session is kept: %s")
+                .template("Token refresh of a session refused: %s")
                 .build();
 
         /**

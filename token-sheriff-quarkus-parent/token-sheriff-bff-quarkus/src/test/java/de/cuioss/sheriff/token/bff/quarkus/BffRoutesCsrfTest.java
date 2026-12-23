@@ -128,6 +128,9 @@ class BffRoutesCsrfTest {
 
             assertEquals(403, application.post("__Host-sheriff-session=garbage", ORIGIN, EVIL).statusCode());
             assertEquals(403, application.post(session + "; " + session, ORIGIN, EVIL).statusCode());
+            assertEquals(403, application.post(session.replace("=", " ="), ORIGIN, EVIL).statusCode(),
+                    "the session module reads a name with blanks around it too");
+            assertEquals(403, application.post("__Host-sheriff-session", ORIGIN, EVIL).statusCode());
         }
     }
 

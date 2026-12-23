@@ -21,6 +21,7 @@ import io.quarkus.security.AuthenticationFailedException;
 import io.quarkus.security.identity.AuthenticationRequestContext;
 import io.quarkus.security.identity.SecurityIdentity;
 import io.smallrye.mutiny.Uni;
+import io.smallrye.mutiny.groups.UniAwait;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -133,8 +134,10 @@ class BffIdentityProviderTest {
         SessionAuthenticationRequest request = new SessionAuthenticationRequest("__Host-sheriff-session=unknown");
         Uni<SecurityIdentity> pending = provider(false).authenticate(request, context);
 
+        UniAwait<SecurityIdentity> awaited = pending.await();
+
         AuthenticationFailedException failure = assertThrows(AuthenticationFailedException.class,
-                () -> pending.await().indefinitely());
+                awaited::indefinitely);
 
         assertNull(failure.getMessage());
         assertEquals(List.of(), request.setCookieHeaders());
@@ -148,7 +151,9 @@ class BffIdentityProviderTest {
         SessionAuthenticationRequest request = new SessionAuthenticationRequest(cookie);
         Uni<SecurityIdentity> pending = new BffIdentityProvider(new FixedInstance<>(gate)).authenticate(request, context);
 
-        assertThrows(AuthenticationFailedException.class, () -> pending.await().indefinitely());
+        UniAwait<SecurityIdentity> awaited = pending.await();
+
+        assertThrows(AuthenticationFailedException.class, awaited::indefinitely);
 
         assertEquals(fixture.sessions.clearingSetCookieHeaders(), request.setCookieHeaders());
         assertEquals(SessionAuthenticationRequest.class, new BffIdentityProvider(new FixedInstance<>(gate)).getRequestType());

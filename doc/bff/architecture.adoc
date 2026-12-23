@@ -123,8 +123,10 @@ turned into a way around the check by a malformed value.
 === The anti-CSRF token
 
 With the origin check passed and the token enabled, the token of the request is compared with the
-session's. That needs the session, and resolving a session may block, so the handler pauses the request,
-runs the comparison on a worker thread and resumes. A failure of the comparison fails the request; it
+session's. That needs the session, and resolving a session may block, so the handler runs the
+comparison on a worker thread. It neither pauses nor resumes the request: Quarkus hands every request
+over paused and resumes it for the first reader of its body, so the body waits for the application's
+route. A failure of the comparison fails the request; it
 never passes it.
 
 The token is an HMAC-SHA256 over the session's reference and its absolute deadline, under a key the
@@ -184,6 +186,14 @@ nothing else.
 | The key of the anti-CSRF token
 | `CsrfTokens`, one key per process.
 | At the stop of the process.
+
+| Whether the warning about a forwarding header was logged
+| `BffRoutes`, one flag.
+| At the stop of the process: the warning is logged once.
+
+| The timer of the sweep of expired sessions
+| `BffRouteRegistrar`, one timer id.
+| Cancelled when the application stops.
 |===
 
 None of it survives a restart, as the sessions themselves do not

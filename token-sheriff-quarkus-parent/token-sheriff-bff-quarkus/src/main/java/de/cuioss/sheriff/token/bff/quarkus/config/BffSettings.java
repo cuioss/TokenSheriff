@@ -110,10 +110,12 @@ SessionInfoClaimFilter sessionInfoClaims, Csrf csrf) {
         /**
          * @param path a request's path, relative to where the application's routes are mounted
          * @return whether the path is one of the extension's own: a flow endpoint or the session-info
-         *         endpoint. The identity filter leaves these alone
+         *         endpoint, with or without a slash at its end, as the router matches them. The identity
+         *         filter leaves these alone
          */
         public boolean isOwn(String path) {
-            return sessionInfo.equals(path) || flowEndpoints().contains(path);
+            String exact = path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+            return sessionInfo.equals(exact) || flowEndpoints().contains(exact);
         }
 
         /** @return the path a login starts at */

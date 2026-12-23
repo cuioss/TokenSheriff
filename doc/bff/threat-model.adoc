@@ -109,7 +109,7 @@ concern a gateway only stay in API Sheriff.
 | *Open redirect.* The `return` parameter of a login or a step-up, or the address a challenge builds
   from the request, sends the browser to a foreign site after the login.
 | The return address passes the return-address policy at the start and again at the end. The default
-  allows a path of this origin only: no scheme, no `//`, no backslash, no control character, at most 512
+  allows a path of this origin only: no scheme, no `//` at its start, no backslash, no control character, at most 512
   characters; everything else becomes `/`. The address a challenge names is the request's own path and
   query, percent-encoded, and passes the same policy at the login start.
 | xref:requirements.adoc#BFF-6[BFF-6], xref:requirements.adoc#BFF-5[BFF-5]
@@ -231,6 +231,9 @@ concern a gateway only stay in API Sheriff.
 * *The anti-CSRF token does not change during a session.* It is the same for the session's life and is
   delivered to every page of the origin that reads the session-info view. It ends with the session, and
   with the process.
+* *A WebSocket handshake is not checked.* It is a `GET`, so the check does not apply to it; a WebSocket
+  endpoint that acts on the session relies on the `SameSite` attribute of the session cookie and has to
+  check the `Origin` of the handshake itself.
 * *Tokens of a login that then fails are not revoked.* When the identity provider has redeemed the code
   and the login fails afterwards — an augmentor throws, or the session store is at its bound — no
   session exists, and the tokens of that exchange are dropped without a revocation call. They stay valid

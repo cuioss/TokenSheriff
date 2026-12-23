@@ -123,7 +123,7 @@ login fails, so the start of the application is refused, naming `sheriff.client.
 [#BFF-4]
 === BFF-4: Anti-CSRF check
 
-Every request with an unsafe method — every method other than `GET`, `HEAD` and `OPTIONS` — that rides
+Every request with an unsafe method — every method other than `GET`, `HEAD`, `OPTIONS` and `TRACE` — that rides
 on a session MUST pass the anti-CSRF check before it is authenticated, on the application's own paths as
 on the logout. A request passes when its `Origin` header names a trusted origin, or when it carries
 `Sec-Fetch-Site: same-origin` (ADR-0033 Q8). The trusted origins are the origin of the client's redirect
@@ -185,7 +185,7 @@ The extension MUST offer these hooks as CDI beans, each with the stated default:
 
 | `ReturnAddressPolicy`
 | Decides the address a login or a step-up returns to, at its start and again at its end.
-| A path of this origin of at most 512 characters, without `//`, a backslash, a control character or a
+| A path of this origin of at most 512 characters, without `//` at its start, a backslash, a control character or a
 scheme; everything else becomes `/`.
 
 | `SessionAugmentor`

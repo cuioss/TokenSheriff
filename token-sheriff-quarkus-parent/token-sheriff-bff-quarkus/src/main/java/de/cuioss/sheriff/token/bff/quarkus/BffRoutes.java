@@ -157,11 +157,11 @@ final class BffRoutes {
             proceed(context, refusal);
             return;
         }
-        // The token is the session's, and resolving a session may block. The body is held back meanwhile.
-        request.pause();
+        // The token is the session's, and resolving a session may block. Quarkus hands every request over
+        // paused and resumes it for the first reader of its body, so the body waits; a resume here would
+        // let it pass before the application's route reads it.
         context.vertx().executeBlocking(() -> csrf.tokenRefusal(proof, cookieHeader), false)
                 .onComplete(result -> {
-                    request.resume();
                     if (result.failed()) {
                         context.fail(result.cause());
                     } else {
@@ -179,14 +179,19 @@ final class BffRoutes {
         write(context, BffProblem.CROSS_SITE_REQUEST.response().build());
     }
 
-    /** Whether the header holds a cookie of the session cookie's name, whatever its value. */
+    /**
+     * Whether the header holds a cookie of the session cookie's name, whatever its value. The name is read
+     * as the session module reads it, without the blanks around it, and a pair without a value counts too:
+     * no header the session module resolves a session from is left unchecked.
+     */
     private boolean carriesSessionCookie(@Nullable String cookieHeader) {
         if (cookieHeader == null) {
             return false;
         }
-        String prefix = settings.sessionCookie().name() + "=";
+        String name = settings.sessionCookie().name();
         for (String pair : cookieHeader.split(";")) {
-            if (pair.strip().startsWith(prefix)) {
+            int separator = pair.indexOf('=');
+            if (name.equals((separator < 0 ? pair : pair.substring(0, separator)).strip())) {
                 return true;
             }
         }

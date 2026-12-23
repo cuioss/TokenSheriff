@@ -227,7 +227,7 @@ class SessionGateTest {
 
             assertTrue(admission.isAdmitted());
             LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
-                    "TokenSheriffBff-109: Token refresh of a session refused, the session is kept:"
+                    "TokenSheriffBff-109: Token refresh of a session refused:"
                             + " IllegalStateException");
             LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, secret);
         }
