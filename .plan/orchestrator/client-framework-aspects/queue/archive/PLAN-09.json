@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-09",
+  "slug": "bff-csrf-identity-and-hooks",
+  "workstream": "WS-04",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "09-bff-csrf-identity-and-hooks",
+  "pr": "1040",
+  "landing": "landings/PLAN-09.md",
+  "seq": 9
+}

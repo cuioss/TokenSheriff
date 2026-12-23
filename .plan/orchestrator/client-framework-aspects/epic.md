@@ -97,15 +97,15 @@ claims did not hold.
   validation's `TokenBuilder` now maps an `amr` array of strings to a string list. **PLAN-07 is unblocked by it.**
 - **Release 0.9.11 is not tagged yet (latest tag 0.9.10, 2026-12-14)** and `main` now carries PLAN-03, PLAN-04 and PLAN-05, which
   were planned for a later release: a 0.9.11 cut from `main` includes all three, the new module among them.
-- **PLAN-09** has 7 deliverables since 2026-12-23: token refresh (BFF-10) and the PLAN-08 minors were added. Re-grounded on `b58a0ba8`. Running since 2026-12-23
-  (operator).
+- **PLAN-09** shipped 2026-12-23 (#1040, `ea419013`, `landings/PLAN-09.md`): `BFF-1` to `BFF-10` are implemented.
+  **PLAN-10 is unblocked by it** and is the last plan of the epic.
 - **PLAN-10** has 6 deliverables since 2026-12-23: the ADR-0033 amendment for its wider suite, and PLAN-20 L3-1 to L3-4.
 - **PLAN-07** shipped 2026-12-22 (#1022, `aab711a7`, `SESSION-8` to `SESSION-10`, `landings/PLAN-07.md`): the session
   module is feature-complete and WS-03 has no plan left.
 - **PLAN-08** shipped 2026-12-23 (#1033, `b58a0ba8`, `landings/PLAN-08.md`): the BFF extension exists and is opt-in in the
   BOM. **PLAN-09 is unblocked by it.**
-- **PLAN-20** shipped 2026-12-23 (#1030, `b589e903`, `landings/PLAN-20.md`): WS-07 has no plan left. PLAN-10 now
-  waits for PLAN-09 only.
+- **PLAN-20** shipped 2026-12-23 (#1030, `b589e903`, `landings/PLAN-20.md`): WS-07 has no plan left. PLAN-10 then
+  waited for PLAN-09 only.
 - **PLAN-08 to PLAN-10:** run strictly in order, for the same reason; they resolve inside
   `token-sheriff-quarkus-parent/`.
 
@@ -552,12 +552,17 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   recurrence of the PLAN-07 entry above; nothing else is missing.
 - **PLAN-08 landing is incomplete on `total_tokens`** (2026-12-23, `rb-08-bff-extension-core-001.md`): a further
   recurrence of the PLAN-07 entry above; nothing else is missing.
-- **PLAN-08 minors, reported to the operator** (2026-12-23, `landings/PLAN-08.md`). **In PLAN-09 deliverable 7** (operator, 2026-12-23). L3-1: a refused
-  code or client secret answers `502`, not `400`, and the test for it (L2-2) injects an exception the engine does not throw.
-  L3-4: under `SameSite=Strict` a new login leaves the old session live. L3-5: the sweep timer is never cancelled, and no
-  test covers its scheduling (L2-1). L3-6: a logout token over 2048 characters is probably refused by Quarkus's form limit.
-  L3-7: a missing `openid` scope passes the start and fails every login. L3-8: behind an unconfigured proxy all users
-  share one pending-login bound. L3-2 (logout check) and L3-3 (no `recordAccess`) are PLAN-09 scope already.
+- **PLAN-09 landing is incomplete on `total_tokens`** (2026-12-23, `rb-09-bff-csrf-identity-and-hooks-001.md`): a further
+  recurrence of the PLAN-07 entry above; nothing else is missing.
+- **PLAN-09 defects, reported to the operator** (2026-12-23, `landings/PLAN-09.md`, proposed for PLAN-10). **L3-1 (major):** the
+  `401` for an endpoint protected by `@Authenticated` or `@RolesAllowed` has no body, so no login address. Minor: L3-2 the
+  extension displaces implicit Basic authentication even when off; L3-3 a permission on `/*` locks the extension's own paths;
+  L3-4 an application-wide body handler breaks back-channel logout; L3-5 a clearing cookie without `no-store`; L3-6 a foreign
+  page can swap the session through single sign-on, against the requirement; L3-7 one slow refresh holds up other sessions;
+  L3-8 a wrong client secret with PAR looks like a provider outage; L2-1 and L2-2 two weak or missing tests.
+- **PLAN-09's findings against the session module** (2026-12-23, minor, not planned): a refresh asked for under an old handle can
+  act on the grant of a step-up in flight, and only the latest retired handle is recognised. Both very unlikely
+  (`landings/PLAN-09.md`, answer g); residual risks in `doc/bff/threat-model.adoc`.
 - **PLAN-08's findings against the session and client modules** (2026-12-23, minor, not planned). A login in flight can
   bind a session after a back-channel logout for its `sid`; `endAll` counts a session as ended although clearing its
   tokens failed; `PrivateKeyJwtAuth` does not check the key type against the algorithm; PAR pushes before the
@@ -685,18 +690,13 @@ checked (PLAN-16 claim verdict).
 
 ## Watches
 
-- **`HANDLE_RETIRED` must not clear the session cookie** (2026-12-23, PLAN-20): the new `SessionRefreshOutcome` says the
-  session lives under a newer handle. No extension code calls the refresh yet, so this binds PLAN-09
-  deliverable 6, which states it. After two re-issues in one request a live session still answers `GONE`.
 - **The integration-test stack is one per machine** (2026-12-23, PLAN-20): compose project, image tags and host ports are
   the same in every worktree, and one run's `clean` removes another's containers. PLAN-08 and PLAN-20 broke each
   other's runs. Do not run PLAN-10 beside another plan that starts the stack.
-- **No release between PLAN-08 and PLAN-09** (2026-12-23): `main` holds the BFF extension without its logout check
-  (ADR-0033 Q8), and no request renews a session, so an active user is logged out after 30 minutes. PLAN-09 closes both.
-  Nothing technical stops a release cut from `main` before that. Retire when PLAN-09 lands.
-- **No security audit ran on PLAN-08's code** (2026-12-23, `landings/PLAN-08.md`): browser-facing login code, read by
-  CodeRabbit, the run's reviewer and the landing analysis only. Belongs to the open audit decision before a release.
+- **No security audit ran on the code of PLAN-08 and PLAN-09** (2026-12-23): browser-facing login and request code, read by
+  CodeRabbit, the runs' reviewers and the landing analysis only. Belongs to the open audit decision before a release.
 
+> ↪ Archived to history.md § "PLAN-08 minors and two watches (closed by PLAN-09, retired 2026-12-23)" — read in the merged code at `ea419013`
 > ↪ Archived to history.md § "Two PLAN-08 watches (verified at its landing, retired 2026-12-23)" — both hold in the merged code (`BffConfigMapper.java:92`, `BffEndpoints.java:299`, `BffRouteRegistrar.java:74`)
 
 - **Engine has no hand-back of the displaced grant** (2026-12-23, PLAN-07 residue): no exchange returns it and no
