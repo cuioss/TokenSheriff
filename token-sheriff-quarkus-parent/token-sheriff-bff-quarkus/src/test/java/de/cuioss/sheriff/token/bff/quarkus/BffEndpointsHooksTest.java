@@ -298,8 +298,8 @@ class BffEndpointsHooksTest {
             SessionInfoContributor contributor = session -> Map.of("rights", List.of("read", "sign"),
                     "subject_of_session", session.sessionRecord().sub());
             BffFixture fixture = new BffFixture(Map.of(
-                    BffRuntimeConfig.SESSION_INFO_ALLOWED_CLAIMS, "rights,subject_of_session,not_offered",
-                    BffRuntimeConfig.SESSION_INFO_DEFAULT_VIEW, "rights,subject_of_session"), sessions -> sessions, null,
+                            BffRuntimeConfig.SESSION_INFO_ALLOWED_CLAIMS, "rights,subject_of_session,not_offered",
+                            BffRuntimeConfig.SESSION_INFO_DEFAULT_VIEW, "rights,subject_of_session"), sessions -> sessions, null,
                     new Application(ReturnAddresses::checked, List.of(), List.of(contributor)));
 
             String body = String.valueOf(fixture.endpoints.sessionInfo(get(fixture.login(), null)).body());
@@ -320,7 +320,7 @@ class BffEndpointsHooksTest {
 
             assertAll(
                     () -> assertEquals("/app/auth/step-up?acr_values=urn%3Aacr%3Ahigh+urn%3Aacr%3Amid&max_age=300"
-                                    + "&return=%2Fdocs%2F7%3Frev%3D3%26sign%3Dtrue",
+                            + "&return=%2Fdocs%2F7%3Frev%3D3%26sign%3Dtrue",
                             requirement.stepUpAddress(new StepUpChallenge("urn:acr:high urn:acr:mid", 300),
                                     "/docs/7?rev=3&sign=true")),
                     () -> assertEquals("/app/auth/step-up?max_age=0&return=%2F",

@@ -135,7 +135,7 @@ class BffRoutesCsrfTest {
     @DisplayName("with the token enabled, refuses a same-origin request without the session's token and passes one with it")
     void shouldAskForToken() throws Exception {
         try (ProtectedApplication application = new ProtectedApplication(
-                Map.of(BffRuntimeConfig.CSRF_TOKEN_ENABLED, "true"))) {
+                     Map.of(BffRuntimeConfig.CSRF_TOKEN_ENABLED, "true"))) {
             String session = application.fixture.login();
             String token = application.fixture.csrfTokens
                     .csrfToken(application.fixture.sessions.resolve(session).orElseThrow()).orElseThrow();
@@ -159,7 +159,7 @@ class BffRoutesCsrfTest {
     @DisplayName("fails the request, and never passes it, when the token check itself fails")
     void shouldFailClosedWhenTokenCheckFails() throws Exception {
         try (ProtectedApplication application = new ProtectedApplication(
-                Map.of(BffRuntimeConfig.CSRF_TOKEN_ENABLED, "true"))) {
+                     Map.of(BffRuntimeConfig.CSRF_TOKEN_ENABLED, "true"))) {
             String session = application.fixture.login();
             String token = application.fixture.csrfTokens
                     .csrfToken(application.fixture.sessions.resolve(session).orElseThrow()).orElseThrow();
@@ -191,7 +191,7 @@ class BffRoutesCsrfTest {
     @DisplayName("exception: the back-channel receiver is reached without any proof, and is protected by its token")
     void shouldNotCheckBackChannelLogout() throws Exception {
         try (ProtectedApplication application = new ProtectedApplication(
-                Map.of(BffRuntimeConfig.BACK_CHANNEL_LOGOUT_ENABLED, "true"))) {
+                     Map.of(BffRuntimeConfig.BACK_CHANNEL_LOGOUT_ENABLED, "true"))) {
             String session = application.fixture.login();
 
             HttpResponse<String> response = application.send(application.request("/auth/backchannel-logout")

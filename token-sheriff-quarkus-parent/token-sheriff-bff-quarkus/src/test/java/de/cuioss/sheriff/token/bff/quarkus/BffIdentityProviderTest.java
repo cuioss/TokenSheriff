@@ -85,7 +85,7 @@ class BffIdentityProviderTest {
                 () -> assertFalse(identity.isAnonymous()),
                 () -> assertEquals(Set.of("g-readers", "g-signers"), identity.getRoles()),
                 () -> assertEquals(Map.of("iss", GateFixture.ISSUER, "sub", GateFixture.SUBJECT, "sid", "sid-1",
-                        "acr", "acr-1", "amr", List.of("pwd"), "auth_time", Instant.parse("2025-12-31T23:50:00Z")),
+                                "acr", "acr-1", "amr", List.of("pwd"), "auth_time", Instant.parse("2025-12-31T23:50:00Z")),
                         identity.getAttributes()),
                 () -> assertEquals(Set.of(), identity.getCredentials(), "no token is among what the identity holds"));
     }

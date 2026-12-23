@@ -118,16 +118,16 @@ final class ProtectedApplication implements AutoCloseable {
         new BffRoutes(fixture.settings, fixture.endpoints).register(router);
         router.route().order(AUTHENTICATION_ORDER).handler(context -> mechanism.authenticate(context, manager)
                 .subscribe().with(identity -> {
-                    context.put(SecurityIdentity.class.getName(), identity);
-                    context.next();
-                }, context::fail));
+            context.put(SecurityIdentity.class.getName(), identity);
+            context.next();
+        }, context::fail));
         router.route("/api/*").handler(context -> {
             SecurityIdentity identity = context.get(SecurityIdentity.class.getName());
             if (identity == null) {
                 mechanism.getChallenge(context).subscribe().with(challenge -> context.response().putHeader(
                         CHALLENGE, challenge.status + challenge.getHeaders().entrySet().stream()
-                                .map(header -> " " + header.getKey() + ": " + header.getValue())
-                                .collect(Collectors.joining())), context::fail);
+                        .map(header -> " " + header.getKey() + ": " + header.getValue())
+                        .collect(Collectors.joining())), context::fail);
                 mechanism.sendChallenge(context).subscribe().with(_ -> {
                 }, context::fail);
             } else {

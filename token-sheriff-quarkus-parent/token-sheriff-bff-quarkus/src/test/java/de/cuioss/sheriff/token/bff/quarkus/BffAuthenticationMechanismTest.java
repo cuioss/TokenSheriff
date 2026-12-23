@@ -251,7 +251,7 @@ class BffAuthenticationMechanismTest {
     @DisplayName("never redirects the session-info path: a navigation without a session gets 401 there")
     void shouldNeverRedirectSessionInfoPath() throws Exception {
         try (ProtectedApplication application = new ProtectedApplication(
-                Map.of(BffRuntimeConfig.SESSION_INFO_PATH, "/api/session"))) {
+                     Map.of(BffRuntimeConfig.SESSION_INFO_PATH, "/api/session"))) {
             HttpResponse<String> view = application.send(application.request("/api/session")
                     .header("Sec-Fetch-Mode", "navigate").header("Accept", "text/html"));
 

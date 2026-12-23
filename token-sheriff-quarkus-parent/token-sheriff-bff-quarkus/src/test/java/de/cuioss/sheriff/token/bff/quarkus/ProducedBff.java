@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.DiscoveryResolver;
+import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.flow.IssValidator;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;
 import de.cuioss.sheriff.token.client.flow.TokenEndpointClient;
@@ -31,15 +32,14 @@ import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.pending.PendingAuthorizationStore;
 import de.cuioss.sheriff.token.client.quarkus.config.ClientConfigMapper;
 import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
-import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
-import de.cuioss.sheriff.token.session.SessionRefreshCoordinator;
 import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
 import de.cuioss.sheriff.token.session.ServerSessionBinding;
 import de.cuioss.sheriff.token.session.ServerSessionCookieBinding;
 import de.cuioss.sheriff.token.session.SessionEndedEvent;
 import de.cuioss.sheriff.token.session.SessionEndedListener;
 import de.cuioss.sheriff.token.session.SessionInfoView;
+import de.cuioss.sheriff.token.session.SessionRefreshCoordinator;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import org.eclipse.microprofile.config.Config;
@@ -135,7 +135,7 @@ final class ProducedBff {
         coordinators = metadata -> new SessionRefreshCoordinator(sessionBinding, metadata, refreshFlow, revocation,
                 idTokenBridge, sharedSecret);
         gate = producer.sessionGate(sessions, producer.sessionRefresher(discovery, sessionBinding,
-                refreshFlow, exchange, flow, revocation),
+                        refreshFlow, exchange, flow, revocation),
                 sideTable, new FixedInstance<>());
     }
 

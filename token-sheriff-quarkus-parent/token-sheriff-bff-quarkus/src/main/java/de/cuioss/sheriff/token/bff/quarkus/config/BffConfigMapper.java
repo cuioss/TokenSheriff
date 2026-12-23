@@ -446,8 +446,8 @@ public class BffConfigMapper {
         Set<String> origins = new TreeSet<>();
         origins.add(originOf(Objects.requireNonNull(client.getRedirectUri(), "the redirect URI is checked before"),
                 true, true).orElseThrow(() -> new IllegalStateException("'" + ClientRuntimeConfig.REDIRECT_URI
-                        + "' names no origin the anti-CSRF check can trust. Set it to an absolute http(s) URI"
-                        + " with a host.")));
+                + "' names no origin the anti-CSRF check can trust. Set it to an absolute http(s) URI"
+                + " with a host.")));
         for (String configured : list(config, BffRuntimeConfig.CSRF_TRUSTED_ORIGINS)) {
             origins.add(originOf(configured.strip(), client.isAllowInsecureHttp(), false)
                     .orElseThrow(() -> new IllegalStateException(BFF + BffRuntimeConfig.CSRF_TRUSTED_ORIGINS

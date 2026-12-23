@@ -17,7 +17,6 @@ package de.cuioss.sheriff.token.bff.quarkus;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;

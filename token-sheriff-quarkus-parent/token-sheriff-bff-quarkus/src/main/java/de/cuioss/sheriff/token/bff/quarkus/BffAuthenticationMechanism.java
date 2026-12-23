@@ -105,14 +105,14 @@ public class BffAuthenticationMechanism implements HttpAuthenticationMechanism {
         SessionAuthenticationRequest request = new SessionAuthenticationRequest(cookieHeader);
         return identityProviderManager.authenticate(request)
                 .onItemOrFailure().transformToUni((identity, failure) -> {
-                    request.setCookieHeaders().forEach(
-                            header -> context.response().headers().add(BffResponse.SET_COOKIE, header));
-                    if (failure == null || failure instanceof AuthenticationFailedException) {
-                        // Not admitted: the request goes on without an identity.
-                        return Uni.createFrom().item(identity);
-                    }
-                    return Uni.createFrom().failure(failure);
-                });
+            request.setCookieHeaders().forEach(
+                    header -> context.response().headers().add(BffResponse.SET_COOKIE, header));
+            if (failure == null || failure instanceof AuthenticationFailedException) {
+                // Not admitted: the request goes on without an identity.
+                return Uni.createFrom().item(identity);
+            }
+            return Uni.createFrom().failure(failure);
+        });
     }
 
     @Override
@@ -132,7 +132,7 @@ public class BffAuthenticationMechanism implements HttpAuthenticationMechanism {
         }
         BffResponse challenge = isNavigation(context)
                 ? BffResponse.status(FOUND).header(BffProblem.REFERRER_POLICY, BffProblem.NO_REFERRER)
-                        .header(BffResponse.LOCATION, loginAddress(context)).build()
+                .header(BffResponse.LOCATION, loginAddress(context)).build()
                 : BffProblem.noSession(BffRoutes.mountPoint(context) + settings.get().paths().login()).build();
         BffRoutes.write(context, challenge);
         return Uni.createFrom().item(true);
