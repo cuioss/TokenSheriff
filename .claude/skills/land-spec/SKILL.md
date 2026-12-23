@@ -134,7 +134,8 @@ although every step succeeded, and the command after it is then not run: read th
   the note restores those files before anything is committed.
 - Evidence holds for the pull request body and for every reply too: check a commit id against `git log` and a statement
   about behaviour against the code before you post it, one about a tool outside the repository against a run of that
-  tool, and bring the body up to date after every push.
+  tool, and bring the body up to date after every push. A count is such a statement: take the number of keys, routes or
+  tests from a command that counts them, not from memory.
 - A defect you fix, your own find or a reviewer's, is searched for in the rest of the spec's modules. Fix every place
   with the same pattern in the same pull request; leave one as residue only when it would break the file limit.
 - Keep the progress file current: decisions, evidence, what is done. After a restart or a compaction, read it.
@@ -191,6 +192,10 @@ although every step succeeded, and the command after it is then not run: read th
      review; after three tries, ask the user.
    - A required reviewer that refuses the size: split the pull request (Setup 1). An optional one that refuses it
      (Sourcery, by changed lines) is named in the landing and is no reason to split.
+   - A reviewer that reviews every push (CodeRabbit) posts a new review about ten minutes after each one. Its body
+     holds findings on the whole change, not only on the push, and findings it was answered on before. Read it before
+     you start the integration-test command for that push: a fix it calls for then shares the run with the one you
+     pushed. Answer a repeated finding by naming the earlier answer.
    - Fix the findings of one review round in one commit and run gate 1 once for it. Where the fix is in a file only
      the integration-test command exercises, as a script of the integration module is, every commit costs a run of
      that command and the machine's one stack for about 15 minutes, and a run with the `jfr` profile when the script
@@ -232,13 +237,26 @@ although every step succeeded, and the command after it is then not run: read th
        - `java:S1192`, a string literal repeated in one file: give it a constant.
        - `java:S4144`, two methods with the same body, also two parameterized tests that differ in their values only:
          make them one test, or give each the shape its case needs.
-6. If `origin/main` moved in a path outside `.plan/orchestrator/`, or the pull request reports a conflict, merge it into
-   the branch and pass gates 1 and 3 to 5 again. A move confined to the orchestrator ledger needs no merge: it brings no
-   source, and the merge queue builds the merge. Then `ci pr merge-queue --pr-number <N>` and
-   `ci pr wait-for-queue-settle --pr-number <N> --timeout 540`, until it settles `merged`. A `settle: timeout` with the
-   pull request still in the queue is no failure, another pull request may be ahead of it: call it again. Confirm with
-   `ci pr view` that the state reads `merged` with a merge commit. If the queue drops it, find out why, fix it, pass the
-   gates again and enqueue again.
+       - `java:S9068`, `@Singleton` on a bean or a producer: use `@ApplicationScoped`, or, where the type takes no
+         client proxy (a record, a final class) or must exist at start, keep `@Singleton` and give the reason in a
+         `//` comment on the line above the annotation.
+       - `java:S5738`, a use of an API that is deprecated for removal, as `io.quarkus.arc.DefaultBean` is (`AGENTS.md`,
+         _CDI and Quarkus Standards_).
+       - `java:S5998`, of the type bug, a regular expression that repeats a group: check the form with a character
+         class and plain string tests.
+       - `java:S6916`, an `if` inside a `case` of a `switch`: a guard (`case … when`), or the conditions without a
+         `switch`.
+       - `java:S1130`, a `throws` clause for an exception the method cannot throw, as `throws Exception` on a test.
+6. If `origin/main` moved, or the pull request reports a conflict, merge it into the branch and pass gates 1 and 3 to 5
+   again. A move confined to these paths needs no merge: `.plan/orchestrator/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`
+   and `.github/workflows/`. No local build reads them, and the merge queue builds the merge. After a merge, read what
+   it changed in the main sources of the modules your change calls, also when it merged without a conflict and every
+   test stays green: a default or a contract that changed there can take the reason from a decision of the plan, as a
+   new measure for `max_age=0` in the session module did from a clock-skew default. Then
+   `ci pr merge-queue --pr-number <N>` and `ci pr wait-for-queue-settle --pr-number <N> --timeout 540`, until it
+   settles `merged`. A `settle: timeout` with the pull request still in the queue is no failure, another pull request
+   may be ahead of it: call it again. Confirm with `ci pr view` that the state reads `merged` with a merge commit. If
+   the queue drops it, find out why, fix it, pass the gates again and enqueue again.
 7. A pull request that touches `.github/project.yml` starts the Release workflow on merge: read its run afterwards
    (`gh run list --workflow release`, `gh run view`), confirm the `release / guard` job succeeded and no tag exists, and
    record it. Never change `release.current-version` or `release.next-version`.
@@ -247,7 +265,9 @@ although every step succeeded, and the command after it is then not run: read th
 
 1. Do what the spec asks for after a merge. Then, from the main checkout: `git worktree remove <worktree>` (never with
    force), `git-workflow prune-local-and-remote-ref --project-dir . --head <branch>` for every branch of the plan,
-   `git-workflow switch-and-pull --project-dir . --base main`. Never `git branch -D`.
+   `git-workflow switch-and-pull --project-dir . --base main`. Never `git branch -D`. When the main checkout is on a
+   branch that is not of this plan, another session works there: leave the checkout as it is, skip `switch-and-pull`
+   and name that in the landing.
 2. Run `resolve` again for the current stamp. Write the landing file and send it with the inbox write command. It
    starts with this block, then short sections: Deliverables (with every pull request of the plan), Hypotheses,
    Findings, Decisions taken without asking (the commits no reviewer saw among them), Questions asked, Residue (what

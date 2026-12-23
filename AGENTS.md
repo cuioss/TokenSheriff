@@ -113,7 +113,10 @@ every checkout and git worktree. Two integration, JFR or benchmark runs on one m
 one stack: the `clean` of one removes the containers and the images of the other, whose tests then fail
 with connection errors that its change did not cause. Run one at a time. Before a start, look for a
 Maven process of another checkout with `-Pintegration-tests`, `-Pjfr` or `-Pbenchmark` and for
-containers of the project (`docker ps`).
+containers of the project (`docker ps`). The native build of the integration module takes about 12 GB
+of memory: on a machine with 16 GB, a second Maven build of any kind at the same time has ended with
+one of the two killed by the kernel (`dmesg` names the process). A killed integration build has left
+its nested native build running as a container; the session that started it removes it.
 
 **How the container user writes its log.** The application containers run as a user that is not the
 user of the build (`nonroot` in the distroless image, uid 1001 in the JFR image).
@@ -522,6 +525,10 @@ The project includes custom skills in `.claude/skills/`:
 - Single constructor rule: No `@Inject` needed for single constructors
 - Use `final` fields for injected dependencies
 - Use `@ApplicationScoped` for stateless services
+- A bean an application may replace is a `@Reserve` bean with `@Priority(0)`
+  (`jakarta.enterprise.inject.Reserve`, CDI 5.0), as `TokenSheriffBffProducer.pendingAuthorizationStore` is.
+  `io.quarkus.arc.DefaultBean` is deprecated for removal; `TokenSheriffClientProducer` still uses it and is
+  moved when it is next changed
 - Use `@QuarkusTest` for CDI context testing
 - Use `@QuarkusIntegrationTest` for packaged app testing
 - HTTPS required for all integration tests
