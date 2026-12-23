@@ -97,7 +97,10 @@ public class BffConfigMapper {
     /** The default of {@link BffRuntimeConfig#PRIVATE_KEY_JWT_ALGORITHM}. */
     public static final String DEFAULT_PRIVATE_KEY_JWT_ALGORITHM = "RS256";
 
-    /** The longest path the extension registers an endpoint under. */
+    /**
+     * The longest configured path: {@link BffRuntimeConfig#ROOT_PATH} and
+     * {@link BffRuntimeConfig#SESSION_INFO_PATH}. An endpoint below the root adds its own fixed segment to it.
+     */
     static final int MAX_PATH_LENGTH = 256;
 
     private static final String SESSION_INFO_SEGMENT = "/session";
