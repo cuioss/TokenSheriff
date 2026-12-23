@@ -148,6 +148,12 @@ claims did not hold.
   token request per browser request. (2) PLAN-10 takes PLAN-20 L3-1 to L3-4 as deliverable 6. (3) ADR-0033's CI mitigation
   is amended, not the suite narrowed: PLAN-10 deliverable 5. Both plans stay unsplit at 6 deliverables: the additions
   are small, touch what the plan already changes, and a split would cost another review and lane run each.
+- 2026-12-24 — **PLAN-21 staged (operator): one follow-up plan that collects the open findings.** PLAN-10 was started without
+  the PLAN-09 defects, so they go there too. It takes every open finding this repository owns: the PLAN-09 defects, the residues of
+  PLAN-01 to PLAN-08, PLAN-11 and PLAN-16 to PLAN-20 that still hold, and the security audit of the session and BFF code, which runs
+  first. New workstream WS-08. Ten deliverables, the cap of the standing rule; unsplit because the operator asked for one plan.
+  Left out: findings other repositories own, limits the operator accepted, and parked features. Info-level findings that need no
+  change stay in the landing records. It depends on PLAN-10.
 - 2026-11-23 — Stage everything now: A, the ADR, B and C (operator). Alternatives considered:
   "A plus the ADR now, B and C after" (recommended at the ask), and "A only". Accepted risk: B and C
   may need re-scoping once the ADR lands; the PLAN-01 annotation records that obligation.
