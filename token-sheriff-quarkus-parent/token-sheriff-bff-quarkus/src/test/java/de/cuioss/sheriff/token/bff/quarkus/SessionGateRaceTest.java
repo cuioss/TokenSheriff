@@ -130,7 +130,7 @@ class SessionGateRaceTest {
                     return method.invoke(fixture.binding, arguments);
                 });
         SessionGate gate = new SessionGate(new ServerSessionCookieBinding(endingAtAccess,
-                ServerSessionCookieBinding.DEFAULT_COOKIE_NAME, SameSite.LAX, fixture.clock),
+                        ServerSessionCookieBinding.DEFAULT_COOKIE_NAME, SameSite.LAX, fixture.clock),
                 _ -> SessionRefreshOutcome.NOT_DUE, fixture.sideTable, false);
 
         assertFalse(gate.admit(cookie).isAdmitted());
