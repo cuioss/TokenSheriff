@@ -102,7 +102,7 @@ class BffMessagesTest {
     class Request {
 
         private static BffRequest withQuery(String rawQuery) {
-            return new BffRequest("GET", null, rawQuery, "192.0.2.1", null, null);
+            return new BffRequest("GET", null, rawQuery, "192.0.2.1", null, null, "");
         }
 
         @ParameterizedTest(name = "{0} -> {1}")
@@ -132,7 +132,7 @@ class BffMessagesTest {
         void shouldReadFormParameter() {
             String token = Generators.letterStrings(20, 40).next() + "." + Generators.letterStrings(20, 40).next();
             BffRequest request = new BffRequest("POST", null, null, "192.0.2.1",
-                    "logout_token=" + URLEncoder.encode(token, StandardCharsets.UTF_8), null);
+                    "logout_token=" + URLEncoder.encode(token, StandardCharsets.UTF_8), null, "");
 
             assertEquals(Optional.of(token), request.formParameter("logout_token"));
             assertEquals(Optional.empty(), request.queryParameter("logout_token"));
@@ -143,7 +143,7 @@ class BffMessagesTest {
                 "SAME-ORIGIN, false", "NIL, false"}, nullValues = "NIL")
         @DisplayName("takes only Sec-Fetch-Site: same-origin as a same-origin request")
         void shouldRecogniseSameOrigin(String fetchSite, boolean expected) {
-            assertEquals(expected, new BffRequest("GET", null, null, "192.0.2.1", null, fetchSite).isSameOrigin());
+            assertEquals(expected, new BffRequest("GET", null, null, "192.0.2.1", null, fetchSite, "").isSameOrigin());
         }
 
         @Test
@@ -152,14 +152,15 @@ class BffMessagesTest {
             String secret = Generators.letterStrings(12, 24).next();
 
             assertEquals("BffRequest[method=POST]",
-                    new BffRequest("POST", secret, secret, "192.0.2.1", secret, null).toString());
+                    new BffRequest("POST", secret, secret, "192.0.2.1", secret, null, "").toString());
         }
 
         @Test
-        @DisplayName("refuses a request without a method or a source key")
+        @DisplayName("refuses a request without a method, a source key or a mount point")
         void shouldRefuseMissingComponents() {
-            assertThrows(NullPointerException.class, () -> new BffRequest(null, null, null, "s", null, null));
-            assertThrows(NullPointerException.class, () -> new BffRequest("GET", null, null, null, null, null));
+            assertThrows(NullPointerException.class, () -> new BffRequest(null, null, null, "s", null, null, ""));
+            assertThrows(NullPointerException.class, () -> new BffRequest("GET", null, null, null, null, null, ""));
+            assertThrows(NullPointerException.class, () -> new BffRequest("GET", null, null, "s", null, null, null));
         }
     }
 

@@ -55,7 +55,10 @@ public final class BffLogMessages {
                 .template("Login completed for issuer '%s'")
                 .build();
 
-        /** Logged when an RP-initiated logout ended; the argument says whether an end-session redirect was built. */
+        /**
+         * Logged when the logout endpoint answered a {@code POST}, also one without a session; the argument
+         * says whether an end-session redirect was built.
+         */
         public static final LogRecord LOGOUT_COMPLETED = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(3)
@@ -130,6 +133,16 @@ public final class BffLogMessages {
                 .identifier(105)
                 .template("Step-up refused: %s")
                 .build();
+
+        /**
+         * Logged when a periodic sweep of expired sessions failed; the argument is the type of the failure.
+         * The next sweep still runs.
+         */
+        public static final LogRecord SWEEP_FAILED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(106)
+                .template("Sweep of expired sessions failed: %s")
+                .build();
     }
 
     /**
@@ -150,7 +163,8 @@ public final class BffLogMessages {
 
         /**
          * Logged when an endpoint ended with a failure no rule of the extension answers; the arguments are
-         * the request's path and the type of the failure.
+         * the configured path of the route — never the path of the request — and the type of the failure,
+         * or the status when the router failed the request without one.
          */
         public static final LogRecord UNEXPECTED_FAILURE = LogRecordModel.builder()
                 .prefix(PREFIX)

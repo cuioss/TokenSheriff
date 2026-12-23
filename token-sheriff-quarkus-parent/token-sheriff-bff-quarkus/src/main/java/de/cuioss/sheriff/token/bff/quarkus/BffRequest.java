@@ -39,10 +39,14 @@ import java.util.Set;
  * @param fetchSite    the value of the {@code Sec-Fetch-Site} header, or {@code null} when the request
  *                     carries none. A browser sets the header itself and a page cannot change it, so it
  *                     tells whether the request was caused by a page of this origin
+ * @param mountPoint   the path the application's routes are mounted under, without a trailing slash —
+ *                     {@code /app} for {@code quarkus.http.root-path=/app}, empty for the root. It is what
+ *                     the server mounted, never what the client sent, and it is prefixed to a path of the
+ *                     extension that a browser is sent to
  * @since 1.0
  */
 public record BffRequest(String method, @Nullable String cookieHeader, @Nullable String rawQuery, String sourceKey,
-@Nullable String body, @Nullable String fetchSite) {
+@Nullable String body, @Nullable String fetchSite, String mountPoint) {
 
     /** The header a browser states the relation of a request's initiator to its target in. */
     public static final String SEC_FETCH_SITE = "Sec-Fetch-Site";
@@ -50,11 +54,12 @@ public record BffRequest(String method, @Nullable String cookieHeader, @Nullable
     private static final String SAME_ORIGIN = "same-origin";
 
     /**
-     * @throws NullPointerException if {@code method} or {@code sourceKey} is {@code null}
+     * @throws NullPointerException if {@code method}, {@code sourceKey} or {@code mountPoint} is {@code null}
      */
     public BffRequest {
         Objects.requireNonNull(method, "method must not be null");
         Objects.requireNonNull(sourceKey, "sourceKey must not be null");
+        Objects.requireNonNull(mountPoint, "mountPoint must not be null");
     }
 
     /**

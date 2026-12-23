@@ -670,8 +670,8 @@ engine against `ProviderStub`, the opt-ins, the wiring, the check at start)
 
 Fixtures that are not test classes: `BffFixture`, the endpoints over the real session and pending-login
 stores with a scripted engine; `ProducedBff`, every bean wired through the producer's own methods;
-`ProviderStub`, an identity provider on the loopback interface that serves the discovery document and,
-when asked to, a pushed-authorization-request endpoint; `LogoutTokens`, signed logout tokens with the
+`ProviderStub`, an identity provider on the loopback interface that serves the discovery document, a
+token endpoint that refuses every request and, when asked to, a pushed-authorization-request endpoint; `LogoutTokens`, signed logout tokens with the
 handler that accepts them; `DelegatingSessions`, a `SessionCookieBinding` that forwards to another and
 lets a test replace one operation; and `FixedInstance`, a CDI `Instance` over given objects.
 
@@ -697,8 +697,9 @@ Package prefix: `de.cuioss.sheriff.token.bff.quarkus`.
 |`TokenSheriffBffProcessorTest` (the build steps as plain methods), `BffExtensionBootTest` (a started
 application: the endpoints under the configured root, the session-info endpoint at its configured path
 with the `401`, the `403` and `no-store` of the view unchanged), `BffExtensionOffBootTest` (the
-extension on the class path but not switched on), `BffConfigRefusalBootTest` (each configuration
-refusal fails the start)
+extension on the class path but not switched on), `BffHttpRootPathBootTest` (the endpoints and the
+`Strict` navigation page under `quarkus.http.root-path`), `BffConfigRefusalBootTest` (each
+configuration refusal fails the start)
 |===
 
 Fixture that is not a test class: `BffBootSupport`, the application the boot tests share and the

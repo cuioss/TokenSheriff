@@ -46,6 +46,12 @@ final class ProviderStub implements AutoCloseable {
     /** The {@code DPoP} header of every pushed authorization request that carried one. */
     final List<String> dpopProofs = new CopyOnWriteArrayList<>();
 
+    /** The decoded form parameters of every request to the token endpoint, which refuses each. */
+    final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
+
+    /** The {@code DPoP} header of every request to the token endpoint that carried one. */
+    final List<String> tokenProofs = new CopyOnWriteArrayList<>();
+
     private final HttpServer server;
 
     /**
@@ -69,6 +75,14 @@ final class ProviderStub implements AutoCloseable {
                 dpopProofs.add(proof);
             }
             respond(exchange, 201, "{\"request_uri\":\"" + REQUEST_URI + "\",\"expires_in\":60}");
+        });
+        server.createContext("/token", exchange -> {
+            tokenRequests.add(form(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+            String proof = exchange.getRequestHeaders().getFirst("DPoP");
+            if (proof != null) {
+                tokenProofs.add(proof);
+            }
+            respond(exchange, 400, "{\"error\":\"invalid_grant\"}");
         });
         server.start();
     }

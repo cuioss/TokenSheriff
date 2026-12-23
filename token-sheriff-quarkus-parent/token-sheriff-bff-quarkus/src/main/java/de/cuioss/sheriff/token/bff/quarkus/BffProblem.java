@@ -97,8 +97,24 @@ enum BffProblem {
 
     BffProblem(int status, String slug, String title, String detail) {
         this.status = status;
-        this.body = "{\"type\":\"" + TYPE_BASE + slug + "\",\"title\":\"" + title + "\",\"status\":" + status
+        this.body = document(status, slug, title, detail);
+    }
+
+    private static String document(int status, String slug, String title, String detail) {
+        return "{\"type\":\"" + TYPE_BASE + slug + "\",\"title\":\"" + title + "\",\"status\":" + status
                 + ",\"detail\":\"" + detail + "\"}";
+    }
+
+    /**
+     * The answer to a request the router refused before an endpoint saw it, such as a body over the limit
+     * ({@code 413}).
+     *
+     * @param status the client-error status the router raised
+     * @return a response builder with that status and a problem document for it
+     */
+    static BffResponse.Builder routerRefusal(int status) {
+        return BffResponse.status(status).header(REFERRER_POLICY, NO_REFERRER).body(PROBLEM_JSON,
+                document(status, "request-refused", "Request refused", "The request was not accepted."));
     }
 
     /** @return the HTTP status of the refusal */

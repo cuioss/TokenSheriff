@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.bff.quarkus;
 
 import de.cuioss.sheriff.token.bff.quarkus.BffLogMessages.ERROR;
 import de.cuioss.sheriff.token.bff.quarkus.BffLogMessages.INFO;
+import de.cuioss.sheriff.token.bff.quarkus.BffLogMessages.WARN;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings;
 import de.cuioss.tools.logging.CuiLogger;
 import io.vertx.core.Vertx;
@@ -112,9 +113,23 @@ final class BffRoutes {
      */
     static long scheduleSweep(Vertx vertx, Runnable sweep, Duration interval) {
         return vertx.setPeriodic(interval.toMillis(), _ -> vertx.executeBlocking(() -> {
-            sweep.run();
+            runSweep(sweep);
             return null;
         }, false));
+    }
+
+    /**
+     * Runs one sweep. A sweep that fails is logged and the next one still runs: without the message a sweep
+     * that fails every time would go unseen while expired sessions pile up.
+     *
+     * @param sweep the sweep
+     */
+    static void runSweep(Runnable sweep) {
+        try {
+            sweep.run();
+        } catch (RuntimeException e) {
+            LOGGER.warn(WARN.SWEEP_FAILED, e.getClass().getSimpleName());
+        }
     }
 
     private static void serve(Route route, Function<BffRequest, BffResponse> endpoint) {
@@ -129,7 +144,16 @@ final class BffRoutes {
         SocketAddress remote = request.remoteAddress();
         return new BffRequest(request.method().name(), cookies.isEmpty() ? null : String.join("; ", cookies),
                 request.query(), SourceKeys.of(remote == null ? null : remote.hostAddress()),
-                context.body().asString(), request.getHeader(BffRequest.SEC_FETCH_SITE));
+                context.body().asString(), request.getHeader(BffRequest.SEC_FETCH_SITE), mountPoint(context));
+    }
+
+    /** Quarkus mounts the application's routes under {@code quarkus.http.root-path} when that is not the root. */
+    private static String mountPoint(RoutingContext context) {
+        String mountPoint = context.mountPoint();
+        if (mountPoint == null) {
+            return "";
+        }
+        return mountPoint.endsWith("/") ? mountPoint.substring(0, mountPoint.length() - 1) : mountPoint;
     }
 
     private static void write(RoutingContext context, BffResponse response) {
@@ -143,11 +167,11 @@ final class BffRoutes {
         }
     }
 
-    /** A client error the router raised keeps its status; everything else is a 500 problem. */
+    /** A client error the router raised keeps its status, with a problem body; everything else is a 500 problem. */
     private static void fail(RoutingContext context) {
         int status = context.statusCode();
         if (status >= CLIENT_ERROR && status < SERVER_ERROR) {
-            write(context, BffResponse.status(status).build());
+            write(context, BffProblem.routerRefusal(status).build());
             return;
         }
         Throwable failure = context.failure();

@@ -42,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BffEndpointsLoginStartTest {
 
     private static BffRequest from(String source) {
-        return new BffRequest("GET", null, null, source, null, null);
+        return new BffRequest("GET", null, null, source, null, null, "");
     }
 
     @Test

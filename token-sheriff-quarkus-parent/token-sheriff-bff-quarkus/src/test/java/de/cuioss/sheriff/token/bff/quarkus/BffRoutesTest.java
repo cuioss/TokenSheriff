@@ -43,6 +43,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -235,7 +236,42 @@ class BffRoutesTest {
                 () -> assertEquals(200, accepted.statusCode()),
                 () -> assertEquals(400, refused.statusCode()),
                 () -> assertEquals(413, oversized.statusCode()),
+                () -> assertEquals(List.of("application/problem+json"), oversized.headers().allValues("Content-Type")),
+                () -> assertEquals("{\"type\":\"https://cuioss.github.io/TokenSheriff/problems/request-refused\","
+                        + "\"title\":\"Request refused\",\"status\":413,"
+                        + "\"detail\":\"The request was not accepted.\"}", oversized.body()),
                 () -> assertEquals(List.of("no-store"), oversized.headers().allValues("Cache-Control")));
+    }
+
+    @Test
+    @DisplayName("hands the path the routes are mounted under to the endpoint: the Strict page names it")
+    void shouldHandMountPointOn() throws Exception {
+        BffFixture fixture = new BffFixture(allOn(Map.of(BffRuntimeConfig.SESSION_COOKIE_SAME_SITE, "strict")));
+        Router bff = Router.router(vertx);
+        new BffRoutes(fixture.settings, fixture.endpoints).register(bff);
+        Router main = Router.router(vertx);
+        main.route("/app/*").subRouter(bff);
+        server = vertx.createHttpServer().requestHandler(main).listen(0, "127.0.0.1")
+                .toCompletionStage().toCompletableFuture().get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+
+        HttpResponse<String> page = send(request("/app/auth/callback?code=c2&state=s2"));
+
+        assertEquals(200, page.statusCode());
+        assertTrue(page.body().contains("url=/app/auth/step-up/return?code=c2&amp;state=s2\""), page.body());
+    }
+
+    @Test
+    @DisplayName("logs a sweep that fails by the type of its failure, and does not pass the failure on")
+    void shouldLogFailedSweep() {
+        Runnable failing = () -> {
+            throw new IllegalStateException("store-detail");
+        };
+
+        assertDoesNotThrow(() -> BffRoutes.runSweep(failing));
+
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                "TokenSheriffBff-106: Sweep of expired sessions failed: IllegalStateException");
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "store-detail");
     }
 
     @Test

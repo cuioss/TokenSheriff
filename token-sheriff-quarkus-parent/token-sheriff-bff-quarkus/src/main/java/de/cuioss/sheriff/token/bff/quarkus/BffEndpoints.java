@@ -184,8 +184,11 @@ public final class BffEndpoints {
      * @param request the request the identity provider redirected the browser to
      * @return for a login {@code 302} to the return address, or the navigation page with
      *         {@code SameSite=Strict}, with the session cookie set and the pending-login cookie cleared;
-     *         {@code 400} for a callback without the pending-login cookie of its login and for a refused
-     *         one; {@code 502} and {@code 503} as {@link #login} answers them
+     *         {@code 400} for a refused one, and for a callback without the pending-login cookie of its
+     *         login while the step-up is off; {@code 502} and {@code 503} as {@link #login} answers them.
+     *         With the step-up on, a callback that belongs to no pending login is taken as a step-up's
+     *         return and answered as {@link #stepUpReturn} answers it — with {@code SameSite=Strict} by the
+     *         navigation page that sends the browser there
      */
     public BffResponse callback(BffRequest request) {
         Optional<CallbackParameters> parsed = parameters(request);
@@ -202,7 +205,8 @@ public final class BffEndpoints {
         if (parts.stepUp() != null && parameters.state() != null) {
             // A Strict session cookie is not on this request: the page makes the browser ask again, same-site.
             return settings.navigatesByPage()
-                    ? navigationPage(settings.paths().stepUpReturn() + "?" + request.rawQuery(), List.of())
+                    ? navigationPage(request.mountPoint() + settings.paths().stepUpReturn() + "?" + request.rawQuery(),
+                            List.of())
                     : completeStepUp(request, parameters);
         }
         // The pending-login cookie is left alone: a forged callback must not end a login in progress.

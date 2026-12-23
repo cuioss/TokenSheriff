@@ -141,6 +141,18 @@ class BffEndpointPartsTest {
         }
 
         @Test
+        @DisplayName("reads a store's reference that holds dots: the three fields after it are counted from the end")
+        void shouldReadReferenceWithDots() {
+            PendingLoginCookie read = PendingLoginCookie.read("__Host-sheriff-login=ref.v1.x.b.d.L2FwcA").orElseThrow();
+
+            assertAll(
+                    () -> assertEquals("ref.v1.x", read.reference()),
+                    () -> assertEquals("b", read.binding()),
+                    () -> assertEquals("d", read.stateDigest()),
+                    () -> assertEquals("/app", read.returnAddress()));
+        }
+
+        @Test
         @DisplayName("replaces a foreign return address when it is written and when it is read")
         void shouldCheckReturnAddressBothWays() {
             String written = pairOf(cookie("s", "https://evil.example/").setCookieHeader(Duration.ofMinutes(1)));
@@ -152,7 +164,7 @@ class BffEndpointPartsTest {
 
         @ParameterizedTest(name = "{0}")
         @ValueSource(strings = {"other=1", "__Host-sheriff-login=", "__Host-sheriff-login=a.b.c",
-                "__Host-sheriff-login=a.b.c.d.e", "__Host-sheriff-login=.b.c.Lw", "__Host-sheriff-login=a..c.Lw",
+                "__Host-sheriff-login=.b.c.Lw", "__Host-sheriff-login=a..c.Lw",
                 "__Host-sheriff-login=a.b..Lw", "__Host-sheriff-login=a.b.c.!!!",
                 "__Host-sheriff-login=a.b.c.Lw; __Host-sheriff-login=a.b.c.Lw", "=x", "novalue"})
         @DisplayName("reads nothing from a cookie header that carries no single well-formed cookie")
@@ -268,8 +280,10 @@ class BffEndpointPartsTest {
             Map<String, Object> claims = claims();
             claims.put(name, value);
 
+            List<String> noGroups = List.of();
+
             IllegalStateException failure = assertThrows(IllegalStateException.class,
-                    () -> LoginRecords.from(claims, List.of()));
+                    () -> LoginRecords.from(claims, noGroups));
 
             assertTrue(failure.getMessage().contains("'" + name + "'"), failure.getMessage());
             assertFalse(failure.getMessage().contains("yesterday"),

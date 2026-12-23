@@ -44,6 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
@@ -262,6 +263,22 @@ class TokenSheriffBffProducerTest {
         }
 
         @Test
+        @DisplayName("proves possession of the DPoP key to the token endpoint when DPoP is switched on")
+        void shouldSendDpopProofToTokenEndpoint() {
+            ProducedBff bff = new ProducedBff(provider(false).issuer(), Map.of(BffRuntimeConfig.DPOP_ENABLED, "true"));
+            FlowContext context = bff.engine.authorize().context();
+            CallbackParameters parameters = CallbackParameters.parse("code=c1&state=" + context.state());
+
+            assertThrows(TokenSheriffException.class, () -> bff.engine.redeem(context, parameters));
+
+            assertFalse(provider.tokenProofs.isEmpty(), "the token request carries a DPoP header");
+            String header = new String(Base64.getUrlDecoder().decode(provider.tokenProofs.getFirst().split("\\.")[0]),
+                    StandardCharsets.UTF_8);
+            assertTrue(header.contains("\"typ\":\"dpop+jwt\""), header);
+            assertTrue(header.contains("\"alg\":\"ES256\""), header);
+        }
+
+        @Test
         @DisplayName("authenticates with a signed assertion when the client uses private_key_jwt")
         void shouldAuthenticateWithPrivateKeyJwt() throws Exception {
             ProducedBff bff = new ProducedBff(provider(true).issuer(), privateKeyJwt(keyFile()));
@@ -379,6 +396,12 @@ class TokenSheriffBffProducerTest {
             CallbackParameters parameters = CallbackParameters.parse("code=c1&state=" + context.state());
 
             assertThrows(TokenSheriffException.class, () -> bff.engine.redeem(context, parameters));
+
+            Map<String, String> tokenRequest = provider.tokenRequests.getFirst();
+            assertAll(
+                    () -> assertEquals("c1", tokenRequest.get("code")),
+                    () -> assertNotNull(tokenRequest.get("code_verifier"), "the PKCE verifier of the S256 challenge"),
+                    () -> assertTrue(provider.tokenProofs.isEmpty(), "no DPoP proof without the opt-in"));
         }
     }
 

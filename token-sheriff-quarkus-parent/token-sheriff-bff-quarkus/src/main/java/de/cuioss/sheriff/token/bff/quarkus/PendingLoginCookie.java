@@ -49,6 +49,9 @@ import java.util.Optional;
  * </ul>
  * The cookie is not signed: the store accepts a reference only with its binding, and every other field is
  * checked on use. Nothing in it is a credential of the identity provider.
+ * <p>
+ * A browser holds one such cookie: a login started in a second tab replaces the cookie of the first, whose
+ * callback is then refused and has to be started again.
  *
  * @param reference     the pending-login store's reference
  * @param binding       the browser-binding value
@@ -68,7 +71,6 @@ record PendingLoginCookie(String reference, String binding, String stateDigest, 
     static final int MAX_VALUE_LENGTH = 2_048;
 
     private static final int BINDING_BYTES = 32;
-    private static final int FIELDS = 4;
     private static final String SEPARATOR = ".";
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
@@ -134,14 +136,17 @@ record PendingLoginCookie(String reference, String binding, String stateDigest, 
         if (value.length() > MAX_VALUE_LENGTH) {
             return Optional.empty();
         }
-        String[] fields = value.split("\\.", -1);
-        if (fields.length != FIELDS || fields[0].isEmpty() || fields[1].isEmpty() || fields[2].isEmpty()) {
+        // Split from the right: the last three fields are base64url and hold no dot, a store's reference may.
+        int third = value.lastIndexOf(SEPARATOR);
+        int second = value.lastIndexOf(SEPARATOR, third - 1);
+        int first = value.lastIndexOf(SEPARATOR, second - 1);
+        if (first <= 0 || second - first == 1 || third - second == 1) {
             return Optional.empty();
         }
         try {
-            String returnAddress = new String(DECODER.decode(fields[3]), StandardCharsets.UTF_8);
-            return Optional.of(new PendingLoginCookie(fields[0], fields[1], fields[2],
-                    ReturnAddresses.checked(returnAddress)));
+            String returnAddress = new String(DECODER.decode(value.substring(third + 1)), StandardCharsets.UTF_8);
+            return Optional.of(new PendingLoginCookie(value.substring(0, first), value.substring(first + 1, second),
+                    value.substring(second + 1, third), ReturnAddresses.checked(returnAddress)));
         } catch (IllegalArgumentException _) {
             return Optional.empty();
         }

@@ -93,7 +93,7 @@ class BffEndpointsStepUpTest {
             String session = fixture.login();
 
             BffResponse response = fixture.endpoints.stepUp(
-                    new BffRequest("GET", session, START, BffFixture.SOURCE, null, fetchSite));
+                    new BffRequest("GET", session, START, BffFixture.SOURCE, null, fetchSite, ""));
 
             assertAll(
                     () -> assertEquals(403, response.status()),
@@ -353,6 +353,20 @@ class BffEndpointsStepUpTest {
                             "the page redeems nothing: the request it answers carries no Strict cookie"),
                     () -> assertEquals(302, completed.status()),
                     () -> assertEquals(List.of("/app/sign"), completed.headerValues(BffResponse.LOCATION)));
+        }
+
+        @Test
+        @DisplayName("the page names the return endpoint below the path the application is mounted under")
+        void shouldPrefixMountPointOnNavigationPage() {
+            BffFixture fixture = new BffFixture(STRICT);
+            String query = "code=c2&state=s2";
+
+            BffResponse page = fixture.endpoints.callback(
+                    new BffRequest("GET", null, query, BffFixture.SOURCE, null, null, "/app"));
+
+            String body = page.body();
+            assertNotNull(body);
+            assertTrue(body.contains("content=\"0;url=/app/auth/step-up/return?code=c2&amp;state=s2\""), body);
         }
 
         @Test

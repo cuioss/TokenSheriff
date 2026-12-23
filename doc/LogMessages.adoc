@@ -283,15 +283,15 @@ This section documents log messages specific to the BFF extension (token-sheriff
 [cols="1,1,2,2", options="header"]
 |===
 |ID |Component |Message |Description
-|TokenSheriffBff-1 |ROUTES |BFF endpoints registered under '%s', session-info at '%s', session cookie SameSite=%s |Logged once at start, when the extension is switched on and has registered its routes. The arguments are the configured root path, the configured path of the session-info endpoint, and the `SameSite` value of the session cookie (`Lax` or `Strict`)
+|TokenSheriffBff-1 |ROUTES |BFF endpoints registered under '%s', session-info at '%s', session cookie SameSite=%s |Logged once at start, when the extension is switched on and has registered its routes. The arguments are the configured root path, the configured path of the session-info endpoint, and the `SameSite` value of the session cookie (`LAX` or `STRICT`). The paths are those of the configuration: an application under `quarkus.http.root-path` serves them below that path
 |TokenSheriffBff-2 |ENDPOINTS |Login completed for issuer '%s' |Logged when the callback redeemed the authorization code and a session was created. The argument is the issuer of the ID token
-|TokenSheriffBff-3 |ENDPOINTS |Logout completed, end-session redirect built: %s |Logged when the logout endpoint ended a session. The argument is `true` when the identity provider publishes an end-session endpoint and the answer carries the address to navigate to, `false` when the answer is `204`
+|TokenSheriffBff-3 |ENDPOINTS |Logout completed, end-session redirect built: %s |Logged when the logout endpoint answered a `POST`: the session of the request has ended. It is also logged for a `POST` that carried no session, which is answered `204` like one whose provider publishes no end-session endpoint. The argument is `true` when the answer carries the address of the provider's end-session endpoint to navigate to, `false` when the answer is `204`
 |TokenSheriffBff-4 |ENDPOINTS |Back-channel logout ended %s session(s) |Logged when a back-channel logout token was accepted. The argument is the number of sessions it ended, which is `0` when the token named no live session
 |TokenSheriffBff-5 |ENDPOINTS |Step-up completed |Logged when the result of a step-up was verified and written into its session
 |TokenSheriffBff_Q_D-1 |DEPLOYMENT |Token-Sheriff BFF feature registered |Logged at build time, when the build step of the extension registers its feature
 |===
 
-=== BFF WARN Level (100-105)
+=== BFF WARN Level (100-106)
 
 [cols="1,1,2,2", options="header"]
 |===
@@ -302,6 +302,7 @@ This section documents log messages specific to the BFF extension (token-sheriff
 |TokenSheriffBff-103 |ENDPOINTS |Back-channel logout token refused by check %s |Logged when the back-channel logout endpoint refused a logout token, which is answered `400`. The argument is the name of the check the token failed, or `unknown`
 |TokenSheriffBff-104 |ENDPOINTS |Logout ended the session locally only, nothing revoked: %s |Logged when the metadata of the identity provider was not available at a logout: the session has ended and its cookie is cleared, but no token was revoked at the provider and no end-session redirect was built. The argument is the class name of the failure
 |TokenSheriffBff-105 |ENDPOINTS |Step-up refused: %s |Logged when a step-up was not started or not completed: the start is not a same-origin request (`Sec-Fetch-Site`), the challenge names neither `acr_values` nor `max_age`, the return repeats a parameter or cannot be decoded, no started step-up of the session matches it, or the exchange or its result was refused — a result that does not satisfy the challenge among them. The argument is a fixed reason or the class name of the refusal. A request without a session, and a step-up that another write to its session superseded, are answered without this message
+|TokenSheriffBff-106 |ROUTES |Sweep of expired sessions failed: %s |Logged when the periodic sweep that removes expired sessions from the session store failed. The next sweep still runs; a message that repeats every minute means expired sessions are not removed. The argument is the class name of the failure
 |===
 
 === BFF ERROR Level (200-201)
@@ -310,5 +311,5 @@ This section documents log messages specific to the BFF extension (token-sheriff
 |===
 |ID |Component |Message |Description
 |TokenSheriffBff-200 |ENDPOINTS |Logout failed while the session's tokens were cleared: %s |Logged when a logout ended the session but could not clear its tokens, which is answered `500` with the session cookie cleared. The argument is the class name of the failure
-|TokenSheriffBff-201 |ROUTES |Request to '%s' failed unexpectedly: %s |Logged when an endpoint ended with a failure no rule of the extension answers, which is answered `500` with a problem body. The first argument is the configured path of the route, never the path of the request; the second is the class name of the failure
+|TokenSheriffBff-201 |ROUTES |Request to '%s' failed unexpectedly: %s |Logged when an endpoint ended with a failure no rule of the extension answers, which is answered `500` with a problem body. The first argument is the configured path of the route, never the path of the request; the second is the class name of the failure, or `status` with the status code when the router failed the request without one
 |===

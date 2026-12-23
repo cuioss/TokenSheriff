@@ -112,6 +112,24 @@ class BffConfigRefusalBootTest {
     }
 
     @Nested
+    @DisplayName("A list key written element by element while the extension is not switched on")
+    class IndexedKeyWhileOff {
+
+        @RegisterExtension
+        static final QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
+                .withEmptyApplication()
+                .overrideConfigKey(BffRuntimeConfig.SESSION_INFO_ALLOWED_CLAIMS + "[0]", "email")
+                .assertException(thrown -> BffBootSupport.assertRefusedNaming(thrown,
+                        "'" + BffRuntimeConfig.SESSION_INFO_ALLOWED_CLAIMS + "' is set"));
+
+        @Test
+        @DisplayName("fails the start, naming the key")
+        void shouldFailStart() {
+            shouldNotHaveStarted();
+        }
+    }
+
+    @Nested
     @DisplayName("A key of the extension while the extension is not switched on")
     class KeyWhileOff {
 

@@ -322,6 +322,18 @@ class BffConfigMapperTest {
             assertTrue(failure.getMessage().contains(BffRuntimeConfig.ENABLED), failure.getMessage());
         }
 
+        @Test
+        @DisplayName("refuses a list key written element by element while the extension is not switched on")
+        void shouldRefuseIndexedKeyWhileOff() {
+            Config config = config(Map.of(BffRuntimeConfig.SESSION_INFO_ALLOWED_CLAIMS + "[0]", "email"));
+
+            IllegalStateException failure = assertThrows(IllegalStateException.class,
+                    () -> BffConfigMapper.validate(config));
+
+            assertTrue(failure.getMessage().contains("'" + BffRuntimeConfig.SESSION_INFO_ALLOWED_CLAIMS + "' is set"),
+                    failure.getMessage());
+        }
+
         static Stream<Arguments> keysOfAbsentFeatures() {
             return Stream.of(
                     Arguments.of(BffRuntimeConfig.STEP_UP_LIFETIME, "PT3M", BffRuntimeConfig.STEP_UP_ENABLED),

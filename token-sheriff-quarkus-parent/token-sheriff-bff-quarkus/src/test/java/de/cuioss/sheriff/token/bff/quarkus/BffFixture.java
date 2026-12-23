@@ -144,16 +144,16 @@ final class BffFixture {
     }
 
     static BffRequest get(@Nullable String cookieHeader, @Nullable String rawQuery) {
-        return new BffRequest("GET", cookieHeader, rawQuery, SOURCE, null, null);
+        return new BffRequest("GET", cookieHeader, rawQuery, SOURCE, null, null, "");
     }
 
     /** A {@code GET} a page of this origin caused. */
     static BffRequest sameOriginGet(@Nullable String cookieHeader, @Nullable String rawQuery) {
-        return new BffRequest("GET", cookieHeader, rawQuery, SOURCE, null, "same-origin");
+        return new BffRequest("GET", cookieHeader, rawQuery, SOURCE, null, "same-origin", "");
     }
 
     static BffRequest post(@Nullable String cookieHeader, @Nullable String body) {
-        return new BffRequest("POST", cookieHeader, null, SOURCE, body, null);
+        return new BffRequest("POST", cookieHeader, null, SOURCE, body, null, "");
     }
 
     /** The {@code name=value} pair of the one cookie named {@code name} a response sets. */

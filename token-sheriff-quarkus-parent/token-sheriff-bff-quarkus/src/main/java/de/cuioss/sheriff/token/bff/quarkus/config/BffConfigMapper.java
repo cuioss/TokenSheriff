@@ -103,6 +103,7 @@ public class BffConfigMapper {
     private static final String SESSION_INFO_SEGMENT = "/session";
     private static final String HOST_PREFIX = "__Host-";
     private static final String BFF = "Token-Sheriff BFF property '";
+    private static final String NOT_TRUE = "' is not true";
 
     /** One or more segments of unreserved characters, each led by a slash; no trailing slash. */
     private static final Pattern PATH = Pattern.compile("(/[A-Za-z0-9._~-]+)+");
@@ -132,7 +133,7 @@ public class BffConfigMapper {
         refuseUnknownKeys(config);
         if (!isEnabled(config)) {
             refuseKeysWithout(config, without(BffRuntimeConfig.KNOWN_KEYS, BffRuntimeConfig.ENABLED),
-                    BffRuntimeConfig.ENABLED + "' is not true");
+                    BffRuntimeConfig.ENABLED + NOT_TRUE);
             return;
         }
         map(config);
@@ -151,11 +152,11 @@ public class BffConfigMapper {
         boolean backChannel = flag(config, BffRuntimeConfig.BACK_CHANNEL_LOGOUT_ENABLED);
         boolean privateKeyJwt = client.getAuthMethod() == ClientAuthMethod.PRIVATE_KEY_JWT;
         if (!stepUp) {
-            refuseKeysWithout(config, BffRuntimeConfig.STEP_UP_KEYS, BffRuntimeConfig.STEP_UP_ENABLED + "' is not true");
+            refuseKeysWithout(config, BffRuntimeConfig.STEP_UP_KEYS, BffRuntimeConfig.STEP_UP_ENABLED + NOT_TRUE);
         }
         if (!backChannel) {
             refuseKeysWithout(config, BffRuntimeConfig.BACK_CHANNEL_LOGOUT_KEYS,
-                    BffRuntimeConfig.BACK_CHANNEL_LOGOUT_ENABLED + "' is not true");
+                    BffRuntimeConfig.BACK_CHANNEL_LOGOUT_ENABLED + NOT_TRUE);
         }
         if (!privateKeyJwt) {
             refuseKeysWithout(config, BffRuntimeConfig.PRIVATE_KEY_JWT_KEYS,
@@ -186,11 +187,23 @@ public class BffConfigMapper {
     }
 
     private static void refuseKeysWithout(Config config, Set<String> keys, String missingSwitch) {
-        for (String key : new TreeSet<>(keys)) {
+        Set<String> present = new TreeSet<>();
+        for (String key : keys) {
             if (config.getOptionalValue(key, String.class).isPresent()) {
-                throw new IllegalStateException(BFF + key + "' is set but '" + missingSwitch
-                        + ", so it would be ignored. Switch the feature on, or remove '" + key + "'.");
+                present.add(key);
             }
+        }
+        // A list written element by element, as YAML writes it, has no value under the plain key.
+        for (String name : config.getPropertyNames()) {
+            String key = INDEX_SUFFIX.matcher(name).replaceFirst("");
+            if (!key.equals(name) && keys.contains(key)) {
+                present.add(key);
+            }
+        }
+        if (!present.isEmpty()) {
+            String key = present.iterator().next();
+            throw new IllegalStateException(BFF + key + "' is set but '" + missingSwitch
+                    + ", so it would be ignored. Switch the feature on, or remove '" + key + "'.");
         }
     }
 
