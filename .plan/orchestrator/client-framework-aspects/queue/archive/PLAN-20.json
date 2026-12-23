@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-20",
+  "slug": "session-and-script-cleanup",
+  "workstream": "WS-07",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "20-session-and-script-cleanup",
+  "pr": "#1030",
+  "landing": "landings/PLAN-20.md",
+  "seq": 20
+}

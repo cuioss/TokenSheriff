@@ -84,9 +84,13 @@ behaviour defects and one wrong Javadoc.
 ## Claim Labels
 
 - OBSERVED: `start-integration-container.sh` gives write access only to the retry-probe log directory, prefers a `token-sheriff-integration-tests:jfr` image over `distroless` overwriting `DOCKER_IMAGE_TAG`, and exports `LOG_TARGET_DIR` unconditionally; the application images run as `USER nonroot` and `USER 1001` — script and Dockerfiles read 2026-12-22. The resulting runtime failures were reported by an audit session and not re-run.
+  - verdict: corroborated | checked_at: e32fb276 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: script lines 33-44, 73, 123 and both USER lines
 - OBSERVED: `token-sheriff-session` has no `README.adoc` and no `doc/` folder; the other three modules have both — directory listing 2026-12-22.
+  - verdict: corroborated | checked_at: e32fb276 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: token-sheriff-session holds only pom.xml and src
 - OBSERVED: `SessionStepUp` refuses only a negative `max_age`, and `StepUpResultVerifier`'s default constructor has a zero clock skew and compares the age at completion — `SessionStepUp.java:321`, `StepUpResultVerifier.java:108,257` at `aab711a7`.
+  - verdict: corroborated | checked_at: e32fb276 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: SessionStepUp 322 and StepUpResultVerifier 107-109, 256-260
 - OBSERVED: `SessionRefreshCoordinator` answers `GONE` when the token read is empty and the handle no longer resolves — `SessionRefreshCoordinator.java:260-263` at `aab711a7`; the class Javadoc of `ServerSessionBinding` (line 65) omits the grant written by `storeOrEnd`.
+  - verdict: corroborated | checked_at: e32fb276 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: SessionRefreshCoordinator 260-263 and ServerSessionBinding 65
 
 ## Expected Surface
 

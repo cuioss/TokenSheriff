@@ -16,7 +16,7 @@ beside the BFF workstream and closes when its one plan has landed.
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-20-session-and-script-cleanup | running | module docs, start script, `max_age=0`, `GONE` after a step-up |
+| PLAN-20-session-and-script-cleanup | shipped (#1030) | module docs, start script, `max_age=0`, `GONE` after a step-up |
 
 ## Sequencing and Surface Notes
 

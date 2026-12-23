@@ -480,3 +480,24 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
 - **Compare-and-set persist** (carried over from `api-sheriff-seams` history item 8): API Sheriff's
   refresh persist checks presence only. SESSION-3 `persist` must decide whether it compares and sets.
   Re-check at PLAN-05 outline.
+
+## Start-script defects and PLAN-07 L3-1 to L3-3 (fixed by PLAN-20, retired 2026-12-23)
+
+- **Integration containers cannot write their logs or JFR recordings into `target/`** (2026-12-22, `prompt-audit-001`,
+  layer 3). `scripts/start-integration-container.sh` in `token-sheriff-quarkus-integration-tests` gives only the
+  retry-probe directory `chmod a+rwx`; `target/` and `target/jfr-output` get none (script read 2026-12-22). The audit
+  session saw the distroless app write no `target/quarkus.log` and the JFR app restart in a loop, so
+  `verify -Pbenchmark-jfr` fails; neither was re-run here, and CI is unchecked. **In PLAN-20 deliverable 2** (operator, 2026-12-23). No integration test reads the main app log, only the retry-probe log.
+- **The start script prefers a leftover `:jfr` image for every later start** (2026-12-22, `prompt-audit-002`, layer 3).
+  Confirmed by reading `start-integration-container.sh`: a `token-sheriff-integration-tests:jfr` image wins over
+  `:distroless` and overwrites `DOCKER_IMAGE_TAG`. No such image existed on this machine on 2026-12-22. **In PLAN-20
+  deliverable 2** (operator, 2026-12-23).
+- **The start script overwrites the caller's `LOG_TARGET_DIR`** (2026-12-22, seen while specifying PLAN-10 deliverable 6,
+  layer 3). `start-integration-container.sh` exports `LOG_TARGET_DIR="${PROJECT_DIR}/target"` unconditionally, so the
+  `${wrk.results.dir}` that `benchmarking/benchmark-integration-wrk/pom.xml` passes has no effect. Read, not run.
+  **In PLAN-20 deliverable 2** (operator, 2026-12-23).
+- **PLAN-07 layer-3 minors** (2026-12-23, `landings/PLAN-07.md` L3-1 to L3-4). L3-1 to L3-3 are in PLAN-20
+  (operator); L3-4 is not planned. L3-1: a `max_age=0` challenge is accepted, but the default verifier has zero skew, so the re-authentication is
+  refused as stale once `auth_time` is a second old. L3-2: `refreshIfDue` answers `GONE` for a session that lives under
+  the handle a concurrent step-up issued. L3-3: stale `ServerSessionBinding` Javadoc on where grants are written. L3-4:
+  the step-up store's time never goes back after a forward clock jump.
