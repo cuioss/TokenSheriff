@@ -112,6 +112,12 @@ worktree from one call to the next.
   the Bash timeout of 600000 ends it first: give it `--timeout 540` there.
 - Read `status`, `errors` and `log_file` of every result. The answer of `build_server wait` holds no test count: it
   is at the end of the log `log_file` names.
+- The integration stack is one per machine (`AGENTS.md`, _One integration stack per machine_). Before a build with
+  `-Pintegration-tests` or `-Pjfr`, and before a start of the stack by hand, look for a Maven process of another
+  worktree with one of these profiles (`ps`) and for containers of the project (`docker ps`). When another session
+  builds there, write to it (`SendMessage`) and take turns: say when you start, how long you need the stack and when
+  it is free again. A pause of some seconds between two of your builds reads as "free" to a session that only watches
+  the processes. Stop a build of your own before its `clean` removes a stack another session is running.
 
 ## Rules
 
@@ -180,6 +186,10 @@ worktree from one call to the next.
      review; after three tries, ask the user.
    - A required reviewer that refuses the size: split the pull request (Setup 1). An optional one that refuses it
      (Sourcery, by changed lines) is named in the landing and is no reason to split.
+   - Fix the findings of one review round in one commit and run gate 1 once for it. Where the fix is in a file only
+     the integration-test command exercises, as a script of the integration module is, every commit costs a run of
+     that command and the machine's one stack for about 15 minutes, and a run with the `jfr` profile when the script
+     treats that image differently.
 5. At the final head, with all checks green:
    - `runbook_lane review-gate --pr-number <N> --required-reviewer <bot>` (once per required bot, one `--disposition`
      per review-body finding) reports `merge_allowed: true`.
