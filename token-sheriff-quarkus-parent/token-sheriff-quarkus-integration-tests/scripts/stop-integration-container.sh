@@ -38,9 +38,12 @@ if [[ -n "$COMPOSE_OVERRIDE" ]]; then
     COMPOSE_CMD+=("-f" "$COMPOSE_OVERRIDE")
 fi
 
-# Stop and remove containers
+# Stop and remove containers. Every compose profile is selected for it: `down` stops the services of the
+# selected profiles only, and a stop that names none would leave the retry probe and the multi-IDP
+# providers running after the run that started them. The image cleanup below keeps the plain command, so
+# it removes the same images as before and not those of the profile-only services.
 echo "Stopping Docker containers ($MODE mode)..."
-"${COMPOSE_CMD[@]}" down
+"${COMPOSE_CMD[@]}" --profile "*" down
 
 # Optional: Clean up images and volumes
 if [ "$1" = "--clean" ]; then
@@ -51,9 +54,9 @@ fi
 echo "JWT Integration Tests stopped successfully"
 
 # Show final status
-if "${COMPOSE_CMD[@]}" ps | grep -q "Up"; then
+if "${COMPOSE_CMD[@]}" --profile "*" ps | grep -q "Up"; then
     echo "Warning: Some containers are still running:"
-    "${COMPOSE_CMD[@]}" ps
+    "${COMPOSE_CMD[@]}" --profile "*" ps
 else
     echo "All containers are stopped"
 fi

@@ -1,0 +1,189 @@
+= Token-Sheriff Session
+:toc: left
+:toclevels: 3
+:source-highlighter: highlight.js
+:toc-title: Table of Contents
+:sectnums:
+
+Opt-in, framework-neutral *session* layer above the client engine (`token-sheriff-client`). It keeps
+one server-side session per logged-in browser behind a random handle, evaluates the session's
+deadlines, and leaves the session's tokens in the engine's `TokenLifecycleManager`. Pure Java, no
+framework dependency: the module reads no request and writes no response. A consumer passes it the
+`Cookie` header as text and renders the `Set-Cookie` values, the status, the body and the headers it
+answers. It is the layer a Backend-For-Frontend (BFF) is built on — it is not itself a BFF.
+
+== Maven Coordinates
+
+[source,xml]
+----
+<dependency>
+    <groupId>de.cuioss.sheriff.token</groupId>
+    <artifactId>token-sheriff-session</artifactId>
+</dependency>
+----
+
+The module depends on `token-sheriff-client` and `token-sheriff-validation` and brings both in.
+
+== Features
+
+Organized by package under `de.cuioss.sheriff.token.session`.
+
+=== `de.cuioss.sheriff.token.session` — the public API
+
+* *Record, handle and configuration* — `SessionRecord` is the immutable identity of a session (`iss`,
+  `sub`, `sid`, `acr`, `amr`, `authTime`, `groups`) and holds no token. `SessionHandle` is the random,
+  re-issuable value the browser carries. `SessionConfiguration` sets the absolute lifetime, the idle
+  timeout and the bounds of live sessions in total and per subject (`SESSION-1`, `SESSION-2`).
+* *Handle-level binding* — `SessionBinding`, with the server-mode `ServerSessionBinding`: `bind` and
+  `bindReplacing` for a login, `resolve` and `recordAccess` for a request, the compare-and-set writes
+  `persist` and `reissue`, `end` and `endAll`, `storeTokens` and `tokens`, and `sweep` for expired
+  sessions. A `ResolvedSession` is the session as one request resolved it; `PersistOutcome` is the
+  answer of a write (`SESSION-3`, `SESSION-4`).
+* *Cookie-level binding* — `SessionCookieBinding`, with the server-mode `ServerSessionCookieBinding`:
+  the same operations with the raw `Cookie` header in and `Set-Cookie` values out. The cookie is
+  `__Host-sheriff-session` by default and carries the handle only (`SESSION-9`).
+* *Refresh* — `SessionRefreshCoordinator.refreshIfDue` refreshes a session's tokens near their expiry
+  through the engine and applies the claims of the new ID token to the record. `SessionRefreshOutcome`
+  says what happened, and whether the caller may clear the cookie (`SESSION-5`).
+* *Logout* — `SessionLogout` ends the session before the engine's `LogoutStep` revokes its tokens;
+  `endAll` ends the sessions a back-channel logout names (`SESSION-6`).
+* *Session-ended event* — a `SessionEndedListener` receives one `SessionEndedEvent` per ended session,
+  with its `SessionEndCause` and a stable, non-secret reference (`SESSION-7`).
+* *Step-up* — `SessionStepUp` merges a step-up of the session's own user into the live session and
+  re-issues its cookie. `begin` answers a `StepUpStart`, `complete` a `StepUpCompletion`; a verified
+  step-up hands back the consumer's pending action as a `VerifiedStepUp`. `SessionStepUpLimits` bounds
+  the started step-ups (`SESSION-8`).
+* *Session-info view* — `SessionInfoView` answers the claims of the session's ID token that a
+  `SessionInfoClaimFilter` allows, as a `SessionInfoOutcome` of status, body and headers.
+  `SessionInfoClaimSource` reads the claims, and a `SessionInfoContributor` adds members of the
+  consumer's own (`SESSION-10`).
+* *Capacity* — a new session at the total bound of live sessions is refused with
+  `SessionCapacityExceededException`; at the bound per subject the oldest session of that subject ends.
+
+=== `de.cuioss.sheriff.token.session.internal` — not part of the API
+
+The in-memory session store, the store of started step-ups and the log messages of the module
+(`TokenSheriffSession-*`). The store lives in the memory of one process: a deployment with more than
+one instance routes a browser to the instance that holds its session.
+
+== Quick Start
+
+The session layer is built once, over the engine's `TokenLifecycleManager`:
+
+[source,java]
+----
+TokenLifecycleManager tokenLifecycleManager =
+    new TokenLifecycleManager(new InMemoryTokenStore(), new RefreshScheduler());
+
+ServerSessionBinding binding = new ServerSessionBinding(
+    SessionConfiguration.builder()
+        .lifetime(Duration.ofHours(8))
+        .idleTimeout(Duration.ofMinutes(30))
+        .build(),
+    tokenLifecycleManager);
+
+SessionCookieBinding cookies = new ServerSessionCookieBinding(binding);
+----
+
+A login binds a session. The record is built from the ID token the engine validated, and the tokens
+are the bundle of the login's grant:
+
+[source,java]
+----
+SessionRecord sessionRecord = new SessionRecord(iss, sub, sid, acr, amr, authTime, groups);
+
+Optional<SessionCookieBinding.BoundSession> bound = cookies.bind(cookieHeader, sessionRecord, tokens);
+// empty: the session ended again before its tokens were held, and nothing is bound
+bound.ifPresent(session -> session.setCookieHeaders().forEach(this::addSetCookie));
+----
+
+A later request resolves its session and reads its tokens. Only `recordAccess` moves the idle
+deadline:
+
+[source,java]
+----
+Optional<ResolvedSession> session = cookies.resolve(cookieHeader);
+if (session.isPresent()) {
+    cookies.recordAccess(cookieHeader).forEach(this::addSetCookie);
+    Optional<StoredToken> held = cookies.tokens(session.get());
+}
+----
+
+A logout ends the session first, then lets the engine revoke its tokens, and clears the cookie:
+
+[source,java]
+----
+SessionLogout sessionLogout = new SessionLogout(binding, logoutStep);
+
+LogoutStep.LogoutResult result =
+    sessionLogout.logout(handle, metadata, clientAuthentication, postLogoutRedirectUri, state);
+cookies.clearingSetCookieHeaders().forEach(this::addSetCookie);
+----
+
+`addSetCookie` stands for the consumer's own way of adding a response header, and `handle` for the
+`SessionHandle` of the request, which `ServerSessionCookieBinding.handle(cookieHeader)` reads from the
+`Cookie` header.
+
+=== Refreshing a session's tokens
+
+[source,java]
+----
+SessionRefreshCoordinator refresh = new SessionRefreshCoordinator(
+    binding, metadata, refreshFlow, revocationClient, idTokenValidationBridge, clientAuthentication);
+
+SessionRefreshOutcome outcome = refresh.refreshIfDue(handle);
+----
+
+[cols="1,3",options="header"]
+|===
+|Outcome |Meaning for the caller
+
+|`REFRESHED`
+|The tokens were refreshed and the record holds the claims of the new ID token.
+
+|`NOT_DUE`
+|The access token is not inside the engine's refresh window. Nothing was sent.
+
+|`BACKING_OFF`
+|A refresh of the session was refused moments ago and its back-off has not passed. Nothing was sent.
+
+|`NOT_REFRESHABLE`
+|The session is live, but holds no tokens, no refresh token or a sender-constrained (DPoP) bundle, or
+was established at another issuer.
+
+|`HANDLE_RETIRED`
+|The handle names no session, but its session lives under the handle a re-issue returned, as a
+completed step-up returns one. The caller MUST NOT clear the session cookie.
+
+|`GONE`
+|The handle names no live session: the session was logged out or has expired, the handle was never
+bound, or a re-issue before the session's latest one retired it.
+|===
+
+A refresh the authorization server refuses is not an outcome: the refusal reaches the caller as the
+engine's exception.
+
+=== Stepping up a session
+
+`SessionStepUp.begin(cookieHeader, challenge, pendingAction)` checks the session against the
+challenge and, when a new authentication is owed, answers the authorization address to redirect to.
+`SessionStepUp.complete(cookieHeader, state, exchange)` verifies the result, writes it into the same
+session and answers the `Set-Cookie` values of the re-issued cookie together with the pending action.
+
+A challenge's `max_age` above 0 is measured as the age of the authentication at the completion. A
+`max_age` of 0 asks for a new authentication: it is met when the `auth_time` of the result is not
+older than the start of the step-up.
+
+== Documentation
+
+* xref:../doc/session/architecture.adoc[Session Architecture]
+* xref:../doc/session/requirements.adoc[Session Requirements] (`SESSION-N`)
+* xref:../doc/session/threat-model.adoc[Session Threat Model]
+* xref:doc/README.adoc[Module documentation]
+
+== Framework bindings
+
+The module is framework-neutral. No framework binding is built yet: the Quarkus extension
+`token-sheriff-bff-quarkus` is decided in
+xref:../doc/adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] and
+will read the request and write the response around this module.

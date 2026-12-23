@@ -114,8 +114,10 @@ threat depends on them and does not restate them.
 | [[T-LATE-TOKEN-WRITE]]T-LATE-TOKEN-WRITE
 | *A late token write resurrects an ended session.* A login or step-up completes after the session
   ended and stores tokens under its internal id, where no handle reaches them but they live on.
-| Tokens are written on two paths. A new grant goes only through `storeTokens`, which takes the
-  session lock, checks inside it that the session is live and only then stores. Every end path removes
+| Tokens are written on two paths. A new grant is written under the session lock only: by `storeTokens`,
+  which checks inside the lock that the session is live and only then stores, and by the `reissue` of a
+  step-up, which writes the grant in the step that replaces the record and swaps the handle, and ends the
+  session when that write fails. Every end path removes
   the session before it takes the same lock to clear, so such a write either sees the session gone and
   writes nothing, or completes before the clear removes it. A refresh writes the rotated bundle through
   the engine's `TokenLifecycleManager.refreshBearer`, without the session lock: the exchange is a network
@@ -581,7 +583,10 @@ threat depends on them and does not restate them.
   and restarts the action. Keeping the previous cookie valid for a while would close this and reopen the
   window a re-issue exists to close.
 * *A refresh can start for a request under the previous cookie.* The refresh coordinator reads the
-  session's bundle through the handle check and starts nothing for a retired handle. A step-up that lands
+  session's bundle through the handle check and starts nothing for a retired handle. It answers
+  `HANDLE_RETIRED` for it and not `GONE`, so a caller that clears the cookie when a session is gone does not
+  clear the cookie the step-up has just set. Only the handle of the latest re-issue is known as retired: a
+  request that is still in flight after two re-issues of its session is answered `GONE`. A step-up that lands
   between that read and the engine's own read of the token store is not seen: the refresh then presents
   the stepped-up grant. Nothing reaches the browser of that request, and the outcome is the one the next
   request under the re-issued cookie would cause, since the grant was due.

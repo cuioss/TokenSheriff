@@ -114,7 +114,7 @@ or to the consumer application.
   cannot be taken, and keeps a bounded back-off map.
 
 | `SessionRefreshOutcome`
-| `REFRESHED`, `NOT_DUE`, `BACKING_OFF`, `NOT_REFRESHABLE`, `GONE`.
+| `REFRESHED`, `NOT_DUE`, `BACKING_OFF`, `NOT_REFRESHABLE`, `HANDLE_RETIRED`, `GONE`.
 
 | `SessionStepUp`
 | Step-up into the same session over a `SessionCookieBinding`: `begin` checks the stored session, starts
@@ -391,7 +391,10 @@ and its `RefreshDisposition` table
 (xref:../client/requirements.adoc#CLIENT-38[CLIENT-38]) decides what a refused refresh owes the session's
 tokens. The coordinator classifies no refusal and revokes nothing.
 
-. It resolves the session; no live session is `GONE`.
+. It resolves the session. A handle that resolves none is `HANDLE_RETIRED` when the latest re-issue of a
+  live session retired it — the session lives under the handle that re-issue returned, and the caller
+  does not clear the cookie — and `GONE` otherwise. The same two answers are given wherever a later step
+  finds that the handle no longer resolves.
 . A session whose `iss` is not the issuer of the coordinator's provider metadata is `NOT_REFRESHABLE`, and
   nothing is sent: one binding may hold sessions of several providers.
 . A session without tokens, without a refresh token or with a sender-constrained (DPoP) bundle is
@@ -401,7 +404,7 @@ tokens. The coordinator classifies no refusal and revokes nothing.
 . An access token outside the engine's proactive-refresh window is `NOT_DUE`; a session whose last
   refused refresh is less than 5 seconds ago is `BACKING_OFF`, as long as it still holds the grant that
   was refused. The bundle is read through the handle check of `tokens`: a handle a step-up has retired
-  by the instant of that read is `GONE`, and no refresh is started for it. A step-up that lands after the
+  by the instant of that read is `HANDLE_RETIRED`, and no refresh is started for it. A step-up that lands after the
   read and before the engine's own read of the token store in the next step is not seen: the refresh
   then presents the grant that step-up installed
   (a residual risk of the xref:threat-model.adoc[threat model]).
@@ -411,7 +414,8 @@ tokens. The coordinator classifies no refusal and revokes nothing.
   the engine holds no bundle it refreshes for the session. Every end of the session causes that, but so
   does a bundle without a refresh token or a sender-constrained bundle stored, or a token store that dropped
   its entry, since the coordinator read it; so the coordinator resolves the handle again:
-  `NOT_REFRESHABLE` when it still resolves, `GONE` otherwise.
+  `NOT_REFRESHABLE` when it still resolves, `HANDLE_RETIRED` when a re-issue of the live session retired
+  it, `GONE` otherwise.
 . On success it drops the session's back-off entry. The returned bundle is the refreshed one or, when a
   newer grant was stored while the exchange was in flight, that grant's bundle, whose ID token this
   refresh did not carry. When the returned bundle carries an ID token other than the one held before, the

@@ -205,6 +205,7 @@ For detailed architectural information, see:
 | --- | --- |
 | [`token-sheriff-validation`](token-sheriff-validation/README.adoc) | Core JWT validation engine. Also carries the `commons` base layer (`de.cuioss.sheriff.token.commons.*`: transport, error model, events, metrics), enforced by ArchUnit. |
 | [`token-sheriff-client`](token-sheriff-client/README.adoc) | Framework-agnostic OIDC/OAuth **client** engine: discovery, token retrieval flows, and server-side token lifecycle. Depends on `token-sheriff-validation`. |
+| [`token-sheriff-session`](token-sheriff-session/README.adoc) | Opt-in, framework-neutral **session** layer above the client engine: a bounded server-side session store behind a cookie handle, deadlines, refresh, logout, step-up into the same session and the session-info view. Depends on `token-sheriff-client`. |
 | [`token-sheriff-validation-quarkus`](token-sheriff-quarkus-parent/README.adoc) | Quarkus extension (runtime + deployment) for token validation. |
 | [`token-sheriff-client-quarkus`](token-sheriff-quarkus-parent/README.adoc) | Quarkus extension (runtime + deployment) that wires the client engine into Quarkus, building on the validation extension. |
 | [`bom`](bom/pom.xml) | Bill of Materials for all Token-Sheriff artifacts. |

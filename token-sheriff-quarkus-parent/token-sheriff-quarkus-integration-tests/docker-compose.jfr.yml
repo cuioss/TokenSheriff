@@ -1,5 +1,7 @@
 # Docker Compose override for JFR profiling
 # Usage: docker compose -f docker-compose.yml -f docker-compose.jfr.yml up -d
+# scripts/start-integration-container.sh adds this file itself when DOCKER_IMAGE_TAG=jfr, and creates
+# target/jfr-output writable for the container user (uid 1001) before the containers start.
 
 services:
   token-sheriff-integration-tests:
@@ -13,3 +15,11 @@ services:
       - ${LOG_TARGET_DIR:-./target}:/logs:rw
       # JFR output directory - must be writable and outside tmpfs
       - ./target/jfr-output:/tmp/jfr-output:rw
+
+  # The retry probe runs the image of the application under test, so in a JFR run it runs the `jfr`
+  # image too. That image records to /tmp/jfr-output, and /tmp is a tmpfs on a read-only root file
+  # system: the directory the image was built with is not there. The probe gets a tmpfs of its own for
+  # it and not the host directory, where it would overwrite the recording of the application under test.
+  token-sheriff-retry-probe:
+    tmpfs:
+      - /tmp/jfr-output:rw,noexec,nosuid,size=64m

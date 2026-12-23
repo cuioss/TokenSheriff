@@ -32,8 +32,8 @@ All benchmark commands run from `benchmarking/benchmark-integration-wrk/` relati
    grep "Requests/sec" target/benchmark-results/wrk/*.txt
    ```
 4. Analyze server logs — load `references/log-analysis-checklist.md` and follow the checklist against:
-   - `../../token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/target/quarkus.log`
-     (the start script mounts that directory for the log; the file is missing when the container user cannot write to it)
+   - `target/benchmark-results/quarkus.log`
+     (the benchmark passes that directory to the start script as `LOG_TARGET_DIR`; the script creates it and makes it writable for the container user)
    - `target/benchmark-results/keycloak-logs-*.txt`
    - `target/benchmark-results/wrk/*.txt` (for non-2xx errors)
 5. Report results summary to the user.

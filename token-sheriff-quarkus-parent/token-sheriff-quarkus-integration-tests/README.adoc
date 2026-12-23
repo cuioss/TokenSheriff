@@ -116,9 +116,13 @@ DOCKERFILE=Dockerfile.native.jfr DOCKER_IMAGE_TAG=jfr docker compose build token
 # Run JFR profiling tests
 ./mvnw clean verify -Pjfr -pl token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests
 
-# Extract JFR recordings (automatic via Maven)
-ls -la token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/target/jfr-results/
+# The recording, written when the application stops
+ls -la token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/target/jfr-output/
 ----
+
+The `jfr` profile passes `DOCKER_IMAGE_TAG=jfr` to the start script, which then lays
+`docker-compose.jfr.yml` over `docker-compose.yml` (see xref:#_what_the_start_script_reads[What the start script reads]).
+The recording is `target/jfr-output/jwt-profile.jfr`.
 
 === Image Comparison
 
@@ -135,6 +139,7 @@ ls -la token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/targ
 |CI/CD Support |✅ |❌ (Disabled in GitHub Actions)
 |===
 
+[#_multi_idp_testing]
 == Multi-IDP Testing
 
 The integration tests support multiple OIDC providers to verify broad compatibility. Additional providers are managed via Docker Compose profiles.
@@ -478,6 +483,45 @@ quarkus.http.insecure-requests=redirect
 ../../mvnw clean verify -Pintegration-tests
 ../../mvnw clean verify -Pjfr
 ----
+
+[#_what_the_start_script_reads]
+=== What the start script reads
+
+`start-integration-container.sh` takes its settings from the environment. A value the caller passes is
+kept; the script sets a default only for a variable that is unset or empty.
+
+[cols="1,3",options="header"]
+|===
+|Variable |Meaning and default
+
+|`DOCKER_IMAGE_TAG`
+|The image variant to run, `distroless` or `jfr`. Without it the script runs `distroless`, or `jfr` when
+`COMPOSE_OVERRIDE` is `docker-compose.jfr.yml`. Which images exist on the host decides nothing: a `:jfr`
+image left over from a profiling run is not started by the `integration-tests` profile. The script fails
+when the image it is to run does not exist. The `jfr` Maven profile passes `jfr`.
+
+|`COMPOSE_OVERRIDE`
+|A compose file laid over `docker-compose.yml`. For the tag `jfr` the script adds
+`docker-compose.jfr.yml` itself when none is passed: the `jfr` image records to `/tmp/jfr-output`, which
+only that file mounts, and exits at start without it.
+
+|`LOG_TARGET_DIR`
+|The directory the application writes `quarkus.log` to. The default is this module's `target/`. The
+benchmark module passes its own results directory.
+
+|`COMPOSE_PROFILES`
+|The compose profiles to start, see xref:#_retry_probe[Retry Probe] and
+xref:#_multi_idp_testing[Multi-IDP Testing].
+|===
+
+The application containers run as a user other than the one that runs the script (`nonroot` in the
+distroless image, uid 1001 in the JFR image). Before the containers start, the script therefore creates
+the log directory, the retry probe's log directory and `target/jfr-output` and makes each writable for
+every user. A directory that belongs to another user, as one that Docker created for a bind mount does,
+cannot be opened this way: the script then stops with a message that names the directory.
+
+`stop-integration-container.sh` stops the services of every compose profile, so the retry probe and the
+multi-IDP providers do not outlive the run that started them.
 
 == Manual Testing
 

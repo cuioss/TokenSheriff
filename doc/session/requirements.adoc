@@ -210,10 +210,19 @@ reports one `SessionRefreshOutcome`:
   sender-constrained (DPoP), or the session's `iss` is not the issuer of the coordinator's provider
   metadata, so a refresh token is never sent to a provider other than the one that issued the session; also when the engine returned no bundle while the handle still names the
   session — among others because such a bundle was stored after the coordinator read the session's tokens;
-* `GONE` — the handle names no live session: when the session is looked up, when the rebuilt record is
-  written, or after the engine returned no bundle;
+* `HANDLE_RETIRED` — the handle names no session, but its session lives: the session's latest re-issue,
+  a completed step-up for one (xref:#SESSION-8[SESSION-8]), retired the handle. It is reported when the
+  session is looked up, when its tokens are read, and after the engine returned no bundle;
+* `GONE` — the handle names no live session and no live session's latest re-issue retired it: when the
+  session is looked up, when the rebuilt record is written, or after the engine returned no bundle;
 * `REFRESHED` — the engine returned the refreshed bundle, or the bundle of a newer grant stored while
   the exchange was in flight, and the record write did not find the session ended.
+
+A caller MUST NOT clear the session cookie on `HANDLE_RETIRED`: the request carried the cookie a re-issue
+has replaced, the browser may already hold the new one under the same name, and a clearing `Set-Cookie`
+would remove it. A logged-out and an expired session MUST be reported as `GONE` under every handle they
+had. Only the handle of a session's latest re-issue is known as retired; a handle an earlier re-issue
+retired is reported as `GONE`.
 
 A refused refresh is not an outcome: the refusal itself reaches the caller. A DPoP-bound session MUST
 NOT be refreshed by this path, and no token request is made for it: the coordinator does not refresh a
@@ -277,8 +286,8 @@ is dropped at the next call and the new grant is refreshed when it is due. Where
 refresh this is best effort, because the engine does not report which bundle an attempt presented: the new
 grant can be refreshed once more before it is held back, or held back for one interval without having
 been refused. A refresh is started only for a request whose handle is still the session's: the coordinator
-reads the bundle through the handle check of `tokens` (xref:#SESSION-3[SESSION-3]) and answers `GONE` for
-a handle a step-up has retired since the request resolved it. A step-up that lands after that read and
+reads the bundle through the handle check of `tokens` (xref:#SESSION-3[SESSION-3]) and answers
+`HANDLE_RETIRED` for a handle a step-up has retired since the request resolved it. A step-up that lands after that read and
 before the engine's own read is not seen; the refresh then acts on the grant the session holds, as the
 next request under the re-issued handle would. At the bound, entries whose back-off has passed are dropped first; a failure that still
 finds the map full is not recorded. A successful refresh, a refused refresh after which no tokens are held,
@@ -407,7 +416,8 @@ navigation, which carries a `Lax` cookie and no `Strict` one — or answer the c
 page that navigates on to the completion, which is the only way with a `SameSite=Strict` cookie.
 
 *Transaction.* A started step-up is kept as a transaction that holds the engine's `FlowContext`, the
-challenge and the pending action. A transaction MUST be:
+challenge, the pending action and the instant the step-up was started at, read before the authorization
+request is built. A transaction MUST be:
 
 * *single-use* — it is taken at most once, atomically, and a taken transaction is gone whatever the
   completion then finds;
@@ -456,8 +466,9 @@ compares the ID token's `nonce` with the `nonce` of the transaction's `FlowConte
 time, and refuses a token without that `nonce` with `ClientProtocolException`. A validated ID token of
 another flow — the session's own login token, for one — is therefore not merged.
 
-The result MUST be verified through `StepUpResultVerifier.verify(challenge, idToken, iss, sub)` with the
-session's own `iss` and `sub`. A result for another issuer or subject is refused with
+The result MUST be verified through
+`StepUpResultVerifier.verify(challenge, idToken, iss, sub, stepUpStartedAt)` with the session's own `iss`
+and `sub` and the start instant of the transaction. A result for another issuer or subject is refused with
 `StepUpSubjectMismatchException` (xref:../client/requirements.adoc#CLIENT-34[CLIENT-34]); a result that
 does not satisfy the challenge with `ClientProtocolException`. After a refusal, and after an exchange that
 throws, nothing is written, the transaction is used up and the refused tokens are not stored. The exception
@@ -465,6 +476,15 @@ is the only record of a refusal: the module writes no log record for it and coun
 that audits refused step-ups does so where it catches the exception. The module revokes nothing: the
 consumer holds the refused grant and may revoke it. The tokens a completed step-up replaces are dropped
 from the store and are not handed to the consumer.
+
+*What `max_age` measures.* `begin` measures the age of the authentication the session holds, at the
+instant of the check. `complete` measures a `max_age` above 0 as the age of the new authentication at the
+completion. A `max_age` of 0 asks for a new authentication, and a callback never arrives in the second of
+its `auth_time`: measured as an age, such a step-up could not complete. For a `max_age` of 0 the new
+authentication MUST therefore count as fresh when its `auth_time` is not older than the start of the
+step-up, less the verifier's clock-skew allowance, and MUST be refused when it is older
+(xref:../client/requirements.adoc#CLIENT-12[CLIENT-12]). The two are compared in whole seconds, the
+precision of `auth_time`. The rule for a `max_age` above 0 is the engine's age rule, unchanged.
 
 *Write.* A verified result MUST be written through `SessionCookieBinding.reissue`
 (xref:#SESSION-3[SESSION-3]): the session keeps its identity and its absolute deadline; its record takes

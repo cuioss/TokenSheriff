@@ -673,6 +673,11 @@
                                     <executable>./scripts/start-integration-container.sh</executable>
                                     <workingDirectory>${project.basedir}</workingDirectory>
                                     <environmentVariables>
+                                        <!-- The image this profile built. The start script runs distroless
+                                             unless the caller names another tag; for jfr it adds the compose
+                                             overlay that mounts target/jfr-output for the recording -->
+                                        <DOCKER_IMAGE_TAG>jfr</DOCKER_IMAGE_TAG>
+                                        <DOCKERFILE>Dockerfile.native.jfr</DOCKERFILE>
                                         <!-- Pass target directory for Quarkus file logging -->
                                         <LOG_TARGET_DIR>${project.build.directory}</LOG_TARGET_DIR>
                                         <!-- Start the retry probe that WellKnownRetryConfigSpecIT reads -->
