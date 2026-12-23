@@ -48,7 +48,7 @@ import java.util.stream.Collectors;
  * ignored is rejected fail-closed rather than treated as a successful elevation, so an unsatisfied
  * challenge can never be mistaken for a satisfied one.
  * <p>
- * The verifier has three entry points:
+ * The verifier has these entry points:
  * <ul>
  *   <li>{@link #verify(StepUpChallenge, IdTokenContent)} checks the {@code acr} / {@code auth_time} of
  *       the ID token returned by the elevated {@code authorization_code} exchange.</li>
@@ -57,6 +57,10 @@ import java.util.stream.Collectors;
  *       expected subject, otherwise a {@link StepUpSubjectMismatchException} is raised — and then applies
  *       the two-argument checks, so a step-up completed by a different user can never elevate the
  *       session ({@code CLIENT-34}).</li>
+ *   <li>{@link #verify(StepUpChallenge, IdTokenContent, Instant)} and
+ *       {@link #verify(StepUpChallenge, IdTokenContent, String, String, Instant)} are the same two checks
+ *       for a caller that knows when the step-up started, which a {@code max_age} of {@code 0} is
+ *       measured from.</li>
  *   <li>{@link #verifyStoredSession(StepUpChallenge, String, Instant)} checks an {@code acr} and
  *       {@code auth_time} a session layer has already stored against a new challenge, with the same
  *       fail-closed rules as the ID-token path, so a session that already satisfies the challenge need
@@ -68,6 +72,15 @@ import java.util.stream.Collectors;
  * authorization server. The skew only ever <em>widens</em> the {@code max_age} boundary, and only
  * when a caller opts in: the default ({@link #StepUpResultVerifier()}) uses the system clock and a
  * zero skew, so nothing it rejects is accepted by default.
+ * <p>
+ * <strong>What {@code max_age} is measured against.</strong> The age of the authentication is the time
+ * of the check minus {@code auth_time}: the completion of a step-up, or the moment a stored session is
+ * checked. A {@code max_age} of {@code 0} asks for a new authentication, and no completion is reached in
+ * the second of its {@code auth_time}: measured as an age, a new authentication is stale as soon as it
+ * is a second old. The entry points that take the start of the step-up therefore measure a
+ * {@code max_age} of {@code 0} against that start: the authentication is fresh when its
+ * {@code auth_time} is not older than the start, less the clock-skew allowance. The verifier's clock is
+ * not read for it. A {@code max_age} above {@code 0} is an age on every entry point.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -83,6 +96,9 @@ public class StepUpResultVerifier {
     private static final int MAX_EPOCH_SECOND_DIGITS = 19;
 
     private static final String CHALLENGE_NOT_NULL_MESSAGE = "challenge must not be null";
+    private static final String ID_TOKEN_NOT_NULL_MESSAGE = "idToken must not be null";
+    private static final String EXPECTED_ISSUER_NOT_NULL_MESSAGE = "expectedIssuer must not be null";
+    private static final String EXPECTED_SUBJECT_NOT_NULL_MESSAGE = "expectedSubject must not be null";
 
     private static final String ID_TOKEN_MISSING_ACR_MESSAGE =
             "step-up ID token carries no 'acr' claim; the required step-up was not satisfied";
@@ -141,7 +157,7 @@ public class StepUpResultVerifier {
      */
     public void verify(StepUpChallenge challenge, IdTokenContent idToken) {
         Objects.requireNonNull(challenge, CHALLENGE_NOT_NULL_MESSAGE);
-        Objects.requireNonNull(idToken, "idToken must not be null");
+        Objects.requireNonNull(idToken, ID_TOKEN_NOT_NULL_MESSAGE);
         challenge.getAcrValues().ifPresent(required -> verifyAcr(required, idTokenAcr(idToken),
                 ID_TOKEN_MISSING_ACR_MESSAGE));
         challenge.getMaxAge().ifPresent(maxAge -> verifyAuthTime(maxAge, () -> idTokenAuthTime(idToken),
@@ -171,19 +187,83 @@ public class StepUpResultVerifier {
     public void verify(StepUpChallenge challenge, IdTokenContent idToken, String expectedIssuer,
             String expectedSubject) {
         Objects.requireNonNull(challenge, CHALLENGE_NOT_NULL_MESSAGE);
-        Objects.requireNonNull(idToken, "idToken must not be null");
-        Objects.requireNonNull(expectedIssuer, "expectedIssuer must not be null");
-        Objects.requireNonNull(expectedSubject, "expectedSubject must not be null");
-        String actualIssuer = idToken.getClaimOption(ClaimName.ISSUER)
-                .map(ClaimValue::getOriginalString)
-                .orElse(null);
-        if (!constantTimeMatches(expectedIssuer, actualIssuer)) {
-            throw new StepUpSubjectMismatchException(ISSUER_MISMATCH_MESSAGE);
-        }
-        if (!constantTimeMatches(expectedSubject, idToken.getSubject().orElse(null))) {
-            throw new StepUpSubjectMismatchException(SUBJECT_MISMATCH_MESSAGE);
-        }
+        Objects.requireNonNull(idToken, ID_TOKEN_NOT_NULL_MESSAGE);
+        Objects.requireNonNull(expectedIssuer, EXPECTED_ISSUER_NOT_NULL_MESSAGE);
+        Objects.requireNonNull(expectedSubject, EXPECTED_SUBJECT_NOT_NULL_MESSAGE);
+        requireBoundTo(idToken, expectedIssuer, expectedSubject);
         verify(challenge, idToken);
+    }
+
+    /**
+     * Verifies the completed step-up against the challenge that drove it, for a caller that knows when
+     * the step-up started ({@code CLIENT-12}).
+     * <p>
+     * A challenge whose {@code max_age} is {@code 0} asks for a new authentication. Its {@code auth_time}
+     * is measured against {@code stepUpStartedAt} and not as an age at this call: the authentication is
+     * fresh when {@code auth_time} is not older than {@code stepUpStartedAt} less the clock-skew
+     * allowance, however long the end-user took to authenticate. Both are compared in whole seconds, the
+     * precision of {@code auth_time}, with the fraction of {@code stepUpStartedAt} dropped: an
+     * authentication made in the second the step-up started in counts as fresh. As for an age, an
+     * {@code auth_time} ahead of the clock is not refused. The {@code acr_values} of such a challenge go
+     * through {@link #verify(StepUpChallenge, IdTokenContent)} as a challenge of their own, without the
+     * {@code max_age}, so that method's {@code acr} rule, and any override of it, still applies.
+     * <p>
+     * Every other challenge — a {@code max_age} above {@code 0}, a negative one, none — is passed to
+     * {@link #verify(StepUpChallenge, IdTokenContent)} unchanged, and {@code stepUpStartedAt} is not read.
+     *
+     * @param challenge       the step-up challenge; must not be {@code null}
+     * @param idToken         the validated ID token returned by the elevated exchange; must not be
+     *                        {@code null}
+     * @param stepUpStartedAt the instant the step-up was started at, read by the caller before it built
+     *                        the authorization request; must not be {@code null}
+     * @throws ClientProtocolException if the step-up does not satisfy the challenge, as documented on
+     *                                 {@link #verify(StepUpChallenge, IdTokenContent)}; for a
+     *                                 {@code max_age} of {@code 0}, if the {@code auth_time} is absent,
+     *                                 unparseable, or older than {@code stepUpStartedAt} less the
+     *                                 clock-skew allowance
+     */
+    public void verify(StepUpChallenge challenge, IdTokenContent idToken, Instant stepUpStartedAt) {
+        Objects.requireNonNull(challenge, CHALLENGE_NOT_NULL_MESSAGE);
+        Objects.requireNonNull(idToken, ID_TOKEN_NOT_NULL_MESSAGE);
+        Objects.requireNonNull(stepUpStartedAt, "stepUpStartedAt must not be null");
+        Integer maxAge = challenge.maxAge();
+        if (maxAge == null || maxAge != 0) {
+            verify(challenge, idToken);
+            return;
+        }
+        verify(new StepUpChallenge(challenge.acrValues(), null), idToken);
+        verifyAuthTimeNotBefore(stepUpStartedAt, idToken);
+    }
+
+    /**
+     * Verifies that the completed step-up belongs to the expected session and then that it satisfies
+     * the challenge, for a caller that knows when the step-up started ({@code CLIENT-34}).
+     * <p>
+     * The binding is that of {@link #verify(StepUpChallenge, IdTokenContent, String, String)}. Only when
+     * {@code iss} and {@code sub} match is {@link #verify(StepUpChallenge, IdTokenContent, Instant)}
+     * applied, which measures a {@code max_age} of {@code 0} against {@code stepUpStartedAt}.
+     *
+     * @param challenge       the step-up challenge; must not be {@code null}
+     * @param idToken         the validated ID token returned by the elevated exchange; must not be
+     *                        {@code null}
+     * @param expectedIssuer  the issuer the session was established with; must not be {@code null}
+     * @param expectedSubject the subject the session is bound to; must not be {@code null}
+     * @param stepUpStartedAt the instant the step-up was started at; must not be {@code null}
+     * @throws StepUpSubjectMismatchException if the ID token's {@code iss} differs from
+     *                                        {@code expectedIssuer}, or its {@code sub} is absent or
+     *                                        differs from {@code expectedSubject}
+     * @throws ClientProtocolException        if the step-up does not satisfy the challenge, as documented on
+     *                                        {@link #verify(StepUpChallenge, IdTokenContent, Instant)}
+     */
+    public void verify(StepUpChallenge challenge, IdTokenContent idToken, String expectedIssuer,
+            String expectedSubject, Instant stepUpStartedAt) {
+        Objects.requireNonNull(challenge, CHALLENGE_NOT_NULL_MESSAGE);
+        Objects.requireNonNull(idToken, ID_TOKEN_NOT_NULL_MESSAGE);
+        Objects.requireNonNull(expectedIssuer, EXPECTED_ISSUER_NOT_NULL_MESSAGE);
+        Objects.requireNonNull(expectedSubject, EXPECTED_SUBJECT_NOT_NULL_MESSAGE);
+        Objects.requireNonNull(stepUpStartedAt, "stepUpStartedAt must not be null");
+        requireBoundTo(idToken, expectedIssuer, expectedSubject);
+        verify(challenge, idToken, stepUpStartedAt);
     }
 
     /**
@@ -260,6 +340,50 @@ public class StepUpResultVerifier {
         }
     }
 
+    /**
+     * The {@code max_age=0} check of a step-up whose start is known: the {@code auth_time} must not be
+     * older than the start less the clock-skew allowance, in whole seconds.
+     */
+    private void verifyAuthTimeNotBefore(Instant stepUpStartedAt, IdTokenContent idToken) {
+        OptionalLong authTime = idTokenAuthTime(idToken);
+        if (authTime.isEmpty()) {
+            throw new ClientProtocolException(ID_TOKEN_MISSING_AUTH_TIME_MESSAGE);
+        }
+        if (authTime.getAsLong() < earliestFreshAuthTimeSeconds(stepUpStartedAt)) {
+            throw new ClientProtocolException(
+                    "step-up authentication is stale: auth_time is older than the start of the step-up");
+        }
+    }
+
+    /**
+     * @return the second of {@code stepUpStartedAt} less the clock-skew allowance, saturated at
+     *         {@link Long#MIN_VALUE}
+     */
+    private long earliestFreshAuthTimeSeconds(Instant stepUpStartedAt) {
+        try {
+            return Math.subtractExact(stepUpStartedAt.getEpochSecond(), allowedClockSkew.toSeconds());
+        } catch (ArithmeticException _) {
+            // Only a negative overflow is reachable: the skew is non-negative by construction.
+            return Long.MIN_VALUE;
+        }
+    }
+
+    /**
+     * Refuses an ID token that does not name the expected issuer and subject, each compared in constant
+     * time; the issuer is compared first.
+     */
+    private static void requireBoundTo(IdTokenContent idToken, String expectedIssuer, String expectedSubject) {
+        String actualIssuer = idToken.getClaimOption(ClaimName.ISSUER)
+                .map(ClaimValue::getOriginalString)
+                .orElse(null);
+        if (!constantTimeMatches(expectedIssuer, actualIssuer)) {
+            throw new StepUpSubjectMismatchException(ISSUER_MISMATCH_MESSAGE);
+        }
+        if (!constantTimeMatches(expectedSubject, idToken.getSubject().orElse(null))) {
+            throw new StepUpSubjectMismatchException(SUBJECT_MISMATCH_MESSAGE);
+        }
+    }
+
     @Nullable
     private static String idTokenAcr(IdTokenContent idToken) {
         ClaimValue acrClaim = idToken.getClaims().get(CLAIM_ACR);
@@ -298,7 +422,7 @@ public class StepUpResultVerifier {
     private static long ageSeconds(long nowEpochSeconds, long authTimeEpochSeconds) {
         try {
             return Math.subtractExact(nowEpochSeconds, authTimeEpochSeconds);
-        } catch (ArithmeticException e) {
+        } catch (ArithmeticException _) {
             return authTimeEpochSeconds < 0 ? Long.MAX_VALUE : Long.MIN_VALUE;
         }
     }
@@ -309,7 +433,7 @@ public class StepUpResultVerifier {
     private long maxAgeLimitSeconds(int maxAgeSeconds) {
         try {
             return Math.addExact(maxAgeSeconds, allowedClockSkew.toSeconds());
-        } catch (ArithmeticException e) {
+        } catch (ArithmeticException _) {
             // Only a positive overflow is reachable: the skew is non-negative by construction.
             return Long.MAX_VALUE;
         }

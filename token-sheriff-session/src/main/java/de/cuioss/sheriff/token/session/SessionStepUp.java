@@ -55,8 +55,8 @@ import java.util.Optional;
  * authorization request through the {@link Initiation} — front-channel or pushed (PAR), whichever the login
  * uses — and the transaction is stored until the callback.
  * <p>
- * <strong>The transaction.</strong> It holds the engine's {@link FlowContext}, the challenge and the pending
- * action. It is single-use, lives for the {@link SessionStepUpLimits#getLifetime() configured lifetime},
+ * <strong>The transaction.</strong> It holds the engine's {@link FlowContext}, the challenge, the pending
+ * action and the instant the step-up was started at. It is single-use, lives for the {@link SessionStepUpLimits#getLifetime() configured lifetime},
  * like a pending login, and is bound to the session that started it: {@link #complete} hands it out only to
  * a request whose cookie resolves to that very session, so the session cookie is the browser binding and
  * no further cookie is needed. A callback under another session takes nothing and leaves the transaction in
@@ -71,9 +71,10 @@ import java.util.Optional;
  * {@link Exchange}, then checks that the returned ID token carries the {@code nonce} of this transaction's
  * authorization request — the engine's code exchange has checked it already; the module checks it again so
  * that a token of another flow is never merged, whatever the exchange did — and verifies it through
- * {@link StepUpResultVerifier#verify(StepUpChallenge, IdTokenContent, String, String)}: it must name the
- * session's own {@code iss} and {@code sub} and satisfy the challenge. A result for another user or issuer,
- * or one that does not meet the challenge, is refused with the engine's exception and nothing is written.
+ * {@link StepUpResultVerifier#verify(StepUpChallenge, IdTokenContent, String, String, Instant)}: it must
+ * name the session's own {@code iss} and {@code sub} and satisfy the challenge. A result for another user or
+ * issuer, or one that does not meet the challenge, is refused with the engine's exception and nothing is
+ * written.
  * The exception is the record of a refused step-up: the module logs none, and the consumer that answers the
  * callback records it.
  * A verified result is written through {@link SessionCookieBinding#reissue}: the session keeps its identity,
@@ -81,6 +82,14 @@ import java.util.Optional;
  * states them — one it omits is cleared, not kept from the earlier login — with its {@code groups}, and its
  * {@code sid} when it carries one, takes the tokens of the step-up's grant, and gets a new cookie; the
  * previous cookie names no session from then on.
+ * <p>
+ * <strong>What {@code max_age} measures.</strong> {@link #begin} measures the age of the authentication the
+ * session holds, at the instant of the verifier's clock. {@link #complete} measures a {@code max_age} above
+ * {@code 0} as the age of the new authentication at the completion. A {@code max_age} of {@code 0} asks for
+ * a new authentication, which is always some seconds old by the time the callback arrives: it is satisfied
+ * when the {@code auth_time} of the new ID token is not older than the instant {@link #begin} started the
+ * step-up at, read from this class's clock before the authorization request is built and kept in the
+ * transaction, less the verifier's clock-skew allowance.
  * <p>
  * <strong>A logout during the step-up wins.</strong> The write is a compare-and-set that never creates a
  * session. A session that ended — before the return, or while the code was redeemed — is not brought back:
@@ -150,8 +159,8 @@ public final class SessionStepUp {
      * @param stepUpResultVerifier the engine's verifier for the stored-session check and for the result,
      *                             never {@code null}
      * @param limits               the limits of the step-up transactions, never {@code null}
-     * @param clock                the clock a transaction's lifetime is evaluated against, never
-     *                             {@code null}
+     * @param clock                the clock a transaction's lifetime is evaluated against and the start of
+     *                             a step-up is read from, never {@code null}
      * @throws NullPointerException if an argument is {@code null}
      */
     public SessionStepUp(SessionCookieBinding sessionCookieBinding, String issuer, Initiation initiation,
@@ -227,7 +236,7 @@ public final class SessionStepUp {
             StepUpHandler.StepUpRequest request = Objects.requireNonNull(initiation.initiate(challenge),
                     "initiation must not return null");
             transactions.put(request.context().state(), owner, session.sessionReference(),
-                    new Transaction(request.context(), challenge, pendingAction), now);
+                    new Transaction(request.context(), challenge, pendingAction, now), now);
             stored = true;
             return StepUpStart.redirect(request.authorizationUrl());
         } finally {
@@ -252,7 +261,9 @@ public final class SessionStepUp {
      *                                 session; nothing is written
      * @throws ClientProtocolException if the returned ID token does not carry the {@code nonce} of the
      *                                 transaction's authorization request, or does not satisfy the
-     *                                 challenge; nothing is written
+     *                                 challenge — for a {@code max_age} of {@code 0}, when its
+     *                                 {@code auth_time} is older than the start of the step-up; nothing is
+     *                                 written
      * @throws IllegalStateException   if a claim of the returned ID token cannot be read into the session's
      *                                 record, with a message that carries no claim value, and nothing is
      *                                 written; or if the session was re-issued but clearing or writing its
@@ -279,7 +290,8 @@ public final class SessionStepUp {
                 "exchange must not return null");
         SessionRecord held = basis.sessionRecord();
         requireNonceOf(transaction.context(), grant.idToken());
-        stepUpResultVerifier.verify(transaction.challenge(), grant.idToken(), held.iss(), held.sub());
+        stepUpResultVerifier.verify(transaction.challenge(), grant.idToken(), held.iss(), held.sub(),
+                transaction.startedAt());
         for (int attempt = 1;;attempt++) {
             SessionRecord replacement = SessionRefreshCoordinator.rebuildAfterStepUp(basis.sessionRecord(),
                     grant.idToken());
@@ -347,8 +359,12 @@ public final class SessionStepUp {
         }
     }
 
-    /** What a started step-up keeps until its callback. */
-    private record Transaction(FlowContext context, StepUpChallenge challenge, String pendingAction) {
+    /**
+     * What a started step-up keeps until its callback; {@code startedAt} is the instant {@link #begin} read
+     * before it built the authorization request.
+     */
+    private record Transaction(FlowContext context, StepUpChallenge challenge, String pendingAction,
+    Instant startedAt) {
 
         @Override
         public String toString() {

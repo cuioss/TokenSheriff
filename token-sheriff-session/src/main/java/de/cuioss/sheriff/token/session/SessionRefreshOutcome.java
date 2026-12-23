@@ -52,9 +52,25 @@ public enum SessionRefreshOutcome {
     NOT_REFRESHABLE,
 
     /**
-     * The handle names no live session: it named none when the call looked the session up, the session
-     * ended before its rebuilt record was written, or the engine returned no bundle and the handle no longer
-     * resolves.
+     * The handle names no session any more, but its session lives: the session's latest re-issue — a
+     * completed step-up, for one ({@code SESSION-8}) — retired the handle, and the session is reached through
+     * the handle that re-issue returned. It is reported when the handle was retired by the time the call
+     * looked the session up or read its tokens, and nothing was sent then; and when the engine returned no
+     * bundle and the handle was retired by then.
+     * <p>
+     * The caller MUST NOT clear the session cookie on this outcome. The browser may already hold the cookie
+     * of the new handle, under the same name, and a clearing {@code Set-Cookie} would remove it and with it
+     * the user's access to a session that lives. The request itself carried a cookie that names no session:
+     * the caller answers it as it answers a request without a session, and leaves the cookie alone.
+     */
+    HANDLE_RETIRED,
+
+    /**
+     * The handle names no live session, and no live session's latest re-issue retired it: it named none when
+     * the call looked the session up, the session ended before its rebuilt record was written, or the engine
+     * returned no bundle and the handle no longer resolves. A logged-out and an expired session are gone under
+     * every handle they had. So is, for this call, a session re-issued more than once since the handle was
+     * current: only the handle of the latest re-issue is known as retired.
      */
     GONE
 }

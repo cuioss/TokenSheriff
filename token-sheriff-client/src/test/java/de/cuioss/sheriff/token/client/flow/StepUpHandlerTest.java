@@ -311,6 +311,24 @@ class StepUpHandlerTest {
         }
 
         @Test
+        @DisplayName("Should measure a max_age of 0 from the start of the step-up when the caller passes it")
+        void shouldMeasureZeroMaxAgeFromTheStart() {
+            var challenge = new StepUpChallenge(ACR, 0);
+            Instant startedAt = Instant.now().minusSeconds(30);
+            var afterTheStart = idToken(ACR, startedAt.getEpochSecond() + 10);
+            var beforeTheStart = idToken(ACR, startedAt.getEpochSecond() - 10);
+
+            assertAll("a new authentication, 20 seconds old when its result is verified",
+                    () -> assertDoesNotThrow(() -> stepUpHandler.verifyResult(challenge, afterTheStart, startedAt)),
+                    () -> assertThrows(ClientProtocolException.class,
+                            () -> stepUpHandler.verifyResult(challenge, beforeTheStart, startedAt),
+                            "an authentication older than the start is not a new one"),
+                    () -> assertThrows(ClientProtocolException.class,
+                            () -> stepUpHandler.verifyResult(challenge, afterTheStart),
+                            "measured as an age at the verification it is stale"));
+        }
+
+        @Test
         @DisplayName("Should reject a step-up whose acr is weaker than required (H1)")
         void shouldRejectLowAcr() {
             var challenge = new StepUpChallenge(ACR, null);

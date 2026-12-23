@@ -972,7 +972,8 @@ class SessionRefreshCoordinatorTest {
 
             assertAll("the grant of the step-up is refreshed for the re-issued handle only",
                     () -> assertTrue(hookClock.fired(), "precondition: the re-issue ran after the handle resolved"),
-                    () -> assertEquals(SessionRefreshOutcome.GONE, underTheRetiredHandle),
+                    () -> assertEquals(SessionRefreshOutcome.HANDLE_RETIRED, underTheRetiredHandle,
+                            "the session lives under the re-issued handle, so it is not gone"),
                     () -> assertEquals(0, refreshFlow.exchanges(), "no token request was sent"),
                     () -> assertEquals(SessionRefreshOutcome.REFRESHED,
                             overHooked.refreshIfDue(reissued.getFirst())));
