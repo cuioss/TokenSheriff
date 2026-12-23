@@ -2,7 +2,7 @@
 # Usage: docker compose -f docker-compose.yml -f docker-compose.jfr.yml up -d
 # scripts/start-integration-container.sh adds this file itself when DOCKER_IMAGE_TAG=jfr, and creates
 # target/jfr-output/jwt-profile.jfr writable for the container user (uid 1001) before the containers
-# start. The directory itself stays writable for its owner only.
+# start. The directory gets search permission for that user and stays writable for its owner only.
 
 services:
   token-sheriff-integration-tests:

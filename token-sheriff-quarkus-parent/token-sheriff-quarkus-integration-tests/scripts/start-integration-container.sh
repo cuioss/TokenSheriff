@@ -39,8 +39,8 @@ service_running() {
 # Creates the empty file a container writes through a bind mount of its directory, and gives every user
 # write access to that one file. The application containers run as a non-root user (`USER nonroot` and
 # `USER 1001` in the Dockerfiles) that is not the user of this script and cannot create a file in a
-# directory of this user. The directory itself stays as it is: with the default log directory it is this
-# module's `target/`, which holds the native executable too.
+# directory of this user. The directory gets no write access for others: with the default log directory
+# it is this module's `target/`, which holds the native executable too.
 #
 # The file is emptied where it is, so its path stays the one a container may still hold open. Empty it
 # has to be: Quarkus renames a non-empty log file at start, which needs write access to the directory.
@@ -48,7 +48,16 @@ service_running() {
 # script; it is replaced.
 writable_file_for_containers() {
     local file="$1"
-    mkdir -p "$(dirname "$file")"
+    local dir
+    dir="$(dirname "$file")"
+    mkdir -p "$dir"
+    # To reach the file the container user needs search permission on the directory, which a build
+    # under a umask of 077 does not give. It lets a user open a file it can name, and nothing else
+    if ! chmod a+x "$dir" 2>/dev/null && [[ -z "$(find "$dir" -maxdepth 0 -perm -001 2>/dev/null)" ]]; then
+        echo "Error: cannot give the container user access to ${dir}"
+        echo "The directory belongs to another user, as one Docker created for a bind mount does. Remove it and start again."
+        exit 1
+    fi
     if ! true 2>/dev/null >"$file"; then
         if ! { rm -f "$file" && true >"$file"; } 2>/dev/null; then
             echo "Error: cannot create or empty ${file}"

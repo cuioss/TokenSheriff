@@ -523,8 +523,10 @@ The application containers run as a user other than the one that runs the script
 distroless image, uid 1001 in the JFR image) and cannot create a file in a directory of that user.
 Before the containers start, the script therefore creates the files they write, empty and writable for
 every user: `quarkus.log` in the log directory and in the retry probe's log directory, and for the `jfr`
-image `target/jfr-output/jwt-profile.jfr`. The directories keep their permissions; with the default log
-directory that is this module's `target/`, which holds the native executable too.
+image `target/jfr-output/jwt-profile.jfr`. A directory of these files gets search permission for every
+user (`chmod a+x`), which a build under a umask of 077 does not give and without which the container user
+cannot reach the file. No directory gets write access for others; with the default log directory that is
+this module's `target/`, which holds the native executable too.
 
 * A JFR run that ends before the recording is written leaves `jwt-profile.jfr` empty, not missing.
 * Quarkus renames a non-empty log file when it starts, which needs write access to the directory. An
