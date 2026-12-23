@@ -43,7 +43,7 @@ findings are fixed here too. Then the known defects are fixed module by module, 
    flow endpoints, or refuse that configuration at boot with a message that names the fix.
    - Skills: pm-dev-java:java-quarkus, pm-dev-java:java-cdi, pm-dev-java:junit-core
    - Persona: implementer
-3. **BFF: the remaining minors** (PLAN-09 L3-4 to L3-12, L2-1 to L2-3; PLAN-08 L3-15, L3-16).
+3. **BFF: the remaining minors** (PLAN-09 L3-4 to L3-12, L2-1 to L2-3; PLAN-08 L3-9, L3-15, L3-16).
    (a) Back-channel logout reads the body also when an application-wide body handler consumed it first. (b) Every answer that clears
    the session cookie carries `Cache-Control: no-store`. (c) A page of another site must not replace a live session by navigating to
    the login start while the provider has a single-sign-on session; where a `SameSite` setting makes that impossible to detect,
@@ -55,6 +55,7 @@ findings are fixed here too. Then the known defects are fixed module by module, 
    `quarkus.http.root-path` set, a login without a return address ends inside the application, not at `/`. (j) A token-store
    failure during a step-up is a server error, not `400`. (k) Tests: the long logout token is shown to be read, refresh with
    `private_key_jwt`, and an application bean replacing `ReturnAddressPolicy` and `StepUpRequirement` in a booted application.
+   (l) With PAR, a login start that the pending-login store refuses sends no authenticated request to the provider.
    - Skills: pm-dev-java:java-quarkus, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 4. **Client: step-up and refused requests** (PLAN-02 L3-1, L2-1, L3-3; PLAN-11 L3-4; PLAN-09 L3-8; PLAN-18 L3-2).
@@ -67,7 +68,7 @@ findings are fixed here too. Then the known defects are fixed module by module, 
    same header, without weakening the rule that a parameter is never read into the wrong challenge.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core, pm-dev-java-cui:cui-http
    - Persona: implementer
-5. **Client: refresh and logout** (PLAN-11 L3-1 to L3-3; PLAN-04 L3-1 to L3-5; the PLAN-07 grant residue; PLAN-09 answer g).
+5. **Client: refresh and logout** (PLAN-11 L3-1 to L3-3, L3-5, L3-6; PLAN-04 L3-1 to L3-5; the PLAN-07 grant residue; PLAN-09 answer g).
    (a) MAJOR: `TokenLifecycleManager` refreshes with the configured `resource` list, not the one the session was authorized with.
    Record the list with the session and use it. (b) A refresh can name the grant it expects, and a newer one is then left alone;
    storing a new grant hands back the one it replaces, so the caller can revoke it. The session module uses both, which closes the
@@ -76,7 +77,8 @@ findings are fixed here too. Then the known defects are fixed module by module, 
    can stay at the provider. (d) The logout warning can fire again after a later outage. (e) The three cases that keep the session
    are distinguishable in the log. (f) A caller that joins a refresh gets an exception of its own with the leader's as its cause,
    and a test pins the case of a leader `Error`. (g) A refresh with a `resource` list only does not need invented scopes, and the
-   documentation says what a per-resource refresh does to the session's token. (h) Decide whether a session stored again under a
+   documentation says what a per-resource refresh does to the session's token, that a caller of `ParClient`
+   pushes the resources itself, and that `SCOPE_REFUSED` also stands for `invalid_target`. (h) Decide whether a session stored again under a
    new id during a refresh keeps its token (`CLIENT-38` documents the opposite today); ask the operator if both are defensible.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
@@ -117,7 +119,8 @@ findings are fixed here too. Then the known defects are fixed module by module, 
    something of an integrator; RFC 8707 joins the bibliography; text that leaves receivers, cookies and CSRF to "the BFF application"
    names the extension. (c) ADR-0022, `token-decryption.adoc`, and the commons README and architecture describe the wider set of
    escaped characters and all four forms. (d) The JWKS sentence on invented key ids in `doc/validation/threat-model.adoc` (PLAN-17 L3-2) is
-   corrected; the client traceability matrix is in id order; the `JwkPublicMembers` Javadoc line is wrapped. (e) The
+   corrected; the client traceability matrix is in id order; the `JwkPublicMembers` Javadoc line is wrapped; the open wording points of
+   the PLAN-16 and PLAN-17 records (second sentence of ADR-0017, `DiscoveryResolver` Javadoc, the test-mapping row) are settled. (e) The
    integrator's guide of PLAN-10 says that a sealed-cookie binding cannot see that a session ended, if it does not yet.
    (f) Every document follows the changes of deliverables 2 to 7, `doc/bff/` and `doc/session/` included.
    - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation
