@@ -97,11 +97,12 @@ claims did not hold.
   validation's `TokenBuilder` now maps an `amr` array of strings to a string list. **PLAN-07 is unblocked by it.**
 - **Release 0.9.11 is not tagged yet (latest tag 0.9.10, 2026-12-14)** and `main` now carries PLAN-03, PLAN-04 and PLAN-05, which
   were planned for a later release: a 0.9.11 cut from `main` includes all three, the new module among them.
-- **PLAN-09** has 6 deliverables since 2026-12-23: token refresh (BFF-10) was added. Launch it after PLAN-08.
+- **PLAN-09** has 6 deliverables since 2026-12-23: token refresh (BFF-10) was added. Re-grounded on `b58a0ba8`.
 - **PLAN-10** has 6 deliverables since 2026-12-23: the ADR-0033 amendment for its wider suite, and PLAN-20 L3-1 to L3-4.
 - **PLAN-07** shipped 2026-12-22 (#1022, `aab711a7`, `SESSION-8` to `SESSION-10`, `landings/PLAN-07.md`): the session
   module is feature-complete and WS-03 has no plan left.
-- **PLAN-08** running since 2026-12-23 (operator).
+- **PLAN-08** shipped 2026-12-23 (#1033, `b58a0ba8`, `landings/PLAN-08.md`): the BFF extension exists and is opt-in in the
+  BOM. **PLAN-09 is unblocked by it.**
 - **PLAN-20** shipped 2026-12-23 (#1030, `b589e903`, `landings/PLAN-20.md`): WS-07 has no plan left. PLAN-10 now
   waits for PLAN-09 only.
 - **PLAN-08 to PLAN-10:** run strictly in order, for the same reason; they resolve inside
@@ -545,6 +546,18 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   after a forward clock jump. L3-1 to L3-3 are fixed by PLAN-20.
 - **PLAN-20 landing is incomplete on `total_tokens`** (2026-12-23, `rb-20-session-and-script-cleanup-001.md`): a
   recurrence of the PLAN-07 entry above; nothing else is missing.
+- **PLAN-08 landing is incomplete on `total_tokens`** (2026-12-23, `rb-08-bff-extension-core-001.md`): a further
+  recurrence of the PLAN-07 entry above; nothing else is missing.
+- **PLAN-08 minors, reported to the operator** (2026-12-23, `landings/PLAN-08.md`, proposed for PLAN-09). L3-1: a refused
+  code or client secret answers `502`, not `400`, and the test for it (L2-2) injects an exception the engine does not throw.
+  L3-4: under `SameSite=Strict` a new login leaves the old session live. L3-5: the sweep timer is never cancelled, and no
+  test covers its scheduling (L2-1). L3-6: a logout token over 2048 characters is probably refused by Quarkus's form limit.
+  L3-7: a missing `openid` scope passes the start and fails every login. L3-8: behind an unconfigured proxy all users
+  share one pending-login bound. L3-2 (logout check) and L3-3 (no `recordAccess`) are PLAN-09 scope already.
+- **PLAN-08's findings against the session and client modules** (2026-12-23, minor, not planned). A login in flight can
+  bind a session after a back-channel logout for its `sid`; `endAll` counts a session as ended although clearing its
+  tokens failed; `PrivateKeyJwtAuth` does not check the key type against the algorithm; PAR pushes before the
+  pending-login store admits the login.
 - **PLAN-20 layer-3 minors, reported to the operator** (2026-12-23, `landings/PLAN-20.md` L3-1 to L3-4). L3-1: the
   step-up diagram in `doc/session/architecture.adoc:665,674` lacks the start instant and shows the `verify` form that
   refuses `max_age=0`. L3-2: `threat-model.adoc:236-241` does not say that provider and application clocks can differ,
@@ -586,7 +599,8 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   [keep: open_item — L3-2 to L3-8 are undecided]
 - **Login cancellation at the callback (PLAN-03 landing L3-1, 2026-12-14, minor).** `take` consumes the pending login on
   reference and binding alone, before `state` is checked, so a cross-site page can cancel a login in flight. Not
-  documented, and the API cannot check `state` first. Bears on PLAN-08. Also minor: the saturation `WARN` recurs per
+  documented, and the API cannot check `state` first. **Closed for the extension by PLAN-08** (`BffEndpoints.java:209-213`
+  compares the `state` digest from the cookie before `take`); it stays for a direct user of the store. Also minor: the saturation `WARN` recurs per
   freed slot, and each refused start scans the whole store. Details in `landings/PLAN-03.md`.
   [keep: open_item — waits for the operator's word]
 > ↪ Archived to history.md § "Incomplete landing record of PLAN-03 (retired 2026-12-15)" — settled by a `review-gate` re-read (0 / 0 / 0) and kept its one cycle
@@ -673,10 +687,13 @@ checked (PLAN-16 claim verdict).
 - **The integration-test stack is one per machine** (2026-12-23, PLAN-20): compose project, image tags and host ports are
   the same in every worktree, and one run's `clean` removes another's containers. PLAN-08 and PLAN-20 broke each
   other's runs. Do not run PLAN-10 beside another plan that starts the stack.
-- **PLAN-08's step-up allowance** (2026-12-23): after #1030 a `max_age` of 0 needs none. The branch defaults it to none
-  (`ffb17f83`) and has a `Sec-Fetch-Site: same-origin` check on the step-up start; verify both at the landing.
-- **The expired-session sweep ships with PLAN-08** (2026-12-23): seen on its branch, not merged. Verify at the landing; if it
-  is missing, PLAN-09 needs it. Token refresh is PLAN-09 deliverable 6.
+- **No release between PLAN-08 and PLAN-09** (2026-12-23): `main` holds the BFF extension without its logout check
+  (ADR-0033 Q8), and no request renews a session, so an active user is logged out after 30 minutes. PLAN-09 closes both.
+  Nothing technical stops a release cut from `main` before that. Retire when PLAN-09 lands.
+- **No security audit ran on PLAN-08's code** (2026-12-23, `landings/PLAN-08.md`): browser-facing login code, read by
+  CodeRabbit, the run's reviewer and the landing analysis only. Belongs to the open audit decision before a release.
+
+> ↪ Archived to history.md § "Two PLAN-08 watches (verified at its landing, retired 2026-12-23)" — both hold in the merged code (`BffConfigMapper.java:92`, `BffEndpoints.java:299`, `BffRouteRegistrar.java:74`)
 
 - **Engine has no hand-back of the displaced grant** (2026-12-23, PLAN-07 residue): no exchange returns it and no
   refresh takes the expected grant; four residual risks of the session threat model rest on that. No follow-up is staged.

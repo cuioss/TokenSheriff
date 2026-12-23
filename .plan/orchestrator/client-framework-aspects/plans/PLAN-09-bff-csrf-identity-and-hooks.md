@@ -6,6 +6,19 @@ workstream: WS-04
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
 > Re-grounded on ADR-0033 and `2b1f0996` (2026-12-14). ADR-0033 Q1 accepted the extension. Wherever the
 > ADR decides differently from this spec, the ADR wins.
+>
+> **Re-grounded on the merged PLAN-08 (`b58a0ba8`, 2026-12-23).** What the code there means for this plan:
+> - The endpoints are Vert.x routes over `BffEndpoints`, free of any HTTP framework. No request calls `recordAccess` yet.
+> - `BffEndpoints.logout` answers the clearing cookies even when it found no session. A request the BFF-4 check refuses
+>   must answer none, or a foreign page could still drop the cookie.
+> - The step-up start already refuses anything but `Sec-Fetch-Site: same-origin` (`BffRequest.isSameOrigin`).
+> - `ReturnAddresses` holds the default return-address rule; it becomes the default of `ReturnAddressPolicy`.
+> - Refresh: `SessionRefreshCoordinator` holds back-off state and unwritten claims, so there is one per provider
+>   metadata, never one per request. It needs the extension's own client authentication (`ClientEngine.Flow`), because
+>   the client extension's refuses `private_key_jwt`. It answers `NOT_REFRESHABLE` for sender-constrained tokens, so with
+>   the DPoP opt-in no session is refreshed: document that.
+> - The sweep exists (`BffRouteRegistrar`). Tokens of a redeemed code are not revoked when the login then fails: name it
+>   in the threat model.
 
 ## Objective
 
@@ -113,7 +126,7 @@ filter has no example in either consumer: neither uses `SecurityIdentity`.
 - OBSERVED: Audit Notary's generic return-address rule is: starts with `/`, no `//`, no `\`, at most 512 characters — read at `Audit-Notary/audit-notary/src/main/java/de/cuioss/notary/audit/security/ReturnAddresses.java` § validation method (leaf report).
   - verdict: corroborated | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: ReturnAddresses.check rules
 - Verify-first clause: re-ground against the merged ADR-0033 (questions 8 and 10) and the landed PLAN-08.
-  - verdict: unverifiable | checked_at: 2b1f0996 | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: verify-first clause; PLAN-08 not landed
+  - verdict: corroborated | checked_at: e8553529 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: ADR-0033 Q8 and Q10 and the merged PLAN-08 read; consequences in the header note
 
 ## Expected Surface
 
