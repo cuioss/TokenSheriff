@@ -185,15 +185,14 @@ class BffConfigMapperTest {
                     BffRuntimeConfig.STEP_UP_LIFETIME, "PT3M",
                     BffRuntimeConfig.STEP_UP_MAX_TRANSACTIONS, "50",
                     BffRuntimeConfig.STEP_UP_MAX_TRANSACTIONS_PER_SUBJECT, "2",
-                    BffRuntimeConfig.STEP_UP_ALLOWED_CLOCK_SKEW, "PT0S"))).limits().stepUpSettings().orElseThrow();
+                    BffRuntimeConfig.STEP_UP_ALLOWED_CLOCK_SKEW, "PT10S"))).limits().stepUpSettings().orElseThrow();
 
             assertAll(
-                    () -> assertEquals(new BffSettings.StepUp(SessionStepUpLimits.defaults(), Duration.ofSeconds(30)),
-                            defaults),
+                    () -> assertEquals(new BffSettings.StepUp(SessionStepUpLimits.defaults(), Duration.ZERO), defaults),
                     () -> assertEquals(Duration.ofMinutes(3), configured.limits().getLifetime()),
                     () -> assertEquals(50, configured.limits().getMaxTransactions()),
                     () -> assertEquals(2, configured.limits().getMaxTransactionsPerSubject()),
-                    () -> assertEquals(Duration.ZERO, configured.allowedClockSkew()));
+                    () -> assertEquals(Duration.ofSeconds(10), configured.allowedClockSkew()));
         }
 
         @Test

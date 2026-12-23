@@ -323,8 +323,7 @@ public class TokenSheriffBffProducer {
     @Singleton
     public BffEndpoints bffEndpoints(BffSettings settings, ClientConfiguration configuration, BffEngine engine,
             Stores stores, TokenValidator tokenValidator) {
-        // The verifier's default allows no clock skew, which refuses a max_age of 0 as stale once the
-        // authentication is a second old; the configured allowance covers the browser's way back.
+        // The verifier is given the configured clock-skew allowance, none by default.
         SessionStepUp stepUp = settings.limits().stepUpSettings()
                 .map(stepUpSettings -> new SessionStepUp(stores.sessions(), configuration.getIssuer(),
                         engine::initiateStepUp,

@@ -216,8 +216,22 @@ class BffEndpointsStepUpTest {
         }
 
         @Test
-        @DisplayName("accepts a max_age of 0 within the default clock-skew allowance")
-        void shouldAcceptMaxAgeZeroWithinAllowance() {
+        @DisplayName("accepts a max_age of 0 for an authentication made after the step-up started, with no allowance")
+        void shouldAcceptMaxAgeZeroForNewAuthentication() {
+            BffFixture fixture = fixture();
+            String session = fixture.login();
+            String query = returnQuery(fixture, session, "max_age=0&return=%2Fapp%2Fsign");
+            fixture.engine.idTokenMembers = elevated(0);
+
+            BffResponse response = fixture.endpoints.callback(get(session, query));
+
+            assertEquals(302, response.status(), "the default allows no clock skew, and max_age=0 needs none");
+            assertEquals(0, fixture.engine.challenges.getFirst().getMaxAge().orElseThrow());
+        }
+
+        @Test
+        @DisplayName("refuses a max_age of 0 for an authentication older than the start of the step-up")
+        void shouldRefuseMaxAgeZeroForOlderAuthentication() {
             BffFixture fixture = fixture();
             String session = fixture.login();
             String query = returnQuery(fixture, session, "max_age=0&return=%2Fapp%2Fsign");
@@ -225,22 +239,20 @@ class BffEndpointsStepUpTest {
 
             BffResponse response = fixture.endpoints.callback(get(session, query));
 
-            assertEquals(302, response.status(),
-                    "the authentication is 5 s old when the browser is back; 30 s are allowed");
-            assertEquals(0, fixture.engine.challenges.getFirst().getMaxAge().orElseThrow());
+            assertEquals(400, response.status(), "the provider answered with the authentication it already had");
         }
 
         @Test
-        @DisplayName("refuses a max_age of 0 as stale when no clock skew is allowed")
-        void shouldRefuseMaxAgeZeroWithoutAllowance() {
-            BffFixture fixture = new BffFixture(on(Map.of(BffRuntimeConfig.STEP_UP_ALLOWED_CLOCK_SKEW, "PT0S")));
+        @DisplayName("widens a max_age of 0 by the configured clock-skew allowance")
+        void shouldWidenMaxAgeZeroByAllowance() {
+            BffFixture fixture = new BffFixture(on(Map.of(BffRuntimeConfig.STEP_UP_ALLOWED_CLOCK_SKEW, "PT30S")));
             String session = fixture.login();
             String query = returnQuery(fixture, session, "max_age=0&return=%2Fapp%2Fsign");
             fixture.engine.idTokenMembers = elevated(5);
 
             BffResponse response = fixture.endpoints.callback(get(session, query));
 
-            assertEquals(400, response.status());
+            assertEquals(302, response.status(), "a provider clock 5 s behind is within the 30 s allowed");
         }
 
         @Test

@@ -164,11 +164,10 @@ SessionInfoClaimFilter sessionInfoClaims) {
      * The step-up's settings.
      *
      * @param limits           the lifetime and bounds of started step-ups
-     * @param allowedClockSkew the allowance a required {@code max_age} is widened by when a step-up's result
-     *                         is verified. It covers a clock that differs from the identity provider's and
-     *                         the time between the authentication and the browser's return; with no
-     *                         allowance a {@code max_age} of {@code 0} is refused as stale as soon as the
-     *                         authentication is a second old
+     * @param allowedClockSkew the allowance a required {@code max_age} is widened by, at the start of a
+     *                         step-up and when its result is verified. It covers a clock that differs from
+     *                         the identity provider's; a {@code max_age} of {@code 0} needs none, the
+     *                         session module measures it against the start of the step-up
      * @since 1.0
      */
     public record StepUp(SessionStepUpLimits limits, Duration allowedClockSkew) {

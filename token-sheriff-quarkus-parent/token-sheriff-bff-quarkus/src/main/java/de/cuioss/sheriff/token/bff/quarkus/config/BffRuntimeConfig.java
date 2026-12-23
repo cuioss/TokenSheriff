@@ -99,9 +99,11 @@ public class BffRuntimeConfig {
     public static final String STEP_UP_MAX_TRANSACTIONS_PER_SUBJECT = PREFIX + ".step-up.max-transactions-per-subject";
 
     /**
-     * The clock skew a step-up's {@code max_age} is widened by; default 30 seconds, at most five minutes.
-     * Needs {@link #STEP_UP_ENABLED}. The allowance also covers the time between the authentication and the
-     * return of the browser, so {@code max_age=0} works only with an allowance above zero.
+     * The clock skew a step-up's {@code max_age} is widened by; default none, at most five minutes. Needs
+     * {@link #STEP_UP_ENABLED}. It is for an identity provider whose clock differs from this host's. The
+     * allowance widens the start as well as the return: a session whose authentication is younger than
+     * {@code max_age} plus the allowance satisfies the step-up without a new authentication, a
+     * {@code max_age=0} included.
      */
     public static final String STEP_UP_ALLOWED_CLOCK_SKEW = PREFIX + ".step-up.allowed-clock-skew";
 

@@ -89,7 +89,7 @@ public class BffConfigMapper {
     public static final int DEFAULT_REPLAY_CAPACITY = 10_000;
 
     /** The default of {@link BffRuntimeConfig#STEP_UP_ALLOWED_CLOCK_SKEW}. */
-    public static final Duration DEFAULT_STEP_UP_CLOCK_SKEW = Duration.ofSeconds(30);
+    public static final Duration DEFAULT_STEP_UP_CLOCK_SKEW = Duration.ZERO;
 
     /** The largest {@link BffRuntimeConfig#STEP_UP_ALLOWED_CLOCK_SKEW}. */
     public static final Duration MAX_STEP_UP_CLOCK_SKEW = Duration.ofMinutes(5);
