@@ -1,4 +1,4 @@
-# PLAN-09: `token-sheriff-bff-quarkus` — CSRF, SecurityIdentity, application hooks, limits (BFF-4 to BFF-7)
+# PLAN-09: `token-sheriff-bff-quarkus` — CSRF, SecurityIdentity, application hooks, limits, token refresh (BFF-4 to BFF-7, BFF-10)
 
 epic: client-framework-aspects
 workstream: WS-04
@@ -33,6 +33,8 @@ Complete the extension's request-side behaviour.
     token is delivered through that view too (ADR-0033 Q8, Q11).
 - **BFF-7, limits and answers.** The pending-login store's bounds (PLAN-03), `503` with `Retry-After`,
   `502`, and COMMONS-11 problem bodies.
+- **BFF-10, token refresh** (operator, 2026-12-23). An admitted request refreshes its session's tokens when they are
+  due, through the session module's coordinator (deliverable 6).
 
 The CSRF logic follows API Sheriff's `bff/csrf/CsrfDefence` (the generic Origin / Sec-Fetch-Site half,
 without its cookie-forwarding variant) and Audit Notary's `web/RequestGate` (the token). The identity
@@ -67,7 +69,7 @@ filter has no example in either consumer: neither uses `SecurityIdentity`.
      bound) and an overridden policy.
    - Skills: pm-dev-java:junit-core, pm-dev-java:java-quarkus, pm-dev-java-cui:cui-testing
    - Persona: module-tester
-5. **The `doc/bff/` requirements, architecture and threat model** for BFF-1 to BFF-9, cross-linked to
+5. **The `doc/bff/` requirements, architecture and threat model** for BFF-1 to BFF-10, cross-linked to
    the client threat model. It takes over API Sheriff's threats BFF-20 and BFF-21 (ADR-0033 Q10), citing
    their API Sheriff ids, and covers login CSRF against the browser-bound pending login. Register the
    `BFF` prefix in `RequirementIdSources` (ids sequential from 1), and write the API Sheriff threat ids
@@ -75,14 +77,18 @@ filter has no example in either consumer: neither uses `SecurityIdentity`.
    log-message range and the `doc/README.adoc` link.
    - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation
    - Persona: documenter
+6. BFF-10 token refresh. The identity filter calls the session module's SessionRefreshCoordinator.refreshIfDue for an admitted request before it builds the SecurityIdentity, off the event loop, so that new groups take effect on that request. REFRESHED, NOT_DUE, BACKING_OFF and NOT_REFRESHABLE continue with the session as it now is; GONE is answered as a request without a session; HANDLE_RETIRED is answered the same way but never clears the session cookie. A refused refresh reaches the caller as an exception: the request continues while its session still resolves, and is answered as one without a session when the refusal ended it. The session-info path and refused or redirected requests never start a refresh. A provider that sends no expires_in makes every call due (RefreshScheduler.needsRefresh), so the extension bounds how often one session is refreshed. The sweep of expired sessions ships with PLAN-08; do not add a second one
+   - Skills: pm-dev-java:java-quarkus, pm-dev-java:java-security, pm-dev-java:junit-core
+   - Persona: implementer
 
 **Done when:**
 
 - `verify` is green across the reactor, run through the build skill.
-- BFF-4 to BFF-7 are covered by tests that fail at the PLAN-08 merge commit.
+- BFF-4 to BFF-7 and BFF-10 are covered by tests that fail at the PLAN-08 merge commit.
 - A refused request provably does not move the idle deadline (a test).
 - The pull request's open Sonar read at the head lists zero new-code issues and zero hotspots left to
   review, with the rules left open named. A failed read is recorded as `unknown`, never as `0`.
+- Tests show for BFF-10: a due session is refreshed once and the request sees the new groups; each SessionRefreshOutcome and a refusal that keeps and one that ends the session get the answer above; HANDLE_RETIRED sends no clearing Set-Cookie; the session-info path and a refused request send no token request; with no expires_in, several requests in a row send one token request, not one each; no refresh runs on the event loop
 
 ## Standing Constraints
 

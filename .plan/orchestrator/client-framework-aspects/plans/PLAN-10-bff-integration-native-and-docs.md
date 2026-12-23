@@ -6,10 +6,9 @@ workstream: WS-04
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
 > Re-grounded on ADR-0033 and `2b1f0996` (2026-12-14). ADR-0033 Q1 accepted the extension.
 >
-> ⛔ **Open before this plan is emitted (operator decision).** ADR-0033's binding CI mitigation says only
-> the BFF login integration test joins the integration-test module. The suite below also covers logout,
-> back-channel logout, CSRF, `503`, session-info and step-up. Either the suite is narrowed or the
-> mitigation is amended.
+> **Decided by the operator (2026-12-23).** The suite below stays as wide as it is, and this plan amends ADR-0033's
+> binding CI mitigation, which allowed only the BFF login integration test (deliverable 5).
+> The integration-test stack is one per machine: do not run it beside another plan that starts the stack.
 
 ## Objective
 
@@ -77,6 +76,13 @@ step how to integrate the layer: the configuration, the hooks, and what the appl
      structure in `AGENTS.md`.
    - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation, pm-documents:ref-svg-diagrams
    - Persona: documenter
+5. Amend ADR-0033's binding CI mitigation by a dated follow-up (operator decision 2026-12-23): the BFF integration suite of this plan joins the integration-test module, not only the login test, because logout, back-channel logout, CSRF, the full pending-login store, session-info and step-up can only be proven against a real identity provider and the native image. The new modules still stay out of the end-to-end module list. State the measured CI time before and after against the Q12 build-cost trigger of about 20 minutes
+   - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation
+   - Persona: documenter
+6. Close the four minor defects of the PLAN-20 landing. (a) The step-up sequence in the session architecture document stores the start instant in the transaction and shows the verify form that takes it. (b) The session threat model says that auth_time is the provider's clock and the start is the application's, and what drift in each direction does to a max_age=0 step-up. (c) The integration-test and multi-IDP start executions pin the distroless image as their build executions do, so an image tag or JFR overlay exported in the shell cannot run the tests against another image. (d) The start script's missing-image message names the profile that builds the image asked for
+   - Skills: pm-documents:ref-asciidoc, pm-dev-oci:oci-standards, pm-dev-java:junit-integration
+   - Persona: implementer
+
 **Done when:**
 
 - The new ITs pass in CI against the native container: they are new and fail at the PLAN-09 merge commit.
@@ -88,6 +94,8 @@ step how to integrate the layer: the configuration, the hooks, and what the appl
   and `README.md` and `AGENTS.md` name the BFF extension.
 - The pull request's open Sonar read at the head lists zero new-code issues and zero hotspots left to
   review, with the rules left open named. A failed read is recorded as `unknown`, never as `0`.
+- ADR-0033 names the wider suite in its CI mitigation or a dated follow-up linked from it, with the measured CI times
+- The step-up diagram and the threat model agree with SessionStepUp and StepUpResultVerifier; with DOCKER_IMAGE_TAG=jfr exported and a jfr image present, the integration-test start runs distroless or refuses; asking for a missing jfr image names the jfr profile
 
 ## Standing Constraints
 
@@ -121,6 +129,9 @@ step how to integrate the layer: the configuration, the hooks, and what the appl
 - HYPOTHESIS: `token-sheriff-session/doc/` — created by PLAN-20
 - OBSERVED: `README.md`
 - OBSERVED: `AGENTS.md`
+- OBSERVED: `doc/adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc`
+- OBSERVED: `doc/session/architecture.adoc`
+- OBSERVED: `doc/session/threat-model.adoc`
 
 ## Dependencies and Sequencing
 

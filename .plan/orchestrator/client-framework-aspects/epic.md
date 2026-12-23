@@ -97,8 +97,8 @@ claims did not hold.
   validation's `TokenBuilder` now maps an `amr` array of strings to a string list. **PLAN-07 is unblocked by it.**
 - **Release 0.9.11 is not tagged yet (latest tag 0.9.10, 2026-12-14)** and `main` now carries PLAN-03, PLAN-04 and PLAN-05, which
   were planned for a later release: a 0.9.11 cut from `main` includes all three, the new module among them.
-- **PLAN-10:** ⛔ before it is emitted the operator decides one conflict: ADR-0033's CI mitigation lets only the BFF
-  login IT join the integration-test module, while the spec's suite is wider. The spec header states it.
+- **PLAN-09** has 6 deliverables since 2026-12-23: token refresh (BFF-10) was added. Launch it after PLAN-08.
+- **PLAN-10** has 6 deliverables since 2026-12-23: the ADR-0033 amendment for its wider suite, and PLAN-20 L3-1 to L3-4.
 - **PLAN-07** shipped 2026-12-22 (#1022, `aab711a7`, `SESSION-8` to `SESSION-10`, `landings/PLAN-07.md`): the session
   module is feature-complete and WS-03 has no plan left.
 - **PLAN-08** running since 2026-12-23 (operator).
@@ -136,6 +136,13 @@ claims did not hold.
   L3-3, so the free slot beside PLAN-08 is used. PLAN-10 is back to 4 deliverables and depends on PLAN-20. The
   operator passed a note to the running PLAN-08 session: a cross-site check on the step-up start, the `max_age=0`
   workaround, and `job_status` on build waits.
+- 2026-12-23 — **Three operator decisions after the PLAN-20 landing.** (1) PLAN-09 takes token refresh as deliverable 6
+  (BFF-10). The operator also approved the expired-session sweep; it is not added, because PLAN-08's branch already
+  runs it once a minute (`BffRoutes.java:60,115`, read at `5c7108d5`); check it at the landing. The deliverable also
+  bounds refreshes for a provider without `expires_in` (PLAN-06 L3-4), which the wiring would otherwise turn into one
+  token request per browser request. (2) PLAN-10 takes PLAN-20 L3-1 to L3-4 as deliverable 6. (3) ADR-0033's CI mitigation
+  is amended, not the suite narrowed: PLAN-10 deliverable 5. Both plans stay unsplit at 6 deliverables: the additions
+  are small, touch what the plan already changes, and a split would cost another review and lane run each.
 - 2026-11-23 — Stage everything now: A, the ADR, B and C (operator). Alternatives considered:
   "A plus the ADR now, B and C after" (recommended at the ask), and "A only". Accepted risk: B and C
   may need re-scoping once the ADR lands; the PLAN-01 annotation records that obligation.
@@ -543,7 +550,7 @@ Nothing here is staged. Each note goes to the consumer's own repository once the
   refuses `max_age=0`. L3-2: `threat-model.adoc:236-241` does not say that provider and application clocks can differ,
   in either direction. L3-3: the integration-test start executions (`pom.xml:342,516`) do not pin `DOCKER_IMAGE_TAG`, so
   a `jfr` tag exported in the shell runs the tests against a stale image. L3-4: the missing-image message names the
-  wrong profile for `jfr`. Staged only on the operator's word; PLAN-10 edits both places' modules.
+  wrong profile for `jfr`. **In PLAN-10 deliverable 6** (operator, 2026-12-23).
 
 > ↪ Archived to history.md § "Open Defects" — every archived entry is settled: each residual is carried by a live
 > staged plan, and the rest are historic figures of shipped plans that no later read can measure.
@@ -661,16 +668,15 @@ checked (PLAN-16 claim verdict).
 ## Watches
 
 - **`HANDLE_RETIRED` must not clear the session cookie** (2026-12-23, PLAN-20): the new `SessionRefreshOutcome` says the
-  session lives under a newer handle. No extension code calls the refresh yet, so this binds whichever plan adds it
-  (see the token-refresh Watch below). After two re-issues in one request a live session still answers `GONE`.
+  session lives under a newer handle. No extension code calls the refresh yet, so this binds PLAN-09
+  deliverable 6, which states it. After two re-issues in one request a live session still answers `GONE`.
 - **The integration-test stack is one per machine** (2026-12-23, PLAN-20): compose project, image tags and host ports are
   the same in every worktree, and one run's `clean` removes another's containers. PLAN-08 and PLAN-20 broke each
   other's runs. Do not run PLAN-10 beside another plan that starts the stack.
 - **PLAN-08's step-up allowance** (2026-12-23): after #1030 a `max_age` of 0 needs none. The branch defaults it to none
   (`ffb17f83`) and has a `Sec-Fetch-Site: same-origin` check on the step-up start; verify both at the landing.
-- **No staged plan refreshes tokens or sweeps expired sessions in the extension** (2026-12-23). PLAN-08 lists both as
-  not done, and neither PLAN-09 nor PLAN-10 includes them, while PLAN-10's guide asks for a token-refresh diagram.
-  PLAN-09 fits by content; asked of the operator, not yet decided.
+- **The expired-session sweep ships with PLAN-08** (2026-12-23): seen on its branch, not merged. Verify at the landing; if it
+  is missing, PLAN-09 needs it. Token refresh is PLAN-09 deliverable 6.
 
 - **Engine has no hand-back of the displaced grant** (2026-12-23, PLAN-07 residue): no exchange returns it and no
   refresh takes the expected grant; four residual risks of the session threat model rest on that. No follow-up is staged.
