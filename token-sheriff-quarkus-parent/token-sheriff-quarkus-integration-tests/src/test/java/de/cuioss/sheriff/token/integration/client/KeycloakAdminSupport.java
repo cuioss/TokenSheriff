@@ -49,7 +49,7 @@ import static io.restassured.RestAssured.given;
  * ({@code KC_BOOTSTRAP_ADMIN_USERNAME} / {@code KC_BOOTSTRAP_ADMIN_PASSWORD}); the admin interface is
  * reachable on {@link KeycloakUrlSupport#EXTERNAL_BASE} through the {@code 1443:8443} host port mapping.
  */
-final class KeycloakAdminSupport {
+public final class KeycloakAdminSupport {
 
     /** Bootstrap admin user of the container, from {@code docker-compose.yml}. */
     private static final String ADMIN_USERNAME = "admin";
@@ -70,6 +70,7 @@ final class KeycloakAdminSupport {
     private static final String BACKCHANNEL_LOGOUT_SESSION_REQUIRED = "backchannel.logout.session.required";
     private static final String CLIENTS_PATH = "/admin/realms/{realm}/clients";
     private static final String CLIENT_PATH = "/admin/realms/{realm}/clients/{id}";
+    private static final String USER_GROUP_PATH = "/admin/realms/{realm}/users/{id}/groups/{group}";
 
     /**
      * Externally reachable Keycloak authority, split into base and port because
@@ -142,7 +143,7 @@ final class KeycloakAdminSupport {
      *         {@code backchannel.logout.session.required} than was written — a silently ignored attribute
      *         would let the back-channel logout spec observe the wrong token shape
      */
-    static void createBackChannelLogoutClient(String realm, String clientId, String secret, String logoutUrl,
+    public static void createBackChannelLogoutClient(String realm, String clientId, String secret, String logoutUrl,
             boolean sessionRequired) {
         String adminToken = adminAccessToken();
         Map<String, Object> attributes = new HashMap<>();
@@ -207,7 +208,7 @@ final class KeycloakAdminSupport {
      * @param clientId the {@code clientId} (not the internal UUID) of the client to delete
      * @throws IllegalStateException if the client does not exist, or still exists after the delete
      */
-    static void deleteClient(String realm, String clientId) {
+    public static void deleteClient(String realm, String clientId) {
         String adminToken = adminAccessToken();
         String internalId = clientInternalId(adminToken, realm, clientId);
         adminRequest()
@@ -218,6 +219,103 @@ final class KeycloakAdminSupport {
             throw new IllegalStateException(
                     "Client '" + clientId + "' is still present in realm '" + realm + "' after its deletion");
         }
+    }
+
+    /**
+     * Ends one session of a user at Keycloak, as an administrator does in the console. Keycloak then
+     * notifies every client of that session that has a {@code backchannel.logout.url}.
+     *
+     * @param realm     the realm holding the session
+     * @param sessionId the session's id, the {@code sid} of its tokens
+     */
+    public static void endSession(String realm, String sessionId) {
+        adminRequest()
+                .auth().oauth2(adminAccessToken())
+                .when().delete("/admin/realms/{realm}/sessions/{session}", realm, sessionId)
+                .then().statusCode(204);
+    }
+
+    /**
+     * Adds a user to a group and verifies the membership.
+     *
+     * @param realm     the realm holding both
+     * @param username  the user's name
+     * @param groupName the name of a top-level group
+     * @throws IllegalStateException if the user or the group does not exist, or the user is not a member
+     *                               afterwards
+     */
+    public static void joinGroup(String realm, String username, String groupName) {
+        String adminToken = adminAccessToken();
+        String userId = userId(adminToken, realm, username);
+        adminRequest()
+                .auth().oauth2(adminToken)
+                .when().put(USER_GROUP_PATH, realm, userId, groupId(adminToken, realm, groupName))
+                .then().statusCode(204);
+        if (!groupNamesOf(adminToken, realm, userId).contains(groupName)) {
+            throw new IllegalStateException("User '" + username + "' is not a member of '" + groupName
+                    + "' in realm '" + realm + "' after joining it");
+        }
+    }
+
+    /**
+     * Removes a user from a group and verifies that the membership is gone. A user who is no member is
+     * left as it is.
+     *
+     * @param realm     the realm holding both
+     * @param username  the user's name
+     * @param groupName the name of a top-level group
+     * @throws IllegalStateException if the user or the group does not exist, or the user is still a member
+     *                               afterwards
+     */
+    public static void leaveGroup(String realm, String username, String groupName) {
+        String adminToken = adminAccessToken();
+        String userId = userId(adminToken, realm, username);
+        adminRequest()
+                .auth().oauth2(adminToken)
+                .when().delete(USER_GROUP_PATH, realm, userId, groupId(adminToken, realm, groupName))
+                .then().statusCode(204);
+        if (groupNamesOf(adminToken, realm, userId).contains(groupName)) {
+            throw new IllegalStateException("User '" + username + "' is still a member of '" + groupName
+                    + "' in realm '" + realm + "' after leaving it");
+        }
+    }
+
+    private static String userId(String adminToken, String realm, String username) {
+        List<String> ids = adminRequest()
+                .auth().oauth2(adminToken)
+                .queryParam("username", username)
+                .queryParam("exact", true)
+                .when().get("/admin/realms/{realm}/users", realm)
+                .then().statusCode(200)
+                .extract().jsonPath().getList("id", String.class);
+        if (ids.isEmpty()) {
+            throw new IllegalStateException("Realm '" + realm + "' has no user '" + username + "'");
+        }
+        return ids.getFirst();
+    }
+
+    private static String groupId(String adminToken, String realm, String groupName) {
+        List<Map<String, Object>> groups = adminRequest()
+                .auth().oauth2(adminToken)
+                .queryParam("search", groupName)
+                .queryParam("exact", true)
+                .when().get("/admin/realms/{realm}/groups", realm)
+                .then().statusCode(200)
+                .extract().jsonPath().getList("");
+        return groups.stream()
+                .filter(group -> groupName.equals(group.get("name")))
+                .map(group -> String.valueOf(group.get("id")))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Realm '" + realm + "' has no group '" + groupName + "'"));
+    }
+
+    private static List<String> groupNamesOf(String adminToken, String realm, String userId) {
+        return adminRequest()
+                .auth().oauth2(adminToken)
+                .when().get("/admin/realms/{realm}/users/{id}/groups", realm, userId)
+                .then().statusCode(200)
+                .extract().jsonPath().getList("name", String.class);
     }
 
     /**

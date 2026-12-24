@@ -208,11 +208,14 @@ redirect, for an authentication made within it; a `max_age` of 0 does not prompt
 * xref:../doc/session/architecture.adoc[Session Architecture]
 * xref:../doc/session/requirements.adoc[Session Requirements] (`SESSION-N`)
 * xref:../doc/session/threat-model.adoc[Session Threat Model]
+* xref:../doc/bff/integrator-guide.adoc[BFF Integrator's Guide] — the module behind the Quarkus extension, and without it
 * xref:doc/README.adoc[Module documentation]
 
 == Framework bindings
 
-The module is framework-neutral. No framework binding is built yet: the Quarkus extension
-`token-sheriff-bff-quarkus` is decided in
-xref:../doc/adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] and
-will read the request and write the response around this module.
+The module is framework-neutral. The Quarkus extension `token-sheriff-bff-quarkus`
+(xref:../doc/adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]) reads
+the request and writes the response around it: endpoints, cookies, the anti-CSRF check and the Quarkus
+`SecurityIdentity`. The xref:../doc/bff/integrator-guide.adoc[BFF Integrator's Guide] shows how an
+application uses the extension, and in its last section what an application on another stack builds
+itself when it uses this module without the extension.

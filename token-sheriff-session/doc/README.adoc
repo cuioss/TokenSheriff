@@ -19,6 +19,8 @@ They are the normative reference for the implemented session layer:
 * xref:../../doc/session/requirements.adoc[Requirements] (`SESSION-N`)
 * xref:../../doc/session/threat-model.adoc[Threat Model] — the session-layer threats, each with its
   mitigation and test, and the residual risks
+* xref:../../doc/bff/integrator-guide.adoc[BFF Integrator's Guide] — how an application uses the module
+  through the Quarkus extension `token-sheriff-bff-quarkus`, and what it builds itself without it
 * xref:../../doc/adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] —
   the decision for the session and BFF layers above the client engine
 

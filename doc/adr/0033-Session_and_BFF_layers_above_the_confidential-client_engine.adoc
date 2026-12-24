@@ -446,6 +446,7 @@ the 1.0 release, or as soon as one fires:
   xref:../client/threat-model.adoc[client threat model].
 . *CI scoping:* the new modules stay out of the end-to-end module list; only the BFF login integration test
   joins the integration-test module.
+  Amended by the xref:#follow-up-ci-scoping[follow-up of 2026-12-24]: the whole BFF suite joins it.
 . *Pull-request size:* each pull request changes at most 100 files.
 
 *Rejected alternatives.*
@@ -522,6 +523,38 @@ stays where Q6 put it and
 implements `SessionCookieBinding` there; no cookie-mode code and no further seam work is owed in this
 repository. The risk recorded below, that the seam stays sufficient for the sealed-cookie mode, is
 checked when API Sheriff moves onto the session module.
+
+[#follow-up-ci-scoping]
+=== Follow-up (2026-12-24): the whole BFF suite joins the integration-test module
+
+The binding mitigation _CI scoping_ of Q12 let only the BFF login test into the integration-test module.
+By the operator's decision of 2026-12-23 it is amended:
+
+* *The whole BFF suite joins the integration-test module.* `token-sheriff-quarkus-integration-tests`
+  depends on `token-sheriff-bff-quarkus`, and its `Bff*SpecIT` classes cover login, logout, back-channel
+  logout, the anti-CSRF check, the bounds of the pending-login store, the session-info view, a step-up
+  and a token refresh against Keycloak, in the native image. A login test alone would leave the native
+  build of every other path of the extension unproven, and the native image is where reflection and
+  resource registration fail.
+* *The new modules still stay out of the end-to-end module list.* That half of the mitigation stands.
+
+*Measured against the build-cost trigger.* The trigger of Q12 is a main pull-request CI run of more than
+about 20 minutes. The workflows of a pull request run in parallel, so the longest one is the duration of
+the run. Wall-clock time of each workflow:
+
+[cols="2,2,2", options="header"]
+|===
+|Workflow |Before (pull request #1040, five runs on 2026-12-23) |After (pull request #1042, first run on 2026-12-24)
+
+|Integration Tests |5.8 to 7.4 minutes |8.4 minutes
+|Maven Build |8.4 to 9.6 minutes |7.9 minutes
+|End-to-End Tests |4.4 to 5.0 minutes |5.5 minutes
+|===
+
+The integration-test workflow grows by one to two and a half minutes. About one minute of that is one
+test, which fills the pending-login store and waits one lifetime of a started login until it is empty
+again. The longest workflow of a pull request stays under ten minutes, less than half of the trigger. The
+trigger has not fired; it is read again when a further suite joins the module.
 
 == Consequences
 

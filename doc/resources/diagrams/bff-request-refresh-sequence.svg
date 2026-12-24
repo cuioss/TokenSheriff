@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- theme-handling: A (theme-neutral) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 728"
+     role="img" aria-labelledby="title desc"
+     font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
+  <title id="title">An authenticated request through the BFF extension, with a token refresh when one is due</title>
+  <desc  id="desc">A request of a logged-in browser across four participants: the browser, the BFF extension, the session module with the client engine, and the identity provider. For an unsafe method the anti-CSRF check runs first and refuses a cross-site request with 403 before anything else. The extension then resolves the session from the cookie. When the access token is within thirty seconds of its end, the engine refreshes the tokens at the identity provider over the back channel, and the groups of the new ID token replace the old ones. Only then, for a request that is admitted, the access is recorded, which moves the idle deadline. The request gets its SecurityIdentity with the groups as roles, the application policies and the resource run, and the answer goes back with the unchanged cookie. A request without a live session is challenged: a navigation is redirected to the login start, a scripted request gets 401.</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" class="arrow-fill"/>
+    </marker>
+    <style>
+      .col-header   { font-size: 14px; font-weight: 600; fill: #6e7681; text-anchor: middle; }
+      .stroke       { stroke: #6e7681; stroke-width: 1.2; fill: none; }
+      .sep          { stroke: #6e7681; stroke-width: 0.6; stroke-dasharray: 3 3; fill: none; }
+      .arrow        { stroke: #6e7681; stroke-width: 1.5; fill: none; }
+      .arrow-return { stroke: #6e7681; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+      .arrow-fill   { fill: #6e7681; }
+      .dot          { fill: #6e7681; }
+      .arrow-lbl    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .note         { font-size: 11px; fill: #6e7681; text-anchor: start; font-style: italic; }
+      .note-end     { font-size: 11px; fill: #6e7681; text-anchor: end; font-style: italic; }
+      .code         { font-size: 12px; fill: #6e7681; text-anchor: middle; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+      .code-b       { font-size: 12px; fill: #6e7681; text-anchor: middle; font-weight: 700; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+      .col-sub      { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .phase-lbl    { font-size: 11px; fill: #6e7681; text-anchor: start; font-style: italic; font-weight: 600; }
+      .caption      { font-size: 12px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .tint         { fill: #6e7681; opacity: 0.08; stroke: none; }
+    </style>
+  </defs>
+  <text x="110" y="64" class="col-header">Browser</text>
+  <rect class="stroke" x="40" y="42" width="140" height="34" rx="6" ry="6"/>
+  <line class="sep" x1="110" y1="80" x2="110" y2="680"/>
+  <text x="390" y="64" class="col-header">BFF extension</text>
+  <rect class="stroke" x="315" y="42" width="150" height="34" rx="6" ry="6"/>
+  <line class="sep" x1="390" y1="80" x2="390" y2="680"/>
+  <text x="660" y="64" class="col-header">Session module + engine</text>
+  <rect class="stroke" x="548" y="42" width="224" height="34" rx="6" ry="6"/>
+  <line class="sep" x1="660" y1="80" x2="660" y2="680"/>
+  <text x="890" y="64" class="col-header">Identity provider</text>
+  <rect class="stroke" x="815" y="42" width="150" height="34" rx="6" ry="6"/>
+  <line class="sep" x1="890" y1="80" x2="890" y2="680"/>
+  <line class="arrow" x1="110" y1="132" x2="388" y2="132" marker-end="url(#arrow)"/>
+  <text x="250" y="125" class="arrow-lbl">request + __Host-sheriff-session</text>
+  <circle class="dot" cx="390" cy="164" r="3.5"/>
+  <text x="402" y="168" class="note">unsafe method: anti-CSRF check, else 403</text>
+  <line class="arrow" x1="390" y1="204" x2="658" y2="204" marker-end="url(#arrow)"/>
+  <text x="525" y="197" class="arrow-lbl">resolve session</text>
+  <line class="sep" x1="24" y1="226" x2="956" y2="226"/>
+  <text x="124" y="242" class="phase-lbl">only when the access token ends within 30 s</text>
+  <line class="arrow" x1="660" y1="276" x2="888" y2="276" marker-end="url(#arrow)"/>
+  <text x="775" y="269" class="arrow-lbl">refresh token grant</text>
+  <line class="arrow-return" x1="890" y1="312" x2="662" y2="312" marker-end="url(#arrow)"/>
+  <text x="775" y="305" class="arrow-lbl">new tokens</text>
+  <circle class="dot" cx="660" cy="344" r="3.5"/>
+  <text x="672" y="348" class="note">tokens and groups replaced</text>
+  <line class="sep" x1="24" y1="370" x2="956" y2="370"/>
+  <text x="124" y="386" class="phase-lbl">every admitted request</text>
+  <circle class="dot" cx="660" cy="416" r="3.5"/>
+  <text x="672" y="420" class="note">access recorded: idle deadline moves</text>
+  <line class="arrow-return" x1="660" y1="456" x2="392" y2="456" marker-end="url(#arrow)"/>
+  <text x="525" y="449" class="arrow-lbl">session record</text>
+  <circle class="dot" cx="390" cy="488" r="3.5"/>
+  <text x="402" y="492" class="note">SecurityIdentity: sub, groups as roles</text>
+  <circle class="dot" cx="390" cy="524" r="3.5"/>
+  <text x="402" y="528" class="note">application policy, then the resource</text>
+  <line class="arrow-return" x1="390" y1="564" x2="112" y2="564" marker-end="url(#arrow)"/>
+  <text x="250" y="557" class="arrow-lbl">answer of the application</text>
+  <line class="sep" x1="24" y1="586" x2="956" y2="586"/>
+  <text x="124" y="602" class="phase-lbl">no live session</text>
+  <line class="arrow-return" x1="390" y1="636" x2="112" y2="636" marker-end="url(#arrow)"/>
+  <text x="250" y="629" class="arrow-lbl">navigation: 302 /auth/login?return=...</text>
+  <line class="arrow-return" x1="390" y1="672" x2="112" y2="672" marker-end="url(#arrow)"/>
+  <text x="250" y="665" class="arrow-lbl">scripted request: 401 problem</text>
+  <text x="490" y="710" class="caption">Time flows downward; solid arrows are requests, dashed arrows are answers, a dot is a step inside one participant.</text>
+</svg>

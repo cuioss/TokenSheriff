@@ -1,0 +1,125 @@
+= Token-Sheriff BFF Quarkus Extension Configuration Reference
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+All `sheriff.bff.*` properties of the backend-for-frontend Quarkus extension. The extension logs users
+in through the client the client extension configures, so it also needs `sheriff.client.*`: see the
+xref:../../../../../token-sheriff-client-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[Client Quarkus Extension Configuration Reference].
+How the keys are used is shown in the
+xref:../../../../../../doc/bff/integrator-guide.adoc[BFF Integrator's Guide].
+
+The extension reads its keys through MicroProfile Config, as the client extension does, and checks them
+when the application starts. Three mistakes fail the start, each naming the key:
+
+* a key under `sheriff.bff.` that this reference does not list;
+* a key of a feature that is not switched on, and any key while `sheriff.bff.enabled` is not `true`;
+* a value outside its range or of the wrong type.
+
+A duration is an ISO-8601 value such as `PT5M`. A list is comma-separated, or written element by element
+with an index (`sheriff.bff.csrf.trusted-origins[0]`).
+
+== Minimal Configuration
+
+[source,properties]
+----
+sheriff.bff.enabled=true
+
+sheriff.client.issuer=https://idp.example.com/realms/main
+sheriff.client.client-id=my-application
+sheriff.client.client-secret=${BFF_CLIENT_SECRET}
+sheriff.client.redirect-uri=https://app.example.com/auth/callback
+sheriff.client.scopes=openid,profile
+----
+
+With `sheriff.bff.enabled=true` the client must be configured, `sheriff.client.redirect-uri` must be
+set, `sheriff.client.scopes` must hold `openid`, and `sheriff.client.auth-method` must be
+`client_secret_basic`, `client_secret_post` or `private_key_jwt`.
+
+== Extension and Endpoints
+
+[cols="2,1,1,3", options="header"]
+|===
+|Property |Type |Default |Description
+|`sheriff.bff.enabled` |boolean |`false` |Switches the extension on. Without it no endpoint is registered, no bean is produced, and every other key of this reference is refused
+|`sheriff.bff.root-path` |String |`/auth` |The path the endpoints are registered under: `<root-path>/login`, `/login/return`, `/callback`, `/logout`, `/session`, `/backchannel-logout`, `/step-up`, `/step-up/return`. An absolute path of letters, digits, `.`, `_`, `~` and `-` that does not end with a slash
+|`sheriff.bff.par` |String |`auto` |Pushed authorization requests (RFC 9126): `auto` uses them when the identity provider advertises the endpoint, `required` fails a login without it, `disabled` never uses them
+|===
+
+== Session Cookie and Session
+
+[cols="2,1,1,3", options="header"]
+|===
+|Property |Type |Default |Description
+|`sheriff.bff.session-cookie.name` |String |`__Host-sheriff-session` |The name of the session cookie. It must start with `__Host-` and must not be `__Host-sheriff-login`, the fixed name of the pending-login cookie
+|`sheriff.bff.session-cookie.same-site` |String |`lax` |The `SameSite` attribute of the session cookie: `lax` or `strict`. `none` is not offered. With `strict` the callback answers a page that makes the browser ask once more from the application's own origin
+|`sheriff.bff.session.lifetime` |Duration |`PT1H` |The absolute lifetime of a session, from the login. Positive
+|`sheriff.bff.session.idle-timeout` |Duration |`PT30M` |How long a session may stay unused. Positive and not above `sheriff.bff.session.lifetime`. A request of the application moves the deadline; a read of the session-info view and a request the anti-CSRF check refuses do not
+|`sheriff.bff.session.max-sessions` |int |`10000` |The bound of live sessions in this process, at least 1. A login beyond it is answered `503` with `Retry-After`
+|`sheriff.bff.session.max-sessions-per-subject` |int |`10` |The bound of live sessions of one end-user, at least 1. A login beyond it ends that user's oldest session
+|===
+
+== Pending Logins
+
+[cols="2,1,1,3", options="header"]
+|===
+|Property |Type |Default |Description
+|`sheriff.bff.pending-login.lifetime` |Duration |`PT5M` |How long a started login may take until its callback. Between `PT1M` and `PT15M`
+|`sheriff.bff.pending-login.max-per-source` |int |`256` |The bound of started logins of one source address, between 1 and 10000. A login start of a source at its bound is not refused: it takes the place of that source's oldest started login. Not above `max-total`. Behind a reverse proxy the source is the proxy unless `quarkus.http.proxy.*` makes Quarkus honour the forwarding headers
+|`sheriff.bff.pending-login.max-total` |int |`10000` |The bound of started logins in this process, between 100 and 100000. A login start beyond it is answered `503` with `Retry-After`
+|===
+
+== Logout and Back-Channel Logout
+
+[cols="2,1,1,3", options="header"]
+|===
+|Property |Type |Default |Description
+|`sheriff.bff.logout.post-logout-redirect-uri` |String |— (absent) |The post-logout redirect URI as it is registered at the identity provider: an absolute `https` URI with a host and without a fragment. Without it a logout names no end-session redirect
+|`sheriff.bff.back-channel-logout.enabled` |boolean |`false` |Switches the OIDC back-channel logout endpoint `<root-path>/backchannel-logout` on. While it is off the path answers `404`
+|`sheriff.bff.back-channel-logout.freshness-window` |Duration |`PT2M` |How old a logout token may be. Positive, at most `PT10M`. Needs `sheriff.bff.back-channel-logout.enabled=true`
+|`sheriff.bff.back-channel-logout.replay-capacity` |int |`10000` |How many logout tokens the replay guard remembers. Greater than 0. Needs `sheriff.bff.back-channel-logout.enabled=true`
+|===
+
+== Step-Up
+
+[cols="2,1,1,3", options="header"]
+|===
+|Property |Type |Default |Description
+|`sheriff.bff.step-up.enabled` |boolean |`false` |Switches the step-up endpoints `<root-path>/step-up` and `<root-path>/step-up/return` on
+|`sheriff.bff.step-up.lifetime` |Duration |`PT5M` |How long a started step-up may take. Between `PT1M` and `PT15M`. Needs `sheriff.bff.step-up.enabled=true`
+|`sheriff.bff.step-up.max-transactions` |int |`10000` |The bound of started step-ups in this process, between 1 and 100000. Needs `sheriff.bff.step-up.enabled=true`
+|`sheriff.bff.step-up.max-transactions-per-subject` |int |`4`, or `sheriff.bff.step-up.max-transactions` when that is smaller |The bound of started step-ups of one end-user, between 1 and `sheriff.bff.step-up.max-transactions`. Needs `sheriff.bff.step-up.enabled=true`
+|`sheriff.bff.step-up.allowed-clock-skew` |Duration |`PT0S` |The clock skew a step-up's `max_age` is widened by, for an identity provider whose clock differs from this host's. Between `PT0S` and `PT5M`. The allowance widens the start as well as the return: an authentication younger than `max_age` plus the allowance satisfies the step-up without a new authentication, a `max_age=0` included. Needs `sheriff.bff.step-up.enabled=true`
+|===
+
+== Session-Info View
+
+[cols="2,1,1,3", options="header"]
+|===
+|Property |Type |Default |Description
+|`sheriff.bff.session-info.path` |String |`<root-path>/session` |The path of the session-info endpoint. It must not be the path of another endpoint of the extension
+|`sheriff.bff.session-info.allowed-claims` |String (list) |— (none) |The ID-token claims, and the members of a `SessionViewContributor`, that the view may disclose
+|`sheriff.bff.session-info.default-view` |String (list) |— (none) |The claims the view holds when a request selects none with `?claims=`
+|===
+
+== Cross-Site Request Forgery
+
+[cols="2,1,1,3", options="header"]
+|===
+|Property |Type |Default |Description
+|`sheriff.bff.csrf.trusted-origins` |String (list) |— (none) |Origins that may send unsafe requests of a session besides the origin of `sheriff.client.redirect-uri`, which is always trusted. Each an `https` origin without a path, such as `https://admin.example.com`. No key switches the check off
+|`sheriff.bff.csrf.token.enabled` |boolean |`false` |Adds the anti-CSRF token as a second proof: the session-info view delivers it as `session.csrf_token`, and an unsafe request of a session must carry it in the `X-CSRF-Token` header
+|===
+
+== Sender Constraint and Client Authentication
+
+[cols="2,1,1,3", options="header"]
+|===
+|Property |Type |Default |Description
+|`sheriff.bff.dpop.enabled` |boolean |`false` |Binds the tokens of a login to a DPoP proof key of this process (RFC 9449). A session with such tokens is not refreshed: it keeps the groups of its login until its deadlines, and its access token expires without renewal
+|`sheriff.bff.private-key-jwt.key-file` |String |— (absent) |The PEM file with the key pair of `private_key_jwt` client authentication. Required when `sheriff.client.auth-method=private_key_jwt`, and refused with any other method
+|`sheriff.bff.private-key-jwt.key-id` |String |— (absent) |The `kid` the identity provider knows the public key under. Required when `sheriff.client.auth-method=private_key_jwt`, and refused with any other method
+|`sheriff.bff.private-key-jwt.algorithm` |String |`RS256` |The signing algorithm of the client assertion. Needs `sheriff.client.auth-method=private_key_jwt`
+|===

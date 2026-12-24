@@ -51,6 +51,13 @@
             <artifactId>token-sheriff-client-quarkus</artifactId>
         </dependency>
 
+        <!-- BFF Quarkus Extension: the test application logs its users in through it; the Bff*SpecIT
+             classes drive its endpoints against Keycloak, in the native image. -->
+        <dependency>
+            <groupId>de.cuioss.sheriff.token</groupId>
+            <artifactId>token-sheriff-bff-quarkus</artifactId>
+        </dependency>
+
         <!-- Client engine (direct): the client *IT classes import de.cuioss.sheriff.token.client.*
              (config, discovery, flow, auth, dpop, logout, token) directly. Declared explicitly so the
              engine classes resolve on the test-compile classpath in CI's isolated integration-tests job,
@@ -76,6 +83,15 @@
         <dependency>
             <groupId>de.cuioss.sheriff.token</groupId>
             <artifactId>token-sheriff-client-quarkus-deployment</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- BFF Deployment Module for Quarkus Extension: explicit dependency for the reactor order,
+             as for the two deployment modules above. -->
+        <dependency>
+            <groupId>de.cuioss.sheriff.token</groupId>
+            <artifactId>token-sheriff-bff-quarkus-deployment</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
@@ -342,6 +358,14 @@
                                     <executable>./scripts/start-integration-container.sh</executable>
                                     <workingDirectory>${project.basedir}</workingDirectory>
                                     <environmentVariables>
+                                        <!-- The image this profile built, as the build execution above
+                                             names it. Without the two values the start script takes a
+                                             DOCKER_IMAGE_TAG exported in the caller's shell, and the tests
+                                             would run against a leftover image of that tag. A JFR overlay
+                                             exported there is refused by the script, since it does not fit
+                                             this tag. -->
+                                        <DOCKER_IMAGE_TAG>distroless</DOCKER_IMAGE_TAG>
+                                        <DOCKERFILE>Dockerfile.native.distroless</DOCKERFILE>
                                         <!-- Pass target directory for Quarkus file logging -->
                                         <LOG_TARGET_DIR>${project.build.directory}</LOG_TARGET_DIR>
                                         <!-- Start the retry probe that WellKnownRetryConfigSpecIT reads -->
@@ -516,6 +540,14 @@
                                     <executable>./scripts/start-integration-container.sh</executable>
                                     <workingDirectory>${project.basedir}</workingDirectory>
                                     <environmentVariables>
+                                        <!-- The image this profile built, as the build execution above
+                                             names it. Without the two values the start script takes a
+                                             DOCKER_IMAGE_TAG exported in the caller's shell, and the tests
+                                             would run against a leftover image of that tag. A JFR overlay
+                                             exported there is refused by the script, since it does not fit
+                                             this tag. -->
+                                        <DOCKER_IMAGE_TAG>distroless</DOCKER_IMAGE_TAG>
+                                        <DOCKERFILE>Dockerfile.native.distroless</DOCKERFILE>
                                         <LOG_TARGET_DIR>${project.build.directory}</LOG_TARGET_DIR>
                                         <!-- multi-idp starts Dex and Zitadel; retry-probe starts the probe
                                              that WellKnownRetryConfigSpecIT reads -->

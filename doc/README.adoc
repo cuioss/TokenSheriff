@@ -133,9 +133,10 @@ gives a request with a session its Quarkus `SecurityIdentity` with the session's
 refreshes the session's tokens when they are due
 (xref:adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]). Domain
 authorization stays in the application, which plugs in through four hooks. The extension is tested
-against an identity-provider stub; its integration tests against a real identity provider, its native
-build and its user guide are not written yet.
+against an identity-provider stub in its own module, and against Keycloak in the native image of the
+integration-test module (`Bff*SpecIT` in `token-sheriff-quarkus-integration-tests`).
 
+* xref:bff/integrator-guide.adoc[Integrator's Guide] - Start here: client registration, dependency, configuration, protecting a route, login and logout, CSRF, step-up, the hooks, what stays in the application, more than one instance, start failures, and the session module without the extension
 * xref:bff/requirements.adoc[Requirements] - `BFF-1` to `BFF-10`, all implemented: endpoints, cookies, flow defaults, the anti-CSRF check, the security identity, the hooks, limits and answers, configuration, the session-info endpoint, token refresh
 * xref:bff/architecture.adoc[Architecture] - The parts, the order of a request, admission and refresh, the state kept between requests, the `Strict` login, the hooks and the boundaries
 * xref:bff/threat-model.adoc[Threat Model] - Threats of the browser-facing edge, each with its mitigation and test, the two threats taken over from API Sheriff, and the residual risks
@@ -160,6 +161,7 @@ build and its user guide are not written yet.
 ** xref:../token-sheriff-quarkus-parent/doc/README.adoc[Module Documentation]
 ** `token-sheriff-validation-quarkus` (+ `-deployment`) - validation extension
 ** xref:../token-sheriff-quarkus-parent/token-sheriff-client-quarkus/README.adoc[token-sheriff-client-quarkus] (+ `-deployment`) - client extension
+** `token-sheriff-bff-quarkus` (+ `-deployment`) - BFF extension, see the xref:bff/integrator-guide.adoc[Integrator's Guide]
 
 == Benchmarking
 
@@ -172,3 +174,5 @@ build and its user guide are not written yet.
 == Configuration
 
 * xref:../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[Configuration Reference] - All `sheriff.token.*` properties
+* xref:../token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[Client Configuration Reference] - All `sheriff.client.*` properties
+* xref:../token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[BFF Configuration Reference] - All `sheriff.bff.*` properties

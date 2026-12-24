@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- theme-handling: A (theme-neutral) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560"
+     role="img" aria-labelledby="title desc"
+     font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
+  <title id="title">The parts of a BFF deployment and who talks to whom</title>
+  <desc  id="desc">Three columns. On the left the browser, which holds only two __Host- cookies and never a token. In the middle the application, one process: its own resources and hook beans on top, below them the token-sheriff-bff-quarkus extension with its endpoints under /auth, the anti-CSRF check and the authentication mechanism, below that the framework-neutral token-sheriff-session module that keeps the sessions and their tokens in memory, and at the bottom the client engine token-sheriff-client with token-sheriff-validation. On the right the identity provider. The browser talks to the application with its cookie and is redirected to the identity provider to sign in. The application calls the identity provider over the back channel for pushed requests, tokens, refresh and revocation. The identity provider calls the application for a back-channel logout.</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" class="arrow-fill"/>
+    </marker>
+    <style>
+      .col-header   { font-size: 14px; font-weight: 600; fill: #6e7681; text-anchor: middle; }
+      .stroke       { stroke: #6e7681; stroke-width: 1.2; fill: none; }
+      .sep          { stroke: #6e7681; stroke-width: 0.6; stroke-dasharray: 3 3; fill: none; }
+      .arrow        { stroke: #6e7681; stroke-width: 1.5; fill: none; }
+      .arrow-return { stroke: #6e7681; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+      .arrow-fill   { fill: #6e7681; }
+      .dot          { fill: #6e7681; }
+      .arrow-lbl    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .note         { font-size: 11px; fill: #6e7681; text-anchor: start; font-style: italic; }
+      .note-end     { font-size: 11px; fill: #6e7681; text-anchor: end; font-style: italic; }
+      .code         { font-size: 12px; fill: #6e7681; text-anchor: middle; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+      .code-b       { font-size: 12px; fill: #6e7681; text-anchor: middle; font-weight: 700; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+      .col-sub      { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .phase-lbl    { font-size: 11px; fill: #6e7681; text-anchor: start; font-style: italic; font-weight: 600; }
+      .caption      { font-size: 12px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .tint         { fill: #6e7681; opacity: 0.08; stroke: none; }
+    </style>
+  </defs>
+  <text x="110" y="64" class="col-header">Browser</text>
+  <rect class="stroke" x="16" y="80" width="188" height="150" rx="6" ry="6"/>
+  <text x="110" y="112" class="col-sub">holds two cookies only</text>
+  <text x="110" y="144" class="code">__Host-sheriff-session</text>
+  <text x="110" y="168" class="code">__Host-sheriff-login</text>
+  <text x="110" y="204" class="col-sub">never sees a token</text>
+  <text x="500" y="64" class="col-header">Your application (one process)</text>
+  <rect class="stroke" x="300" y="80" width="400" height="420" rx="6" ry="6"/>
+  <rect class="stroke" x="320" y="100" width="360" height="76" rx="4" ry="4"/>
+  <text x="500" y="126" class="code-b">your resources and hook beans</text>
+  <text x="500" y="148" class="col-sub">domain authorization, session view members,</text>
+  <text x="500" y="166" class="col-sub">return addresses, step-up decisions</text>
+  <rect class="tint" x="320" y="196" width="360" height="100" rx="4" ry="4"/>
+  <rect class="stroke" x="320" y="196" width="360" height="100" rx="4" ry="4"/>
+  <text x="500" y="222" class="code-b">token-sheriff-bff-quarkus</text>
+  <text x="500" y="244" class="col-sub">endpoints under /auth, anti-CSRF check,</text>
+  <text x="500" y="262" class="col-sub">SecurityIdentity, cookies, token refresh</text>
+  <rect class="stroke" x="320" y="316" width="360" height="76" rx="4" ry="4"/>
+  <text x="500" y="342" class="code-b">token-sheriff-session</text>
+  <text x="500" y="364" class="col-sub">sessions, deadlines, token custody (in memory),</text>
+  <text x="500" y="382" class="col-sub">logout, step-up, session-info view</text>
+  <rect class="stroke" x="320" y="412" width="360" height="68" rx="4" ry="4"/>
+  <text x="500" y="438" class="code-b">token-sheriff-client + validation</text>
+  <text x="500" y="460" class="col-sub">OIDC flows, back-channel calls, token validation</text>
+  <line class="arrow" x1="500" y1="176" x2="500" y2="195" marker-end="url(#arrow)"/>
+  <line class="arrow" x1="500" y1="296" x2="500" y2="315" marker-end="url(#arrow)"/>
+  <line class="arrow" x1="500" y1="392" x2="500" y2="411" marker-end="url(#arrow)"/>
+  <text x="884" y="64" class="col-header">Identity provider</text>
+  <rect class="stroke" x="808" y="80" width="152" height="420" rx="6" ry="6"/>
+  <text x="884" y="112" class="col-sub">registered client:</text>
+  <text x="884" y="136" class="col-sub">redirect URI,</text>
+  <text x="884" y="154" class="col-sub">back-channel logout URI,</text>
+  <text x="884" y="172" class="col-sub">post-logout redirect URI</text>
+  <line class="arrow" x1="204" y1="216" x2="318" y2="216" marker-end="url(#arrow)"/>
+  <text x="254" y="236" class="arrow-lbl">requests</text>
+  <text x="254" y="252" class="arrow-lbl">with the cookie</text>
+  <path class="arrow" d="M110,80 L110,28 L884,28 L884,40" marker-end="url(#arrow)"/>
+  <text x="500" y="20" class="arrow-lbl">front channel: the browser is redirected to sign in and to end the provider session</text>
+  <line class="arrow" x1="680" y1="446" x2="806" y2="446" marker-end="url(#arrow)"/>
+  <text x="754" y="418" class="arrow-lbl">back channel:</text>
+  <text x="754" y="434" class="arrow-lbl">PAR, tokens,</text>
+  <text x="754" y="464" class="arrow-lbl">refresh, revoke</text>
+  <line class="arrow" x1="808" y1="246" x2="682" y2="246" marker-end="url(#arrow)"/>
+  <text x="754" y="222" class="arrow-lbl">back-channel</text>
+  <text x="754" y="238" class="arrow-lbl">logout token</text>
+  <text x="490" y="536" class="caption">The shaded box is the extension this guide is about; each layer uses only the one below it.</text>
+</svg>

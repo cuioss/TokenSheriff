@@ -208,6 +208,7 @@ For detailed architectural information, see:
 | [`token-sheriff-session`](token-sheriff-session/README.adoc) | Opt-in, framework-neutral **session** layer above the client engine: a bounded server-side session store behind a cookie handle, deadlines, refresh, logout, step-up into the same session and the session-info view. Depends on `token-sheriff-client`. |
 | [`token-sheriff-validation-quarkus`](token-sheriff-quarkus-parent/README.adoc) | Quarkus extension (runtime + deployment) for token validation. |
 | [`token-sheriff-client-quarkus`](token-sheriff-quarkus-parent/README.adoc) | Quarkus extension (runtime + deployment) that wires the client engine into Quarkus, building on the validation extension. |
+| [`token-sheriff-bff-quarkus`](doc/bff/integrator-guide.adoc) | Opt-in Quarkus extension (runtime + deployment) for a **backend for frontend**, over `token-sheriff-session`: login, callback, logout, back-channel logout, step-up and session-info endpoints, `__Host-` cookies, an anti-CSRF check, the Quarkus `SecurityIdentity` and token refresh. Start with the [integrator's guide](doc/bff/integrator-guide.adoc). |
 | [`bom`](bom/pom.xml) | Bill of Materials for all Token-Sheriff artifacts. |
 | [`benchmarking`](benchmarking/README.adoc) | JMH micro-benchmarks and WRK integration load tests. |
 
