@@ -164,7 +164,7 @@ class BffConfigMapperTest {
 
             SessionConfiguration session = settings.limits().session();
             assertAll(
-                    () -> assertEquals(new BffSettings.Paths("/bff/v1", "/api/me"), settings.paths()),
+                    () -> assertEquals(new BffSettings.Paths("/bff/v1", "/api/me", false, false), settings.paths()),
                     () -> assertEquals(new BffSettings.SessionCookie("__Host-app",
                             ServerSessionCookieBinding.SameSite.STRICT), settings.sessionCookie()),
                     () -> assertTrue(settings.navigatesByPage()),

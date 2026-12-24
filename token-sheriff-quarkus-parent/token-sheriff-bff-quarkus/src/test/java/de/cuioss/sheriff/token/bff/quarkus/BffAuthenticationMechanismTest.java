@@ -15,6 +15,9 @@
  */
 package de.cuioss.sheriff.token.bff.quarkus;
 
+import org.junit.jupiter.params.provider.ValueSource;
+import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
+import de.cuioss.sheriff.token.bff.quarkus.config.BffConfigMapper;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
 import de.cuioss.sheriff.token.session.SessionRefreshOutcome;
 import io.quarkus.vertx.http.runtime.security.HttpCredentialTransport;
@@ -148,9 +151,10 @@ class BffAuthenticationMechanismTest {
             HttpResponse<String> navigation = application.send(application.request("/api/documents")
                     .header("Sec-Fetch-Mode", "navigate"));
 
-            assertEquals(List.of("401"), call.headers().allValues(ProtectedApplication.CHALLENGE));
-            assertEquals(List.of("302 Location: /auth/login?return=%2Fapi%2Fdocuments"),
-                    navigation.headers().allValues(ProtectedApplication.CHALLENGE));
+            assertEquals(List.of("401 Cache-Control: no-store Referrer-Policy: no-referrer"),
+                    call.headers().allValues(ProtectedApplication.CHALLENGE));
+            assertEquals(List.of("302 Cache-Control: no-store Location: /auth/login?return=%2Fapi%2Fdocuments"
+                    + " Referrer-Policy: no-referrer"), navigation.headers().allValues(ProtectedApplication.CHALLENGE));
         }
     }
 
@@ -211,6 +215,56 @@ class BffAuthenticationMechanismTest {
             assertEquals(401, response.statusCode());
             assertEquals(application.fixture.sessions.clearingSetCookieHeaders(),
                     response.headers().allValues("Set-Cookie"));
+        }
+    }
+
+    @Test
+    @DisplayName("lets no cache store an answer of the application that clears the session cookie")
+    void shouldNotStoreAnswerThatClearsCookie() throws Exception {
+        try (ProtectedApplication application = new ProtectedApplication(Map.of())) {
+            String session = application.fixture.login();
+            application.refreshOutcome = SessionRefreshOutcome.GONE;
+
+            HttpResponse<String> clearing = application.send(application.request("/public/page")
+                    .header("Cookie", session));
+            HttpResponse<String> other = application.send(application.request("/public/page"));
+
+            assertAll(
+                    () -> assertEquals("page", clearing.body()),
+                    () -> assertEquals(application.fixture.sessions.clearingSetCookieHeaders(),
+                            clearing.headers().allValues("Set-Cookie")),
+                    () -> assertEquals(List.of("no-store"), clearing.headers().allValues("Cache-Control")),
+                    () -> assertEquals(List.of("public, max-age=600"), other.headers().allValues("Cache-Control"),
+                            "an answer without a cookie stays as the application made it"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"true", "TRUE", "1", "yes", "Y", "on", "ja", "J", "si", "sim", "oui",
+            "false", "0", "no", "off", "anything"})
+    @DisplayName("is found by Quarkus for exactly the values that switch the extension on")
+    void shouldBeLookedUpForEveryTrueValue(String value) {
+        boolean enabled = BffConfigMapper.isEnabled(BffFixture.rawConfigOf(Map.of(BffRuntimeConfig.ENABLED, value)));
+
+        assertEquals(enabled, value.matches(BffAuthenticationMechanism.TRUE_VALUES));
+    }
+
+    @Test
+    @DisplayName("authenticates on the path of a feature that is switched off: the path is the application's")
+    void shouldAuthenticateOnPathOfSwitchedOffFeature() throws Exception {
+        Map<String, String> under = Map.of(BffRuntimeConfig.ROOT_PATH, "/api",
+                ClientRuntimeConfig.REDIRECT_URI, "https://app.example.com/api/callback");
+        try (ProtectedApplication application = new ProtectedApplication(under)) {
+            String session = application.fixture.login();
+
+            HttpResponse<String> stepUp = application.send(application.request("/api/step-up")
+                    .header("Cookie", session));
+            HttpResponse<String> foreignPost = application.send(application.request("/api/backchannel-logout")
+                    .header("Cookie", session).header("Origin", "https://evil.example")
+                    .POST(HttpRequest.BodyPublishers.ofString("x=1")));
+
+            assertEquals(200, stepUp.statusCode(), "the request has its identity");
+            assertEquals(403, foreignPost.statusCode(), "the anti-CSRF check covers the application's own path");
         }
     }
 

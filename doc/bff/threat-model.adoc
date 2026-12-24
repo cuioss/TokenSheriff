@@ -119,9 +119,10 @@ concern a gateway only stay in API Sheriff.
 | *Cookie theft or overwrite.* A script reads the session cookie, a sibling subdomain or a plain-HTTP
   response overwrites it, or a cache stores a response that sets it.
 | Every cookie is `__Host-`, `HttpOnly`, `Secure`, `Path=/` and has no `Domain`, so only this host can
-  set it and no script can read it. Every response of the extension is `Cache-Control: no-store`.
+  set it and no script can read it. Every response of the extension is `Cache-Control: no-store`, and so is an
+  answer of the application the extension adds a cookie to.
 | xref:requirements.adoc#BFF-2[BFF-2]
-| `BffMessagesTest`, `BffEndpointPartsTest`, `BffRoutesTest`
+| `BffMessagesTest`, `BffEndpointPartsTest`, `BffRoutesTest`, `BffAuthenticationMechanismTest`
 
 | [[T-BFF-CODE-LEAK]]T-BFF-CODE-LEAK
 | *The authorization code leaks from the URL.* With `response_mode=query` the code is part of the

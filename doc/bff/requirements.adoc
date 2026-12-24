@@ -33,10 +33,10 @@ BFF-1 to BFF-10 are implemented and tested; no requirement of this document is o
 | xref:#BFF-2[BFF-2] | `PendingLoginCookie`, `BffResponse`, the session module's `ServerSessionCookieBinding` | complete
 | xref:#BFF-3[BFF-3] | `TokenSheriffBffProducer`, `ClientEngine` | complete
 | xref:#BFF-4[BFF-4] | `CsrfDefence`, `CsrfTokens`, `BffRoutes`, `BffEndpoints.logout` | complete
-| xref:#BFF-5[BFF-5] | `BffAuthenticationMechanism`, `BffIdentityProvider`, `SessionGate` | complete
+| xref:#BFF-5[BFF-5] | `BffAuthenticationMechanism`, `BffChallengeFilter`, `BffHttpSecurity`, `BffIdentityProvider`, `SessionGate` | complete
 | xref:#BFF-6[BFF-6] | `ReturnAddressPolicy`, `SessionAugmentor`, `StepUpRequirement`, `SessionViewContributor` | complete
 | xref:#BFF-7[BFF-7] | `BffProblem`, `BffEndpoints`, `config.BffConfigMapper` | complete
-| xref:#BFF-8[BFF-8] | `config.BffRuntimeConfig`, `config.BffConfigMapper`, the deployment module's `TokenSheriffBffProcessor` | complete
+| xref:#BFF-8[BFF-8] | `config.BffRuntimeConfig`, `config.BffConfigMapper`, `BffHttpSecurity`, the deployment module's `TokenSheriffBffProcessor` | complete
 | xref:#BFF-9[BFF-9] | `BffEndpoints.sessionInfo` over the session module's `SessionInfoView` | complete
 | xref:#BFF-10[BFF-10] | `SessionGate`, `SessionRefresher`, `SessionSideTable` | complete
 |===
@@ -106,7 +106,8 @@ with that value (ADR-0033 Q3). A callback without the cookie MUST be refused. Th
 `SameSite` defaults to `Lax`; `Strict` is an opt-in (`sheriff.bff.session-cookie.same-site`).
 
 Every response that sets or clears a cookie MUST be `Cache-Control: no-store`; the extension applies
-that centrally, to every response it writes.
+that centrally, to every response it writes. When it adds a cookie to an answer the application makes, as the
+clearing cookie of a session a refresh found gone, it replaces the answer's `Cache-Control` with `no-store`.
 
 [#BFF-3]
 === BFF-3: Flow defaults
@@ -170,10 +171,16 @@ check, challenged, or redirected MUST NOT be recorded.
 A request without a live session to a path the application protects MUST be answered `401` with a
 problem body that names the login address in its `login` member; a navigation — a `GET` with
 `Sec-Fetch-Mode: navigate`, or without that header and with an `Accept` that holds `text/html` — is
-answered `302` to the login start with the requested address as `return`.
+answered `302` to the login start with the requested address as `return`. The answer is the same whether the
+path is protected by an HTTP permission or the endpoint by an annotation (`@Authenticated`,
+`@RolesAllowed`), on RESTEasy Classic and on Quarkus REST.
 
 The extension's own paths are exempt: the session-info path never records an access and is never
-redirected, and the flow endpoints authenticate nothing through the filter.
+redirected, and the flow endpoints authenticate nothing through the filter. A permission the application
+sets on a wider path, such as `/*`, MUST NOT close them: the extension permits each of its exact paths, for the
+methods its endpoint answers. A request for another method on such a path is refused. The path
+of a feature that is switched off is the application's own: it is not permitted, the filter authenticates its
+requests and the anti-CSRF check covers it.
 
 [#BFF-6]
 === BFF-6: Hooks the application supplies
@@ -240,7 +247,10 @@ bound.
 [#BFF-8]
 === BFF-8: Configuration
 
-The extension is configured under `sheriff.bff.*` and is off unless `sheriff.bff.enabled` is `true`.
+The extension is configured under `sheriff.bff.*` and is off unless `sheriff.bff.enabled` is `true`. While it is
+off it MUST leave the authentication of the application as it is without the extension: Quarkus does not
+find its mechanism, and Basic authentication, which Quarkus enables by itself only for an application without
+another mechanism, stays enabled.
 Every limit MUST be checked at the start of the application. An unknown key under the prefix, a key
 whose feature is not switched on, and a value outside its range MUST each fail the start, naming the
 key. The extension registers its classes for the native image.

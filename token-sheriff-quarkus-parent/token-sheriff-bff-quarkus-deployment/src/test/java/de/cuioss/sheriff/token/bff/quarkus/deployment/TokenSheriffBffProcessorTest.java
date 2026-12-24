@@ -15,6 +15,12 @@
  */
 package de.cuioss.sheriff.token.bff.quarkus.deployment;
 
+import java.util.ArrayList;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import io.quarkus.resteasy.reactive.spi.ContainerResponseFilterBuildItem;
+import io.quarkus.resteasy.common.spi.ResteasyJaxrsProviderBuildItem;
+import io.quarkus.deployment.Capabilities;
 import de.cuioss.sheriff.token.bff.quarkus.BffEndpoints;
 import de.cuioss.sheriff.token.bff.quarkus.BffRouteRegistrar;
 import de.cuioss.sheriff.token.bff.quarkus.TokenSheriffBffProducer;
@@ -59,14 +65,29 @@ class TokenSheriffBffProcessorTest {
     }
 
     @Test
-    @DisplayName("contributes the producer, the route registrar and the identity filter's pair as beans")
+    @DisplayName("contributes the producer, the route registrar, the identity filter's pair and the HTTP security as beans")
     void shouldContributeBeans() {
         AdditionalBeanBuildItem beans = processor.additionalBeans();
 
         assertEquals(Set.of(TokenSheriffBffProducer.class.getName(), BffRouteRegistrar.class.getName(),
                         "de.cuioss.sheriff.token.bff.quarkus.BffAuthenticationMechanism",
+                        "de.cuioss.sheriff.token.bff.quarkus.BffHttpSecurity",
                         "de.cuioss.sheriff.token.bff.quarkus.BffIdentityProvider"),
                 Set.copyOf(beans.getBeanClasses()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(nullValues = "-", value = {
+            "io.quarkus.resteasy, 1, 1, 0", "io.quarkus.resteasy.reactive, 1, 0, 1", "io.quarkus.unrelated, 0, 0, 0"})
+    @DisplayName("registers the challenge filter with the application's REST stack only")
+    void shouldRegisterChallengeFilterWithRestStack(String capability, int beanCount, int classicCount, int restCount) {
+        List<AdditionalBeanBuildItem> beans = new ArrayList<>();
+        List<ResteasyJaxrsProviderBuildItem> classic = new ArrayList<>();
+        List<ContainerResponseFilterBuildItem> rest = new ArrayList<>();
+
+        processor.registerChallengeFilter(new Capabilities(Set.of(capability)), beans::add, classic::add, rest::add);
+
+        assertEquals(List.of(beanCount, classicCount, restCount), List.of(beans.size(), classic.size(), rest.size()));
     }
 
     @Test

@@ -242,14 +242,14 @@ A request without a live session is challenged by the extension:
 * Every other request is answered `401` with a problem document (`application/problem+json`) whose
   member `login` names the login start. Your front end reads it and navigates there.
 
-IMPORTANT: A permission on `/*` covers the extension's own paths too, and a login could then never
-start. Add a `permit` rule for them: `quarkus.http.auth.permission.bff-endpoints.paths=/auth/*` with
-`quarkus.http.auth.permission.bff-endpoints.policy=permit`. The extension protects its endpoints
-itself.
+A permission on `/*` is possible: the extension permits its own paths, so a login can still start. It does so for
+the exact path of each endpoint it serves, and Quarkus applies the permission of the most specific path. The paths
+are open for the methods the extension answers, which is `GET` except for the two logout endpoints; a request for another
+method on them is refused, so serve nothing of your own there. A
+permission you set on one of these exact paths applies as well.
 
-NOTE: The `401` of a JAX-RS resource that is protected by an annotation (`@Authenticated`,
-`@RolesAllowed`) instead of an HTTP permission has no body at present. Use HTTP permissions, as above,
-when your front end relies on the problem document.
+A REST endpoint can be protected by an annotation (`@Authenticated`, `@RolesAllowed`) instead of a permission. The
+answer without a session is the same, on RESTEasy Classic and on Quarkus REST.
 
 The identity of a request is the `SecurityIdentity` of Quarkus. The principal is the subject (`sub`),
 the roles are the groups of the session, and the attributes hold `iss`, `sub`, `sid`, `acr`, `amr`,

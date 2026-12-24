@@ -63,6 +63,15 @@ sessions, which is cancelled when the application stops.
 mechanism decides whether a request is its concern and sends the challenge; the provider builds the
 identity on a worker thread.
 
+| `BffChallengeFilter`
+| Adds the problem document to the challenge of a REST endpoint protected by annotation: a REST stack asks the
+mechanism for a status and headers only. Registered with RESTEasy Classic or Quarkus REST, whichever the application
+has.
+
+| `BffHttpSecurity`
+| Permits the extension's own exact paths while it is switched on, and hands Quarkus its Basic mechanism back while it
+is switched off (xref:requirements.adoc#BFF-8[BFF-8]).
+
 | `SessionGate`
 | Admits a request to its session: resolve, refresh, record the access
 (xref:requirements.adoc#BFF-5[BFF-5], xref:requirements.adoc#BFF-10[BFF-10]). It has no Quarkus type,
@@ -110,7 +119,8 @@ alone.
 | after
 | Authorization (Quarkus) and the route
 | Applies the application's policies. A request without an identity that needs one is challenged by the
-mechanism: `401` with the login address, or `302` for a navigation.
+mechanism: `401` with the login address, or `302` for a navigation. The extension's own paths are permitted, so a
+policy on `/*` does not close them.
 |===
 
 Because the check runs first, a request it refuses is never authenticated: it starts no token refresh

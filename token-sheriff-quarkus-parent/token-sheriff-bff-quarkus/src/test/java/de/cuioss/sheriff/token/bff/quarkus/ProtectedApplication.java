@@ -126,7 +126,7 @@ final class ProtectedApplication implements AutoCloseable {
             if (identity == null) {
                 mechanism.getChallenge(context).subscribe().with(challenge -> context.response().putHeader(
                         CHALLENGE, challenge.status + challenge.getHeaders().entrySet().stream()
-                        .map(header -> " " + header.getKey() + ": " + header.getValue())
+                        .map(header -> " " + header.getKey() + ": " + header.getValue()).sorted()
                         .collect(Collectors.joining())), context::fail);
                 mechanism.sendChallenge(context).subscribe().with(_ -> {
                 }, context::fail);
@@ -134,6 +134,9 @@ final class ProtectedApplication implements AutoCloseable {
                 answer(context, identity);
             }
         });
+        // A resource every request gets, which the application lets a cache store.
+        router.route("/public/*").handler(context -> context.response()
+                .putHeader("Cache-Control", "public, max-age=600").end("page"));
         server = vertx.createHttpServer().requestHandler(router).listen(0, "127.0.0.1")
                 .toCompletionStage().toCompletableFuture().get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     }

@@ -16,7 +16,9 @@
 package de.cuioss.sheriff.token.bff.quarkus.deployment;
 
 import de.cuioss.sheriff.token.bff.quarkus.BffAuthenticationMechanism;
+import de.cuioss.sheriff.token.bff.quarkus.BffChallengeFilter;
 import de.cuioss.sheriff.token.bff.quarkus.BffEndpoints;
+import de.cuioss.sheriff.token.bff.quarkus.BffHttpSecurity;
 import de.cuioss.sheriff.token.bff.quarkus.BffIdentityProvider;
 import de.cuioss.sheriff.token.bff.quarkus.BffRouteRegistrar;
 import de.cuioss.sheriff.token.bff.quarkus.TokenSheriffBffProducer;
@@ -24,9 +26,14 @@ import de.cuioss.tools.logging.CuiLogger;
 import de.cuioss.tools.logging.LogRecord;
 import de.cuioss.tools.logging.LogRecordModel;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
+import io.quarkus.deployment.Capabilities;
+import io.quarkus.deployment.Capability;
+import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.RuntimeInitializedClassBuildItem;
+import io.quarkus.resteasy.common.spi.ResteasyJaxrsProviderBuildItem;
+import io.quarkus.resteasy.reactive.spi.ContainerResponseFilterBuildItem;
 
 /**
  * Build-time processor of the Token-Sheriff BFF extension.
@@ -35,9 +42,10 @@ import io.quarkus.deployment.builditem.nativeimage.RuntimeInitializedClassBuildI
  * <ul>
  *   <li>registers the {@code token-sheriff-bff} feature;</li>
  *   <li>contributes {@link TokenSheriffBffProducer}, {@link BffRouteRegistrar},
- *       {@link BffAuthenticationMechanism} and {@link BffIdentityProvider} to the CDI bean archive — the
- *       extension's runtime jar is not part of the application's bean-discovery archive, so none would be
+ *       {@link BffAuthenticationMechanism}, {@link BffIdentityProvider} and {@link BffHttpSecurity} to the
+ *       CDI bean archive — the extension's runtime jar is not part of the application's bean-discovery archive, so none would be
  *       found otherwise;</li>
+ *   <li>registers {@link BffChallengeFilter} with the REST stack of the application, if it has one;</li>
  *   <li>registers the extension's own classes for the native image ({@code BFF-8}).</li>
  * </ul>
  * <p>
@@ -81,8 +89,9 @@ public class TokenSheriffBffProcessor {
     }
 
     /**
-     * Contributes the extension's producer, its route registrar and the two halves of its identity filter
-     * ({@code BFF-5}) as beans. The registrar observes the router and is therefore never removed as unused,
+     * Contributes the extension's producer, its route registrar, the two halves of its identity filter
+     * ({@code BFF-5}) and its part in the HTTP security as beans. The registrar observes the router and
+     * {@link BffHttpSecurity} the HTTP security, so neither is ever removed as unused,
      * and Quarkus keeps every authentication mechanism and identity provider; the beans of the producer are
      * created only when the extension is switched on.
      *
@@ -94,8 +103,33 @@ public class TokenSheriffBffProcessor {
                 .addBeanClass(TokenSheriffBffProducer.class)
                 .addBeanClass(BffRouteRegistrar.class)
                 .addBeanClass(BffAuthenticationMechanism.class)
+                .addBeanClass(BffHttpSecurity.class)
                 .addBeanClass(BffIdentityProvider.class)
                 .build();
+    }
+
+    /**
+     * Registers the filter that completes the challenge of a REST endpoint ({@code BFF-5}) with the REST stack
+     * of the application. An application has one stack or none; without one the filter is not registered, since
+     * the types it is written against are missing.
+     *
+     * @param capabilities what the application's extensions provide
+     * @param beans        receives the filter as a bean, which RESTEasy Classic takes its provider from
+     * @param classic      receives the filter for RESTEasy Classic
+     * @param rest         receives the filter for Quarkus REST
+     */
+    @BuildStep
+    public void registerChallengeFilter(Capabilities capabilities, BuildProducer<AdditionalBeanBuildItem> beans,
+            BuildProducer<ResteasyJaxrsProviderBuildItem> classic,
+            BuildProducer<ContainerResponseFilterBuildItem> rest) {
+        if (capabilities.isPresent(Capability.RESTEASY)) {
+            beans.produce(AdditionalBeanBuildItem.unremovableOf(BffChallengeFilter.class));
+            classic.produce(new ResteasyJaxrsProviderBuildItem(BffChallengeFilter.class.getName()));
+        } else if (capabilities.isPresent(Capability.RESTEASY_REACTIVE)) {
+            beans.produce(AdditionalBeanBuildItem.unremovableOf(BffChallengeFilter.class));
+            rest.produce(new ContainerResponseFilterBuildItem.Builder(BffChallengeFilter.class.getName())
+                    .setRegisterAsBean(false).build());
+        }
     }
 
     /**

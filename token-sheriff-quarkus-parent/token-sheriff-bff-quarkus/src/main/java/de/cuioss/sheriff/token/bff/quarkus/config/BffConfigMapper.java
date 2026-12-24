@@ -175,7 +175,7 @@ public class BffConfigMapper {
             refuseKeysWithout(config, BffRuntimeConfig.PRIVATE_KEY_JWT_KEYS,
                     ClientRuntimeConfig.AUTH_METHOD + "' is not private_key_jwt");
         }
-        Paths paths = paths(config);
+        Paths paths = paths(config, stepUp, backChannel);
         return new BffSettings(paths, sessionCookie(config),
                 new Limits(sessionLimits(config), pendingLoginLimits(config), stepUp ? stepUp(config) : null),
                 new Flow(parMode(config), flag(config, BffRuntimeConfig.DPOP_ENABLED),
@@ -278,11 +278,11 @@ public class BffConfigMapper {
         return client;
     }
 
-    private static Paths paths(Config config) {
+    private static Paths paths(Config config, boolean stepUp, boolean backChannel) {
         String root = path(config, BffRuntimeConfig.ROOT_PATH, BffRuntimeConfig.DEFAULT_ROOT_PATH);
-        Paths defaults = new Paths(root, root + SESSION_INFO_SEGMENT);
-        String sessionInfo = path(config, BffRuntimeConfig.SESSION_INFO_PATH, defaults.sessionInfo());
-        Paths paths = new Paths(root, sessionInfo);
+        String sessionInfo = path(config, BffRuntimeConfig.SESSION_INFO_PATH, root + SESSION_INFO_SEGMENT);
+        Paths paths = new Paths(root, sessionInfo, stepUp, backChannel);
+        // Also none of a switched-off feature: the start would fail on the day it is switched on.
         if (paths.flowEndpoints().contains(sessionInfo)) {
             throw new IllegalStateException(BFF + BffRuntimeConfig.SESSION_INFO_PATH + "' names the path of another"
                     + " endpoint of the extension. Choose a path of its own.");
