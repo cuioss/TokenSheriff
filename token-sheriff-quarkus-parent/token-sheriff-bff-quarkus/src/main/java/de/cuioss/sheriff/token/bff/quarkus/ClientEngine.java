@@ -27,9 +27,9 @@ import de.cuioss.sheriff.token.client.flow.AuthorizationCodeFlow.AuthorizationRe
 import de.cuioss.sheriff.token.client.flow.AuthorizationRequestOptions;
 import de.cuioss.sheriff.token.client.flow.CallbackParameters;
 import de.cuioss.sheriff.token.client.flow.FlowContext;
+import de.cuioss.sheriff.token.client.flow.ParClient;
 import de.cuioss.sheriff.token.client.flow.ResponseMode;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
-import de.cuioss.sheriff.token.client.flow.ParClient;
 import de.cuioss.sheriff.token.client.flow.StepUpHandler;
 import de.cuioss.sheriff.token.client.flow.StepUpHandler.StepUpRequest;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;

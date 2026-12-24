@@ -15,16 +15,16 @@
  */
 package de.cuioss.sheriff.token.bff.quarkus;
 
-import org.junit.jupiter.params.provider.ValueSource;
-import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffConfigMapper;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
+import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
 import de.cuioss.sheriff.token.session.SessionRefreshOutcome;
 import io.quarkus.vertx.http.runtime.security.HttpCredentialTransport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;

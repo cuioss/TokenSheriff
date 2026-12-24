@@ -16,8 +16,8 @@
 package de.cuioss.sheriff.token.bff.quarkus;
 
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
-import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.auth.PrivateKeyJwtAuth;
+import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.dpop.DpopProofGenerator;
 import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.flow.AuthorizationCodeFlow.AuthenticationResult;
