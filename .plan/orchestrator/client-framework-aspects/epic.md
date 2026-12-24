@@ -58,7 +58,7 @@ claims did not hold.
 
 - **PLAN-21** is running since 2026-12-24 (operator), after PLAN-10 landed (#1042). Its spec is not edited while it runs. It is the last plan: it carries every open finding this
   repository owns. Nothing else is staged or running.
-- **Release 0.9.11 is not tagged** (latest tag 0.9.10, checked 2026-12-24). A release cut from `main` now contains Parts A, B and C,
+- **Release 0.9.11 is not tagged** (latest tag 0.9.10, checked 2026-12-24). The operator cuts it after this epic is archived. A release cut from `main` now contains Parts A, B and C,
   without the audit and the fixes of PLAN-21. Cutting it is the operator's
   act; afterwards write the hand-off note to API Sheriff's epic `api-sheriff-tokensheriff-dedup`, naming which gateway copy each
   shipped plan retires.
@@ -104,6 +104,11 @@ claims did not hold.
   token request per browser request. (2) PLAN-10 takes PLAN-20 L3-1 to L3-4 as deliverable 6. (3) ADR-0033's CI mitigation
   is amended, not the suite narrowed: PLAN-10 deliverable 5. Both plans stay unsplit at 6 deliverables: the additions
   are small, touch what the plan already changes, and a split would cost another review and lane run each.
+- 2026-12-24 — **The operator answered the four open questions.** (1) 0.9.11 is released after this epic is archived. (2) A default squash
+  message: a proposal was asked for; no repository setting is changed before the operator agrees. (3) The PLAN-03 ADR candidate becomes
+  ADR-0034, TokenSheriff #1044, written by the orchestrator on the operator's order. (4) The stale ADR-0032 citations are corrected in
+  Audit Notary #237 and API Sheriff #734, label `skip-bot-review`. #237 also corrects three requirement ids that Audit Notary held in their
+  planned numbers (CLIENT-31, -32, -33 are CLIENT-37, -38, -39). #1044 adds one line to `doc/README.adoc`, which PLAN-21 may also touch.
 - 2026-12-24 — **PLAN-10 landed (#1042, `d4856a4e`); its findings go into PLAN-21.** They fit deliverables 8 and 9 by content, so the count stays at
   ten; the cap of the standing rule is reached and nothing further fits. The leaf of the landing analysis rated the step-up example a blocker;
   recorded as major, because it is example code in a guide and a test application and nothing of it is released.
@@ -548,6 +553,7 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
   - Audit Notary `doc/concepts/authentication-and-identity.adoc:237,350` and `doc/use-cases/01-access.adoc:30,491,507`
     (read again 2026-12-24);
   - API Sheriff ledger `api-sheriff-tokensheriff-dedup/epic.md:80`.
+  **In review since 2026-12-24:** Audit Notary #237, API Sheriff #734 (operator's order).
   Not this epic's write. **Due since 2026-12-09: PLAN-01 merged (#983) and the number is fixed at 0033.** Re-point them
   through each repository's own plan or ledger; add the item to the Audit Notary hand-off note. Retire when both are re-pointed.
   [keep: owed_outside — two other repositories still cite the old ADR number]
