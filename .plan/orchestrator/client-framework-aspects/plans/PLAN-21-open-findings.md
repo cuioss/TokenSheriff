@@ -10,9 +10,9 @@ workstream: WS-08
 > asked for one plan. If the outline finds it too large for one review, propose a split along the deliverable groups 1 to 3
 > (audit, BFF), 4 to 7 (client, session, validation) and 8 to 10 (guards, documents, tooling) and ask the operator.
 >
-> **Grounding.** The majors and most other findings were read again in the code at `58afe5cc` (2026-12-24). Not read again, and
-> taken from the landing records: 3 (d) to (h), 5 (e) and (h), 7 (c), 8 (d) to (f), and the ADR-0033 points in 9 (a). PLAN-10 lands before this
-> plan and changes some of the same files, so check every finding at the start; drop one that is gone and say so.
+> **Grounding.** The majors and most other findings were read in the code at `58afe5cc` (2026-12-24); PLAN-10 (`d4856a4e`) changed no
+> production Java, so they stand. Its own findings were read at `d4856a4e`. Not read again, and taken from the landing records: 3 (d) to (h),
+> 5 (e) and (h), 7 (c), 8 (d) to (f), and the ADR-0033 points in 9 (a). Check every finding at the start; drop one that is gone and say so.
 > The ids in brackets name the landing record under `landings/` that holds the evidence.
 >
 > The integration-test stack is one per machine: do not run this plan beside another one that starts the stack.
@@ -103,12 +103,14 @@ findings are fixed here too. Then the known defects are fixed module by module, 
    fails. (f) Its contract says that `take` consumes the login before `state` is checked, or the caller can have `state` checked first.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core
    - Persona: implementer
-8. **Guards and missing tests** (PLAN-16 L3-1 to L3-5; PLAN-17; PLAN-11 L2-1; PLAN-02 L2-2, L2-3).
+8. **Guards and missing tests** (PLAN-16 L3-1 to L3-5; PLAN-17; PLAN-11 L2-1; PLAN-02 L2-2, L2-3; PLAN-10 L2-5, L2-7).
    (a) The requirement-id guard sees `ID-25, and -26`, `;`, `to`, en-dash ranges and shorthand wrapped inside a comment, checks
    anchors of every linked document, and does not read a number in prose as an id. (b) The endpoint drift guard covers URL fields
    without an explicit JSON name or of another type. (c) A JWKS fetch that drops key ids has a test. (d) The "byte-identical by
    default" promise for `resource` is tested for code exchange and PAR. (e) An empty `groups` array and an authorization endpoint
    that already has a query have a case. (f) A coverage include that matches no class fails the build.
+   (g) PLAN-10 residue: a test compares the integrator's guide with the tagged regions it quotes; the step-up test asserts that Keycloak
+   asked for credentials; an integration test asks for `acr_values`, if the realm can be made to honour them.
    - Skills: pm-dev-java:junit-core
    - Persona: module-tester
 9. **Documents say what the code does.** (a) ADR-0033, by a dated follow-up: absent, `null` and same-site origins in the CSRF check;
@@ -121,8 +123,17 @@ findings are fixed here too. Then the known defects are fixed module by module, 
    escaped characters and all four forms. (d) The JWKS sentence on invented key ids in `doc/validation/threat-model.adoc` (PLAN-17 L3-2) is
    corrected; the client traceability matrix is in id order; the `JwkPublicMembers` Javadoc line is wrapped; the open wording points of
    the PLAN-16 and PLAN-17 records (second sentence of ADR-0017, `DiscoveryResolver` Javadoc, the test-mapping row) are settled. (e) The
-   integrator's guide of PLAN-10 says that a sealed-cookie binding cannot see that a session ended, if it does not yet.
+   integrator's guide says that a sealed-cookie binding cannot see that a session ended.
    (f) Every document follows the changes of deliverables 2 to 7, `doc/bff/` and `doc/session/` included.
+   (g) **The integrator's guide is safe to copy** (PLAN-10 L3-1 to L3-3, L2-1 to L2-4, L2-6). MAJOR: the step-up example, in the guide and in
+   `BffApplicationResource`, takes its freshness threshold from the request, so a call without the parameter passes; the server sets it, and
+   an integration test shows that a request cannot lower it. MAJOR: the minimal configuration, in guide and reference, holds the issuer
+   entry with its audience decision and starts an application as printed; the table of start failures names both messages. MAJOR: the
+   recipe without the extension covers token refresh, the headers `recordAccess` returns, the client's own pending-login store, back-channel
+   logout and the session-info view. MAJOR: guide, components diagram and `doc/bff/threat-model.adoc` say that the logout address carries the
+   ID token through the browser. Then: CORS and the step-up limit for a front end on another origin; affinity that is the load balancer's own,
+   not a hash of the session cookie; all logout answers. (h) No document calls the extension unfinished: `doc/README.adoc`,
+   `doc/client/threat-model.adoc`, `doc/session/architecture.adoc`, `doc/session/threat-model.adoc`.
    - Skills: pm-documents:ref-asciidoc, pm-documents:ref-documentation
    - Persona: documenter
 10. **Test stack and run instructions.** (a) The start script refuses, with a message that names the owner, when another worktree's
@@ -140,6 +151,7 @@ findings are fixed here too. Then the known defects are fixed module by module, 
 - Each behaviour change has a test that was seen failing before the change; the inbox message lists any that was not.
 - A booted application with a protected REST endpoint answers the `401` with the `login` member, on RESTEasy Classic and Quarkus REST.
 - A step-up challenge with an unreadable `max_age` is not satisfied by an old session.
+- The guide's step-up example refuses an old session whatever parameters the request carries.
 - The integration tests pass in CI against the native container.
 - The pull request's open Sonar read at the head lists zero new-code issues and zero hotspots left to review, with the rules left
   open named. A failed read is recorded as `unknown`, never as `0`.
@@ -160,19 +172,22 @@ findings are fixed here too. Then the known defects are fixed module by module, 
 ## Claim Labels
 
 - OBSERVED: the mechanism's `getChallenge` returns a bare status, and RESTEasy Classic's exception mappers call it — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffAuthenticationMechanism.java` § `getChallenge` and in the class files of `quarkus-resteasy` 4.0.2.1 § `UnauthorizedExceptionMapper`
-  - verdict: corroborated | checked_at: 58afe5cc | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: getChallenge returns ChallengeData(401) without a body; both RESTEasy mappers call getChallenge
+  - verdict: corroborated | checked_at: d4856a4e | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: getChallenge returns ChallengeData(401) without a body; unchanged since 58afe5cc: PLAN-10 changed no production Java
 - HYPOTHESIS: Quarkus REST behaves the same — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus-deployment/` § a booted test with `quarkus-rest` (verify-at-outline)
-  - verdict: unverifiable | checked_at: 58afe5cc | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: no quarkus-rest artifact in the local Maven repository to read
+  - verdict: unverifiable | checked_at: d4856a4e | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: no quarkus-rest artifact read; the run proves it with a booted test
 - OBSERVED: a non-numeric `max_age` is ignored with a DEBUG line — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeParser.java` § `parseMaxAge`
-  - verdict: corroborated | checked_at: 58afe5cc | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: StepUpChallengeParser:132 logs DEBUG and returns null
+  - verdict: corroborated | checked_at: d4856a4e | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: StepUpChallengeParser:132 logs DEBUG and returns null; unchanged since 58afe5cc: PLAN-10 changed no production Java
 - OBSERVED: the lifecycle refresh calls the two-argument `refresh`, which sends the configured resources — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java` § `doRefresh` and `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFlow.java` § `refresh`
-  - verdict: corroborated | checked_at: 58afe5cc | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: TokenLifecycleManager:985 calls refresh(metadata, token); RefreshFlow:212 sends configuration.getResources()
+  - verdict: corroborated | checked_at: d4856a4e | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: TokenLifecycleManager:985 and RefreshFlow:212; unchanged since 58afe5cc: PLAN-10 changed no production Java
 - OBSERVED: the best-practices checklist names no requirement above `CLIENT-25` — read at `doc/client/best-practices.adoc` § whole file
-  - verdict: corroborated | checked_at: 58afe5cc | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: no CLIENT-26 or higher in doc/client/best-practices.adoc
+  - verdict: corroborated | checked_at: d4856a4e | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: no CLIENT-26 or higher in doc/client/best-practices.adoc; file untouched by d4856a4e
 - HYPOTHESIS: a login in flight can bind a session after a back-channel logout for its `sid` — reported by PLAN-08's run, not reproduced; confirm/refute at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/internal/InMemorySessionStore.java` § `create` and `endAll` (verify-at-outline)
-  - verdict: corroborated | checked_at: 58afe5cc | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: InMemorySessionStore.createLocked:199 does not check for a logout already received; endAll keeps no trace of the sid
+  - verdict: corroborated | checked_at: d4856a4e | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: InMemorySessionStore.createLocked does not check for a logout already received; unchanged since 58afe5cc: PLAN-10 changed no production Java
 - HYPOTHESIS: the replaced grant can be handed back without breaking a `TokenStore` a consumer wrote — confirm/refute at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/` § `TokenStore` (verify-at-outline)
-  - verdict: corroborated | checked_at: 58afe5cc | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: TokenStore.update:82 hands the held bundle to the updater, so the replaced grant is readable without an SPI change
+  - verdict: corroborated | checked_at: d4856a4e | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: TokenStore.update:82 hands the held bundle to the updater; unchanged since 58afe5cc: PLAN-10 changed no production Java
+
+- OBSERVED: the guide's step-up example compares the session's `auth_time` with a request parameter that defaults to 0 — read at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/main/java/de/cuioss/sheriff/token/integration/bff/BffApplicationResource.java` § `sensitive`
+  - verdict: corroborated | checked_at: d4856a4e | by: client-framework-aspects/cleanup | rescoped: n/a | evidence: BffApplicationResource.sensitive: @QueryParam long defaults to 0, authTime >= confirmedAfter
 
 ## Expected Surface
 
@@ -190,7 +205,7 @@ findings are fixed here too. Then the known defects are fixed module by module, 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-10
-- Overlaps with: PLAN-10 shares the BFF module, the integration-test module, `doc/bff/`, `doc/session/` and ADR-0033.
+- Overlaps with: none; PLAN-10 has landed (`d4856a4e`) and no other plan is staged or running.
 - Adjacent to: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/`, untouched unless a changed client signature reaches it.
 - Not in this plan: the external citations of "Token Sheriff's ADR-0032" (other repositories), the ADR-0031 scope check on default
   methods (limit accepted by the operator), the native public client (parked), and the Java baseline.

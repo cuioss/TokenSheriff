@@ -24,7 +24,7 @@ slug: client-framework-aspects
 Two consumers of the confidential-client engine have each built the browser-facing layer of a
 backend-for-frontend (BFF) themselves:
 
-- **API Sheriff:** the `bff` package, 66 files, 16,413 lines; it pins Token Sheriff 0.9.9.
+- **API Sheriff:** the `bff` package, 66 files, 16,413 lines; it pins Token Sheriff 0.9.10.
 - **Audit Notary:** about 2,300 lines across its `security` and `web` packages; it pins 0.9.10.
 
 Both built a session store, a store of pending logins, logout with revocation, CSRF and a return-address
@@ -37,7 +37,7 @@ session rule:
 - **Part A:** five engine seams in `token-sheriff-client`, all shipped: CLIENT-34, -35, -37 (the pending-authorization
   store), -38 (the refresh disposition table) and -39 (the logout step). The next free id is CLIENT-40.
 - **Part B:** a framework-neutral `token-sheriff-session` module (SESSION-1 to SESSION-3 shipped with PLAN-05, #998).
-- **Part C:** a Quarkus extension, `token-sheriff-bff-quarkus`.
+- **Part C:** a Quarkus extension, `token-sheriff-bff-quarkus`, shipped with PLAN-08 to PLAN-10 (#1033, #1040, #1042).
 
 A decision record (ADR-0033) gates Parts B and C. It must weigh the Quarkus OIDC extension in web-app
 mode, which no project document has compared so far.
@@ -56,14 +56,13 @@ claims did not hold.
 
 ## Queue annotations
 
-- **PLAN-10** is running since 2026-12-23 (operator), 6 deliverables. Its spec is not edited while it runs.
-- **PLAN-21** is staged since 2026-12-24 and waits for PLAN-10, with which it shares the BFF module, the integration tests, `doc/bff/`
-  and ADR-0033. It is the last plan: it carries every open finding this repository owns.
-- **Release 0.9.11 is not tagged** (latest tag 0.9.10, checked 2026-12-24). A release cut from `main` now contains Parts A and B and
-  the BFF extension without PLAN-10's integration tests and without the audit of PLAN-21 deliverable 1. Cutting it is the operator's
+- **PLAN-21** is staged and free to start since PLAN-10 landed (2026-12-24, #1042). It is the last plan: it carries every open finding this
+  repository owns. Nothing else is staged or running.
+- **Release 0.9.11 is not tagged** (latest tag 0.9.10, checked 2026-12-24). A release cut from `main` now contains Parts A, B and C,
+  without the audit and the fixes of PLAN-21. Cutting it is the operator's
   act; afterwards write the hand-off note to API Sheriff's epic `api-sheriff-tokensheriff-dedup`, naming which gateway copy each
   shipped plan retires.
-- Everything else has shipped: PLAN-01 to PLAN-09, PLAN-11 to PLAN-20 (`landings/`). The notes on their order, their overlaps and the
+- Everything else has shipped: PLAN-01 to PLAN-20 (`landings/`). The notes on their order, their overlaps and the
   0.9.11 set are in `history.md:582-637`.
 
 ## Decisions
@@ -105,6 +104,9 @@ claims did not hold.
   token request per browser request. (2) PLAN-10 takes PLAN-20 L3-1 to L3-4 as deliverable 6. (3) ADR-0033's CI mitigation
   is amended, not the suite narrowed: PLAN-10 deliverable 5. Both plans stay unsplit at 6 deliverables: the additions
   are small, touch what the plan already changes, and a split would cost another review and lane run each.
+- 2026-12-24 — **PLAN-10 landed (#1042, `d4856a4e`); its findings go into PLAN-21.** They fit deliverables 8 and 9 by content, so the count stays at
+  ten; the cap of the standing rule is reached and nothing further fits. The leaf of the landing analysis rated the step-up example a blocker;
+  recorded as major, because it is example code in a guide and a test application and nothing of it is released.
 - 2026-12-24 — **handle-open, threshold 90 (knob).** Decided by the orchestrator, each on a fact read in this run:
   - **Retired:** the native build on a real consumer. Audit Notary dropped its own registration in #22 (`40444c6`), and the native
     integration tests, which log in against Keycloak, passed on that pull request.
@@ -535,9 +537,10 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
 | PLAN-02 L3-1, L3-2, L2-1 and PLAN-11 L3-1 (two majors) | PLAN-21, 4 (a), 4 (b), 5 (a), 10 (b) | `history.md:1148-1154` |
 | PLAN-03 L3-1, login cancellation (closed for the extension by #1033) | PLAN-21, 7 (e) and 7 (f) | `history.md:1141-1146` |
 | ADR-0033 L3-2 to L3-8 | PLAN-21, 9 (a) | `history.md:1127-1140` |
-| PLAN-20 L3-1 to L3-4 | PLAN-10, 6 (running) | `history.md:1102-1107` |
+| PLAN-10 defects (one major in the step-up example, three majors in the guide) | PLAN-21, 8 (g), 9 (g) and 9 (h) | `landings/PLAN-10.md` |
+| PLAN-20 L3-1 to L3-4 | fixed by PLAN-10 (#1042) | `history.md:1102-1107` |
 | PLAN-06 L3-4, a provider without `expires_in` | settled for the extension: one token request per session in 30 seconds (#1040); documented for other callers | `history.md:1183-1194` |
-| Landing records without `total_tokens` or `effort` (PLAN-04 to PLAN-09, PLAN-20) | settled: `land-spec` measures no tokens; nothing contradicts a landing | `history.md:1079-1088`, `history.md:1195-1221` |
+| Landing records without `total_tokens` or `effort` (PLAN-04 to PLAN-10, PLAN-20) | settled: `land-spec` measures no tokens; nothing contradicts a landing | `history.md:1079-1088`, `history.md:1195-1221` |
 
 - **External citations of "Token Sheriff's ADR-0032" now point at the wrong ADR (2026-12-08).** PLAN-17 (#978)
   took ADR-0032 for the JWKS install rule, so PLAN-01's session/BFF ADR will be ADR-0033 (all live specs, charters and
