@@ -106,7 +106,7 @@ claims did not hold.
   are small, touch what the plan already changes, and a split would cost another review and lane run each.
 - 2026-12-24 — **The operator answered the four open questions.** (1) 0.9.11 is released after this epic is archived. (2) A default squash
   message: a proposal was asked for; no repository setting is changed before the operator agrees. (3) The PLAN-03 ADR candidate becomes
-  ADR-0034, TokenSheriff #1044, written by the orchestrator on the operator's order. (4) The stale ADR-0032 citations are corrected in
+  ADR-0034, TokenSheriff #1044 (merged, `ea244474`), written by the orchestrator on the operator's order. (4) The stale ADR-0032 citations are corrected in
   Audit Notary #237 and API Sheriff #734, label `skip-bot-review`. #237 also corrects three requirement ids that Audit Notary held in their
   planned numbers (CLIENT-31, -32, -33 are CLIENT-37, -38, -39). #1044 adds one line to `doc/README.adoc`, which PLAN-21 may also touch.
 - 2026-12-24 — **PLAN-10 landed (#1042, `d4856a4e`); its findings go into PLAN-21.** They fit deliverables 8 and 9 by content, so the count stays at
