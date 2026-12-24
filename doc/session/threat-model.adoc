@@ -234,7 +234,20 @@ threat depends on them and does not restate them.
   A `max_age` of 0 is measured against the start of the step-up, which the transaction holds on the
   server: an `auth_time` older than the second of that start, less the verifier's clock-skew allowance, is
   refused. An authentication the user made before the step-up was asked for therefore counts only when it
-  lies in the second of the start or within that allowance before it. The pending action is handed back by a verified completion only. The
+  lies in the second of the start or within that allowance before it. The two instants come from two
+  clocks: `auth_time` is the identity provider's, the start is this application's. A difference between
+  them shifts the measure of a `max_age` of 0 in one of two directions. _Provider ahead_: an
+  authentication made up to the difference before the step-up was asked for carries an `auth_time` at or
+  after the start and is accepted. That matters only for a provider that also ignores `max_age=0` and
+  answers from its own session; one that honours it authenticates the user anew in any case. _Provider
+  behind_: a fresh authentication carries an `auth_time` before the start and, without an allowance, is
+  refused; the transaction is used up, and the user has to start the step-up again, with the same
+  result while the difference lasts. The allowance (`StepUpResultVerifier`'s clock skew; in the BFF
+  extension `sheriff.bff.step-up.allowed-clock-skew`) is the remedy for the second direction and widens
+  the first by the same amount, so it is set to the difference that is observed and no larger; it is
+  zero by default and bounded at five minutes in the extension. Neither direction lets an authentication
+  of another user, another session or another flow pass: those are bound by `iss`, `sub` and `nonce`.
+  The pending action is handed back by a verified completion only. The
   session takes `acr`, `amr` and `auth_time` from the new ID token as one set, so a claim the token omits
   is cleared and an earlier login's value cannot satisfy a later challenge. A session that already
   satisfies the challenge is answered from its stored values by the same verifier. A challenge that

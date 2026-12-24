@@ -192,12 +192,25 @@ List a host under `allowed-egress-hosts` only when you know why its address is a
 
 === Behind a reverse proxy
 
-Set `quarkus.http.proxy.*` so that Quarkus honours the forwarding headers of your proxy, at least
-`quarkus.http.proxy.proxy-address-forwarding=true` together with the setting that names the header your
-proxy sends. Without it every login start counts against the address of the proxy:
-`sheriff.bff.pending-login.max-per-source` then is one bound for all users, and one client can use it
-up. The extension logs a warning once when a login start carries a forwarding header that the server
-does not honour. It never reads such a header itself.
+Set `quarkus.http.proxy.*` so that Quarkus honours the forwarding headers of your proxy. Region
+`bff-proxy` of the test application:
+
+[source,properties]
+----
+# The source address of a request is taken from the X-Forwarded-For header, as behind a reverse proxy.
+# TEST CONFIG ONLY: nothing stands in front of the test application, so any client may name its
+# address; BffPendingLoginCapacitySpecIT uses that to start logins from several sources. Behind a
+# real proxy, name the proxy with quarkus.http.proxy.trusted-proxy as well.
+quarkus.http.proxy.proxy-address-forwarding=true
+quarkus.http.proxy.allow-x-forwarded=true
+----
+
+Without these settings every login start counts against the address of the proxy.
+`sheriff.bff.pending-login.max-per-source` then is one bound for all users, and one client that starts
+logins in a loop pushes the started logins of other users out. The extension logs a warning once when a
+login start carries a forwarding header that the server does not honour. It never reads such a header
+itself: whom to trust is the server's setting, so name your proxy with
+`quarkus.http.proxy.trusted-proxy`.
 
 == Protect a route and read the identity
 
@@ -288,8 +301,10 @@ What to know:
   login start, for example in another tab, replaces it, and the callback of the first is then refused
   with `400`. The user starts again.
 * A started login has to be completed within `sheriff.bff.pending-login.lifetime` (five minutes).
-* Started logins are bounded, per source address and in total. A login start beyond the bound is
-  answered `503` with `Retry-After: 60`.
+* Started logins are bounded twice. A source address at its own bound
+  (`sheriff.bff.pending-login.max-per-source`) is not refused: its new login takes the place of its
+  oldest started one. When the store as a whole is full (`sheriff.bff.pending-login.max-total`), a
+  login start is answered `503` with `Retry-After: 60`.
 * A login in a browser that already holds a session replaces that session.
 
 === Logout

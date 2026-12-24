@@ -326,6 +326,9 @@ stays covered by the retry probe (xref:#_retry_probe[]), the `%multi-idp` Dex is
 * **User**: `integration-user` / `integration-password`
 * **Configuration**: Uses direct JWKS URL
 * **Purpose**: Tests explicit JWKS endpoint configuration
+* **BFF client**: `bff-client` / `bff-secret` with the user `bff-user` / `bff-password` and the groups
+  `bff-readers` and `bff-auditors`: the client the application itself logs users in with, through
+  `token-sheriff-bff-quarkus` (see xref:#_bff_extension_specs[BFF extension specs])
 
 [source,properties]
 ----
@@ -414,6 +417,42 @@ Prometheus image, with the one CGI script `src/main/docker/backchannel-sink/cgi-
 * **Ephemeral clients**: the spec's two confidential clients, one that asks for `sid` in the logout
   token and one that does not, are created per run through the Keycloak admin API
   (`KeycloakAdminSupport`) and deleted after it. They are not imported with the `integration` realm.
+
+[#_bff_extension_specs]
+==== BFF extension specs
+
+The `Bff*SpecIT` classes (package `integration.bff`) drive the BFF extension of the test application
+the way a browser does: login with a return address, callback and cookie flags, the identity a
+protected resource sees, logout, back-channel logout, the anti-CSRF check, the bounds of the
+pending-login store, the session-info view, a step-up into the same session and a token refresh.
+The xref:../../doc/bff/integrator-guide.adoc[BFF Integrator's Guide] quotes the application they run
+against.
+
+* **The application is the client.** Unlike the client-engine specs, which run the engine in the test
+  JVM, these specs leave every protocol step to the application in the container. The test JVM is the
+  browser (`BffBrowser`: no automatic redirects, one cookie jar for the application and one for
+  Keycloak).
+* **Static client.** `bff-client` is imported with the `integration` realm, because the application's
+  client id is configuration. Its redirect URI is `https://localhost:10443/auth/callback`, its
+  back-channel logout URL `https://token-sheriff-integration-tests:8443/auth/backchannel-logout`: the
+  address of the application inside the compose network.
+* **Keycloak calls the application.** For the back-channel logout Keycloak trusts the test certificate
+  (`KC_TRUSTSTORE_PATHS`) and does not verify the host name (`KC_TLS_HOSTNAME_VERIFIER=ANY`), because
+  the certificate does not name the compose service. Both are settings of the test stack only.
+* **Split horizon.** The application redirects the browser to `https://localhost:1443` and makes its
+  own calls to `https://keycloak:8443` (`sheriff.client.back-channel-origin`).
+* **Forwarded source addresses.** The application honours `X-Forwarded-For`
+  (`quarkus.http.proxy.*`), so that `BffPendingLoginCapacitySpecIT` can start logins from several
+  source addresses. Its bounds are the smallest the store takes: a hundred started logins in total,
+  two per source, each kept for one minute. The spec fills the store and then waits until the started
+  logins have expired, so it takes about a minute.
+* **Probe.** `/bff-test/session` and `/bff-test/ended` (`BffTestProbeResource`) show what no endpoint
+  of the extension discloses: the reference and the idle deadline of a session, and how many sessions
+  ended by which cause. The probe reads the session cookie from a header of its own, so reading it is
+  no use of the session.
+* **A foreign logout token.** `BffBackChannelLogoutSpecIT` creates one more client per run that points
+  at the xref:#_back_channel_logout_receiver[back-channel sink], and posts the logout token Keycloak signed
+  for it to the application, which must refuse it.
 
 [#_pushed_step_up_spec]
 ==== Pushed Step-Up (`PushedStepUpSpecIT`)

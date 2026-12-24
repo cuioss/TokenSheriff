@@ -64,7 +64,10 @@ Multi-module Maven project:
 - `token-sheriff-validation/` - The core Token-Sheriff validation library
 - `token-sheriff-client/` - The framework-agnostic OIDC/OAuth client engine
 - `token-sheriff-session/` - The opt-in, framework-neutral session layer above the client engine
-- `token-sheriff-quarkus-parent/` - Quarkus framework integration
+- `token-sheriff-quarkus-parent/` - Quarkus framework integration: the validation extension, the client
+  extension and the opt-in BFF extension `token-sheriff-bff-quarkus` (+ `-deployment`), the browser-facing
+  edge over `token-sheriff-session` (`doc/bff/integrator-guide.adoc`); the integration-test module
+  `token-sheriff-quarkus-integration-tests` runs all three against Keycloak in a native image
 - `benchmarking/` - Performance benchmarking modules
 - `bom/` - Bill of Materials for dependency management
 

@@ -660,9 +660,10 @@ with the engine's `AuthorizationCodeFlow`, and the engine verifies the result (`
    resolve(cookie) ----------------------- none ----------------> NO_SESSION
    record.iss != configured issuer -----------------------------> OTHER_ISSUER
    verifyStoredSession(challenge, acr, auth_time) passes -------> SATISFIED (action, session values)
+   startedAt = clock.instant()                                    read before the request is built
    transactions.reserve()                                         throws when the store is full
    Initiation.initiate(challenge)   -> StepUpHandler.initiate | initiatePushed
-   transactions.put(state, sub, sessionReference, {FlowContext, challenge, action})
+   transactions.put(state, sub, sessionReference, {FlowContext, challenge, action, startedAt})
                                     (a failed start releases the reserved slot)
                                                                   REDIRECT (authorization address)
 
@@ -671,13 +672,21 @@ with the engine's `AuthorizationCodeFlow`, and the engine verifies the result (`
    transactions.take(state, sessionReference) -- none ----------> UNKNOWN_TRANSACTION
    exchange(FlowContext)            -> the consumer's code exchange; Grant(idToken, tokens)
    idToken.nonce == FlowContext.nonce                             throws on a grant of another flow
-   verify(challenge, idToken, record.iss, record.sub)             throws on a refused result
+   verify(challenge, idToken, record.iss, record.sub, startedAt)  throws on a refused result
    up to 3 times:
      reissue(basis, rebuilt record, tokens) -- written ---------> COMPLETED (action, values, Set-Cookie)
      resolve(cookie) again -- none, or another session ---------> SESSION_GONE
      same session, newer record: rebuild on it and write again
                                                                   SUPERSEDED
 ----
+
+*The start instant travels with the transaction.* `begin` reads its clock once, before it reserves the
+slot and before the request is built, and stores that instant in the transaction. `complete` passes it
+to the five-argument `StepUpResultVerifier.verify`, which measures a `max_age` of 0 against it: the
+`auth_time` must not be older than the second of the start, less the verifier's clock-skew allowance.
+The forms of `verify` without the start measure every `max_age` as an age at the call. For a `max_age`
+of 0 that refuses each authentication the user did not make in the very second of the completion, so a
+consumer that builds its own step-up from this sequence has to keep the start and pass it on as well.
 
 *The exchange is the consumer's.* Redeeming the code needs the client authentication, an optional DPoP
 proof and the mapping of the token response to a `StoredToken` with its sender-constraint binding and

@@ -57,7 +57,7 @@ set, `sheriff.client.scopes` must hold `openid`, and `sheriff.client.auth-method
 |`sheriff.bff.session-cookie.same-site` |String |`lax` |The `SameSite` attribute of the session cookie: `lax` or `strict`. `none` is not offered. With `strict` a login takes one more redirect after the callback
 |`sheriff.bff.session.lifetime` |Duration |`PT1H` |The absolute lifetime of a session, from the login
 |`sheriff.bff.session.idle-timeout` |Duration |`PT30M` |How long a session may stay unused. A request of the application moves the deadline; a read of the session-info view and a request the anti-CSRF check refuses do not
-|`sheriff.bff.session.max-sessions` |int |`10000` |The bound of live sessions in this process
+|`sheriff.bff.session.max-sessions` |int |`10000` |The bound of live sessions in this process. A login beyond it is answered `503` with `Retry-After`
 |`sheriff.bff.session.max-sessions-per-subject` |int |`10` |The bound of live sessions of one end-user. A login beyond it ends that user's oldest session
 |===
 
@@ -67,8 +67,8 @@ set, `sheriff.client.scopes` must hold `openid`, and `sheriff.client.auth-method
 |===
 |Property |Type |Default |Description
 |`sheriff.bff.pending-login.lifetime` |Duration |`PT5M` |How long a started login may take until its callback
-|`sheriff.bff.pending-login.max-per-source` |int |`256` |The bound of started logins of one source address. A login start beyond it is answered `503` with `Retry-After`. Behind a reverse proxy the source is the proxy unless `quarkus.http.proxy.*` makes Quarkus honour the forwarding headers
-|`sheriff.bff.pending-login.max-total` |int |`10000` |The bound of started logins in this process
+|`sheriff.bff.pending-login.max-per-source` |int |`256` |The bound of started logins of one source address. A login start of a source at its bound is not refused: it takes the place of that source's oldest started login. Not above `max-total`. Behind a reverse proxy the source is the proxy unless `quarkus.http.proxy.*` makes Quarkus honour the forwarding headers
+|`sheriff.bff.pending-login.max-total` |int |`10000` |The bound of started logins in this process. A login start beyond it is answered `503` with `Retry-After`
 |===
 
 == Logout and Back-Channel Logout

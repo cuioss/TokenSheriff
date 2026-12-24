@@ -21,9 +21,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -31,29 +34,48 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The bounds of the pending-login store against the running application. The test application keeps at
- * most four started logins, two per source address ({@code sheriff.bff.pending-login.max-total=4},
- * {@code max-per-source=2}), and takes the source address from {@code X-Forwarded-For}, so this test
- * starts logins from several sources.
+ * most a hundred started logins, two per source address ({@code sheriff.bff.pending-login.max-total=100},
+ * {@code max-per-source=2}), each for one minute, and takes the source address from
+ * {@code X-Forwarded-For}, so this test starts logins from many sources.
  * <p>
  * The two bounds answer differently: a source at its own bound loses its oldest started login to the new
  * one, and only the total bound refuses a login start, with {@code 503}.
+ * <p>
+ * The started logins of the total-bound test are not completed: the test waits until they have expired,
+ * so that the classes after it find the store empty.
  */
 @DisplayName("BFF pending-login capacity")
 class BffPendingLoginCapacitySpecIT extends BaseIntegrationTest {
 
     private static final String FORWARDED_FOR = "X-Forwarded-For";
 
-    /** Addresses of the documentation range of RFC 5737: no request of another test comes from them. */
-    private static final String SOURCE_A = "198.51.100.11";
-    private static final String SOURCE_B = "198.51.100.12";
-    private static final String SOURCE_C = "198.51.100.13";
+    private static final int MAX_TOTAL = 100;
+    private static final int MAX_PER_SOURCE = 2;
 
-    /** The browsers whose started login is still in the store, with the authorization request of each. */
+    /**
+     * Started logins of the classes before this one that may still be in the store: a test that only looks
+     * at the identity provider's login page leaves its login uncompleted for the store's lifetime.
+     */
+    private static final int LEFT_BY_OTHER_CLASSES = 10;
+
+    /** The lifetime of a started login in the test application, with a margin. */
+    private static final Duration UNTIL_EXPIRED = Duration.ofSeconds(90);
+
+    /**
+     * Addresses of a documentation range of RFC 5737: no request of another test comes from them. The
+     * last octet is the number of the source.
+     */
+    private static final String SOURCE_PREFIX = "198.51.100.";
+
+    /** A source that starts no login while the store is filled. */
+    private static final String LATE_SOURCE = "203.0.113.7";
+
+    /** The browsers whose started login is to be completed after the test, with its authorization request. */
     private final Map<BffBrowser, String> started = new LinkedHashMap<>();
 
     @AfterEach
     void completeStartedLoginsAndSignOut() {
-        // A started login a failed test left behind would hold its place for the store's lifetime.
+        // A started login left behind would hold its place for the store's lifetime.
         Map<BffBrowser, String> open = new LinkedHashMap<>(started);
         started.clear();
         open.forEach((browser, authorizationUrl) -> {
@@ -63,49 +85,45 @@ class BffPendingLoginCapacitySpecIT extends BaseIntegrationTest {
     }
 
     @Test
-    @DisplayName("Should answer 503 with Retry-After when the store is full, and accept a login start again once logins completed")
+    @DisplayName("Should answer 503 with Retry-After when the store is full, and accept a login start again once the started logins expired")
     void shouldRefuseLoginStartAtTotalBound() {
-        start(SOURCE_A);
-        start(SOURCE_A);
-        start(SOURCE_B);
-        start(SOURCE_B);
-        BffBrowser oneTooMany = new BffBrowser();
+        try {
+            int accepted = fillStore();
+            assertTrue(accepted <= MAX_TOTAL && accepted >= MAX_TOTAL - LEFT_BY_OTHER_CLASSES,
+                    "the store must take logins up to its total bound of " + MAX_TOTAL + ", took " + accepted);
 
-        Response refused = oneTooMany.startLogin(BffBrowser.ME_PATH, Map.of(FORWARDED_FOR, SOURCE_C));
+            Response refused = new BffBrowser().startLogin(BffBrowser.ME_PATH, Map.of(FORWARDED_FOR, LATE_SOURCE));
 
-        assertAll("the login start of a third source at the total bound",
-                () -> assertEquals(503, refused.statusCode()),
-                () -> assertTrue(refused.contentType().startsWith(BffBrowser.PROBLEM_JSON),
-                        "got " + refused.contentType()),
-                () -> assertTrue(refused.jsonPath().getString("type").endsWith("/capacity-reached")),
-                () -> assertEquals("60", refused.getHeader("Retry-After")),
-                () -> assertNull(BffBrowser.setCookie(refused, BffBrowser.PENDING_LOGIN_COOKIE),
-                        "a refused start binds nothing to the browser"),
-                () -> assertNull(refused.getHeader(BffBrowser.LOCATION)));
-
-        // Every started login is still usable, and completing them frees the store.
-        Map<BffBrowser, String> open = new LinkedHashMap<>(started);
-        started.clear();
-        open.forEach((browser, authorizationUrl) -> {
-            assertEquals(302, browser.get(browser.authenticateAt(authorizationUrl)).statusCode(),
-                    "a login started within the bounds must complete");
-            browser.signOut();
-        });
-
-        Response accepted = oneTooMany.startLogin(BffBrowser.ME_PATH, Map.of(FORWARDED_FOR, SOURCE_C));
-        assertEquals(302, accepted.statusCode(), "the store must take a login again once the others completed");
-        started.put(oneTooMany, accepted.getHeader(BffBrowser.LOCATION));
+            assertAll("the login start of one more source at the total bound",
+                    () -> assertEquals(503, refused.statusCode()),
+                    () -> assertTrue(refused.contentType().startsWith(BffBrowser.PROBLEM_JSON),
+                            "got " + refused.contentType()),
+                    () -> assertTrue(refused.jsonPath().getString("type").endsWith("/capacity-reached")),
+                    () -> assertEquals("60", refused.getHeader("Retry-After")),
+                    () -> assertNull(BffBrowser.setCookie(refused, BffBrowser.PENDING_LOGIN_COOKIE),
+                            "a refused start binds nothing to the browser"),
+                    () -> assertNull(refused.getHeader(BffBrowser.LOCATION)));
+        } finally {
+            // Also after a failure: the classes after this one must find room in the store.
+            BffBrowser late = new BffBrowser();
+            String authorizationUrl = await("the started logins expire and the store takes a login again")
+                    .atMost(UNTIL_EXPIRED).pollInterval(Duration.ofSeconds(3))
+                    .until(() -> late.startLogin(BffBrowser.ME_PATH, Map.of(FORWARDED_FOR, LATE_SOURCE))
+                            .getHeader(BffBrowser.LOCATION), Objects::nonNull);
+            started.put(late, authorizationUrl);
+        }
     }
 
     @Test
     @DisplayName("Should give a source at its own bound a new login in place of its oldest, without refusing it")
     void shouldReplaceOldestLoginOfSourceAtItsBound() {
-        BffBrowser oldest = start(SOURCE_A);
+        String source = SOURCE_PREFIX + 200;
+        BffBrowser oldest = start(source);
         String authorizationUrlOfOldest = started.remove(oldest);
-        start(SOURCE_A);
+        start(source);
 
         BffBrowser third = new BffBrowser();
-        Response accepted = third.startLogin(BffBrowser.ME_PATH, Map.of(FORWARDED_FOR, SOURCE_A));
+        Response accepted = third.startLogin(BffBrowser.ME_PATH, Map.of(FORWARDED_FOR, source));
         assertEquals(302, accepted.statusCode(), "a source at its own bound is not refused");
         started.put(third, accepted.getHeader(BffBrowser.LOCATION));
 
@@ -116,6 +134,27 @@ class BffPendingLoginCapacitySpecIT extends BaseIntegrationTest {
                         "the replaced login must not complete, got " + callbackOfOldest.statusCode()),
                 () -> assertNull(BffBrowser.setCookie(callbackOfOldest, BffBrowser.SESSION_COOKIE),
                         "and must set no session cookie"));
+    }
+
+    /**
+     * Starts logins, two per source, until the store refuses one.
+     *
+     * @return how many login starts the store took
+     */
+    private static int fillStore() {
+        int accepted = 0;
+        for (int source = 1; source <= MAX_TOTAL / MAX_PER_SOURCE; source++) {
+            for (int login = 0; login < MAX_PER_SOURCE; login++) {
+                int status = new BffBrowser()
+                        .startLogin(BffBrowser.ME_PATH, Map.of(FORWARDED_FOR, SOURCE_PREFIX + source)).statusCode();
+                if (status == 503) {
+                    return accepted;
+                }
+                assertEquals(302, status, "a login start of source " + source + " is taken or refused as full");
+                accepted++;
+            }
+        }
+        return accepted;
     }
 
     private BffBrowser start(String source) {
