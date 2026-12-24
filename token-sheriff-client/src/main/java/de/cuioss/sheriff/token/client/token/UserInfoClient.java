@@ -270,7 +270,7 @@ public class UserInfoClient {
             // The catch also covers an ArrayIndexOutOfBoundsException, which is outside the library's
             // declared IOException contract. A body truncated inside a string escape is reported as a
             // ParsingException (an IOException). Both take the same TransportException, as in
-            // OAuthErrorReader.deserialize.
+            // TokenEndpointClient.deserialize.
             // The parse-error message can echo an AS-controlled JSON fragment; sanitize it (CWE-117)
             // before it reaches the log appender or the exception message.
             String sanitizedError = LogSanitizer.sanitize(e.getMessage());

@@ -20,7 +20,7 @@ import de.cuioss.sheriff.token.commons.error.TransportException;
 import java.io.Serial;
 
 /**
- * Signals that the authorization server refused a token request or a pushed authorization request because the <em>client</em> failed
+ * Signals that the authorization server refused the token request because the <em>client</em> failed
  * to authenticate itself — RFC 6749 §5.2 {@code invalid_client}.
  * <p>
  * <strong>The recognition rule is an allow-list of exact shapes.</strong> This type is raised for a

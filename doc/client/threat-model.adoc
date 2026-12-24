@@ -158,9 +158,7 @@ The client engine:
   an unterminated quoted value, a trailing backslash, an unquoted `scope` value (RFC 6750 §3
   defines `scope` as a `quoted-string`), a `scope` token outside the RFC 6749 §3.3 grammar and
   more than 64 `scope` tokens, and escapes the `realm` and the `error_description` before storing
-  them. The step-up parser refuses a challenge with a constraint it cannot read, so an unreadable `max_age` never
-  becomes a challenge an old authentication satisfies. On the multi-challenge path a defect in a challenge of another
-  scheme does not hide the `Bearer` challenge, except for a misplaced quote or backslash, which refuses the whole value.
+  them.
 | https://www.rfc-editor.org/rfc/rfc6750#section-3.1[RFC 6750 §3.1], https://www.rfc-editor.org/rfc/rfc9110#section-11.2[RFC 9110 §11.2], https://www.rfc-editor.org/rfc/rfc9110#section-5.5[RFC 9110 §5.5]
 | xref:requirements.adoc#CLIENT-17[CLIENT-17], xref:requirements.adoc#CLIENT-12[CLIENT-12]
 
