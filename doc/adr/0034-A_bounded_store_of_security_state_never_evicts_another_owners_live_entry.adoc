@@ -1,0 +1,114 @@
+= ADR-0034: A bounded store of security state never evicts another owner's live entry
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: A bounded in-memory store whose entries carry a security decision never drops a live entry to admit an entry of another owner. An owner at its own bound loses its own oldest entry; at the total bound the store reclaims expired entries and then refuses the new one. Replay guards have no owner to charge, so they never drop a live entry at all. Caches whose loss costs only repeated work are outside the rule, and the rotation-family map of TokenLifecycleManager is a named exception
+// tags: denial-of-service, session, bff, replay-protection, resource-bounds
+// affects: token-sheriff-client, token-sheriff-session, token-sheriff-validation
+// supersedes:
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+== Context
+
+Several parts of the library keep security state in memory: started logins, sessions, started step-ups, and the
+identifiers of logout tokens and DPoP proofs that were already used. Anyone who can start a login or send a token
+can add entries, so each store needs a bound. The question is what happens when the bound is reached.
+
+The usual answer, dropping the oldest or least recently used entry, gives an attacker a tool: by adding entries of
+their own they push out the entries of others. What is lost then is not a cached value. It is another user's started
+login, another user's session, or the memory that a token was already used, which makes a replay possible.
+
+The stores were built one after the other and answer the question in the same way. This record states the rule they
+share, so that the next store does not have to find it again.
+
+== Decision
+
+A bounded store of security state never drops a live entry to make room for an entry of another owner.
+
+* *An owner at its own bound pays for itself.* The store drops that owner's oldest entry, or refuses the new one. The
+  owner is whoever the entries are counted by: the source address of a login start, the subject of a session.
+* *At the total bound the store refuses.* It removes expired entries first. When no place becomes free, the new entry
+  is refused with a typed result, and every live entry stays.
+* *A store without owners never drops a live entry.* A replay guard cannot tell whose entry it would forget, so it
+  refuses the new token or grows beyond its soft limit until entries expire.
+
+[cols="3,2,3,3", options="header"]
+|===
+|Store |Owner |Owner at its bound |Total bound reached
+
+|`InMemoryPendingAuthorizationStore` (xref:../client/requirements.adoc#CLIENT-37[CLIENT-37])
+|source of the login start
+|loses its oldest started login
+|refused: `PendingAuthorizationStoreSaturatedException`
+
+|`InMemorySessionStore` (xref:../session/requirements.adoc#SESSION-1[SESSION-1])
+|subject
+|its oldest session ends
+|refused: `SessionCapacityExceededException`
+
+|`StepUpTransactionStore` (xref:../session/requirements.adoc#SESSION-8[SESSION-8])
+|end user of the session
+|loses its oldest started step-up; a start is refused while too many of its own are in flight
+|refused: `PendingAuthorizationStoreSaturatedException`
+
+|`LogoutTokenReplayGuard`
+|none
+|--
+|the new logout token is refused
+
+|`DpopReplayProtection`
+|none
+|--
+|grows beyond its soft limit; an entry leaves only when its time is over
+|===
+
+=== What the rule does not cover
+
+* *Caches.* Dropping an entry of `AccessTokenCache` costs one more validation and changes no decision.
+* *The rotation families of `TokenLifecycleManager`.* This map is bounded by least recent use across all sessions, so a
+  live session can lose its family. It then loses the client-side detection of a reused refresh token; the detection at
+  the authorization server remains. The session itself is not affected. This is an accepted risk, stated at the class,
+  with a bound far above the expected number of sessions. It is an exception, not a pattern to follow.
+
+== Consequences
+
+=== Positive
+
+* A flood of entries cannot end another user's session or login, and cannot make a used token usable again.
+* A full store is visible: the caller gets a typed refusal. The BFF extension answers it with `503` and `Retry-After` and
+  logs it (xref:../bff/requirements.adoc#BFF-7[BFF-7]).
+
+=== Negative
+
+* A full store refuses new users until entries expire or are removed. An attacker with enough owners, such as many
+  source addresses, can therefore stop new logins for a time. The bound per owner makes that expensive; it does not
+  make it impossible.
+* Each store needs a bound per owner and a total one, and must count by an owner the caller cannot choose freely. Behind
+  a proxy that hides the source address, all login starts count as one owner.
+
+== Alternatives Considered
+
+* *Drop the oldest entry of the whole store.* Rejected: whoever adds the most entries decides whose entries are lost.
+* *Drop a random entry.* Rejected: a flood still removes live entries of others, only less predictably.
+* *No bound.* Rejected: memory then bounds the store, and the process fails for everyone.
+* *Only a total bound with refusal.* Rejected: one owner could fill the store and lock everyone else out.
+
+== References
+
+* xref:0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] -- the bounds of started logins and
+  sessions (questions 3 and 4)
+* xref:../client/threat-model.adoc[Client Threat Model] -- T-PENDING-EXHAUSTION
+* xref:../session/architecture.adoc[Session Architecture] -- the bounds of the session store
+* `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/pending/InMemoryPendingAuthorizationStore.java`
+* `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/internal/InMemorySessionStore.java`
+* `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/internal/StepUpTransactionStore.java`
+* `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/logout/LogoutTokenReplayGuard.java`
+* `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopReplayProtection.java`
