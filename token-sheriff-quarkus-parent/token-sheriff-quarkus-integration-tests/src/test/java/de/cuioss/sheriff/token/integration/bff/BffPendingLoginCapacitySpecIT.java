@@ -22,9 +22,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Objects;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -41,8 +41,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The two bounds answer differently: a source at its own bound loses its oldest started login to the new
  * one, and only the total bound refuses a login start, with {@code 503}.
  * <p>
- * The started logins of the total-bound test are not completed: the test waits until they have expired,
- * so that the classes after it find the store empty.
+ * The started logins of the total-bound test are not completed: the test waits one lifetime, until the
+ * last of them has expired, so that the tests after it find the store empty.
  */
 @DisplayName("BFF pending-login capacity")
 class BffPendingLoginCapacitySpecIT extends BaseIntegrationTest {
@@ -58,7 +58,10 @@ class BffPendingLoginCapacitySpecIT extends BaseIntegrationTest {
      */
     private static final int LEFT_BY_OTHER_CLASSES = 10;
 
-    /** The lifetime of a started login in the test application, with a margin. */
+    /** The lifetime of a started login in the test application. */
+    private static final Duration LIFETIME = Duration.ofMinutes(1);
+
+    /** That lifetime with a margin. */
     private static final Duration UNTIL_EXPIRED = Duration.ofSeconds(90);
 
     /**
@@ -104,13 +107,16 @@ class BffPendingLoginCapacitySpecIT extends BaseIntegrationTest {
                             "a refused start binds nothing to the browser"),
                     () -> assertNull(refused.getHeader(BffBrowser.LOCATION)));
         } finally {
-            // Also after a failure: the classes after this one must find room in the store.
+            // Also after a failure: the tests after this one must find the store empty. The last started
+            // login of the fill expires one lifetime from now; a first free place alone would leave the
+            // store nearly full for the next test.
+            Instant emptyAt = Instant.now().plus(LIFETIME).plusSeconds(2);
+            await("the started logins of the fill expire").atMost(UNTIL_EXPIRED)
+                    .pollInterval(Duration.ofSeconds(3)).until(() -> Instant.now().isAfter(emptyAt));
             BffBrowser late = new BffBrowser();
-            String authorizationUrl = await("the started logins expire and the store takes a login again")
-                    .atMost(UNTIL_EXPIRED).pollInterval(Duration.ofSeconds(3))
-                    .until(() -> late.startLogin(BffBrowser.ME_PATH, Map.of(FORWARDED_FOR, LATE_SOURCE))
-                            .getHeader(BffBrowser.LOCATION), Objects::nonNull);
-            started.put(late, authorizationUrl);
+            Response accepted = late.startLogin(BffBrowser.ME_PATH, Map.of(FORWARDED_FOR, LATE_SOURCE));
+            assertEquals(302, accepted.statusCode(), "the store takes a login start again once the fill expired");
+            started.put(late, accepted.getHeader(BffBrowser.LOCATION));
         }
     }
 
@@ -130,8 +136,9 @@ class BffPendingLoginCapacitySpecIT extends BaseIntegrationTest {
         // The oldest login of that source gave way: its callback names no started login any more.
         Response callbackOfOldest = oldest.get(oldest.authenticateAt(authorizationUrlOfOldest));
         assertAll("the callback of the replaced login",
-                () -> assertTrue(callbackOfOldest.statusCode() == 400 || callbackOfOldest.statusCode() == 401,
-                        "the replaced login must not complete, got " + callbackOfOldest.statusCode()),
+                () -> assertEquals(400, callbackOfOldest.statusCode(), "the replaced login must not complete"),
+                () -> assertTrue(callbackOfOldest.jsonPath().getString("type").endsWith("/login-refused"),
+                        "got " + callbackOfOldest.jsonPath().getString("type")),
                 () -> assertNull(BffBrowser.setCookie(callbackOfOldest, BffBrowser.SESSION_COOKIE),
                         "and must set no session cookie"));
     }

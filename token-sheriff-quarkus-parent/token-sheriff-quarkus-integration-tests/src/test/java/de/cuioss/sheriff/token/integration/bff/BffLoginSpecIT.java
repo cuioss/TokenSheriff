@@ -128,7 +128,10 @@ class BffLoginSpecIT extends BaseIntegrationTest {
         JsonPath stored = BffBrowser.liveSession(browser.sessionCookie());
         List<String> roles = me.getList("roles", String.class);
         assertAll("the identity the resource sees",
-                () -> assertFalse(me.getString("sub").isBlank(), "the principal is the subject"),
+                () -> assertFalse(me.getString("sub").isBlank(), "the resource must see a principal"),
+                () -> assertEquals(sessionInfoClaim("sub"), me.getString("sub"), "the principal is the subject"),
+                () -> assertEquals("silver", me.getString("acr"),
+                        "the realm's acr.loa.map names the level of a password login"),
                 () -> assertEquals(BffBrowser.USERNAME, sessionInfoClaim("preferred_username"),
                         "the session belongs to the user who logged in"),
                 () -> assertTrue(roles.contains("bff-readers"), "the groups of the user are the roles, got " + roles),
@@ -159,8 +162,11 @@ class BffLoginSpecIT extends BaseIntegrationTest {
         Response answer = victim.get(callbackOfAttacker);
 
         assertAll("the callback in a browser that started no login",
-                () -> assertTrue(answer.statusCode() == 400 || answer.statusCode() == 401,
-                        "the callback must be refused, got " + answer.statusCode()),
+                // With the step-up on, a callback that belongs to no started login of this browser is taken
+                // as the return of a step-up, and that needs a session.
+                () -> assertEquals(401, answer.statusCode(), "the callback must be refused"),
+                () -> assertTrue(answer.jsonPath().getString("type").endsWith("/no-session"),
+                        "got " + answer.jsonPath().getString("type")),
                 () -> assertNull(BffBrowser.setCookie(answer, BffBrowser.SESSION_COOKIE),
                         "a refused callback must set no session cookie"),
                 () -> assertFalse(victim.holdsApplicationCookie(BffBrowser.SESSION_COOKIE)));

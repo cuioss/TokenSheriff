@@ -4,7 +4,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">An authenticated request through the BFF extension, with a token refresh when one is due</title>
-  <desc  id="desc">A request of a logged-in browser across four participants: the browser, the BFF extension, the session module with the client engine, and the identity provider. For an unsafe method the anti-CSRF check runs first and refuses a cross-site request with 403 before anything else. The extension then resolves the session from the cookie and records the access, which moves the idle deadline. When the access token is within thirty seconds of its end, the engine refreshes the tokens at the identity provider over the back channel, and the groups of the new ID token replace the old ones. The request gets its SecurityIdentity with the groups as roles, the application policies and the resource run, and the answer goes back with the unchanged cookie. A request without a live session is challenged: a navigation is redirected to the login start, a scripted request gets 401.</desc>
+  <desc  id="desc">A request of a logged-in browser across four participants: the browser, the BFF extension, the session module with the client engine, and the identity provider. For an unsafe method the anti-CSRF check runs first and refuses a cross-site request with 403 before anything else. The extension then resolves the session from the cookie. When the access token is within thirty seconds of its end, the engine refreshes the tokens at the identity provider over the back channel, and the groups of the new ID token replace the old ones. Only then, for a request that is admitted, the access is recorded, which moves the idle deadline. The request gets its SecurityIdentity with the groups as roles, the application policies and the resource run, and the answer goes back with the unchanged cookie. A request without a live session is challenged: a navigation is redirected to the login start, a scripted request gets 401.</desc>
 
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
@@ -47,19 +47,19 @@
   <circle class="dot" cx="390" cy="164" r="3.5"/>
   <text x="402" y="168" class="note">unsafe method: anti-CSRF check, else 403</text>
   <line class="arrow" x1="390" y1="204" x2="658" y2="204" marker-end="url(#arrow)"/>
-  <text x="525" y="197" class="arrow-lbl">resolve session, record access</text>
-  <circle class="dot" cx="660" cy="236" r="3.5"/>
-  <text x="672" y="240" class="note">idle deadline moves</text>
-  <line class="sep" x1="24" y1="262" x2="956" y2="262"/>
-  <text x="124" y="278" class="phase-lbl">only when the access token ends within 30 s</text>
-  <line class="arrow" x1="660" y1="312" x2="888" y2="312" marker-end="url(#arrow)"/>
-  <text x="775" y="305" class="arrow-lbl">refresh token grant</text>
-  <line class="arrow-return" x1="890" y1="348" x2="662" y2="348" marker-end="url(#arrow)"/>
-  <text x="775" y="341" class="arrow-lbl">new tokens</text>
-  <circle class="dot" cx="660" cy="380" r="3.5"/>
-  <text x="672" y="384" class="note">tokens and groups replaced</text>
-  <line class="sep" x1="24" y1="406" x2="956" y2="406"/>
-  <text x="124" y="422" class="phase-lbl">every admitted request</text>
+  <text x="525" y="197" class="arrow-lbl">resolve session</text>
+  <line class="sep" x1="24" y1="226" x2="956" y2="226"/>
+  <text x="124" y="242" class="phase-lbl">only when the access token ends within 30 s</text>
+  <line class="arrow" x1="660" y1="276" x2="888" y2="276" marker-end="url(#arrow)"/>
+  <text x="775" y="269" class="arrow-lbl">refresh token grant</text>
+  <line class="arrow-return" x1="890" y1="312" x2="662" y2="312" marker-end="url(#arrow)"/>
+  <text x="775" y="305" class="arrow-lbl">new tokens</text>
+  <circle class="dot" cx="660" cy="344" r="3.5"/>
+  <text x="672" y="348" class="note">tokens and groups replaced</text>
+  <line class="sep" x1="24" y1="370" x2="956" y2="370"/>
+  <text x="124" y="386" class="phase-lbl">every admitted request</text>
+  <circle class="dot" cx="660" cy="416" r="3.5"/>
+  <text x="672" y="420" class="note">access recorded: idle deadline moves</text>
   <line class="arrow-return" x1="660" y1="456" x2="392" y2="456" marker-end="url(#arrow)"/>
   <text x="525" y="449" class="arrow-lbl">session record</text>
   <circle class="dot" cx="390" cy="488" r="3.5"/>

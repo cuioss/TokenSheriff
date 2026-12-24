@@ -270,7 +270,7 @@ public Map<String, Object> me() {
 
 `identity` is the injected `io.quarkus.security.identity.SecurityIdentity`.
 
-image::../resources/diagrams/bff-request-refresh-sequence.svg["An authenticated request — an unsafe method passes the anti-CSRF check first; the session is resolved and the access recorded; when the access token ends within thirty seconds the engine refreshes the tokens and the groups; the request gets its SecurityIdentity, the application policy and the resource run; without a live session a navigation is redirected to the login and a scripted request gets 401", align=center]
+image::../resources/diagrams/bff-request-refresh-sequence.svg["An authenticated request — an unsafe method passes the anti-CSRF check first; the session is resolved; when the access token ends within thirty seconds the engine refreshes the tokens and the groups; the access of an admitted request is recorded, which moves the idle deadline; the request gets its SecurityIdentity, the application policy and the resource run; without a live session a navigation is redirected to the login and a scripted request gets 401", align=center]
 
 Three things follow from the order in the diagram:
 
@@ -279,8 +279,9 @@ Three things follow from the order in the diagram:
 * *A `403` of a role policy counts as a use of the session.* The request came from the session's user,
   so it moves the idle deadline. A request the anti-CSRF check refuses does not.
 * *Sessions with DPoP-bound tokens are not refreshed.* With `sheriff.bff.dpop.enabled=true` a session
-  lives until its access token ends or its deadlines pass, whichever is first, and the user logs in
-  again.
+  keeps the groups of its login and lives until its deadlines pass; its access token expires without
+  renewal. Do not count on a short access-token lifetime to bound such a session: its bounds are
+  `sheriff.bff.session.lifetime` and `sheriff.bff.session.idle-timeout`.
 
 == Login, logout and back-channel logout
 
@@ -289,17 +290,19 @@ Three things follow from the order in the diagram:
 Send the browser to `GET /auth/login?return=<address>`. After the login the browser is redirected to
 that address, when your `ReturnAddressPolicy` allows it (see xref:#_returnaddresspolicy[the hook]).
 
-image::../resources/diagrams/bff-login-sequence.svg["Login sequence — the browser asks for the login start with a return address; the extension keeps the pending login, pushes the authorization request and redirects the browser to the identity provider with a pending-login cookie; after the user signed in, the callback matches the pending login, the engine redeems the code and validates the tokens, the session is bound, and the browser returns to its address with the session cookie", align=center]
+image::../resources/diagrams/bff-login-sequence.svg["Login sequence — the browser asks for the login start with a return address; the extension pushes the authorization request, keeps the pending login and redirects the browser to the identity provider with a pending-login cookie; after the user signed in, the callback matches the pending login, the engine redeems the code and validates the tokens, the session is bound, and the browser returns to its address with the session cookie", align=center]
 
 What to know:
 
 * The session cookie is `__Host-sheriff-session` with `Path=/; Secure; HttpOnly; SameSite=Lax`. With
-  `sheriff.bff.session-cookie.same-site=strict` the extension adds one more redirect after the
-  callback, because a `Strict` cookie is not sent on the navigation that comes from the identity
-  provider.
+  `sheriff.bff.session-cookie.same-site=strict` the callback answers a small page that makes the
+  browser ask once more from the application's own origin, because a `Strict` cookie is not sent on
+  the navigation that comes from the identity provider.
 * *One login at a time per browser.* A started login is bound to the browser by one cookie. A second
-  login start, for example in another tab, replaces it, and the callback of the first is then refused
-  with `400`. The user starts again.
+  login start, for example in another tab, replaces it, and the callback of the first is then refused:
+  with `400`, or with `401` when the step-up is switched on and the browser holds no session, because
+  a callback that belongs to no started login is then taken as the return of a step-up. The user
+  starts again.
 * A started login has to be completed within `sheriff.bff.pending-login.lifetime` (five minutes).
 * Started logins are bounded twice. A source address at its own bound
   (`sheriff.bff.pending-login.max-per-source`) is not refused: its new login takes the place of its
@@ -311,10 +314,12 @@ What to know:
 
 The front end sends `POST /auth/logout` from its own origin; any other method is answered `405`. The
 session ends at once, its tokens are revoked at the identity provider, and the answer clears the
-cookie. With a post-logout redirect URI configured the answer is `200` with
-`{"redirect": "<end-session address>"}`, and the front end navigates there, which ends the session at
-the identity provider and brings the browser back to your public page. Without one the answer is
-`204`.
+cookie. When the extension could build an end-session address, which needs a post-logout redirect URI
+and a session that was live, the answer is `200` with `{"redirect": "<end-session address>"}`, and the
+front end navigates there, which ends the session at the identity provider and brings the browser back
+to your public page. In every other case the answer is `204` without a body: no post-logout redirect
+URI is configured, the request carried no live session, or the identity provider's metadata could not
+be read. A front end therefore reads the status before it reads a body.
 
 === Back-channel logout
 
@@ -417,7 +422,10 @@ Two rules for your code:
   yours, a fresh authentication can look older than the start of the step-up and is refused. Give the
   difference an allowance with `sheriff.bff.step-up.allowed-clock-skew`, at most five minutes. An
   allowance also widens the start: an authentication younger than the allowance satisfies a
-  `max_age=0` without a new prompt.
+  `max_age=0` without a new prompt. Your own check has to grant the same allowance. A check that asks
+  for an authentication newer than the moment of the request, as the method above does, refuses again
+  what the extension has just let through, and the user is sent back and forth without a prompt until
+  the session is older than the allowance.
 
 == The hooks
 
@@ -510,7 +518,8 @@ public class BffDisplayNameContributor implements SessionViewContributor {
 
 The session module's listener (`SESSION-7`), not a type of the extension: a bean that implements
 `de.cuioss.sheriff.token.session.SessionEndedListener` is told about every session that ends, with the
-cause: `LOGOUT`, `BACK_CHANNEL`, `EXPIRY`, `BOUND` (a limit removed it) or `REPLACED_BY_LOGIN`. Close
+cause: `LOGOUT`, `BACK_CHANNEL`, `EXPIRY`, `BOUND` (a limit removed it), `REPLACED_BY_LOGIN` or
+`REFRESH` (a token refresh was refused, or its new ID token did not fit the session). Close
 here what you hold for the session, such as a server-sent-event stream. Region
 `session-ended-listener` of `BffSessionEndRecorder`:
 
@@ -601,7 +610,8 @@ feature on or remove the key.
 |Add `openid` to the scopes.
 
 |`… needs a client secret but 'sheriff.client.client-secret' is not set`
-|Set the secret, or choose `private_key_jwt` with `sheriff.bff.private-key-jwt.key-file`.
+|Set the secret, or choose `private_key_jwt` with `sheriff.bff.private-key-jwt.key-file` and
+`sheriff.bff.private-key-jwt.key-id`.
 
 |`… is tls_client_auth, which the BFF extension does not offer`
 |Use `client_secret_basic`, `client_secret_post` or `private_key_jwt`.

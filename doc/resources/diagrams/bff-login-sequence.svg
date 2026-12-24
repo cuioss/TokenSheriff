@@ -4,7 +4,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">Login through the BFF extension, from the login start to the session cookie</title>
-  <desc  id="desc">A login across four participants: the browser, the BFF extension inside the application, the session module with the client engine below it, and the identity provider. The browser asks for the login start with a return address. The extension lets the ReturnAddressPolicy hook judge the address, keeps the started login with its state, nonce and PKCE verifier, pushes the authorization request to the identity provider and redirects the browser there with a pending-login cookie. The user authenticates at the identity provider, which redirects the browser to the callback. The extension matches the callback to the pending login, the engine redeems the code over the back channel and validates the tokens, the SessionAugmentor hook adds the application values, the session module binds the session, and the browser is redirected to the return address with the session cookie. No token reaches the browser.</desc>
+  <desc  id="desc">A login across four participants: the browser, the BFF extension inside the application, the session module with the client engine below it, and the identity provider. The browser asks for the login start with a return address. The extension lets the ReturnAddressPolicy hook judge the address, pushes the authorization request to the identity provider, keeps the started login with its state, nonce and PKCE verifier, and redirects the browser there with a pending-login cookie. The user authenticates at the identity provider, which redirects the browser to the callback. The extension matches the callback to the pending login, the engine redeems the code over the back channel and validates the tokens, the SessionAugmentor hook adds the application values, the session module binds the session, and the browser is redirected to the return address with the session cookie. No token reaches the browser.</desc>
 
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
@@ -46,14 +46,14 @@
   <text x="250" y="125" class="arrow-lbl">GET /auth/login?return=/app/page</text>
   <circle class="dot" cx="390" cy="164" r="3.5"/>
   <text x="402" y="168" class="note">ReturnAddressPolicy judges the address</text>
-  <circle class="dot" cx="390" cy="200" r="3.5"/>
-  <text x="402" y="204" class="note">pending login kept: state, nonce, PKCE</text>
-  <line class="arrow" x1="390" y1="240" x2="658" y2="240" marker-end="url(#arrow)"/>
-  <text x="525" y="233" class="arrow-lbl">build authorization request</text>
-  <line class="arrow" x1="660" y1="276" x2="888" y2="276" marker-end="url(#arrow)"/>
-  <text x="775" y="269" class="arrow-lbl">pushed request (PAR)</text>
-  <line class="arrow-return" x1="890" y1="312" x2="662" y2="312" marker-end="url(#arrow)"/>
-  <text x="775" y="305" class="arrow-lbl">request_uri</text>
+  <line class="arrow" x1="390" y1="204" x2="658" y2="204" marker-end="url(#arrow)"/>
+  <text x="525" y="197" class="arrow-lbl">build authorization request</text>
+  <line class="arrow" x1="660" y1="240" x2="888" y2="240" marker-end="url(#arrow)"/>
+  <text x="775" y="233" class="arrow-lbl">pushed request (PAR)</text>
+  <line class="arrow-return" x1="890" y1="276" x2="662" y2="276" marker-end="url(#arrow)"/>
+  <text x="775" y="269" class="arrow-lbl">request_uri</text>
+  <circle class="dot" cx="390" cy="308" r="3.5"/>
+  <text x="402" y="312" class="note">pending login kept: state, nonce, PKCE</text>
   <line class="arrow-return" x1="390" y1="348" x2="112" y2="348" marker-end="url(#arrow)"/>
   <text x="250" y="341" class="arrow-lbl">302 + Set-Cookie __Host-sheriff-login</text>
   <line class="arrow" x1="110" y1="384" x2="888" y2="384" marker-end="url(#arrow)"/>

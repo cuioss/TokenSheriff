@@ -44,7 +44,7 @@ set, `sheriff.client.scopes` must hold `openid`, and `sheriff.client.auth-method
 |===
 |Property |Type |Default |Description
 |`sheriff.bff.enabled` |boolean |`false` |Switches the extension on. Without it no endpoint is registered, no bean is produced, and every other key of this reference is refused
-|`sheriff.bff.root-path` |String |`/auth` |The path the endpoints are registered under: `<root-path>/login`, `/callback`, `/logout`, `/backchannel-logout`, `/step-up`. An absolute path of letters, digits, `.`, `_`, `~` and `-` that does not end with a slash
+|`sheriff.bff.root-path` |String |`/auth` |The path the endpoints are registered under: `<root-path>/login`, `/login/return`, `/callback`, `/logout`, `/session`, `/backchannel-logout`, `/step-up`, `/step-up/return`. An absolute path of letters, digits, `.`, `_`, `~` and `-` that does not end with a slash
 |`sheriff.bff.par` |String |`auto` |Pushed authorization requests (RFC 9126): `auto` uses them when the identity provider advertises the endpoint, `required` fails a login without it, `disabled` never uses them
 |===
 
@@ -54,11 +54,11 @@ set, `sheriff.client.scopes` must hold `openid`, and `sheriff.client.auth-method
 |===
 |Property |Type |Default |Description
 |`sheriff.bff.session-cookie.name` |String |`__Host-sheriff-session` |The name of the session cookie. It must start with `__Host-` and must not be `__Host-sheriff-login`, the fixed name of the pending-login cookie
-|`sheriff.bff.session-cookie.same-site` |String |`lax` |The `SameSite` attribute of the session cookie: `lax` or `strict`. `none` is not offered. With `strict` a login takes one more redirect after the callback
-|`sheriff.bff.session.lifetime` |Duration |`PT1H` |The absolute lifetime of a session, from the login
-|`sheriff.bff.session.idle-timeout` |Duration |`PT30M` |How long a session may stay unused. A request of the application moves the deadline; a read of the session-info view and a request the anti-CSRF check refuses do not
-|`sheriff.bff.session.max-sessions` |int |`10000` |The bound of live sessions in this process. A login beyond it is answered `503` with `Retry-After`
-|`sheriff.bff.session.max-sessions-per-subject` |int |`10` |The bound of live sessions of one end-user. A login beyond it ends that user's oldest session
+|`sheriff.bff.session-cookie.same-site` |String |`lax` |The `SameSite` attribute of the session cookie: `lax` or `strict`. `none` is not offered. With `strict` the callback answers a page that makes the browser ask once more from the application's own origin
+|`sheriff.bff.session.lifetime` |Duration |`PT1H` |The absolute lifetime of a session, from the login. Positive
+|`sheriff.bff.session.idle-timeout` |Duration |`PT30M` |How long a session may stay unused. Positive and not above `sheriff.bff.session.lifetime`. A request of the application moves the deadline; a read of the session-info view and a request the anti-CSRF check refuses do not
+|`sheriff.bff.session.max-sessions` |int |`10000` |The bound of live sessions in this process, at least 1. A login beyond it is answered `503` with `Retry-After`
+|`sheriff.bff.session.max-sessions-per-subject` |int |`10` |The bound of live sessions of one end-user, at least 1. A login beyond it ends that user's oldest session
 |===
 
 == Pending Logins
@@ -66,9 +66,9 @@ set, `sheriff.client.scopes` must hold `openid`, and `sheriff.client.auth-method
 [cols="2,1,1,3", options="header"]
 |===
 |Property |Type |Default |Description
-|`sheriff.bff.pending-login.lifetime` |Duration |`PT5M` |How long a started login may take until its callback
-|`sheriff.bff.pending-login.max-per-source` |int |`256` |The bound of started logins of one source address. A login start of a source at its bound is not refused: it takes the place of that source's oldest started login. Not above `max-total`. Behind a reverse proxy the source is the proxy unless `quarkus.http.proxy.*` makes Quarkus honour the forwarding headers
-|`sheriff.bff.pending-login.max-total` |int |`10000` |The bound of started logins in this process. A login start beyond it is answered `503` with `Retry-After`
+|`sheriff.bff.pending-login.lifetime` |Duration |`PT5M` |How long a started login may take until its callback. Between `PT1M` and `PT15M`
+|`sheriff.bff.pending-login.max-per-source` |int |`256` |The bound of started logins of one source address, between 1 and 10000. A login start of a source at its bound is not refused: it takes the place of that source's oldest started login. Not above `max-total`. Behind a reverse proxy the source is the proxy unless `quarkus.http.proxy.*` makes Quarkus honour the forwarding headers
+|`sheriff.bff.pending-login.max-total` |int |`10000` |The bound of started logins in this process, between 100 and 100000. A login start beyond it is answered `503` with `Retry-After`
 |===
 
 == Logout and Back-Channel Logout
@@ -88,8 +88,8 @@ set, `sheriff.client.scopes` must hold `openid`, and `sheriff.client.auth-method
 |===
 |Property |Type |Default |Description
 |`sheriff.bff.step-up.enabled` |boolean |`false` |Switches the step-up endpoints `<root-path>/step-up` and `<root-path>/step-up/return` on
-|`sheriff.bff.step-up.lifetime` |Duration |`PT5M` |How long a started step-up may take. Needs `sheriff.bff.step-up.enabled=true`
-|`sheriff.bff.step-up.max-transactions` |int |`10000` |The bound of started step-ups in this process. Needs `sheriff.bff.step-up.enabled=true`
+|`sheriff.bff.step-up.lifetime` |Duration |`PT5M` |How long a started step-up may take. Between `PT1M` and `PT15M`. Needs `sheriff.bff.step-up.enabled=true`
+|`sheriff.bff.step-up.max-transactions` |int |`10000` |The bound of started step-ups in this process, between 1 and 100000. Needs `sheriff.bff.step-up.enabled=true`
 |`sheriff.bff.step-up.max-transactions-per-subject` |int |`4` |The bound of started step-ups of one end-user. Needs `sheriff.bff.step-up.enabled=true`
 |`sheriff.bff.step-up.allowed-clock-skew` |Duration |`PT0S` |The clock skew a step-up's `max_age` is widened by, for an identity provider whose clock differs from this host's. Between `PT0S` and `PT5M`. The allowance widens the start as well as the return: an authentication younger than `max_age` plus the allowance satisfies the step-up without a new authentication, a `max_age=0` included. Needs `sheriff.bff.step-up.enabled=true`
 |===
@@ -118,7 +118,7 @@ set, `sheriff.client.scopes` must hold `openid`, and `sheriff.client.auth-method
 [cols="2,1,1,3", options="header"]
 |===
 |Property |Type |Default |Description
-|`sheriff.bff.dpop.enabled` |boolean |`false` |Binds the tokens of a login to a DPoP proof key of this process (RFC 9449). A session with such tokens is not refreshed: it ends with its access token or its deadlines
+|`sheriff.bff.dpop.enabled` |boolean |`false` |Binds the tokens of a login to a DPoP proof key of this process (RFC 9449). A session with such tokens is not refreshed: it keeps the groups of its login until its deadlines, and its access token expires without renewal
 |`sheriff.bff.private-key-jwt.key-file` |String |— (absent) |The PEM file with the key pair of `private_key_jwt` client authentication. Required when `sheriff.client.auth-method=private_key_jwt`, and refused with any other method
 |`sheriff.bff.private-key-jwt.key-id` |String |— (absent) |The `kid` the identity provider knows the public key under. Required when `sheriff.client.auth-method=private_key_jwt`, and refused with any other method
 |`sheriff.bff.private-key-jwt.algorithm` |String |`RS256` |The signing algorithm of the client assertion. Needs `sheriff.client.auth-method=private_key_jwt`

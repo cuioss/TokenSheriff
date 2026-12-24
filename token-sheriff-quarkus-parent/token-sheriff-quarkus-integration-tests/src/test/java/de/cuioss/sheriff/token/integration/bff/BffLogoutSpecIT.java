@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.integration.bff;
 
 import de.cuioss.sheriff.token.integration.BaseIntegrationTest;
+import io.restassured.RestAssured;
 import io.restassured.response.Response;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -25,8 +26,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -82,7 +83,7 @@ class BffLogoutSpecIT extends BaseIntegrationTest {
         String sessionCookie = browser.sessionCookie();
         browser.post(BffBrowser.LOGOUT_PATH, Map.of(BffBrowser.ORIGIN_HEADER, BffBrowser.ORIGIN));
 
-        Response replay = io.restassured.RestAssured.given()
+        Response replay = RestAssured.given()
                 .header("Cookie", sessionCookie).header("Accept", "application/json")
                 .get(BffBrowser.ME_PATH);
 
@@ -119,7 +120,7 @@ class BffLogoutSpecIT extends BaseIntegrationTest {
         assertAll("a logout by GET",
                 () -> assertEquals(405, answer.statusCode()),
                 () -> assertEquals("POST", answer.getHeader("Allow")),
-                () -> assertFalse(BffBrowser.setCookie(answer, BffBrowser.SESSION_COOKIE) != null,
+                () -> assertNull(BffBrowser.setCookie(answer, BffBrowser.SESSION_COOKIE),
                         "the cookie must not be cleared"),
                 () -> assertEquals(200, browser.get(BffBrowser.ME_PATH).statusCode(), "the session must live on"));
     }

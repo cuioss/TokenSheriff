@@ -240,9 +240,10 @@ threat depends on them and does not restate them.
   authentication made up to the difference before the step-up was asked for carries an `auth_time` at or
   after the start and is accepted. That matters only for a provider that also ignores `max_age=0` and
   answers from its own session; one that honours it authenticates the user anew in any case. _Provider
-  behind_: a fresh authentication carries an `auth_time` before the start and, without an allowance, is
-  refused; the transaction is used up, and the user has to start the step-up again, with the same
-  result while the difference lasts. The allowance (`StepUpResultVerifier`'s clock skew; in the BFF
+  behind_: an authentication the user completes within the difference after the start carries an
+  `auth_time` before the start and, without an allowance, is refused; the transaction is used up, and
+  the user has to start the step-up again. An attempt that takes longer than the difference passes,
+  so the refusal meets the fast user: one whose credentials are filled in for them. The allowance (`StepUpResultVerifier`'s clock skew; in the BFF
   extension `sheriff.bff.step-up.allowed-clock-skew`) is the remedy for the second direction and widens
   the first by the same amount, so it is set to the difference that is observed and no larger; it is
   zero by default and bounded at five minutes in the extension. Neither direction lets an authentication
