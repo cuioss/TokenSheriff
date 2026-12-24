@@ -1,0 +1,987 @@
+= Quality Report: Code Review: Session Module, BFF and Client Extensions
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+Review date: 2026-12-24. Reviewed revision: `ea244474` (branch `main`).
+Verdict of the independent re-check for each finding: xref:adversarial-verification.adoc[Adversarial Verification]. Overview and scales: xref:README.adoc[README].
+
+== Session module
+
+=== Assessment: Session module
+
+The module is careful work, and its core holds. Handles and internal ids are 256 bits from a `SecureRandom`, the store is keyed by SHA-256
+digests, only one spelling of a handle is accepted, and no `toString` that was read prints a handle, a token or a claim. Every write that
+keeps a session is a compare-and-set and never creates one. An end removes the session first and clears its tokens under the same session
+lock a grant is written under, so the interleavings of logout with re-issue, token write and refresh that were traced leave no live session
+and no tokens behind. No lock cycle was found, and listeners run outside all locks.
+
+The step-up is bound to the same session, issuer, subject, `nonce` and transaction, and a refreshed ID token of another end-user is never
+applied. For a session that exists, the slice fails closed. The weak point is a logout that arrives before the session it names: nothing
+remembers it, and the login that follows leaves a live session. Smaller weaknesses are a store size that lets one user lock out all others,
+time handling in the step-up store, and a few documents that contradict the code or each other.
+
+=== Coverage: Session module
+
+*Read completely:* every production file under `token-sheriff-session/src/main/java`, `token-sheriff-session/pom.xml` (the module has no
+`src/main/resources`), `doc/session/requirements.adoc`, `doc/session/architecture.adoc`, `doc/session/threat-model.adoc`, ADR-0033,
+ADR-0034, `token-sheriff-session/README.adoc`, `token-sheriff-session/doc/README.adoc` and the session section of `doc/LogMessages.adoc`.
+
+*Read in part:* the client engine classes the module calls (`IdTokenValidationBridge` and `LogoutSessionSelector` completely;
+`StepUpResultVerifier`, `TokenLifecycleManager`, `StoredToken` and `RefreshScheduler` in part), and in the BFF extension `SessionGate`,
+`SessionRefresher`, `CsrfTokens`, `LoginRecords` and parts of `BffEndpoints`, `ClientEngine` and `BffConfigMapper`.
+
+*Sampled:* the tests. They were searched for each claim below; only a few classes were read. Their quality as a whole is not judged here.
+
+*Not covered:* a `TokenStore` other than the in-memory one, except for one probe with a failing clear; the native image; API Sheriff's
+sealed-cookie binding, which is not in this repository.
+
+*Probes run* (against the compiled classes): store bounds with a small total; back-channel logout before `bind` and before a `reissue`
+that changes the `sid`; back-channel logout with a failing token clear; clock jumps for the session store and the step-up store; cost of a
+refused login at a full store; the README code for construction and `bind`.
+
+*Tests run:* 35 of the 36 test classes of the module (all but `SessionArchitectureTest`) passed on the unchanged code, 566 tests. Then 18
+security-relevant checks were removed or changed, one alone and the rest in three batches of five or six. Among them were the `nonce`
+check, the handle generation, the refusal of a second session cookie, the binding of a step-up to its session, the issuer check before a
+refresh and the end of a session whose token write fails. Each batch failed, and for each change a failing test was found whose name fits
+it. In the batches this match was made by name, not by a run of each change alone.
+
+The residual risks in `doc/session/threat-model.adoc` were compared with the code. Those that match it are not repeated here. The wrong
+Javadoc of `TokenLifecycleManager.needsRefresh` for a token without a known expiry, which `ServerSessionBinding.refreshDue` states
+correctly, is reported with the client engine.
+
+[#SE-1]
+=== SE-1: A login that completes after the back-channel logout for its session leaves a live session
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |fail-open
+|Confidence |high (probe)
+|Location |`token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/internal/InMemorySessionStore.java:198-224`, `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/internal/InMemorySessionStore.java:516-530`, `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpoints.java:420-455`
+|Status |tracked: PLAN-21 item 6 (a)
+|===
+
+`endAll` ends the sessions the index holds at that moment. When it finds none, it returns `0` and remembers nothing. `create` does not ask
+whether a logout for its `sid` or `sub` was received.
+
+The order of events that fails:
+
+. The login redeems its code. The ID token names `sid` S.
+. The user logs out at the identity provider. The provider sends a logout token for S.
+. `endAll` finds no session and returns `0`. The BFF endpoint answers `200`.
+. The login calls `bind`. The session for S is live.
+
+The probe shows this for a logout by `sid` and by `sub`. A second probe shows the same for a step-up whose new ID token carries another
+`sid`: a logout for the new `sid` that arrives before the re-issue ends nothing, and the stepped-up session lives on.
+
+The provider sends its logout once. Sending the same token again does not repair it: the replay guard refuses the same `jti` with `400`, and the session stays live (probe of the verification). The user believes they are logged out, but the session stays until a refresh is refused, the idle timeout
+passes or the lifetime ends (1 hour by default). A DPoP-bound session is never refreshed, so no refused refresh ends it. The window is
+short: from the code exchange to `bind` when the provider refuses the code of an ended session, and otherwise from the moment the provider issues the code. In the BFF extension it includes the application's own augmentor
+(`BffEndpoints.java:429-447`), which may be slow.
+
+`T-STALE-AFTER-LOGOUT` in `doc/session/threat-model.adoc` covers refreshes and step-ups in flight. Neither it nor the residual risks
+mention a login in flight. The residual risks of `doc/bff/threat-model.adoc` do not either.
+
+*Recommendation:* Remember received logout selectors for a short, bounded time and let `bind`, and a `reissue` that changes the `sid`,
+refuse a record they name. For a logout by `sub`, compare the time of the logout with the time of the login, so that a new login is not
+refused. Add tests for both selectors and both orders. Until then, name the gap as a residual risk.
+
+[#SE-2]
+=== SE-2: One user can fill the whole session store when the total bound is not larger than the per-user bound
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionConfiguration.java:101-116`, `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionStepUpLimits.java:114-121`
+|Status |new
+|===
+
+`SessionConfiguration` checks each bound alone. It accepts a total bound equal to or below the per-subject bound, without a message. The
+per-subject bound defaults to 10. An operator who sets only a small total, for example
+`sheriff.bff.session.max-sessions=10`, gets a store that one user can fill. `BffConfigMapper` adds no check of its own.
+
+Probe results with the default per-subject bound:
+
+* Total 10: one subject logged in 30 times. The login of another subject was refused.
+* Total 5: the same subject was refused at its sixth login, and the other subject was refused as well. The rule that a subject at its
+  bound loses its own oldest session never applied.
+* Total 11: the other subject was admitted.
+
+`T-SUBJECT-EXHAUSTION` in `doc/session/threat-model.adoc` names exactly this attack and says that the per-subject bound stops it.
+ADR-0034 rejects a store that one owner can fill.
+
+`SessionStepUpLimits` refuses a per-subject bound above the total, but accepts an equal one. It also documents that one user can occupy
+twice the bound, stored and in flight. With the default of 4, one user can fill a total of 4 or less for the lifetime of the transactions. A total of 5 to 8 is full only while four more starts of that user are in flight.
+
+*Recommendation:* Refuse a configuration in which one subject can fill the store, or lower a per-subject default that does not fit to a value below the total and log it. The step-up limits already lower their default to the total itself, and exactly that leaves a store one user can fill. Do the same in `SessionStepUpLimits`, counting twice the bound. Add the rule to the Javadoc tables and a negative test for each class.
+
+[#SE-3]
+=== SE-3: After a short forward jump of the clock, step-up transactions do not expire
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/internal/StepUpTransactionStore.java:265-272`
+|Status |tracked: PLAN-21 item 6 (g)
+|===
+
+The store evaluates every call at the latest instant it has ever seen. One reading that is too far ahead therefore stops its time until the
+real clock catches up. New transactions get a deadline measured from that future instant, and nothing expires meanwhile.
+
+In the probe one start read a clock one day ahead. After that, a transaction with a lifetime of 5 minutes was still handed out 80 minutes
+later. A store with 8 places filled up with one start every 10 minutes and then refused every start. Without the jump the same
+transaction was gone.
+
+The class comment says that an expired transaction "is never handed out", and `T-STEPUP-REPLAY` says that a transaction can be taken "for
+its lifetime only". Neither holds after such a jump. A callback must still come from the same session, so no other user gains anything.
+
+*Recommendation:* Measure the lifetime with a monotonic time source, or drop the remembered instant when a reading lies clearly before it.
+Add a test with a forward jump that is corrected.
+
+[#SE-4]
+=== SE-4: Refreshed groups are lost when three record writes in a row are superseded
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (trace)
+|Location |`token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionRefreshCoordinator.java:406-445`
+|Status |tracked: PLAN-21 item 6 (f)
+|===
+
+After the third superseded write `applyClaims` returns `REFRESHED`. `writeClaims` treats that as completed and drops the claims. They are
+not kept for the next refresh, as they are after a failed write. The caller cannot tell this result from a real write.
+
+Failure scenario: a refresh brings an ID token without the group `admin`. Three concurrent `persist` calls each replace the record first.
+The session keeps `admin`. If the provider sends no new ID token on later refreshes, the group stays until the session ends.
+
+`SESSION-5` documents that the record keeps the last write, so the loss is known, but not its effect on a removed group.
+`SessionRefreshInterleavingTest.shouldBoundReapplication` pins it. The BFF extension calls no `persist`, so only a consumer that writes
+records itself can reach this.
+
+*Recommendation:* Keep the claims for the next refresh when the attempts are used up, or repeat under the session lock until the write
+succeeds. Test that a removed group disappears.
+
+[#SE-5]
+=== SE-5: A back-channel logout counts a session as ended although its tokens could not be cleared
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/ServerSessionBinding.java:434-437`
+|Status |tracked: PLAN-21 item 6 (b)
+|===
+
+`end` throws an `IllegalStateException` when the token clear fails. `endAll` returns only the number of removed sessions. In the probe a
+`TokenStore` refused the removal: `endAll` returned `1`, one event was published, and the store still held the tokens.
+
+The BFF extension logs that number as ended sessions and answers `200` to the provider. The failure appears only as the warning
+`TokenSheriffSession-101`. No handle reaches the tokens, and the residual risks describe a failed clear, but not that `endAll` hides it.
+
+*Recommendation:* Report failed clears in the result of `endAll`, or document in `SessionBinding.endAll` that the number includes them.
+
+[#SE-6]
+=== SE-6: The session-info view does not compare the ID token with the session
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (trace)
+|Location |`token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionInfoView.java:244-258`
+|Status |tracked: PLAN-21 item 6 (h)
+|===
+
+The view validates the ID token the session holds and discloses its allowed claims. It does not check that `iss` and `sub` of the token
+are those of the session record. `ServerSessionCookieBinding.bind` and `storeTokens` do not compare the bundle with the record either.
+
+Failure scenario: a consumer mixes up two callbacks and binds the record of user A with the tokens of user B. The view then answers B's
+name and e-mail address beside A's session data. The step-up and refresh paths do check the subject. The login path does not.
+
+*Recommendation:* Disclose no claim when `iss` or `sub` differs from the record, and test it. Consider the same check in `bind`.
+
+[#SE-7]
+=== SE-7: Every refused login at a full store scans all sessions under the store's lock
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/internal/InMemorySessionStore.java:211-219`, `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/internal/InMemorySessionStore.java:543-551`
+|Status |tracked: PLAN-21 item 6 (d)
+|===
+
+At the total bound each new login sweeps the whole store, also when the sweep before it found nothing. The one lock of the store is held
+meanwhile, and every request needs that lock to resolve its session.
+
+Measured on a shared machine, so as an order of magnitude: about 2 to 3 ms per refused login with 10,000 sessions, and about 30 to 60 ms
+with 100,000. Only a user with a valid login reaches this code, which limits the rate.
+
+*Recommendation:* Remember the earliest deadline and sweep only when it has passed.
+
+[#SE-8]
+=== SE-8: A verified step-up that cannot be written leaves its new tokens valid, and no document says so
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionStepUp.java:305-313`, `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/StepUpCompletion.java`, `doc/session/threat-model.adoc:543-550`, `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpoints.java:478-480`
+|Status |new
+|===
+
+`complete` redeems the code before it writes. When the session has ended meanwhile (`SESSION_GONE`) or other writes win (`SUPERSEDED`), the
+fresh access and refresh token are dropped. They stay valid at the identity provider. The result carries no tokens, so a caller that did not
+keep the grant from its own `Exchange` cannot revoke them.
+
+The residual risk "A step-up revokes nothing" speaks of a _refused_ result and of a _completed_ step-up. It does not name these two. The
+Javadoc of both kinds says "Nothing was written" and does not tell the caller that a live grant is left. The BFF extension revokes nothing
+in either case, and its threat model names only the login case.
+
+Failure scenario: a user logs out while a step-up completes. The logout revokes the old tokens. The step-up's refresh token stays valid
+until the provider ends it.
+
+*Recommendation:* Say in the Javadoc of `SESSION_GONE`, `SUPERSEDED` and `Exchange` that the caller owns the grant and should revoke it.
+Extend both threat models. Let the BFF extension revoke it, best effort.
+
+[#SE-9]
+=== SE-9: The Javadoc of `SessionCookieBinding` leaves out rules that a store-backed implementation must follow
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |javadoc
+|Confidence |high (trace)
+|Location |`token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionCookieBinding.java:97-127`
+|Status |new
+|===
+
+The interface is meant to be implemented outside the module. Three rules that the safety of a step-up or refresh rests on are missing from
+its Javadoc:
+
+* `reissue` must replace record and tokens in one step when the sessions are held on a server. `SESSION-9` says so. The Javadoc does not.
+* A `reissue` whose token write fails must not leave a session with the new record and the old tokens. Only `SessionBinding.reissue` and
+  `ServerSessionCookieBinding` say so.
+* `persist` must compare the stored record with the basis. The Javadoc says "Replaces the session's record" and names no comparison. Only
+  the result type hints at it.
+
+Failure scenario: a third party writes a binding over a shared database and follows the Javadoc. Its `reissue` writes the record, then the
+tokens. A refresh in flight lands between the two and writes the old `sid` and `groups` onto the stepped-up record. This is the threat
+`T-STEPUP-STALE-REFRESH`, which the shipped binding closes.
+
+*Recommendation:* Move the three rules into the Javadoc of the interface.
+
+[#SE-10]
+=== SE-10: The class comment of `ServerSessionBinding` says that a replaced handle ends nothing, but it ends the session
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |javadoc
+|Confidence |high (trace)
+|Location |`token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/ServerSessionBinding.java:90-93`, `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/ServerSessionBinding.java:323-325`, `doc/session/architecture.adoc:359-363`
+|Status |new
+|===
+
+The class comment says that an end which checks after a handle change "finds the previous handle retired: it writes nothing, and ends
+nothing". The code does the opposite on purpose. `resolveToEnd` (lines 429-432) also finds the session by the handle its latest re-issue
+retired, and `endByHandle` (lines 399-423) then ends it by its internal id. `SESSION-3` demands this, the Javadoc of `end` describes it, and
+`T-STEPUP-LOGOUT-RACE` depends on it.
+
+The class comment also says that `end` "checks the presented handle" under the session lock. It does not check the handle there any more.
+The lock-order table in `doc/session/architecture.adoc` still lists "the handle check, then the removal".
+
+A maintainer who trusts the class comment could "correct" the code and bring back the logout that ends nothing.
+
+*Recommendation:* Rewrite the paragraph, the comment in `reissueUnderSessionLock` and the table row: a write under a retired handle does
+nothing, an end under the latest retired handle ends the session.
+
+[#SE-11]
+=== SE-11: The session threat model contradicts itself about a refresh that meets a step-up
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`doc/session/threat-model.adoc:147-148`
+|Status |new
+|===
+
+`T-STALE-RECORD` ends with the statement that a refresh can still replace the `groups` and `sid` of a step-up "when the step-up replaces the
+record before it stores its tokens". `SessionStepUp` never does that. It writes record, handle and tokens in one step under the session lock
+(`ServerSessionBinding.java:327-336`). `T-STEPUP-STALE-REFRESH` and the residual risk "Refreshed claims can land on a concurrent login's
+record" in the same document say so.
+
+A reader cannot tell which statement holds. The sentence is a leftover from before the one-step `reissue`. It is still true for a consumer
+that calls the two-argument `reissue` and `storeTokens` itself.
+
+*Recommendation:* Limit the sentence to that consumer, or remove it.
+
+[#SE-12]
+=== SE-12: The quick start of the README never schedules the sweep of expired sessions
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-session/README.adoc:90-157`
+|Status |new
+|===
+
+The module starts no thread. Expired sessions go away when someone presents their handle, when a bound is reached, or when the consumer
+calls `sweep()`. The quick start shows construction, login, request, logout and refresh, but not `sweep()`. The feature list names the
+method without saying that the consumer must schedule it.
+
+An application built from the quick start keeps the access, refresh and ID tokens of abandoned sessions in memory until the store holds
+10,000 sessions. The session-ended event of those sessions is late by the same time. The BFF extension schedules the sweep, and the last
+section of its integrator's guide names it as the consumer's work.
+
+*Recommendation:* Add the sweep to the quick start, with one sentence on what happens without it.
+
+[#SE-13]
+=== SE-13: Small mismatches between comments, documents and code
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |javadoc
+|Confidence |high (trace)
+|Location |see the list
+|Status |new
+|===
+
+* `doc/session/architecture.adoc:182-183` says that the store "keeps four further maps". It keeps five. The map of retired handles
+  (`InMemorySessionStore.java:135-139`) is missing there and in the "Maps" paragraph of the class comment (`InMemorySessionStore.java:49-58`).
+* `SessionInfoContributor.java:25-29` says that a member is dropped when the validated ID token holds a claim of that name. It does not say
+  that the names in `SessionInfoView.PROTOCOL_CLAIMS` are always dropped, or that any other allowed name is disclosed from the contributor
+  while the ID token does not validate.
+* `SessionInfoView.java:170-171` names contributors and the anti-CSRF source as the only origins of an exception. A failing `TokenStore`, and
+  a claim source that throws anything but a `TokenValidationException`, reach the caller as well.
+* `SessionRefreshCoordinator.java:126-127` says that a session "ended on another path" keeps its unwritten claims. A session that this class
+  ends keeps them too, because only the back-off entry is removed (lines 336-341). After a failed record write, `groups` and `sid` of an
+  ended session then stay in memory until the entries of 10,000 other sessions push them out.
+* `ResolvedSession.sessionReference()` says that "each binding numbers its sessions from 0". That holds for the shipped binding only. A
+  binding outside the module chooses the number itself, and `ResolvedSession.of` does not say there that it must be unique per session.
+* `token-sheriff-session/README.adoc:162-164` says that a refresh does not apply its claims when another write replaced the record. The code
+  still applies `sid` and `groups`, up to three times.
+* `SessionBinding.java:252-253` has a doubled blank comment line.
+
+*Recommendation:* Correct the seven places.
+
+[#SE-14]
+=== SE-14: No document says what a jump of the system clock does to sessions
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |completeness
+|Confidence |high (probe)
+|Location |`doc/session/threat-model.adoc:36`, `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/internal/SessionEntry.java:141-143`
+|Status |new
+|===
+
+Deadlines are compared with the wall clock. When the clock is set back, every session lives longer by the size of the jump, also past its
+absolute lifetime. In the probe a clock set back by 5 hours kept a session with a lifetime of 1 hour alive for more than 5 hours. When the
+clock jumps ahead for a moment, a sweep in that moment ends every session.
+
+The second case fails closed. The first weakens the promise of `SESSION-2` that the lifetime is never extended. The threat model says only
+that the time comes from an injectable `Clock`.
+
+*Recommendation:* Name both effects as residual risks, or measure the lifetime with a monotonic source as well.
+
+[#SE-15]
+=== SE-15: A slow token store delays unrelated sessions
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/ServerSessionBinding.java:481-494`, `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/ServerSessionBinding.java:803-810`
+|Status |new
+|===
+
+All sessions share 64 locks. Reading, writing and clearing tokens calls the consumer's `TokenStore` while one of them is held. `TokenStore`
+is an extension point, so it can be a remote store. One call that hangs then blocks every session on the same lock, about one in 64,
+including their logout.
+
+The lock-order table shows that the store is called under the lock. The residual risks name the slow listener, but not the slow store. The
+in-memory default is not affected.
+
+*Recommendation:* Add the residual risk, and say in the documentation for `TokenStore` implementers that calls need a short timeout.
+
+[#SE-16]
+=== SE-16: Tracked smaller findings of the module that are still open
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |consistency
+|Confidence |high (trace)
+|Location |see the list
+|Status |tracked: PLAN-21 items 6 (c), 6 (e), 6 (i), 6 (j), 6 (k) and 9 (h)
+|===
+
+* 6 (c): a request under a handle that was retired two re-issues ago is answered `GONE`, not `HANDLE_RETIRED`. A caller that then clears the
+  cookie logs the user out. The threat model documents this correctly.
+* 6 (e): `TokenSheriffSession-100` sums the bounds of every binding ever built over one manager (`ServerSessionBinding.java:229-233`). A
+  binding that is no longer used still counts, so the warning can be wrong after a rebuild.
+* 6 (i): `SessionRefreshCoordinator.java:598-608` uses `NonValidatingJwtParser`, which its own Javadoc calls internal and not part of the API.
+* 6 (j): the rule `session_slices_are_free_of_cycles` (`SessionArchitectureTest.java:74-76`) sees one slice only, `internal`, so it cannot
+  fail. `doc/session/architecture.adoc:789-790` cites it as a guarantee. The rule on layers beside it is real and has a negative control.
+* 6 (k): `SessionRefreshCoordinator` has 865 lines and mixes refresh, back-off, kept claims and claim parsing.
+* 9 (h): `doc/session/architecture.adoc:26` and `doc/session/threat-model.adoc:30` still call the BFF extension a later consumer.
+
+*Recommendation:* Close them with PLAN-21.
+
+== BFF extension and client extension for Quarkus
+
+=== Assessment: BFF extension and client extension for Quarkus
+
+The browser-facing code is careful work.
+The cookies carry the `__Host-` prefix, `Secure`, `HttpOnly` and `Path=/`, and they are cleared with the same attributes.
+The anti-CSRF check runs before the authentication, compares whole origins, refuses `null` and a missing proof, and has no switch.
+The return-address rule refused every foreign address that was tried, and no error answer echoes request data.
+No critical finding was made.
+Three findings are major. A mistyped boolean switches a protection off instead of stopping the start. With `private_key_jwt` no session is ever refreshed. The `401` of an endpoint protected by an annotation is not the documented one.
+Most other defects are known: PLAN-21 lists them and the open pull request #1045 changes that code.
+The tests are real content tests with positive and negative cases. Their weak spot is configuration mistakes and the wiring between the two extensions.
+
+=== Coverage: BFF extension and client extension for Quarkus
+
+Read completely, under `token-sheriff-quarkus-parent/`: the production code, resources and `pom.xml` of `token-sheriff-bff-quarkus`, `token-sheriff-bff-quarkus-deployment`, `token-sheriff-client-quarkus` and `token-sheriff-client-quarkus-deployment`.
+
+Compared with: the four documents under `doc/bff/`, both configuration references (`quarkus-config-doc.adoc`), ADR-0026, ADR-0033 (up to its split-out triggers), the BFF table in `doc/LogMessages.adoc` (the identifiers match the code) and PLAN-21.
+The change set of pull request #1045 was read for the main BFF classes and searched for the rest.
+
+Sampled: the test classes of the four modules. Test names and parameter lists were read for most of them, bodies only where a finding depends on them.
+Of the session and client modules only the classes the extension calls were read.
+
+Probes, run against the compiled classes on localhost: configuration mapping with wrong values, the routes on a Vert.x server with raw requests, the session gate against a provider stub that answers `503`, the session gate with the client extension's authentication under `private_key_jwt`, a back-channel logout behind a body handler, and a login with an augmentor that returns a `null` value.
+
+Not done: no Quarkus application was started, no native image was built, no existing test was run and no real browser was used.
+Statements about Quarkus itself come from its class files and from the project's documents.
+Not examined: `quarkus.http.auth.proactive=false`, a second authentication mechanism beside this one, and a reverse proxy that strips a path prefix.
+
+[#BF-1]
+=== BF-1: A mistyped boolean switches hostname verification off instead of stopping the start
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |fail-open
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/config/ClientConfigMapper.java:96-108`; `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/config/BffConfigMapper.java:130-137`, `:506-508`
+|Status |new
+|===
+
+Both mappers read a switch with `getOptionalValue(key, Boolean.class)`.
+The converter of SmallRye Config does not refuse an unknown text. It returns `false` and logs `SRCFG01008`, a warning that names the value but not the key.
+
+The probe set `sheriff.client.verify-hostname` to `ture`, to `enabled` and to `tru e`. Each time the client was built with hostname verification *off*, although the default is on and the code comment calls it secure by default.
+The same values for `sheriff.bff.csrf.token.enabled`, `sheriff.bff.dpop.enabled`, `sheriff.bff.back-channel-logout.enabled` and `sheriff.client.strict-scope-reconciliation` leave the protection off.
+
+Failure scenario: an operator writes `sheriff.client.verify-hostname=enabled` to be explicit. The application starts. From then on the client accepts a certificate issued for another host when it calls the identity provider. The certificate chain is still checked.
+
+This breaks four written promises:
+
+* `BFF-8`: a value outside its range must fail the start and name the key;
+* `T-BFF-MISCONFIG` in `doc/bff/threat-model.adoc`, which counts on that refusal;
+* ADR-0026: configuration that cannot be resolved fails the start instead of being ignored;
+* the Javadoc of `BffConfigMapper.isEnabled`: it throws an `IllegalStateException` if the value is not a boolean. The probe got `false` for `ture`.
+
+The lists of invalid values in `BffConfigMapperTest` and `BffConfigMapperRequestSideTest` hold no boolean, and no test class of the client extension names one.
+
+*Recommendation:* Read each switch as text and accept `true`, `yes`, `y`, `on`, `1` and their opposites, as the converter does today, and document them. Refuse everything else with an `IllegalStateException` that names the key. Use one helper for both extensions and add a parameterised test over every boolean key. The validation extension reads its switches the same way (`IssuerConfigResolver`, for example lines 743-764) and needs the same check.
+
+[#BF-2]
+=== BF-2: With private_key_jwt no session is ever refreshed
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/TokenSheriffBffProducer.java:331-335`; `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/TokenSheriffClientProducer.java:323-337`, `:395-400`; `SessionGate.java:157-169`
+|Status |tracked: PLAN-21 item 3 (k), addressed by open PR #1045
+|===
+
+The session refresher uses the `RefreshFlow` bean of the client extension.
+That bean presents the client extension's `ClientAuthentication`, whose producer throws an `IllegalStateException` for `private_key_jwt`.
+`SessionGate` catches the exception, logs `TokenSheriffBff-109` and admits the request with the old session.
+
+The probe shows it: the request was admitted, its groups were the old ones, and the provider received no token request.
+A user who is removed from a group therefore keeps the role until the session ends, one hour by default. `BFF-10` and the threat `T-BFF-STALE-ROLES` promise the opposite.
+PLAN-21 asks only for a test of this combination. The defect itself is described and fixed in the pull request.
+
+*Recommendation:* Build the refresh flow on the client authentication the logins use, as the pull request does, and keep a boot test with `private_key_jwt`.
+
+[#BF-3]
+=== BF-3: The 401 of an annotated endpoint has no problem body, and its 302 lacks the protective headers
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffAuthenticationMechanism.java:118-126`; `doc/bff/requirements.adoc:36`
+|Status |tracked: PLAN-21 item 2 (a), addressed by open PR #1045
+|Found again by |xref:documentation-review.adoc#DC-17[DC-17]
+|===
+
+For `@Authenticated` and `@RolesAllowed` Quarkus asks the mechanism for `getChallenge`, which returns a bare status.
+The `401` has no body and no login address. The `302` has no `Referrer-Policy` and no `Cache-Control: no-store`.
+`BFF-5` requires the problem body for every protected path and is marked complete. The integrator's guide admits the gap for the `401` in a note (line 250).
+
+*Recommendation:* Merge the change of the pull request. Until then mark `BFF-5` as partly met.
+
+[#BF-4]
+=== BF-4: The redirect URI is only checked for presence, so a wrong one starts and then fails every login
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/config/BffConfigMapper.java:253-257`, `:447`
+|Status |new
+|===
+
+The extension serves the callback at `<root-path>/callback`.
+It never compares that path with the path of `sheriff.client.redirect-uri`.
+The probe set `sheriff.bff.root-path=/bff` and a redirect URI with the path `/other/cb`: the configuration was accepted.
+An operator who changes the root path and forgets the redirect URI gets a clean start. Every login then ends at a path the extension does not serve.
+
+The scheme is not checked either. `http://app.example.com/auth/callback` is accepted without `sheriff.client.allow-insecure-http`.
+Its `http` origin then becomes a trusted origin of the anti-CSRF check. The two sibling keys, `csrf.trusted-origins` and `logout.post-logout-redirect-uri`, refuse `http` in the same situation.
+With such a URI the authorization code would travel unencrypted, and the `Secure` pending-login cookie would not come back, so no login completes.
+
+*Recommendation:* Refuse an `http` redirect URI unless `sheriff.client.allow-insecure-http` is `true`. Log a warning at the start when the path does not end with `<root-path>/callback`. A warning is better than a refusal here, because a proxy may rewrite paths.
+
+[#BF-5]
+=== BF-5: A wrong method on a GET endpoint is not answered 405 but handed to the application
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffRoutes.java:121-132`, `:164-168`; `doc/bff/requirements.adoc:230`
+|Status |new
+|===
+
+`BFF-7` says that every refusal has a problem body and that `405` is the answer when the method is not the endpoint's.
+Only the logout and the back-channel receiver do that. The login start, the callback, the two return endpoints, the session-info endpoint and the step-up start are registered with `router.get`, so another method does not match.
+
+In the probe `POST /auth/login`, `HEAD /auth/login`, `HEAD /auth/session` and `POST /auth/callback` were all answered by a catch-all route of the application.
+A single-page application with such a route answers `200` for them.
+`POST` on the callback path is also exempt from the anti-CSRF check, because the check leaves that path to an endpoint that does not serve `POST`. This matters only when the application serves that path itself.
+
+There is a second gap of the same kind. When the token check fails with an exception, `BffRoutes` calls `context.fail` on a route without a failure handler, so the answer is not the extension's problem document.
+
+*Recommendation:* Register the endpoints for every method and answer `405` with `Allow`, as the logout does. Serve `HEAD` where `GET` is served. Exempt only the callback's `GET` from the check. Give the check's route the failure handler of the other routes.
+
+[#BF-6]
+=== BF-6: The refresh coordinator is rebuilt on every use, so its memory is never used
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/SessionRefresher.java:38-48`, `:117-126`; `doc/bff/architecture.adoc:156-164`; `doc/bff/threat-model.adoc:276`
+|Status |new, no PLAN-21 item; addressed by open PR #1045
+|===
+
+`SessionRefresher` keeps its coordinator while the metadata is the same object.
+`CachingDiscoveryResolver.resolve()` returns a new copy on each call, and the probe confirmed that two calls give two objects. So each refresh attempt gets a new coordinator.
+
+The coordinator holds the back-off after a refused refresh and the claims of a refreshed ID token that could not be written.
+Losing the back-off has little effect: `SessionSideTable` allows one token request per session in 30 seconds. In the probe five requests against a failing provider sent one token request.
+Losing the unwritten claims means that a group change can be missed when the next refresh brings no newer ID token.
+The class Javadoc, the architecture and the threat model describe the loss as a rare event after a metadata change. `SessionRefresherTest` pins the comparison by object, and the 30-second limit hides the defect in `SessionRefreshTest`.
+
+*Recommendation:* Compare the content of the metadata, as the pull request does. Test the refresher together with the real caching resolver.
+
+[#BF-7]
+=== BF-7: Misspelt or incomplete client settings do not stop the start
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/config/ClientConfigMapper.java:60-63`; `TokenSheriffClientProducer.java:213-216`; `doc/adr/0026-Orphaned_or_unresolvable_extension_configuration_fails_startup_instead_of_being_ignored.adoc`
+|Status |new
+|===
+
+An unknown key under `sheriff.bff` fails the start. An unknown key under `sheriff.client` is ignored.
+The probe set `sheriff.client.strict-scope-reconcilation`, with a letter missing, and the start checks accepted it. The stricter scope check was then off without any message.
+ADR-0026 accepts this for misspelt names, but the BFF documents do not say that the promise of `BFF-8` ends at the prefix `sheriff.bff`.
+
+Without the BFF extension, a half configuration is ignored too. With an issuer and no client id, `isConfigured` returns `false`, and the start checks cover only the discovery cache and the resources. The error appears at the first use of a client bean. With `sheriff.bff.enabled=true` a half configuration does fail the start (`BffConfigMapper.java:240-245`). The misspelt key is ignored in both cases.
+ADR-0026 calls a property that is set but cannot take effect a configuration error.
+
+*Recommendation:* Check the `sheriff.client` prefix against the list of known keys, as the BFF extension does for its own. Fail the start when only one of issuer and client id is set. If unknown keys stay allowed, say so in both configuration references.
+
+[#BF-8]
+=== BF-8: A refused credential is reported as an unreachable identity provider
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/ClientExceptionMapper.java:46-65`
+|Status |new
+|===
+
+The mapper answers every `TransportException` with `502` and the text "could not be reached or returned an invalid response".
+The engine derives more precise types from that class, among them `CredentialRejectedException`, `ClientAuthenticationFailedException`, `InvalidScopeException` and `InvalidTargetException`. In these cases the provider was reached and gave a clear answer.
+
+An application whose refresh token has expired gets the same `502` as in an outage. Its front end retries instead of asking for a new login, and monitoring reports a provider failure.
+The BFF extension separates these cases for its own endpoints and answers `400`. `doc/commons/specification/error-model.adoc` has no row for them.
+
+*Recommendation:* Give the refused credential and the refused client authentication their own status and text, or state in the Javadoc and in the error model that the mapper does not separate them.
+
+[#BF-9]
+=== BF-9: With SameSite=Strict a foreign link can start a step-up through the login's return address
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe) for the server side; the browser rules were read, no real browser was run
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpoints.java:106-110`, `:328-331`, `:388-404`; `ReturnAddresses.java:59-72`
+|Status |new
+|===
+
+The step-up start refuses every request that is not `Sec-Fetch-Site: same-origin`, so that another site cannot begin a step-up.
+The default return-address rule accepts the extension's own paths. The probe confirmed that `/auth/step-up?max_age=0` passes it.
+
+With `SameSite=Strict` the callback answers a page of the application's own origin. That page navigates to `/auth/login/return`, which redirects to the stored address.
+A browser should mark this chain as same-origin, so the step-up start would accept it. This follows from the browser rules and was not tried in a real browser.
+A foreign link to the login start that names the step-up as return address would then make the user confirm a step-up they did not ask for. It can push out a step-up the same user has started in another browser, when that user is at the bound of 4.
+With the default `SameSite=Lax` the chain begins at the identity provider and is refused.
+
+*Recommendation:* Refuse the extension's own paths as return addresses, in the default rule and when the stored address is used. Compare the normalised path: the default rule keeps dot segments (`BffEndpointPartsTest` pins `/a/../b`), and a browser turns `/x/../auth/step-up` into `/auth/step-up`. Percent-encoded letters need the same care.
+
+[#BF-10]
+=== BF-10: Implicit Basic authentication stops working although the extension is switched off
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |javadoc
+|Confidence |medium
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffAuthenticationMechanism.java:40-42`
+|Status |tracked: PLAN-21 item 2 (b), addressed by open PR #1045
+|===
+
+Quarkus enables Basic authentication by itself only when no other mechanism bean exists. This bean exists also while `sheriff.bff.enabled` is `false`. The Javadoc says that the application then behaves as without the extension.
+
+*Recommendation:* Hide the bean while the extension is off, as the pull request does.
+
+[#BF-11]
+=== BF-11: An authenticated permission on every path makes the login start redirect to itself
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (trace)
+|Location |`doc/bff/integrator-guide.adoc:245-248`; `BffAuthenticationMechanism.java:92-94`
+|Status |tracked: PLAN-21 item 2 (c), addressed by open PR #1045
+|===
+
+With the common rule "authenticated" on `/*` the browser is sent from the login start to the login start without end. Only the guide warns. The start neither checks nor logs it.
+
+*Recommendation:* Permit the extension's own paths, as the pull request does.
+
+[#BF-12]
+=== BF-12: Back-channel logout refuses every token when another handler has read the body
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffRoutes.java:222-228`
+|Status |tracked: PLAN-21 item 3 (a), addressed by open PR #1045
+|===
+
+A Quarkus extension can install a body handler for all routes. It runs first, the body is gone, and `readBody` goes on without one. The probe put a body handler in front of the routes: the receiver got no body and refused the token as empty with `400`. The sessions the provider wanted to end stay alive.
+
+*Recommendation:* Take the body the handler kept, with the same size limit.
+
+[#BF-13]
+=== BF-13: An application answer that clears the session cookie may be cached
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffAuthenticationMechanism.java:108-109`
+|Status |tracked: PLAN-21 item 3 (b), addressed by open PR #1045
+|Found again by |xref:documentation-review.adoc#DC-18[DC-18]
+|===
+
+The identity filter adds the clearing cookie to the application's answer but no `Cache-Control: no-store`, which `BFF-2` asks for.
+
+*Recommendation:* Set the header whenever the filter adds a cookie.
+
+[#BF-14]
+=== BF-14: A link on another site can replace a live session by a silent login
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpoints.java:174-201`
+|Status |tracked: PLAN-21 item 3 (c), addressed by open PR #1045
+|Found again by |xref:documentation-review.adoc#DC-18[DC-18]
+|===
+
+The login start does not look at who caused it. When the user still has a single-sign-on session at the identity provider, the login completes without a prompt, and the old session with its step-up level is replaced.
+
+`BFF-1` says that another site "MUST NOT be able to end the user's session that way", and `T-BFF-LOGOUT-CSRF` lists "The login start ends no session" as part of its defence.
+
+*Recommendation:* Keep a live session when `Sec-Fetch-Site` shows that another site caused the start.
+
+[#BF-15]
+=== BF-15: A slow identity provider delays the requests of unrelated sessions
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/SessionGate.java:111-118`
+|Status |tracked: PLAN-21 item 3 (d), addressed by open PR #1045
+|===
+
+Sixty-four locks serve all sessions, and a lock is held during the token request. Every request of another session that falls on the same lock waits as well and occupies a worker thread.
+
+*Recommendation:* Lock per session, or let the other requests go on with the current session.
+
+[#BF-16]
+=== BF-16: A wrong client secret at the PAR endpoint looks like an outage
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpoints.java:176-181`
+|Status |tracked: PLAN-21 item 3 (e), addressed by open PR #1045
+|===
+
+With pushed authorization requests (PAR) a refused client authentication at the login start is answered `502` and logged at `WARN`. `BFF-7` asks for `400` and a record at `ERROR`.
+
+The step-up start (`BffEndpoints.java:343-344`) is a second place with the same effect.
+
+*Recommendation:* Handle the refusal as the code exchange already does.
+
+[#BF-17]
+=== BF-17: A failing application hook leaves a session whose cookie the browser never gets
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpoints.java:443-454`, `:481-486`; `SessionSideTable.java:105-106`
+|Status |tracked: PLAN-21 item 3 (f), addressed by open PR #1045
+|===
+
+An augmentor that puts a `null` value into its map fails in `Map.copyOf`, after the session was created. In the probe the login failed and one session without a cookie was left.
+A return-address policy that throws at the end of a step-up fails after the session cookie was replaced, so the user is logged out.
+The code comment and the Javadoc of `SessionAugmentor` say that a failing augmentor leaves no session behind.
+
+*Recommendation:* Check the values before the session is created, and send the new cookie also with the error answer.
+
+[#BF-18]
+=== BF-18: The forwarding-header warning does not see an untrusted proxy
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffRouteRegistrar.java:83`; `BffRoutes.java:207-213`
+|Status |tracked: PLAN-21 item 3 (g), addressed by open PR #1045
+|===
+
+Only the forwarding switch is read. When forwarding is on but the proxy is missing in `trusted-proxies`, Quarkus ignores the header, all logins count against the proxy's address, and no warning appears.
+
+*Recommendation:* Decide from the request whether the header was applied.
+
+[#BF-19]
+=== BF-19: Paths of switched-off features are still treated as the extension's own
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/config/BffSettings.java:105-130`; `BffRoutes.java:129-135`; `doc/bff/requirements.adoc:96`
+|Status |tracked: PLAN-21 item 3 (h), code addressed by open PR #1045; the two `404` statements stay as they are in that pull request
+|===
+
+While back-channel logout or step-up is off, their paths are not registered, so the application may serve them. The filter still gives such a request no identity, and an unsafe request to the back-channel path skips the anti-CSRF check.
+`BFF-1` says that these paths answer `404`, and the configuration reference says so for the back-channel path (`quarkus-config-doc.adoc:80`). In fact the application decides.
+
+*Recommendation:* Treat only registered paths as own, and correct the `404` statement in `BFF-1` and in the configuration reference.
+
+[#BF-20]
+=== BF-20: The fallback return address ignores the root path
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/ReturnAddresses.java:43`
+|Status |tracked: PLAN-21 item 3 (i), addressed by open PR #1045
+|===
+
+A login without a usable return address ends at `/`, also when `quarkus.http.root-path` is `/shop`. `BFF-1` asks for the root path in every address the extension emits.
+
+*Recommendation:* Put the mount path in front of the fallback.
+
+[#BF-21]
+=== BF-21: A failure of the token store during a step-up is answered as a client error
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpoints.java:474-476`
+|Status |tracked: PLAN-21 item 3 (j), addressed by open PR #1045
+|===
+
+Every `IllegalStateException` becomes `400`, also one from the application's own token store. `BFF-7` reserves `500` for such a failure.
+
+*Recommendation:* Turn only failures of the code exchange into `400`.
+
+[#BF-22]
+=== BF-22: A login start that the store refuses has already called the identity provider
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpoints.java:176-188`
+|Status |tracked: PLAN-21 item 3 (l), addressed by open PR #1045
+|Found again by |xref:documentation-review.adoc#DC-18[DC-18]
+|===
+
+With PAR the authenticated request is sent before the pending-login store is asked for a place. While the store is full, each unauthenticated login start still causes one request to the provider.
+
+*Recommendation:* Reserve the place first.
+
+[#BF-23]
+=== BF-23: The open-redirect and cookie parsers are tested with fixed lists only
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/test/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpointPartsTest.java:63-74`, `:192-197`; `BffEndpointsHooksTest.java:163-174`
+|Status |new
+|===
+
+The return-address rule and the pending-login cookie read input an attacker controls. Their tests use good fixed lists with positive and negative cases, and the return-address lists in the two classes largely repeat each other.
+Two of the test files in `token-sheriff-bff-quarkus` use the test generators, and none in the other three modules do. The client module tests its challenge parser against an attack database (`StepUpChallengeAttackDatabaseTest`). The return-address rule has no such test.
+No defect was found in either parser.
+
+*Recommendation:* Add one test that runs generated and known attack strings through the return-address rule and checks the result with a URL parser. Keep one of the two lists.
+
+[#BF-24]
+=== BF-24: The package documentation of the client deployment module describes an empty skeleton
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |javadoc
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-client-quarkus-deployment/src/main/java/de/cuioss/sheriff/token/client/quarkus/deployment/package-info.java:16-26`
+|Status |new
+|===
+
+The text calls the module a "wired-but-empty skeleton (Plan 05)" that only registers the feature, and says that bean registration will follow in "Plan 06". `TokenSheriffClientProcessor` registers beans, the exception mapper and a build-time check today. Internal plan numbers do not belong in published Javadoc.
+
+*Recommendation:* Describe what the processor does and remove the plan numbers.
+
+[#BF-25]
+=== BF-25: Small gaps in the BFF configuration reference
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc:47`, `:124`; `quarkus-extension.yaml:10` beside it
+|Status |new
+|===
+
+* The accepted values of `sheriff.bff.private-key-jwt.algorithm` are not listed. The engine takes the `RS`, `PS` and `ES` families, and with an EC key only `ES256`.
+* A path may have at most 256 characters (`BffConfigMapper.java:107`). Neither the reference nor the error message says so.
+* The guide link in the extension's metadata points to the parent directory, not to the integrator's guide.
+
+*Recommendation:* Add the two limits and point the link to `doc/bff/integrator-guide.adoc`.
+
+[#BF-26]
+=== BF-26: Login and refresh read the same ID-token claims with two implementations
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |duplication
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/LoginRecords.java:69-119`; `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionRefreshCoordinator.java:490-740`
+|Status |new
+|===
+
+`sid`, `acr`, `amr` and `auth_time` go into the session record at the login through `LoginRecords` and at a refresh through `SessionRefreshCoordinator`.
+The rules are written twice and already differ in detail. The login reads the raw claims, the refresh reads the mapped ones. The refresh checks the range of `auth_time` on the exact number, the login uses `Number.longValue()`.
+No case was found in which a valid ID token gives two different records.
+
+*Recommendation:* Offer one reader in the session module and use it in both places. PLAN-21 item 6 (k) already plans a class of its own for the refresh side.
+
+[#BF-27]
+=== BF-27: One source address can fill the pending-login store when both bounds are equal
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/pending/PendingAuthorizationLimits.java`; settings `sheriff.bff.pending-login.max-per-source` and `sheriff.bff.pending-login.max-total`
+|Status |new, found by the adversarial verification
+|===
+
+`PendingAuthorizationLimits` refuses a bound per source above the total bound, but accepts equal values. With both settings at 100 the application starts without a message. In a probe one source address started 150 logins, and the login start of another address was then answered `503`. No login is needed for this, so it is easier to use than xref:#SE-2[SE-2], which has the same cause.
+
+ADR-0034 rejects a store that one owner can fill, and `T-BFF-PENDING-FLOOD` names the bound per source as the defence. The defaults (256 and 10,000) are safe.
+
+*Recommendation:* Refuse equal values, or log a warning at the start, together with the fix of xref:#SE-2[SE-2]. Add a negative test.

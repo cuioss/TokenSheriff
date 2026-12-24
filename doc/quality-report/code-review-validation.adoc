@@ -1,0 +1,1160 @@
+= Quality Report: Code Review: token-sheriff-validation
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+Review date: 2026-12-24. Reviewed revision: `ea244474` (branch `main`).
+Verdict of the independent re-check for each finding: xref:adversarial-verification.adoc[Adversarial Verification]. Overview and scales: xref:README.adoc[README].
+
+== Validation module: security core
+
+=== Assessment: Validation module: security core
+
+No way was found to get a forged, expired or foreign access token accepted.
+The classic attacks are refused, and probes confirm it: `alg` `none` and `HS*`, an embedded `jwk`, an `ES*` algorithm on the wrong curve, zero and out-of-range ECDSA values, a changed payload and a wrong key id.
+A cache hit skips only the signature and claim work. Expiry, token age, issuer status, the DPoP proof and the custom rules run again on every request.
+The logout token validator is the strongest part: one clock reading per token, a bounded guard that fails closed, and tests for both sides of every edge.
+The slice refuses bad input, but not always in the declared way. Three kinds of crafted input leave the validator as a raw `RuntimeException`, `IllegalArgumentException` or `StackOverflowError`, with no event and no log line. One of them needs no valid token.
+Two rules of the JOSE standards are not implemented: the critical header `crit`, which no document says, and the binding of an RSA key to its declared `alg`, which is a deliberate choice recorded only in the code.
+Two guard tests give more confidence than they earn: the one for unchecked exceptions and the one for log sanitising. Each misses a case that a remote caller can reach.
+
+=== Coverage: Validation module: security core
+
+Read completely, under `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/`: all files of `pipeline`, `pipeline/validator`, `jwe`, `dpop`, `jwks/key`, `jwks/parser`, `json`, `util`, `cache`, `security` and `logout`.
+Read in part, because the slice depends on them: `TokenValidator`, `IssuerConfig`, `IssuerConfigCache`, `HttpJwksLoader`, `ValidationContext`.
+
+Compared with: `requirements.adoc`, `threat-model.adoc` and `security-reference.adoc` (complete), `cve-lessons-register.adoc` (the structural part), ADR-0017, ADR-0022 and ADR-0034 (the parts on this slice), PLAN-21, the changed files of pull request #1045 and the disposition list of the previous review.
+
+Tests: the DPoP, logging-guard and exception-guard tests and several attack tests were read. For the JWE, cache, logout, JWKS and claim tests mostly the names and selected bodies were read. No existing test was run, because no console launcher is on the class path.
+
+Probes, run against the compiled classes with a small heap: DPoP proofs (malformed, nested, odd keys, odd addresses, and about 9,800 mutated cases), JWS headers and claims, key-set parsing through both paths, key-set refresh against a local HTTP server, JWE tokens (about 211,000 mutated headers and bodies), over-long EC coordinates, mutability of the configuration objects, log output, and the token type check for ID tokens.
+
+In the location lines, a short path after the first one is relative to the same `validation` package.
+
+Not done: timing measurements, native image, a Quarkus application.
+
+[#VC-1]
+=== VC-1: An over-long EC coordinate escapes as a RuntimeException, without a valid token when JWE is configured
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |edge case / false security
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/key/JwkKeyHandler.java:114-133`; callers `jwe/JweDecryptor.java:670-676`, `dpop/DpopProofValidator.java:511-551`, `jwks/parser/KeyProcessor.java:211-232`
+|Status |new
+|===
+
+`parseEcKey` does not check the length of `x` and `y`.
+When a coordinate is longer than the field size, for example 33 bytes for `P-256`, the JDK's `KeyFactory.generatePublic` throws a plain `java.lang.RuntimeException` ("Point coordinates do not match field size").
+All three callers catch `InvalidKeySpecException` and at most one other type, never `RuntimeException`, so the exception passes through.
+
+*JWE.* As soon as a `JweDecryptionConfig` is set, the ephemeral key in the JWE header is parsed before anything is authenticated. `ECDH-ES` is in the default algorithm list, and the probe worked with an RSA and with an EC decryption key.
+A made-up JWE from an unauthenticated caller makes `createAccessToken`, `createIdToken`, `createRefreshToken` and `verifySignature` throw the raw exception. `LogoutTokenValidator.validate` throws it too, although its Javadoc promises a result.
+No security event is counted and no WARN is written. A caller that catches `TokenValidationException`, such as `BearerTokenProducer`, answers `500` instead of `401`.
+
+*DPoP.* The same happens for the proof key, for a caller who holds a bound token.
+
+*JWKS.* One such key in a key set makes `JWKSKeyLoader.initJWKSLoader` throw, so all other keys of the set are lost too. A key that cannot be parsed for any other reason is only skipped.
+
+No test covers it. The test classes under `jwe`, `dpop` and `jwks` were searched for "RuntimeException", "field size", "coordinate" and over-long values.
+
+*Recommendation:* In `parseEcKey`, refuse a coordinate that is longer than the field size or not below the field prime with `InvalidKeySpecException`. Decide and document separately whether a shorter coordinate, which RFC 7518 section 6.2.1.2 forbids, is refused too, because some issuers drop leading zeros. In addition, translate any `RuntimeException` of `generatePublic` at this one place. Add a negative test for each of the three callers.
+
+[#VC-3]
+=== VC-3: A DPoP proof with a malformed signature part escapes as an IllegalArgumentException
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopProofValidator.java:592-607`
+|Status |new
+|===
+
+`verifyDpopSignature` decodes the third part of the proof with the Base64url decoder inside a `try` that catches only `InvalidKeyException` and `SignatureException`.
+If the part is not valid Base64url, for example `!!!!` or a single character, the decoder's `IllegalArgumentException` leaves `createAccessToken`.
+The probe shows it on the first validation of a token and on a cache hit. The caller must hold a DPoP-bound token.
+
+The request is still refused, but as an internal error. No `DPOP_PROOF_INVALID` event is counted and nothing is logged. The header and payload parts of the same proof are decoded in a method that handles this case.
+
+No test covers it. The tests that use a dummy signature part are all refused before the signature is decoded.
+
+*Recommendation:* Catch `IllegalArgumentException` from the decoder and refuse with `DPOP_PROOF_INVALID`. Add tests for a malformed part on the first validation and on a cache hit.
+
+[#VC-4]
+=== VC-4: The JSON of a DPoP proof has no nesting limit, so a deeply nested proof ends in a StackOverflowError
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopProofValidator.java:250-290`; `doc/validation/cve-lessons-register.adoc:234-247`
+|Status |new
+|===
+
+`NonValidatingJwtParser` scans every token part for nesting depth (10) and array size (1000) before it parses the JSON.
+The DPoP proof does not go through that parser. `decodeDpopProofJwt` hands the decoded bytes straight to DSL-JSON. Only the total size of the proof is limited.
+In the probe about 5,900 nested arrays in the proof header caused a `StackOverflowError` with a 1 MB stack, and about 750 were enough with a 256 KB stack. With a 1 MB stack and the default limits only the first few such proofs after the start of the JVM overflow; once the parser is compiled they are refused properly. With `maxTokenSize` and `maxPayloadSize` of 32 KB every one of 40 proofs overflowed. The payload of the proof is affected in the same way, and the Javadoc of `ParserConfig` (`maxNestingDepth`) promises the limit for each decoded part.
+The proof header is parsed before the proof is authenticated. The caller must hold a valid bound access token, but not the matching private key, so a stolen bound token is enough.
+
+The CVE register lists CVE-2025-53864, which is exactly this attack, as *COVERED* and names only `NonValidatingJwtParser`. That is not true for the proof. No test in the `dpop` test package looks at nesting.
+
+*Recommendation:* Move the structural scan of `NonValidatingJwtParser` into a shared helper and call it for both parts of the proof. Correct the register entry and add a test with a nested proof.
+
+[#VC-5]
+=== VC-5: The critical header parameter `crit` is ignored in tokens, encrypted tokens and DPoP proofs
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |completeness / false security
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenHeaderValidator.java:95-127`; `dpop/DpopProofValidator.java:301-325`; `jwe/JweDecryptor.java:149-170`; `doc/validation/threat-model.adoc:102-105`
+|Status |new
+|===
+
+RFC 7515 section 4.1.11 says that a recipient must refuse a JWS when `crit` names an extension it does not understand. RFC 7516 says the same for a JWE. An empty `crit` list is invalid too.
+The library understands no extension, so it would have to refuse every token with `crit`. It never reads the member.
+In the probe, correctly signed tokens with an unknown critical extension, with `crit` naming `b64` and `b64` set to `false`, and with an empty `crit` were all accepted by `createAccessToken` and `verifySignature`. A DPoP proof with an unknown critical extension was accepted as well.
+
+An issuer that marks a restriction as critical relies on the recipient to refuse the token if it cannot apply the restriction. This library accepts the token and drops the restriction silently.
+
+VALIDATION-1 asks for validation in accordance with RFC 7519, which builds on RFC 7515. A search for the word `crit` in all Java and AsciiDoc files of the repository found nothing: no code, no test and no documented decision.
+
+*Recommendation:* Refuse any token, JWE or DPoP proof whose header has a `crit` member, with `UNSUPPORTED_ALGORITHM` or an event of its own. Name `crit` in row T5 of the threat model and add negative tests for the three places.
+
+[#VC-6]
+=== VC-6: An RSA key accepts every RSA algorithm, although the requirement asks for the key's own algorithm
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency / false security
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenSignatureValidator.java:252-291`; `jwks/key/KeyInfo.java:33-37`; `doc/validation/requirements.adoc:113`
+|Status |new
+|===
+
+VALIDATION-1.3 says: "The library must validate that the algorithm specified in the JWT header matches the expected algorithm for the key".
+The Javadoc of `KeyInfo` says the same: the algorithm "must match" the `alg` header.
+The code does this for EC and EdDSA keys, but not for RSA. A key published with `alg` `PS256` accepts an `RS256` token, and a key with `alg` `RS256` accepts `RS512` and `PS256` (probed).
+
+The comment in the code calls the `alg` member of a JWK "advisory" and cites RFC 7517 section 4.4. That section says the member identifies the algorithm intended for use with the key. RFC 8725 section 3.1 says that each key must be used with exactly one algorithm.
+An issuer that moved to `PS256` and says so in its key set still gets `RS256` signatures accepted, unless the operator narrows the algorithm list by hand.
+Two tests fix this behaviour (`TokenSignatureValidatorTest.java:372-419`). The Javadoc of `isAlgorithmCompatible` and commit `26888a79` record it as a deliberate choice, but no ADR does, and VALIDATION-1.3 and `KeyInfo` say the opposite. No forgery follows: every accepted algorithm is on the allowed list and needs the private key of the issuer.
+
+*Recommendation:* When the JWK names an `alg`, require an exact match. Keep the wider rule only for a key without `alg`; for that, `KeyInfo` must record that the algorithm was defaulted. If the lax rule is wanted for interoperability, record it in an ADR and correct VALIDATION-1.3 and `KeyInfo`.
+
+[#VC-7]
+=== VC-7: Key sets loaded over HTTP skip the checks of JwksParser
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency / false security
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/key/JWKSKeyLoader.java:404-412,60-65`; `jwks/parser/JwksParser.java:49-52,147-173`; `jwks/http/HttpJwksLoader.java:1346-1353`
+|Status |new
+|===
+
+A key set can reach `JWKSKeyLoader` as text or as a parsed `Jwks` object. Only the text path runs through `JwksParser`. The HTTP loader, which is the normal production case, uses the object path. The two paths differ:
+
+[cols="2,2,2"]
+|===
+|Key set |Text path |Object path (HTTP)
+
+|A `null` element beside a good key
+|`null` skipped, key installed
+|`NullPointerException`, nothing installed
+
+|`keys` absent or `null`
+|status `ERROR`, event counted
+|`NullPointerException`
+
+|Empty `keys` array
+|status `ERROR`, event counted
+|status `ERROR`, no event
+
+|More than 50 keys
+|refused ("denial-of-service protection")
+|accepted (700 keys probed)
+|===
+
+The probe against a local server shows the effect of the first row. While the document contains the `null` element, every refresh fails with `TokenSheriff-122` and a `NullPointerException`. A new key in the same document is not installed, so tokens signed with it are refused after a rotation.
+The class Javadoc promises "limits on string size, array size, and depth" for both paths. On the HTTP path only the size of the response is limited.
+`JwksParserLargeArrayTest` tests the limit of 50 only on the text path.
+
+*Recommendation:* Move the checks of `JwksParser.parseJwks` to a place both paths use. Run the existing tests against both paths.
+
+[#VC-8]
+=== VC-8: The `use` and `key_ops` members of a JWK are ignored, so an encryption key can verify signatures
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/parser/KeyProcessor.java:170-255`
+|Status |new
+|===
+
+RFC 7517 sections 4.2 and 4.3 let an issuer say what a key is for.
+No production code of the module reads `use` or `key_ops`, and no document says so.
+In the probe a token signed with a key marked `use` `enc`, or with `key_ops` `encrypt`, was accepted.
+Many issuers publish an encryption key in the same key set. Its private half may be stored or shared under weaker rules than the signing key, because its owner does not expect it to sign tokens.
+
+A key that names an encryption `alg`, as many issuers publish, is refused already; only encryption keys without `alg` are affected.
+
+*Recommendation:* Skip a key whose `use` is present and not `sig`, and a key whose `key_ops` is present and does not contain `verify`. Log the skip. Add a positive and a negative test.
+
+[#VC-9]
+=== VC-9: Keys that can never verify a token are installed and make the loader report OK
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/parser/KeyProcessor.java:180-189,242-248`; `jwks/key/JwkKeyHandler.java:114-180`; `security/JwkAlgorithmPreferences.java:83-90`
+|Status |new
+|===
+
+`processEcKey` drops a key whose `alg` does not fit its curve. The RSA and OKP branches take the `alg` from the JWK without such a check.
+An RSA key with `alg` `ES256`, `EdDSA`, `RSA-OAEP` or `ECDH-ES` is installed. The loader then reports `OK`, but every token for this key is refused with `UNSUPPORTED_ALGORITHM`.
+The parser also accepts an Ed25519 key of 1, 3 or 54 bytes instead of 32, and EC points that are not on the curve, such as (0,0).
+
+Nothing is accepted that should be refused. But ADR-0017 says a loader is `OK` only when it has usable keys, and health checks rely on that. With such a key set the application reports ready and refuses every token.
+
+*Recommendation:* Check `alg` against `kty` in all three branches. Do not install keys with an encryption algorithm. Check the raw length of OKP keys, and use the on-curve check that `JweDecryptor` already has for JWKS keys too.
+
+[#VC-10]
+=== VC-10: The DPoP replay store can forget a proof that is still accepted when the clock skew is above 60 seconds
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case / documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopConfig.java:215-216`; `TokenValidator.java:408-420`; `IssuerConfig.java:717-721`; `doc/validation/threat-model.adoc:325-328`
+|Status |new
+|===
+
+A proof is accepted while its age lies between minus the issuer's clock skew and the maximum proof age. The replay store keeps the `jti` for the maximum age plus a fixed 60 seconds.
+`TokenValidator` knows the clock skew of each issuer when it builds the store, but does not use it. The clock skew has no upper limit.
+
+Example: clock skew 300 seconds, maximum age 300 seconds. A proof with an `iat` 300 seconds in the future is used at once. Its `jti` is forgotten after 360 seconds, but the proof stays valid for 600 seconds. For four minutes the same proof is accepted again.
+
+Only the Javadoc of `DpopConfig` states this limit. Row DP1 of the threat model, the documentation of the clock skew and the Quarkus key `JwtPropertyKeys.java:335-348` do not mention it, and nothing is logged at start.
+
+*Recommendation:* In `createDpopReplayProtection`, raise the retention to the maximum proof age plus the issuer's own clock skew plus one second. The caveats in the Javadoc can then go. Add a test with a large clock skew.
+
+[#VC-11]
+=== VC-11: The `htu` comparison treats an encoded slash as a real one
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness / javadoc
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopProofValidator.java:475-505`
+|Status |new
+|===
+
+`stripQueryAndFragment` builds the compared address from `URI.getPath()`, which decodes percent escapes.
+So a proof for `/a%2Fb` matches a request to `/a/b`, and the other way round (probed). RFC 3986 section 2.2 says these are different addresses, and a server may route them to different resources.
+The Javadoc says that differing forms "cannot be used to bypass the `htu` check".
+The effect is small: the caller still needs a fresh proof for the same host and method.
+
+The opposite error exists too. An `htu` without a path and a request to `/` are refused as different, although RFC 3986 section 6.2.3 treats them as equal.
+
+*Recommendation:* Compare `getRawPath()`, with the hex digits of escapes in upper case and escapes of unreserved characters decoded. Treat an empty path as `/`. Add tests for `%2F` in both directions.
+
+[#VC-12]
+=== VC-12: A DPoP proof whose key contains private key material is accepted
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopProofValidator.java:312-319,511-551`
+|Status |new
+|===
+
+RFC 9449 section 4.3 lists the checks for a proof. One of them is that the `jwk` header does not contain a private key.
+The validator does not look for the private members. In the probe, proofs whose `jwk` held `d` and `p`, or a symmetric `k`, were accepted.
+A client with this error sends its private key with every request, to every proxy and log on the way. The server is the only place that could notice, and it stays silent.
+
+No document mentions this check, and a search of the `dpop` tests found no test for it.
+
+*Recommendation:* Refuse a proof whose `jwk` has any of the members `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth` or `k` with `DPOP_PROOF_INVALID`. Name the reason, not the value. Add a negative test.
+
+[#VC-13]
+=== VC-13: The DPoP replay store keeps the raw `jti` at any length
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopReplayProtection.java:108-133`; `dpop/DpopProofValidator.java:380-385`
+|Status |new
+|===
+
+The `jti` of a proof is stored as sent. A `jti` of 3,500 characters was accepted in the probe, and so was an empty string.
+The store never evicts a live entry (ADR-0034), so a client with a valid bound token decides how much memory each request holds for six minutes. The threat model bounds the number of entries in row DP1, but not their size.
+The logout guard of the same module already does it better. It stores a SHA-256 digest and refuses a blank `jti`.
+
+*Recommendation:* Store the SHA-256 digest of the `jti` and refuse a blank one, as `LogoutTokenReplayGuard` and `LogoutTokenValidator` do.
+
+[#VC-14]
+=== VC-14: The text form of DecodedJwt contains the complete token although it claims to redact it
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/DecodedJwt.java:181-199`; `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/pipeline/DecodedJwtTest.java:139-158`
+|Status |new
+|===
+
+The Javadoc of `toString` says that the raw token "is redacted to prevent accidental token leakage in log output".
+The method shortens `rawToken`, but prints `signature`, `body` and all three `parts` in full. Joining the parts with dots gives the usable token.
+The test requires this: it asserts that the signature and the parts are in the text.
+Row I1 of the threat model says that `toString()` shows no sensitive data, and VALIDATION-7.2 excludes full tokens from the log.
+
+No log call in the production code of any module prints a `DecodedJwt` today, so nothing leaks now. The first debug line that does will leak a bearer token.
+The class Javadoc also claims immutability, but `parts()` returns the internal array.
+
+*Recommendation:* Print only the algorithm, the key id and the shortened raw token. Turn the test round so that it asserts that signature and payload are absent. Return a copy of `parts`.
+
+[#VC-15]
+=== VC-15: The guard against undeclared exceptions cannot see exceptions raised by the JDK
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security / test quality
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/architecture/UncheckedThrowBoundaryTest.java:32-69`
+|Status |new
+|===
+
+The Javadoc says that the test keeps "every failure a per-request validation call can raise" a declared exception and that it "removes that class of failure by construction".
+The test scans the module's own code for constructor calls of four exception types. It cannot see an exception that a JDK or library method throws.
+VC-1, VC-3, VC-4 and VC-20 are four such cases on the request path, and the test is green. `DpopProofValidator`, the class of VC-3 and VC-4, is even in its list of converted types.
+
+*Recommendation:* Correct the Javadoc so that it names this limit. Add a test that feeds mutated tokens, encrypted tokens and proofs to the public entry points and asserts that only `TokenValidationException` comes out. The probes for this report found VC-1 in that way.
+
+[#VC-16]
+=== VC-16: Security settings called immutable can change after construction, and `equals` ignores most of them
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwe/JweDecryptionConfig.java:37-45,80-85,197`; `security/JwkAlgorithmPreferences.java:67-76`; `jwe/JweAlgorithmPreferences.java:65-69`
+|Status |new
+|===
+
+Three classes wrap the caller's collection instead of copying it.
+
+* `JweDecryptionConfig` says it is "immutable after construction and thread-safe". Its key map is the `HashMap` of the builder. A key added or replaced through the builder after `build()` appears in the finished object.
+* `JwkAlgorithmPreferences` refuses `HS256` in its constructor. If the caller adds `HS256` to the list afterwards, it is supported. `SignatureAlgorithmPreferences` does not have this gap.
+* `JweAlgorithmPreferences` also accepts `RSA1_5` without a message. The algorithm is refused later, for each token.
+
+`equals` of `JweDecryptionConfig` compares only the key ids. Two objects with different default keys, size limits, algorithm lists and compression settings are equal.
+
+*Recommendation:* Copy with `Map.copyOf` and `List.copyOf`. Refuse rejected algorithms in the constructor of `JweAlgorithmPreferences`. Include all settings except the key material in `equals`, or drop `equals`.
+
+[#VC-17]
+=== VC-17: The recommended expected token type refuses the issuer's ID tokens and the long form of the type
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness / documentation
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenHeaderValidator.java:235-254`; `pipeline/IdTokenValidationPipeline.java:129-130`; `IssuerConfig.java:249-272`; `doc/validation/requirements.adoc:434-443`
+|Status |new
+|===
+
+The Javadoc of `expectedTokenType` recommends the value `at+jwt`, so that an ID token cannot be used as an access token.
+The setting belongs to the issuer, and the check runs for ID tokens as well. With `at+jwt` set, `createIdToken` refuses a normal ID token with `typ` `JWT` as `TOKEN_TYPE_MISMATCH` (probed). An application that validates both token kinds of one issuer cannot follow the recommendation, and neither the Javadoc nor VALIDATION-8.6 says so.
+
+The comparison is also literal. RFC 9068 section 4 requires a resource server to accept both `at+jwt` and `application/at+jwt`. The long form is refused (probed). `LogoutTokenValidator` handles both forms of its own type.
+
+*Recommendation:* Apply the setting to access tokens only, or add a separate one for ID tokens. Ignore the prefix `application/` on both sides. Document the scope.
+
+[#VC-19]
+=== VC-19: Several security tests cannot fail, or do not test what their name says
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (trace)
+|Location |see the list; paths under `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/`
+|Status |new
+|===
+
+* `security/EmbeddedJwkAttackTest.java:91` asserts that a counter is `>= 0`, which is always true. The test changes the header without signing again, so the token would also be refused without the `jwk` check. The security reference and the CVE register name this class as the evidence. The real evidence is case VTEST-9 in `WiredNegativePathAttackTest`.
+* `security/KeyDisclosureVulnerabilityTest.java`, method `jwksContentShouldNotContainPrivateKeyMaterial`, checks the output of a test factory, not production code. `security-reference.adoc:143` names the class as the test for weak HMAC keys, but it contains no HMAC case.
+* `jwks/parser/JwksParserTest.java`, "Should handle JWKS with too many keys", sets a size limit of 50 bytes and tests that. The limit on the number of keys is tested only in `JwksParserLargeArrayTest`.
+* `dpop/DpopReplayProtectionTest.java:83`, `shouldEvictOldestWhenMaxSizeExceeded`, says in name and comments that the oldest live entries are evicted. ADR-0034 forbids that, and line 169 of the same class tests the opposite.
+* `pipeline/validator/TokenHeaderValidatorTest.java:69-105` holds two "Should create validator" tests that assert only that a new object is not null and that a getter returns the value just set.
+* `pipeline/validator/TokenSignatureValidatorTest.java:223` is named "Should throw IllegalStateException", but expects a `TokenValidationException`.
+
+One negative case is missing beside them. `DpopProofValidatorAlgorithmAndClaimTest` has a test for a proof without `htm` and `htu`, but no test in the `dpop` package covers a proof that has `htm` and lacks only `htu`.
+
+*Recommendation:* Sign the token again in the embedded-key test and assert the event type. Correct the evidence column of the two documents. Rename or remove the others and add the `htu` case.
+
+[#VC-20]
+=== VC-20: An `exp` close to the largest date escapes as a DateTimeException
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/context/ValidationContext.java:154-156`
+|Status |new
+|===
+
+`isExpired` adds the clock skew to the expiry. For an `exp` within the last seconds of the largest `OffsetDateTime` (31556889832780799 on a JVM that runs in UTC; the value moves with the default time zone, because the mapper uses it) the addition throws a `DateTimeException`, which leaves `createAccessToken`.
+Larger values are refused correctly when the claim is mapped.
+Only a token with a valid signature of a trusted issuer gets this far, so an attacker cannot use it. The logout validator already handles this case with a saturating addition.
+
+*Recommendation:* Subtract the clock skew from the current time instead of adding it to the claim.
+
+[#VC-21]
+=== VC-21: One token has several accepted spellings
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwe/JweDecryptor.java:509-524`; `pipeline/DecodedJwt.java:124-135`
+|Status |new
+|===
+
+The Base64url decoder of the JDK accepts padding and ignores unused trailing bits. A token with `==` appended, or with a changed last character that decodes to the same bytes, stays valid.
+For AES-GCM the length of the authentication tag is not checked. A tag part of 12, 4 or 0 bytes is accepted when the missing bytes are moved to the end of the ciphertext part. RFC 7518 section 5.3 requires 128 bits. The full 16 bytes are still verified, so no content can be changed.
+
+For ES256, ES384 and ES512 anyone can also compute a second valid signature for a token without the key. This is a property of ECDSA, so refusing padding does not end it.
+
+The only effect is on code that identifies a token by its text, such as a deny list of token hashes in a custom validation rule. The holder can change the spelling and pass it. The token cache only stores a second entry.
+
+*Recommendation:* Refuse a GCM tag that is not 16 bytes long, and refuse padding. Tell authors of custom rules to identify a token by `jti` or by its claims.
+
+[#VC-22]
+=== VC-22: A token bound in a way the library does not know passes as a bearer token
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |completeness / documentation
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopProofValidator.java:140-167,226-234`
+|Status |new
+|===
+
+With DPoP enabled but not required, a token without `cnf.jkt` passes as a bearer token, and `DpopConfig` documents that.
+The same happens when `cnf` is present but holds only `x5t#S256` (a certificate binding), or when `jkt` is not a string. In both cases the issuer has bound the token to a key, and the library drops the binding without a message.
+Without a DPoP configuration `cnf` is not looked at at all.
+
+*Recommendation:* Refuse a token whose `cnf.jkt` is present but not a string. For other confirmation methods, write a WARN and state in the documents that certificate binding is not enforced.
+
+[#VC-23]
+=== VC-23: Javadoc statements that do not match the code
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |javadoc
+|Confidence |high (trace)
+|Location |see the list; paths under `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/`
+|Status |new
+|===
+
+* `dpop/DpopProofValidator.java:427` says that the `htu` and `htm` check is skipped with a WARN when the request has no address or method. The code refuses the proof and writes no WARN (lines 431-438). The code is right, but it should log like the other refusals.
+* `pipeline/AccessTokenValidationPipeline.java:48-64,73-76,146` describes the cache check as step 3, after parsing and issuer extraction. It is the first step. Line 269 points to "line 162" for a value that is set in line 168.
+* `pipeline/validator/TokenClaimValidator.java:51` and `TokenSignatureValidator.java:42` say that `TokenHeaderValidator` validates the issuer. `TokenHeaderValidator` itself says that it does not.
+* `jwks/key/JWKSKeyLoader.java:246,268` allow a `null` parser configuration ("defaults to a new instance"). The constructors throw a `NullPointerException`. Line 345 says that keys are parsed "during construction"; they are parsed in `initJWKSLoader`.
+* `cache/AccessTokenCacheConfig.java:70` mentions a method `createCache` that returns `null`. The class has no such method.
+* `pipeline/validator/TokenStringValidator.java:36-38` says that every token that is not a JWE is bound by `maxTokenSize`. With JWE configured this check uses the larger of both limits, as the comment in lines 59-62 explains.
+* `pipeline/validator/AuthorizedPartyValidator.java:72` says that a missing `azp` always fails. With the fallback enabled a matching `client_id` is accepted.
+* `security/JwsAlgorithm.java:53` limits `EdDSA` to Ed25519. The code and VALIDATION-1.3 also support Ed448.
+* The `nonceCache` names in `DpopConfig` describe a store of `jti` values. DPoP nonces are something else, and the validator does not support them. The class should say so.
+
+*Recommendation:* Correct the texts.
+
+[#VC-24]
+=== VC-24: Small gaps in the DPoP requirement and in the attack table
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`doc/validation/requirements.adoc:454`; `doc/validation/security-reference.adoc:148`
+|Status |new
+|===
+
+* The list of DPoP checks in VALIDATION-8.7 does not contain the `htm` and `htu` binding. The code enforces both.
+* The attack table names "Java 21 JDK providers" as the protection against zero-value ECDSA signatures. The project requires Java 25 (`README.md`).
+
+*Recommendation:* Add the two checks to the requirement. Name the JDK version the project requires, or write "a JDK with the fix".
+[#VC-2]
+=== VC-2: The unverified issuer of a token is written to the log and into the exception message without sanitising
+
+_Merged into xref:#VS-2[VS-2]: the same defect, found independently in this slice._ Found from the side of the pipeline, with its own probe: the message reaches the log before the signature check, and the guard test `LogRecordSanitizationGuardTest` does not look for it.
+
+[#VC-18]
+=== VC-18: The documents say that no public API decodes a token without verification, but there is one
+
+_Merged into xref:documentation-review.adoc#DV-3[DV-3]: the same defect, found independently in this slice._ The session module already uses `NonValidatingJwtParser` from outside the package (PLAN-21 item 6 (i)).
+
+== Validation module: configuration, JWKS loading, domain and commons
+
+=== Assessment: validation module: configuration, JWKS loading, domain and commons
+
+The core of this slice is in good shape. The issuer check of a discovery document, the refusal of an unusable `jwks_uri`, the egress check before every fetch, the size limit on HTTP bodies and the rule that a failed refresh never removes good keys all behave as documented, and they have real tests. The weak points are at the edges. A JWKS server that stops in the middle of a response body ends the key refresh for good, and the maximum staleness setting does not notice it. When this happens at the very first load, the issuer stays unusable until a restart. The issuer value of a token that nobody has verified yet is written to the log without escaping. Two reuse patterns (one `IssuerConfigBuilder` for several issuers, one `HttpJwksLoaderConfig` for several validators) are accepted silently and give wrong keys or dead refreshes. The built-in Keycloak roles mapper does nothing for the token layout it was written for. The user documentation of the module has fallen behind the code: the first example a new user meets does not run.
+
+=== Coverage: validation module: configuration, JWKS loading, domain and commons
+
+Read completely: all production classes directly in `validation/`, `validation/exception`, `validation/jwks` (without `key` and `parser`), `validation/jwks/http`, `validation/domain`, `validation/metrics` and all of `commons`, plus `src/main/resources` with the native-image metadata. All of these are below `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/`.
+
+Documents read completely: the commons threat model, the commons transport specification, ADR-0022, the module `README.adoc`, `usage-guide.adoc`, `api-reference.adoc` and the four documents about configuration in `token-sheriff-validation/doc/configuration`. The validation part of `doc/LogMessages.adoc` was compared with the code by a script. Read in part only: the commons and validation requirements, the validation architecture, threat model and security reference, the Keycloak FAQ.
+
+Tests: sampled. `LogRecordSanitizationGuardTest` and `CustomClaimMapperTest` were read. The test tree was searched for the behaviour behind each finding. The quality of the other test classes of the slice was not judged.
+
+Probes (small Java programs against the compiled classes, Java 25.0.3, localhost only): stalled, failing, empty and malformed JWKS and discovery answers; shared and leaked loaders; log output of hostile values; builder reuse; duplicate issuers; claim mappers on odd input; address ranges of the egress policy; equality and `toString`. Findings marked "probe" rest on one of these runs.
+
+[#VS-1]
+=== VS-1: A stalled JWKS response body ends the key refresh for good, and `maxStaleness` never fires
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |fail-open
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoader.java:1660-1722`, `:526`, `:1029`, `:1741-1909`
+|Status |new
+|===
+
+A refresh cycle fetches the keys with the blocking call `getBlocking()` (line 1692). The configured read timeout covers the wait for the response headers only. If the server sends the headers and then stops sending the body, the call does not return. The staleness check (`degradeIfStale`) and the failure counter run only after a cycle has ended, so they never run.
+
+Probe with a refresh interval of 1 second, a read timeout of 1 second and `maxStaleness` of 3 seconds: after one stalled body the loader sent no further request for the 20 seconds observed, the status stayed `ok`, the old key was still served and nothing was logged. The same setup with an HTTP 500 instead of the stall became `UNDEFINED` with TokenSheriff-170, as documented.
+
+The commons documents accept that a stalled body "keeps the calling thread waiting" (`doc/commons/threat-model.adoc:86-90`, `doc/commons/requirements.adoc:148-154`). They do not say what follows from it here. The loader has one refresh task and one shared in-flight guard, so a single stall also blocks the unknown key ID fetch and the initial load retry. A key that the identity provider has withdrawn stays trusted until the process restarts. An operator who set `maxStaleness` to cap exactly this period (`token-sheriff-validation/doc/configuration/openid-discovery.adoc:129-165`) gets no protection and a healthy status. `doc/validation/architecture.adoc` names a related limit, but only for a caller-supplied executor with several threads. The comment in `HttpJwksLoaderConfig.java:77-82` speaks of a "tight DoS bound", which the body read does not have. The transport specification says that the validation-side reads "were not run themselves" (`doc/commons/specification/transport.adoc:274-281`); the probe shows that on Java 25 they stall as well.
+
+Failure scenario: a proxy in front of the identity provider drops a connection without closing it, once. From then on the service never sees a rotated or withdrawn key.
+
+Open pull request #1045 gives the client back channel a deadline for the whole exchange and writes that the validation side has none. It confirms the gap and does not close it; the same deadline can be used here. The first load has the same weakness with another effect, see xref:#VS-33[VS-33].
+
+*Recommendation:* Put one overall deadline on each fetch, for example by waiting on the asynchronous result with a time limit and cancelling it. In addition, judge staleness independently of the refresh cycle, for example when the status is read. Add a test with a body that stalls after the headers, and correct the four documents (row D4 in `doc/validation/threat-model.adoc:230` also says that the fetches "were not run themselves").
+
+[#VS-2]
+=== VS-2: The `iss` value of an unverified token is logged without escaping, so anyone can forge log lines
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfigCache.java:312-319`
+|Status |new
+|Found again by |xref:#VC-2[VC-2]
+|===
+
+When no issuer configuration matches, `issuerNotFound` writes the token's `iss` value into TokenSheriff-114 and into the exception message. This happens before the signature check, so the sender needs no valid token and no key. The value is not passed through `ErrorTextSanitizer`. A probe with a line feed and an escape sequence in `iss` produced a second, freely chosen log line.
+
+COMMONS-14 and ADR-0022 say that untrusted text for a log line must be rendered by that sanitiser, and `doc/validation/threat-model.adoc:135` promises "sanitized token metadata". The exception message carries the raw value too, and the examples in `README.adoc` and `usage-guide.adoc` log `e.getMessage()`, so the text can be written a second time. The Quarkus module escapes the message in its own log call, but the library has already logged the raw form by then.
+
+The same raw logging exists after the signature check for the audience and the authorized party: `validation/pipeline/validator/AudienceValidator.java:145`, `:169`, `:183` and `validation/pipeline/validator/AuthorizedPartyValidator.java:90`, `:107` (the audience case was confirmed by probe). There the sender must hold a token that the trusted issuer signed.
+
+Raw remote text also stands in exception messages. Before the signature check these are `TokenHeaderValidator.java:174` (`alg`), `:205-215` (`alg` and `typ` when `kid` is missing), `:250` (`typ`) and `TokenSignatureValidator.java:143` (`kid`); in these four the log line of the library itself is clean. After the signature check they are `AudienceValidator.java:113` (claim names), `:149`, `:173`, `:187` and `AuthorizedPartyValidator.java:94`, `:111`.
+
+A guard test exists for this rule, but it cannot see these places. `LogRecordSanitizationGuardTest` (`REMOTE_TEXT_NAMES`) looks for arguments with known names such as `kid` or `alg`. `issuer`, `audienceList`, `singleAudience`, `azp`, `clientId`, `getOriginalString` and `getErrorMessage` are not in the list, so the test is green while the rule is broken.
+
+*Recommendation:* Escape and shorten the value with `ErrorTextSanitizer` in the log call and in the exception message at all places above. Turn the guard test around: every argument that is not a constant or a number needs the sanitiser or a written exemption.
+
+[#VS-3]
+=== VS-3: Reusing an `IssuerConfigBuilder` gives the second issuer the keys of the first
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |fail-open
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java:1076-1092`
+|Status |new
+|===
+
+`build()` creates the key loader and stores it in the builder field `jwksLoader`. A field that is set means "the caller supplied a loader", so the next `build()` on the same builder keeps the old loader and ignores the new key source. The check in `validatePreBuiltLoader` covers loaders of type `WELL_KNOWN` only.
+
+Probe: one builder, first `issuerIdentifier("https://a")` with key set A, then `issuerIdentifier("https://b")` with key set B. Both configurations held the same loader. A token with `iss` `https://b` signed by issuer A was accepted. A token correctly signed by issuer B was rejected.
+
+Failure scenario: an application sets the common values (audience, claim mappers) once and then loops over its issuers with the same builder. Every issuer after the first is checked with the keys of the first. The operator of issuer A can then sign tokens for all other issuers. There is no exception and no warning. No text warns about reuse; the test classes `IssuerConfigTest` and `IssuerConfigDiscoveryIssuerTest` were searched and have no case for it.
+
+This is major and not critical, because the Quarkus module (`IssuerConfigResolver.java:206`) and every example in the documents use a new builder for each issuer, because the mistake breaks all tokens of the second issuer at once, and because a forgery needs the key of another trusted issuer.
+
+*Recommendation:* Refuse a second `build()` on the same builder, as `PublishableJwk.Builder` of the client module does, and refuse more than one key source on one builder (see xref:code-review-quarkus.adoc#QK-10[QK-10]). Say so in the Javadoc. A local variable for the loader alone is not enough: when the first issuer sets `jwksFilePath` and the second `jwksContent`, the file wins and the second issuer still gets the keys of the first, and audiences collect over the builds (both probed). Add a test that builds two issuers from one builder.
+
+[#VS-4]
+=== VS-4: Closing one validator silently stops the key refresh of another that shares the `HttpJwksLoaderConfig`
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |fail-open
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/HttpJwksLoaderConfig.java:414-450`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoader.java:1990-1992`
+|Status |new
+|===
+
+The refresh executor is created in `HttpJwksLoaderConfig.build()` and marked as owned. `IssuerConfig` uses the configuration itself, or a copy when the configuration carries no issuer identifier (`withIssuerIdentifier`), and the copy shares the executor and the ownership mark. Every loader built from the same configuration therefore believes that it owns the executor, and the first `close()` shuts it down for all of them.
+
+Probe: two validators, each with its own `IssuerConfig`, both built from one `HttpJwksLoaderConfig`. After the first validator was closed, the second sent no further request, although the keys had changed on the server. Its status stayed `ok`. As in xref:#VS-1[VS-1], the staleness check no longer runs either.
+
+Failure scenario: an application reloads its settings, builds a new validator from the unchanged loader configuration, switches over and closes the old validator. The new one looks healthy and never sees a key rotation. The `TokenValidator` Javadoc (`TokenValidator.java:83-86`, `:597-600`) warns about sharing an `IssuerConfig` or a pre-built loader only. The loader configuration looks like a plain value object, and only the Javadoc of `withIssuerIdentifier` says that the copy shares the executor with its ownership flag; it does not say what follows for a second validator. A third validator built from the closed configuration loads nothing and refuses every token, so that case fails closed.
+
+*Recommendation:* Let the loader create and own its executor instead of the configuration, so a configuration can be shared. Until then, leave `OK` when the executor is shut down, and document the limit on `HttpJwksLoaderConfig`.
+
+[#VS-5]
+=== VS-5: The Keycloak roles mapper never runs for the tokens it is made for
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |correctness
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/TokenBuilder.java:171-194`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/claim/mapper/KeycloakDefaultRolesMapper.java:26-88`
+|Status |new
+|===
+
+`KeycloakDefaultRolesMapper` reads the roles from `realm_access.roles` and is registered for the claim name `roles`. `TokenBuilder.extractClaims` walks over the claim names that are present in the token and asks for a mapper for each of them. A standard Keycloak token has `realm_access` but no top-level `roles`, so the mapper is never called.
+
+Probe: a token with only `realm_access.roles` gives an empty role list. The same token with an additional top-level `roles` claim gives the realm roles.
+
+The feature is documented as the way to avoid a change in Keycloak: `doc/validation/faq/keycloak.adoc:187-207` ("No Keycloak realm modification needed", "Works with standard Keycloak token structure"), `token-sheriff-validation/doc/configuration/roles-groups-mapping.adoc:145-153` and `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc:228`. The advice for own mappers in `roles-groups-mapping.adoc:78-93` and `multi-issuer-setup.adoc:71-85` has the same fault, because it also registers a mapper for `roles` that is meant to read `realm_access`.
+
+The effect is a refusal: users have no roles and role checks fail. No access is granted by mistake. The unit tests (`KeycloakDefaultRolesMapperTest`, `KeycloakRolesMapperBeanTest`) call the mapper directly and pass. A search for `realm_access` and for the property over all Java and configuration files found no test that validates a token with the mapper switched on; the integration realm adds a top-level `roles` claim by a Keycloak protocol mapper, which hides the problem.
+
+*Recommendation:* Let a mapper name its source claim. Running all mappers for absent claims instead would make an application's own mapper that throws on an absent claim refuse tokens that pass today. Add an end-to-end test with a token in the default Keycloak layout.
+
+[#VS-6]
+=== VS-6: A failed `TokenValidator` construction leaves refresh threads running that nobody can stop
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/TokenValidator.java:293-345`
+|Status |new
+|===
+
+The constructor creates the `IssuerConfigCache` first, which starts the key loading of all issuers. Later steps can still throw, for example `+new SignatureTemplateManager(...)+` for an unknown algorithm name. The caller then gets an exception and no object to close.
+
+Probe with the algorithm preference `FOO`: the constructor threw `Unsupported algorithm: FOO`, while the thread `jwks-refresh-127.0.0.1` went on and kept fetching keys. An application that retries its start, or a hot reload with a bad setting, collects one such thread per attempt.
+
+*Recommendation:* Do all steps that can throw before the loading starts, or close the started loaders in a `catch` block before the exception leaves the constructor.
+
+[#VS-7]
+=== VS-7: Two configurations with the same issuer identifier are accepted, and only the last one counts
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfigCache.java:114-123`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/TokenValidator.java:303-333`
+|Status |new
+|===
+
+All maps are keyed by the issuer identifier and filled with `put`. A second configuration for the same issuer replaces the first without an exception or a warning, but the first one is still loaded. In the probe `getIssuerStatuses()` listed two entries while tokens for the first configuration were rejected.
+
+Failure scenario: someone adds the same issuer twice to accept two audiences or two key files. One of them is ignored. The signature, claim and header checks come from the last entry, while the cached configuration depends on which loader finishes first. A search for duplicate issuers in the tests and documents of the validation and Quarkus modules found nothing.
+
+*Recommendation:* Reject a duplicate enabled issuer identifier when the validator is built, with a message that names the issuer.
+
+[#VS-8]
+=== VS-8: Key sets from a file or a string are limited to 8 KB, and the documented setting does not change that
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/JwksLoaderFactory.java:87-110`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/parser/JwksParser.java:181-192`
+|Status |new
+|===
+
+`IssuerConfig` builds file and in-memory loaders through `JwksLoaderFactory`, which uses the default `ParserConfig`. Its `maxPayloadSize` is 8 KB. The `ParserConfig` given to the `TokenValidator` never reaches these loaders.
+
+`security-settings.adoc:57` says that `maxPayloadSize` "also bounds JWKS content supplied as a string". A reader will raise it on the `TokenValidator`, as all examples do. Probe: a key set of 10 502 bytes with `maxPayloadSize` of 64 KB on the validator ended in loader status `ERROR`, and all tokens were rejected. Key sets with certificate chains reach this size quickly. The only way out is a hand-built loader passed to `+jwksLoader(...)+`, which is not described.
+
+*Recommendation:* Pass the parser configuration through to these loaders, or use the 256 KB limit that already applies to key sets loaded over HTTP. Correct the document either way.
+
+[#VS-9]
+=== VS-9: `toString` of the request records prints the raw token and the DPoP proof
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/context/AccessTokenRequest.java:50`, `IdTokenRequest.java:41`, `RefreshTokenRequest.java:41` (same package)
+|Status |new
+|===
+
+The three records use the generated `toString`, which prints the token string and all HTTP headers, including `Authorization` and `DPoP`. One debug line of an application, or an assertion or trace that prints the request, writes a usable credential to the log.
+
+`doc/validation/threat-model.adoc:166` states "no sensitive data in `toString()`". The result classes keep the raw token out of their text, and `UnvalidatedRefreshTokenTest` even tests it; the request side was missed. `AccessTokenContent` and `IdTokenContent` also print all claims, among them names and mail addresses, unlike `SignatureVerifiedToken` and `UnvalidatedRefreshToken`, which leave them out.
+
+The library also logs these texts itself, see xref:#VS-34[VS-34].
+
+*Recommendation:* Override `toString` in the three records and show only the token length and the header names. Leave the claims out of the text of the two content classes, or limit the statement in the threat model. Add tests like the one for the refresh token.
+
+[#VS-10]
+=== VS-10: Error text from the JWKS server is logged without escaping
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoader.java:539`, `:1698-1700`; `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/HttpJwksLoaderConfig.java:383-388`
+|Status |new
+|===
+
+`doc/commons/requirements.adoc:176-177` and `doc/commons/specification/transport.adoc:391-393` say that a caller sanitises the message of any exception from an HTTP exchange before logging it. The other branches of the same methods do so. These two places log `result.getErrorMessage()` as it is.
+
+Probe: escape and other control characters from a broken status line, and a complete redirect target including its query string, appeared in TokenSheriff-203. A line break could not be injected this way. The sender must be the configured JWKS server or stand in front of it, so the effect is small.
+
+Related: with cleartext HTTP allowed, `getHttpHandler(String)` logs the advertised `jwks_uri` in full, although the loader takes care elsewhere to keep that URI out of the log (`HttpJwksLoader.java:696-699`).
+
+cui-http logs the same raw text itself (HTTP-114 and HTTP-200), so the text also has to be cleaned there.
+
+*Recommendation:* Use `ErrorTextSanitizer` at all three places. The guard test change in xref:#VS-2[VS-2] would have found the first two.
+
+[#VS-11]
+=== VS-11: A numeric `aud` value matches a configured audience
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/claim/mapper/JsonCollectionMapper.java:48-66`
+|Status |new
+|===
+
+`StrictStringMapper` rejects a number for `azp`, `client_id` and `sub`. Its Javadoc gives the reason: a number turned into text "must never satisfy the comparison" with a configured value. The audience is compared with configured values too, but it uses `JsonCollectionMapper`, which turns every value into text.
+
+Probe: `"aud": 12345` and `"aud": [12345]` both matched the expected audience `12345`. RFC 7519 allows only strings here. The token must still carry a valid signature, so this is a gap in strictness and not a way around the check.
+
+*Recommendation:* Give `aud` a mapper that accepts a string or an array of strings only, and add negative tests for a number, a boolean and an object.
+
+[#VS-12]
+=== VS-12: The egress policy lets several internal and translated address ranges pass
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/EgressPolicy.java:178-226`
+|Status |new
+|===
+
+The policy blocks loopback, link-local, site-local, unique-local, multicast, shared address space and a few more. Decimal and shortened IPv4 forms, IPv4-mapped IPv6 addresses and a trailing dot are handled correctly.
+
+These were allowed in the probe: NAT64 addresses in `64:ff9b::/96`, including the one that stands for the cloud metadata address; 6to4 addresses in `2002::/16`; IPv4-compatible addresses such as `::127.0.0.1`; and the special-purpose IPv4 ranges `192.0.0.0/24`, `198.18.0.0/15` and `240.0.0.0/4`.
+
+Two platform addresses of cloud providers passed the check as well: `192.0.0.192` (Oracle, inside `192.0.0.0/24`) and `168.63.129.16` (Azure, in a public range).
+
+Failure scenario: on a host with a NAT64 gateway, an advertised `jwks_uri` whose name resolves to the NAT64 form of an internal IPv4 address passes the check and is fetched. This needs a hostile discovery document or hostile DNS and a gateway that translates internal addresses, so the exposure is narrow.
+
+*Recommendation:* Take the embedded IPv4 address out of NAT64, 6to4 and IPv4-compatible addresses and check it with the same rules. Add the missing special-purpose IPv4 ranges and the single address `168.63.129.16`. Extend `EgressPolicyTest` with these cases.
+
+[#VS-13]
+=== VS-13: The request records are not as immutable and not as uniform as they claim
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/context/AccessTokenRequest.java:64-73`, `IdTokenRequest.java:53`, `RefreshTokenRequest.java:53`, `TokenValidationRequest.java:50-58` (same package); `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/claim/ClaimValue.java:121-123`
+|Status |new
+|===
+
+Three gaps between the text and the code:
+
+* `IdTokenRequest` and `RefreshTokenRequest` say "immutable" and "defensively copied". They copy the map but not the value lists, so a later change by the caller is visible inside. `ClaimValue.forList` keeps the caller's list in the same way.
+* `AccessTokenRequest` treats header names without regard to case, the other two do not, and the common interface says that names "are expected to be lowercase".
+* If the caller's map holds `DPoP` and `dpop`, `AccessTokenRequest` keeps only the last entry. RFC 9449 wants a request with more than one DPoP header refused; the second proof disappears before anyone can count it. This needs a caller that hands over both spellings.
+
+*Recommendation:* Use one shared normalising copy for all three records, merge the value lists of names that differ only in case, and copy the list in `ClaimValue.forList`.
+
+[#VS-14]
+=== VS-14: The audience and client id setters change the caller's set or fail on it
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java:510-532`, `:569-592`
+|Status |new
+|===
+
+`expectedAudience(Set)` stores the caller's set itself. A following `expectedAudience(String)` adds to it. In the probe the caller's own set grew by one entry; with `+Set.of(...)+` the call failed with `UnsupportedOperationException`. `expectedClientId` has the same code. If the caller uses one set for several issuers, an audience added for one issuer becomes valid for every issuer built after it.
+
+A blank audience such as `" "` is accepted as well, although the issuer identifier is checked for blanks.
+
+*Recommendation:* Copy the set in the setter, and refuse blank entries in `build()`. `null` entries are already refused there, but with a `NullPointerException` that has no message.
+
+[#VS-15]
+=== VS-15: A rejection by a custom validation rule is neither logged nor counted
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/JWTValidationLogMessages.java:460-464`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/AccessTokenValidationPipeline.java:188-193`, `:286-289`
+|Status |new
+|Found again by |xref:documentation-review.adoc#DV-5[DV-5]
+|===
+
+`doc/LogMessages.adoc:115` says that TokenSheriff-159 is logged when a custom `TokenValidationRule` rejects a token. No code uses this record; a search over the main sources of all modules finds only its definition. The pipeline calls `+rule.validate(...)+` and lets the exception pass. The security event `CUSTOM_RULE_REJECTED` is not incremented by the library either, and the `TokenValidationRule` Javadoc does not tell the author of a rule to do it.
+
+`doc/validation/threat-model.adoc:135` states that all validation failures are logged. An operator who watches TokenSheriff-159 or the counter for a block list rule sees nothing.
+
+*Recommendation:* Catch the exception around the two calls, log TokenSheriff-159 with sanitised text, increment the event type of the exception and throw it again. Add a test for both the first validation and the cache hit.
+
+[#VS-16]
+=== VS-16: A `scope` array with a `null` entry rejects the token, and entries with spaces are not split
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/claim/mapper/ScopeMapper.java:55-62`
+|Status |new
+|===
+
+The array branch calls `toString` on every entry. `"scope": ["read", null]` therefore ends in a `ClaimMappingException` with the text `Malformed claim 'scope': null`. For `roles`, `groups` and `aud` the same input works, because `JsonCollectionMapper` drops `null` entries.
+
+An array entry `"read write"` stays one scope with a space in it, while the string form is split. A check for `read` then fails.
+
+*Recommendation:* Filter `null` as the other mapper does, and split each entry at spaces, or reject both with a clear message. Cover both cases in `ScopeMapperTest`.
+
+[#VS-17]
+=== VS-17: TokenSheriff-206 names the issuer as the error and leaves a placeholder open
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfigCache.java:244`
+|Status |new
+|===
+
+The template has two placeholders, for the error and for the issuer. The call passes the issuer only. The probe printed `JWKS load execution failed: https://a for issuer: %s`. The operator reads a wrong cause at the moment when the keys of an issuer could not be loaded.
+
+`IssuerConfigCacheTest:451` and `:464` check only that a record with this identifier exists, so the wrong text was not noticed.
+
+*Recommendation:* Pass the sanitised message of the cause first and the issuer second. Let the tests check the rendered text.
+
+[#VS-18]
+=== VS-18: A JWKS answer without content fails without any log record
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoader.java:534-540`, `:1159-1173`
+|Status |new
+|===
+
+If the JWKS server answers with status 204, the HTTP result counts as a success without content. `installKeysAndPublishOk` returns `false` for a missing key set before anything is logged. The initial load then ends in `ERROR` or `UNDEFINED`, and every token of the issuer is rejected, with no warning or error in the log. All other failures of the same step write a record. The refresh cycle has the same silent branch.
+
+*Recommendation:* Log `JWKS_LOAD_FAILED` or `BACKGROUND_REFRESH_FAILED` with a fixed text such as "empty response" when the content is missing.
+
+[#VS-19]
+=== VS-19: `HttpWellKnownResolver` keeps an empty discovery answer for 15 minutes and reports `OK`
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/HttpWellKnownResolver.java:239-257`
+|Status |new
+|===
+
+The Javadoc says that a failed load is never cached. For a 204 answer the result counts as a success with no document. The code checks the document only if it is present, stores the empty result with the 15 minute lifetime and sets the status to `OK`.
+
+Probe: after one 204 answer, three calls returned no `jwks_uri` and no issuer, the status was `ok`, and no further request was sent, although the server had recovered. A 200 answer with an empty or malformed body was handled correctly.
+
+The library's own loader creates a new resolver for every attempt, so it recovers. Affected are applications that use this public class directly, as `openid-discovery.adoc:51` describes.
+
+*Recommendation:* Treat a success without a document as `UNAVAILABLE`, like any other failed load.
+
+[#VS-20]
+=== VS-20: `refreshIntervalSeconds(0)` means "never refresh", but the Javadoc suggests "never cache"
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |javadoc
+|Confidence |high (trace)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/HttpJwksLoaderConfig.java:137-139`, `:788-802`
+|Status |new
+|===
+
+The text says "If set to 0, no time-based caching will be used". That reads as if keys were fetched every time. In fact 0 switches the background refresh off: the keys are loaded once and stay for the life of the loader. A key withdrawn at the identity provider remains trusted, a rotated key is never found, and a failed first load is final. Nothing warns at start.
+
+*Recommendation:* Write what the value does and what it costs. Log a warning in `build()` when the refresh is off for an HTTP source.
+
+[#VS-21]
+=== VS-21: `WellKnownConfig` silently prefers one of two contradicting endpoints
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/WellKnownConfig.java:245-263`
+|Status |new
+|===
+
+If both `wellKnownUrl(String)` and `wellKnownUri(URI)` are called with different values, the URI wins, whatever the order. The builder also remembers the endpoint of the last call for its TLS decision (`wellKnownEndpoint`), so the two can differ. `HttpJwksLoaderConfig` refuses the same mistake with a clear message (`HttpJwksLoaderConfig.java:1020`).
+
+*Recommendation:* Refuse the second call here as well, or let the last call win for both values.
+
+[#VS-22]
+=== VS-22: Configurations with different endpoints or different host allow-lists compare as equal
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/HttpJwksLoaderConfig.java:153-240`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/EgressPolicy.java:80-109`
+|Status |new
+|===
+
+`HttpJwksLoaderConfig` leaves the endpoint, the TLS settings, the egress policy and the parser configuration out of `equals`. In the probe two configurations for `one.example` and `two.example` were equal. `EgressPolicy` leaves the host allow-list out of `equals` and out of `toString`.
+
+An application that compares configurations to decide whether it must rebuild a validator, or uses them as map keys, treats a changed identity provider as unchanged. The text of a policy whose allow-list bypasses all address checks looks the same as the secure default. The classes do not mention the exclusions. No test asserts them.
+
+*Recommendation:* Include the endpoint, the security settings and the allow-list in `equals`, or remove the generated `equals` from both classes. Show the allow-list in `toString`.
+
+[#VS-23]
+=== VS-23: The helper methods for missing scopes, roles and groups disagree when the claim is absent
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/token/AccessTokenContent.java:166-182`, `:262-281`
+|Status |new
+|===
+
+For a token without a `scope` claim, `providesScopes(List.of())` returns `false`, while `determineMissingScopes(List.of())` returns an empty set, which is documented as "all expected scopes are present". With an empty `scope` claim both agree. A caller that uses one method for the decision and the other for the message gets a refusal that names nothing.
+
+The methods named `+provides...AndDebugIf...Missing+` promise to log missing values at debug level. If the claim is absent, which is the most common reason, they log nothing.
+
+*Recommendation:* Treat an absent claim as an empty list in all three methods, and log the missing values in that case too. Test the empty list and the absent claim for scopes, roles and groups.
+
+[#VS-25]
+=== VS-25: The API reference shows signatures that do not exist and leaves out security settings
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-validation/doc/api-reference.adoc:93-99`, `:121-138`, `:216-234`
+|Status |new
+|Found again by |xref:documentation-review.adoc#DV-31[DV-31]
+|===
+
+For `AccessTokenContent` the reference lists `Optional<List<String>> getAudience()`, `getExpirationTime()`, `getIssuedAtTime()` and `List<String> getGroups()`. The code has `Set<String> getAudience()`, `getExpirationDateTime()`, `getIssuedAtDateTime()` and `Set<String> getGroups()`. The examples `List<String> groups = token.getGroups()` in `usage-guide.adoc:118` and `roles-groups-mapping.adoc:52` do not compile.
+
+The list for `IssuerConfigBuilder` omits the settings that weaken or tighten a check: `audienceValidationDisabled`, `accessTokenAudienceOptional`, `azpAudienceFallbackEnabled`, `clientIdFallbackEnabled`, `clockSkewSeconds` and `maxTokenAgeSeconds`. The list for `HttpJwksLoaderConfigBuilder` omits `allowInsecureHttp`, `allowLoopbackEgress`, `allowedEgressHost` and `scheduledExecutorService`. Nothing says that the lists are incomplete.
+
+*Recommendation:* Replace the copied signatures by links to the Javadoc and keep only a table of settings with defaults and risks.
+
+[#VS-26]
+=== VS-26: The "Dynamic Issuer Loading" example leaks the refresh threads of every old validator
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-validation/doc/configuration/multi-issuer-setup.adoc:104-124`
+|Status |new
+|===
+
+`reloadIssuers()` builds a new validator and overwrites the field. The old validator is not closed, so its executors go on fetching keys. Each reload adds one refresh thread per HTTP issuer. The `TokenValidator` Javadoc asks for `close()`; the example does not mention it.
+
+*Recommendation:* Close the previous validator after the switch, and say when it is safe to do so. State the sharing rule of xref:#VS-4[VS-4] next to it.
+
+[#VS-28]
+=== VS-28: The commons documents claim hostile test servers for redirects and slow bodies that do not exist
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (trace)
+|Location |`doc/commons/specification/transport.adoc:425-426`, `doc/commons/threat-model.adoc:153-156`
+|Status |new
+|Found again by |xref:documentation-review.adoc#DV-8[DV-8]
+|===
+
+The documents say that `WellKnownDispatcher` offers an attacker `jwks_uri` and slow or oversized answers, that `JwksResolveDispatcher` offers a redirect to an internal range and an oversized key set, and that dispatchers "emit oversized / slow-drip bodies".
+
+`WellKnownDispatcher` knows an error, invalid JSON, missing fields and a wrong issuer. `JwksResolveDispatcher` knows an error, invalid JSON, an empty key set and a key with missing fields. Oversized key sets and hostile `jwks_uri` values are tested elsewhere (`UnknownKidJwksDispatcher`, `HttpJwksLoaderFailureAdvertisedJwksUriTest`). A search over the tests of the validation module found no test in which a discovery or JWKS answer redirects, and no discovery or JWKS test has a slow or stalled body. The client back channel has one (`BackChannelHttpBodyPhaseTest`), so the pattern can be copied.
+
+The redirect behaviour is safe today: in the probe a redirect to another origin was refused. That protection comes from the HTTP library and is neither described nor tested here, so an update could remove it unnoticed. The missing slow-body test is the reason why xref:#VS-1[VS-1] was not seen.
+
+*Recommendation:* Add tests for a redirect to another origin and to an internal address, and for a stalled body. Then correct the two tables to name the classes that hold the cases.
+
+[#VS-29]
+=== VS-29: Several Javadoc statements in this slice do not match the code
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |javadoc
+|Confidence |high (trace)
+|Location |see list; paths below `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/`
+|Status |new
+|===
+
+* `validation/IssuerConfig.java:913-923`: the example `classpath:jwks/public-keys.json` fails with "Cannot read JWKS file" (probe). The file is read in `build()`, not "during the first key access". The same wrong statement is at `jwksContent` (line 951).
+* `validation/jwks/http/HttpJwksLoader.java:696-699`, `:1557-1560`: a rejection is said to be logged "with its message and cause". Only sanitised text is logged, on purpose.
+* `commons/transport/TransportLogMessages.java:46-50`: TokenSheriff-116 says "The loader will return empty results". `HttpJwksLoaderConfig.java:1129-1132` throws instead, so there is no loader.
+* `validation/domain/claim/mapper/KeycloakDefaultGroupsMapper.java:42`: the mapper is said to remove leading path separators "optionally". It never does.
+* `validation/domain/claim/mapper/package-info.java`: "All mappers handle null values gracefully by returning appropriate empty or default values". Several return `null` or throw. The list of mappers is incomplete.
+* `validation/metrics/TokenValidatorMonitor.java:27-38`, `:152-156`: the text promises microseconds, averages and an empty result without measurements. The code records nanoseconds, gives percentiles and returns statistics with a count of zero.
+* `validation/domain/token/BaseTokenContent.java:36`: `UnvalidatedRefreshToken` is listed as a subtype. It is not one.
+* `validation/domain/claim/ClaimName.java`, `TokenContent.getSubject` and the text of TokenSheriff-131: RFC 7519 is said to require `iss`, `sub`, `exp` and `iat`. The RFC makes them optional; it is this library that requires them.
+
+*Recommendation:* Correct the statements. For the classpath example, either remove it or support the prefix.
+
+[#VS-30]
+=== VS-30: A date claim beyond 64 bits is cut, so a far future `nbf` counts as reached
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/claim/mapper/OffsetDateTimeMapper.java:55`
+|Status |new
+|===
+
+The mapper calls `longValue()`, which silently drops the upper bits. DSL-JSON refuses numbers with more than 18 characters, so from a token only the short form with an exponent gets that far. Signed tokens sent through `TokenValidator` gave these results: `"nbf": 1e64` is accepted, because it is read as 1970, although the date lies in the far future. `"exp": 12010887505e20` is accepted with an expiry in the year 2093. `"exp": 1e64` is read as 1970 and refused as expired, and `1e30` is refused as a malformed claim. Only a trusted issuer can sign such a value, so there is no attack. The result is still not what the token says.
+
+*Recommendation:* Reject a value that does not fit into a `long`, as malformed.
+
+[#VS-31]
+=== VS-31: A second `initJWKSLoader` call replaces the event counter although it is otherwise ignored
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |consistency
+|Confidence |high (trace)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoader.java:425-441`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/JwksLoader.java:149`
+|Status |new
+|===
+
+The method assigns the counter first and only then finds out that the loader is already running. With one loader in two validators, which the documentation forbids but the code does not prevent, the events of the first validator go to the counter of the second. The field is written outside the lock. The interface also promises a `NullPointerException` for a missing counter, which this implementation does not throw.
+
+*Recommendation:* Check for `null`, and assign the counter only after the call has won the initialisation.
+
+[#VS-32]
+=== VS-32: `renderCauseChain` fails if the exception it renders throws from `getMessage`
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |edge case
+|Confidence |high (trace)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/error/ErrorTextSanitizer.java:320-352`
+|Status |tracked: PLAN-21 item 7 (d)
+|===
+
+The method calls `getMessage()` and `getCause()` of foreign exceptions without protection. An exception that throws there replaces the original failure. Open PR #1045 does not touch this class.
+
+*Recommendation:* As planned in PLAN-21: catch the failure and render a fixed text.
+
+[#VS-33]
+=== VS-33: A stalled first load leaves the issuer in `LOADING` until the application restarts
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoader.java:526`; `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfigCache.java` (`LOADING_WAIT_SECONDS`); `doc/validation/architecture.adoc:193`
+|Status |new, found by the adversarial verification
+|===
+
+The first load uses the same call without a deadline as xref:#VS-1[VS-1], and the background refresh starts only after it. When the body of the first answer stalls, nothing else runs.
+
+Probe: a server stalled the first answer once and then worked. The loader sent no second request, and the status stayed `LOADING`. Every request of that issuer waited 5 seconds (5,016 ms measured) and was then refused. The setting `initialLoadRetry` cannot help, because the first attempt never ends. `doc/validation/architecture.adoc:193` says "The status is never left at `LOADING`".
+
+It fails closed, but one lost connection at the start takes the issuer out of service until a restart, and each request holds a thread for 5 seconds.
+
+*Recommendation:* The deadline of xref:#VS-1[VS-1] fixes this as well, when a timeout counts as a failed load. Add a test with a first answer that stalls.
+
+[#VS-34]
+=== VS-34: All claims of every access token are logged at DEBUG and TRACE without escaping
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/ExpirationValidator.java:69`; `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenClaimValidator.java:125`; `KeycloakDefaultRolesMapper.java:67`, `KeycloakDefaultGroupsMapper.java:64` in `domain/claim/mapper`
+|Status |new, found by the adversarial verification
+|===
+
+`ExpirationValidator` logs the token content at DEBUG and `TokenClaimValidator` at TRACE. A probe with a mail address and a line feed in a custom claim found both in the two records, the line feed unescaped. The two Keycloak mappers log the whole payload when they are used.
+
+Rows I1, I4 and R3 of `doc/validation/threat-model.adoc` say "avoid logging sensitive token content by design", "DEBUG/TRACE guarded" and "no sensitive claims in logs". The raw token is not in the text.
+
+*Recommendation:* Log the type of the token and at most the names of its claims.
+[#VS-24]
+=== VS-24: The first examples of the README and the usage guide throw an exception
+
+_Merged into xref:documentation-review.adoc#DV-1[DV-1]: the same defect, found independently in this slice._ The text of the exception offers `audienceValidationDisabled(true)` as one of two ways out, so the broken samples push a new user towards switching a check off.
+
+[#VS-27]
+=== VS-27: The Entra ID example for `wids` rejects every token that has the claim
+
+_Merged into xref:documentation-review.adoc#DV-15[DV-15]: the same defect, found independently in this slice._ A probe with a `wids` array gave the refusal "exists but is not a string value".

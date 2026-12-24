@@ -1,0 +1,897 @@
+= Quality Report: Test Review: token-sheriff-client
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+Review date: 2026-12-24. Reviewed revision: `ea244474` (branch `main`).
+Verdict of the independent re-check for each finding: xref:adversarial-verification.adoc[Adversarial Verification]. Overview and scales: xref:README.adoc[README].
+
+== Client engine tests: flows, discovery, configuration, hardening
+
+=== Assessment: client engine tests for flows, discovery, configuration, hardening
+
+Most tests of this slice are content tests that can fail. The strongest are `CallbackHandlerTest` (single use of a flow context, one winner among concurrent callers, exact messages), the four `StepUpResultVerifier*` classes (exact `max_age` and clock-skew boundaries on a fixed clock), the `CachingDiscoveryResolver*` classes (injected clock, no sleep, stampede and superseded read), `ResourceIndicatorWireFormatTest` and `RefreshFlowScopeOverrideTest` (exact wire values) and the refresh verifier classes (forged ID tokens refused by a named pipeline step). Negative tests usually have a positive twin, no test uses `Thread.sleep`, and every class that uses generators enables the generator controller.
+
+The weak side is the request the client sends and the values it creates. Several tests ask only whether a parameter is present, not whether it has the right value. To measure this, nine mutations were put into seven classes of the `flow` package at the same time, and all 992 test cases of 38 flow test classes stayed green. Three of the nine concern values that carry the login: the PKCE verifier, the `redirect_uri` of the code exchange, and the length of `state`, `nonce` and verifier. The integration tests against a real provider would notice the first two, but not a short `state` or `nonce`.
+
+The production code behind these gaps does the right thing today, with one exception that is already tracked: the step-up parser drops an unreadable `max_age` (TF-11). The other findings are not open holes. They say which later mistakes nobody would see. `doc/client/specification/test-strategy.adoc` promises more than the tests do.
+
+=== Coverage: client engine tests for flows, discovery, configuration, hardening
+
+Read completely: all test classes in `flow/` (57 files), `discovery/` (11), `config/` (7), `hardening/` (5), `boundary/` (3) and the root package (3), and `test-strategy.adoc`. The folder `token-sheriff-client/src/test/resources` does not exist. Read completely as the target of these tests: the classes of the production packages `flow`, `discovery` and `config`. The classes behind the tests in `hardening/` (`UserInfoClient`, `FormEncoder`, header checks) were read only where a test needed it. Nothing was sampled.
+
+Test runs, with the module's compiled classes and without Maven:
+
+* *Mutant A*, seven `flow` classes changed together: the token request sends the challenge as `code_verifier` and a fixed foreign address as `redirect_uri`; the `iss` of the callback is compared with a fixed foreign issuer; verifier, `state` and `nonce` are made of 4 random bytes, not 32; `ParClient` ignores the HTTP status; callback parameter names are not decoded; a blank `error` counts as an error; the `iss` is logged without escaping; `client_credentials` sends the scope `wrong`. Run against 38 of the 53 `flow` test classes, `WiredFlowNegativePathIT` included; left out are those for refresh and the token endpoint client, which do not use the changed code: 992 of 992 cases passed, as without the change.
+* *Mutant A against the BFF extension*: `TokenSheriffBffProducerTest`, `BffEndpointsCallbackTest`, `BffEndpointsLoginStartTest` and `BffEndpointsProviderRefusalTest`: 64 of 64 passed.
+* *Mutant B*, `DiscoveryResolver`: a document without `issuer` is accepted, and the check for a missing `token_endpoint` is removed. `DiscoveryResolverTest`, `DiscoveryResolverSizeCapTest`, `DiscoveryAdversarialTest`, `ProviderMetadataTest` and `EndpointSchemeCoverageTest`: 50 of 50 passed, as without the change.
+* *Mutant C*: mutant B, and the issuer comparison uses `startsWith`; in `ClientConfiguration` the issuer's host check is removed; as a control, the call of `IssValidator` is removed from `AuthorizationCodeFlow`. The five classes above, all `config` test classes, `AuthorizationCodeFlowTest` and `WiredFlowNegativePathIT`: 378 of 380 passed. The two failures are the two `iss` tests of `WiredFlowNegativePathIT`, which is the expected effect of the control. It shows that the tool loads the changed classes. All `CachingDiscoveryResolver*` test classes and `BackChannelOriginRoutingTest`: 99 of 99 passed.
+
+==== Security branches by production package
+
+"Default build" means the unit tests and `WiredFlowNegativePathIT`, which `verify` of the client module runs. "Docker" means the integration tests against Keycloak.
+
+*Package `flow`*
+
+[cols="2,3,3"]
+|===
+|Area |Covered, positive and negative |Not covered in the default build
+
+|Callback `state`
+|mismatch, absent, single use, concurrent use, order of `state` and `error`
+|length of the created value (TF-4)
+
+|Callback `iss` (RFC 9207)
+|foreign, absent when required, five near misses in `IssValidatorTest`; refused before the token call
+|a matching `iss` through `exchange()`, the discovery flag (TF-3); escaping in the log (TF-9)
+
+|Callback parsing
+|duplicate name, empty segment, decoding of values, redaction in `toString()`
+|encoded duplicate name, malformed percent sequence, blank `error` (TF-8)
+
+|PKCE
+|`S256` derivation, refusal without `S256` in the metadata
+|value sent on redemption (TF-2), length (TF-4)
+
+|ID token of the login
+|`nonce` mismatch, `at_hash` mismatch, missing ID token
+|a blank ID token; a matching `at_hash` is tested one level lower, in `IdTokenValidationBridgeTest`
+
+|Token request
+|error classes, status, content type, size, repeated member, redirect, DPoP binding, one nonce retry
+|`code_verifier`, `redirect_uri` (TF-2), `scope` of `client_credentials` (TF-10), a nonce on another error than `use_dpop_nonce`, the unchanged default request of the code exchange when no resource is set (PLAN-21 item 8 (d))
+
+|Pushed authorization
+|exact body and redirect, missing endpoint refused before any request, media type, malformed body
+|HTTP status (TF-5)
+
+|Step-up result
+|`acr`, `auth_time`, skew, subject, stored session, overflow, all exact
+|the ID-token path and the stored-session path on the same inputs (PLAN-21 item 4 (b), addressed by open PR #1045)
+
+|Challenge parsing
+|line breaks, control characters, duplicate parameter, second scheme, length bound
+|unreadable `max_age` beside `acr_values` (TF-11)
+
+|Refresh
+|subject, issuer, audience, expiry, signature, rotation and disposition for each refusal
+|none found
+|===
+
+*Package `discovery`*
+
+[cols="2,3,3"]
+|===
+|Area |Covered, positive and negative |Not covered in the default build
+
+|Transport
+|http issuer, status, redirect, media type, line break, size bound, malformed length
+|none found
+
+|Document
+|foreign issuer, cleartext value for each of the eight endpoints, truncated JSON, `S256` warning
+|missing `issuer`, missing `token_endpoint`, issuer that only starts with the right value (TF-1); `authorization_response_iss_parameter_supported` (TF-3)
+
+|Cache
+|expiry, bounds, stale policy, hostile refresh, stampede, superseded read
+|none found
+|===
+
+*Package `config`*
+
+[cols="2,3,3"]
+|===
+|Area |Covered, positive and negative |Not covered in the default build
+
+|Issuer address
+|blank, relative, other scheme, unparsable
+|http(s) address without a host (TF-7)
+
+|Endpoint scheme, back-channel origin, resource indicators, scopes, egress hosts
+|each refusal with its fixed text or label, length and count bounds, no echo of the refused value
+|none found
+|===
+
+[#TF-1]
+=== TF-1: No test refuses a discovery document without `issuer` or without `token_endpoint`
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/DiscoveryResolver.java:238-253, 306-311`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/discovery/DiscoveryAdversarialTest.java:105-114`
+|Status |new
+|===
+
+`validateIssuer` refuses a document that has no `issuer` or a different one. `validateTokenEndpoint` refuses a document without a token endpoint. Only the different issuer has a test, and it uses one value: the right issuer with `invalid-` put in front of the host.
+
+Mutant B accepts a document without `issuer` and drops the token endpoint check. Mutant C also accepts every issuer that starts with the configured one, such as `https://as.example.com.evil.test`. All tests of the package `discovery` and `BackChannelOriginRoutingTest` pass with them. The search for `returnMissingIssuer`, `returnOnlyRequiredFields` and `missing the token_endpoint` in all modules finds test use only in `token-sheriff-validation`, which has its own resolver. No integration test serves such a document.
+
+Failure scenario: a later change turns the comparison into "only when present", which is an easy way to support a sloppy provider. The binding between the configured issuer and the document is then gone (OpenID Connect Discovery, section 4.3), and the build stays green. An attacker still needs control over the document at the configured address, so this is a missing safety net and not an open hole. It is rated major because it is a security check without any test in any lane.
+
+*Recommendation:* Add three refusals to `DiscoveryAdversarialTest`, each with the fixed message: no `issuer`, an issuer that is the right one plus a suffix, and no `token_endpoint`. The shared `WellKnownDispatcher` already has a mode without `issuer`.
+
+[#TF-2]
+=== TF-2: The code exchange may send any PKCE verifier and any `redirect_uri`, and every unit test stays green
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlowTest.java:183-187`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java:398-402`, `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/test/java/de/cuioss/sheriff/token/bff/quarkus/TokenSheriffBffProducerTest.java:403`
+|Status |new
+|Found again by |xref:code-review-client.adoc#CF-19[CF-19]
+|===
+
+The only assertion on the verifier in the client module is `body.contains("code_verifier=")`. The BFF test asserts that the value is not `null`. The `redirect_uri` of the token request is not looked at in any unit test. This is the result of a search for `code_verifier`, `codeVerifier` and `redirect_uri` in the tests of all modules. Mutant A sends the public challenge as the verifier and a foreign `redirect_uri`, and all tests of the client flows and of the BFF extension that were run pass.
+
+Failure scenario: a change to the form sends the wrong value. The build is green. Every login fails at a provider that checks PKCE. At a provider that does not, the mistake stays unseen and PKCE protects nothing. The Docker lane has tests that redeem a real code through `exchange()` (`DpopBackChannelOriginSpecIT`, the `Bff*SpecIT` classes), so the mistake would be found there. That is why this is minor.
+
+*Recommendation:* Read the form into name and value pairs, as `ResourceIndicatorWireFormatTest` does, and compare the complete set with the flow context.
+
+[#TF-3]
+=== TF-3: The `iss` check of the callback has no matching case in the flow, and its switch in the metadata is not tested
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java:392-393`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/ProviderMetadata.java:105-106`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/WiredFlowNegativePathIT.java:118-152`
+|Status |new
+|===
+
+Two parts of the mix-up defence (CLIENT-8) are proven only in the Docker lane.
+
+* Every successful exchange in the unit tests of the client, session and BFF modules uses a callback without `iss`. Mutant A compares the `iss` with a fixed foreign issuer, so every honest callback with an `iss` would be refused. No test fails.
+* Whether a missing `iss` is refused depends on `authorization_response_iss_parameter_supported` in the discovery document. No unit test puts this member into a document. `WiredFlowNegativePathIT` sets the Java field by hand. If the JSON name were mistyped, the field would stay `false`, a missing `iss` would be accepted, and nothing would be logged.
+
+`MixUpSpecIT` and `DpopBackChannelOriginSpecIT` cover both against Keycloak.
+
+*Recommendation:* Add an exchange with a matching `iss` and the flag set, and a discovery test that reads the flag as `true`, as `false` and as absent.
+
+[#TF-4]
+=== TF-4: Nothing pins the length of `state`, `nonce` and the PKCE verifier
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/PkceChallengeTest.java:57-82`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/CodeInjectionTest.java:58-69`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/FlowContext.java:61`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/PkceChallenge.java:45`
+|Status |new
+|===
+
+The code draws 32 random bytes for each value, which is right. The test "Should generate a fresh high-entropy pair on every call" checks only that two values differ. The test of the format uses a pattern without a length. With 4 random bytes per value (mutant A), a `state` has 32 bits and the verifier has 6 characters, where RFC 7636 section 4.1 demands at least 43. All tests pass. `LogoutStepTest:288` shows the better way for the logout `state`: its pattern demands 43 characters.
+
+A provider that follows RFC 7636 refuses a short verifier. Nothing outside the client notices a short `state` or `nonce`.
+
+The class comment of `CodeInjectionTest` says that each flow gets a fresh `state`, `nonce` and verifier. The test checks `state` and verifier only.
+
+*Recommendation:* Demand exactly 43 characters of the URL-safe alphabet for `state`, `nonce` and verifier, and add the `nonce` to `CodeInjectionTest`.
+
+[#TF-5]
+=== TF-5: The status check of the PAR client can be removed without a failing test
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/ParClientTest.java:171-208`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParClient.java:147-150`
+|Status |tracked: PLAN-21 item 4 (c), addressed by open PR #1045
+|===
+
+The tests for an OAuth error, a server error and an oversized body assert `TransportException` and no message. Without the status check, the error bodies still end in the same exception, because they carry no `request_uri`. A `4xx` answer that does carry one would be accepted. Open PR #1045 changes the classification of refused requests and adds tests by status and error code, which this mutant would not survive.
+
+*Recommendation:* Keep the tests of PR #1045. Add one refused status whose body holds a valid `request_uri`, and assert the message of the size refusal.
+
+[#TF-6]
+=== TF-6: The test strategy describes tests that do not exist or do something else
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`doc/client/specification/test-strategy.adoc:124, 126, 141, 152, 208, 212, 225, 281, 438, 460`
+|Status |new
+|===
+
+The document is the evidence that each threat has a failing-closed test. These statements are not true today:
+
+* Lines 212 and 438 (T-CODE-INJECTION, CLIENT-9): "`TokenDispatcher` rejects a code presented without the matching `code_verifier`". The dispatcher never reads the request (`TokenDispatcher.handlePost`). It answers what the test told it. No unit test covers this statement, see TF-2 and xref:documentation-review.adoc#DC-5[DC-5]. `AuthCodePkceSpecIT` proves the refusal against Keycloak, with its own HTTP client and not through `exchange()`.
+* Line 208 (T-PKCE-DOWNGRADE): `WellKnownDispatcher` leaves out `S256` and the request is refused. `PkceDowngradeTest` builds the metadata object by hand. The one test with the dispatcher checks a warning, not a refusal.
+* Line 225 (T-PARAM-INTEGRITY): the returned `request_uri` is asserted to carry no pushed parameter. The assertion cannot fail, see TF-12. `doc/client/threat-model.adoc:510` repeats the claim.
+* Line 281: the attack corpora assert that the parser "rejects each encoding-evasion / injection variant". For the callback, `CallbackParametersAttackDatabaseTest:83-100` asserts the opposite, and rightly so: the payload is accepted as plain data.
+* Line 152: the mock endpoints "are HTTPS". 4 of the 47 test files of the module with `@EnableMockWebServer` use TLS. 45 test files set `allowInsecureHttp(true)`.
+* Line 126: the provider simulators are "not re-authored". 19 test files of the module declare dispatchers of their own.
+* Lines 124 and 141: `ShouldHandleObjectContracts` and `@TestTokenSource` are named as used. No test of the module uses them.
+* Line 460 (CLIENT-12): the step-up row is marked as a wired-flow test. `StepUpHandlerTest` checks `initiate` and `verifyResult` in separate tests, and the ID token given to `verifyResult` does not come from an exchange. The connected path is tested in `token-sheriff-session` with a stubbed exchange, which the row does not name.
+
+The same document says that a requirement must not be marked as covered on such evidence (line 110).
+
+*Recommendation:* Correct the rows and name the test method behind each claim. For CLIENT-9, write the missing assertion first (TF-2).
+
+[#TF-7]
+=== TF-7: The test for an issuer without a host is refused by the scheme check
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/config/ClientConfigurationTest.java:406-413`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/config/ClientConfiguration.java:550-555`
+|Status |new
+|===
+
+`shouldRejectIssuerWithoutHost` uses `urn:example:issuer`. That value has no host, but its scheme is not `http` or `https` either, so the scheme part of the same condition refuses it. The test of the relative issuer has the same effect. With the host check and the absolute check removed (mutant C), all `config` tests pass. An issuer such as `https:///realms/x` would then pass the configuration and fail only at the first request.
+
+*Recommendation:* Use `https:///realms/x` and `https:foo` for this test, as `EndpointSchemePolicyTest:73` does. The message is the same for all three reasons, so only the input separates them.
+
+[#TF-8]
+=== TF-8: The defence against duplicate callback parameters is not tested for an encoded name
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/CallbackParametersTest.java:72-100`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackParameters.java:79, 112, 129-131`
+|Status |new
+|===
+
+`parse` decodes the name before it looks for a duplicate. `state=a&st%61te=b` holds `state` twice and must be refused. The test "Should percent-decode both keys and values and tolerate a valueless parameter" has no encoded name, and it does not assert anything about the valueless `iss` it sends. Without the decoding of names (mutant A) all tests pass; the second value is then only ignored. A change that compares the raw names, decodes them later and keeps the last value would let the second `state` or `code` win. It passes all tests as well. The BFF module has such a case for its own `return` parameter (`BffMessagesTest:127`), not for the callback.
+
+Two more branches are untested. A blank `error` does not count as an error (`hasError()`). A malformed percent sequence such as `code=%zz` raises an `IllegalArgumentException` that the Javadoc of `parse` does not name; it names duplicates only.
+
+*Recommendation:* Add `st%61te` as a duplicate, `%zz` in name and value, and a blank `error`. Assert that a valueless `iss` is an empty string, because an empty `iss` is refused by the issuer check and an absent one may not be.
+
+[#TF-9]
+=== TF-9: No test shows that a hostile `iss` is escaped before it is logged
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/IssValidator.java:72-75`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/IssValidatorTest.java:78-102`
+|Status |new
+|===
+
+The `iss` of the callback comes from the browser and is written to a WARN line. The code escapes it, and a comment names log forging as the reason. No refusal test sends a line break, and the escaping can be removed without a failing test (mutant A). The value has already been percent-decoded at this point, so a line break is easy to send. Other places with the same rule, such as `CallbackParameters.toString()` and the token endpoint client, do have such a test.
+
+*Recommendation:* Add one refusal with a line feed and U+2028 in the `iss`, and assert the escaped log line.
+
+[#TF-10]
+=== TF-10: The `scope` value of the client credentials request is never compared
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/ClientCredentialsFlowTest.java:99-142`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/ResourceIndicatorWireFormatTest.java:515-528`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ClientCredentialsFlow.java:132-134`
+|Status |new
+|===
+
+`ClientCredentialsFlowTest` configures the scope `api` and never looks at it. `ResourceIndicatorWireFormatTest` compares the names of the parameters, not the values. A client that asks for another scope than the configured one passes both (mutant A). Several scopes, and a client without scopes, have no case. The request for `private_key_jwt` is checked with `contains` only. `ResourceIndicatorSpecIT` runs this flow against Keycloak, which refuses an unknown scope, so the container tests would probably notice a wrong value.
+
+*Recommendation:* Compare the complete set of name and value pairs for no scope, one scope and two scopes.
+
+[#TF-11]
+=== TF-11: A test with an unreadable `max_age` compares two code paths, not the outcome
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/ParsedChallengeParserMethodsTest.java:64-80`
+|Status |new; the parser defect behind it is tracked in PLAN-21, and PR #1045 does not change this test class
+|===
+
+The row `acr_values="mfa", max_age="abc"` asserts that both parser methods give the same answer. Both drop the unreadable `max_age`, so the test is green while the constraint is lost. That is the defect of PLAN-21 item 4 (a). Other tests do assert the outcome: `StepUpHandlerTest.java:266-273` for `max_age="soon"` alone, and `StepUpChallengeParserTest.java:214-227`, which pins the drop of an empty `max_age` beside `acr_values`.
+
+See also xref:code-review-client.adoc#CF-4[CF-4] (production side).
+
+*Recommendation:* Assert the expected outcome in each row, not only that two methods agree.
+
+[#TF-12]
+=== TF-12: The PAR test that the `request_uri` leaks nothing cannot fail
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/ParClientTest.java:117-137, 154-155`
+|Status |new
+|===
+
+The `request_uri` is a constant of the test's own mock server. The test asserts that this constant does not hold the random values it pushed. The comment at lines 100 to 104 explains how the values are chosen so that this can never happen. The client code has no influence on the result. The neighbouring test checks `state=` and `code_challenge=` for presence only.
+
+The real evidence for T-PARAM-INTEGRITY is `AuthorizationCodeFlowPushedTest`, which compares the complete body and the complete redirect.
+
+*Recommendation:* Remove the four no-leak assertions (three in lines 130 to 135, one in lines 154 and 155), or assert the exact `request_uri` the server sent. Point the test strategy at `AuthorizationCodeFlowPushedTest` alone.
+
+[#TF-13]
+=== TF-13: Several sweeps with attack payloads prove less than their names say
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/hardening/FetchPathAttackDatabaseTest.java:47-98`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/hardening/RetrievalParsingAttackDatabaseTest.java:47-119`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeAttackDatabaseTest.java:77-105`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/InsufficientScopeChallengeAttackDatabaseTest.java:125-137`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/CallbackParametersAttackDatabaseTest.java:50-69`
+|Status |new for the challenge classes; the rest is finding TC-7 of the earlier review, marked as fixed
+|===
+
+* The two `hardening` classes serve each payload as the whole response body. The payloads are not JSON, so the word `hello` would be refused in the same way. The sweeps assert no reason, and `FetchPathAttackDatabaseTest` has no positive case. Its class comment still promises "oversized" payloads. `RetrievalParsingAttackDatabaseTest.shouldDeclareBackChannelBoundFixed` is a good test of its own: it sends an oversized body and asserts the reason. The fix for TC-7 added good JSON cases in `TokenResponseAdversarialTest`, but it left these two classes as they were. For the userinfo response there is no such JSON set in this slice.
+* The raw-header sweeps of the two challenge classes are refused because a payload does not start with `Bearer`. The parser behind that word is not reached. `InsufficientScopeChallengeAttackDatabaseTest` also embeds the payloads in a valid challenge, which is the useful form; the step-up class does so for line breaks only.
+* `injectedAcrValueIsSafelyEncoded` counts the text `acr_values=` in the address. It does not decode the value again, and it does not notice another parameter that was added.
+* The callback sweep compares each payload with a random `state` of 43 characters. It can never match, whatever the code does with the payload.
+
+*Recommendation:* Embed the payloads where a parser reads them: as a JSON string value, and as an `auth-param` value of a valid challenge. Assert the stored value or the reason. Drop the raw sweeps, or say in their names that they check "not JSON" and "not a Bearer challenge".
+
+[#TF-14]
+=== TF-14: Refusals asserted by exception type only
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |test quality
+|Confidence |high (trace)
+|Location |see list
+|Status |new
+|===
+
+These tests would also pass if the call failed for another reason:
+
+* `DiscoveryAdversarialTest:88-103` (server error, invalid JSON): `TransportException` only. An unreachable mock server gives the same.
+* `TokenEndpointTransportControlTest:58-78` (cleartext endpoint): no message, and no check that the mock server was not called.
+* `TokenResponseAdversarialTest:132-143, 186-207` (missing access token, size, unknown token type): the class of the exception only. The three causes cannot be told apart.
+* `TokenResponseAdversarialTest:260-270`: asserts only that the exception is not an `InvalidScopeException`.
+* `EndpointSchemePolicyTest:43-70`: no message, although the hostless cases below it assert the label.
+* `ClientConfigurationTest:382-431`: five issuer refusals, no message.
+* `ClientCredentialsFlowTest:171-180` and `RefreshFlowTest:292-301`: an OAuth error as a plain `TransportException`. The exact classes are tested in `TokenEndpointClientErrorMappingTest`.
+* `StepUpResultVerifierStoredSessionTest:220-227`: the name says "before looking at an absent auth_time". The body asserts the class, which is the same for both causes.
+
+*Recommendation:* Assert the fixed part of the message. Most neighbouring tests already do.
+
+[#TF-15]
+=== TF-15: The class comment of `WiredFlowHttpsTest` says that no `SSLContext` can be injected
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |javadoc
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/WiredFlowHttpsTest.java:57-70`
+|Status |new
+|===
+
+The comment states: "there is no client-side `SSLContext` injection seam". `ClientConfiguration.sslContext` exists (CLIENT-15), and `DiscoveryAdversarialTest` and `BackChannelHttpTlsTrustTest` use it. Because of the old belief, the test changes the `javax.net.ssl.trustStore` system properties of the whole JVM. The comment also says that every other wired-flow test uses plain HTTP, which is still right for `flow/`.
+
+*Recommendation:* Correct the comment. Keep one test with the system properties, because it covers the default trust store, and say so.
+
+[#TF-16]
+=== TF-16: Repeated and unused test fixtures
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |duplication
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/WiredFlowTestSupport.java`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/discovery/CachingDiscoveryResolverSupport.java:90-115`
+|Status |new
+|===
+
+* The client module's tests hold 31 private `config()` methods with nearly the same builder calls, and create an RSA key pair in 13 places.
+* `WiredFlowTestSupport` offers `dpopAuthorizationCodeFlow`, `refreshFlow` and `stepUpHandler`. Its only subclass, `WiredFlowNegativePathIT`, calls none of them.
+* The expected default authorization URL is written out in `AuthorizationRequestBuilderTest`, `AuthorizationRequestBuilderParametersTest` and `AuthorizationCodeFlowOptionsTest`.
+* `CachingDiscoveryResolverSupport.awaitParked` accepts any waiting thread, while `awaitJoined` checks that the thread waits for the running refresh. The failure and refresh-path tests use the weaker one.
+
+*Recommendation:* Extend `WiredFlowTestSupport` or add one small configuration factory, and remove what nobody calls.
+
+== Client engine tests: token lifecycle, authentication, DPoP, logout, pending logins, back channel
+
+=== Assessment: client engine tests
+
+Most tests of this slice are real content tests. The refresh tests run the wired path against a mock token endpoint, and each refusal has
+an accepted twin. `RefreshDispositionTest` pins every row of the published table. The tests of concurrent refreshes wait on a hook that
+fires when a caller has joined, not on a sleep. Signatures of `private_key_jwt` assertions and of DPoP proofs are checked with plain JDK code for all
+supported algorithms. The egress tests show that a refused address is never contacted, and the PEM loader tests pin the refusal reason of
+nearly every bad input.
+
+The weak side is what the test doubles and assertions leave out. The recording revocation clients ignore everything except the token. Several claim
+tests ask only whether a claim is present, not whether its value is right. Letters-only generators hide the rules for special characters.
+Because of this, two rules of the refresh identity binding and the whole DPoP part of a userinfo request can be changed without a failing test,
+although the threat model and the test strategy name them as covered.
+
+No branch of the production code was found that accepts what it should refuse, so the slice fails closed as far as it was read. The gaps mean that
+a later regression would stay unnoticed; they are not failures of today's code.
+
+=== Coverage: client engine tests
+
+*Read completely:* all test classes and fixtures in the packages `token`, `lifecycle`, `internal`, `auth`, `dpop`, `logout` and `pending` under
+`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/`, except the parts named next, and the production classes they target. Also
+`RefreshPathCoverageGuardTest`, `TokenDispatcher`, `UserInfoDispatcher`, the coverage gate in `token-sheriff-client/pom.xml`, ADR-0003, and the
+coverage sections of `test-strategy.adoc` and `test-impl-mapping.adoc`.
+
+*Read in part:* `RawHttpServer` and `RawHttpServerTest` (the last third of each), `ClientLogMessages` (names only). Tests of the session, BFF and
+integration-test modules were searched, not read, to see whether they close a gap.
+
+*Not run:* tests that need a booted Quarkus, Docker or Keycloak. The JaCoCo gate itself was not run, because it needs Maven.
+
+*Probes:*
+
+* Changed copies of production classes, placed in front of the compiled classes with the review's test runner. With the unchanged classes, all 430 tests of the packages `token` and `lifecycle`, of the PEM
+  loader and of the pending-login store pass. With the changes named in the findings, the 247 tests of `token` and `lifecycle` give one failure, in `TokenLifecycleManagerFamilyEvictionTest`; it belongs to a further change (the token family is not
+  removed when a session is cleared), which the tests therefore do detect. A `take` that ignores who removed the entry is detected by 8 failures in `InMemoryPendingAuthorizationStoreConcurrencyTest`.
+* The same method for 18 classes of `auth`, `dpop`, `internal`, `token` and `lifecycle`, see TL-2, TL-3, TL-5, TL-9, TL-10 and TL-15. A run that was killed by the time limit of the shared machine was not counted.
+* The same method for 19 classes of `flow`, `hardening` and `discovery` that mention client authentication, DPoP or userinfo (425 tests pass with and without the changes).
+* The same method for ten classes of `token-sheriff-session` (145 tests pass with and without the changes to `StoredToken` and `TokenLifecycleManager`) and six classes of `token-sheriff-bff-quarkus` (75 tests, same result).
+* A second change set for TL-8, run on 15 client and ten session classes.
+* A program that repeats the body of `TokenStoreTest.shouldNotResurrectSessionUnderConcurrentRefreshAndLogout` with a store whose `update` is not atomic.
+* A program that repeats the body of `RefreshConcurrencyTest` with and without the lock of `RefreshTokenFamily`.
+* A sample of 200,000 values of `Generators.nonBlankStrings()`. All of them are printable and accepted by `HttpRequest` as a header value, about 2 % have a space
+  at an end. The tests that use them as a token do not compare the value, so this makes no test unstable.
+
+==== Security branches per production package
+
+"Not covered" means that no unit test fails when the branch is changed. A finding id in brackets gives the evidence.
+
+[cols="1,4,4"]
+|===
+|Package |Covered |Not covered
+
+|`token`
+|Rotation, reuse and revocation of the family; history bound at and past the limit; quarantine after a refused identity, a refused ID token and a failed save; one
+redemption for concurrent callers; nonce, issuer and signature of the ID token; `at_hash` with SHA-256, SHA-384 and SHA-512; `sub` of userinfo missing or different; signed
+userinfo without a validator.
+|Session bound, refresh without a subject; first binding of an unbound session (TL-1). Scheme and `ath` of a DPoP userinfo request (TL-2). Status check of
+userinfo (TL-5). `at_hash` with an independent expected value (TL-13).
+
+|`lifecycle`
+|Compare-and-set against the presented token; family eviction; sender-constraint downgrade and re-binding; expiry at the boundary; no return of a removed session in sequence; store
+failures reach the caller; revocation request with hint and client authentication (`RevocationClient` alone); failed revocation during a teardown.
+|Hint and endpoint that the manager passes (TL-6). Failed revocation of an orphaned successor (TL-7). Leader that ends with an `Error` (TL-12). Provider without a
+revocation endpoint (TL-8). Lock around the family map (TL-11). Atomic update against a logout, in some runs (TL-3).
+
+|`internal`
+|Egress refusal without contact, cleartext refusal, untrusted certificate, host name mismatch, size bound, malformed framing, cancelled and interrupted exchange, origin mapping,
+line breaks in header values.
+|Reason of the refusal in two TLS tests (TL-14). Client-side trust of a configured `SSLContext` on a real connection, in unit tests (TL-14).
+
+|`auth`
+|Signature of all nine algorithms; form and header placement of the secret; ranking of the methods; no fallback to a weaker method; PEM refusal reasons, size bound, key mismatch,
+off-curve key; no path or key content in messages.
+|Lifetime, issue time and `jti` of the assertion, refusal of `EdDSA`, escaping of the client id (TL-9). Encoding of id and secret in the `Basic` header (TL-10). Blank line and empty body in a
+PEM block (TL-15).
+
+|`dpop`
+|Signature of all six algorithms; public members of the embedded key; `jkt`; repeated `jti` and its window; `ath`, `htm` and `htu` of a proof; nonce on a token request; line break in a nonce.
+|Value of `iat`; escaping of a server nonce; nonce on a resource request; concurrent use (TL-9, TL-11).
+
+|`logout`
+|Every refusal reason of a logout token; selection by `sid` and by `sub`; order of the two revocations; failed revocation keeps the logout going; exact match of the redirect address, also for
+normalised variants; `state` missing, different, normalised.
+|None found. The attack corpus adds no evidence (TL-16).
+
+|`pending`
+|Binding, expiry one millisecond before and after, single use, eviction of the own oldest entry, refusal at the total bound, clock overflow, concurrent start and take.
+|Slot that is lost when storing fails (tracked: PLAN-21 item 7 (e)).
+|===
+
+[#TL-1]
+=== TL-1: Two rules of the refresh identity binding have no test
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/StoredToken.java:174-197`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/lifecycle/StoredTokenTest.java:113-195`
+|Status |new
+|===
+
+A session stores the subject it belongs to. A refresh that names another subject is refused. That rule is well tested. Two other rules of
+the same control are documented and implemented, but no test fails when they are removed:
+
+* *A refresh without a subject.* "A bound session refuses a refresh that names no principal" (`StoredToken.java:190-191`). The change
+  `refreshedSubject == null || MessageDigest.isEqual(...)`, which accepts such a refresh, survives.
+* *The first binding.* An unbound session takes the subject of the first refresh that names one (`StoredToken.java:184`,
+  `token-handling.adoc:345-346`). A change that never takes it survives. The session then stays unbound, and every later subject is accepted.
+
+Both changes together pass all 247 tests of the packages `token` and `lifecycle` (apart from the unrelated failure named under Coverage) and 145 tests in ten classes of `token-sheriff-session`, among them the four refresh test classes. They also pass 75 tests in six classes of the BFF extension that cover refresh, the session gate and the producer.
+
+`StoredTokenTest` passes `null` as subject in every case. A search for `.subject()`, for subject-less tokens and for `claimSubOptional` in the client, session, BFF and
+integration tests found no case for either rule at the session. `RefreshResultVerifierAdversarialTest` tests a token without a subject, but only for the public
+verifier. `TokenLifecycleManager` calls that verifier without a bound subject, so the check in `StoredToken` is the only one on its path. The session module has a second guard for a returned ID token without `sub` (`SessionRefreshCoordinatorTest.java:268-299`). It does not help when the provider returns no new ID token. The threat model row
+T-REFRESH-IDENTITY (`doc/client/threat-model.adoc:517`) reads as if this case were covered.
+
+Failure scenario: a later change relaxes the null handling. An issuer that is configured with `claimSubOptional`, or a gateway that
+calls `applyRefresh` without the subject, then replaces the tokens of a bound session with tokens of an unknown principal. The build stays green.
+
+*Recommendation:* Add three cases to `StoredTokenTest`: bound and absent is refused, unbound and present is bound afterwards, unbound and absent stays unbound. Add one
+wired case with a token without `sub` for a bound session.
+
+[#TL-2]
+=== TL-2: No test checks that a DPoP userinfo request carries the DPoP scheme and the token hash
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoClient.java:239-248`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/internal/BackChannelOriginRoutingTest.java:233-244`, `doc/client/specification/test-strategy.adoc` (row CLIENT-11)
+|Status |new
+|===
+
+For a sender-constrained token, `UserInfoClient` must send `Authorization: DPoP` and a proof whose `ath` claim is the hash of the access token
+(RFC 9449 section 7.1 and section 4.3). The test strategy says that a `DPoP` header "with `ath` on resource requests" reaches the recorded userinfo request.
+
+The only test that fetches userinfo with a constraint is `BackChannelOriginRoutingTest.shouldUseBackChannelUrlAsDpopHtuForUserInfoRequest`. It checks that the proof exists and that its `htu` is
+right. It does not look at `ath` and not at the `Authorization` header. All calls in `UserInfoClientTest` pass no constraint. The integration tests `UserInfoSpecIT` and `FullFlowE2EIT` do not use
+`UserInfoClient`; they send the request with a plain JDK client. `SenderConstraintTest` checks `ath` and the scheme name, but only on the constraint itself.
+
+A changed `UserInfoClient` that always sends the scheme `Bearer` and builds the proof without `ath` passes `UserInfoClientTest`, `UserInfoClientMalformedResponseTest`, `BackChannelOriginRoutingTest` and
+`BackChannelEgressPolicyTest`. The unchanged class passes them too. No other test of the repository calls `UserInfoClient` with a constraint.
+
+Failure scenario: a refactoring sends the bound token as `Bearer`, or without the hash. A strict provider then refuses every userinfo call. A lenient provider accepts it. The key binding of the token itself is not weakened, because the provider enforces it and not the client. That is why this is minor. No main code of this repository calls `UserInfoClient` with a constraint; only integrators do.
+
+*Recommendation:* Extend the routing test, or add one to `UserInfoClientTest`: the header starts with `DPoP `, and `ath` equals a hash that the test computes. Correct the row in the
+test strategy until then.
+
+[#TL-3]
+=== TL-3: The test that a logout wins against a running refresh finds the defect by chance only
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (mutant), high (probe)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/lifecycle/TokenStoreTest.java:234-275`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/InMemoryTokenStore.java:55-62`
+|Status |new
+|===
+
+A refresh result that arrives after a logout must not bring the session back. The store guarantees this with one atomic `update`. `TokenStoreTest.shouldNotResurrectSessionUnderConcurrentRefreshAndLogout` starts a refresh and a logout at the
+same time, 500 times. Its comment says that "the interleaving is genuinely exercised".
+
+With an `update` that first reads and then writes, on a plain `HashMap`, `TokenStoreTest` and `StorageIsolationTest` still passed in the run that was made. A probe repeated the test body with the changed `update` alone. The result varies between probes, and the cause of the difference was not examined. In the first probe 0 of 4 fresh JVMs and 19 of 30 warm runs found the defect. In a second probe with the same change 10 of 10 fresh JVMs and 30 of 40 warm runs found it. The unchanged class never failed. The
+barrier releases both threads together, but the window between read and write is a few instructions long, so the threads do not always meet in it.
+
+Failure scenario: someone replaces the atomic call in the store, or writes a store after this pattern. The build can be green, and a logged-out session can come back with a live token.
+
+*Recommendation:* Make the overlap certain: call `update` with a function that starts the `remove` in another thread and waits until that thread is blocked or done, then checks the final state. Keep the loop as an addition.
+
+[#TL-4]
+=== TL-4: The refresh-path coverage gate leaves out the class that makes the refresh decisions
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (trace)
+|Location |`token-sheriff-client/pom.xml:241-396`, `doc/developer/test-impl-mapping.adoc:811-820`, `doc/adr/0003-Scope_refresh-path_coverage_gates_by_class_granularity_not_module-wide_threshold.adoc`
+|Status |new
+|===
+
+All fifteen entries of the gate match a class today, and `RefreshPathCoverageGuardTest` fails when one stops matching. That part is sound. ADR-0003 and the mapping document say that the list holds the classes that "own the refresh path". It does not hold these:
+
+* `lifecycle.TokenLifecycleManager`, 1,565 lines. It decides on single flight, compare-and-set, quarantine, revocation and teardown.
+* `lifecycle.StoredToken`, which holds the subject and sender-constraint binding of a refresh.
+* `lifecycle.RevocationClient` and `token.IdTokenValidationBridge`.
+
+The build file explains why `TokenErrorResponse` is not listed: it would pull `TokenLifecycleManager` in as a "side effect". It names the manager as one of three large classes that this entry would pull in, and gives no other reason for leaving it out. The guard test cannot see it either, because no entry starts with the word "Token".
+
+Nested classes count as classes of their own, which `token-sheriff-session/pom.xml` explains and respects. The client list names none, so the logic in `RefreshDisposition.WriteOutcome` has no floor.
+
+A coverage floor also cannot see a weak assertion. TL-1, TL-6, TL-7 and TL-12 concern lines that a test may well execute. `AGENTS.md:196` still names five classes (reported as CL-21 and BT-21).
+
+Failure scenario: someone deletes the tests of the quarantine. The gate stays green, because the class that lost its tests is not measured.
+
+*Recommendation:* Add `TokenLifecycleManager`, `StoredToken`, `RevocationClient` and `RefreshDisposition.WriteOutcome` to the list with the negative control the file demands, or state in ADR-0003 that the manager is not covered and why. `RefreshPathCoverageGuardTest` must change in the same step: it reads top-level classes only, so it refuses the nested class, and an entry that starts with `Token` makes it demand `flow.TokenEndpointClient`, `token.TokenResponse`, `token.TokenErrorResponse` and `token.TokenValidationBridge` as well.
+
+[#TL-5]
+=== TL-5: The 401 test of the userinfo client passes without the status check
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/token/UserInfoClientTest.java:117-126`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoClient.java:190-193`
+|Status |new
+|===
+
+`shouldRejectUnauthorized` lets the mock answer 401 with an empty body and expects any `TransportException`. An empty body raises the same type
+later, as "Empty userinfo endpoint response". The status check can be removed and the test stays green, together with all other tests of the packages `token` and `lifecycle`.
+
+Failure scenario: without the check, an error answer that holds a JSON object with a `sub` member is accepted as userinfo.
+
+*Recommendation:* Let the mock answer 401 and 500 with a complete userinfo document, and compare the message with the status text.
+
+[#TL-6]
+=== TL-6: The revocation doubles ignore the hint, the endpoint and the client authentication
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/token/RefreshTestSupport.java:136-214`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManagerApplyRefreshTest.java:303-316`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/token/RefreshSessionRemovedCleanupTest.java:242-256`, `token-sheriff-session/src/test/java/de/cuioss/sheriff/token/session/SessionRefreshDispositionTest.java:460-474`
+|Status |new
+|===
+
+`TokenLifecycleManager` revokes tokens at two places (`TokenLifecycleManager.java:1220` and `:1414`). Every double that the unit tests hand to it overrides `revoke` and records
+the token only. With the hint changed to `null` at one place and to `access_token` at the other, the tests of the packages `token` and `lifecycle` and ten classes of the session module pass. RFC 7009 lets a server
+search all token types when a hint is wrong, so the effect is small with such a server. A wrong endpoint or a missing client authentication would stay unseen in the same way.
+
+`RefreshLifecycleSpecIT` records the hint against Keycloak, but it runs only with the container stack. Its reuse case does not assert that the two revocations succeeded (`recordedFailureCount()` is checked in the failure case only), so a wrong endpoint would stay unseen there too.
+
+*Recommendation:* Record all four arguments in the shared double and check them in one reuse case and one orphaned-successor case. Assert a failure count of 0 in the reuse case of `RefreshLifecycleSpecIT`.
+
+[#TL-7]
+=== TL-7: No test covers a failed revocation of an orphaned successor
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java:1212-1228`
+|Status |new
+|===
+
+When a user logs in again while a refresh runs, the refresh yields to the newer grant and revokes its own, now useless, refresh token. If that revocation fails, the caller must
+still get the newer grant. The code catches the `TransportException` for this. A version that throws it again survives all tests of the packages `token` and `lifecycle`.
+`ThrowingRevocationClient` is used for the teardown paths only.
+
+Failure scenario: a change drops the catch. A short outage of the revocation endpoint then turns a good refresh into an error for a session that is valid.
+
+*Recommendation:* Repeat the case at `RefreshFamilyReseedTest.java:174` ("Should yield an in-flight refresh to a re-login and revoke the orphaned successor") with the throwing double, and expect the newer grant.
+
+[#TL-8]
+=== TL-8: No test runs a refresh against a provider without a revocation endpoint
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java:1218`, `:1411`
+|Status |new
+|===
+
+The revocation endpoint is optional in the provider metadata. Without it, the manager must skip the revocation, clear the session and hand the original refusal to the caller. The metadata of all client refresh tests holds an endpoint
+(`RefreshTestSupport.java:107`, `TokenLifecycleManagerApplyRefreshTest.java:246`). A manager that throws when the endpoint is missing passes 15 refresh and rotation classes of the client (130 tests) and ten classes of the session module (145 tests).
+
+Failure scenario: a change breaks this branch. With such a provider, a reuse of a refresh token or a refused identity then ends in an unrelated exception, and the caller cannot tell what happened.
+
+*Recommendation:* Add one reuse case and one orphaned-successor case with metadata that names no revocation endpoint.
+
+[#TL-9]
+=== TL-9: Claims of the client assertion and of the DPoP proof are checked for presence only
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/auth/PrivateKeyJwtAuthTest.java:115-139`, `:214-225`, `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/dpop/DpopProofGeneratorTest.java:103-130`
+|Status |new
+|Found again by |xref:code-review-client.adoc#CL-16[CL-16]
+|===
+
+The signatures are verified by independent code. The claims are not. These changes, applied together, pass `PrivateKeyJwtAuthTest`, `ClientAuthenticationSelectorTest`, `DpopProofGeneratorTest`, `DpopProofGeneratorJktGoldenTest`, `SenderConstraintTest` and
+19 classes of the packages `flow`, `hardening` and `discovery` that use client authentication, DPoP or userinfo:
+
+* A `private_key_jwt` assertion that is valid for ten years, although the class promises a short lifetime, or one with the same `jti` each time. The test looks for the texts `"exp":` and `"jti":"`.
+* A DPoP proof with `iat` 0. The test looks for the text `"iat":`.
+* A server nonce that is written into the signed proof without JSON escaping. A provider could then add claims with a quotation mark. `SenderConstraint` refuses line breaks and `NUL` in a nonce, but not quotation marks, so the
+  escaping in `DpopProofGenerator.java:297` is the only guard.
+* A client id with a quotation mark that is written into the assertion without escaping. The tests use letters only.
+* A proof for a resource request that drops the server nonce (`SenderConstraint.java:141`). Only the token request is tested with a nonce.
+* `EdDSA` as assertion algorithm, when the filter in `requireSupportedAlgorithm` is lost (`PrivateKeyJwtAuth.java:158`). The Javadoc says that the class deliberately does not offer it, but the refusal test uses `HS256`, which the algorithm catalog refuses anyway.
+
+`RefreshClientAuthSpecIT` sends real assertions to Keycloak, and `DpopBackChannelOriginSpecIT` sends real proofs, so a grossly wrong `iat` would probably be seen there. Whether Keycloak refuses a very long lifetime was not checked. A missing escape cannot be seen there. CL-16 reports the lifetime and the `jti` from the production side.
+
+*Recommendation:* Parse the payload in both tests. Check `iat` against the clock, `exp - iat` as 60 seconds and two different `jti` values. Add one value with a quotation mark and a backslash for client id, key id and nonce. Use
+`EdDSA` beside `HS256` in the refusal test.
+
+[#TL-10]
+=== TL-10: The encoding of `client_secret_basic` is tested with letters only
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/auth/ClientSecretAuthTest.java:90-111`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/auth/ClientSecretBasicAuth.java:57-58`
+|Status |new
+|Found again by |xref:code-review-client.adoc#CL-16[CL-16]
+|===
+
+RFC 6749 section 2.3.1 demands form encoding of client id and secret before Base64. The test generates both with `letterStrings`. Letters do not change under the encoding, so the test passes without it. With the encoding removed, `ClientSecretAuthTest`, `ClientAuthenticationSelectorTest` and the 19 classes named in TL-9 pass.
+
+Failure scenario: without the encoding, a colon in the client id moves the border between id and secret, and a percent sign or an umlaut gives a wrong secret. The login fails for such
+clients only. CL-16 reports the same gap from the production side.
+
+*Recommendation:* Add a fixed case such as id `a:b` and secret `p%+ä` with the expected header written out as a literal.
+
+[#TL-11]
+=== TL-11: Thread safety is promised in more places than it is tested
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant), high (probe) for `RefreshConcurrencyTest`, high (trace) for `StorageIsolationTest`
+|Location |see the list
+|Status |new
+|===
+
+* `lifecycle/TokenLifecycleManager.java:328` wraps the map of token families in `synchronizedMap`, because all sessions share it and even a read changes its order. Without the wrapper, all tests of the packages `token` and
+  `lifecycle` pass. No test uses one manager for several sessions at the same time.
+* `dpop/DpopProofGenerator.java:76` says "Instances are safe for concurrent use". Without the wrapper at line 123, the test classes of the generator and of `SenderConstraint` pass; none has a concurrent case.
+* `lifecycle/StorageIsolationTest.java:37-38` promises "concurrent store/retrieve/remove". The body of `shouldRemainConsistentUnderConcurrency` (lines 66-94) runs `store` only. The results of the submitted tasks are not read, so an
+  exception in a task shows up only through a missing entry.
+* `token/RefreshConcurrencyTest.java:50-88` does find a missing lock in most runs, not in all. In a probe that repeats its body without the lock, 218 of 300 runs failed in a warm JVM, and 12 of 12 in a fresh one. The combined mutant
+  run of this review had no lock either, and the test passed.
+
+Paths are relative to the package `de.cuioss.sheriff.token.client` in the main or test tree.
+
+*Recommendation:* Repeat the body of `RefreshConcurrencyTest` some 20 times with fresh families. Add one test with many sessions on one manager and a small family bound, and one with several threads on one proof generator. Let
+`StorageIsolationTest` read its futures and do what its comment says.
+
+[#TL-12]
+=== TL-12: No test covers a refresh whose leading caller fails with an `Error`
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java:850-858`
+|Status |tracked: PLAN-21 item 5 (f)
+|===
+
+Callers that joined a running refresh wait for its result without a time limit. If the leading caller ends with an `Error`, a `finally` block completes the result with an exception. With that line removed, all tests of the packages `token` and
+`lifecycle` pass, and joined callers would wait for good.
+
+*Recommendation:* As planned. The hook `onSingleFlightJoin` makes the test free of timing.
+
+[#TL-13]
+=== TL-13: The `at_hash` tests compute the expected value with a copy of the production rule
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/token/IdTokenValidationBridgeTest.java:266-303`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/IdTokenValidationBridge.java:132-165`
+|Status |new
+|===
+
+The helper `atHash` of the test reads the algorithm from the raw header with a regular expression and picks the digest from the end of its name. The production code does the same. A wrong rule is therefore wrong on both
+sides, and the test passes. This is not a theory: for `EdDSA` the shared rule picks SHA-256, which CL-3 reports as a production defect.
+
+*Recommendation:* Use fixed pairs of access token and `at_hash` that were computed outside this code, one for each digest, and one for `EdDSA`.
+
+[#TL-14]
+=== TL-14: Two TLS refusal tests do not check why the call failed
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/internal/BackChannelHostnameVerificationTest.java` (`shouldRefuseSanMismatchByDefault`), `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/WiredFlowHttpsTest.java:169-189`
+|Status |new
+|===
+
+Host name verification and untrusted certificates are tested over a real TLS connection, which is good. The default case, a certificate for another host name, expects only a `TransportException` and no recorded call. A timeout gives the same
+result. The neighbouring test in the same class says so in a comment and therefore checks the cause text for the certificate failure. The positive control turns a timeout into "no verdict", so on a slow machine the pair can end green without having
+tested host names at all. `WiredFlowHttpsTest.shouldRefuseExchangeWhenTlsMaterialMismatched` has the same weak check.
+
+`DiscoveryAdversarialTest` and `CachingDiscoveryResolverAdversarialTest` connect through a configured `SSLContext` that trusts the certificate of the mock server. A connection that such a context must refuse is tested nowhere. `test-strategy.adoc` (row CLIENT-15) says that no fixture exists for the integration level, but
+the integration tests already use a context that validates the chain (`RefreshEngineSupport.java:250`).
+
+*Recommendation:* Check the cause for the host name message in the default case and for the chain message in the other. Add one refusal with a configured `SSLContext` that trusts another certificate.
+
+[#TL-15]
+=== TL-15: Two documented PEM refusals have no case
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/auth/PemKeyPairLoader.java:447-449`, `:484-486`
+|Status |new
+|===
+
+The reason `INVALID_BASE64` is documented for a body "that is empty, carries a blank line or is not valid base64". The tests have a case for invalid characters only. With both checks removed, all tests of the three loader classes pass. A blank line is then accepted, and an empty body reaches the key decoder, which can only refuse it for another reason.
+
+*Recommendation:* Add the two inputs to the table in `PemKeyPairLoaderContentTest`.
+
+[#TL-16]
+=== TL-16: Hundreds of attack strings test an exact set lookup of the logout redirect
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/logout/PostLogoutRedirectAttackDatabaseTest.java:73-82`
+|Status |new
+|===
+
+`PostLogoutRedirectValidator` looks an address up in a set. The corpus strings have nothing in common with the registered address, so they would also be refused by a prefix match or a match that ignores case. The count of green cases suggests more than they show. The
+real evidence is in `LogoutOpenRedirectTest` and in `EndSessionFlowTest.shouldRefuseRedirectNormalizationVariant`. The test accepts any `RuntimeException`, and its comment names `IllegalStateException` for an unregistered address, while the code throws
+`ClientProtocolException`, which is not a subtype.
+
+*Recommendation:* Append or embed the corpus strings to the registered address, or remove the class. Expect the exact exception type.
+
+[#TL-17]
+=== TL-17: One single-flight test still uses the pattern that the production Javadoc calls flaky
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/token/RefreshAdversarialTest.java:216-262`
+|Status |new
+|===
+
+`shouldNotMisclassifyBenignRaceAsReuse` counts a caller as started before it calls `refresh`. The token endpoint answers when all callers have started. A caller that is paused between the two steps can arrive after the first refresh has ended. It then starts a second
+one, and the test fails with two calls instead of one. The Javadoc of `TokenLifecycleManager.onSingleFlightJoin` (lines 861-887) describes this window and offers a hook that closes it. The other single-flight tests use the hook. The test cannot pass wrongly; it can fail without a defect.
+
+*Recommendation:* Use the join hook here too.
+
+[#TL-18]
+=== TL-18: No test compares two identities that differ only in upper and lower case
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |missing test
+|Confidence |high (mutant)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackHandler.java:96-97`; `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/IdTokenValidationBridge.java:200-201`; `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/SubBindingValidator.java:65-66`; `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/StoredToken.java:194-196`; `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshResultVerifier.java:158`, `:169-170`; `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpResultVerifier.java:438-439`; `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:426`
+|Status |new, found by the adversarial verification
+|===
+
+The client compares `state`, `nonce`, `sub` and the key thumbprint `jkt` exactly, and that is right. OpenID Connect Core section 2 calls `sub` a case-sensitive string, and `state`, `nonce` and `jkt` are Base64 text in which the case is part of the value.
+
+No test changes only the case of a letter or adds a space. Two tests append a letter to the right value (`CallbackHandlerTest.java:173-179` for `state`, `SubBindingValidatorTest.java:76-83` for `sub`); the others use a completely different value. A changed client that ignores the case in all seven classes, and in most of them also spaces at both ends, passes 2,713 tests of the client module, 572 of the session module and 582 of the BFF extension.
+
+Failure scenario: a later change replaces one of these comparisons by a tolerant one, for example to work around a provider that changes the case of a subject. At a provider that has both `alice` and `Alice`, a refresh or a userinfo answer for one of them is then accepted in the session of the other. The build stays green.
+
+*Recommendation:* Add one near miss to each mismatch test: the right value with the case of one letter changed, and the right value with a space at the end.
