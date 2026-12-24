@@ -270,8 +270,9 @@ public class AuthorizationCodeFlow {
      * @param clientAuthentication the client authentication to present at the PAR endpoint; must not be
      *                             {@code null}
      * @param options              the per-call options; must not be {@code null}
-     * @param beforePush           receives the flow context once, after every check of the metadata and
-     *                             before the request is sent; must not be {@code null}
+     * @param beforePush           receives the flow context once, after the checks named below as raised before
+     *                             it and before the request is sent. The PAR endpoint's own address is checked
+     *                             when the request is sent; must not be {@code null}
      * @return the authorization redirect, whose flow context is the one {@code beforePush} received
      * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
      *                                  {@code http} and the configuration does not allow insecure http

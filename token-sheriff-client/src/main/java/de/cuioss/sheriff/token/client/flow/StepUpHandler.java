@@ -168,7 +168,9 @@ public class StepUpHandler {
      * @param challenge            the parsed step-up challenge; must not be {@code null}
      * @param parClient            the client the request is pushed with; must not be {@code null}. It holds the
      *                             connections to the authorization server, so a caller creates it once and
-     *                             passes the same one for every step-up
+     *                             passes the same one for every step-up. Build it from {@code configuration}:
+     *                             its trust material and egress policy decide where the request may go, and
+     *                             the handler does not compare the two
      * @param clientAuthentication the client authentication to present at the PAR endpoint; must not be
      *                             {@code null}
      * @param options              the per-call options; must not be {@code null}

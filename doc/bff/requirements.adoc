@@ -193,7 +193,8 @@ path is protected by an HTTP permission or the endpoint by an annotation (`@Auth
 The extension's own paths are exempt: the session-info path never records an access and is never
 redirected, and the flow endpoints authenticate nothing through the filter. A permission the application
 sets on a wider path, such as `/*`, MUST NOT close them: the extension permits each of its exact paths, for the
-methods its endpoint answers. A request for another method on such a path is refused. The path
+methods its endpoint answers. A request for another method on such a path MUST need an identity, and a permission
+the application sets on the same exact path MUST stay in force. The path
 of a feature that is switched off is the application's own: it is not permitted, the filter authenticates its
 requests and the anti-CSRF check covers it.
 

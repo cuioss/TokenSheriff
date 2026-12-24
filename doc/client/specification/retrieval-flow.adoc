@@ -125,7 +125,9 @@ that handles `ClientProtocolException` handles this refusal as well, and an HTTP
 RFC 9457 status as every other protocol refusal. Only a caller that needs to tell the missing PAR endpoint
 apart from the other protocol refusals handles the subtype.
 The overload with a fourth argument, `authorizePushed(metadata, clientAuthentication, options, beforePush)`,
-hands the flow context to the caller after every check and before the request is sent. A caller that stores the
+hands the flow context to the caller before the request is sent, and after the checks of the redirect URI, the
+resources, the authorization endpoint, PKCE and the presence of the PAR endpoint. The address of the PAR endpoint is
+checked when the request is sent, so the caller gives the place back when the push fails. A caller that stores the
 context there takes its place in the pending-login store first, so a login the store refuses costs the AS no
 authenticated request.
 The plain `authorize` entry points build the authorization URL with the parameters above on the

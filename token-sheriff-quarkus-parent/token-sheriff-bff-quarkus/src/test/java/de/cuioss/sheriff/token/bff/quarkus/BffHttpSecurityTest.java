@@ -25,6 +25,7 @@ import io.quarkus.security.identity.request.AuthenticationRequest;
 import io.quarkus.security.identity.request.TokenAuthenticationRequest;
 import io.quarkus.security.identity.request.UsernamePasswordAuthenticationRequest;
 import io.quarkus.vertx.http.runtime.security.HttpAuthenticationMechanism;
+import io.quarkus.vertx.http.runtime.security.HttpSecurityPolicy;
 import io.quarkus.vertx.http.security.HttpSecurity;
 import io.smallrye.mutiny.Uni;
 import org.eclipse.microprofile.config.Config;
@@ -59,8 +60,8 @@ class BffHttpSecurityTest {
             Object argument = arguments == null ? "" : arguments[0];
             calls.add((method.getName() + " " + (argument instanceof String[] values
                     ? String.join(",", values)
-                    : argument instanceof HttpAuthenticationMechanism ? argument.getClass().getSimpleName() : argument))
-                    .strip());
+                    : argument instanceof HttpAuthenticationMechanism || argument instanceof HttpSecurityPolicy
+                    ? argument.getClass().getSimpleName() : argument)).strip());
             return method.getReturnType().isInterface() ? recording(method.getReturnType()) : null;
         };
         return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, recorder);
@@ -101,10 +102,9 @@ class BffHttpSecurityTest {
         assertAll(
                 () -> assertEquals(List.of(
                         "path auth/login,auth/login/return,auth/callback,auth/session,auth/step-up,auth/step-up/return",
-                        "methods GET", "permit",
-                        "path auth/logout,auth/backchannel-logout", "permit"), all),
+                        "policy GetOnlyPolicy", "path auth/logout,auth/backchannel-logout", "permit"), all),
                 () -> assertEquals(List.of("path auth/login,auth/login/return,auth/callback,auth/session",
-                        "methods GET", "permit", "path auth/logout", "permit"), core,
+                        "policy GetOnlyPolicy", "path auth/logout", "permit"), core,
                         "the path of a switched-off feature is the application's"));
     }
 

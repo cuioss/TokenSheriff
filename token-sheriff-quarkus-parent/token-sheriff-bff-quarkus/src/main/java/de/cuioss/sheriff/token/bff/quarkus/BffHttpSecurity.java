@@ -18,9 +18,14 @@ package de.cuioss.sheriff.token.bff.quarkus;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffConfigMapper;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings;
 import io.quarkus.security.identity.IdentityProvider;
+import io.quarkus.security.identity.SecurityIdentity;
 import io.quarkus.security.identity.request.UsernamePasswordAuthenticationRequest;
 import io.quarkus.vertx.http.runtime.security.HttpAuthenticationMechanism;
+import io.quarkus.vertx.http.runtime.security.HttpSecurityPolicy;
 import io.quarkus.vertx.http.security.HttpSecurity;
+import io.smallrye.mutiny.Uni;
+import io.vertx.core.http.HttpMethod;
+import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Any;
@@ -37,8 +42,8 @@ import java.util.List;
  * path: with an {@code authenticated} permission on every path, the login start would otherwise redirect to
  * itself. Quarkus applies the permission of the most specific path, so these exact paths take precedence over
  * a wildcard, and a permission the application sets on the same exact path is applied as well. Each endpoint
- * decides about its request itself. A path is opened for the methods its endpoint answers: Quarkus refuses a
- * request for another method there, so nothing the application serves at that path escapes its own wildcard.
+ * decides about its request itself. A path is opened for the methods its endpoint answers: a request for another
+ * method there needs an identity, so nothing the application serves at that path escapes its own wildcard.
  * Nothing is opened for a feature that is switched off: its path is the
  * application's.
  *
@@ -84,7 +89,9 @@ public class BffHttpSecurity {
     void configure(@Observes HttpSecurity security) {
         if (BffConfigMapper.isEnabled(config)) {
             BffSettings.Paths paths = settings.get().paths();
-            security.path(relativeToRootPath(paths.servedForGet())).methods("GET").permit();
+            // Not methods("GET").permit(): a permission with a method displaces one without on the same path, so
+            // the application's own deny on it would no longer apply.
+            security.path(relativeToRootPath(paths.servedForGet())).policy(new GetOnlyPolicy());
             security.path(relativeToRootPath(paths.servedForEveryMethod())).permit();
         } else if (quarkusWouldEnableBasic()) {
             security.mechanism(new ImplicitBasicMechanism());
@@ -101,5 +108,17 @@ public class BffHttpSecurity {
                 && mechanisms.stream().findAny().isEmpty()
                 && identityProviders.stream()
                 .anyMatch(provider -> UsernamePasswordAuthenticationRequest.class.equals(provider.getRequestType()));
+    }
+
+    /** Permits a {@code GET}, and a request for another method only with an identity. */
+    static final class GetOnlyPolicy implements HttpSecurityPolicy {
+
+        @Override
+        public Uni<CheckResult> checkPermission(RoutingContext request, Uni<SecurityIdentity> identity,
+                AuthorizationRequestContext requestContext) {
+            return HttpMethod.GET.equals(request.request().method())
+                    ? CheckResult.permit()
+                    : identity.map(known -> new CheckResult(!known.isAnonymous()));
+        }
     }
 }

@@ -33,6 +33,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -203,11 +204,37 @@ final class BffRoutes {
         context.next();
     }
 
-    /** A header that names the connection's own address cannot be told from one that was applied. */
+    /** A header whose client is the connection's own address cannot be told from one that was applied. */
     private static boolean isNotApplied(HttpServerRequest request, String header, @Nullable String connected) {
         String value = request.getHeader(header);
         return value != null && connected != null && connected.equals(hostAddress(request.remoteAddress()))
-                && !value.contains(connected);
+                && forwardedClient(value).filter(client -> !connected.equals(client)).isPresent();
+    }
+
+    /**
+     * The client a forwarding header names: the first address of {@code X-Forwarded-For}, or the first
+     * {@code for} of {@code Forwarded} (RFC 7239), without quotes, brackets and port. It is only compared.
+     */
+    private static Optional<String> forwardedClient(String value) {
+        String nearestTheClient = value.split(",", 2)[0];
+        boolean pairs = nearestTheClient.indexOf('=') >= 0;
+        return Arrays.stream(nearestTheClient.split(";"))
+                .map(String::strip)
+                .filter(part -> !pairs || part.regionMatches(true, 0, "for=", 0, 4))
+                .map(part -> pairs ? part.substring(4) : part)
+                .map(BffRoutes::withoutPort)
+                .findFirst();
+    }
+
+    private static String withoutPort(String node) {
+        String address = node.replace("\"", "").strip();
+        if (address.startsWith("[")) {
+            int end = address.indexOf(']');
+            return end < 0 ? address : address.substring(1, end);
+        }
+        int colon = address.indexOf(':');
+        // More than one colon is an IPv6 address without a port.
+        return colon < 0 || colon != address.lastIndexOf(':') ? address : address.substring(0, colon);
     }
 
     private static @Nullable String hostAddress(@Nullable SocketAddress address) {

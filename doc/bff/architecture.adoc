@@ -165,9 +165,9 @@ the gate decided — the clearing cookie of a session that is gone — are added
 
 === The refresh coordinator and the metadata
 
-A `SessionRefreshCoordinator` is built for one instance of the identity provider's metadata.
-`SessionRefresher` keeps one coordinator and builds a new one when the discovery cache hands out another
-instance. The old coordinator's memory goes with it: the back-off of a session whose refresh was refused
+A `SessionRefreshCoordinator` is built for one state of the identity provider's metadata.
+`SessionRefresher` keeps one coordinator and builds a new one when the content of the metadata changed; a copy
+with the same content, which the discovery cache hands out, keeps it. The old coordinator's memory goes with it: the back-off of a session whose refresh was refused
 moments ago, and the claims of a refreshed ID token whose record write failed. The session's tokens and
 record are not affected; both live in the session binding. A refresh that runs on the old coordinator
 while it is replaced completes on it. While the metadata cannot be resolved, no token request is sent

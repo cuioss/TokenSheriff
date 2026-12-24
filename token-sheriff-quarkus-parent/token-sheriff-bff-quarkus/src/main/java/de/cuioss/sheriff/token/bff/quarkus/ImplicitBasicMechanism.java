@@ -28,6 +28,7 @@ import io.vertx.ext.web.RoutingContext;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Quarkus's own Basic authentication, with the realm and the priority the application configured. It is handed
@@ -41,14 +42,14 @@ import java.util.Set;
  */
 final class ImplicitBasicMechanism implements HttpAuthenticationMechanism {
 
-    private volatile @Nullable HttpAuthenticationMechanism basic;
+    private final AtomicReference<@Nullable HttpAuthenticationMechanism> built = new AtomicReference<>();
 
     private HttpAuthenticationMechanism basic() {
-        HttpAuthenticationMechanism known = basic;
+        HttpAuthenticationMechanism known = built.get();
         if (known == null) {
             // Two threads may both build one: it holds no state of its own.
             known = HttpSecurityConfiguration.get().getBasicAuthenticationMechanism();
-            basic = known;
+            built.set(known);
         }
         return known;
     }

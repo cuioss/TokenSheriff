@@ -31,6 +31,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.net.URI;
@@ -116,6 +118,35 @@ class BffRoutesUpstreamTest {
 
         client.send(request("/auth/login").header("X-Forwarded-For", "203.0.113.9").build(),
                 HttpResponse.BodyHandlers.discarding());
+
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "TokenSheriffBff-107:");
+    }
+
+    @ParameterizedTest(name = "{0}: {1}")
+    @DisplayName("warns when the header names another client, whatever else it names")
+    @CsvSource(delimiter = '|', value = {
+            "Forwarded | for=203.0.113.9;by=127.0.0.1",
+            "Forwarded | proto=https;For=\"[2001:db8::7]:4711\", for=127.0.0.1",
+            "X-Forwarded-For | 203.0.113.9, 127.0.0.1",
+            "X-Forwarded-For | 127.0.0.11"})
+    void shouldWarnWhenTheClientIsAnother(String header, String value) throws Exception {
+        serve(new BffFixture(), Router.router(vertx), UnaryOperator.identity());
+
+        client.send(request("/auth/login").header(header, value).build(), HttpResponse.BodyHandlers.discarding());
+
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffBff-107:");
+    }
+
+    @ParameterizedTest(name = "{0}: {1}")
+    @DisplayName("does not warn when the header names the address of the connection as the client")
+    @CsvSource(delimiter = '|', value = {
+            "Forwarded | by=203.0.113.9;for=\"127.0.0.1:4711\"",
+            "Forwarded | by=203.0.113.9",
+            "X-Forwarded-For | 127.0.0.1, 203.0.113.9"})
+    void shouldNotWarnWhenTheClientIsTheConnection(String header, String value) throws Exception {
+        serve(new BffFixture(), Router.router(vertx), UnaryOperator.identity());
+
+        client.send(request("/auth/login").header(header, value).build(), HttpResponse.BodyHandlers.discarding());
 
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "TokenSheriffBff-107:");
     }

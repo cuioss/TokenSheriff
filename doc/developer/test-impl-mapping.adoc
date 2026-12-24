@@ -246,7 +246,9 @@ refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthTest`,
 `ResourceIndicatorWireFormatTest`,
 `StepUpChallengeAttackDatabaseTest`, `StepUpChallengeParserTest`, `StepUpChallengeRoundTripTest`,
 `StepUpHandlerOptionsTest`, `StepUpHandlerPushedTest` (pushed step-up initiation, `CLIENT-34`),
-`StepUpHandlerTest`, `StepUpResultVerifierStoredSessionTest` (stored-session verification,
+`StepUpHandlerTest`,
+`StepUpResultVerifierParityTest` (the ID-token path and the stored-session path decide alike; `CLIENT-34`),
+`StepUpResultVerifierStoredSessionTest` (stored-session verification,
 `CLIENT-34`), `StepUpResultVerifierSubjectBindingTest` (subject-bound verification, `CLIENT-34`),
 `StepUpResultVerifierTest` (the `auth_time` freshness bound with and without clock skew, and `auth_time`
 as a NumericDate: an integer, a fraction dropped towards the earlier second also before the epoch, an
@@ -710,7 +712,7 @@ the indexed spelling of a list key and of a single-valued key)
 |===
 
 Fixtures that are not test classes: `BffFixture`, the endpoints over the real session and pending-login
-stores with a scripted engine; `ProducedBff`, every bean wired through the producer's own methods;
+stores with a scripted engine; `PrivateKeyJwtProperties`, the configuration of a `private_key_jwt` client; `ProducedBff`, every bean wired through the producer's own methods;
 `ProviderStub`, an identity provider on the loopback interface that serves the discovery document, a
 token endpoint that refuses every request unless a test gives it a response and, when asked to, a pushed-authorization-request endpoint; `LogoutTokens`, signed logout tokens with the
 handler that accepts them; `DelegatingSessions`, a `SessionCookieBinding` that forwards to another and

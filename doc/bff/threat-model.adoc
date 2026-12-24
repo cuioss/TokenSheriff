@@ -208,8 +208,8 @@ concern a gateway only stay in API Sheriff.
   value for every login start, so each counts as another source.
 | The source key is the address of the connection as the server reports it. A forwarding header never
   becomes the key by the extension's doing; only the server's proxy settings decide whom to trust. A
-  login start that carries such a header the server did not apply, because forwarding is off or the proxy
-  is not trusted, is logged at `WARN`, once
+  login start whose header names another client than the connection, and that the server did not apply because
+  forwarding is off or the proxy is not trusted, is logged at `WARN`, once
   and without the header's value, because behind a proxy every login then counts against one source.
 | xref:requirements.adoc#BFF-8[BFF-8]
 | `BffRoutesLoginTest`, `BffRoutesUpstreamTest`, `BffTrustedProxyBootTest`, `BffUntrustedProxyBootTest`
@@ -292,6 +292,10 @@ concern a gateway only stay in API Sheriff.
   against the proxy's address, so one client can use up the source's share and other users' oldest
   pending logins are evicted. The warning of xref:#T-BFF-SOURCE-SPOOF[T-BFF-SOURCE-SPOOF] names the
   condition; the remedy is the server's proxy configuration.
+* *A failed pushed request can cost an older pending login.* A login start takes its place in the pending-login store
+  before the pushed authorization request is sent, so that a refused start costs the identity provider nothing. A
+  source at its bound gives up its own oldest pending login for that place, and does not get it back when the
+  push then fails. That user starts the login again.
 * *What the extension keeps per session is lost with the process.* That is true of the sessions too, so
   no session survives whose values are missing. A new coordinator after a change of the identity
   provider's metadata forgets a running back-off, which costs at most one more token request per session.

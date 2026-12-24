@@ -168,7 +168,8 @@ StepUpChallenge, ParClient, ClientAuthentication, AuthorizationRequestOptions)` 
 context as `initiate` — the challenge's `acr_values` and `max_age`, PKCE, `state` and `nonce` — but
 pushes the parameters through the PAR client (xref:../requirements.adoc#CLIENT-10[CLIENT-10]) over
 the authenticated back channel, the same push `AuthorizationCodeFlow.authorizePushed` uses. The
-caller passes the `ParClient`: it holds the connections to the authorization server, so one instance serves every
+caller passes the `ParClient`, built from the same configuration, whose trust material and egress policy it applies: it
+holds the connections to the authorization server, so one instance serves every
 step-up. The returned `StepUpRequest` carries a URL with only `client_id` and the issued `request_uri`, so no
 step-up parameter reaches the front channel. When the authorization server advertises no
 `pushed_authorization_request_endpoint` the call is refused with

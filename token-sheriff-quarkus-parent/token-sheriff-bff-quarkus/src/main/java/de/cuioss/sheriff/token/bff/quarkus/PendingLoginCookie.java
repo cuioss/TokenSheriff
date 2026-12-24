@@ -78,8 +78,8 @@ String returnAddress) {
 
     private static final int BINDING_BYTES = 32;
     private static final String SEPARATOR = ".";
-    private static final String FOREIGN = "f";
-    private static final String OWN = "o";
+    private static final String BY_ANOTHER_SITE = "f";
+    private static final String BY_THIS_SITE = "o";
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
 
@@ -153,13 +153,13 @@ String returnAddress) {
             return Optional.empty();
         }
         String origin = value.substring(third + 1, fourth);
-        if (!FOREIGN.equals(origin) && !OWN.equals(origin)) {
+        if (!BY_ANOTHER_SITE.equals(origin) && !BY_THIS_SITE.equals(origin)) {
             return Optional.empty();
         }
         try {
             String returnAddress = new String(DECODER.decode(value.substring(fourth + 1)), StandardCharsets.UTF_8);
             return Optional.of(new PendingLoginCookie(value.substring(0, first), value.substring(first + 1, second),
-                    value.substring(second + 1, third), FOREIGN.equals(origin), carried(returnAddress)));
+                    value.substring(second + 1, third), BY_ANOTHER_SITE.equals(origin), carried(returnAddress)));
         } catch (IllegalArgumentException _) {
             return Optional.empty();
         }
@@ -205,7 +205,7 @@ String returnAddress) {
     }
 
     private String value() {
-        return String.join(SEPARATOR, reference, binding, stateDigest, foreign ? FOREIGN : OWN,
+        return String.join(SEPARATOR, reference, binding, stateDigest, foreign ? BY_ANOTHER_SITE : BY_THIS_SITE,
                 ENCODER.encodeToString(carried(returnAddress).getBytes(StandardCharsets.UTF_8)));
     }
 

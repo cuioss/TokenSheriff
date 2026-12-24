@@ -50,7 +50,10 @@ abstract class WholeApplicationProtectedContract {
                         WholeApplicationProtectedContract.class))
                 .overrideConfigKey(BffRuntimeConfig.BACK_CHANNEL_LOGOUT_ENABLED, "false")
                 .overrideConfigKey("quarkus.http.auth.permission.all.paths", "/*")
-                .overrideConfigKey("quarkus.http.auth.permission.all.policy", "authenticated");
+                .overrideConfigKey("quarkus.http.auth.permission.all.policy", "authenticated")
+                // One of the extension's own paths, closed by the application for every method.
+                .overrideConfigKey("quarkus.http.auth.permission.closed.paths", "auth/login/return")
+                .overrideConfigKey("quarkus.http.auth.permission.closed.policy", "deny");
     }
 
     private int status(String path) throws IOException, InterruptedException {
@@ -89,6 +92,12 @@ abstract class WholeApplicationProtectedContract {
                 () -> assertEquals(401, put, "the application may serve this method itself"),
                 () -> assertEquals(401, delete),
                 () -> assertEquals(405, logout, "the logout endpoint answers every method itself"));
+    }
+
+    @Test
+    @DisplayName("leaves a permission in force that the application sets on one of these exact paths")
+    void shouldKeepThePermissionOnTheSamePath() throws Exception {
+        assertEquals(401, status("auth/login/return"));
     }
 
     @Test

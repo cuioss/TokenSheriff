@@ -36,6 +36,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -141,10 +142,47 @@ class SessionGateRaceTest {
     @Test
     @DisplayName("sends one token request for two requests of a session that overlap")
     void shouldSendOneTokenRequestForOverlappingRequests() throws Exception {
+        AtomicInteger tokenRequests = new AtomicInteger();
+
+        // Due again at once, as with an identity provider that states no expires_in.
+        List<Admission> admissions = overlapping(fixture.login(), tokenRequests, () -> SessionRefreshOutcome.REFRESHED);
+
+        assertEquals(1, tokenRequests.get(), "the second request waits and finds the refresh done");
+        assertEquals(List.of(true, true), admissions.stream().map(Admission::isAdmitted).toList());
+    }
+
+    @Test
+    @DisplayName("clears the cookie of a request that waited for a refresh which found the session gone")
+    void shouldClearCookieOfWaitingRequestWhenGone() throws Exception {
         String cookie = fixture.login();
+
+        List<Admission> admissions = overlapping(cookie, new AtomicInteger(), () -> {
+            fixture.sessions.end(cookie);
+            return SessionRefreshOutcome.GONE;
+        });
+
+        List<String> clearing = fixture.sessions.clearingSetCookieHeaders();
+        assertEquals(List.of(clearing, clearing), admissions.stream().map(Admission::setCookieHeaders).toList());
+    }
+
+    @Test
+    @DisplayName("leaves the cookie of a request that waited for a refresh which found the handle retired")
+    void shouldKeepCookieOfWaitingRequestWhenHandleRetired() throws Exception {
+        String cookie = fixture.login();
+
+        List<Admission> admissions = overlapping(cookie, new AtomicInteger(), () -> {
+            fixture.sessions.end(cookie);
+            return SessionRefreshOutcome.HANDLE_RETIRED;
+        });
+
+        assertEquals(List.of(List.of(), List.of()), admissions.stream().map(Admission::setCookieHeaders).toList());
+    }
+
+    /** Two requests with one cookie, the second made while the first asks for the refresh. */
+    private List<Admission> overlapping(String cookie, AtomicInteger tokenRequests,
+            Supplier<SessionRefreshOutcome> refresh) throws InterruptedException {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger tokenRequests = new AtomicInteger();
         SessionGate gate = new SessionGate(fixture.sessions, _ -> {
             tokenRequests.incrementAndGet();
             entered.countDown();
@@ -153,8 +191,7 @@ class SessionGateRaceTest {
             } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
-            // Due again at once, as with an identity provider that states no expires_in.
-            return SessionRefreshOutcome.REFRESHED;
+            return refresh.get();
         }, fixture.sideTable, false);
         List<Admission> admissions = new CopyOnWriteArrayList<>();
         Thread first = new Thread(() -> admissions.add(gate.admit(cookie)));
@@ -172,9 +209,7 @@ class SessionGateRaceTest {
         release.countDown();
         first.join(10_000);
         second.join(10_000);
-
-        assertEquals(1, tokenRequests.get(), "the second request waits and finds the refresh done");
-        assertEquals(List.of(true, true), admissions.stream().map(Admission::isAdmitted).toList());
+        return admissions;
     }
 
     /** A session of a user of its own: the sessions of one user are bounded. */

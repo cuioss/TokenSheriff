@@ -246,8 +246,9 @@ A request without a live session is challenged by the extension:
 A permission on `/*` is possible: the extension permits its own paths, so a login can still start. It does so for
 the exact path of each endpoint it serves, and Quarkus applies the permission of the most specific path. The paths
 are open for the methods the extension answers, which is `GET` except for the two logout endpoints; a request for another
-method on them is refused, so serve nothing of your own there. A
-permission you set on one of these exact paths applies as well.
+method on them needs an identity, which the extension never gives there, so serve nothing of your own there. A
+permission you set on one of these exact paths applies as well; one with `methods` replaces the extension's for these
+methods.
 
 A REST endpoint can be protected by an annotation (`@Authenticated`, `@RolesAllowed`) instead of a permission. The
 answer without a session is the same, on RESTEasy Classic and on Quarkus REST.
