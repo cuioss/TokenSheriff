@@ -56,7 +56,7 @@ claims did not hold.
 
 ## Queue annotations
 
-- **PLAN-21** is staged and free to start since PLAN-10 landed (2026-12-24, #1042). It is the last plan: it carries every open finding this
+- **PLAN-21** is running since 2026-12-24 (operator), after PLAN-10 landed (#1042). Its spec is not edited while it runs. It is the last plan: it carries every open finding this
   repository owns. Nothing else is staged or running.
 - **Release 0.9.11 is not tagged** (latest tag 0.9.10, checked 2026-12-24). A release cut from `main` now contains Parts A, B and C,
   without the audit and the fixes of PLAN-21. Cutting it is the operator's
