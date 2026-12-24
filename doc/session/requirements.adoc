@@ -465,7 +465,9 @@ of the grant; a bundle that does not carry that ID token is refused.
 The module MUST NOT rely on the consumer's exchange for the tie between the grant and the transaction: it
 compares the ID token's `nonce` with the `nonce` of the transaction's `FlowContext` itself, in constant
 time, and refuses a token without that `nonce` with `ClientProtocolException`. A validated ID token of
-another flow — the session's own login token, for one — is therefore not merged.
+another flow — the session's own login token, for one — is therefore not merged. An ID token with a claim that
+cannot be read into the record is refused with `ClientProtocolException` as well. An `IllegalStateException` of
+`complete` therefore always means that a store of this side failed, never that the provider's answer was refused.
 
 The result MUST be verified through
 `StepUpResultVerifier.verify(challenge, idToken, iss, sub, stepUpStartedAt)` with the session's own `iss`

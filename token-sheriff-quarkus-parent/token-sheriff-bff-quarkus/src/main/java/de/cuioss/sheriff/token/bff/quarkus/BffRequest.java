@@ -58,6 +58,7 @@ public record BffRequest(String method, @Nullable String cookieHeader, @Nullable
     public static final String CSRF_TOKEN = "X-CSRF-Token";
 
     private static final String SAME_ORIGIN = "same-origin";
+    private static final Set<String> OTHER_SITES = Set.of("cross-site", "same-site");
 
     /**
      * @throws NullPointerException if {@code method}, {@code sourceKey}, {@code proof} or {@code mountPoint} is {@code null}
@@ -79,6 +80,18 @@ public record BffRequest(String method, @Nullable String cookieHeader, @Nullable
      */
     public boolean isSameOrigin() {
         return proof.isSameOrigin();
+    }
+
+    /**
+     * Whether the browser says that a page of another origin caused the request: {@code Sec-Fetch-Site:
+     * cross-site}, or {@code same-site}, which a sibling host causes. A request without the header, one of a
+     * browser too old to send it, is not recognised.
+     *
+     * @return {@code true} only when the request names another site
+     */
+    boolean isCausedByOtherSite() {
+        String fetchSite = proof.fetchSite();
+        return fetchSite != null && OTHER_SITES.contains(fetchSite);
     }
 
     /**

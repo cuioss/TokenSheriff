@@ -63,7 +63,7 @@ class BffEndpointPartsTest {
         @ValueSource(strings = {"/", "/app", "/app/inbox?tab=2&x=y#top", "/a/../b", "/%2F%2Fevil.example"})
         @DisplayName("keeps a path of this origin")
         void shouldKeepSameOriginPath(String candidate) {
-            assertEquals(candidate, ReturnAddresses.checked(candidate));
+            assertEquals(candidate, ReturnAddresses.checked(candidate, "/"));
         }
 
         @ParameterizedTest
@@ -72,7 +72,7 @@ class BffEndpointPartsTest {
                 "/a\r\nSet-Cookie: x=1", "/a\u0000", "/caf\u00e9", "javascript:alert(1)", "/a\\b"})
         @DisplayName("replaces everything else by the root path")
         void shouldReplaceForeignAddress(String candidate) {
-            assertEquals("/", ReturnAddresses.checked(candidate));
+            assertEquals("/", ReturnAddresses.checked(candidate, "/"));
         }
 
         @Test
@@ -80,8 +80,8 @@ class BffEndpointPartsTest {
         void shouldBoundLength() {
             String longest = "/" + "a".repeat(ReturnAddresses.MAX_LENGTH - 1);
 
-            assertEquals(longest, ReturnAddresses.checked(longest));
-            assertEquals("/", ReturnAddresses.checked(longest + "a"));
+            assertEquals(longest, ReturnAddresses.checked(longest, "/"));
+            assertEquals("/", ReturnAddresses.checked(longest + "a", "/"));
         }
     }
 
@@ -92,7 +92,7 @@ class BffEndpointPartsTest {
         private static PendingLoginCookie cookie(String state, String returnAddress) {
             return new PendingLoginCookie(Generators.letterStrings(16, 32).next(),
                     PendingLoginCookie.newBinding(new SecureRandom()), PendingLoginCookie.digestOf(state),
-                    returnAddress);
+                    Generators.booleans().next(), returnAddress);
         }
 
         private static String pairOf(String setCookieHeader) {
@@ -104,12 +104,12 @@ class BffEndpointPartsTest {
         @DisplayName("fits exactly when its value is one the reader accepts")
         void shouldFitExactlyWhatIsRead(int over, boolean fits) {
             PendingLoginCookie shortest = new PendingLoginCookie("", PendingLoginCookie.newBinding(new SecureRandom()),
-                    PendingLoginCookie.digestOf("state"), "/app");
+                    PendingLoginCookie.digestOf("state"), false, "/app");
             int fixed = pairOf(shortest.setCookieHeader(Duration.ofMinutes(5))).length()
                     - PendingLoginCookie.NAME.length() - 1;
             PendingLoginCookie cookie = new PendingLoginCookie(
                     "r".repeat(PendingLoginCookie.MAX_VALUE_LENGTH - fixed + over), shortest.binding(),
-                    shortest.stateDigest(), shortest.returnAddress());
+                    shortest.stateDigest(), false, shortest.returnAddress());
 
             Optional<PendingLoginCookie> read = PendingLoginCookie.read(
                     pairOf(cookie.setCookieHeader(Duration.ofMinutes(5))));
@@ -162,14 +162,15 @@ class BffEndpointPartsTest {
         }
 
         @Test
-        @DisplayName("reads a store's reference that holds dots: the three fields after it are counted from the end")
+        @DisplayName("reads a store's reference that holds dots: the four fields after it are counted from the end")
         void shouldReadReferenceWithDots() {
-            PendingLoginCookie read = PendingLoginCookie.read("__Host-sheriff-login=ref.v1.x.b.d.L2FwcA").orElseThrow();
+            PendingLoginCookie read = PendingLoginCookie.read("__Host-sheriff-login=ref.v1.x.b.d.f.L2FwcA").orElseThrow();
 
             assertAll(
                     () -> assertEquals("ref.v1.x", read.reference()),
                     () -> assertEquals("b", read.binding()),
                     () -> assertEquals("d", read.stateDigest()),
+                    () -> assertTrue(read.foreign()),
                     () -> assertEquals("/app", read.returnAddress()));
         }
 
@@ -180,19 +181,20 @@ class BffEndpointPartsTest {
             String overlong = "/" + "a".repeat(ReturnAddresses.MAX_LENGTH);
             String written = pairOf(cookie("s", absolute).setCookieHeader(Duration.ofMinutes(1)));
             String writtenOverlong = pairOf(cookie("s", overlong).setCookieHeader(Duration.ofMinutes(1)));
-            String forgedOverlong = "__Host-sheriff-login=r.b.d." + Base64.getUrlEncoder().withoutPadding()
+            String forgedOverlong = "__Host-sheriff-login=r.b.d.o." + Base64.getUrlEncoder().withoutPadding()
                     .encodeToString(overlong.getBytes(StandardCharsets.UTF_8));
 
             assertEquals(absolute, PendingLoginCookie.read(written).orElseThrow().returnAddress());
-            assertEquals("/", PendingLoginCookie.read(writtenOverlong).orElseThrow().returnAddress());
-            assertEquals("/", PendingLoginCookie.read(forgedOverlong).orElseThrow().returnAddress());
+            assertEquals("", PendingLoginCookie.read(writtenOverlong).orElseThrow().returnAddress());
+            assertEquals("", PendingLoginCookie.read(forgedOverlong).orElseThrow().returnAddress());
         }
 
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {"other=1", "__Host-sheriff-login=", "__Host-sheriff-login=a.b.c",
-                "__Host-sheriff-login=.b.c.Lw", "__Host-sheriff-login=a..c.Lw",
-                "__Host-sheriff-login=a.b..Lw", "__Host-sheriff-login=a.b.c.!!!",
-                "__Host-sheriff-login=a.b.c.Lw; __Host-sheriff-login=a.b.c.Lw", "=x", "novalue"})
+        @ValueSource(strings = {"other=1", "__Host-sheriff-login=", "__Host-sheriff-login=a.b.c.o",
+                "__Host-sheriff-login=.b.c.o.Lw", "__Host-sheriff-login=a..c.o.Lw",
+                "__Host-sheriff-login=a.b..o.Lw", "__Host-sheriff-login=a.b.c..Lw", "__Host-sheriff-login=a.b.c.x.Lw",
+                "__Host-sheriff-login=a.b.c.o.!!!",
+                "__Host-sheriff-login=a.b.c.o.Lw; __Host-sheriff-login=a.b.c.o.Lw", "=x", "novalue"})
         @DisplayName("reads nothing from a cookie header that carries no single well-formed cookie")
         void shouldReadNothingFromMalformedHeader(String cookieHeader) {
             assertEquals(Optional.empty(), PendingLoginCookie.read(cookieHeader));

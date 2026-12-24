@@ -200,7 +200,8 @@ public class StepUpHandler {
         Objects.requireNonNull(options, "options must not be null");
         AuthorizationCodeFlow.AuthorizationRedirect redirect = AuthorizationCodeFlow.pushAuthorizationRequest(
                 configuration, metadata, () -> stepUpContext(configuration, metadata, challenge, options),
-                authorizationRequestBuilder, parClient, clientAuthentication, options);
+                authorizationRequestBuilder, new AuthorizationCodeFlow.Push(parClient, clientAuthentication,
+                        AuthorizationCodeFlow.Push.NO_HOOK), options);
         return new StepUpRequest(redirect.authorizationUrl(), redirect.context());
     }
 

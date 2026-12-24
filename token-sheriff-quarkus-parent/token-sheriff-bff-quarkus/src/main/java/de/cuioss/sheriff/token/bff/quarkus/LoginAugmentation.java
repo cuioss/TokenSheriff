@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.bff.quarkus;
 import de.cuioss.sheriff.token.session.ResolvedSession;
 import de.cuioss.sheriff.token.session.SessionCookieBinding;
 import de.cuioss.sheriff.token.session.SessionRecord;
+import de.cuioss.tools.logging.CuiLogger;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,6 +38,8 @@ import java.util.Objects;
  * @since 1.0
  */
 final class LoginAugmentation {
+
+    private static final CuiLogger LOGGER = new CuiLogger(LoginAugmentation.class);
 
     private final List<SessionAugmentor> augmentors;
     private final SessionSideTable sideTable;
@@ -61,18 +64,25 @@ final class LoginAugmentation {
      * @param sessionRecord the identity the login established
      * @return the values by name, possibly empty
      * @throws RuntimeException whatever an augmentor throws; the login then fails
+     * @throws NullPointerException if an augmentor returns no map, or a {@code null} name or value; the login
+     *                              fails as well, before a session exists
      */
     Map<String, Object> valuesOf(SessionRecord sessionRecord) {
         Map<String, Object> values = new LinkedHashMap<>();
         for (SessionAugmentor augmentor : augmentors) {
-            augmentor.augment(sessionRecord).forEach(values::putIfAbsent);
+            Objects.requireNonNull(augmentor.augment(sessionRecord), "a SessionAugmentor must not return null")
+                    .forEach((name, value) -> values.putIfAbsent(
+                            Objects.requireNonNull(name, "a SessionAugmentor must not return a null name"),
+                            Objects.requireNonNull(value, "a SessionAugmentor must not return a null value")));
         }
         return values;
     }
 
     /**
      * Keeps the values with the session a login bound. A session that ended between its binding and this
-     * call was announced before there was anything to drop, so the values are dropped here.
+     * call was announced before there was anything to drop, so the values are dropped here. They are dropped
+     * too when the token store does not answer whether the session lives: the login goes on, so that the
+     * browser receives the session's cookie, and the session is not admitted without its values.
      *
      * @param session  the session as bound
      * @param values   what {@link #valuesOf} answered for its record
@@ -83,9 +93,27 @@ final class LoginAugmentation {
             return;
         }
         sideTable.remember(session.sessionReference(), values);
-        // A session of a login always holds tokens, so none means that it has ended.
-        if (sessions.tokens(session).isEmpty()) {
+        if (!holdsTokens(session, sessions)) {
             sideTable.forget(session.sessionReference());
         }
+    }
+
+    /** A session of a login always holds tokens, so none means that it has ended. */
+    private static boolean holdsTokens(ResolvedSession session, SessionCookieBinding sessions) {
+        try {
+            return sessions.tokens(session).isPresent();
+        } catch (IllegalStateException e) {
+            LOGGER.debug("The tokens of a session just bound cannot be read: %s", e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
+     * @param session a live session
+     * @return whether {@link SessionGate} admits it as far as the augmentors are concerned: there is none, or
+     *         this process holds the values of the session's login
+     */
+    boolean admits(ResolvedSession session) {
+        return !isActive() || sideTable.valuesOf(session.sessionReference()) != null;
     }
 }

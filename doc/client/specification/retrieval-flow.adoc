@@ -124,6 +124,10 @@ request; it never falls back to a front-channel request. It is a `ClientProtocol
 that handles `ClientProtocolException` handles this refusal as well, and an HTTP edge maps it to the same
 RFC 9457 status as every other protocol refusal. Only a caller that needs to tell the missing PAR endpoint
 apart from the other protocol refusals handles the subtype.
+The overload with a fourth argument, `authorizePushed(metadata, clientAuthentication, options, beforePush)`,
+hands the flow context to the caller after every check and before the request is sent. A caller that stores the
+context there takes its place in the pending-login store first, so a login the store refuses costs the AS no
+authenticated request.
 The plain `authorize` entry points build the authorization URL with the parameters above on the
 front channel, whether or not the AS advertises a PAR endpoint. A caller that needs PAR — FAPI 2.0
 makes it mandatory — calls the pushed path, or composes `ParClient` itself and builds the redirect
@@ -273,10 +277,11 @@ unchanged by it.
 | Called when the authorization request itself failed after `put` — for example a pushed authorization
   request the server refused (xref:#_pushed_authorization_requests[]). Frees the record and its place in
   the total bound. It checks no binding value, so the application passes only the reference its own
-  `put` returned while starting the login, never one read from a request. `authorizePushed` and
-  `StepUpHandler.initiatePushed` push the request before they return the context, so on those paths a
-  refused push leaves nothing to store or release; `release` serves a caller that stores the context
-  before its own request to the authorization server.
+  `put` returned while starting the login, never one read from a request. The form of `authorizePushed`
+  without a hook and `StepUpHandler.initiatePushed` push the request before they return the context, so on those
+  paths a refused push leaves nothing to store or release; `release` serves a caller that stores the context
+  before the request to the authorization server, in the `beforePush` hook of `authorizePushed` or before a
+  request of its own.
 |===
 
 === Browser binding and cookie rules

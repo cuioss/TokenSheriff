@@ -186,6 +186,19 @@ class BffEndpointsHooksTest {
                     () -> assertEquals("/", defaultPolicy.allowed(longest + "a")));
         }
 
+        @ParameterizedTest(name = "quarkus.http.root-path={0}: {1}")
+        @CsvSource({"/shop, /shop/", "/shop/, /shop/", "shop, /shop/", "/, /"})
+        @DisplayName("the default falls back to the path the application is mounted under")
+        void shouldFallBackInsideApplication(String rootPath, String expected) {
+            ReturnAddressPolicy policy = new TokenSheriffBffProducer(
+                    BffFixture.configOf(Map.of("quarkus.http.root-path", rootPath))).returnAddressPolicy();
+
+            assertAll(
+                    () -> assertEquals(expected, policy.allowed(null)),
+                    () -> assertEquals(expected, policy.allowed("https://evil.example/")),
+                    () -> assertEquals("/other", policy.allowed("/other"), "a path of this origin is allowed"));
+        }
+
         @Test
         @DisplayName("a policy of the application decides the address of a login, at its start and at its end")
         void shouldUseOverriddenPolicyForLogin() {
@@ -221,14 +234,14 @@ class BffEndpointsHooksTest {
 
         @ParameterizedTest(name = "{0} times \"{1}\"")
         @CsvSource({"512, a", "511, \u754c", "171, \u754c"})
-        @DisplayName("an address of the policy the pending-login cookie has no room for becomes the root")
+        @DisplayName("an address of the policy the pending-login cookie has no room for is dropped: the policy is asked without one")
         void shouldNotCarryOverlongAddressOfPolicy(int count, String character) {
             // Counted in the bytes the cookie holds: 171 characters of three bytes each are 514 with the slash.
             String overlong = "/" + character.repeat(count);
             List<String> asked = new ArrayList<>();
             BffFixture fixture = withApplication(new Application(requested -> {
                 asked.add(String.valueOf(requested));
-                return "/app".equals(requested) ? overlong : String.valueOf(requested);
+                return "/app".equals(requested) ? overlong : "/home";
             }, List.of(), List.of()));
 
             BffResponse start = fixture.endpoints.login(get(null, "return=%2Fapp"));
@@ -236,8 +249,8 @@ class BffEndpointsHooksTest {
                     "code=c1&state=" + stateOf(start)));
 
             assertEquals(302, start.status());
-            assertEquals(List.of("/"), callback.headerValues(BffResponse.LOCATION));
-            assertEquals(List.of("/app", "/"), asked);
+            assertEquals(List.of("/home"), callback.headerValues(BffResponse.LOCATION));
+            assertEquals(List.of("/app", "null"), asked);
         }
 
         @Test
@@ -273,7 +286,7 @@ class BffEndpointsHooksTest {
         void shouldKeepValuesWithSession() {
             SessionAugmentor first = sessionRecord -> Map.of("tenant", "t-of-" + sessionRecord.sub(), "shared", "first");
             SessionAugmentor second = _ -> Map.of("shared", "second", "first_login", true);
-            BffFixture fixture = withApplication(new Application(ReturnAddresses::checked, List.of(first, second),
+            BffFixture fixture = withApplication(new Application(BffFixture.SAME_ORIGIN_PATHS, List.of(first, second),
                     List.of()));
 
             String session = fixture.login();
@@ -285,7 +298,7 @@ class BffEndpointsHooksTest {
         @Test
         @DisplayName("keeps an entry for a login whose augmentors answered nothing, and none without an augmentor")
         void shouldKeepEntryOnlyWithAugmentor() {
-            BffFixture augmented = withApplication(new Application(ReturnAddresses::checked, List.of(_ -> Map.of()),
+            BffFixture augmented = withApplication(new Application(BffFixture.SAME_ORIGIN_PATHS, List.of(_ -> Map.of()),
                     List.of()));
             BffFixture plain = new BffFixture();
 
@@ -299,7 +312,7 @@ class BffEndpointsHooksTest {
         @Test
         @DisplayName("drops the values of the session a new login replaces, and of one that logs out")
         void shouldDropValuesWithSession() {
-            BffFixture fixture = withApplication(new Application(ReturnAddresses::checked,
+            BffFixture fixture = withApplication(new Application(BffFixture.SAME_ORIGIN_PATHS,
                     List.of(_ -> Map.of("tenant", "t-1")), List.of()));
             String first = fixture.login();
             BffResponse start = fixture.endpoints.login(get(first, null));
@@ -324,7 +337,7 @@ class BffEndpointsHooksTest {
                     bound.incrementAndGet();
                     return super.bind(cookieHeader, sessionRecord, tokens);
                 }
-            }, null, new Application(ReturnAddresses::checked, List.of(_ -> {
+            }, null, new Application(BffFixture.SAME_ORIGIN_PATHS, List.of(_ -> {
                 throw new IllegalStateException("directory unavailable");
             }), List.of()));
             BffResponse start = fixture.endpoints.login(get(null, null));
@@ -349,7 +362,7 @@ class BffEndpointsHooksTest {
             BffFixture fixture = new BffFixture(Map.of(
                             BffRuntimeConfig.SESSION_INFO_ALLOWED_CLAIMS, "rights,subject_of_session,not_offered",
                             BffRuntimeConfig.SESSION_INFO_DEFAULT_VIEW, "rights,subject_of_session"), sessions -> sessions, null,
-                    new Application(ReturnAddresses::checked, List.of(), List.of(contributor)));
+                    new Application(BffFixture.SAME_ORIGIN_PATHS, List.of(), List.of(contributor)));
 
             String body = String.valueOf(fixture.endpoints.sessionInfo(get(fixture.login(), null)).body());
 

@@ -208,7 +208,8 @@ quarkus.http.proxy.allow-x-forwarded=true
 Without these settings every login start counts against the address of the proxy.
 `sheriff.bff.pending-login.max-per-source` then is one bound for all users, and one client that starts
 logins in a loop pushes the started logins of other users out. The extension logs a warning once when a
-login start carries a forwarding header that the server does not honour. It never reads such a header
+login start carries a forwarding header that the server did not apply: address forwarding is off, or the
+proxy is not in the list of trusted ones. It never takes an address from such a header
 itself: whom to trust is the server's setting. List the addresses of your proxy with
 `quarkus.http.proxy.trusted-proxies`: without that list Quarkus takes a forwarding header from any
 peer, and a client that reaches the application past the proxy names its own source address and so
@@ -311,7 +312,11 @@ What to know:
   (`sheriff.bff.pending-login.max-per-source`) is not refused: its new login takes the place of its
   oldest started one. When the store as a whole is full (`sheriff.bff.pending-login.max-total`), a
   login start is answered `503` with `Retry-After: 60`.
-* A login in a browser that already holds a session replaces that session.
+* A login in a browser that already holds a session replaces that session, when a page of your own origin or
+  the user started it. A link or a redirect from another site to `/auth/login` keeps a live session and sends the
+  browser to the return address.
+* A login without a return address, or with one the policy refuses, ends at the path your application is
+  mounted under (`quarkus.http.root-path`), `/` by default.
 
 === Logout
 

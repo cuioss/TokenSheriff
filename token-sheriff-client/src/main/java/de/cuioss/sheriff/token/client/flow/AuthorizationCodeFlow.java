@@ -35,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -251,11 +252,49 @@ public class AuthorizationCodeFlow {
      */
     public AuthorizationRedirect authorizePushed(ProviderMetadata metadata, ClientAuthentication clientAuthentication,
             AuthorizationRequestOptions options) {
+        return authorizePushed(metadata, clientAuthentication, options, Push.NO_HOOK);
+    }
+
+    /**
+     * Starts the flow as {@link #authorizePushed(ProviderMetadata, ClientAuthentication,
+     * AuthorizationRequestOptions)} does, and hands the minted flow context to the caller before the
+     * authenticated request is sent.
+     * <p>
+     * A caller that keeps the context in a bounded store takes its place there first: whatever
+     * {@code beforePush} throws reaches the caller unchanged and nothing is sent, so a login the store refuses
+     * costs the AS no authenticated request. When the push fails afterwards, the caller gives the place back,
+     * for example with
+     * {@link de.cuioss.sheriff.token.client.pending.PendingAuthorizationStore#release(String)}.
+     *
+     * @param metadata             the resolved provider metadata; must not be {@code null}
+     * @param clientAuthentication the client authentication to present at the PAR endpoint; must not be
+     *                             {@code null}
+     * @param options              the per-call options; must not be {@code null}
+     * @param beforePush           receives the flow context once, after every check of the metadata and
+     *                             before the request is sent; must not be {@code null}
+     * @return the authorization redirect, whose flow context is the one {@code beforePush} received
+     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     *                                  {@code http} and the configuration does not allow insecure http
+     * @throws PushedAuthorizationEndpointMissingException if the AS advertises no PAR endpoint; raised
+     *                                  before {@code beforePush} is called
+     * @throws ClientProtocolException  if the AS advertises no authorization endpoint, a non-TLS
+     *                                  authorization endpoint, or no PKCE {@code S256}; raised before
+     *                                  {@code beforePush} is called
+     * @throws IllegalStateException    if the metadata carries no authorization endpoint although the
+     *                                  {@link AuthorizationRequestBuilder} accepted it
+     * @throws RuntimeException         whatever {@code beforePush} throws; no request is sent then
+     * @throws de.cuioss.sheriff.token.commons.error.TransportException if the PAR request fails or its
+     *         response carries no {@code request_uri}
+     * @since 1.0
+     */
+    public AuthorizationRedirect authorizePushed(ProviderMetadata metadata, ClientAuthentication clientAuthentication,
+            AuthorizationRequestOptions options, Consumer<FlowContext> beforePush) {
         Objects.requireNonNull(metadata, MSG_METADATA_NULL);
         Objects.requireNonNull(clientAuthentication, "clientAuthentication must not be null");
         Objects.requireNonNull(options, "options must not be null");
+        Objects.requireNonNull(beforePush, "beforePush must not be null");
         return pushAuthorizationRequest(configuration, metadata, () -> mintContext(options),
-                authorizationRequestBuilder, parClient, clientAuthentication, options);
+                authorizationRequestBuilder, new Push(parClient, clientAuthentication, beforePush), options);
     }
 
     /**
@@ -265,7 +304,8 @@ public class AuthorizationCodeFlow {
      * <p>
      * The PAR endpoint is looked up first, so a missing endpoint is refused before the flow context is
      * minted and before any HTTP request; there is no fallback to a front-channel request. The context
-     * is then minted, the parameters are built and pushed together with one {@code resource} parameter
+     * is then minted, the parameters are built, the context is handed to the caller's hook, and the
+     * parameters are pushed together with one {@code resource} parameter
      * per resource indicator the context records, and the returned URL carries only {@code client_id}
      * and the issued {@code request_uri}.
      *
@@ -276,9 +316,8 @@ public class AuthorizationCodeFlow {
      *                                    {@code null}
      * @param authorizationRequestBuilder the builder producing the pushed parameters; must not be
      *                                    {@code null}
-     * @param parClient                   the PAR transport; must not be {@code null}
-     * @param clientAuthentication        the client authentication to present at the PAR endpoint; must
-     *                                    not be {@code null}
+     * @param push                        what the request is sent with, and the hook called before it;
+     *                                    must not be {@code null}
      * @param options                     the per-call options; must not be {@code null}
      * @return the authorization redirect (URL carrying {@code client_id} and {@code request_uri} + the
      *         minted flow context)
@@ -296,8 +335,7 @@ public class AuthorizationCodeFlow {
      */
     static AuthorizationRedirect pushAuthorizationRequest(ClientConfiguration configuration,
             ProviderMetadata metadata, Supplier<FlowContext> contextFactory,
-            AuthorizationRequestBuilder authorizationRequestBuilder, ParClient parClient,
-            ClientAuthentication clientAuthentication, AuthorizationRequestOptions options) {
+            AuthorizationRequestBuilder authorizationRequestBuilder, Push push, AuthorizationRequestOptions options) {
         String parEndpoint = metadata.getPushedAuthorizationRequestEndpoint()
                 .orElseThrow(() -> new PushedAuthorizationEndpointMissingException(
                         "provider metadata is missing the pushed authorization request endpoint"));
@@ -312,16 +350,33 @@ public class AuthorizationCodeFlow {
         String authorizationEndpoint = metadata.getAuthorizationEndpoint()
                 .orElseThrow(() -> new IllegalStateException(
                         "parameters(...) returned without verifying the authorization endpoint"));
+        push.beforePush().accept(context);
         // With no resource the existing three-argument push is the one called, so the default request
         // is byte-identical; the repeated resource parameters need the list-bearing overload.
         ParResponse parResponse = resources.isEmpty()
-                ? parClient.pushAuthorizationRequest(parEndpoint, parameters, clientAuthentication)
-                : parClient.pushAuthorizationRequest(parEndpoint, parameters, resources, clientAuthentication);
+                ? push.parClient().pushAuthorizationRequest(parEndpoint, parameters, push.clientAuthentication())
+                : push.parClient().pushAuthorizationRequest(parEndpoint, parameters, resources,
+                push.clientAuthentication());
         Map<String, String> redirectParameters = new LinkedHashMap<>();
         redirectParameters.put(PARAM_CLIENT_ID, configuration.getClientId());
         redirectParameters.put(PARAM_REQUEST_URI, parResponse.requestUri);
         String url = EndpointQuery.append(authorizationEndpoint, FormEncoder.encode(redirectParameters));
         return new AuthorizationRedirect(url, context);
+    }
+
+    /**
+     * What a pushed authorization request is sent with.
+     *
+     * @param parClient            the PAR transport
+     * @param clientAuthentication the client authentication to present at the PAR endpoint
+     * @param beforePush           receives the minted flow context right before the request is sent; what it
+     *                             throws ends the call with nothing sent
+     */
+    record Push(ParClient parClient, ClientAuthentication clientAuthentication, Consumer<FlowContext> beforePush) {
+
+        /** For a caller that has nothing to do before the request is sent. */
+        static final Consumer<FlowContext> NO_HOOK = _ -> {
+        };
     }
 
     /**

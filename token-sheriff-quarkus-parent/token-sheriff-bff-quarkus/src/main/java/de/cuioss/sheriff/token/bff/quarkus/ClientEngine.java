@@ -45,6 +45,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -99,11 +100,14 @@ final class ClientEngine implements BffEngine {
     }
 
     @Override
-    public AuthorizationRedirect authorize() {
+    public AuthorizationRedirect authorize(Consumer<FlowContext> started) {
         ProviderMetadata resolved = metadata.get();
-        return pushes(resolved)
-                ? flow.codeFlow().authorizePushed(resolved, flow.clientAuthentication(), queryMode())
-                : flow.codeFlow().authorize(resolved, queryMode());
+        if (pushes(resolved)) {
+            return flow.codeFlow().authorizePushed(resolved, flow.clientAuthentication(), queryMode(), started);
+        }
+        AuthorizationRedirect redirect = flow.codeFlow().authorize(resolved, queryMode());
+        started.accept(redirect.context());
+        return redirect;
     }
 
     @Override

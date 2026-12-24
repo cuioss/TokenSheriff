@@ -205,6 +205,11 @@ oldest entry is dropped.
 | `BffRoutes`, one flag.
 | At the stop of the process: the warning is logged once.
 
+| The sessions a request is deciding about a refresh for
+| `SessionGate`, keyed by the session's reference; one entry per session with a running decision, so at most
+one per worker thread.
+| When that request has decided, whatever the outcome.
+
 | The timer of the sweep of expired sessions
 | `BffRouteRegistrar`, one timer id.
 | Cancelled when the application stops.
@@ -256,9 +261,9 @@ without a path; `https` unless the client allows insecure HTTP.
 | `sheriff.bff.session-cookie.same-site`
 | `lax` (default) or `strict`.
 
-| `quarkus.http.proxy.proxy-address-forwarding`
-| Read, not owned: whether the server honours forwarding headers, which decides the warning about a
-forwarding header that is not honoured.
+| `quarkus.http.root-path`
+| Read, not owned: the path the application is mounted under, which the addresses the extension emits carry
+and a login without a return address ends at.
 |===
 
 == Boundaries enforced

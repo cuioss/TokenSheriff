@@ -83,29 +83,15 @@ final class BffRoutes {
 
     private final BffSettings settings;
     private final BffEndpoints endpoints;
-    private final boolean honoursForwarding;
     private final AtomicBoolean forwardingWarned = new AtomicBoolean();
 
     /**
-     * Creates the routes of a server that honours no forwarding header.
-     *
      * @param settings  the extension's checked settings
      * @param endpoints the endpoints to register
      */
     BffRoutes(BffSettings settings, BffEndpoints endpoints) {
-        this(settings, endpoints, false);
-    }
-
-    /**
-     * @param settings          the extension's checked settings
-     * @param endpoints         the endpoints to register
-     * @param honoursForwarding whether the server takes a request's address from a forwarding header of a
-     *                          proxy it trusts ({@code quarkus.http.proxy.proxy-address-forwarding})
-     */
-    BffRoutes(BffSettings settings, BffEndpoints endpoints, boolean honoursForwarding) {
         this.settings = Objects.requireNonNull(settings, "settings must not be null");
         this.endpoints = Objects.requireNonNull(endpoints, "endpoints must not be null");
-        this.honoursForwarding = honoursForwarding;
     }
 
     /**
@@ -200,30 +186,45 @@ final class BffRoutes {
     }
 
     /**
-     * Says once that a login start carries a forwarding header this server does not honour: the address
-     * the pending-login store counts by is then the proxy's. The header never becomes that address — only
-     * the server's proxy settings decide whom to trust — and its value is not logged.
+     * Says once that a login start carries a forwarding header this server did not apply, because address
+     * forwarding is off or because it does not trust the proxy: the address the pending-login store counts by
+     * is then the proxy's. That is read off the request, not off the configuration: a server that applied the
+     * header reports another address than the one its connection comes from. The header never becomes the
+     * address here — only the server's proxy settings decide whom to trust — and its value is not logged.
      */
     private void warnAboutForwardingHeader(RoutingContext context) {
-        if (!honoursForwarding && !forwardingWarned.get()) {
-            FORWARDING_HEADERS.stream().filter(context.request().headers()::contains).findFirst()
+        if (!forwardingWarned.get()) {
+            HttpServerRequest request = context.request();
+            String connected = hostAddress(request.connection().remoteAddress());
+            FORWARDING_HEADERS.stream().filter(name -> isNotApplied(request, name, connected)).findFirst()
                     .filter(_ -> forwardingWarned.compareAndSet(false, true))
                     .ifPresent(header -> LOGGER.warn(WARN.FORWARDING_HEADER_NOT_HONOURED, header));
         }
         context.next();
     }
 
+    /** A header that names the connection's own address cannot be told from one that was applied. */
+    private static boolean isNotApplied(HttpServerRequest request, String header, @Nullable String connected) {
+        String value = request.getHeader(header);
+        return value != null && connected != null && connected.equals(hostAddress(request.remoteAddress()))
+                && !value.contains(connected);
+    }
+
+    private static @Nullable String hostAddress(@Nullable SocketAddress address) {
+        return address == null ? null : address.hostAddress();
+    }
+
     /**
      * Reads the body of a back-channel logout itself, up to {@link #MAX_BODY_BYTES}, and keeps it for
      * {@link #read}. The server's form decoder is not used: it bounds one form attribute at
      * {@code quarkus.http.limits.max-form-attribute-size}, 2048 characters by default, and a logout token
-     * is a signed JWT that is commonly longer.
+     * is a signed JWT that is commonly longer. When a body handler of the application consumed the body
+     * first, the bytes it kept are taken, up to the same limit.
      */
     private static void readBody(RoutingContext context) {
         HttpServerRequest request = context.request();
         if (request.isEnded()) {
-            // Nothing is left to read: a handler before this one consumed the body, so there is none to offer.
-            context.next();
+            readConsumedBody(context);
             return;
         }
         Buffer body = Buffer.buffer();
@@ -246,6 +247,19 @@ final class BffRoutes {
             }
         });
         request.resume();
+    }
+
+    /** Nothing is left to read: a handler before this route consumed the body and may have kept it. */
+    private static void readConsumedBody(RoutingContext context) {
+        Buffer consumed = context.body().buffer();
+        if (consumed != null && consumed.length() > MAX_BODY_BYTES) {
+            context.fail(PAYLOAD_TOO_LARGE);
+            return;
+        }
+        if (consumed != null) {
+            context.put(BODY_KEY, consumed.toString(StandardCharsets.UTF_8));
+        }
+        context.next();
     }
 
     /**
@@ -282,9 +296,8 @@ final class BffRoutes {
 
     private static BffRequest read(RoutingContext context) {
         HttpServerRequest request = context.request();
-        SocketAddress remote = request.remoteAddress();
         return new BffRequest(request.method().name(), cookieHeader(request),
-                request.query(), SourceKeys.of(remote == null ? null : remote.hostAddress()),
+                request.query(), SourceKeys.of(hostAddress(request.remoteAddress())),
                 context.get(BODY_KEY), proof(request), mountPoint(context));
     }
 

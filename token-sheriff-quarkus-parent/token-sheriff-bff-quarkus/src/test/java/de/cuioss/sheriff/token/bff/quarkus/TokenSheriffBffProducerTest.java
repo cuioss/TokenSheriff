@@ -266,7 +266,8 @@ class TokenSheriffBffProducerTest {
         @DisplayName("proves possession of the DPoP key to the token endpoint when DPoP is switched on")
         void shouldSendDpopProofToTokenEndpoint() {
             ProducedBff bff = new ProducedBff(provider(false).issuer(), Map.of(BffRuntimeConfig.DPOP_ENABLED, "true"));
-            FlowContext context = bff.engine.authorize().context();
+            FlowContext context = bff.engine.authorize(_ -> {
+            }).context();
             CallbackParameters parameters = CallbackParameters.parse("code=c1&state=" + context.state());
 
             assertThrows(TokenSheriffException.class, () -> bff.engine.redeem(context, parameters));
@@ -392,7 +393,8 @@ class TokenSheriffBffProducerTest {
         @DisplayName("surfaces a failed code exchange as the engine's exception")
         void shouldSurfaceFailedExchange() {
             ProducedBff bff = new ProducedBff(provider(false).issuer(), Map.of());
-            FlowContext context = bff.engine.authorize().context();
+            FlowContext context = bff.engine.authorize(_ -> {
+            }).context();
             CallbackParameters parameters = CallbackParameters.parse("code=c1&state=" + context.state());
 
             assertThrows(TokenSheriffException.class, () -> bff.engine.redeem(context, parameters));

@@ -273,7 +273,8 @@ public class TokenSheriffBffProducer {
     @Reserve
     @Priority(0)
     public ReturnAddressPolicy returnAddressPolicy() {
-        return ReturnAddresses::checked;
+        String home = mountPoint() + "/";
+        return requested -> ReturnAddresses.checked(requested, home);
     }
 
     /**
@@ -289,10 +290,13 @@ public class TokenSheriffBffProducer {
     @Reserve
     @Priority(0)
     public StepUpRequirement stepUpRequirement(BffSettings settings) {
-        String mountPoint = StepUpAddresses.mountPointOf(
-                config.getOptionalValue(HTTP_ROOT_PATH, String.class).orElse("/"));
-        return new StepUpAddresses(mountPoint + settings.paths().stepUp(),
+        return new StepUpAddresses(mountPoint() + settings.paths().stepUp(),
                 settings.limits().stepUpSettings().isPresent());
+    }
+
+    /** The path the application's routes are mounted under, without a trailing slash; empty for the root. */
+    private String mountPoint() {
+        return StepUpAddresses.mountPointOf(config.getOptionalValue(HTTP_ROOT_PATH, String.class).orElse("/"));
     }
 
     /**

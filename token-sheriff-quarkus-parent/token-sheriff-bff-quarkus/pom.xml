@@ -157,7 +157,9 @@
                                         <include>de.cuioss.sheriff.token.bff.quarkus.BffResponse</include>
                                         <include>de.cuioss.sheriff.token.bff.quarkus.BffResponse.Builder</include>
                                         <include>de.cuioss.sheriff.token.bff.quarkus.BffProblem</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.BffChallengeFilter</include>
                                         <include>de.cuioss.sheriff.token.bff.quarkus.PendingLoginCookie</include>
+                                        <include>de.cuioss.sheriff.token.bff.quarkus.PendingLoginStart</include>
                                         <include>de.cuioss.sheriff.token.bff.quarkus.ReturnAddresses</include>
                                         <include>de.cuioss.sheriff.token.bff.quarkus.LoginRecords</include>
                                         <include>de.cuioss.sheriff.token.bff.quarkus.SourceKeys</include>

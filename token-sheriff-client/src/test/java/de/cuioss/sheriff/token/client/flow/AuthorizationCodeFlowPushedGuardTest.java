@@ -35,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -122,6 +123,50 @@ class AuthorizationCodeFlowPushedGuardTest {
                         "a broken invariant is not a protocol refusal"),
                 () -> assertEquals(0, moduleDispatcher.getCallCount(), "nothing was pushed"),
                 () -> assertEquals(0, server.getRequestCount(), "the server records zero requests"));
+    }
+
+    private static ProviderMetadata completeMetadata(URIBuilder uriBuilder) {
+        var metadata = metadataWithoutAuthorizationEndpoint(uriBuilder);
+        metadata.authorizationEndpoint = ISSUER + "/authorize";
+        return metadata;
+    }
+
+    @Test
+    @DisplayName("Should hand the flow context to the caller before the authenticated request is sent")
+    void shouldCallHookBeforePush(URIBuilder uriBuilder) {
+        var configuration = config();
+        var flow = flow(configuration, new AuthorizationRequestBuilder());
+        List<FlowContext> received = new ArrayList<>();
+        List<Integer> pushedBefore = new ArrayList<>();
+
+        var redirect = flow.authorizePushed(completeMetadata(uriBuilder), auth(configuration),
+                AuthorizationRequestOptions.DEFAULTS, context -> {
+                    received.add(context);
+                    pushedBefore.add(moduleDispatcher.getCallCount());
+                });
+
+        assertAll("hook",
+                () -> assertEquals(List.of(redirect.context()), received, "called once, with the flow's context"),
+                () -> assertEquals(List.of(0), pushedBefore, "nothing was sent before the hook"),
+                () -> assertEquals(1, moduleDispatcher.getCallCount()));
+    }
+
+    @Test
+    @DisplayName("Should send nothing and pass the failure on when the hook refuses the flow")
+    void shouldSendNothingWhenHookRefuses(URIBuilder uriBuilder) {
+        var configuration = config();
+        var flow = flow(configuration, new AuthorizationRequestBuilder());
+        var metadata = completeMetadata(uriBuilder);
+        var clientAuthentication = auth(configuration);
+        var refusal = new UnsupportedOperationException("no place left");
+
+        var thrown = assertThrows(UnsupportedOperationException.class, () -> flow.authorizePushed(metadata,
+                clientAuthentication, AuthorizationRequestOptions.DEFAULTS, _ -> {
+                    throw refusal;
+                }));
+
+        assertSame(refusal, thrown);
+        assertEquals(0, moduleDispatcher.getCallCount(), "nothing was pushed");
     }
 
     @Test

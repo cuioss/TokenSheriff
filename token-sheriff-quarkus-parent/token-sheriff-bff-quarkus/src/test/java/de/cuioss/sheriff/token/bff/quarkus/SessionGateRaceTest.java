@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.session.ServerSessionCookieBinding;
 import de.cuioss.sheriff.token.session.ServerSessionCookieBinding.SameSite;
 import de.cuioss.sheriff.token.session.SessionBinding;
 import de.cuioss.sheriff.token.session.SessionHandle;
+import de.cuioss.sheriff.token.session.SessionRecord;
 import de.cuioss.sheriff.token.session.SessionRefreshOutcome;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -162,7 +164,8 @@ class SessionGateRaceTest {
 
         second.start();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (second.getState() != Thread.State.BLOCKED && tokenRequests.get() == 1
+        while (second.getState() != Thread.State.BLOCKED && second.getState() != Thread.State.WAITING
+                && tokenRequests.get() == 1
                 && System.nanoTime() < deadline) {
             Thread.onSpinWait();
         }
@@ -172,5 +175,49 @@ class SessionGateRaceTest {
 
         assertEquals(1, tokenRequests.get(), "the second request waits and finds the refresh done");
         assertEquals(List.of(true, true), admissions.stream().map(Admission::isAdmitted).toList());
+    }
+
+    /** A session of a user of its own: the sessions of one user are bounded. */
+    private String loginOf(int user) {
+        SessionRecord sessionRecord = SessionRecord.builder().iss(GateFixture.ISSUER).sub("sub-" + user)
+                .amr(List.of()).groups(List.of()).build();
+        return GateFixture.cookieOf(fixture.sessions.bind(null, sessionRecord,
+                new StoredToken("at-" + user, null, null, null, null, "sub-" + user)).orElseThrow().setCookieHeaders());
+    }
+
+    @Test
+    @DisplayName("a token request of one session holds up no other session")
+    void shouldNotHoldUpOtherSessions() throws Exception {
+        String slow = fixture.login();
+        List<String> others = IntStream.range(0, 128).mapToObj(this::loginOf).toList();
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean first = new AtomicBoolean(true);
+        SessionGate gate = new SessionGate(fixture.sessions, _ -> {
+            if (first.getAndSet(false)) {
+                entered.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return SessionRefreshOutcome.NOT_DUE;
+        }, fixture.sideTable, false);
+        Thread stalled = new Thread(() -> gate.admit(slow));
+        stalled.start();
+        assertTrue(entered.await(10, TimeUnit.SECONDS), "the slow token request runs");
+        AtomicInteger admitted = new AtomicInteger();
+        Thread rest = new Thread(() -> others.stream().map(gate::admit).filter(Admission::isAdmitted)
+                .forEach(_ -> admitted.incrementAndGet()));
+
+        rest.start();
+        rest.join(5_000);
+        int whileStalled = admitted.get();
+        release.countDown();
+        stalled.join(10_000);
+        rest.join(10_000);
+
+        assertEquals(others.size(), whileStalled);
     }
 }

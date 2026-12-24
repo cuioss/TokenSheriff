@@ -65,6 +65,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 /**
@@ -83,6 +84,9 @@ final class BffFixture {
     static final String SUBJECT = "sub-alice";
     static final String ACCESS_TOKEN = "at-login";
     static final BffRequest.Proof SAME_ORIGIN = new BffRequest.Proof(null, "same-origin", null);
+
+    /** The default policy of an application mounted at the root. */
+    static final ReturnAddressPolicy SAME_ORIGIN_PATHS = requested -> ReturnAddresses.checked(requested, "/");
 
     final ScriptedEngine engine;
     final BffSettings settings;
@@ -198,7 +202,7 @@ final class BffFixture {
     List<SessionInfoContributor> contributors) {
 
         /** An application that supplies no hook: the extension's defaults. */
-        static final Application NONE = new Application(ReturnAddresses::checked, List.of(), List.of());
+        static final Application NONE = new Application(SAME_ORIGIN_PATHS, List.of(), List.of());
     }
 
     /** The {@code name=value} pair of the one cookie named {@code name} a response sets. */
@@ -319,9 +323,10 @@ final class BffFixture {
         }
 
         @Override
-        public AuthorizationRedirect authorize() {
-            throwIfSet(authorizeFailure);
+        public AuthorizationRedirect authorize(Consumer<FlowContext> started) {
             FlowContext context = FlowContext.create(REDIRECT_URI);
+            started.accept(context);
+            throwIfSet(authorizeFailure);
             contexts.add(context);
             return new AuthorizationRedirect(ISSUER + "/authorize?response_mode=query&state=" + context.state(),
                     context);

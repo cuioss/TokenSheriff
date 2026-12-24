@@ -145,8 +145,8 @@ public final class BffLogMessages {
                 .build();
 
         /**
-         * Logged once when a login start carries a forwarding header the server is not configured to honour:
-         * every browser then counts against the reverse proxy's address in the pending-login bound. The
+         * Logged once when a login start carries a forwarding header the server did not apply, because address
+         * forwarding is off or the proxy is not trusted: every browser then counts against the reverse proxy's address in the pending-login bound. The
          * argument is the name of the header, never its value.
          */
         public static final LogRecord FORWARDING_HEADER_NOT_HONOURED = LogRecordModel.builder()

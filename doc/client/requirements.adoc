@@ -201,7 +201,9 @@ the rules of the token endpoint (xref:#CLIENT-36[]). Every other failure is a pl
 The built-in authorization-code flow additionally offers an *opt-in pushed path*
 (`AuthorizationCodeFlow.authorizePushed`, xref:#CLIENT-18[]): it pushes the same validated
 parameters the front-channel request would carry, and returns a redirect that carries only
-`client_id` and `request_uri`. When the authorization server advertises no
+`client_id` and `request_uri`. A caller that keeps the flow context in a bounded store passes a hook that
+receives the context before the request is sent; when the hook throws, nothing MUST be sent. When the
+authorization server advertises no
 `pushed_authorization_request_endpoint` the pushed path MUST refuse with a dedicated typed error,
 `PushedAuthorizationEndpointMissingException` (a `ClientProtocolException`, so existing catches and
 the HTTP-edge mapping are unchanged), before any HTTP request; it MUST NOT fall back to a

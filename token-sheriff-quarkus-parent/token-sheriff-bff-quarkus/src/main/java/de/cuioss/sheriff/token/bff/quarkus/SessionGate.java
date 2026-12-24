@@ -27,7 +27,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.stream.Stream;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
  * Admits a request by its session ({@code BFF-5}, {@code BFF-10}): the framework-free half of the identity
@@ -71,15 +73,17 @@ final class SessionGate {
 
     private static final CuiLogger LOGGER = new CuiLogger(SessionGate.class);
 
-    private static final int REFRESH_LOCKS = 64;
-
     private final ServerSessionCookieBinding sessions;
     private final Refresh refresh;
     private final SessionSideTable sideTable;
     private final boolean augmented;
 
-    /** Striped by the session's reference: a fixed number, whatever the number of sessions. */
-    private final Object[] refreshLocks = Stream.generate(Object::new).limit(REFRESH_LOCKS).toArray();
+    /**
+     * The sessions a request is deciding about a refresh for, by reference; completed and removed when it has
+     * decided. An entry exists only while such a request runs, and it belongs to one session: a token request
+     * that takes long holds up no other session.
+     */
+    private final ConcurrentMap<Long, CompletableFuture<Void>> deciding = new ConcurrentHashMap<>();
 
     /**
      * @param sessions  the cookie-level seam of the session module
@@ -108,14 +112,25 @@ final class SessionGate {
             return Admission.NO_SESSION;
         }
         long reference = resolved.get().sessionReference();
-        // One request of a session at a time decides about a refresh: a second one waits, and then finds the
-        // instant the first one recorded, so that overlapping requests send one token request, not one each.
-        synchronized (refreshLocks[Math.floorMod(Long.hashCode(reference), refreshLocks.length)]) {
-            if (sideTable.mayRefresh(reference)) {
-                return admittedAfterRefresh(cookieHeader, handle.get(), reference);
-            }
+        if (!sideTable.mayRefresh(reference)) {
+            return admitted(cookieHeader, reference);
         }
-        return admitted(cookieHeader, reference);
+        // One request of a session at a time decides about a refresh: a second one waits for it and goes on
+        // with what it did, so that overlapping requests send one token request, not one each.
+        CompletableFuture<Void> mine = new CompletableFuture<>();
+        CompletableFuture<Void> other = deciding.putIfAbsent(reference, mine);
+        if (other != null) {
+            other.join();
+            return admitted(cookieHeader, reference);
+        }
+        try {
+            // Asked again: another request may have refreshed and left since the first answer.
+            return sideTable.mayRefresh(reference) ? admittedAfterRefresh(cookieHeader, handle.get(), reference)
+                    : admitted(cookieHeader, reference);
+        } finally {
+            deciding.remove(reference, mine);
+            mine.complete(null);
+        }
     }
 
     /**

@@ -146,9 +146,11 @@ retry/backoff. Large metadata, JWKS or userinfo responses MUST NOT be able to ex
 host that does not answer MUST NOT block a caller indefinitely before the response headers arrive.
 
 The read timeout bounds the wait until the response headers arrive; whether it also bounds the body
-read depends on the JDK. The bound this requirement relies on for the body read is therefore its
-size, the response-size limit of the fetch, which applies on every JDK. On a JDK whose request
-timeout does not bound the body read, a host that sends the headers and then stalls the body keeps
+read depends on the JDK. A call of the client's back channel MUST therefore end at a deadline for the whole
+exchange, twice the read timeout, on every JDK. For the JWKS and discovery fetches of the validation side the
+bound of the body read is its
+size, the response-size limit of the fetch. On a JDK whose request
+timeout does not bound the body read, a host that sends the headers of such a fetch and then stalls the body keeps
 the calling thread waiting; this is an accepted limit. The timeouts, the per-fetch size settings and
 the observed JDK behaviour are specified in
 xref:specification/transport.adoc#resilience_bounds[Transport specification].
