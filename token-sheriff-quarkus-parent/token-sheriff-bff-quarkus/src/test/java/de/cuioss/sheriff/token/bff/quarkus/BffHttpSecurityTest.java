@@ -104,7 +104,7 @@ class BffHttpSecurityTest {
                         "path auth/login,auth/login/return,auth/callback,auth/session,auth/step-up,auth/step-up/return",
                         "policy GetOnlyPolicy", "path auth/logout,auth/backchannel-logout", "permit"), all),
                 () -> assertEquals(List.of("path auth/login,auth/login/return,auth/callback,auth/session",
-                        "policy GetOnlyPolicy", "path auth/logout", "permit"), core,
+                                "policy GetOnlyPolicy", "path auth/logout", "permit"), core,
                         "the path of a switched-off feature is the application's"));
     }
 
