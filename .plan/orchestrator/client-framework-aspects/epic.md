@@ -107,7 +107,7 @@ claims did not hold.
 - 2026-12-24 — **The operator answered the four open questions.** (1) 0.9.11 is released after this epic is archived. (2) A default squash
   message: a proposal was asked for; no repository setting is changed before the operator agrees. (3) The PLAN-03 ADR candidate becomes
   ADR-0034, TokenSheriff #1044 (merged, `ea244474`), written by the orchestrator on the operator's order. (4) The stale ADR-0032 citations are corrected in
-  Audit Notary #237 and API Sheriff #734, label `skip-bot-review`. #237 also corrects three requirement ids that Audit Notary held in their
+  Audit Notary #237 (`f1d2ea78`) and API Sheriff #734 (`1547a67d`), both merged; the open defect is retired. #237 also corrects three requirement ids that Audit Notary held in their
   planned numbers (CLIENT-31, -32, -33 are CLIENT-37, -38, -39). #1044 adds one line to `doc/README.adoc`, which PLAN-21 may also touch.
 - 2026-12-24 — **PLAN-10 landed (#1042, `d4856a4e`); its findings go into PLAN-21.** They fit deliverables 8 and 9 by content, so the count stays at
   ten; the cap of the standing rule is reached and nothing further fits. The leaf of the landing analysis rated the step-up example a blocker;
@@ -523,7 +523,7 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
     RP-initiated logout differs from the module's rule; Audit Notary already revokes both.
   - Q9 corrects a premise: API Sheriff's ADR-0058 makes DPoP and `private_key_jwt` defaults, while the extension makes both opt-in.
   - Q6 keeps API Sheriff's sealed-cookie mode (ADR-0018 parts iii-v, ADR-0043) in API Sheriff behind the binding seam.
-  - The number is fixed: the session / BFF ADR is Token Sheriff ADR-0033, not ADR-0032 (see Open Defects for the citations
+  - The number is fixed: the session / BFF ADR is Token Sheriff ADR-0033, not ADR-0032 (corrected 2026-12-24, see Decisions, for the citations
     to re-point).
 
 ## Open Defects
@@ -546,17 +546,6 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
 | PLAN-20 L3-1 to L3-4 | fixed by PLAN-10 (#1042) | `history.md:1102-1107` |
 | PLAN-06 L3-4, a provider without `expires_in` | settled for the extension: one token request per session in 30 seconds (#1040); documented for other callers | `history.md:1183-1194` |
 | Landing records without `total_tokens` or `effort` (PLAN-04 to PLAN-10, PLAN-20) | settled: `land-spec` measures no tokens; nothing contradicts a landing | `history.md:1079-1088`, `history.md:1195-1221` |
-
-- **External citations of "Token Sheriff's ADR-0032" now point at the wrong ADR (2026-12-08).** PLAN-17 (#978)
-  took ADR-0032 for the JWKS install rule, so PLAN-01's session/BFF ADR will be ADR-0033 (all live specs, charters and
-  this file re-pointed on 2026-12-08). Outside this tree the old number remains:
-  - Audit Notary `doc/concepts/authentication-and-identity.adoc:237,350` and `doc/use-cases/01-access.adoc:30,491,507`
-    (read again 2026-12-24);
-  - API Sheriff ledger `api-sheriff-tokensheriff-dedup/epic.md:80`.
-  **In review since 2026-12-24:** Audit Notary #237, API Sheriff #734 (operator's order).
-  Not this epic's write. **Due since 2026-12-09: PLAN-01 merged (#983) and the number is fixed at 0033.** Re-point them
-  through each repository's own plan or ledger; add the item to the Audit Notary hand-off note. Retire when both are re-pointed.
-  [keep: owed_outside — two other repositories still cite the old ADR number]
 
 ## Watches
 
