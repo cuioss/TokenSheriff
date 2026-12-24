@@ -104,7 +104,7 @@ claims did not hold.
   token request per browser request. (2) PLAN-10 takes PLAN-20 L3-1 to L3-4 as deliverable 6. (3) ADR-0033's CI mitigation
   is amended, not the suite narrowed: PLAN-10 deliverable 5. Both plans stay unsplit at 6 deliverables: the additions
   are small, touch what the plan already changes, and a split would cost another review and lane run each.
-- 2026-12-24 — **Java 27 leaves the build matrix (operator)**, #1046, written by the orchestrator on the operator's order; the return is a
+- 2026-12-24 — **Java 27 leaves the build matrix (operator)**, #1046 (merged, `e85035ec`), written by the orchestrator on the operator's order; the return is a
   dated task under Watches (2026-12-26).
 - 2026-12-24 — **The operator answered the four open questions.** (1) 0.9.11 is released after this epic is archived. (2) A default squash
   message: set on 2026-12-24 for TokenSheriff with the operator's yes, pull request title with an empty body (before: title and PR body). (3) The PLAN-03 ADR candidate becomes
