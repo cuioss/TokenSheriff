@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-10",
+  "slug": "bff-integration-native-and-docs",
+  "workstream": "WS-04",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "10-bff-integration-native-and-docs",
+  "pr": "#1042",
+  "landing": "landings/PLAN-10.md",
+  "seq": 10
+}
