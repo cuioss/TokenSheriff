@@ -104,6 +104,8 @@ claims did not hold.
   token request per browser request. (2) PLAN-10 takes PLAN-20 L3-1 to L3-4 as deliverable 6. (3) ADR-0033's CI mitigation
   is amended, not the suite narrowed: PLAN-10 deliverable 5. Both plans stay unsplit at 6 deliverables: the additions
   are small, touch what the plan already changes, and a split would cost another review and lane run each.
+- 2026-12-24 — **Java 27 leaves the build matrix (operator)**, #1046, written by the orchestrator on the operator's order; the return is a
+  dated task under Watches (2026-12-26).
 - 2026-12-24 — **The operator answered the four open questions.** (1) 0.9.11 is released after this epic is archived. (2) A default squash
   message: set on 2026-12-24 for TokenSheriff with the operator's yes, pull request title with an empty body (before: title and PR body). (3) The PLAN-03 ADR candidate becomes
   ADR-0034, TokenSheriff #1044 (merged, `ea244474`), written by the orchestrator on the operator's order. (4) The stale ADR-0032 citations are corrected in
@@ -549,6 +551,16 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
 
 ## Watches
 
+- **TASK FOR SATURDAY 2026-12-26: test Java 27 and put it back into the build matrix** (operator, 2026-12-24). #1046 takes `"27"` out of
+  `java-versions` in `.github/project.yml`, because the CI step "Set up JDK 27" fails: `api.adoptium.net` is offline while Adoptium
+  investigates a security incident (read 2026-12-24; run 51644405040). Not a fault of this repository's code.
+  1. Read what Adoptium says about the incident. Go on only when it is reported closed, not merely when the download answers again. If it
+     names JDK builds that must not be used, tell the operator before anything else.
+  2. Open a pull request that restores `'["25","27"]'` and removes the comment above it. Its job `build / build (27)` is the test.
+  3. Green: merge through the queue and retire this entry. Red: if the download still fails, set a new date here; if the build
+     fails, report it to the operator as a defect of its own.
+  Until then no CI job covers the Java 27 behaviour (body timeout, `ProtocolException` form). The epic is not archived with this task open.
+  [keep: open_item — due 2026-12-26]
 - **The integration-test stack is one per machine** (2026-12-23, PLAN-20): compose project, image tags and host ports are
   the same in every worktree, and one run's `clean` removes another's containers. PLAN-08 and PLAN-20 broke each
   other's runs. Do not run PLAN-10 beside another plan that starts the stack.
