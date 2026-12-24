@@ -95,7 +95,7 @@ public class BffAuthenticationMechanism implements HttpAuthenticationMechanism {
      * Every spelling of {@code true} the configuration accepts for {@code sheriff.bff.enabled}: the lookup
      * condition compares text. White space around the value is accepted, as the configuration trims it.
      */
-    static final String TRUE_VALUES = "(?i)\\s*(?:true|1|yes|y|on|ja|j|si|sim|oui)\\s*";
+    static final String TRUE_VALUES = "(?iu)\\s*(?:true|1|yes|y|on|ja|j|si|sim|oui)\\s*";
 
     private final boolean enabled;
     private final Instance<BffSettings> settings;

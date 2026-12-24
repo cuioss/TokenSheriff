@@ -21,6 +21,7 @@ import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.runtime.ShutdownEvent;
 import io.vertx.core.Vertx;
+import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpServer;
 import io.vertx.ext.web.Route;
 import io.vertx.ext.web.Router;
@@ -28,6 +29,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.net.URI;
@@ -46,6 +49,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
@@ -103,6 +107,28 @@ class BffRoutesTest {
         properties.put(BffRuntimeConfig.STEP_UP_ENABLED, "true");
         properties.put(BffRuntimeConfig.BACK_CHANNEL_LOGOUT_ENABLED, "true");
         return properties;
+    }
+
+    @ParameterizedTest(name = "optional features on: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("registers exactly the paths and methods that the permissions are opened for")
+    void shouldRegisterWhatThePermissionsOpen(boolean features) {
+        BffFixture fixture = features
+                ? new BffFixture(allOn(Map.of()), UnaryOperator.identity(), LogoutTokens.handler()) : new BffFixture();
+        Router router = Router.router(vertx);
+        new BffRoutes(fixture.settings, fixture.endpoints).register(router);
+
+        Set<String> forGet = pathsOf(router, route -> Set.of(HttpMethod.GET).equals(route.methods()));
+        Set<String> forEveryMethod = pathsOf(router, route -> route.methods() == null || route.methods().isEmpty());
+
+        assertAll(
+                () -> assertEquals(Set.copyOf(fixture.settings.paths().servedForGet()), forGet),
+                () -> assertEquals(Set.copyOf(fixture.settings.paths().servedForEveryMethod()), forEveryMethod));
+    }
+
+    private static Set<String> pathsOf(Router router, Predicate<Route> filter) {
+        return router.getRoutes().stream().filter(route -> route.getPath() != null).filter(filter)
+                .map(Route::getPath).collect(Collectors.toSet());
     }
 
     @Test

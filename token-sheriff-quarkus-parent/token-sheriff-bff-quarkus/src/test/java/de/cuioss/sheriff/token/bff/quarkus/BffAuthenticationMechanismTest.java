@@ -240,7 +240,7 @@ class BffAuthenticationMechanismTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"true", "TRUE", "1", "yes", "Y", "on", "ja", "J", "si", "sim", "oui", " true ", "\tyes",
+    @ValueSource(strings = {"true", "TRUE", "1", "yes", "Y", "on", "ja", "J", "si", "sim", "oui", " true ", "\tyes", "s\u0130", "\u017Fi",
             "false", " no ", "0", "no", "off", "anything"})
     @DisplayName("is found by Quarkus for exactly the values that switch the extension on")
     void shouldBeLookedUpForEveryTrueValue(String value) {

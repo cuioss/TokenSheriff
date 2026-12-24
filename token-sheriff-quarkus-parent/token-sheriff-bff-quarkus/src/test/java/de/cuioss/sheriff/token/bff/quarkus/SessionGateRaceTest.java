@@ -29,6 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.lang.reflect.Proxy;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -52,6 +53,7 @@ class SessionGateRaceTest {
 
     private final GateFixture fixture = new GateFixture();
     private final List<SessionHandle> refreshCalls = new ArrayList<>();
+    private final AtomicInteger answeredDuringRefresh = new AtomicInteger();
     private SessionGate.Refresh scripted = _ -> SessionRefreshOutcome.NOT_DUE;
 
     private SessionGate gate(boolean augmented) {
@@ -178,9 +180,50 @@ class SessionGateRaceTest {
         assertEquals(List.of(List.of(), List.of()), admissions.stream().map(Admission::setCookieHeaders).toList());
     }
 
-    /** Two requests with one cookie, the second made while the first asks for the refresh. */
+    @Test
+    @DisplayName("admits a request with the current handle that waited for one whose handle is retired and unknown")
+    void shouldNotShareGoneAcrossHandles() throws Exception {
+        String retired = fixture.login();
+
+        List<Admission> admissions = overlapping(retired, () -> reissued(reissued(retired)), new AtomicInteger(),
+                () -> SessionRefreshOutcome.GONE);
+
+        assertEquals(List.of(false, true), admissions.stream().map(Admission::isAdmitted).sorted().toList(),
+                "the session lives under the handle of the second request");
+        assertTrue(admissions.stream().filter(Admission::isAdmitted)
+                .allMatch(admission -> admission.setCookieHeaders().isEmpty()));
+    }
+
+    private String reissued(String cookie) {
+        return GateFixture.cookieOf(fixture.sessions.reissue(fixture.resolved(cookie), GateFixture.recordOf("g-1"),
+                new StoredToken("at-2", "rt-2", null, null, null, GateFixture.SUBJECT)).orElseThrow()
+                .setCookieHeaders());
+    }
+
+    @Test
+    @DisplayName("waits for a running refresh also when the clock was set back into the interval after the last one")
+    void shouldWaitForARunningRefreshAfterAClockRegression() throws Exception {
+        String cookie = fixture.login();
+        fixture.sideTable.refreshed(fixture.resolved(cookie).sessionReference());
+        fixture.clock.advance(Duration.ofMinutes(5));
+
+        overlapping(cookie, () -> {
+            fixture.clock.advance(Duration.ofMinutes(-5));
+            return cookie;
+        }, new AtomicInteger(), () -> SessionRefreshOutcome.REFRESHED);
+
+        assertEquals(0, answeredDuringRefresh.get(), "the second request sees what the refresh changed");
+    }
+
     private List<Admission> overlapping(String cookie, AtomicInteger tokenRequests,
             Supplier<SessionRefreshOutcome> refresh) throws InterruptedException {
+        return overlapping(cookie, () -> cookie, tokenRequests, refresh);
+    }
+
+    /** Two requests of one session, the second made while the first asks for the refresh. */
+    private List<Admission> overlapping(String cookie, Supplier<String> cookieOfSecond, AtomicInteger tokenRequests,
+            Supplier<SessionRefreshOutcome> refresh) throws InterruptedException {
+        List<Admission> admissions = new CopyOnWriteArrayList<>();
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         SessionGate gate = new SessionGate(fixture.sessions, _ -> {
@@ -191,17 +234,18 @@ class SessionGateRaceTest {
             } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
+            answeredDuringRefresh.set(admissions.size());
             return refresh.get();
         }, fixture.sideTable, false);
-        List<Admission> admissions = new CopyOnWriteArrayList<>();
         Thread first = new Thread(() -> admissions.add(gate.admit(cookie)));
-        Thread second = new Thread(() -> admissions.add(gate.admit(cookie)));
         first.start();
         assertTrue(entered.await(10, TimeUnit.SECONDS), "the first request asks for the refresh");
+        String current = cookieOfSecond.get();
+        Thread second = new Thread(() -> admissions.add(gate.admit(current)));
 
         second.start();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (second.getState() != Thread.State.BLOCKED && second.getState() != Thread.State.WAITING
+        while (second.isAlive() && second.getState() != Thread.State.BLOCKED && second.getState() != Thread.State.WAITING
                 && tokenRequests.get() == 1
                 && System.nanoTime() < deadline) {
             Thread.onSpinWait();

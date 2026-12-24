@@ -83,7 +83,16 @@ final class SessionGate {
      * decided. An entry exists only while such a request runs, and it belongs to one session: a token request
      * that takes long holds up no other session.
      */
-    private final ConcurrentMap<Long, CompletableFuture<Boolean>> deciding = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Long, Decision> deciding = new ConcurrentHashMap<>();
+
+    /**
+     * What a request decides about a refresh.
+     *
+     * @param handle the handle of the request
+     * @param gone   completed with whether that handle turned out to name no session any more
+     */
+    private record Decision(SessionHandle handle, CompletableFuture<Boolean> gone) {
+    }
 
     /**
      * @param sessions  the cookie-level seam of the session module
@@ -112,16 +121,20 @@ final class SessionGate {
             return Admission.NO_SESSION;
         }
         long reference = resolved.get().sessionReference();
-        if (!sideTable.mayRefresh(reference)) {
+        // A running refresh is waited for whatever the clock says about the interval since the last one.
+        if (!deciding.containsKey(reference) && !sideTable.mayRefresh(reference)) {
             return admitted(cookieHeader, reference);
         }
         // One request of a session at a time decides about a refresh: a second one waits for it and goes on
-        // with what it did, so that overlapping requests send one token request, not one each. It is told
-        // whether the session was gone, so that its cookie is cleared as well.
-        CompletableFuture<Boolean> mine = new CompletableFuture<>();
-        CompletableFuture<Boolean> other = deciding.putIfAbsent(reference, mine);
+        // with what it did, so that overlapping requests send one token request, not one each. When the
+        // handle of the first names no session any more, the cookie of a second one with the same handle is
+        // cleared as well; a request with another handle of the session finds out for itself.
+        Decision mine = new Decision(handle.get(), new CompletableFuture<>());
+        Decision other = deciding.putIfAbsent(reference, mine);
         if (other != null) {
-            return Boolean.TRUE.equals(other.join()) ? sessionGone() : admitted(cookieHeader, reference);
+            boolean otherIsGone = other.gone().join();
+            return otherIsGone && other.handle().equals(mine.handle()) ? sessionGone()
+                    : admitted(cookieHeader, reference);
         }
         boolean gone = false;
         try {
@@ -134,7 +147,7 @@ final class SessionGate {
             return admittedAfterRefresh(cookieHeader, outcome, reference);
         } finally {
             deciding.remove(reference, mine);
-            mine.complete(gone);
+            mine.gone().complete(gone);
         }
     }
 
