@@ -142,13 +142,17 @@ final class BearerChallengeParams {
      * checked, but only {@code Bearer} challenges are returned; a well-formed challenge of another scheme
      * (including a {@code token68} one such as {@code Basic abc==}) is consumed and skipped.
      * <p>
-     * Besides the header guard described on this class, the whole field value is refused when it opens
-     * with an {@code auth-param} instead of a scheme, when a list element is neither a challenge nor an
+     * Besides the header guard described on this class, the whole field value is refused when it does not
+     * open with a scheme, when it opens more than {@code maxChallenges} challenges, and when a
+     * {@code Bearer} challenge has a defect. A defect in a challenge of another scheme costs that challenge
+     * only: its remaining {@code auth-param}s are skipped up to the next challenge. The exception is a quote or
+     * a backslash outside a complete quoted value, which refuses the whole value whatever the scheme,
+     * because the list may then not be split where its elements end. A challenge has a defect when a list
+     * element is neither a challenge nor an
      * {@code auth-param} (an empty name included), when a {@code Bearer} challenge carries a
      * {@code token68}, when an {@code auth-param} follows a {@code token68}, when a challenge names an
      * {@code auth-param} twice, when a quoted value is unterminated or carries a stray backslash, when an
-     * unquoted value is not an RFC 9110 {@code token}, and when the value opens more than
-     * {@code maxChallenges} challenges, when an {@code auth-param} follows a bare scheme that is not
+     * unquoted value is not an RFC 9110 {@code token}, when an {@code auth-param} follows a bare scheme that is not
      * separated from the list comma by at least one space, and when a scheme is followed by a
      * {@code token68} or an {@code auth-param} without a space directly after it (the {@code 1*SP} of the
      * challenge grammar: a horizontal tab never separates the scheme).
@@ -270,7 +274,20 @@ final class BearerChallengeParams {
             if (item.isEmpty()) {
                 return true;
             }
-            return isAuthParam(item) ? acceptParam(item) : acceptChallenge(element, item);
+            return !isAuthParam(item) && opensChallenge(item) ? acceptChallenge(element, item) : acceptParam(item);
+        }
+
+        /**
+         * @return whether the list element, which is no {@code auth-param}, starts with a scheme: a token at the
+         *         end of the element or before a space or a tab, or the scheme {@code Bearer} before anything.
+         *         Any other element is a broken part of the challenge before it. Taken for a scheme, a
+         *         parameter of a {@code Bearer} challenge with a defect in its name would be skipped, and the
+         *         challenge would be read without it
+         */
+        private static boolean opensChallenge(String item) {
+            int end = tokenEnd(item);
+            return end > 0 && (end == item.length() || isOptionalWhitespace(item.charAt(end))
+                    || BEARER_SCHEME.equalsIgnoreCase(item.substring(0, end)));
         }
 
         ChallengeList finish() {
@@ -280,10 +297,20 @@ final class BearerChallengeParams {
 
         private boolean acceptParam(String item) {
             if (current == null) {
-                LOGGER.debug("Ignoring WWW-Authenticate field value opening with an auth-param");
+                LOGGER.debug("Ignoring WWW-Authenticate field value that does not open with a scheme");
                 return false;
             }
-            return current.addParam(item);
+            return current.addParam(item) || isSkippable(current.bearer, item);
+        }
+
+        /**
+         * Whether a list element with a defect costs only the challenge it belongs to. Nothing is read from a
+         * challenge of another scheme, so its defect is no reason to lose a {@code Bearer} challenge beside
+         * it. A misplaced quote or backslash is different: the element may then not end where the list was
+         * split, and text from inside a quoted-string could be taken for a challenge.
+         */
+        private static boolean isSkippable(boolean bearer, String item) {
+            return !bearer && quotesOnlyWholeValues(item);
         }
 
         private boolean acceptChallenge(String element, String item) {
@@ -293,8 +320,53 @@ final class BearerChallengeParams {
                 return false;
             }
             collectCurrent();
-            current = PendingChallenge.open(item, spaceFollowsScheme(element));
-            return current != null;
+            boolean bearer = BEARER_SCHEME.equalsIgnoreCase(item.substring(0, tokenEnd(item)));
+            PendingChallenge opened = PendingChallenge.open(bearer, item, spaceFollowsScheme(element));
+            if (opened == null) {
+                if (!isSkippable(bearer, item)) {
+                    return false;
+                }
+                opened = PendingChallenge.skipped();
+            }
+            current = opened;
+            return true;
+        }
+
+        /**
+         * @return whether every quote and backslash of the list element is part of a complete
+         *         {@code quoted-string} that directly follows a {@code =}
+         */
+        private static boolean quotesOnlyWholeValues(String item) {
+            char previous = ' ';
+            int i = 0;
+            while (i < item.length()) {
+                char c = item.charAt(i);
+                if (c == '\\' || c == '"' && previous != '=') {
+                    return false;
+                }
+                if (c == '"') {
+                    i = closingQuote(item, i);
+                    if (i < 0 || i + 1 < item.length() && !isOptionalWhitespace(item.charAt(i + 1))) {
+                        return false;
+                    }
+                }
+                if (!isOptionalWhitespace(c)) {
+                    previous = c;
+                }
+                i++;
+            }
+            return true;
+        }
+
+        /**
+         * @return the index of the quote that closes the one at {@code start}, or {@code -1}
+         */
+        private static int closingQuote(String item, int start) {
+            int i = start + 1;
+            while (i < item.length() && item.charAt(i) != '"') {
+                i += item.charAt(i) == '\\' ? 2 : 1;
+            }
+            return i < item.length() ? i : -1;
         }
 
         /**
@@ -358,18 +430,14 @@ final class BearerChallengeParams {
          * Opens a challenge from a list element that is not an {@code auth-param}: a scheme, optionally
          * followed by at least one space and a {@code token68} or the first {@code auth-param}.
          *
-         * @param item         the list element with its optional whitespace trimmed
+         * @param bearer       whether the scheme is {@code Bearer}
+         * @param item         the list element with its optional whitespace trimmed; starts with a token
          * @param spaceFollows whether the raw list element ended in optional whitespace, which is what
          *                     separates a bare scheme from the list comma
-         * @return the challenge, or {@code null} if the element refuses the whole value
+         * @return the challenge, or {@code null} if the element has a defect
          */
-        static @Nullable PendingChallenge open(String item, boolean spaceFollows) {
+        static @Nullable PendingChallenge open(boolean bearer, String item, boolean spaceFollows) {
             int schemeEnd = tokenEnd(item);
-            if (schemeEnd == 0) {
-                LOGGER.debug("Ignoring WWW-Authenticate field value with an element that is no challenge");
-                return null;
-            }
-            boolean bearer = BEARER_SCHEME.equalsIgnoreCase(item.substring(0, schemeEnd));
             if (schemeEnd == item.length()) {
                 return new PendingChallenge(bearer, false, spaceFollows);
             }
@@ -395,7 +463,15 @@ final class BearerChallengeParams {
         }
 
         /**
-         * @return {@code false} if the {@code auth-param} refuses the whole value
+         * @return a challenge of another scheme whose first element has a defect: it takes no
+         *         {@code auth-param} and is never collected
+         */
+        static PendingChallenge skipped() {
+            return new PendingChallenge(false, true, false);
+        }
+
+        /**
+         * @return {@code false} if the {@code auth-param} has a defect
          */
         boolean addParam(String item) {
             if (token68) {

@@ -29,6 +29,7 @@ import de.cuioss.sheriff.token.client.flow.CallbackParameters;
 import de.cuioss.sheriff.token.client.flow.FlowContext;
 import de.cuioss.sheriff.token.client.flow.ResponseMode;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
+import de.cuioss.sheriff.token.client.flow.ParClient;
 import de.cuioss.sheriff.token.client.flow.StepUpHandler;
 import de.cuioss.sheriff.token.client.flow.StepUpHandler.StepUpRequest;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
@@ -74,6 +75,7 @@ final class ClientEngine implements BffEngine {
     private final Logout logout;
     private final Function<IdTokenContent, Map<String, Object>> claims;
     private final ParMode par;
+    private final ParClient parClient;
     private final StepUpHandler stepUpHandler = new StepUpHandler();
 
     /**
@@ -92,6 +94,7 @@ final class ClientEngine implements BffEngine {
         this.flow = Objects.requireNonNull(flow, "flow must not be null");
         this.logout = Objects.requireNonNull(logout, "logout must not be null");
         this.claims = Objects.requireNonNull(claims, "claims must not be null");
+        this.parClient = new ParClient(configuration);
         this.par = settings.flow().par();
     }
 
@@ -107,7 +110,7 @@ final class ClientEngine implements BffEngine {
     public StepUpRequest initiateStepUp(StepUpChallenge challenge) {
         ProviderMetadata resolved = metadata.get();
         return pushes(resolved)
-                ? stepUpHandler.initiatePushed(configuration, resolved, challenge, flow.clientAuthentication(),
+                ? stepUpHandler.initiatePushed(configuration, resolved, challenge, parClient, flow.clientAuthentication(),
                 queryMode())
                 : stepUpHandler.initiate(configuration, resolved, challenge, queryMode());
     }

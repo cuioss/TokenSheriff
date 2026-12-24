@@ -225,7 +225,7 @@ public class DiscoveryResolver {
             // The catch also covers an ArrayIndexOutOfBoundsException, which is outside the library's
             // declared IOException contract. A body truncated inside a string escape is reported as a
             // ParsingException (an IOException). Both take the same TransportException, as in
-            // TokenEndpointClient.deserialize.
+            // OAuthErrorReader.deserialize.
             // The parse-error message can echo an OP-controlled JSON fragment; sanitize it (CWE-117)
             // before it reaches the log appender or the exception message. The throwable itself is kept
             // away from the logger, because the appender would print its raw, unsanitized message; the

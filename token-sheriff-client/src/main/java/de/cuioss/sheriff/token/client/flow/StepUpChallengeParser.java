@@ -43,6 +43,12 @@ import java.util.Optional;
  * with an empty name ({@code =orphan}) is still skipped and an unterminated quoted value is still kept
  * verbatim.
  * <p>
+ * A constraint is never dropped: a challenge whose {@code acr_values} is blank, or whose {@code max_age}
+ * is blank, no integer or outside the range of an {@code int}, yields {@link Optional#empty()} as a whole,
+ * also when the other constraint is readable. Read without it, the challenge would ask for less than the
+ * resource server did, and an old or weak authentication would satisfy it. A negative {@code max_age} is
+ * readable; {@link StepUpResultVerifier} refuses it.
+ * <p>
  * {@link #parse(String)} reads a single field value holding one {@code Bearer} challenge. A response
  * carrying several challenges (in one value or across several field lines) is read with
  * {@link WwwAuthenticateParser} first; {@link #parseChallenge(ParsedBearerChallenge)} then applies the same
@@ -67,8 +73,9 @@ public class StepUpChallengeParser {
      *         {@code CR}, {@code LF} or {@code NUL} anywhere (a split, folded or truncated field value
      *         is refused, never repaired), carries any other control character or {@code DEL} (horizontal
      *         tab excepted), is longer than 8192 characters, is followed by another scheme or carries a
-     *         valueless segment, names an {@code auth-param} twice, or is not an
-     *         {@code insufficient_user_authentication} Bearer challenge
+     *         valueless segment, names an {@code auth-param} twice, is not an
+     *         {@code insufficient_user_authentication} Bearer challenge, or carries a constraint that
+     *         cannot be read
      */
     public Optional<StepUpChallenge> parse(@Nullable String wwwAuthenticate) {
         Optional<Map<String, String>> parsed = BearerChallengeParams.parse(wwwAuthenticate,
@@ -84,14 +91,13 @@ public class StepUpChallengeParser {
      * read off a (possibly multi-challenge) {@code WWW-Authenticate} header.
      * <p>
      * The rules are those of {@link #parse(String)}: the {@code error} must be exactly
-     * {@value #INSUFFICIENT_USER_AUTHENTICATION}, a blank {@code acr_values} or {@code max_age} constrains
-     * nothing, a non-numeric {@code max_age} is ignored, and a challenge constraining neither yields
-     * {@link Optional#empty()}.
+     * {@value #INSUFFICIENT_USER_AUTHENTICATION}, and a challenge that constrains neither value, or
+     * carries a constraint that cannot be read, yields {@link Optional#empty()}.
      *
      * @param challenge a {@code Bearer} challenge read by {@link WwwAuthenticateParser}
      * @return the parsed challenge, or {@link Optional#empty()} if {@code challenge} is not an
      *         {@code insufficient_user_authentication} challenge carrying {@code acr_values} or
-     *         {@code max_age}
+     *         {@code max_age}, or one of them cannot be read
      * @throws NullPointerException if {@code challenge} is {@code null}
      * @since 1.0
      */
@@ -104,33 +110,28 @@ public class StepUpChallengeParser {
         if (!INSUFFICIENT_USER_AUTHENTICATION.equals(params.get("error"))) {
             return Optional.empty();
         }
-        // Blank-normalise acr_values exactly as parseMaxAge already does for max_age: a whitespace-only
-        // value constrains nothing, so treating it as present would make the challenge actionable while
-        // leaving StepUpResultVerifier with no constraint to check — verify() would then return normally
-        // having verified nothing, and a caller reading that as proof of elevation would grant a
-        // privileged operation on an unelevated authentication. Fail closed instead (CLIENT-12 / H1).
-        String acrValues = blankToNull(params.get("acr_values"));
-        Integer maxAge = parseMaxAge(params.get("max_age"));
-        if (acrValues == null && maxAge == null) {
+        String acrValues = params.get("acr_values");
+        String rawMaxAge = params.get("max_age");
+        if (acrValues == null && rawMaxAge == null) {
             LOGGER.debug("Ignoring step-up challenge without acr_values or max_age");
             return Optional.empty();
         }
-        return Optional.of(new StepUpChallenge(acrValues, maxAge));
-    }
-
-    private static @Nullable String blankToNull(@Nullable String value) {
-        return value == null || value.isBlank() ? null : value;
-    }
-
-    private static @Nullable Integer parseMaxAge(@Nullable String value) {
-        if (value == null || value.isBlank()) {
-            return null;
+        // Fail closed (CLIENT-12 / H1): a constraint that is present and cannot be read is never dropped.
+        // Without it the challenge would ask for less than the resource server did, and an authentication
+        // that is too old or too weak would satisfy it.
+        if (acrValues != null && acrValues.isBlank()) {
+            LOGGER.debug("Ignoring step-up challenge with a blank acr_values");
+            return Optional.empty();
+        }
+        if (rawMaxAge == null) {
+            return Optional.of(new StepUpChallenge(acrValues, null));
         }
         try {
-            return Integer.valueOf(value.strip());
-        } catch (NumberFormatException e) {
-            LOGGER.debug("Ignoring non-numeric step-up max_age '%s'", LogSanitizer.sanitize(value));
-            return null;
+            return Optional.of(new StepUpChallenge(acrValues, Integer.valueOf(rawMaxAge.strip())));
+        } catch (NumberFormatException _) {
+            LOGGER.debug("Ignoring step-up challenge with an unreadable max_age '%s'",
+                    LogSanitizer.sanitize(rawMaxAge));
+            return Optional.empty();
         }
     }
 

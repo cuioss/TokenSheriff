@@ -23,6 +23,7 @@ import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.flow.AuthorizationRequestOptions;
 import de.cuioss.sheriff.token.client.flow.FlowContext;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
+import de.cuioss.sheriff.token.client.flow.ParClient;
 import de.cuioss.sheriff.token.client.flow.StepUpHandler;
 import de.cuioss.sheriff.token.client.flow.StepUpResultVerifier;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
@@ -60,6 +61,8 @@ class SessionStepUpGuardsTest {
             .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
             .redirectUri("https://rp.example.com/callback")
             .build();
+
+    private static final ParClient PAR_CLIENT = new ParClient(CLIENT_CONFIGURATION);
 
     private final StepUpFixture fixture = new StepUpFixture();
     private final CookieSeamFixture seam = fixture.seam;
@@ -283,7 +286,7 @@ class SessionStepUpGuardsTest {
         @DisplayName("Should start a pushed request through the engine's PAR path, with no front-channel fallback")
         void shouldInitiatePushed() {
             RecordingStepUpHandler handler = new RecordingStepUpHandler();
-            Initiation initiation = Initiation.pushed(handler, CLIENT_CONFIGURATION, metadata, clientAuthentication,
+            Initiation initiation = Initiation.pushed(handler, CLIENT_CONFIGURATION, metadata, PAR_CLIENT, clientAuthentication,
                     AuthorizationRequestOptions.DEFAULTS);
 
             StepUpHandler.StepUpRequest request = initiation.initiate(CHALLENGE);
@@ -311,15 +314,17 @@ class SessionStepUpGuardsTest {
                     () -> assertThrows(NullPointerException.class,
                             () -> Initiation.frontChannel(handler, CLIENT_CONFIGURATION, metadata, null)),
                     () -> assertThrows(NullPointerException.class, () -> Initiation.pushed(null,
-                            CLIENT_CONFIGURATION, metadata, clientAuthentication, options)),
+                            CLIENT_CONFIGURATION, metadata, PAR_CLIENT, clientAuthentication, options)),
                     () -> assertThrows(NullPointerException.class, () -> Initiation.pushed(handler, null, metadata,
-                            clientAuthentication, options)),
+                            PAR_CLIENT, clientAuthentication, options)),
                     () -> assertThrows(NullPointerException.class, () -> Initiation.pushed(handler,
-                            CLIENT_CONFIGURATION, null, clientAuthentication, options)),
+                            CLIENT_CONFIGURATION, null, PAR_CLIENT, clientAuthentication, options)),
                     () -> assertThrows(NullPointerException.class, () -> Initiation.pushed(handler,
-                            CLIENT_CONFIGURATION, metadata, null, options)),
+                            CLIENT_CONFIGURATION, metadata, null, clientAuthentication, options)),
                     () -> assertThrows(NullPointerException.class, () -> Initiation.pushed(handler,
-                            CLIENT_CONFIGURATION, metadata, clientAuthentication, null)));
+                            CLIENT_CONFIGURATION, metadata, PAR_CLIENT, null, options)),
+                    () -> assertThrows(NullPointerException.class, () -> Initiation.pushed(handler,
+                            CLIENT_CONFIGURATION, metadata, PAR_CLIENT, clientAuthentication, null)));
         }
     }
 
@@ -410,7 +415,7 @@ class SessionStepUpGuardsTest {
 
         @Override
         public StepUpRequest initiatePushed(ClientConfiguration configuration, ProviderMetadata metadata,
-                StepUpChallenge challenge, ClientAuthentication clientAuthentication,
+                StepUpChallenge challenge, ParClient parClient, ClientAuthentication clientAuthentication,
                 AuthorizationRequestOptions options) {
             calls.add("initiatePushed");
             return new StepUpRequest(metadata.authorizationEndpoint + "?client_id=" + configuration.getClientId()

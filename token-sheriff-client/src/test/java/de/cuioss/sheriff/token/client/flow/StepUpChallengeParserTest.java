@@ -208,56 +208,33 @@ class StepUpChallengeParserTest {
     }
 
     @Nested
-    @DisplayName("max_age handling")
-    class MaxAgeHandling {
+    @DisplayName("Constraints that cannot be read")
+    class UnreadableConstraints {
 
-        @Test
-        @DisplayName("Should drop an empty quoted max_age while keeping the acr_values constraint")
-        void shouldDropEmptyMaxAge() {
-            var acr = acrToken();
-            String header = CHALLENGE_PREFIX + ", acr_values=\"" + acr + "\", max_age=\"\"";
-
-            var challenge = parseRequired(header);
-
-            assertAll("empty max_age",
-                    () -> assertTrue(challenge.getMaxAge().isEmpty(),
-                            "an empty max_age constrains nothing and is dropped"),
-                    () -> assertEquals(Optional.of(acr), challenge.getAcrValues(),
-                            "dropping max_age must not discard the acr_values constraint"));
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {
+                "acr_values=\"mfa\", max_age=\"\"",
+                "acr_values=\"mfa\", max_age=\"  \"",
+                "acr_values=\"mfa\", max_age=abc",
+                "acr_values=\"mfa\", max_age=\"300s\"",
+                "acr_values=\"mfa\", max_age=\"3e2\"",
+                "acr_values=\"mfa\", max_age=\"99999999999\"",
+                "acr_values=\"mfa\", max_age=\"300",
+                "acr_values=\"  \", max_age=300",
+                "acr_values=\"\", max_age=300",
+                "max_age=\"  \"",
+                "max_age=abc",
+                "acr_values=\"   \""})
+        @DisplayName("Should refuse the challenge instead of dropping the constraint")
+        void shouldRefuseUnreadableConstraint(String constraints) {
+            assertTrue(parser.parse(CHALLENGE_PREFIX + ", " + constraints).isEmpty(),
+                    "with the constraint dropped, an old or a weaker authentication would satisfy the challenge");
         }
 
         @Test
-        @DisplayName("Should ignore a challenge whose only constraint is an empty max_age")
-        void shouldIgnoreChallengeWithOnlyEmptyMaxAge() {
-            String header = CHALLENGE_PREFIX + ", max_age=\"  \"";
-
-            assertTrue(parser.parse(header).isEmpty(),
-                    "a challenge left with no constraint at all is not actionable");
-        }
-
-        @Test
-        @DisplayName("Should ignore a challenge whose only constraint is a blank acr_values (H1)")
-        void shouldIgnoreChallengeWithOnlyBlankAcrValues() {
-            String header = CHALLENGE_PREFIX + ", acr_values=\"   \"";
-
-            assertTrue(parser.parse(header).isEmpty(),
-                    "a blank acr_values names no value, so the challenge constrains nothing and must not "
-                            + "be actionable — an actionable-but-unverifiable challenge is the fail-open "
-                            + "shape H1 forbids");
-        }
-
-        @Test
-        @DisplayName("Should drop a blank acr_values while keeping the max_age constraint")
-        void shouldDropBlankAcrValuesKeepingMaxAge() {
-            String header = CHALLENGE_PREFIX + ", acr_values=\"  \", max_age=\"300\"";
-
-            var challenge = parseRequired(header);
-
-            assertAll("blank acr_values",
-                    () -> assertTrue(challenge.getAcrValues().isEmpty(),
-                            "a blank acr_values constrains nothing and is dropped"),
-                    () -> assertEquals(Optional.of(300), challenge.getMaxAge(),
-                            "dropping acr_values must not discard the max_age constraint"));
+        @DisplayName("Should keep a negative max_age, which the verifier refuses")
+        void shouldKeepNegativeMaxAge() {
+            assertEquals(Optional.of(-1), parseRequired(CHALLENGE_PREFIX + ", max_age=-1").getMaxAge());
         }
     }
 

@@ -194,6 +194,10 @@ carries only that `request_uri` keeps the authorization parameters from being ex
 with in the browser. PAR stays such a building block, and a caller may still compose the PAR
 client itself and build the redirect from the returned `request_uri`.
 
+A refused push MUST tell the caller what to correct: a refused client authentication is raised as
+`ClientAuthenticationFailedException` and a refused resource indicator as `InvalidTargetException`, both recognised by
+the rules of the token endpoint (xref:#CLIENT-36[]). Every other failure is a plain `TransportException`.
+
 The built-in authorization-code flow additionally offers an *opt-in pushed path*
 (`AuthorizationCodeFlow.authorizePushed`, xref:#CLIENT-18[]): it pushes the same validated
 parameters the front-channel request would carry, and returns a redirect that carries only
@@ -247,6 +251,11 @@ authentication assurance (`acr_values` and/or `max_age`) on the authorization re
 MUST handle a resource server's `insufficient_user_authentication` challenge (RFC 9470) by
 re-driving authorization with the requested `acr_values` / `max_age` and then verifying the
 resulting `acr` / `auth_time` before treating the operation as sufficiently authenticated.
+
+A constraint of a challenge MUST NOT be dropped. A challenge whose `acr_values` is blank, or whose `max_age` is
+blank, no integer or outside the range of a 32-bit integer, MUST be refused as a whole, also when its other
+constraint is readable: read without it, the challenge would ask for less than the resource server did, and an old or
+weak authentication would satisfy it.
 
 `max_age` is measured as the age of the authentication at the time of the check: the time the result is
 verified, or the time a stored session is checked, minus `auth_time`. The result is refused when that
@@ -842,11 +851,11 @@ challenge of another scheme, a `token68` one such as `Basic abc==` included, is 
 The parser is strict and fail-closed: a refused field value refuses the whole parse, and the parse
 then yields no challenge list at all. A field value MUST be refused when it is longer than 8192
 characters, carries `CR`, `LF`, `NUL`, any other control character or `DEL` (horizontal tab is
-tolerated as optional whitespace), opens with an `auth-param` instead of a scheme, carries a list
-element that is neither a challenge nor an `auth-param` (an empty name included), carries a `Bearer`
-challenge with a `token68` or an `auth-param` after a `token68`, names an `auth-param` twice within one
-challenge, carries an unterminated quoted value or a stray backslash, or an unquoted value that is not
-an RFC 9110 `token`. More than `MAX_FIELD_VALUES` (16) field values, more than `MAX_CHALLENGES` (32)
+tolerated as optional whitespace), opens with an `auth-param` instead of a scheme, carries a quote or a
+backslash outside a complete quoted value, or carries a `Bearer` challenge with a defect: a `token68`, a list
+element that is no `auth-param` (an empty name included), an `auth-param` named twice, or an unquoted value that is
+not an RFC 9110 `token`. Such a defect in a challenge of another scheme MUST cost that challenge only: nothing is
+read from it, and it MUST NOT hide the `Bearer` challenge beside it. More than `MAX_FIELD_VALUES` (16) field values, more than `MAX_CHALLENGES` (32)
 challenges of any scheme in total, or a `null` field value MUST also refuse the parse. Well-formed
 values that carry no `Bearer` challenge, and an empty list, yield an empty challenge list. The
 multi-challenge path MUST use the one challenge lexer the single-value parsers use, and nothing read
@@ -956,7 +965,8 @@ behaviour, exception types and messages unchanged.
 The step-up handler MUST offer a pushed initiation, `StepUpHandler.initiatePushed`, that pushes the
 step-up authorization request — the challenge's `acr_values` and `max_age` together with PKCE, `state`
 and `nonce` — through the PAR client of xref:#CLIENT-10[] and returns a redirect carrying only
-`client_id` and the issued `request_uri`. When the authorization server advertises no
+`client_id` and the issued `request_uri`. The caller passes the PAR client, which holds the connections to the
+authorization server, so that all step-ups of a client use them. When the authorization server advertises no
 `pushed_authorization_request_endpoint` it MUST refuse with `PushedAuthorizationEndpointMissingException`
 before any HTTP request and MUST NOT fall back to a front-channel request. The existing `initiate`
 entry points are unchanged and never push.
@@ -1032,8 +1042,8 @@ configuration's `allowInsecureHttp`. Every refusal is an `IllegalArgumentExcepti
 refused or repeated entry is named by its zero-based index and a fixed reason; a refusal of the list as
 a whole — more than 16 entries, or an empty per-call list — names no entry.
 
-*`invalid_target` is a typed refusal and never retried.* A `4xx` token-endpoint answer whose RFC 6749
-§5.2 body names exactly `invalid_target` MUST be raised as `InvalidTargetException`, a
+*`invalid_target` is a typed refusal and never retried.* A `4xx` answer of the token endpoint or the PAR
+endpoint whose RFC 6749 §5.2 body names exactly `invalid_target` MUST be raised as `InvalidTargetException`, a
 `TransportException` subtype
 (xref:../adr/0006-A_cross-cutting_signal_on_a_public_subclassable_method_rides_subtype_exceptions_never_a_preferred_overload.adoc[ADR-0006]),
 carrying the sanitised `error_description`. The codes with typed mappings of their own keep them:
@@ -1042,7 +1052,8 @@ DPoP nonce retry; `invalid_grant` raises `CredentialRejectedException`, and the 
 refusals (`invalid_client`, or `unauthorized_client` on HTTP 401) raise
 `ClientAuthenticationFailedException`, both judged on the final answer, the one left after any DPoP
 nonce retry. A final `5xx`, any otherwise unrecognised code and an unparseable body stay a plain
-`TransportException`. An `invalid_target` answer MUST be recognised before the DPoP nonce retry, so it
+`TransportException`. On the PAR endpoint only `invalid_target` and the client-authentication refusals are typed: the
+request presents no grant. In an error callback, `invalid_target` is a registered code. An `invalid_target` answer of the token endpoint MUST be recognised before the DPoP nonce retry, so it
 is never retried, and a refused refresh MUST classify as scope-refused: the session is kept and no
 retry is owed
 (xref:../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).

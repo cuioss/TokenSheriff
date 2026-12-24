@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.flow.AuthorizationRequestOptions;
 import de.cuioss.sheriff.token.client.flow.FlowContext;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
+import de.cuioss.sheriff.token.client.flow.ParClient;
 import de.cuioss.sheriff.token.client.flow.StepUpHandler;
 import de.cuioss.sheriff.token.client.flow.StepUpResultVerifier;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
@@ -431,6 +432,9 @@ public final class SessionStepUp {
          * @param stepUpHandler        the engine's step-up handler, never {@code null}
          * @param configuration        the client configuration, never {@code null}
          * @param metadata             the resolved provider metadata, never {@code null}
+         * @param parClient            the client the request is pushed with, never {@code null}; the consumer
+         *                             creates it once and passes the same one for every step-up, because it
+         *                             holds the connections to the provider
          * @param clientAuthentication the client authentication presented at the PAR endpoint, never
          *                             {@code null}
          * @param options              the per-call options of the authorization request, never {@code null}
@@ -438,14 +442,15 @@ public final class SessionStepUp {
          * @throws NullPointerException if an argument is {@code null}
          */
         static Initiation pushed(StepUpHandler stepUpHandler, ClientConfiguration configuration,
-                ProviderMetadata metadata, ClientAuthentication clientAuthentication,
+                ProviderMetadata metadata, ParClient parClient, ClientAuthentication clientAuthentication,
                 AuthorizationRequestOptions options) {
             Objects.requireNonNull(stepUpHandler, "stepUpHandler must not be null");
             Objects.requireNonNull(configuration, "configuration must not be null");
             Objects.requireNonNull(metadata, "metadata must not be null");
+            Objects.requireNonNull(parClient, "parClient must not be null");
             Objects.requireNonNull(clientAuthentication, "clientAuthentication must not be null");
             Objects.requireNonNull(options, "options must not be null");
-            return challenge -> stepUpHandler.initiatePushed(configuration, metadata, challenge,
+            return challenge -> stepUpHandler.initiatePushed(configuration, metadata, challenge, parClient,
                     clientAuthentication, options);
         }
     }

@@ -270,13 +270,13 @@ Existing `catch` clauses, `assertThrows` assertions and `@throws` contracts stay
   `RedeemedRefreshFailure` marker; the redemption is read back as a `RefreshRedemption`
   (xref:specification/token-handling.adoc#_refresh_refusal_classification[refresh-refusal classification])
 
-| Refused client authentication at the token endpoint
+| Refused client authentication at the token endpoint or the PAR endpoint
 | `ClientAuthenticationFailedException`, a `TransportException`
 
 | Refused scope at the token endpoint (`invalid_scope`)
 | `InvalidScopeException`, a `TransportException`
 
-| Refused resource indicator at the token endpoint (RFC 8707 `invalid_target`)
+| Refused resource indicator at the token endpoint or the PAR endpoint (RFC 8707 `invalid_target`)
 | `InvalidTargetException`, a `TransportException`
 
 | Refused refresh-token family (reuse, revoked family)

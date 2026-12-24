@@ -41,13 +41,15 @@ import java.util.Optional;
  *   <li>is longer than 8192 characters, checked before any other work;</li>
  *   <li>carries {@code CR}, {@code LF} or {@code NUL}, or any other C0 control character or {@code DEL}
  *       (horizontal tab is tolerated as optional whitespace);</li>
- *   <li>opens with an {@code auth-param} instead of a scheme, or carries a list element that is neither a
- *       challenge nor an {@code auth-param} (an empty name included);</li>
- *   <li>carries a {@code Bearer} challenge with a {@code token68}, or an {@code auth-param} after a
- *       {@code token68};</li>
- *   <li>names an {@code auth-param} twice within one challenge, carries an unterminated quoted value or a
- *       stray backslash, or an unquoted value that is not an RFC 9110 {@code token}.</li>
+ *   <li>opens with an {@code auth-param} instead of a scheme;</li>
+ *   <li>carries a quote or a backslash outside a complete quoted value;</li>
+ *   <li>carries a {@code Bearer} challenge with a defect: a {@code token68}, an element that is no
+ *       {@code auth-param} (an empty name included), an {@code auth-param} named twice, or an unquoted value
+ *       that is not an RFC 9110 {@code token}.</li>
  * </ul>
+ * Such a defect in a challenge of another scheme costs that challenge only, because nothing is read from it:
+ * a badly written {@code Basic} challenge does not hide the {@code Bearer} challenge beside it.
+ * <p>
  * More than {@value #MAX_FIELD_VALUES} field values, more than {@value #MAX_CHALLENGES} challenges of any
  * scheme in total, or a {@code null} field value also refuse the parse. Well-formed values that carry no
  * {@code Bearer} challenge, and an empty list, yield a present empty list. Nothing read off a header is

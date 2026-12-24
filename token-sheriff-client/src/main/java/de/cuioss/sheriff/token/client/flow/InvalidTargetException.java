@@ -24,7 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Signals that the authorization server refused the token request because a requested RFC 8707
+ * Signals that the authorization server refused a token request or a pushed authorization request because a requested RFC 8707
  * <em>resource indicator</em> is invalid, unknown or not permitted for this client — RFC 8707 §2
  * {@code invalid_target}.
  * <p>
@@ -96,8 +96,8 @@ public class InvalidTargetException extends TransportException {
     }
 
     /**
-     * @return the parsed RFC 6749 §5.2 error code, {@value #ERROR_CODE} for every instance the token
-     *         endpoint client raises
+     * @return the parsed RFC 6749 §5.2 error code, {@value #ERROR_CODE} for every instance the engine
+     *         raises
      */
     public String getErrorCode() {
         return errorCode;

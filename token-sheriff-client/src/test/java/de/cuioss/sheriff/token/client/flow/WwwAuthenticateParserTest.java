@@ -200,6 +200,39 @@ class WwwAuthenticateParserTest {
     }
 
     @Nested
+    @DisplayName("A defect in a challenge of another scheme")
+    class DefectOfAnotherScheme {
+
+        private static final String BEARER = "Bearer error=\"invalid_token\"";
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {
+                "Basic abc==, realm=\"x\"",
+                "Basic, realm=\"x\"",
+                "Basic realm=x y",
+                "Basic realm=",
+                "Basic realm=\"a\", realm=\"b\"",
+                "Basic realm=\"a\" charset=\"UTF-8\"",
+                "Basic realm=\"x\", =orphan",
+                "Basic\trealm=\"x\"",
+                "NTLM abc def, error=\"insufficient_scope\""
+        })
+        @DisplayName("Should cost that challenge only, whether it comes first, last or on a line of its own")
+        void shouldSkipDefectiveChallenge(String defective) {
+            Map<String, String> expected = Map.of("error", "invalid_token");
+
+            assertAll(
+                    () -> assertEquals(List.of(expected), params(parseRequired(defective + ", " + BEARER))),
+                    () -> assertEquals(List.of(expected), params(parseRequired(BEARER + ", " + defective))),
+                    () -> assertEquals(List.of(expected), params(parseRequired(defective, BEARER))));
+        }
+
+        private static List<Map<String, String>> params(List<ParsedBearerChallenge> challenges) {
+            return challenges.stream().map(ParsedBearerChallenge::params).toList();
+        }
+    }
+
+    @Nested
     @DisplayName("Refused challenge lists")
     class Refused {
 
@@ -233,7 +266,6 @@ class WwwAuthenticateParserTest {
                 "Bearer abc==",
                 "Bearer =orphan",
                 "Bearer realm=\"x\", =orphan",
-                "Basic abc==, realm=\"x\"",
                 "Bearer\"x\"",
                 "\"quoted\", Bearer",
                 "Bearer error=\"insufficient_user_authentication\", \u2003acr_values=\"mfa\"",
@@ -243,8 +275,15 @@ class WwwAuthenticateParserTest {
                 "Bearer error=\"insufficient_user_authentication\", acr_values=\"mfa\"\u2003",
                 "Bearer\u2003error=\"insufficient_user_authentication\"",
                 "Bearer, error=\"insufficient_user_authentication\", acr_values=\"mfa\"",
-                "Basic, realm=\"x\"",
-                "Bearer,realm=\"x\""
+                "Bearer,realm=\"x\"",
+                "Basic realm=\"a\"b\", Bearer error=\"invalid_token\"",
+                "Basic realm=a\"b, Bearer error=\"invalid_token\"",
+                "Basic realm=a\\b, Bearer error=\"invalid_token\"",
+                "Basic abc==, \"x, Bearer error=\"invalid_token\"",
+                "Basic realm=x y, Bearer realm=x y",
+                "Basic realm=\"x\", Bearer\u2003error=\"invalid_token\"",
+                "Bearer error=\"insufficient_user_authentication\", max_age\u2003=60, acr_values=\"mfa\"",
+                "Basic realm=x y, Bearer error=\"invalid_token\", error=\"other\""
         })
         @DisplayName("Should refuse a malformed challenge list")
         void shouldRefuseMalformedList(String fieldValue) {
