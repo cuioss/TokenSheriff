@@ -35,6 +35,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@code max-per-source=2}), each for one minute, and takes the source address from
  * {@code X-Forwarded-For}, so this test starts logins from many sources.
  * <p>
+ * Every other class starts its logins from the address of the test host, which is one source and holds
+ * at most two started logins. That makes the number of started logins in the store known without a
+ * look into it, and the count of the total bound exact.
+ * <p>
  * The two bounds answer differently: a source at its own bound loses its oldest started login to the new
  * one, and only the total bound refuses a login start, with {@code 503}.
  * <p>
@@ -48,12 +52,6 @@ class BffPendingLoginCapacitySpecIT extends BaseIntegrationTest {
 
     private static final int MAX_TOTAL = 100;
     private static final int MAX_PER_SOURCE = 2;
-
-    /**
-     * Started logins of the classes before this one that may still be in the store: a test that only looks
-     * at the identity provider's login page leaves its login uncompleted for the store's lifetime.
-     */
-    private static final int LEFT_BY_OTHER_CLASSES = 10;
 
     /** The lifetime of a started login in the test application. */
     private static final Duration LIFETIME = Duration.ofMinutes(1);
@@ -88,9 +86,16 @@ class BffPendingLoginCapacitySpecIT extends BaseIntegrationTest {
     @DisplayName("Should answer 503 with Retry-After when the store is full, and accept a login start again once the started logins expired")
     void shouldRefuseLoginStartAtTotalBound() {
         try {
-            int accepted = fillStore();
-            assertTrue(accepted <= MAX_TOTAL && accepted >= MAX_TOTAL - LEFT_BY_OTHER_CLASSES,
-                    "the store must take logins up to its total bound of " + MAX_TOTAL + ", took " + accepted);
+            // What the classes before this one left behind came from this host's own address, so two
+            // more starts from it put exactly its bound of started logins into the store.
+            for (int login = 0; login < MAX_PER_SOURCE; login++) {
+                assertEquals(302, new BffBrowser().startLogin(BffBrowser.ME_PATH).statusCode(),
+                        "a login start from the address of the test itself");
+            }
+
+            assertEquals(MAX_TOTAL - MAX_PER_SOURCE, fillStore(),
+                    "beside the " + MAX_PER_SOURCE + " of this host the store must take logins up to its total bound of "
+                            + MAX_TOTAL + " exactly");
 
             Response refused = new BffBrowser().startLogin(BffBrowser.ME_PATH, Map.of(FORWARDED_FOR, LATE_SOURCE));
 

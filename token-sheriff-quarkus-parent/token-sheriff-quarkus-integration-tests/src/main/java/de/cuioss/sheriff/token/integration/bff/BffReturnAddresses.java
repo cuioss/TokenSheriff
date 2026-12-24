@@ -19,6 +19,9 @@ import de.cuioss.sheriff.token.bff.quarkus.ReturnAddressPolicy;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
+import java.util.Locale;
+
 /**
  * The application's {@link ReturnAddressPolicy}: after a login or a step-up the browser is sent to a path
  * of the application's own area only, and to its start page for everything else.
@@ -38,13 +41,27 @@ public class BffReturnAddresses implements ReturnAddressPolicy {
     private static final String OWN_AREA = "/bff-app/";
     private static final int MAX_LENGTH = 512;
 
+    /**
+     * What a browser resolves to a path outside the area it starts with: a dot segment, plain or
+     * percent-encoded, and an encoded separator.
+     */
+    private static final List<String> LEAVES_THE_AREA = List.of("/.", "%2e", "%2f", "%5c");
+
     @Override
     public String allowed(@Nullable String requested) {
         if (requested == null || requested.length() > MAX_LENGTH || !requested.startsWith(OWN_AREA)
-                || requested.indexOf('\\') >= 0 || !requested.chars().allMatch(c -> c > 0x20 && c < 0x7f)) {
+                || requested.indexOf('\\') >= 0 || !requested.chars().allMatch(c -> c > 0x20 && c < 0x7f)
+                || leavesTheArea(requested)) {
             return START_PAGE;
         }
         return requested;
+    }
+
+    private static boolean leavesTheArea(String requested) {
+        // Only the path can leave the area: a query is not resolved.
+        int query = requested.indexOf('?');
+        String path = (query < 0 ? requested : requested.substring(0, query)).toLowerCase(Locale.ROOT);
+        return LEAVES_THE_AREA.stream().anyMatch(path::contains);
     }
 }
 // end::return-address-policy[]

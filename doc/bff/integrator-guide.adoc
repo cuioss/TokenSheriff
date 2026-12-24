@@ -200,7 +200,7 @@ Set `quarkus.http.proxy.*` so that Quarkus honours the forwarding headers of you
 # The source address of a request is taken from the X-Forwarded-For header, as behind a reverse proxy.
 # TEST CONFIG ONLY: nothing stands in front of the test application, so any client may name its
 # address; BffPendingLoginCapacitySpecIT uses that to start logins from several sources. Behind a
-# real proxy, name the proxy with quarkus.http.proxy.trusted-proxy as well.
+# real proxy, list the proxy's addresses with quarkus.http.proxy.trusted-proxies as well.
 quarkus.http.proxy.proxy-address-forwarding=true
 quarkus.http.proxy.allow-x-forwarded=true
 ----
@@ -209,8 +209,11 @@ Without these settings every login start counts against the address of the proxy
 `sheriff.bff.pending-login.max-per-source` then is one bound for all users, and one client that starts
 logins in a loop pushes the started logins of other users out. The extension logs a warning once when a
 login start carries a forwarding header that the server does not honour. It never reads such a header
-itself: whom to trust is the server's setting, so name your proxy with
-`quarkus.http.proxy.trusted-proxy`.
+itself: whom to trust is the server's setting. List the addresses of your proxy with
+`quarkus.http.proxy.trusted-proxies`: without that list Quarkus takes a forwarding header from any
+peer, and a client that reaches the application past the proxy names its own source address and so
+escapes its bound or pushes out the started logins of another source. The proxy in turn has to
+overwrite the forwarding headers a client sends, not pass them on.
 
 == Protect a route and read the identity
 
@@ -313,8 +316,11 @@ What to know:
 === Logout
 
 The front end sends `POST /auth/logout` from its own origin; any other method is answered `405`. The
-session ends at once, its tokens are revoked at the identity provider, and the answer clears the
-cookie. When the extension could build an end-session address, which needs a post-logout redirect URI
+session ends at once in the application, and the answer clears the cookie. The engine then asks the
+identity provider to revoke the session's tokens. That is an attempt: a revocation the provider
+refuses or does not answer is logged and changes neither the answer nor the ended session, and it is
+not tried again. Neither status of the answer therefore says that the provider has invalidated the
+tokens. When the extension could build an end-session address, which needs a post-logout redirect URI
 and a session that was live, the answer is `200` with `{"redirect": "<end-session address>"}`, and the
 front end navigates there, which ends the session at the identity provider and brings the browser back
 to your public page. In every other case the answer is `204` without a body: no post-logout redirect
@@ -329,7 +335,7 @@ logout token to `POST /auth/backchannel-logout`. The extension validates the tok
 it names by `sid`, or every session of the subject when it names only `sub`. A token that is refused is
 answered `400` and ends nothing.
 
-image::../resources/diagrams/bff-logout-sequence.svg["Logout and back-channel logout — a logout by the user passes the anti-CSRF check, ends the session, revokes the tokens and answers with the cleared cookie and the end-session address of the identity provider; a back-channel logout is a signed logout token the identity provider posts to the application, which validates it and ends the sessions it selects, so the next request of the browser finds no session", align=center]
+image::../resources/diagrams/bff-logout-sequence.svg["Logout and back-channel logout — a logout by the user passes the anti-CSRF check, ends the session, asks the identity provider to revoke the tokens and answers with the cleared cookie and the end-session address of the identity provider; a back-channel logout is a signed logout token the identity provider posts to the application, which validates it and ends the sessions it selects, so the next request of the browser finds no session", align=center]
 
 == CSRF: your own state-changing requests
 
@@ -451,13 +457,27 @@ public class BffReturnAddresses implements ReturnAddressPolicy {
     private static final String OWN_AREA = "/bff-app/";
     private static final int MAX_LENGTH = 512;
 
+    /**
+     * What a browser resolves to a path outside the area it starts with: a dot segment, plain or
+     * percent-encoded, and an encoded separator.
+     */
+    private static final List<String> LEAVES_THE_AREA = List.of("/.", "%2e", "%2f", "%5c");
+
     @Override
     public String allowed(@Nullable String requested) {
         if (requested == null || requested.length() > MAX_LENGTH || !requested.startsWith(OWN_AREA)
-                || requested.indexOf('\\') >= 0 || !requested.chars().allMatch(c -> c > 0x20 && c < 0x7f)) {
+                || requested.indexOf('\\') >= 0 || !requested.chars().allMatch(c -> c > 0x20 && c < 0x7f)
+                || leavesTheArea(requested)) {
             return START_PAGE;
         }
         return requested;
+    }
+
+    private static boolean leavesTheArea(String requested) {
+        // Only the path can leave the area: a query is not resolved.
+        int query = requested.indexOf('?');
+        String path = (query < 0 ? requested : requested.substring(0, query)).toLowerCase(Locale.ROOT);
+        return LEAVES_THE_AREA.stream().anyMatch(path::contains);
     }
 }
 ----

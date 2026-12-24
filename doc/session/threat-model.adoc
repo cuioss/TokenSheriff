@@ -245,7 +245,9 @@ threat depends on them and does not restate them.
   the user has to start the step-up again. An attempt that takes longer than the difference passes,
   so the refusal meets the fast user: one whose credentials are filled in for them. The allowance (`StepUpResultVerifier`'s clock skew; in the BFF
   extension `sheriff.bff.step-up.allowed-clock-skew`) is the remedy for the second direction and widens
-  the first by the same amount, so it is set to the difference that is observed and no larger; it is
+  the first by the same amount, so it is set to the difference that is observed, rounded up to a whole
+  second, and no larger: the measure counts whole seconds, and an allowance below one second acts as
+  none; it is
   zero by default and bounded at five minutes in the extension. Neither direction lets an authentication
   of another user, another session or another flow pass: those are bound by `iss`, `sub` and `nonce`.
   The pending action is handed back by a verified completion only. The

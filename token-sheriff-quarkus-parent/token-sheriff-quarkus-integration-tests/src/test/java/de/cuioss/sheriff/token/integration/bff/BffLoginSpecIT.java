@@ -21,6 +21,8 @@ import io.restassured.response.Response;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.Map;
@@ -135,12 +137,14 @@ class BffLoginSpecIT extends BaseIntegrationTest {
                 () -> assertEquals(stored.getString("auth_time"), me.getString("auth_time")));
     }
 
-    @Test
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"https://attacker.example/landing", "/q/health", "/bff-app/../q/health",
+            "/bff-app/%2e%2e/q/health", "/bff-app/a/%2E./q/health", "/bff-app/..%2fq/health"})
     @DisplayName("Should return to the application's start page when the return address is not one of its own")
-    void shouldReplaceForeignReturnAddress() {
-        Response callback = browser.login("https://attacker.example/landing");
+    void shouldReplaceForeignReturnAddress(String returnAddress) {
+        Response callback = browser.login(returnAddress);
 
-        assertAll("the callback of a login started with a foreign return address",
+        assertAll("the callback of a login started with the return address " + returnAddress,
                 () -> assertEquals(302, callback.statusCode()),
                 () -> assertEquals(BffBrowser.ME_PATH, callback.getHeader(BffBrowser.LOCATION),
                         "the application's ReturnAddressPolicy must replace the address"));
