@@ -698,7 +698,8 @@ authentication there, an augmentor's `null` value; `BFF-1`, `BFF-6`, `BFF-7`),
 `BffEndpointsStepUpFailureTest` (a failing return-address policy, a failing token store, a refused client
 authentication at the start; `BFF-6`, `BFF-7`), `BffRoutesUpstreamTest` (a body the application's body handler
 consumed first, a forwarding header the server applied; `BFF-7`, `BFF-8`), `BffChallengeFilterTest` (the problem
-document of an annotated REST endpoint; `BFF-5`)
+document of an annotated REST endpoint; `BFF-5`), `BffHttpSecurityTest` (the own paths opened per method, Basic
+authentication handed back while the extension is off; `BFF-5`, `BFF-8`)
 
 |`config`
 |`BffConfigMapperTest` (defaults, mapped keys, and every refusal of the `sheriff.bff.*` check),
