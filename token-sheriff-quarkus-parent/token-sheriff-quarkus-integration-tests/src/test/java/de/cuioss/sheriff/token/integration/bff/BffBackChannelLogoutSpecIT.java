@@ -19,11 +19,7 @@ import de.cuioss.sheriff.token.integration.BaseIntegrationTest;
 import de.cuioss.sheriff.token.integration.client.BackChannelLogoutReceiver;
 import de.cuioss.sheriff.token.integration.client.KeycloakAdminSupport;
 import io.restassured.response.Response;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.*;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -34,9 +30,7 @@ import java.util.regex.Pattern;
 
 import static io.restassured.RestAssured.given;
 import static org.awaitility.Awaitility.await;
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * OIDC back-channel logout through the BFF extension against real Keycloak. The realm's {@code bff-client}
@@ -149,9 +143,9 @@ class BffBackChannelLogoutSpecIT extends BaseIntegrationTest {
         String sid = BffBrowser.liveSession(browser.sessionCookie()).getString("sid");
         String forged = unsigned("{\"alg\":\"none\",\"typ\":\"logout+jwt\"}") + "."
                 + unsigned("{\"iss\":\"https://localhost:1443/realms/integration\",\"aud\":\"bff-client\","
-                        + "\"iat\":" + System.currentTimeMillis() / 1000 + ",\"jti\":\"" + UUID.randomUUID()
-                        + "\",\"sid\":\"" + sid + "\","
-                        + "\"events\":{\"http://schemas.openid.net/event/backchannel-logout\":{}}}")
+                + "\"iat\":" + System.currentTimeMillis() / 1000 + ",\"jti\":\"" + UUID.randomUUID()
+                + "\",\"sid\":\"" + sid + "\","
+                + "\"events\":{\"http://schemas.openid.net/event/backchannel-logout\":{}}}")
                 + ".";
 
         Response answer = postLogoutToken(forged);

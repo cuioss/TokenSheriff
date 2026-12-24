@@ -25,10 +25,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * A step-up through the BFF extension against real Keycloak: an action of the application asks for an
@@ -52,7 +49,7 @@ class BffStepUpSpecIT extends BaseIntegrationTest {
 
     @Test
     @DisplayName("Should take one step-up into the same session: new authentication, new cookie, same session")
-    void shouldStepUpIntoSameSession() throws InterruptedException {
+    void shouldStepUpIntoSameSession() throws Exception {
         browser.login(BffBrowser.ME_PATH);
         String cookieBefore = browser.sessionCookie();
         JsonPath before = BffBrowser.liveSession(cookieBefore);

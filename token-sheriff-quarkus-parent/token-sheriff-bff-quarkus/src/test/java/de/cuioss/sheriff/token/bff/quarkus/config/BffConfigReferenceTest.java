@@ -45,7 +45,7 @@ class BffConfigReferenceTest {
 
     @Test
     @DisplayName("Should describe exactly the keys the extension knows")
-    void shouldDescribeExactlyTheKnownKeys() throws IOException {
+    void shouldDescribeExactlyTheKnownKeys() throws Exception {
         Set<String> described = new TreeSet<>();
         Matcher row = ROW_KEY.matcher(reference());
         while (row.find()) {

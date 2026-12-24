@@ -25,12 +25,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Login through the BFF extension against real Keycloak: the challenge of a request without a session, the
@@ -107,7 +102,7 @@ class BffLoginSpecIT extends BaseIntegrationTest {
                 () -> assertEquals("no-referrer", callback.getHeader("Referrer-Policy")),
                 () -> assertNotNull(sessionCookie, "the callback must set the session cookie"),
                 () -> assertTrue(sessionCookie.matches(
-                        "__Host-sheriff-session=[^;]+; Max-Age=[1-9]\\d*; Path=/; Secure; HttpOnly; SameSite=Lax"),
+                                "__Host-sheriff-session=[^;]+; Max-Age=[1-9]\\d*; Path=/; Secure; HttpOnly; SameSite=Lax"),
                         "session cookie attributes, got " + sessionCookie),
                 () -> assertFalse(sessionCookie.contains("Domain="), "a __Host- cookie names no domain"),
                 () -> assertNotNull(pendingCookie, "the callback must clear the pending-login cookie"),

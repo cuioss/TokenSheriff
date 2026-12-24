@@ -28,10 +28,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.Map;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * The anti-CSRF check of the BFF extension against the running application: a state-changing request that
@@ -104,7 +101,7 @@ class BffCsrfSpecIT extends BaseIntegrationTest {
 
     @Test
     @DisplayName("Should not count a refused request as a use of the session")
-    void shouldNotMoveIdleDeadlineByRefusedRequest() throws InterruptedException {
+    void shouldNotMoveIdleDeadlineByRefusedRequest() throws Exception {
         String sessionCookie = browser.sessionCookie();
         String before = BffBrowser.liveSession(sessionCookie).getString("idle_deadline");
         // Longer than the resolution of the deadline, so that a counted access would show.

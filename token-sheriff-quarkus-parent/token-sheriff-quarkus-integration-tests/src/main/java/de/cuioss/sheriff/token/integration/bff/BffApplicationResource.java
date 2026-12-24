@@ -86,6 +86,7 @@ public class BffApplicationResource {
         view.put("tenant", identity.getAttribute(BffTenantAugmentor.TENANT));
         return view;
     }
+
     // end::read-identity[]
 
     /**
@@ -133,6 +134,7 @@ public class BffApplicationResource {
                 SENSITIVE_PATH + "?" + CONFIRMED_AFTER + "=" + confirmedAfter);
         return Response.status(Response.Status.FORBIDDEN).entity(Map.of("step_up", stepUp)).build();
     }
+
     // end::step-up-requirement[]
 
     /**

@@ -44,6 +44,7 @@ public class BffSessionEndRecorder implements SessionEndedListener {
     public void sessionEnded(SessionEndedEvent event) {
         ended.computeIfAbsent(event.cause(), _ -> new AtomicInteger()).incrementAndGet();
     }
+
     // end::session-ended-listener[]
 
     /** @return how many sessions ended so far, by the name of their cause */
