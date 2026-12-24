@@ -26,7 +26,7 @@ import java.io.Serial;
  * de.cuioss.sheriff.token.client.auth.ClientAuthentication, AuthorizationRequestOptions)} and by
  * {@link StepUpHandler#initiatePushed(de.cuioss.sheriff.token.client.config.ClientConfiguration,
  * de.cuioss.sheriff.token.client.discovery.ProviderMetadata, StepUpChallengeParser.StepUpChallenge,
- * de.cuioss.sheriff.token.client.auth.ClientAuthentication, AuthorizationRequestOptions)} before any HTTP
+ * ParClient, de.cuioss.sheriff.token.client.auth.ClientAuthentication, AuthorizationRequestOptions)} before any HTTP
  * request; there is no fallback to a front-channel request.
  * <p>
  * It is a {@link ClientProtocolException}: a {@code catch (ClientProtocolException)} catches it, a
