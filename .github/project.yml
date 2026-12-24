@@ -7,7 +7,9 @@ release:
   create-github-release: true
 
 maven-build:
-  java-versions: '["25","27"]'
+  # "27" is out while api.adoptium.net, the source of its JDK, is offline (2026-12-24, security incident
+  # under investigation there). Put it back as '["25","27"]' once Adoptium reports the incident closed.
+  java-versions: '["25"]'
   java-version: '25'
   enable-snapshot-deploy: true
   maven-profiles-snapshot: 'release-snapshot,javadoc'
