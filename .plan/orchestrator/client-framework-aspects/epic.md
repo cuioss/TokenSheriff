@@ -105,7 +105,7 @@ claims did not hold.
   is amended, not the suite narrowed: PLAN-10 deliverable 5. Both plans stay unsplit at 6 deliverables: the additions
   are small, touch what the plan already changes, and a split would cost another review and lane run each.
 - 2026-12-24 — **The operator answered the four open questions.** (1) 0.9.11 is released after this epic is archived. (2) A default squash
-  message: a proposal was asked for; no repository setting is changed before the operator agrees. (3) The PLAN-03 ADR candidate becomes
+  message: set on 2026-12-24 for TokenSheriff with the operator's yes, pull request title with an empty body (before: title and PR body). (3) The PLAN-03 ADR candidate becomes
   ADR-0034, TokenSheriff #1044 (merged, `ea244474`), written by the orchestrator on the operator's order. (4) The stale ADR-0032 citations are corrected in
   Audit Notary #237 (`f1d2ea78`) and API Sheriff #734 (`1547a67d`), both merged; the open defect is retired. #237 also corrects three requirement ids that Audit Notary held in their
   planned numbers (CLIENT-31, -32, -33 are CLIENT-37, -38, -39). #1044 adds one line to `doc/README.adoc`, which PLAN-21 may also touch.
