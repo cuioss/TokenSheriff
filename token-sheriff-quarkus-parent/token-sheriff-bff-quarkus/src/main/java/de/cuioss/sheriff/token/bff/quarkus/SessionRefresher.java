@@ -37,10 +37,10 @@ import java.util.function.Supplier;
  * <p>
  * A coordinator belongs to one {@link ProviderMetadata}, and the metadata is resolved lazily and cached with
  * a lifetime, so the coordinator cannot be built at start. This class builds it at the first refresh and
- * keeps it for as long as the resolver returns the same metadata instance.
+ * keeps it for as long as the resolver returns the same content: the cache hands out a copy on every call.
  *
  * <h2>When the coordinator is rebuilt</h2>
- * When the resolver returns another instance — its cache refreshed the metadata — a new coordinator
+ * When the resolver returns another content — the identity provider changed its document — a new coordinator
  * replaces the old one. The old one's memory goes with it: the back-off of a session whose refresh was
  * refused moments ago, so that session's next request may send one more token request, and the claims of a
  * refreshed ID token whose record write failed, which the next refresh of that session reads again from
@@ -74,7 +74,7 @@ final class SessionRefresher implements SessionGate.Refresh {
 
     /**
      * @param metadata     resolves the identity provider's metadata; may fail
-     * @param coordinators builds the coordinator of a metadata instance
+     * @param coordinators builds the coordinator for a version of the metadata
      */
     SessionRefresher(Supplier<ProviderMetadata> metadata,
             Function<ProviderMetadata, SessionRefreshCoordinator> coordinators) {
@@ -83,7 +83,7 @@ final class SessionRefresher implements SessionGate.Refresh {
 
     /**
      * @param metadata     resolves the identity provider's metadata; may fail
-     * @param coordinators builds the coordinator of a metadata instance
+     * @param coordinators builds the coordinator for a version of the metadata
      * @param nanoTime     the monotonic time the log bound is measured by
      */
     SessionRefresher(Supplier<ProviderMetadata> metadata,
@@ -116,8 +116,9 @@ final class SessionRefresher implements SessionGate.Refresh {
 
     private synchronized SessionRefreshCoordinator coordinatorOf(ProviderMetadata resolved) {
         SessionRefreshCoordinator held = coordinator;
-        // By identity: ProviderMetadata defines no equality, and a refreshed instance may differ in any field.
-        if (held == null || current != resolved) {
+        // By content: the discovery cache hands out a copy on every call. The coordinator holds the back-off and
+        // the refreshed claims that are still to be written, so it is replaced only for a changed document.
+        if (held == null || !resolved.equals(current)) {
             held = coordinators.apply(resolved);
             coordinator = held;
             current = resolved;

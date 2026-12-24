@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.client.discovery;
 
 import com.dslplatform.json.CompiledJson;
 import com.dslplatform.json.JsonAttribute;
+import lombok.EqualsAndHashCode;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -37,6 +38,9 @@ import java.util.Optional;
  * native-image-friendly approach {@code commons.transport.WellKnownResult} uses. Fields are
  * {@code public} because DSL-JSON class-based deserialization requires it; after deserialization
  * the object is treated as read-only and callers should use the accessor methods.
+ * <p>
+ * Two instances are equal when every field is: a caller that keeps something per document can tell a
+ * {@link #copy()} of the document it knows from a changed one.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -44,6 +48,7 @@ import java.util.Optional;
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc8414">RFC 8414 - OAuth 2.0 Authorization Server Metadata</a>
  */
 @CompiledJson
+@EqualsAndHashCode
 @SuppressWarnings("java:S1104") // Public fields required by DSL-JSON @CompiledJson for class-based deserialization
 public class ProviderMetadata {
 

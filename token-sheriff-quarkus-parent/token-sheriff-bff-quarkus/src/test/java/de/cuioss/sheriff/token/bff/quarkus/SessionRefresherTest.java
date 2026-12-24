@@ -91,10 +91,24 @@ class SessionRefresherTest {
     }
 
     @Test
-    @DisplayName("builds a new coordinator when the resolver hands out another metadata instance, equal or not")
-    void shouldRebuildCoordinatorForNewMetadata() {
+    @DisplayName("keeps the coordinator, and with it the back-off, while the cache hands out copies of one document")
+    void shouldKeepCoordinatorForEqualCopies() {
+        ProviderMetadata cached = metadataInstance();
+        metadata.set(cached::copy);
+        SessionHandle handle = handle();
+
+        refresher.refreshIfDue(handle);
+        refresher.refreshIfDue(handle);
+
+        assertEquals(1, built.size());
+    }
+
+    @Test
+    @DisplayName("builds a new coordinator when the metadata changed")
+    void shouldRebuildCoordinatorForChangedMetadata() {
         ProviderMetadata first = metadataInstance();
         ProviderMetadata second = first.copy();
+        second.tokenEndpoint = ISSUER + "/token-v2";
         SessionHandle handle = handle();
 
         metadata.set(() -> first);

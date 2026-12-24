@@ -171,6 +171,8 @@ class ProviderMetadataTest {
         var copy = source.copy();
 
         assertNotSame(source, copy);
+        assertEquals(source, copy, "a copy is equal in content");
+        assertEquals(source.hashCode(), copy.hashCode());
         for (var field : ProviderMetadata.class.getDeclaredFields()) {
             if (Modifier.isStatic(field.getModifiers()) || field.isSynthetic()) {
                 continue;
@@ -179,6 +181,26 @@ class ProviderMetadataTest {
             if (field.getType() == List.class) {
                 assertNotSame(field.get(source), field.get(copy), "list shared: " + field.getName());
             }
+        }
+    }
+
+    @Test
+    @DisplayName("Should differ from a document that differs in any one field")
+    void shouldDifferInEveryField() throws Exception {
+        for (var field : ProviderMetadata.class.getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers()) || field.isSynthetic()) {
+                continue;
+            }
+            var changed = new ProviderMetadata();
+            if (field.getType() == String.class) {
+                field.set(changed, "changed");
+            } else if (field.getType() == List.class) {
+                field.set(changed, List.of("changed"));
+            } else {
+                field.setBoolean(changed, true);
+            }
+
+            assertNotEquals(new ProviderMetadata(), changed, "not compared: " + field.getName());
         }
     }
 

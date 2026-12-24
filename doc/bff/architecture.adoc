@@ -185,7 +185,7 @@ oldest entry is dropped.
 
 | The refresh coordinator
 | `SessionRefresher`, one instance.
-| When the metadata instance changes.
+| When the content of the metadata changes. A copy the discovery cache hands out is no change.
 
 | The key of the anti-CSRF token
 | `CsrfTokens`, one key per process.
