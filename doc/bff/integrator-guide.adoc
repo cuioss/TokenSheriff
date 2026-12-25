@@ -171,14 +171,46 @@ tokens of a login, and it accepts the tokens of a configured issuer only:
   from an access token. Identity providers normally put no scope into an ID token, so a required scope refuses it. A
   required role or group does not, when the ID token carries it as well. `expected-token-type` is no way out here,
   because it applies to the ID token of the login too.
-* *Check the audience yourself where a token has to name your API.* A scope does not say whom a token was meant for.
-  Inject a `Provider<BearerTokenResult>` with the qualifier `@BearerToken` instead of using `@BearerAuth`. It refuses
-  nothing by itself: answer `createErrorResponse()` when the result is not authorized, and refuse the request when
-  `getAudience()` of its `getAccessTokenContent()` does not hold the audience of your API.
+* *Check the audience yourself where a token has to name your API.* A scope does not say whom a token was meant for, and
+  `@BearerAuth` does not hand the token to the method. Replace it by an injected result, as in the example below:
+** Repeat in `@BearerToken` every scope, role and group that `@BearerAuth` required, on the method *and* on its class.
+   `@BearerToken` reads nothing from there, and what you leave out is no longer checked.
+** Move the method to a class without `@BearerAuth`, so that the other methods keep the protection of theirs. Do not
+   use both for one method: the token is then validated twice, and with DPoP the second validation is refused as a replay.
+** Call `get()` once per request. The result refuses nothing by itself, so the method has to answer.
 * *Name the client.* `expected-client-id` has to hold the client id of the BFF client. It refuses a token without
   `azp`, also when its `client_id` matches. Keycloak sends `azp`; a provider may leave it out of an ID token that is
   for one client only, and then every login is refused. Leave the line out for such a provider: the ID token stays tied
   to your client by its audience.
+
+An endpoint that takes only tokens for its API:
+
+[source,java]
+----
+@Path("/orders")
+public class OrderResource {
+
+    @Inject
+    @BearerToken(requiredScopes = "orders")
+    Provider<BearerTokenResult> bearerToken;
+
+    @GET
+    public Response orders() {
+        BearerTokenResult result = bearerToken.get();
+        if (result.isNotSuccessfullyAuthorized()) {
+            return result.createErrorResponse();
+        }
+        boolean forThisApi = result.getAccessTokenContent()
+                .filter(token -> token.getAudience().contains("https://api.example.com"))
+                .isPresent();
+        if (!forThisApi) {
+            return Response.status(Response.Status.UNAUTHORIZED)
+                    .header("WWW-Authenticate", "Bearer error=\"invalid_token\"").build();
+        }
+        return Response.ok(List.of()).build();
+    }
+}
+----
 
 Every key of the block is in the
 xref:../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[validation configuration reference].
