@@ -183,6 +183,16 @@ public final class BffLogMessages {
                 .identifier(110)
                 .template("Token refresh of a session skipped, the identity provider's metadata is unavailable: %s")
                 .build();
+
+        /**
+         * Logged when the tokens a completed step-up replaced could not be revoked; the argument is the type
+         * of the failure, never its message. The step-up stays completed.
+         */
+        public static final LogRecord REPLACED_GRANT_NOT_REVOKED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(111)
+                .template("Step-up completed, but the tokens it replaced could not be revoked: %s")
+                .build();
     }
 
     /**

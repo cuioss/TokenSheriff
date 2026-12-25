@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector;
 import de.cuioss.sheriff.token.session.ServerSessionBinding.RefreshedRecordWrite;
+import de.cuioss.sheriff.token.session.ServerSessionBindingTest.HookClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.MutableClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.RecordingTokenStore;
 import de.cuioss.sheriff.token.session.SessionCookieBinding.BoundSession;
@@ -61,11 +62,11 @@ class ServerSessionCookieHardeningTest {
         final AtomicBoolean failClears = new AtomicBoolean();
 
         @Override
-        public void store(String sessionId, StoredToken token) {
+        public Optional<StoredToken> store(String sessionId, StoredToken token) {
             if (failWrites.get()) {
                 throw new IllegalStateException("store failure");
             }
-            super.store(sessionId, token);
+            return super.store(sessionId, token);
         }
 
         @Override
@@ -86,7 +87,7 @@ class ServerSessionCookieHardeningTest {
         ResolvedSession basis = sessionBinding.resolve(handle).orElseThrow();
         StoredToken grant = tokens("at-step-up", "id-step-up");
 
-        SessionHandle reissued = sessionBinding.reissue(basis, STEPPED_UP, grant).orElseThrow();
+        SessionHandle reissued = sessionBinding.reissue(basis, STEPPED_UP, grant).orElseThrow().handle();
 
         ResolvedSession after = sessionBinding.resolve(reissued).orElseThrow();
         assertAll("one step",
@@ -109,7 +110,7 @@ class ServerSessionCookieHardeningTest {
         ResolvedSession refreshed = sessionBinding.resolve(handle).orElseThrow();
         StoredToken grant = tokens("at-step-up", "id-step-up");
 
-        SessionHandle reissued = sessionBinding.reissue(refreshed, STEPPED_UP, grant).orElseThrow();
+        SessionHandle reissued = sessionBinding.reissue(refreshed, STEPPED_UP, grant).orElseThrow().handle();
 
         assertAll("the grant of a step-up is read under the re-issued handle only",
                 () -> assertEquals("at-login", heldBefore.orElseThrow().accessToken()),
@@ -131,11 +132,11 @@ class ServerSessionCookieHardeningTest {
         assertEquals(PersistOutcome.WRITTEN, sessionBinding.persist(basis, refreshed));
         StoredToken grant = tokens("at-step-up", "id-step-up");
 
-        Optional<SessionHandle> onSuperseded = sessionBinding.reissue(basis, STEPPED_UP, grant);
+        Optional<SessionBinding.Reissued> onSuperseded = sessionBinding.reissue(basis, STEPPED_UP, grant);
         ResolvedSession current = sessionBinding.resolve(handle).orElseThrow();
         Optional<StoredToken> heldAfterRefusal = sessionBinding.tokens(current);
         sessionBinding.end(handle);
-        Optional<SessionHandle> onEnded = sessionBinding.reissue(current, STEPPED_UP, grant);
+        Optional<SessionBinding.Reissued> onEnded = sessionBinding.reissue(current, STEPPED_UP, grant);
 
         assertAll("nothing written",
                 () -> assertTrue(onSuperseded.isEmpty()),
@@ -164,10 +165,10 @@ class ServerSessionCookieHardeningTest {
         BoundSession steppedUp = fixture.cookieBinding.reissue(basis, STEPPED_UP,
                 tokens("at-step-up", "id-step-up")).orElseThrow();
         RefreshedRecordWrite lateRefresh = sessionBinding.writeRefreshedRecord(internalSessionId, STEPPED_UP,
-                refreshedClaims, "id-refreshed");
+                _ -> refreshedClaims, "id-refreshed");
 
         assertAll("the refresh of the previous grant lost",
-                () -> assertEquals(RefreshedRecordWrite.Kind.NOT_HELD, lateRefresh.kind()),
+                () -> assertEquals(RefreshedRecordWrite.NOT_HELD, lateRefresh),
                 () -> assertEquals(STEPPED_UP, fixture.cookieBinding.resolve(cookieHeader(steppedUp))
                         .orElseThrow().sessionRecord(), "sid and groups are those of the step-up"),
                 () -> assertEquals(1, sessionBinding.endAll(new LogoutSessionSelector.BySession(ISS, "sid-step-up")),
@@ -183,7 +184,7 @@ class ServerSessionCookieHardeningTest {
      */
     private static final class RefreshInFlightClock extends Clock {
 
-        final List<RefreshedRecordWrite.Kind> reapplied = new ArrayList<>();
+        final List<RefreshedRecordWrite> reapplied = new ArrayList<>();
         private ServerSessionBinding sessionBinding;
         private String internalSessionId;
         private boolean inFlight;
@@ -200,15 +201,19 @@ class ServerSessionCookieHardeningTest {
             if (inFlight && !probing) {
                 probing = true;
                 try {
-                    RefreshedRecordWrite first = sessionBinding.writeRefreshedRecord(internalSessionId,
-                            loginRecord(), loginRecord(), "id-refreshed");
-                    if (first.kind() == RefreshedRecordWrite.Kind.SUPERSEDED) {
-                        SessionRecord newer = first.current();
-                        SessionRecord withOldSidAndGroups = SessionRecord.builder().iss(newer.iss()).sub(newer.sub())
-                                .sid("sid-of-the-old-grant").acr(newer.acr()).amr(newer.amr())
-                                .authTime(newer.authTime()).groups(List.of("g-of-the-old-grant")).build();
-                        reapplied.add(sessionBinding.writeRefreshedRecord(internalSessionId, newer,
-                                withOldSidAndGroups, "id-refreshed").kind());
+                    AtomicBoolean onNewerRecord = new AtomicBoolean();
+                    RefreshedRecordWrite write = sessionBinding.writeRefreshedRecord(internalSessionId,
+                            loginRecord(), current -> {
+                                if (current.equals(loginRecord())) {
+                                    return current;
+                                }
+                                onNewerRecord.set(true);
+                                return SessionRecord.builder().iss(current.iss()).sub(current.sub())
+                                        .sid("sid-of-the-old-grant").acr(current.acr()).amr(current.amr())
+                                        .authTime(current.authTime()).groups(List.of("g-of-the-old-grant")).build();
+                            }, "id-refreshed");
+                    if (onNewerRecord.get()) {
+                        reapplied.add(write);
                     }
                 } finally {
                     probing = false;
@@ -226,6 +231,37 @@ class ServerSessionCookieHardeningTest {
         public Clock withZone(ZoneId zone) {
             return this;
         }
+    }
+
+    @Test
+    @DisplayName("Should hand back the replaced grant also when the session ends right after the re-issue")
+    void shouldHandBackTheReplacedGrantOfASessionThatEndsAtOnce() {
+        HookClock clock = new HookClock(T0);
+        RecordingTokenStore tokenStore = new RecordingTokenStore();
+        ServerSessionBinding sessionBinding = new ServerSessionBinding(
+                SessionConfiguration.builder().lifetime(LIFETIME).idleTimeout(IDLE_TIMEOUT).build(),
+                new TokenLifecycleManager(tokenStore, new RefreshScheduler()), clock, List.of());
+        ServerSessionCookieBinding cookieBinding = new ServerSessionCookieBinding(sessionBinding,
+                ServerSessionCookieBinding.DEFAULT_COOKIE_NAME, ServerSessionCookieBinding.SameSite.LAX, clock);
+        StoredToken login = tokens("at-login", "id-login");
+        ResolvedSession basis = cookieBinding.bind(null, loginRecord(), login).orElseThrow().session();
+        List<String> heldAtTheEnd = new ArrayList<>();
+        // The first read is that of the write, the second that of the cookie built for it.
+        clock.armAt(2, () -> {
+            tokenStore.storedIds.forEach(id -> tokenStore.retrieve(id).map(StoredToken::accessToken)
+                    .ifPresent(heldAtTheEnd::add));
+            sessionBinding.endAll(new LogoutSessionSelector.BySubject(ISS, SUB));
+        });
+
+        Optional<BoundSession> reissued = cookieBinding.reissue(basis, STEPPED_UP, tokens("at-step-up", "id-step-up"));
+
+        assertAll("the write took place, so its caller learns which grant to revoke",
+                () -> assertEquals(List.of("at-step-up"), heldAtTheEnd, "the session ended after the write"),
+                () -> assertEquals(0, tokenStore.heldCount()),
+                () -> assertEquals(Optional.of(login), reissued.map(BoundSession::replacedTokens)),
+                () -> assertEquals(STEPPED_UP, reissued.orElseThrow().session().sessionRecord()),
+                () -> assertTrue(cookieBinding.resolve(cookieHeader(reissued.orElseThrow())).isEmpty(),
+                        "the cookie names the ended session"));
     }
 
     @Test

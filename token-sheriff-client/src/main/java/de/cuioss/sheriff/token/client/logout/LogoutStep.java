@@ -48,9 +48,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * logout, so it is reported, not raised. The step deliberately catches every unchecked exception from
  * the revocation call — the documented {@link de.cuioss.sheriff.token.commons.error.TransportException}
  * as well as anything an overriding {@code RevocationClient#revoke} may throw. The first failure of a
- * step instance logs {@code WARN} {@code TokenSheriffClient-119}; every later failure of the same
- * instance logs at {@code DEBUG} only, through one latch per instance, so an authorization server whose
- * revocation endpoint is down does not flood the log.
+ * step instance logs {@code WARN} {@code TokenSheriffClient-119}; later failures of the same instance log at
+ * {@code DEBUG} only, until a logout has revoked every token it held, so an authorization server whose
+ * revocation endpoint is down does not flood the log and its next outage is reported again.
  * <p>
  * <strong>Redirect or none.</strong> The end-session redirect is built only when the provider advertises
  * an {@code end_session_endpoint}, the bundle carries an ID token, and a post-logout redirect URI is
@@ -80,7 +80,10 @@ public class LogoutStep {
     private final RevocationClient revocationClient;
     private final EndSessionFlow endSessionFlow;
 
-    /** Set by the first revocation failure of this instance; later failures log at DEBUG only. */
+    /**
+     * Set by the first revocation failure; later failures log at DEBUG only, until a logout whose
+     * revocations all succeeded clears it: the next failure is a new outage.
+     */
     private final AtomicBoolean revocationFailureReported = new AtomicBoolean(false);
 
     /**
@@ -114,10 +117,12 @@ public class LogoutStep {
         Objects.requireNonNull(auth, "auth must not be null");
 
         String refreshToken = removed.refreshToken();
-        if (refreshToken != null && !refreshToken.isBlank()) {
-            revokeBestEffort(metadata, refreshToken, HINT_REFRESH_TOKEN, auth);
+        boolean revoked = refreshToken == null || refreshToken.isBlank()
+                || revokeBestEffort(metadata, refreshToken, HINT_REFRESH_TOKEN, auth);
+        revoked &= revokeBestEffort(metadata, removed.accessToken(), HINT_ACCESS_TOKEN, auth);
+        if (revoked) {
+            revocationFailureReported.set(false);
         }
-        revokeBestEffort(metadata, removed.accessToken(), HINT_ACCESS_TOKEN, auth);
 
         return buildRedirect(metadata, removed.idToken(), postLogoutRedirectUri, state);
     }
@@ -129,11 +134,14 @@ public class LogoutStep {
      * The catch names {@link RuntimeException}, not {@code Throwable} or {@code Error}, so no Sonar rule
      * needs suppressing; like the module's other deliberate broad catches it is marked for the rewrite
      * tool only.
+     *
+     * @return whether the token was revoked; {@code false} also when the provider advertises no endpoint,
+     *         where nothing was sent and nothing is known about the authorization server
      */
-    private void revokeBestEffort(ProviderMetadata metadata, String token, String tokenTypeHint,
+    private boolean revokeBestEffort(ProviderMetadata metadata, String token, String tokenTypeHint,
             ClientAuthentication auth) {
         try {
-            revocationClient.revokeIfSupported(metadata, token, tokenTypeHint, auth);
+            return revocationClient.revokeIfSupported(metadata, token, tokenTypeHint, auth);
         }
         // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException e) {
@@ -143,6 +151,7 @@ public class LogoutStep {
                 LOGGER.debug("Logout revocation of the %s failed again: %s", tokenTypeHint,
                         e.getClass().getName());
             }
+            return false;
         }
     }
 

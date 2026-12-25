@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.token;
 
+import de.cuioss.sheriff.token.client.flow.JoinedRefreshException;
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
@@ -27,6 +28,8 @@ import de.cuioss.test.mockwebserver.URIBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -38,6 +41,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -68,32 +72,32 @@ class RefreshSaveFailureManagerTest extends RefreshDispositionTestSupport {
         initDispositionFixture(uriBuilder);
     }
 
-    @Test
-    @DisplayName("A caller joining a refresh whose save fails receives the same save failure")
-    void joiningCallerReceivesTheSaveFailure() throws Exception {
-        assertJoinerReceivesTheLeadersFailure(
-                new UncheckedIOException(new IOException("simulated store write failure")));
-    }
-
-    @Test
-    @DisplayName("A save failing with a CompletionException reaches a joining caller as itself, not as its cause")
-    void joiningCallerReceivesTheCompletionExceptionItself() throws Exception {
-        // What a TokenStore that calls join() while saving raises.
-        assertJoinerReceivesTheLeadersFailure(new CompletionException(
-                new UncheckedIOException(new IOException("simulated asynchronous store write failure"))));
+    static Stream<Throwable> leaderFailures() {
+        return Stream.of(
+                new UncheckedIOException(new IOException("simulated store write failure")),
+                // What a TokenStore that calls join() while saving raises.
+                new CompletionException(
+                        new UncheckedIOException(new IOException("simulated asynchronous store write failure"))),
+                new NoClassDefFoundError("simulated linkage failure of a store"));
     }
 
     /**
      * Fails the leading caller's save with {@code saveFailure} once a second caller has joined the in-flight
-     * refresh, and asserts that both callers receive that very instance.
+     * refresh: the leading caller receives that very instance, the joining one an exception of its own.
      */
-    private void assertJoinerReceivesTheLeadersFailure(RuntimeException saveFailure) throws Exception {
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("leaderFailures")
+    @DisplayName("A caller joining a refresh that fails receives its own exception with the leader's as its cause")
+    void joiningCallerReceivesItsOwnException(Throwable saveFailure) throws Exception {
         var leaderInApply = new CountDownLatch(1);
         var joined = new CountDownLatch(1);
         var store = new ScriptedTokenStore((delegate, sessionId, updater) -> {
             leaderInApply.countDown();
             awaitSignal(joined);
-            throw saveFailure;
+            if (saveFailure instanceof Error error) {
+                throw error;
+            }
+            throw (RuntimeException) saveFailure;
         });
         var manager = new TokenLifecycleManager(store, new RefreshScheduler()) {
             @Override
@@ -109,14 +113,14 @@ class RefreshSaveFailureManagerTest extends RefreshDispositionTestSupport {
             Future<Optional<StoredToken>> leader = leaderThread.submit(() -> refresh(manager));
             assertTrue(leaderInApply.await(WAIT_SECONDS, TimeUnit.SECONDS), "the leading caller reaches the save");
 
-            var joinerFailure = assertThrows(RuntimeException.class, () -> refresh(manager),
-                    "the joining caller receives the save failure");
+            var joinerFailure = assertThrows(JoinedRefreshException.class, () -> refresh(manager),
+                    "the joining caller receives an exception of its own");
             var leaderFailure = assertThrows(ExecutionException.class,
                     () -> leader.get(WAIT_SECONDS, TimeUnit.SECONDS));
 
             assertAll(
-                    () -> assertSame(saveFailure, joinerFailure, "the joining caller sees the very save failure"),
-                    () -> assertSame(saveFailure, leaderFailure.getCause(), "the leading caller sees it too"));
+                    () -> assertSame(saveFailure, joinerFailure.getCause(), "its cause is the leading caller's failure"),
+                    () -> assertSame(saveFailure, leaderFailure.getCause(), "the leading caller receives the failure itself"));
         } finally {
             leaderThread.shutdownNow();
         }

@@ -432,6 +432,7 @@ public class TokenSheriffBffProducer {
      * @param discovery         the cached discovery of the identity provider's metadata
      * @param flow              the authorization-code flow
      * @param logout            what a logout runs on
+     * @param revocationClient  the revocation transport
      * @param tokenValidator    the validator of the validation extension
      * @return the engine the endpoints ask the identity provider through
      */
@@ -439,9 +440,10 @@ public class TokenSheriffBffProducer {
     // Singleton: a client proxy would create the engine at the first request, not at start.
     @Singleton
     BffEngine bffEngine(BffSettings settings, ClientConfiguration configuration, Discovery discovery,
-            ClientEngine.Flow flow, ClientEngine.Logout logout, TokenValidator tokenValidator) {
-        return new ClientEngine(configuration, discovery.metadata(), flow, logout, tokenValidator::getRawClaims,
-                settings);
+            ClientEngine.Flow flow, ClientEngine.Logout logout, RevocationClient revocationClient,
+            TokenValidator tokenValidator) {
+        return new ClientEngine(configuration, discovery.metadata(), flow, logout, revocationClient,
+                tokenValidator::getRawClaims, settings);
     }
 
     /**

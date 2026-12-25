@@ -624,18 +624,19 @@ class AuthorizationCodeFlowTest {
         AccessTokenContent access = accessHolder.asAccessTokenContent();
         IdTokenContent id = idHolder.asIdTokenContent();
         String refreshToken = Generators.letterStrings(20, 40).next();
-        var result = new AuthorizationCodeFlow.AuthenticationResult(access, id, refreshToken);
+        List<String> resources = List.of();
+        var result = new AuthorizationCodeFlow.AuthenticationResult(access, id, refreshToken, resources);
 
         assertAll("authentication result record",
                 () -> assertSame(access, result.accessToken(), "the access token must be preserved"),
                 () -> assertSame(id, result.idToken(), "the ID token must be preserved"),
                 () -> assertEquals(refreshToken, result.refreshToken(),
                         "the refresh token must be preserved verbatim"),
-                () -> assertNull(new AuthorizationCodeFlow.AuthenticationResult(access, id, null).refreshToken(),
+                () -> assertNull(new AuthorizationCodeFlow.AuthenticationResult(access, id, null, List.of()).refreshToken(),
                         "an absent refresh token is a normal outcome and must build without throwing"),
                 () -> assertThrows(NullPointerException.class,
-                        () -> new AuthorizationCodeFlow.AuthenticationResult(null, id, refreshToken)),
+                        () -> new AuthorizationCodeFlow.AuthenticationResult(null, id, refreshToken, resources)),
                 () -> assertThrows(NullPointerException.class,
-                        () -> new AuthorizationCodeFlow.AuthenticationResult(access, null, refreshToken)));
+                        () -> new AuthorizationCodeFlow.AuthenticationResult(access, null, refreshToken, resources)));
     }
 }

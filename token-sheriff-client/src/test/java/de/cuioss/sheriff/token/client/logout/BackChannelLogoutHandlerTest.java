@@ -82,13 +82,14 @@ class BackChannelLogoutHandlerTest {
     class Accepted {
 
         @Test
-        @DisplayName("sid and sub present select the one session by issuer and sid")
+        @DisplayName("sid and sub present select the one session by issuer and sid, and carry the sub")
         void shouldSelectSessionWhenSidAndSubPresent() {
             BackChannelLogoutResult result = handler.handle(signed(claims("jti-sid-sub")));
 
             assertTrue(result.isAccepted(), () -> "expected acceptance but was " + result);
             assertEquals(Optional.empty(), result.getFailedCheck());
-            assertEquals(Optional.of(new LogoutSessionSelector.BySession(ISSUER, SESSION_ID)), result.getSelector());
+            assertEquals(Optional.of(new LogoutSessionSelector.BySession(ISSUER, SESSION_ID, SUBJECT)),
+                    result.getSelector());
         }
 
         @Test

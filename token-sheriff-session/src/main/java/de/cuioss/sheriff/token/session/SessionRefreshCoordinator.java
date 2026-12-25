@@ -22,29 +22,15 @@ import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
-import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
-import de.cuioss.sheriff.token.commons.transport.ParserConfig;
-import de.cuioss.sheriff.token.session.ServerSessionBinding.RefreshedRecordWrite;
 import de.cuioss.sheriff.token.session.internal.SessionLogMessages;
-import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
-import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
-import de.cuioss.sheriff.token.validation.domain.claim.ClaimValueType;
-import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
-import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
-import de.cuioss.sheriff.token.validation.json.MapRepresentation;
-import de.cuioss.sheriff.token.validation.pipeline.NonValidatingJwtParser;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -72,15 +58,18 @@ import java.util.Optional;
  * the browser sent it before it received the new cookie. Such a handle resolves no session, yet its session
  * lives. Wherever this class finds that the handle resolves nothing — when it looks the session up, when it
  * reads the tokens through the handle check, and when the engine returned no bundle — it asks the binding
- * whether the latest re-issue of a live session retired the handle, and answers
+ * whether one of the last five re-issues of a live session retired the handle, and answers
  * {@link SessionRefreshOutcome#HANDLE_RETIRED} then and {@link SessionRefreshOutcome#GONE} otherwise. A caller
  * that clears the session cookie on {@code GONE} therefore does not clear the cookie the step-up has set.
  * <p>
  * <strong>What is not refreshed.</strong> A session whose {@code iss} is not the issuer of the provider
  * metadata, a session whose access token is not inside the engine's proactive-refresh window, a session whose
  * last refusal is younger than {@value #BACK_OFF_SECONDS} seconds, and a session without a refresh token are
- * left alone. A sender-constrained (DPoP) bundle is not refreshed either, and no token request is sent for it:
- * the coordinator reports one it reads as
+ * left alone. So is a grant that a step-up installed after the coordinator read the session's bundle: the engine
+ * is told which refresh token was read, presents no other, and the call is answered as one whose handle a
+ * re-issue retired. A call that finds a refresh of the session in flight joins it before that comparison and is
+ * answered with the result of that refresh, whichever grant it read. A sender-constrained (DPoP) bundle is not
+ * refreshed either, and no token request is sent for it: the coordinator reports one it reads as
  * {@link SessionRefreshOutcome#NOT_REFRESHABLE}, and {@code refreshBearer} declines one on the very read whose
  * refresh token it would present, so a DPoP bundle stored after the coordinator's read is declined too. The
  * {@code applyRefresh} route a DPoP refresh would take is a second single-flight and disposition path this
@@ -93,18 +82,16 @@ import java.util.Optional;
  * {@link IdTokenValidationBridge#validateRefreshedIdToken} and the session's record is rebuilt: the
  * {@code groups} come from the token, an absent claim meaning none; {@code sid}, {@code acr}, {@code amr} and
  * {@code auth_time} come from the token when it carries them and are kept otherwise; {@code iss} and
- * {@code sub} are kept, because they are fixed for the session's life. The record is written as a
- * compare-and-set against the record the session was resolved with, under the session's lock and only while
- * the token store still holds that ID token, so the handle is kept, a session that ended while the refresh
+ * {@code sub} are kept, because they are fixed for the session's life. The record is written in one step
+ * with the read of the one the session holds, under the session's lock and only while the token store still holds that ID token, so the handle is kept, a session that ended while the refresh
  * was in flight is not brought back, and the claims of a token the session no longer holds are not written.
  * When another write replaced the record since the session was resolved, the token's {@code groups}, and its
  * {@code sid} when it carries one, are applied to the record that write left — its {@code iss}, {@code sub},
- * {@code acr}, {@code amr} and {@code auth_time} kept — on the same terms, up to
- * {@value #RECORD_WRITE_ATTEMPTS} writes in all; when every attempt is superseded, the record keeps the last
- * write that superseded it. In a signed ID token, a {@code sid} or {@code acr} that is not a JSON
+ * {@code acr}, {@code amr} and {@code auth_time} kept — on the same terms, so a group the provider has removed
+ * does not stay, however many writes there were. In a signed ID token, a {@code sid} or {@code acr} that is not a JSON
  * string, and an {@code amr} that is neither a JSON string, read as a one-element list, nor an array of
  * strings, cannot be read; their JSON type is read from the body of the already validated token, because the
- * validation pipeline keeps an unmapped claim as the text of its value. That body is decoded under limits the
+ * validation pipeline keeps an unmapped claim as the text of its value. That body is read under limits the
  * token cannot reach, so a token validated under larger configured parser limits is not refused for its
  * size. The body of an encrypted ID token
  * (JWE) is not readable here, so its claims are taken as the pipeline mapped them and their JSON type is not
@@ -137,8 +124,8 @@ import java.util.Optional;
  * <strong>Bounded back-off.</strong> The back-off map is keyed by the internal session id and holds at most
  * {@value #MAX_BACK_OFF_ENTRIES} entries. At the cap, entries whose back-off has passed are dropped first; a
  * refusal that still finds the map full is not recorded, so the next call may refresh again. A successful
- * refresh, a refused refresh after which the token store holds no entry for the session, and a refresh the
- * engine answers with no bundle drop the session's entry. A
+ * refresh and a refresh the engine answers with no bundle drop the entry of the grant they presented, and a
+ * refused refresh after which the token store holds no entry for the session drops the session's entry. A
  * session ended on another path keeps its entry: nothing reads it again, and it is dropped with the other
  * passed entries at the cap. The bound check, the purge and the insert run as one step under this
  * coordinator's monitor, so concurrent refusals cannot take the map past its bound.
@@ -160,32 +147,7 @@ public final class SessionRefreshCoordinator {
     /** The most ID tokens whose claims one session keeps for a retry; the oldest is dropped first. */
     static final int MAX_UNWRITTEN_PER_SESSION = 2;
 
-    /**
-     * The most record writes one refresh attempts: the record rebuilt from the basis, then {@code sid} and
-     * {@code groups} applied to the record of each write that superseded the last attempt.
-     */
-    static final int RECORD_WRITE_ATTEMPTS = 3;
-
     private static final Duration BACK_OFF = Duration.ofSeconds(BACK_OFF_SECONDS);
-
-    /** The most integer digits a NumericDate may have; a {@code long} has 19. */
-    private static final int MAX_EPOCH_SECOND_DIGITS = 19;
-
-    private static final String CLAIM_ISS = ClaimName.ISSUER.getName();
-    private static final String CLAIM_SUB = ClaimName.SUBJECT.getName();
-    private static final String CLAIM_SID = "sid";
-    private static final String CLAIM_ACR = "acr";
-    private static final String CLAIM_AMR = "amr";
-    private static final String CLAIM_AUTH_TIME = "auth_time";
-
-    /** A compact JWE has five parts, so four separators (RFC 7516, section 3.1). */
-    private static final int JWE_SEPARATOR_COUNT = 4;
-
-    /**
-     * The counter of the body decoders. {@code decodeOpaqueToken} neither logs nor counts a rejection, so
-     * nothing is ever counted on it; the parser's builder requires one.
-     */
-    private static final SecurityEventCounter UNCOUNTED = new SecurityEventCounter();
 
     private final ServerSessionBinding binding;
     private final ProviderMetadata metadata;
@@ -263,8 +225,8 @@ public final class SessionRefreshCoordinator {
         }
         String sessionId = internalSessionId.get();
         // Read through the handle check: a request whose handle a step-up has retired by the instant of this
-        // read starts no refresh. A step-up that lands after this read and before the engine's own read of
-        // the token store is not seen; the refresh then presents the grant that step-up installed.
+        // read starts no refresh. The engine is told which grant was read here: one that a step-up installs
+        // between this read and the engine's own is left alone, and the call ends without a token request.
         Optional<StoredToken> held = binding.tokens(basis);
         if (held.isEmpty()) {
             return withoutBundle(handle);
@@ -281,14 +243,13 @@ public final class SessionRefreshCoordinator {
         Optional<StoredToken> refreshed = refresh(sessionId, held.get());
         if (refreshed.isEmpty()) {
             // The engine found no refreshable bundle, before its exchange or when it came to write the result.
-            // Every end of the session causes that, but so does a bundle without a refresh token or a
-            // sender-constrained bundle stored, or a token store that dropped its entry, since the read above:
-            // only a handle that no longer resolves, and that no re-issue of a live session retired, makes
-            // the session gone.
-            clearBackOff(sessionId);
+            // Every end of the session causes that, but so does another grant stored, or a token store that
+            // dropped its entry, since the read above: only a handle that no longer resolves, and that no
+            // re-issue of a live session retired, makes the session gone.
+            clearBackOffOf(sessionId, held.get());
             return withoutBundle(handle);
         }
-        clearBackOff(sessionId);
+        clearBackOffOf(sessionId, held.get());
         return writeRecord(basis, sessionId, held.get(), refreshed.get());
     }
 
@@ -303,11 +264,11 @@ public final class SessionRefreshCoordinator {
 
     /**
      * The outcome for a handle that resolves no session: {@link SessionRefreshOutcome#HANDLE_RETIRED} when the
-     * latest re-issue of a live session retired it — the session lives under the handle that re-issue
-     * returned, so the caller must not clear the cookie — and {@link SessionRefreshOutcome#GONE} otherwise.
+     * last re-issues of a live session retired it — the session lives under a newer handle, so the caller must
+     * not clear the cookie — and {@link SessionRefreshOutcome#GONE} otherwise.
      */
     private SessionRefreshOutcome withoutSession(SessionHandle handle) {
-        return binding.retiredByLatestReissue(handle) ? SessionRefreshOutcome.HANDLE_RETIRED
+        return binding.retiredByReissue(handle) ? SessionRefreshOutcome.HANDLE_RETIRED
                 : SessionRefreshOutcome.GONE;
     }
 
@@ -325,7 +286,7 @@ public final class SessionRefreshCoordinator {
     private Optional<StoredToken> refresh(String sessionId, StoredToken held) {
         try {
             return binding.refreshTokens(sessionId, metadata, refreshFlow, revocationClient,
-                    idTokenValidationBridge, clientAuthentication);
+                    idTokenValidationBridge, clientAuthentication, refreshTokenOf(held));
         }
         // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException refusal) {
@@ -349,10 +310,9 @@ public final class SessionRefreshCoordinator {
      * Writes the claims of the ID token of the bundle the engine returned into the session's record. That
      * bundle is the refreshed one, or the bundle of a newer grant stored while the exchange was in flight.
      * Writes nothing when the bundle carries no ID token, or the one held before and no earlier write
-     * missed its claims. The first write is the record rebuilt from the basis; when another write replaced the
-     * record since, {@code sid} and
-     * {@code groups} are applied to the record it left, up to {@value #RECORD_WRITE_ATTEMPTS} writes in all.
-     * Every write is made only while the token store still holds this ID token.
+     * missed its claims. The record is rebuilt from the basis; when another write replaced the
+     * record since, {@code sid} and {@code groups} are applied to the record it left.
+     * The write is made only while the token store still holds this ID token.
      */
     private SessionRefreshOutcome writeRecord(ResolvedSession basis, String sessionId, StoredToken before,
             StoredToken after) {
@@ -368,12 +328,7 @@ public final class SessionRefreshCoordinator {
             if (missed.isEmpty()) {
                 return SessionRefreshOutcome.REFRESHED;
             }
-            RefreshedClaims kept = missed.get().claims();
-            SessionRecord replacement = held.equals(missed.get().basis()) ? kept.onto(held)
-                    : kept.sidAndGroupsOnto(held);
-            return writeClaims(sessionId, newIdToken,
-                    new UnwrittenClaims(missed.get().idTokenFingerprint(), held, kept), replacement,
-                    before.idToken());
+            return writeClaims(sessionId, newIdToken, missed.get(), before.idToken());
         }
         RefreshedClaims claims;
         try {
@@ -396,18 +351,22 @@ public final class SessionRefreshCoordinator {
             throw unreadable;
         }
         return writeClaims(sessionId, newIdToken, new UnwrittenClaims(fingerprint(newIdToken), held, claims),
-                claims.onto(held), before.idToken());
+                before.idToken());
     }
 
     /**
-     * Writes {@code replacement} into the session's record and, when the write fails, keeps the claims for the
+     * Writes the claims into the session's record and, when the write fails, keeps them for the
      * next refresh that returns the same ID token.
      */
     private SessionRefreshOutcome writeClaims(String sessionId, String idToken, UnwrittenClaims pending,
-            SessionRecord replacement, @Nullable String previousIdToken) {
+            @Nullable String previousIdToken) {
         boolean completed = false;
         try {
-            SessionRefreshOutcome outcome = applyClaims(sessionId, idToken, pending, replacement);
+            SessionRefreshOutcome outcome =
+                    switch (binding.writeRefreshedRecord(sessionId, pending.basis(), pending::onto, idToken)) {
+                        case WRITTEN, NOT_HELD -> SessionRefreshOutcome.REFRESHED;
+                        case GONE -> SessionRefreshOutcome.GONE;
+                    };
             completed = true;
             return outcome;
         } finally {
@@ -419,323 +378,18 @@ public final class SessionRefreshCoordinator {
         }
     }
 
-    private SessionRefreshOutcome applyClaims(String sessionId, String idToken, UnwrittenClaims pending,
-            SessionRecord first) {
-        SessionRecord expected = pending.basis();
-        SessionRecord replacement = first;
-        for (int attempt = 1;;attempt++) {
-            RefreshedRecordWrite write = binding.writeRefreshedRecord(sessionId, expected, replacement, idToken);
-            SessionRecord current = write.current();
-            switch (write.kind()) {
-                case WRITTEN, UNCHANGED, NOT_HELD -> {
-                    return SessionRefreshOutcome.REFRESHED;
-                }
-                case GONE -> {
-                    return SessionRefreshOutcome.GONE;
-                }
-                case SUPERSEDED -> {
-                    if (attempt == RECORD_WRITE_ATTEMPTS || current == null) {
-                        return SessionRefreshOutcome.REFRESHED;
-                    }
-                    expected = current;
-                    replacement = pending.claims().sidAndGroupsOnto(current);
-                }
-            }
-        }
-    }
-
-    /**
-     * Rebuilds the record from a refreshed ID token: {@code groups} from the token, {@code sid},
-     * {@code acr}, {@code amr} and {@code auth_time} from the token when present, {@code iss} and {@code sub}
-     * kept. A token that does not name the session's own {@code iss} and {@code sub} is refused (OIDC Core
-     * 1.0, section 12.2): its claims belong to another end-user and are not written into this session.
-     *
-     * @throws IllegalStateException if the token lacks {@code iss} or {@code sub}, names another issuer or
-     *                               subject than the session, or carries a claim that cannot be read — a
-     *                               {@code sid} or {@code acr} that is not a JSON string, an {@code amr} that
-     *                               is neither a JSON string nor an array of strings, an empty string, an
-     *                               unreadable {@code auth_time} — or the body of a signed token cannot be decoded
-     *                               to tell; the message carries no claim value. The JSON type of {@code sid},
-     *                               {@code acr} and {@code amr} is not checked for an encrypted token
-     */
-    static SessionRecord rebuild(SessionRecord current, IdTokenContent idToken) {
-        return RefreshedClaims.read(current, idToken).onto(current);
-    }
-
-    /**
-     * Rebuilds the record from the ID token of a completed step-up ({@code SESSION-8}). The token states a new
-     * authentication, so {@code acr}, {@code amr} and {@code auth_time} are taken from it as one set: a claim
-     * it omits is cleared and not kept from the earlier authentication, which it would misdescribe.
-     * {@code groups} come from the token, {@code sid} from the token when present, and {@code iss} and
-     * {@code sub} are kept. The claims are read under the rules of {@link #rebuild}, the refusal of another
-     * end-user's token included.
-     *
-     * @throws IllegalStateException as {@link #rebuild} documents; the message speaks of a refreshed ID token
-     */
-    static SessionRecord rebuildAfterStepUp(SessionRecord current, IdTokenContent idToken) {
-        return RefreshedClaims.read(current, idToken).newAuthenticationOnto(current);
-    }
-
     /**
      * Claims still owed to a record, the fingerprint of the ID token they were read from, and the record they
      * were for.
      */
     private record UnwrittenClaims(String idTokenFingerprint, SessionRecord basis, RefreshedClaims claims) {
-    }
-
-    /**
-     * The claims a refreshed ID token carries for the record, each {@code null} when the token omits it;
-     * {@code groups} is empty then.
-     */
-    private record RefreshedClaims(@Nullable String sid, @Nullable String acr, @Nullable List<String> amr,
-    @Nullable Instant authTime, List<String> groups) {
 
         /**
-         * Reads the claims of a token of the end-user of {@code current}.
-         *
-         * @throws IllegalStateException as {@link #rebuild} documents
+         * All claims while the record is still the one they were read for. On the record another write left,
+         * {@code sid} and {@code groups} only: that write may state a newer authentication.
          */
-        static RefreshedClaims read(SessionRecord current, IdTokenContent idToken) {
-            Map<String, ClaimValue> claims = idToken.getClaims();
-            requireSameEndUser(current, claims);
-            Optional<MapRepresentation> body = needsJsonTypes(claims) ? jsonBody(idToken) : Optional.empty();
-            return new RefreshedClaims(
-                    jsonStringClaim(claims, body, CLAIM_SID).orElse(null),
-                    jsonStringClaim(claims, body, CLAIM_ACR).orElse(null),
-                    listClaim(claims, body, CLAIM_AMR).orElse(null),
-                    instantClaim(claims, CLAIM_AUTH_TIME).orElse(null),
-                    List.copyOf(idToken.getGroups()));
-        }
-
-        /** {@code target} with every claim the token carries and its groups; {@code iss} and {@code sub} kept. */
-        SessionRecord onto(SessionRecord target) {
-            return SessionRecord.builder()
-                    .iss(target.iss())
-                    .sub(target.sub())
-                    .sid(sid != null ? sid : target.sid())
-                    .acr(acr != null ? acr : target.acr())
-                    .amr(amr != null ? amr : target.amr())
-                    .authTime(authTime != null ? authTime : target.authTime())
-                    .groups(groups)
-                    .build();
-        }
-
-        /**
-         * {@code target} with the token's {@code acr}, {@code amr} and {@code auth_time} as it states them, an
-         * omitted one cleared, its {@code sid} when it carries one, and its groups; {@code iss} and {@code sub}
-         * kept.
-         */
-        SessionRecord newAuthenticationOnto(SessionRecord target) {
-            return SessionRecord.builder()
-                    .iss(target.iss())
-                    .sub(target.sub())
-                    .sid(sid != null ? sid : target.sid())
-                    .acr(acr)
-                    .amr(amr != null ? amr : List.of())
-                    .authTime(authTime)
-                    .groups(groups)
-                    .build();
-        }
-
-        /**
-         * {@code target} with the token's {@code sid}, when it carries one, and its groups; everything else
-         * kept.
-         */
-        SessionRecord sidAndGroupsOnto(SessionRecord target) {
-            return SessionRecord.builder()
-                    .iss(target.iss())
-                    .sub(target.sub())
-                    .sid(sid != null ? sid : target.sid())
-                    .acr(target.acr())
-                    .amr(target.amr())
-                    .authTime(target.authTime())
-                    .groups(groups)
-                    .build();
-        }
-
-        /**
-         * Whether a claim is present whose JSON type the mapped claims do not show: {@code sid} and {@code acr},
-         * which no built-in claim mapper maps, so the validation pipeline keeps them as the text of whatever JSON
-         * value they hold unless a configured mapper maps them, and an {@code amr} that was not mapped to a list.
-         */
-        private static boolean needsJsonTypes(Map<String, ClaimValue> claims) {
-            ClaimValue amr = claims.get(CLAIM_AMR);
-            return claims.containsKey(CLAIM_SID) || claims.containsKey(CLAIM_ACR)
-                    || (amr != null && amr.getType() != ClaimValueType.STRING_LIST);
-        }
-
-        /**
-         * Decodes the body of the ID token {@code validateRefreshedIdToken} has already validated, to read the
-         * JSON type of its claims. Nothing is validated again.
-         *
-         * @return the body, or empty for an encrypted ID token (a compact JWE, five parts): the module holds no
-         *         decryption key, so the claims of such a token are read as the validation pipeline mapped them
-         * @throws IllegalStateException if the body of a signed token cannot be decoded; the message names the
-         *                               rejection's event type, and the rejection, whose message may quote the body,
-         *                               is not attached
-         */
-        private static Optional<MapRepresentation> jsonBody(IdTokenContent idToken) {
-            String rawToken = idToken.getRawToken();
-            if (rawToken.chars().filter(character -> character == '.').count() == JWE_SEPARATOR_COUNT) {
-                return Optional.empty();
-            }
-            try {
-                return Optional.of(bodyDecoderFor(rawToken).decodeOpaqueToken(rawToken).body());
-            } catch (TokenValidationException e) {
-                throw new IllegalStateException("refreshed ID token body cannot be decoded: " + e.getEventType());
-            }
-        }
-
-        /**
-         * A decoder whose limits this token cannot reach. The token was validated under the
-         * {@link ParserConfig} the application configured, which this class does not know, so the decoder must
-         * impose no tighter limit than that one: every limit of a {@link ParserConfig} that bounds a token is set
-         * to the token's own size, and to no less than its default. A decoded part is shorter than the token, so
-         * the token, its decoded header and body, any string in them, their nesting depth and the elements of any
-         * array in them all stay below the token's size. The digit limit of a number is not configurable and is
-         * the same as the engine's. {@code maxHttpResponseSize} bounds no token and is left at its default.
-         */
-        private static NonValidatingJwtParser bodyDecoderFor(String rawToken) {
-            int size = rawToken.getBytes(StandardCharsets.UTF_8).length;
-            ParserConfig limits = ParserConfig.builder()
-                    .maxTokenSize(Math.max(size, ParserConfig.DEFAULT_MAX_TOKEN_SIZE))
-                    .maxPayloadSize(Math.max(size, ParserConfig.DEFAULT_MAX_PAYLOAD_SIZE))
-                    .maxStringLength(Math.max(size, ParserConfig.DEFAULT_MAX_STRING_LENGTH))
-                    .maxNestingDepth(Math.max(size, ParserConfig.DEFAULT_MAX_NESTING_DEPTH))
-                    .maxArraySize(Math.max(size, ParserConfig.DEFAULT_MAX_ARRAY_SIZE))
-                    .build();
-            return NonValidatingJwtParser.builder().config(limits).securityEventCounter(UNCOUNTED).build();
-        }
-
-        /** Whether the body is known and the claim in it is not a JSON string. */
-        private static boolean showsNonString(Optional<MapRepresentation> body, String name) {
-            return body.filter(json -> json.getString(name).isEmpty()).isPresent();
-        }
-
-        /**
-         * Reads a claim that must be a JSON string: a claim whose JSON value is an array, an object, a number or
-         * a boolean is unreadable. Without a body, as for an encrypted token, the JSON type is not checked.
-         *
-         * @throws IllegalStateException if the claim is shown by the body not to be a JSON string, or is empty;
-         *                               the message carries no claim value
-         */
-        private static Optional<String> jsonStringClaim(Map<String, ClaimValue> claims,
-                Optional<MapRepresentation> body, String name) {
-            if (!claims.containsKey(name)) {
-                return Optional.empty();
-            }
-            if (showsNonString(body, name)) {
-                throw new IllegalStateException(
-                        "refreshed ID token carries a '" + name + "' claim that is not a string");
-            }
-            return stringClaim(claims, name);
-        }
-
-        /**
-         * Refuses a refreshed ID token that lacks {@code iss} or {@code sub} or names another issuer or subject
-         * than the session; the messages name the claim, never its value.
-         */
-        private static void requireSameEndUser(SessionRecord current, Map<String, ClaimValue> claims) {
-            String iss = stringClaim(claims, CLAIM_ISS).orElseThrow(
-                    () -> new IllegalStateException("refreshed ID token carries no '" + CLAIM_ISS + "' claim"));
-            String sub = stringClaim(claims, CLAIM_SUB).orElseThrow(
-                    () -> new IllegalStateException("refreshed ID token carries no '" + CLAIM_SUB + "' claim"));
-            if (!current.iss().equals(iss) || !current.sub().equals(sub)) {
-                throw new IllegalStateException("refreshed ID token names another issuer or subject than the session");
-            }
-        }
-
-        private static Optional<String> stringClaim(Map<String, ClaimValue> claims, String name) {
-            ClaimValue claim = claims.get(name);
-            if (claim == null) {
-                return Optional.empty();
-            }
-            String value = claim.getOriginalString();
-            if (value == null || value.isBlank()) {
-                throw new IllegalStateException("refreshed ID token carries an empty '" + name + "' claim");
-            }
-            return Optional.of(value);
-        }
-
-        /**
-         * Reads a claim that holds a list of strings: a claim already mapped to a list — a JSON array of strings,
-         * or the list a configured claim mapper produced — as it is. A claim not mapped to a list, as a
-         * configured mapper that yields a string produces it, is read by the JSON value the body shows: a JSON
-         * array whose elements are all strings as that list, and a JSON string as a one-element list. Without a
-         * body, as for an encrypted token, a claim not mapped to a list is taken as a one-element list of its
-         * text.
-         *
-         * @throws IllegalStateException if the claim is shown by the body to be neither, for example an array with
-         *                               a non-string element, or is an empty string; the message carries no claim
-         *                               value
-         */
-        private static Optional<List<String>> listClaim(Map<String, ClaimValue> claims,
-                Optional<MapRepresentation> body, String name) {
-            ClaimValue claim = claims.get(name);
-            if (claim == null) {
-                return Optional.empty();
-            }
-            if (claim.getType() == ClaimValueType.STRING_LIST) {
-                return Optional.of(List.copyOf(claim.getAsList()));
-            }
-            Optional<List<Object>> array = body.flatMap(json -> json.getList(name));
-            if (array.isPresent() && array.get().stream().allMatch(String.class::isInstance)) {
-                return Optional.of(array.get().stream().map(String.class::cast).toList());
-            }
-            if (showsNonString(body, name)) {
-                throw new IllegalStateException(
-                        "refreshed ID token carries a '" + name
-                                + "' claim that is neither a string nor an array of strings");
-            }
-            return stringClaim(claims, name).map(List::of);
-        }
-
-        /**
-         * Reads a NumericDate claim (RFC 7519, section 2): a date-time claim value as it is, otherwise its string
-         * as a JSON number of seconds since the epoch — an integer, a fraction or an exponent form — with the
-         * fraction dropped.
-         *
-         * @throws IllegalStateException if the claim is empty, not a number, or outside the range of an
-         *                               {@link Instant}
-         */
-        private static Optional<Instant> instantClaim(Map<String, ClaimValue> claims, String name) {
-            ClaimValue claim = claims.get(name);
-            if (claim == null) {
-                return Optional.empty();
-            }
-            OffsetDateTime dateTime = claim.getDateTime();
-            if (dateTime != null) {
-                return Optional.of(dateTime.toInstant());
-            }
-            String raw = stringClaim(claims, name).orElseThrow();
-            BigDecimal seconds;
-            try {
-                seconds = new BigDecimal(raw.strip());
-            } catch (NumberFormatException e) {
-                throw new IllegalStateException("refreshed ID token carries a non-numeric '" + name + "' claim", e);
-            }
-            // Zero is 0 whatever its exponent: 0E19 has a negative scale that the digit count below would read as
-            // twenty integer digits
-            if (seconds.signum() == 0) {
-                return Optional.of(Instant.EPOCH);
-            }
-            // Checked before the scale is changed, so no exponent is ever expanded: the number of integer digits
-            // is computed as a long, because precision minus scale overflows an int for an exponent such as
-            // 1E2147483647. A fraction is dropped towards the earlier second, as the engine's StepUpResultVerifier
-            // drops it, so the instant stored is the one a step-up was verified against: a value with no integer
-            // digit, such as 1E-100000000, is second 0 when positive and second -1 when negative
-            long integerDigits = (long) seconds.precision() - seconds.scale();
-            if (integerDigits > MAX_EPOCH_SECOND_DIGITS) {
-                throw new IllegalStateException("refreshed ID token carries an out-of-range '" + name + "' claim");
-            }
-            if (integerDigits <= 0) {
-                return Optional.of(seconds.signum() < 0 ? Instant.EPOCH.minusSeconds(1) : Instant.EPOCH);
-            }
-            try {
-                return Optional.of(Instant.ofEpochSecond(seconds.setScale(0, RoundingMode.FLOOR).longValueExact()));
-            } catch (ArithmeticException | DateTimeException e) {
-                throw new IllegalStateException("refreshed ID token carries an out-of-range '" + name + "' claim", e);
-            }
+        SessionRecord onto(SessionRecord current) {
+            return current.equals(basis) ? claims.onto(current) : claims.sidAndGroupsOnto(current);
         }
     }
 
@@ -805,28 +459,24 @@ public final class SessionRefreshCoordinator {
 
     /**
      * A refusal holds back the grant that was refused, not the session: a back-off recorded for another refresh
-     * token than the one {@code held} carries — a step-up has replaced the grant since — is dropped.
+     * token than the one {@code held} carries does not hold {@code held} back. That entry stays until its
+     * interval has passed: a call made with a bundle read before a step-up must not drop the entry of the
+     * grant that step-up installed.
      * <p>
-     * Best effort where a step-up lands inside a refresh: the engine does not report which bundle an attempt
-     * presented, so the back-off is recorded against the bundle this coordinator read before the attempt. A
-     * grant installed between that read and the engine's own read is then refreshed once more before it is
-     * held back, and a caller that joined a refresh in flight records its refusal against the grant it read
-     * itself. A completion that arrives late — the success of a refresh of the replaced grant, or this
-     * check made with a bundle read before the step-up — can likewise drop an entry recorded for the new
-     * grant, which is then refreshed again before the interval has passed. Either way the effect is one
-     * request or one back-off interval, and no credential is cleared.
+     * The engine presents the bundle this coordinator read or none, so an entry names the grant that was
+     * refused. The one exception is a caller that joined a refresh another caller leads: it records the
+     * refusal against the grant it read itself, which waits one interval without having been refused.
      */
     private synchronized boolean isBackingOff(String sessionId, StoredToken held) {
         BackOff backOff = backOffUntil.get(sessionId);
         if (backOff == null) {
             return false;
         }
-        if (backOff.refreshTokenFingerprint().equals(refreshTokenFingerprint(held))
-                && binding.clock().instant().isBefore(backOff.until())) {
-            return true;
+        if (!binding.clock().instant().isBefore(backOff.until())) {
+            backOffUntil.remove(sessionId);
+            return false;
         }
-        backOffUntil.remove(sessionId);
-        return false;
+        return backOff.refreshTokenFingerprint().equals(refreshTokenFingerprint(held));
     }
 
     /**
@@ -846,16 +496,28 @@ public final class SessionRefreshCoordinator {
 
     /** The fingerprint of a refreshable bundle's refresh token; the token itself is not kept. */
     private static String refreshTokenFingerprint(StoredToken token) {
-        return fingerprint(Objects.requireNonNull(token.refreshToken(),
-                "a refreshable bundle carries a refresh token"));
+        return fingerprint(refreshTokenOf(token));
+    }
+
+    private static String refreshTokenOf(StoredToken refreshable) {
+        return Objects.requireNonNull(refreshable.refreshToken(), "a refreshable bundle carries a refresh token");
     }
 
     /** Until when a session's refresh is held back, and the fingerprint of the refresh token that was refused. */
     private record BackOff(Instant until, String refreshTokenFingerprint) {
     }
 
+    /** Drops the back-off of a session that has ended, whichever grant it holds back. */
     private synchronized void clearBackOff(String sessionId) {
         backOffUntil.remove(sessionId);
+    }
+
+    /** Drops the back-off recorded for the grant of {@code held}; one recorded for another grant stays. */
+    private synchronized void clearBackOffOf(String sessionId, StoredToken held) {
+        BackOff backOff = backOffUntil.get(sessionId);
+        if (backOff != null && backOff.refreshTokenFingerprint().equals(refreshTokenFingerprint(held))) {
+            backOffUntil.remove(sessionId);
+        }
     }
 
     /** The number of back-off entries held; for tests of the bound. */

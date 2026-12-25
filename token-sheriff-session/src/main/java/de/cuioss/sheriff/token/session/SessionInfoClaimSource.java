@@ -40,7 +40,8 @@ import java.util.Objects;
 public interface SessionInfoClaimSource {
 
     /**
-     * Returns the validated claims of a session's ID token.
+     * Returns the validated claims of a session's ID token, {@code iss} and {@code sub} among them: the view
+     * discloses nothing of a map that does not name the session's own.
      *
      * @param idToken the raw ID token the session holds, never {@code null}
      * @return the token's claims by name, each in its native JSON type; never {@code null}

@@ -181,6 +181,20 @@ class LogoutStepTest {
     }
 
     @Test
+    @DisplayName("Should warn again when revocation fails after it had worked in between")
+    void shouldWarnAgainAfterALaterOutage() {
+        var step = step();
+        for (int status : new int[]{400, 400, 200, 400}) {
+            moduleDispatcher.status(status);
+            step.logout(bundle(), metadata, auth(), null, null);
+        }
+
+        assertEquals(2, TestLoggerFactory.getTestHandler().getRecords().stream()
+                .filter(logRecord -> String.valueOf(logRecord.getMessage()).contains(WARN_119))
+                .count(), "one WARN per outage: the second logout belongs to the first outage");
+    }
+
+    @Test
     @DisplayName("Should catch any unchecked exception from an overriding revoke")
     void shouldCatchUncheckedExceptionFromOverriddenRevoke() {
         var throwingClient = new RevocationClient(config) {

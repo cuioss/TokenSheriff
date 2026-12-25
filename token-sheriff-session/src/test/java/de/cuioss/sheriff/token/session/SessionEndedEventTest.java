@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySession;
 import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySubject;
+import de.cuioss.sheriff.token.session.internal.SessionEntry;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -210,10 +211,8 @@ class SessionEndedEventTest {
         void shouldPublishNothingWithoutAnEnd() {
             ServerSessionBinding binding = binding();
             SessionHandle handle = binding.bind(sessionRecord("sub1", "sid1"));
-            ResolvedSession basis = binding.resolve(handle).orElseThrow();
-            SessionHandle between = binding.reissue(basis, sessionRecord("sub1", "sid1")).orElseThrow();
-            SessionHandle reissued = binding.reissue(binding.resolve(between).orElseThrow(),
-                    sessionRecord("sub1", "sid1")).orElseThrow();
+            SessionHandle reissued = ServerSessionBindingTest.reissued(binding, handle,
+                    SessionEntry.REMEMBERED_RETIRED_HANDLES + 1);
 
             binding.end(handle);
             binding.endAll(new BySession(ISS, "unknown"));
@@ -221,7 +220,7 @@ class SessionEndedEventTest {
             assertAll("no end",
                     () -> assertTrue(binding.resolve(reissued).isPresent(), "precondition: the session lives on"),
                     () -> assertEquals(List.of(), listener.events(), "a re-issue and an end under a handle "
-                            + "an earlier re-issue retired are no ends"));
+                            + "retired longer ago than the session remembers are no ends"));
         }
 
         @Test
@@ -330,7 +329,7 @@ class SessionEndedEventTest {
                     "the failed clear does not leave the end");
 
             assertAll("every other session cleared, every session announced",
-                    () -> assertEquals(3, ended, "the call completes with every end"),
+                    () -> assertEquals(2, ended, "the call completes; the session that kept its tokens is not counted"),
                     () -> assertEquals(3, tokenStore.removeCalls(), "every ended session's clear was attempted"),
                     () -> assertEquals(1, tokenStore.heldCount(), "only the failing session keeps its tokens"),
                     () -> assertTrue(handles.stream().allMatch(handle -> binding.resolve(handle).isEmpty())),
@@ -422,9 +421,9 @@ class SessionEndedEventTest {
         }
 
         @Override
-        public void store(String sessionId, StoredToken token) {
+        public Optional<StoredToken> store(String sessionId, StoredToken token) {
             stored.add(sessionId);
-            super.store(sessionId, token);
+            return super.store(sessionId, token);
         }
 
         @Override

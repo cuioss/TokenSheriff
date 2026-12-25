@@ -298,6 +298,42 @@ public class RefreshFlow {
         return redeem(metadata, refreshToken, requestedScopes, requestedResources);
     }
 
+    /**
+     * Exchanges a refresh token for a freshly validated access token, requesting the configured scopes and
+     * naming the given RFC 8707 resource indicators.
+     * <p>
+     * This is the refresh of a session that was authorized for a resource list of its own, and the way to
+     * name resources without naming scopes: a client that configures no scope sends none here either. The
+     * list is the whole answer to which resources are named: an empty one names none, also when the client
+     * configures some. When it equals the configured list, the call goes through the overridable
+     * {@link #refresh(ProviderMetadata, String)}, so an override of that method governs every session that was
+     * authorized with the configured resources.
+     *
+     * @param metadata     the resolved provider metadata carrying the token endpoint; must not be
+     *                     {@code null}
+     * @param refreshToken the refresh token to redeem; must not be {@code null} or blank
+     * @param resources    the resource indicators to name, in request order, checked as by
+     *                     {@link #refresh(ProviderMetadata, String, List, List)} but allowed to be empty; must
+     *                     not be {@code null}
+     * @return the rotation result, as for {@link #refresh(ProviderMetadata, String)}
+     * @throws IllegalArgumentException if {@code resources} holds an invalid entry; the message never holds a
+     *         refused value
+     * @throws de.cuioss.sheriff.token.commons.error.TransportException as for
+     *         {@link #refresh(ProviderMetadata, String)}
+     * @throws de.cuioss.sheriff.token.validation.exception.TokenValidationException if the returned
+     *         token fails validation
+     * @throws ClientProtocolException as for {@link #refresh(ProviderMetadata, String)}
+     * @since 1.0
+     */
+    public RotationResult refreshForResources(ProviderMetadata metadata, String refreshToken,
+            List<String> resources) {
+        List<String> requestedResources = ResourceIndicatorValidator.validateResources(resources,
+                configuration.isAllowInsecureHttp());
+        return requestedResources.equals(configuration.getResources())
+                ? refresh(metadata, refreshToken)
+                : redeem(metadata, refreshToken, configuration.getScopes(), requestedResources);
+    }
+
     private static List<String> perCallScopes(List<String> scopes) {
         List<String> requestedScopes = ClientConfiguration.validateScopes(scopes);
         if (requestedScopes.isEmpty()) {
@@ -423,6 +459,9 @@ public class RefreshFlow {
      * redemption would destroy a working session over a transient network fault in the common case;
      * treating it as a rejected credential would do the same.
      * <p>
+     * A {@link JoinedRefreshException} is classified by the failure it carries: the caller that joined a
+     * refresh owes the session what the caller that led it owes it.
+     * <p>
      * {@link RedeemedRefreshFailure} is tested first because it is an interface: a future refusal type
      * that both implements it and extends one of the named classes must be classified by the state it
      * carries, not by its class.
@@ -433,6 +472,9 @@ public class RefreshFlow {
      */
     public static RefreshFailureClassification classify(Throwable failure) {
         Objects.requireNonNull(failure, "failure must not be null");
+        if (failure instanceof JoinedRefreshException && failure.getCause() != null) {
+            return classify(failure.getCause());
+        }
         if (failure instanceof RedeemedRefreshFailure redeemed) {
             return RefreshFailureClassification.redeemed(redeemed.redemption());
         }

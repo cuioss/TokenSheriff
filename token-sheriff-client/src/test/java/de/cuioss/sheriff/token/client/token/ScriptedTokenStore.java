@@ -125,8 +125,8 @@ final class ScriptedTokenStore implements TokenStore {
     }
 
     @Override
-    public void store(String sessionId, StoredToken token) {
-        delegate.store(sessionId, token);
+    public Optional<StoredToken> store(String sessionId, StoredToken token) {
+        return delegate.store(sessionId, token);
     }
 
     @Override

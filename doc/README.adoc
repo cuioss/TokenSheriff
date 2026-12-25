@@ -138,7 +138,7 @@ against an identity-provider stub in its own module, and against Keycloak in the
 integration-test module (`Bff*SpecIT` in `token-sheriff-quarkus-integration-tests`).
 
 * xref:bff/integrator-guide.adoc[Integrator's Guide] - Start here: client registration, dependency, configuration, protecting a route, login and logout, CSRF, step-up, the hooks, what stays in the application, more than one instance, start failures, and the session module without the extension
-* xref:bff/requirements.adoc[Requirements] - `BFF-1` to `BFF-10`, all implemented: endpoints, cookies, flow defaults, the anti-CSRF check, the security identity, the hooks, limits and answers, configuration, the session-info endpoint, token refresh
+* xref:bff/requirements.adoc[Requirements] - `BFF-1` to `BFF-11`, all implemented: endpoints, cookies, flow defaults, the anti-CSRF check, the security identity, the hooks, limits and answers, configuration, the session-info endpoint, token refresh
 * xref:bff/architecture.adoc[Architecture] - The parts, the order of a request, admission and refresh, the state kept between requests, the `Strict` login, the hooks and the boundaries
 * xref:bff/threat-model.adoc[Threat Model] - Threats of the browser-facing edge, each with its mitigation and test, the two threats taken over from API Sheriff, and the residual risks
 

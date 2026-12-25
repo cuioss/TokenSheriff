@@ -16,12 +16,12 @@
 package de.cuioss.sheriff.token.session.internal;
 
 import de.cuioss.sheriff.token.session.SessionRecord;
-import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * One session as the {@link InMemorySessionStore} holds it: the {@link SessionRecord} plus the
@@ -42,6 +42,9 @@ import java.util.Optional;
  */
 public final class SessionEntry {
 
+    /** How many of the handles its re-issues retired a session remembers, the latest ones. */
+    public static final int REMEMBERED_RETIRED_HANDLES = 5;
+
     private final String internalSessionId;
     private final SessionRecord sessionRecord;
     private final Handles handles;
@@ -54,7 +57,7 @@ public final class SessionEntry {
      */
     SessionEntry(String internalSessionId, SessionRecord sessionRecord, String handleDigest, long creationOrder,
             Instant absoluteDeadline, Instant lastAccess) {
-        this(internalSessionId, sessionRecord, new Handles(handleDigest, null, 0L), creationOrder, absoluteDeadline,
+        this(internalSessionId, sessionRecord, new Handles(handleDigest, List.of(), 0L), creationOrder, absoluteDeadline,
                 lastAccess);
     }
 
@@ -142,23 +145,34 @@ public final class SessionEntry {
         return !now.isBefore(absoluteDeadline) || !now.isBefore(idleDeadline(idleTimeout));
     }
 
+    /**
+     * @param idleTimeout the idle timeout in force
+     * @return the instant from which on {@link #isExpiredAt} holds when no further access is recorded: the
+     *         earlier of the two deadlines
+     */
+    Instant expiresAt(Duration idleTimeout) {
+        Instant idleDeadline = idleDeadline(idleTimeout);
+        return idleDeadline.isBefore(absoluteDeadline) ? idleDeadline : absoluteDeadline;
+    }
+
     /** @return the digest of the session's current handle, the key of the store's handle map */
     String handleDigest() {
         return handles.current();
     }
 
     /**
-     * @return the digest of the handle the session's latest re-issue retired; empty for a session that was
-     *         never re-issued. Only that one handle is remembered, to end the session by and to tell that
-     *         the session lives under another handle; it resolves the session for no read or write
+     * @return the digests of the handles the session's last {@value #REMEMBERED_RETIRED_HANDLES} re-issues
+     *         retired, oldest first; empty for a session that was never re-issued. They are remembered to end
+     *         the session by and to tell that the session lives under another handle; they resolve the session
+     *         for no read or write
      */
-    Optional<String> retiredHandleDigest() {
-        return Optional.ofNullable(handles.retired());
+    List<String> retiredHandleDigests() {
+        return handles.retired();
     }
 
     /**
      * @return a copy of this entry holding {@code replacement}, keeping the handle and its generation, the
-     *         retired handle, the internal id, the creation order, the absolute deadline and the last access
+     *         retired handles, the internal id, the creation order, the absolute deadline and the last access
      */
     SessionEntry replaced(SessionRecord replacement) {
         return new SessionEntry(internalSessionId, replacement, handles, creationOrder, absoluteDeadline, lastAccess);
@@ -166,7 +180,7 @@ public final class SessionEntry {
 
     /**
      * @return a copy of this entry holding {@code replacement} under {@code newHandleDigest} as the next
-     *         handle generation, with the handle held so far as its retired handle, keeping the internal id,
+     *         handle generation, with the handle held so far among its retired handles, keeping the internal id,
      *         the creation order, the absolute deadline and the last access
      */
     SessionEntry reissued(SessionRecord replacement, String newHandleDigest) {
@@ -175,21 +189,27 @@ public final class SessionEntry {
     }
 
     /**
-     * The digests of the session's handles: the current one, the one the latest re-issue retired, and how
+     * The digests of the session's handles: the current one, those the last re-issues retired, and how
      * often the handle was re-issued.
      *
      * @param current    the digest of the handle that names the session
-     * @param retired    the digest of the handle the latest re-issue retired; {@code null} before the first
+     * @param retired    the digests of the handles the last {@value #REMEMBERED_RETIRED_HANDLES} re-issues
+     *                   retired, oldest first
      * @param generation {@code 0} for the handle the session was created with, advanced by one per re-issue
      */
-    private record Handles(String current, @Nullable String retired, long generation) {
+    private record Handles(String current, List<String> retired, long generation) {
 
         Handles {
             Objects.requireNonNull(current, "handleDigest must not be null");
         }
 
         Handles reissued(String newHandleDigest) {
-            return new Handles(newHandleDigest, current, generation + 1);
+            List<String> remembered = new ArrayList<>(retired);
+            if (remembered.size() == REMEMBERED_RETIRED_HANDLES) {
+                remembered.removeFirst();
+            }
+            remembered.add(current);
+            return new Handles(newHandleDigest, List.copyOf(remembered), generation + 1);
         }
     }
 

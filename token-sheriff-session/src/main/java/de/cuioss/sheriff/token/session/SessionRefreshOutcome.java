@@ -46,15 +46,16 @@ public enum SessionRefreshOutcome {
      * does not refresh, or its {@code iss} is not the issuer of the coordinator's provider metadata; nothing
      * was sent. Also reported when the engine returned no bundle while the handle
      * still names the session — a bundle without a refresh token or a sender-constrained bundle was stored,
-     * or the token store dropped its entry, after the coordinator read it. For a sender-constrained bundle
+     * the token store dropped its entry, or another refresh stored its result, after the coordinator read it; in
+     * the last case the session can still be refreshed when its new token is due. For a sender-constrained bundle
      * nothing was sent then either; otherwise a token request may have been sent.
      */
     NOT_REFRESHABLE,
 
     /**
-     * The handle names no session any more, but its session lives: the session's latest re-issue — a
+     * The handle names no session any more, but its session lives: one of the session's last five re-issues — a
      * completed step-up, for one ({@code SESSION-8}) — retired the handle, and the session is reached through
-     * the handle that re-issue returned. It is reported when the handle was retired by the time the call
+     * the handle the latest one returned. It is reported when the handle was retired by the time the call
      * looked the session up or read its tokens, and nothing was sent then; and when the engine returned no
      * bundle and the handle was retired by then.
      * <p>
@@ -66,11 +67,11 @@ public enum SessionRefreshOutcome {
     HANDLE_RETIRED,
 
     /**
-     * The handle names no live session, and no live session's latest re-issue retired it: it named none when
+     * The handle names no live session, and no live session remembers it as retired: it named none when
      * the call looked the session up, the session ended before its tokens were read or before its rebuilt
      * record was written, or the engine returned no bundle and the handle no longer resolves. A logged-out and an expired session are gone under
-     * every handle they had. So is, for this call, a session re-issued more than once since the handle was
-     * current: only the handle of the latest re-issue is known as retired.
+     * every handle they had. So is, for this call, a session re-issued more than five times since the handle was
+     * current: only the handles of the last five re-issues are known as retired.
      */
     GONE
 }

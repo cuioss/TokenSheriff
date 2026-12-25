@@ -238,7 +238,8 @@ target. The engine therefore *owns* an in-module egress control, applied uniform
   xref:../commons/specification/transport.adoc#bounded_response_body[transport specification]);
   connect / read timeouts come from `ClientConfiguration`. The read timeout bounds the wait until the
   response headers arrive; whether it also bounds the body read that follows depends on the JDK
-  (observed: not on JDK 21 and 25, yes on JDK 27), and on every JDK the body read is bounded in size.
+  (observed: not on JDK 21 and 25, yes on JDK 27). On every JDK a whole call ends at a deadline of twice the
+  read timeout, and the body read is bounded in size.
 |===
 
 [IMPORTANT]
@@ -270,13 +271,13 @@ Existing `catch` clauses, `assertThrows` assertions and `@throws` contracts stay
   `RedeemedRefreshFailure` marker; the redemption is read back as a `RefreshRedemption`
   (xref:specification/token-handling.adoc#_refresh_refusal_classification[refresh-refusal classification])
 
-| Refused client authentication at the token endpoint
+| Refused client authentication at the token endpoint or the PAR endpoint
 | `ClientAuthenticationFailedException`, a `TransportException`
 
 | Refused scope at the token endpoint (`invalid_scope`)
 | `InvalidScopeException`, a `TransportException`
 
-| Refused resource indicator at the token endpoint (RFC 8707 `invalid_target`)
+| Refused resource indicator at the token endpoint or the PAR endpoint (RFC 8707 `invalid_target`)
 | `InvalidTargetException`, a `TransportException`
 
 | Refused refresh-token family (reuse, revoked family)

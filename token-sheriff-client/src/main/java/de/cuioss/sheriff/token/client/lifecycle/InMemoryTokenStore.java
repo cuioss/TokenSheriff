@@ -39,8 +39,9 @@ public class InMemoryTokenStore implements TokenStore {
     private final ConcurrentMap<String, StoredToken> tokens = new ConcurrentHashMap<>();
 
     @Override
-    public void store(String sessionId, StoredToken token) {
-        tokens.put(requireSessionId(sessionId), Objects.requireNonNull(token, "token must not be null"));
+    public Optional<StoredToken> store(String sessionId, StoredToken token) {
+        return Optional.ofNullable(
+                tokens.put(requireSessionId(sessionId), Objects.requireNonNull(token, "token must not be null")));
     }
 
     @Override

@@ -739,12 +739,13 @@ class RefreshFamilyReseedTest extends RefreshTestSupport {
         }
 
         @Override
-        public void store(String sessionId, StoredToken token) {
-            delegate.store(sessionId, token);
+        public Optional<StoredToken> store(String sessionId, StoredToken token) {
+            Optional<StoredToken> replaced = delegate.store(sessionId, token);
             Runnable action = afterNextStore.getAndSet(null);
             if (action != null) {
                 action.run();
             }
+            return replaced;
         }
 
         @Override

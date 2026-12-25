@@ -105,11 +105,13 @@ threat depends on them and does not restate them.
   flight during a logout writes nothing: it reports `GONE` when it comes to write or the engine finds
   its tokens removed, and `REFRESHED` when it had no record to write. Every end path calls
   `TokenLifecycleManager.revokeAndClear`, which removes the `TokenStore` entry and the rotation
-  family.
+  family. A back-channel logout is remembered for ten minutes, so a login or a step-up that completes after
+  the logout of its own provider session leaves no live session either; and a logout by a `sid` no session
+  carries ends the subject's sessions without a `sid`.
 | xref:requirements.adoc#SESSION-3[SESSION-3], xref:requirements.adoc#SESSION-5[SESSION-5],
   xref:requirements.adoc#SESSION-6[SESSION-6]
 | `ServerSessionBindingTest`, `InMemorySessionStoreTest`, `SessionLifecycleConcurrencyTest`,
-  `SessionBackChannelTerminationTest`, `SessionLogoutTest`
+  `SessionBackChannelTerminationTest`, `SessionLogoutTest`, `SessionLogoutDuringLoginTest`
 
 | [[T-LATE-TOKEN-WRITE]]T-LATE-TOKEN-WRITE
 | *A late token write resurrects an ended session.* A login or step-up completes after the session
@@ -300,12 +302,12 @@ threat depends on them and does not restate them.
   completes in another. The step-up re-issues the cookie first; the logout arrives with the cookie it
   replaced, finds no session, revokes nothing, and the stepped-up session lives on with a grant nobody
   ends.
-| The handle a session's latest re-issue retired still ends that session: the logout ends the stepped-up
+| The handles a session's last five re-issues retired still end that session: the logout ends the stepped-up
   session and receives the step-up's tokens to revoke. A logout that has found its session ends it under
   the session lock by the session, not by the handle, so no number of re-issues between its lookup and
-  the lock saves the session. The retired handle resolves no session for any read or write, so it gives
-  no access; and only the latest one is kept, so the handles of earlier re-issues name nothing to a
-  request that arrives with them.
+  the lock saves the session. A retired handle resolves no session for any read or write, so it gives
+  no access; and only the last five are kept, so a handle retired longer ago names nothing to a
+  request that arrives with it.
 | xref:requirements.adoc#SESSION-3[SESSION-3], xref:requirements.adoc#SESSION-6[SESSION-6],
   xref:requirements.adoc#SESSION-8[SESSION-8]
 | `ServerSessionBindingTest`, `SessionLoginReplacementTest`, `SessionStepUpHardeningTest`,
@@ -328,7 +330,7 @@ threat depends on them and does not restate them.
   finds no session, and the record keeps group memberships the step-up's token did not state.
 | The server-mode binding replaces record, handle and tokens of a step-up in one step under the session's
   lock. A refresh writes a record only while the session still holds the ID token it refreshed, checked
-  under the same lock: before the step-up its write is superseded by the step-up's compare-and-set, and
+  under the same lock: before the step-up its write is replaced by the step-up's own, and
   after it the session no longer holds its token, so it writes nothing. A refresh whose token request is
   still in flight yields to the newer grant in the engine's own compare-and-set. A token write that fails
   ends the session, so no session keeps the new record with the previous tokens.
@@ -486,6 +488,16 @@ threat depends on them and does not restate them.
 * *A back-channel logout revokes nothing.* `endAll` clears the named sessions' tokens locally only,
   because the identity provider has already ended its session; whether the provider also invalidated
   the tokens is the provider's decision.
+* *Some logins can complete against a back-channel logout.* The binding remembers a logout for ten minutes. A
+  login that takes longer is admitted. So is
+  one the binding cannot place: a login without `auth_time` after a logout that named the subject only, and a login
+  without `sid` after a logout that named a `sid` when either lacks the subject or the `auth_time`. `auth_time` is the provider's clock and the logout's instant
+  this host's: with the provider's clock ahead, a login made just before the logout is admitted; with it behind, a
+  login made just after is refused, and the user logs in again. Such a session ends at its deadlines or when the
+  provider refuses its refresh token.
+* *A session without a refresh token keeps its groups until its deadline.* Group memberships change in a session when a
+  refresh brings a new ID token. A session that holds no refresh token, or a DPoP-bound one, keeps the groups of its
+  login until its absolute deadline, one hour by default.
 * *A refresh ended by the module revokes nothing.* When the engine has returned a bundle — the
   refreshed one, or a newer grant's — but its new ID token's claims cannot be read, or that token lacks
   `iss` or `sub` or names another issuer or subject than the session, `SessionRefreshCoordinator` ends
@@ -540,14 +552,19 @@ threat depends on them and does not restate them.
 * *`amr` is not checked by the step-up.* A challenge carries `acr_values` and `max_age` only. A consumer
   whose policy requires an authentication method must check `VerifiedStepUp.amr()` itself
   (xref:requirements.adoc#SESSION-8[SESSION-8]).
-* *A step-up revokes nothing.* When a step-up's result is refused, its tokens are not stored and
-  the module revokes nothing: they stay valid at the authorization server until they expire or the
-  consumer, which holds the grant, revokes them. A completed step-up replaces the session's tokens the
-  same way: the previous bundle is dropped from the store, not revoked, and not handed to the consumer.
-  A consumer can read the bundle through `tokens` before it calls `complete`, but a refresh between that
-  read and the completion replaces it unseen, so the read is best effort. The dropped tokens stay valid
-  at the authorization server until they expire or it invalidates them; they were never sent to the
-  browser and are no longer held by this process.
+* *The module revokes no token of a step-up; its caller does.* When a step-up's result is refused, its
+  tokens are not stored: they stay valid at the authorization server until they expire or the consumer, which
+  holds the grant, revokes them. A completed step-up hands the replaced bundle to the consumer
+  (`StepUpCompletion.replaced`). When the new grant may belong to the same session at the provider, the consumer
+  revokes the access token only, and the replaced refresh token stays valid until the provider session ends:
+  revoking it would end that session, and with it the grant of the step-up. It was never sent to the browser
+  and nothing in this process holds it any more.
+* *A refresh that yields to a step-up can end the step-up's grant.* A refresh whose exchange was in flight when
+  the step-up completed finds a newer grant stored. When its own exchange rotated, the engine revokes the
+  successor nobody holds. At a provider that ends the whole session of the `sid` with one refresh token, that
+  ends the grant of the step-up too, when both belong to the same provider session. It takes a refresh and a
+  step-up of one session at the same moment, and it fails closed: the session's next refresh is refused and
+  the user logs in again. Not revoking would leave a live refresh token without an owner at every provider.
 * *A refused step-up leaves no record in the module.* A refusal is an exception —
   `StepUpSubjectMismatchException` or `ClientProtocolException` — and the module writes no log record and
   counts no event for it. A consumer that audits or alerts on refused step-ups does so where it catches
@@ -588,12 +605,12 @@ threat depends on them and does not restate them.
 * *Requests in flight lose the session at a step-up.* A completed step-up re-issues the cookie, and the
   previous value names no session from then on. A request the browser sent with the previous cookie and
   that is processed after the step-up finds no session and is refused.
-* *Only the latest retired cookie ends the session.* A logout sent with the cookie a step-up has just
-  replaced ends the stepped-up session (xref:#T-STEPUP-LOGOUT-RACE[T-STEPUP-LOGOUT-RACE]). A logout sent
-  with a cookie two re-issues back ends nothing: the session lives on until its deadlines pass, the user
+* *Only the last five retired cookies end the session.* A logout sent with a cookie one of the last five
+  re-issues replaced ends the stepped-up session (xref:#T-STEPUP-LOGOUT-RACE[T-STEPUP-LOGOUT-RACE]). A logout sent
+  with an older one ends nothing: the session lives on until its deadlines pass, the user
   logs out again, or the provider ends it through the back channel.
 * *The holder of a replaced cookie can end the session.* The cookie a re-issue replaced opens nothing,
-  but it still ends the session, for as long as no later re-issue replaces it in turn. Someone who
+  but it still ends the session, until five later re-issues have replaced the cookie in turn. Someone who
   captured that cookie could log the user out, as they could before the re-issue; they gain no access.
 * *A lost completion response strands the stepped-up session.* A step-up is committed before its answer
   reaches the browser. When that answer is lost, the browser still holds the previous cookie and the
@@ -614,19 +631,15 @@ threat depends on them and does not restate them.
   its own duration to the window. One authentication also satisfies every step-up of the session that was started before it and
   is still pending. An `auth_time` that lies in the future is not refused here, as it is not under the age
   rule either; the ID token's signature and the engine's validation are what vouch for the claim.
-* *A refresh can start for a request under the previous cookie.* The refresh coordinator reads the
+* *A request under a cookie retired six re-issues ago is answered `GONE`.* The refresh coordinator reads the
   session's bundle through the handle check and starts nothing for a retired handle. It answers
   `HANDLE_RETIRED` for it and not `GONE`, so a caller that clears the cookie when a session is gone does not
-  clear the cookie the step-up has just set. Only the handle of the latest re-issue is known as retired: a
-  request that is still in flight after two re-issues of its session is answered `GONE`. A step-up that lands
-  between that read and the engine's own read of the token store is not seen: the refresh then presents
-  the stepped-up grant. Nothing reaches the browser of that request, and the outcome is the one the next
-  request under the re-issued cookie would cause, since the grant was due.
-* *The refresh back-off is best effort across a step-up.* The engine does not report which bundle a
-  refresh presented. A refusal can therefore be recorded for the grant a step-up installed, an entry
-  recorded for it can be dropped by a late completion on the grant it replaced, and the new grant can be
-  refreshed once more inside the interval. The effect is one token request or one interval of 5 seconds;
-  no credential is cleared by it.
+  clear the cookie the step-up has just set. Only the handles of the last five re-issues are known as retired: a
+  request that is still in flight after a sixth re-issue of its session is answered `GONE`.
+* *A request that joins a refresh shares its refusal.* The coordinator tells the engine which grant it read,
+  and a newer one is left alone. A request under the re-issued cookie can still join a refresh of the
+  replaced grant that is in flight: when that one is refused, the new grant is held back for one interval of
+  5 seconds without having been refused. No credential is cleared by it.
 * *A token store that fails during the engine's cleanup can cost the stepped-up grant.* After a refused
   refresh that calls for a fail-closed clear, the engine spares a stored bundle with another refresh
   token than the one the exchange presented, which is what protects the grant of a step-up from a refresh

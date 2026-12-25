@@ -27,6 +27,7 @@ import de.cuioss.sheriff.token.client.flow.StepUpResultVerifier;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.session.SessionCookieBinding.BoundSession;
+import de.cuioss.sheriff.token.session.StepUpCompletion.ReplacedGrant;
 import de.cuioss.sheriff.token.session.internal.StepUpTransactionStore;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
@@ -126,6 +127,8 @@ public final class SessionStepUp {
     static final int WRITE_ATTEMPTS = 3;
 
     private static final String NONCE_CLAIM = "nonce";
+
+    private static final String SID_CLAIM = "sid";
 
     private final SessionCookieBinding sessionCookieBinding;
     private final String issuer;
@@ -237,7 +240,7 @@ public final class SessionStepUp {
             StepUpHandler.StepUpRequest request = Objects.requireNonNull(initiation.initiate(challenge),
                     "initiation must not return null");
             transactions.put(request.context().state(), owner, session.sessionReference(),
-                    new Transaction(request.context(), challenge, pendingAction, now), now);
+                    new Transaction(request.context(), challenge, pendingAction, now), clock.instant());
             stored = true;
             return StepUpStart.redirect(request.authorizationUrl());
         } finally {
@@ -300,7 +303,8 @@ public final class SessionStepUp {
             Optional<BoundSession> reissued = sessionCookieBinding.reissue(basis, replacement, grant.tokens());
             if (reissued.isPresent()) {
                 return StepUpCompletion.completed(VerifiedStepUp.of(transaction.pendingAction(), replacement),
-                        reissued.get().setCookieHeaders());
+                        reissued.get().setCookieHeaders(),
+                        replacedGrant(reissued.get(), basis.sessionRecord(), grant.idToken()));
             }
             Optional<ResolvedSession> current = sessionCookieBinding.resolve(cookieHeader)
                     .filter(found -> found.sessionReference() == sessionReference);
@@ -349,10 +353,30 @@ public final class SessionStepUp {
         }
     }
 
+    /**
+     * The grant the re-issue replaced. It belongs to another session at the provider only when the {@code sid} of
+     * the new ID token is known and differs from both sources of the replaced one: the record the re-issue
+     * replaced, and the ID token of the replaced bundle. The two can disagree, because a refresh stores its tokens
+     * before it writes their {@code sid} to the record.
+     */
+    private static @Nullable ReplacedGrant replacedGrant(BoundSession reissued, SessionRecord replacedRecord,
+            IdTokenContent idToken) {
+        StoredToken tokens = reissued.replacedTokens();
+        if (tokens == null) {
+            return null;
+        }
+        String recordedSid = replacedRecord.sid();
+        ClaimValue sidClaim = idToken.getClaims().get(SID_CLAIM);
+        String sid = sidClaim == null ? null : sidClaim.getOriginalString();
+        boolean another = sid != null && recordedSid != null && !recordedSid.equals(sid)
+                && !RefreshedClaims.mayNameSid(tokens.idToken(), sid);
+        return new ReplacedGrant(tokens, !another);
+    }
+
     /** The held record with the claims of the new authentication; an unreadable claim is the provider's fault. */
     private static SessionRecord rebuilt(SessionRecord held, IdTokenContent idToken) {
         try {
-            return SessionRefreshCoordinator.rebuildAfterStepUp(held, idToken);
+            return RefreshedClaims.rebuildAfterStepUp(held, idToken);
         } catch (IllegalStateException e) {
             throw new ClientProtocolException(
                     "a claim of the step-up ID token cannot be read into the session's record", e);
