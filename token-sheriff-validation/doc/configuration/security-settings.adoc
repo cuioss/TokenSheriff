@@ -81,10 +81,29 @@ ParserConfig standard = ParserConfig.builder()
 [#token-type-validation-rfc-9068]
 == Token Type Validation (RFC 9068)
 
-By default, no token type (`typ` header) validation is performed. This is a deliberate design decision:
+The `typ` header of a token is checked in two steps: a type that names another kind of token is always refused, and an access token can be held to an expected type per issuer.
+
+=== Refused by Default
+
+A `typ` that names another kind of token is refused with the security event `TOKEN_TYPE_MISMATCH`. This needs no setting, and no setting switches it off:
+
+[cols="2,3", options="header"]
+|===
+|Validated as |Refused `typ`
+|Access token (`createAccessToken`) |`logout+jwt`, `dpop+jwt`
+|ID token (`createIdToken`) |`logout+jwt`, `dpop+jwt`, `at+jwt`
+|===
+
+The comparison ignores case, surrounding blanks and a media type parameter. The long form of a media type counts as its short form: `application/logout+jwt` is refused like `logout+jwt`.
+
+Not refused by default are an absent `typ` and every other value, such as `JWT` or a provider's own value. The `typ` header therefore does not tell an ID token typed `JWT` from an access token typed `JWT`: such an ID token is still accepted as an access token when its audience and its other claims pass, and such an access token as an ID token. A logout token without `typ` is accepted in the same way. `TokenValidator.verifySignature(String)` checks no token type at all and returns the `typ` for the caller to judge.
+
+=== Why No Type Is Demanded by Default
+
+By default no particular `typ` is demanded of an access token. This is a deliberate design decision:
 
 * RFC 9068 Section 2.1 requires `typ: at+jwt` for JWT access tokens
-* Validating this prevents **token type confusion attacks** (e.g., substituting an ID token for an access token)
+* Demanding this type prevents **token type confusion attacks** (e.g., substituting an ID token for an access token)
 * However, most major IdPs do **not** set `typ: at+jwt`:
 ** **Keycloak** sets `typ: JWT`
 ** **Zitadel** sets `typ: JWT` or omits it
@@ -95,13 +114,13 @@ Defaulting to `"at+jwt"` would break nearly every real-world deployment. Default
 
 === Enabling Token Type Validation
 
-If your IdP issues RFC 9068-compliant tokens, enable validation per-issuer:
+If your IdP issues RFC 9068-compliant access tokens, demand the type per issuer:
 
 [source,java]
 ----
 IssuerConfig.builder()
     .issuerIdentifier("https://rfc9068-compliant.example.com")
-    .expectedTokenType("at+jwt")  // Reject tokens without typ: at+jwt
+    .expectedTokenType("at+jwt")  // Reject access tokens without typ: at+jwt
     // ...
     .build();
 ----
@@ -113,16 +132,18 @@ Quarkus configuration:
 sheriff.token.issuers.myissuer.expected-token-type=at+jwt
 ----
 
+The setting applies to access tokens only. The ID tokens of the same issuer, typed `JWT` or without `typ`, still validate through `createIdToken`, so an application that also has a login can use it. An access token typed `application/at+jwt` is accepted where `at+jwt` is expected (RFC 9068 Section 4), and the value may be configured in either form. An access token with a missing or different `typ` is refused.
+
 === Recommendation
 
-Verify your IdP's actual token `typ` header value before enabling. Decode a token from your IdP and inspect the header:
+Verify your IdP's actual token `typ` header value before enabling. Decode an access token from your IdP and inspect the header:
 
 [source,bash]
 ----
 echo '<jwt-header-part>' | base64 -d | jq .typ
 ----
 
-If it returns `"at+jwt"`, you can safely enable validation.
+If it returns `"at+jwt"` or `"application/at+jwt"`, you can safely enable validation.
 
 == Monitoring and Tuning
 

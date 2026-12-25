@@ -170,8 +170,10 @@ tokens of a login, and it accepts the tokens of a configured issuer only:
   `@BearerAuth(requiredScopes = "orders")` on the method or its class. With the client id in the list, a token that
   names only the client is accepted too, and the ID token of a login is such a token: by default nothing else tells it
   from an access token. Identity providers normally put no scope into an ID token, so a required scope refuses it. A
-  required role or group does not, when the ID token carries it as well. `expected-token-type` is no way out here,
-  because it applies to the ID token of the login too.
+  required role or group does not, when the ID token carries it as well. `expected-token-type=at+jwt` refuses it too,
+  where your identity provider types its access tokens `at+jwt` (RFC 9068): the setting applies to access tokens only,
+  so the ID token of the login still validates. Where the access tokens are typed `JWT`, as Keycloak types them, the
+  setting refuses them as well and is no way out.
 * *Check the audience yourself where a token has to name your API.* A scope does not say whom a token was meant for, and
   `@BearerAuth` does not hand the token to the method. Replace it by an injected result, as in the example below:
 ** Repeat in `@BearerToken` every scope, role and group that `@BearerAuth` required, on the method *and* on its class.

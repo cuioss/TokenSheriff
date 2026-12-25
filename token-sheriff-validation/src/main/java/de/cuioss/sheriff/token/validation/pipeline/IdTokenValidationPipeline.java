@@ -161,7 +161,7 @@ public class IdTokenValidationPipeline {
      * <p>
      * Runs steps 1 to 6 of {@link #validate(IdTokenRequest)} — parse (including JWE decryption),
      * issuer extraction, issuer resolution, header, signature and claim mapping — with two
-     * differences: the header check skips the issuer's {@code expectedTokenType}, and claims are
+     * differences: the header check skips the token type check, and claims are
      * mapped without building an {@link IdTokenContent}. Step 7, claim validation, does not run, so
      * an expired token, a token for another audience or a token without {@code sub} is returned as
      * long as its signature is valid. No security event is counted for the success; a refusal

@@ -70,7 +70,8 @@ renderer), `InboundErrorNormalizerTest`
 `IssuerConfigCacheSynchronizationTest`, `IssuerConfigCacheTest`,
 `IssuerConfigClaimSubOptionalTest`, `IssuerConfigDiscoveryIssuerTest`, `IssuerConfigTest`,
 `JWTValidationLogMessagesIdentifierTest`, `OAuth2JWTBestPracticesComplianceTest`, `OpenIDConnectComplianceTest`,
-`RFC7519JWTComplianceTest`, `TokenTypeTest`, `TokenValidatorConcurrencyTest`,
+`RFC7519JWTComplianceTest`, `TokenKindMatrixTest` (every kind of token against `createAccessToken` and
+`createIdToken`, `VALIDATION-8.6`), `TokenTypeTest`, `TokenValidatorConcurrencyTest`,
 `TokenValidatorIssuerStatusTest`, `TokenValidatorJweTest`, `TokenValidatorMetricsTest`,
 `TokenValidatorMetricsVerificationTest`, `TokenValidatorPerformanceIntegrationTest`,
 `TokenValidatorSecurityEventTest`, `TokenValidatorTest`,
@@ -154,7 +155,7 @@ renderer), `InboundErrorNormalizerTest`
 |`validation.pipeline.validator`
 |`AudienceValidatorTest`, `AuthorizedPartyValidatorTest`, `ExpirationValidatorTest`,
 `MandatoryClaimsValidatorTest`, `TokenClaimValidatorEdgeCaseTest`, `TokenClaimValidatorTest`,
-`TokenHeaderValidatorTest`, `TokenSignatureValidatorAlgorithmTest`,
+`TokenHeaderValidatorTest`, `TokenHeaderValidatorTokenKindTest`, `TokenSignatureValidatorAlgorithmTest`,
 `TokenSignatureValidatorES256FormatTest`, `TokenSignatureValidatorEdgeCasesTest`,
 `TokenSignatureValidatorTest`, `TokenStringValidatorTest`, `TokenValidationRuleTest`
 

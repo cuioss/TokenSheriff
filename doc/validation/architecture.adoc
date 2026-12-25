@@ -22,7 +22,7 @@ image::../resources/diagrams/validation-pipeline.svg["The ordered validation pip
 
 0. **TokenStringValidator** - Pre-pipeline validation (null/blank checks, size limits)
 1. **NonValidatingJwtParser** - Decodes token structure without cryptographic validation
-2. **TokenHeaderValidator** - Validates algorithm, key ID, embedded JWK protection, optional token type per RFC 9068
+2. **TokenHeaderValidator** - Validates algorithm, key ID, embedded JWK protection and the token type: a `typ` that names another kind of token is refused, and an access token is also held to the optional expected token type per RFC 9068
 3. **TokenSignatureValidator** - Verifies cryptographic signature using JWKS
 4. **TokenBuilder** - Creates typed token content objects
 5. **TokenClaimValidator** - Validates claims (expiration, audience, issuer, etc.)
@@ -85,7 +85,7 @@ Two types carry these results:
 
 Constraints on these seams:
 
-* `verifySignature` runs the string limits, parse (including JWE decryption), `iss` extraction, issuer resolution, header posture, signature and claim mapping — a sibling method of `IdTokenValidationPipeline`, which keeps its own steps. It does not apply the issuer's configured `expectedTokenType`, so one issuer's keys can verify several token types; the `typ` header is returned verbatim for the caller to judge, and every other header check (algorithm allow-list, `kid`, embedded-`jwk` refusal) still applies. It neither reads nor writes the access-token cache. A refusal counts exactly the event of the stage that refused it.
+* `verifySignature` runs the string limits, parse (including JWE decryption), `iss` extraction, issuer resolution, header posture, signature and claim mapping — a sibling method of `IdTokenValidationPipeline`, which keeps its own steps. It does not check the token type, neither for a `typ` that names another kind of token nor against the issuer's configured `expectedTokenType`, so one issuer's keys can verify several token types; the `typ` header is returned verbatim for the caller to judge, and every other header check (algorithm allow-list, `kid`, embedded-`jwk` refusal) still applies. It neither reads nor writes the access-token cache. A refusal counts exactly the event of the stage that refused it.
 * The native claim map is deep-immutable: objects as unmodifiable insertion-ordered maps, arrays as unmodifiable lists, scalars unchanged, nested `null` kept, a top-level `null` member dropped (`SignatureVerifiedToken#getNullClaimNames()` reports it). `SignatureVerifiedToken` retains the map; validated tokens do not, so `BaseTokenContent`, `AccessTokenContent` and the cached entries gain no field.
 * The JWKS readiness probe uses `getIssuerStatuses()` for an embedder-supplied validator only when `sheriff.token.health.jwks.report-external-validator=true` (default `false`, because a real status can turn an embedder's readiness `DOWN`), and `sheriff.token.health.jwks.disclose-issuer=false` (default `true`) omits the per-issuer `issuer.N.url` entries.
 

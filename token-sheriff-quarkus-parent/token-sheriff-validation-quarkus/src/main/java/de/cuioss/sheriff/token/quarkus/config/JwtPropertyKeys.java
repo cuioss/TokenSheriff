@@ -316,11 +316,17 @@ public final class JwtPropertyKeys {
         public static final String ACCESS_TOKEN_AUDIENCE_OPTIONAL = BASE + "access-token-audience-optional";
 
         /**
-         * Expected JWT "typ" header value for this issuer (e.g., "at+jwt").
+         * Expected JWT "typ" header value of the access tokens of this issuer (e.g., "at+jwt").
          * Template: "sheriff.token.issuers.%s.expected-token-type"
          * <p>
-         * When configured, tokens with a missing or mismatched "typ" header will be rejected.
-         * When not set (default), no token type validation is performed.
+         * When configured, access tokens with a missing or mismatched "typ" header will be rejected;
+         * {@code at+jwt} and {@code application/at+jwt} are the same type. The ID tokens of the issuer are
+         * not compared with it. When not set (default), no particular type is demanded of an access token.
+         * </p>
+         * <p>
+         * With or without this setting, a "typ" that names another kind of token is rejected:
+         * {@code logout+jwt} and {@code dpop+jwt} for an access token, these two and {@code at+jwt} for
+         * an ID token.
          * </p>
          * <p>
          * <strong>Security recommendation:</strong> Set to {@code "at+jwt"} if your IdP issues

@@ -232,9 +232,10 @@ public class IssuerConfig implements LoadingStatusProvider {
     @Getter
     private final boolean clientIdFallbackEnabled;
 
-    // Design Decision: expectedTokenType defaults to null (no token type validation).
+    // Design Decision: expectedTokenType defaults to null (no particular typ is demanded of an
+    // access token).
     //
-    // RFC 9068 Section 2.1 requires typ: at+jwt for JWT access tokens, and validating this
+    // RFC 9068 Section 2.1 requires typ: at+jwt for JWT access tokens, and demanding this
     // would prevent token type confusion attacks (e.g., substituting an ID token for an
     // access token). However, most major IdPs do NOT set typ: at+jwt:
     //   - Keycloak sets typ: JWT
@@ -245,17 +246,31 @@ public class IssuerConfig implements LoadingStatusProvider {
     // Defaulting to "at+jwt" would break nearly every real-world deployment. Defaulting to
     // "JWT" would accept everything and provide no security value (any JWT type passes).
     // Therefore: opt-in via expected-token-type=at+jwt for IdPs that support RFC 9068.
+    //
+    // That is a reason not to demand a type. It is no reason to accept a token whose typ names
+    // another kind: the TokenHeaderValidator refuses logout+jwt and dpop+jwt for an access token,
+    // and these two and at+jwt for an ID token, without any setting. The setting applies to access
+    // tokens only, so that an issuer that expects at+jwt still validates its ID tokens.
 
     /**
-     * The expected value for the JWT "typ" header parameter.
+     * The expected value for the JWT "typ" header parameter of an access token.
      * <p>
      * When configured (e.g., {@code "at+jwt"}), the
      * {@link de.cuioss.sheriff.token.validation.pipeline.validator.TokenHeaderValidator}
-     * will validate that the token's "typ" header matches this value.
-     * The comparison is case-insensitive per RFC convention.
+     * will validate that the "typ" header of an access token matches this value. The comparison is
+     * case-insensitive, and the long form of a media type is the same type as its short form:
+     * {@code application/at+jwt} matches {@code at+jwt}, whichever of the two is configured. The
+     * setting applies to access tokens only: the ID tokens of the same issuer are not compared with
+     * it, so an application that validates both kinds of token can set it.
      * </p>
      * <p>
-     * When {@code null} (default), no token type validation is performed.
+     * When {@code null} (default), no particular type is demanded of an access token.
+     * </p>
+     * <p>
+     * With or without this setting, a "typ" that names another kind of token is refused:
+     * {@code logout+jwt} and {@code dpop+jwt} for an access token, these two and {@code at+jwt} for
+     * an ID token. An absent "typ" and any other value, such as {@code JWT}, are not refused, so
+     * the header does not tell an ID token typed {@code JWT} from an access token.
      * </p>
      * <p>
      * <strong>Security recommendation:</strong> Set this to {@code "at+jwt"} if your identity
@@ -266,6 +281,7 @@ public class IssuerConfig implements LoadingStatusProvider {
      * </p>
      *
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-2.1">RFC 9068 - 2.1. Header</a>
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-4">RFC 9068 - 4. Validating JWT Access Tokens</a>
      */
     @Getter
     @Nullable
@@ -667,17 +683,20 @@ public class IssuerConfig implements LoadingStatusProvider {
         }
 
         /**
-         * Sets the expected JWT "typ" header parameter value for this issuer.
+         * Sets the expected JWT "typ" header parameter value of the access tokens of this issuer.
          * <p>
          * When configured, the {@link de.cuioss.sheriff.token.validation.pipeline.validator.TokenHeaderValidator}
-         * will validate that the token's "typ" header matches this value (e.g., "at+jwt" per RFC 9068).
-         * The comparison is case-insensitive per RFC convention.
+         * will validate that the "typ" header of an access token matches this value (e.g., "at+jwt" per
+         * RFC 9068). The comparison is case-insensitive, and {@code application/at+jwt} and
+         * {@code at+jwt} are the same type. ID tokens are not compared with this value.
          * </p>
          * <p>
-         * When not set (default), no token type validation is performed.
+         * When not set (default), no particular type is demanded of an access token. A "typ" that names
+         * another kind of token ({@code logout+jwt}, {@code dpop+jwt}; for an ID token also
+         * {@code at+jwt}) is refused with or without this setting.
          * </p>
          *
-         * @param expectedTokenType the expected token type value (e.g., "at+jwt")
+         * @param expectedTokenType the expected token type value of an access token (e.g., "at+jwt")
          * @return this builder instance for method chaining
          * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068">RFC 9068</a>
          */
