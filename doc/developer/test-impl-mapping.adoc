@@ -208,7 +208,8 @@ Package prefix: `de.cuioss.sheriff.token.client`.
 |`auth`
 |`ClientAuthenticationSelectorTest`, `ClientSecretAuthTest`, `MtlsClientAuthTest`,
 `PemKeyPairLoaderAdversarialTest`, `PemKeyPairLoaderContentTest` (byte-content loading and typed
-refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthKeyFitTest` (a key that does not
+refusal reasons, `CLIENT-32`), `PemKeyPairLoaderProviderTest` (key factories of another security provider,
+`CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthKeyFitTest` (a key that does not
 fit the algorithm refused at construction, `CLIENT-4`), `PrivateKeyJwtAuthTest`,
 `WeakAuthRefusedTest`
 
