@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.wrk.benchmark;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -41,6 +42,7 @@ class WrkResultPostProcessorTest {
     private static final String BENCHMARK_NAME_HEALTH = "healthCheck";
     private static final String BENCHMARK_NAME_JWT = "jwtValidation";
     private static final String PROMETHEUS_METRICS_DIR = "prometheus";
+    private static final String HISTORY_DIR_PROPERTY = "benchmark.history.dir";
     private static final String GH_PAGES_DATA_DIR = "gh-pages-ready/data";
     private static final String HEALTH_METRICS_FILE = BENCHMARK_NAME_HEALTH + "-metrics.json";
     private static final String JWT_METRICS_FILE = BENCHMARK_NAME_JWT + "-metrics.json";
@@ -50,9 +52,24 @@ class WrkResultPostProcessorTest {
 
     private WrkResultPostProcessor processor;
 
+    private String configuredHistoryDir;
+
+    /**
+     * The benchmark workflow passes {@code benchmark.history.dir} to the same Maven run that
+     * executes these tests, and Surefire hands it on. Without clearing it, the fixture results
+     * are archived as a benchmark run and published.
+     */
     @BeforeEach
     void setUp() {
+        configuredHistoryDir = System.clearProperty(HISTORY_DIR_PROPERTY);
         processor = new WrkResultPostProcessor();
+    }
+
+    @AfterEach
+    void restoreHistoryDir() {
+        if (configuredHistoryDir != null) {
+            System.setProperty(HISTORY_DIR_PROPERTY, configuredHistoryDir);
+        }
     }
 
     @Test
