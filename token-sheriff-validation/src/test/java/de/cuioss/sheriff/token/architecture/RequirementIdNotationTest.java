@@ -113,6 +113,18 @@ class RequirementIdNotationTest {
     }
 
     @ParameterizedTest
+    @DisplayName("An anchor is one only with the closing brackets of its form")
+    @CsvSource({"[#ID-7], 0", "'[#ID-7,the rule]', 0", "[[ID-7]], 0", "'[[ID-7,the rule]]', 0", "[[ID-7], 1",
+            "'[[ID-7,the rule]', 1", "[#ID-7, 1"})
+    void shouldNeedTheClosingBrackets(String anchor, int unresolved) {
+        Map<String, List<String>> documents = Map.of(SOURCE, List.of(sample(anchor)));
+
+        List<XrefReference> link = xrefs(SOURCE, sample("xref:#ID-7[rule]"));
+
+        assertEquals(unresolved, findUnresolvedXrefs(SAMPLE_PREFIX, link, documents::get).size(), anchor);
+    }
+
+    @ParameterizedTest
     @DisplayName("A link within the document and a link to another site")
     @CsvSource({"'<<ID-7>>', 1", "'<<#ID-7,the rule>>', 1", "'xref:#ID-7[rule]', 1",
             "'link:https://example.com/requirements.adoc#ID-7[rule]', 0"})

@@ -15,13 +15,15 @@
  */
 package de.cuioss.sheriff.token.integration.client;
 
+import org.awaitility.core.ConditionTimeoutException;
+
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static io.restassured.RestAssured.given;
+import static org.awaitility.Awaitility.await;
 
 /**
  * Reads the OpenID Connect Back-Channel Logout 1.0 requests Keycloak delivers for the clients of a test.
@@ -44,6 +46,7 @@ public final class BackChannelLogoutReceiver {
     private static final String SINK_URL = "https://token-sheriff-integration-tests:8443/logout-token-sink/";
 
     private static final Duration POLL_INTERVAL = Duration.ofMillis(200);
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
 
     /** Per client, how many stored tokens were already consumed or discarded. */
     private final Map<String, Integer> consumed = new ConcurrentHashMap<>();
@@ -61,9 +64,10 @@ public final class BackChannelLogoutReceiver {
      * {@link #awaitToken(String, Duration)} answers only a token delivered after this call.
      *
      * @param clientId the client whose captured tokens are discarded
+     * @throws ConditionTimeoutException if the sink cannot be read
      */
     public void clear(String clientId) {
-        consumed.put(clientId, captured(clientId).size());
+        consumed.put(clientId, captured(clientId, 0, READ_TIMEOUT).size());
     }
 
     /**
@@ -72,28 +76,27 @@ public final class BackChannelLogoutReceiver {
      * @param clientId the client the token was delivered for
      * @param timeout  how long to wait
      * @return the raw logout token
-     * @throws IllegalStateException if Keycloak delivered no logout token within {@code timeout}
-     * @throws InterruptedException  if the waiting thread is interrupted
+     * @throws ConditionTimeoutException if Keycloak delivered no logout token within {@code timeout}, or the sink
+     *                                   could not be read
      */
-    public String awaitToken(String clientId, Duration timeout) throws InterruptedException {
+    public String awaitToken(String clientId, Duration timeout) {
         int seen = consumed.getOrDefault(clientId, 0);
-        Instant deadline = Instant.now().plus(timeout);
-        while (Instant.now().isBefore(deadline)) {
-            List<String> tokens = captured(clientId);
-            if (tokens.size() > seen) {
-                consumed.put(clientId, seen + 1);
-                return tokens.get(seen);
-            }
-            Thread.sleep(POLL_INTERVAL.toMillis());
-        }
-        throw new IllegalStateException("Keycloak delivered no back-channel logout token for client '" + clientId
-                + "' to " + url(clientId) + " within " + timeout);
+        String token = captured(clientId, seen + 1, timeout).get(seen);
+        consumed.put(clientId, seen + 1);
+        return token;
     }
 
-    /** Reads every token the sink stored for {@code clientId}, oldest first. */
-    private static List<String> captured(String clientId) {
-        return given().get(SINK_PATH, clientId)
-                .then().statusCode(200)
-                .extract().asString().lines().toList();
+    /**
+     * Reads the tokens the sink stored for {@code clientId}, oldest first, until there are {@code expected}. A read
+     * that fails is repeated, and one that hangs ends with the timeout: Awaitility does not wait for it.
+     */
+    private static List<String> captured(String clientId, int expected, Duration timeout) {
+        return await("at least " + expected + " back-channel logout tokens for client '" + clientId + "' at "
+                + SINK_URL + clientId)
+                .pollInterval(POLL_INTERVAL).atMost(timeout).ignoreExceptions()
+                .until(() -> given().get(SINK_PATH, clientId)
+                                .then().statusCode(200)
+                                .extract().asString().lines().toList(),
+                        tokens -> tokens.size() >= expected);
     }
 }

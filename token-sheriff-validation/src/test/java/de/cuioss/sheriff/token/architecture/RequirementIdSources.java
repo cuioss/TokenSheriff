@@ -402,12 +402,12 @@ final class RequirementIdSources {
     }
 
     /**
-     * Matches an anchor of the prefix, {@code [#PREFIX-N]} or the block form with two brackets, each with an
-     * optional sub-number. Group 1 is the id as it is written, groups 2 and 3 are its numbers.
+     * Matches an anchor of the prefix, {@code [#PREFIX-N]} or the block form with two brackets at both ends, each
+     * with an optional sub-number. Group 1 is the id as it is written, groups 2 and 3 are its numbers.
      */
     private static Pattern anchorOf(String prefix) {
         String id = "(" + prefix + SEPARATOR + "(\\d+)(?:\\.(\\d+))?)";
-        return Pattern.compile("(?:\\[#|(?<!\\[)\\[\\[)" + id + "(?:,[^\\]]*)?]");
+        return Pattern.compile("(?:\\[#|(?<!\\[)\\[\\[(?=[^\\]]*]]))" + id + "(?:,[^\\]]*)?]");
     }
 
     /**

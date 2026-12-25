@@ -145,7 +145,10 @@ record that boundary.
 
 What an application, a gateway or a session layer owes when it calls the engine's seams itself. The
 session module `token-sheriff-session` and the BFF extension `token-sheriff-bff-quarkus` do all of this
-already; an application on top of the extension needs none of these rows. The requirements left out,
+already, except for one decision that stays with the application: which action needs a step-up, how strong or how
+recent the authentication has to be, and whether the session meets that, also after the step-up. The extension runs
+the step-up and does not check your action
+(xref:../bff/integrator-guide.adoc#_step_up[guide]). The requirements left out,
 `CLIENT-28` to `CLIENT-30`, ask nothing of an integrator.
 
 [cols="3,1,1", options="header"]

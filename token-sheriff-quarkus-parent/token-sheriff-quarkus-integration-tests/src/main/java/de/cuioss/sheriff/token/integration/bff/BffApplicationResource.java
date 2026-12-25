@@ -124,7 +124,9 @@ public class BffApplicationResource {
         // The application sets the limit, in seconds. Taken from the request, a caller could raise it.
         int maxAge = 10;
         Instant authTime = identity.getAttribute(BffIdentityProvider.AUTH_TIME);
-        if (authTime != null && !authTime.isBefore(Instant.now().minusSeconds(maxAge))) {
+        // In whole seconds, as the step-up counts: a finer check would refuse what the step-up finds recent enough.
+        long oldest = Instant.now().getEpochSecond() - maxAge;
+        if (authTime != null && authTime.getEpochSecond() >= oldest) {
             return Response.ok(Map.of("confirmed", true, "auth_time", authTime.toString())).build();
         }
         String stepUp = stepUpRequirement.stepUpAddress(new StepUpChallenge(null, maxAge), SENSITIVE_PATH);

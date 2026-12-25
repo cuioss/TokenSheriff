@@ -19,8 +19,10 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -62,7 +64,7 @@ class QuotedRegionTest {
     static void readGuideAndApplication() throws IOException {
         Path root = RequirementIdSources.resolveRepositoryRoot(
                 Path.of(System.getProperty("basedir", System.getProperty("user.dir"))));
-        collectQuoted(root.resolve(GUIDE));
+        collectQuoted(root.resolve(GUIDE), QUOTED);
         List<Path> sources;
         try (Stream<Path> files = Files.walk(root.resolve(TEST_APPLICATION))) {
             sources = files.filter(file -> file.toString().matches(".*\\.(java|properties)")).sorted().toList();
@@ -93,8 +95,21 @@ class QuotedRegionTest {
                 "the guide or the application was not read: " + regions());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Region `first`, and region `second`:\n\n----\ncontent\n----\n",
+            "Region `first`:\n\n----\ncontent\n----\n\nRegion `second` has none.\n"
+    })
+    @DisplayName("Should report a named region without a listing of its own")
+    void shouldReportARegionWithoutAListing(String text, @TempDir Path folder) throws IOException {
+        Path guide = Files.writeString(folder.resolve("guide.adoc"), text);
+        Map<String, String> quoted = new HashMap<>();
+
+        assertThrows(AssertionError.class, () -> collectQuoted(guide, quoted));
+    }
+
     /** Reads the first listing after each place that names a region. */
-    private static void collectQuoted(Path guide) {
+    private static void collectQuoted(Path guide, Map<String, String> quoted) {
         String text = String.join("\n", RequirementIdSources.readLines(guide)) + "\n";
         Matcher name = NAMED.matcher(text);
         int position = 0;
@@ -102,7 +117,9 @@ class QuotedRegionTest {
             int start = text.indexOf(FENCE, name.end());
             int end = start < 0 ? -1 : text.indexOf(FENCE, start + FENCE.length());
             assertTrue(end > 0, "no listing follows the region " + name.group(1) + " in " + guide);
-            put(QUOTED, name.group(1), text.substring(start + FENCE.length(), end), guide);
+            assertFalse(NAMED.matcher(text.substring(name.end(), start)).find(),
+                    "another region is named before the listing of " + name.group(1) + " in " + guide);
+            put(quoted, name.group(1), text.substring(start + FENCE.length(), end), guide);
             position = end;
         }
     }

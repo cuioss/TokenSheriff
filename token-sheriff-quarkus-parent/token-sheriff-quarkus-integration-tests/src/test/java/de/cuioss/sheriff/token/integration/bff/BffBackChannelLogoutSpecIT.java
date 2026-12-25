@@ -115,7 +115,7 @@ class BffBackChannelLogoutSpecIT extends BaseIntegrationTest {
 
     @Test
     @DisplayName("Should refuse a logout token Keycloak issued to another client, and keep the session")
-    void shouldRefuseLogoutTokenOfAnotherClient() throws Exception {
+    void shouldRefuseLogoutTokenOfAnotherClient() {
         browser.login(BffBrowser.ME_PATH);
         String logoutTokenOfOtherClient = logoutTokenOfOtherClient();
 
@@ -169,7 +169,7 @@ class BffBackChannelLogoutSpecIT extends BaseIntegrationTest {
      * Opens a Keycloak session of the test user for the other client, ends it, and returns the logout token
      * Keycloak delivered for it to the sink.
      */
-    private static String logoutTokenOfOtherClient() throws Exception {
+    private static String logoutTokenOfOtherClient() {
         receiver.clear(OTHER_CLIENT_ID);
         String idToken = given().contentType(FORM)
                 .formParam("grant_type", "password")

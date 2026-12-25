@@ -270,8 +270,11 @@ concern a gateway only stay in API Sheriff.
 * *A login that crosses a back-channel logout is recognised for a limited time.* The session module
   remembers a logout for ten minutes (xref:../session/requirements.adoc#SESSION-6[SESSION-6]), so that a login the
   identity provider has already ended leaves no session: the callback answers `400`. A user who logs in again gets a
-  new session at the identity provider and is not affected. Past the ten minutes such a login
-  keeps its session until its deadlines.
+  new session at the identity provider and is not affected. Three logins keep their session until its deadlines or
+  until the identity provider refuses its refresh token: one that completes after the ten minutes; one without an
+  `auth_time` after a logout that named the subject only; and one made shortly before such a logout when the
+  provider's clock runs ahead of this host's. With the clock behind, a login made just after the logout is refused
+  and the user logs in again. The xref:../session/threat-model.adoc[session threat model] lists the cases.
 * *Tokens of a login that then fails are not revoked.* When the identity provider has redeemed the code
   and the login fails afterwards — an augmentor throws, the session store is at its bound, or a
   back-channel logout ended the login while it completed — no

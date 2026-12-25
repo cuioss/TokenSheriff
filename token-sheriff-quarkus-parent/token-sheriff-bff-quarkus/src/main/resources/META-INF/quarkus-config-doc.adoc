@@ -52,7 +52,8 @@ which checks the tokens of a login. Without an enabled issuer the application st
 enabled issuer needs an audience decision, `expected-audience` or `audience-validation-disabled=true`, or the start
 fails. The audience of the ID token is checked against `sheriff.client.client-id` in any case. An application that also
 accepts bearer tokens sets `expected-audience` to the client id and the audience of its API, because the setting applies
-to the ID token as well: see the
+to the ID token as well. The ID token of a login then passes the check of a bearer token too, so each endpoint that
+takes bearer tokens has to require a scope: see the
 xref:../../../../../../doc/bff/integrator-guide.adoc#_minimal_working_configuration[guide].
 
 == Extension and Endpoints

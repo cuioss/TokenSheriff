@@ -25,12 +25,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -125,6 +128,42 @@ class InMemoryPendingAuthorizationStoreFloodTest {
         refuse(store);
 
         assertEquals(2, warnings());
+    }
+
+    @Test
+    @DisplayName("Should not warn again for a start that read the clock a minute before it was refused")
+    void shouldNotWarnForADelayedStart() {
+        AtomicReference<Runnable> beforeTheAnswer = new AtomicReference<>(() -> { });
+        Clock delaying = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return clock.getZone();
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                Instant read = clock.instant();
+                beforeTheAnswer.getAndSet(() -> { }).run();
+                return read;
+            }
+        };
+        var store = new InMemoryPendingAuthorizationStore(new PendingAuthorizationLimits(LIFETIME, 1, MAX_TOTAL),
+                delaying);
+        fill(store, MAX_TOTAL);
+
+        beforeTheAnswer.set(() -> {
+            clock.advance(InMemoryPendingAuthorizationStore.WARN_INTERVAL);
+            refuse(store);
+        });
+        refuse(store);
+        refuse(store);
+
+        assertEquals(1, warnings(), "all three starts are refused at one instant");
     }
 
     @Test

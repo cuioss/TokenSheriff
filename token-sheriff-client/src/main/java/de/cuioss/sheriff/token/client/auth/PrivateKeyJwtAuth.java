@@ -28,6 +28,7 @@ import java.security.interfaces.ECKey;
 import java.security.interfaces.RSAKey;
 import java.security.spec.ECGenParameterSpec;
 import java.security.spec.ECParameterSpec;
+import java.security.spec.MGF1ParameterSpec;
 import java.security.spec.PSSParameterSpec;
 import java.time.Instant;
 import java.util.Base64;
@@ -201,6 +202,27 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
                 && rsaKey.getModulus().bitLength() < KeyPairPolicy.MINIMUM_RSA_MODULUS_BITS) {
             throw unfitKey(algorithm, "an RSA key of at least " + KeyPairPolicy.MINIMUM_RSA_MODULUS_BITS + " bits");
         }
+        if (pssKey && key instanceof RSAKey rsaKey && !admitsParametersOf(algorithm, rsaKey)) {
+            throw unfitKey(algorithm, "an RSA key that admits the PSS parameters of " + algorithm.getJwaName());
+        }
+    }
+
+    /**
+     * Whether the restriction an {@code RSASSA-PSS} key may carry (RFC 4055 §3.1) lets the algorithm sign with it:
+     * the same digest, the same mask generation, and a salt that is not shorter than the key asks for. A key that
+     * names no restriction admits every algorithm.
+     */
+    private static boolean admitsParametersOf(JwsAlgorithm algorithm, RSAKey key) {
+        PSSParameterSpec needed = algorithm.getPssParameters().orElseThrow();
+        return !(key.getParams() instanceof PSSParameterSpec admitted)
+                || admitted.getDigestAlgorithm().equalsIgnoreCase(needed.getDigestAlgorithm())
+                && admitted.getMGFAlgorithm().equalsIgnoreCase(needed.getMGFAlgorithm())
+                && maskDigestOf(admitted).equalsIgnoreCase(maskDigestOf(needed))
+                && admitted.getSaltLength() <= needed.getSaltLength();
+    }
+
+    private static String maskDigestOf(PSSParameterSpec parameters) {
+        return parameters.getMGFParameters() instanceof MGF1ParameterSpec mask ? mask.getDigestAlgorithm() : "";
     }
 
     private static void requireEcKey(JwsAlgorithm algorithm, PrivateKey key) {
@@ -208,7 +230,10 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
             throw unfitKey(algorithm, "an EC key");
         }
         NamedCurve curve = CURVES.get(algorithm);
-        if (key instanceof ECKey ecKey && !curve.isCurveOf(ecKey.getParams())) {
+        // A provider that keeps the curve to itself returns no parameters; the key is then judged by its name
+        boolean otherCurve = key instanceof ECKey ecKey
+                && Optional.ofNullable(ecKey.getParams()).map(parameters -> !curve.isCurveOf(parameters)).orElse(false);
+        if (otherCurve) {
             throw unfitKey(algorithm, "an EC key on curve " + curve.joseName());
         }
     }

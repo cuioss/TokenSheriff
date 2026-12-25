@@ -22,6 +22,7 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
@@ -50,7 +51,8 @@ class StackOwnershipTest {
 
     /**
      * Answers {@code docker ps} for the containers of the project with the directories in the file
-     * {@code owners}, and every other call with success and no output.
+     * {@code owners}, or with a failure when there is no such file; {@code docker compose} with a failure when the
+     * file {@code no-plugin} exists; and every other call with success and no output.
      */
     private static final String DOCKER = """
             #!/bin/bash
@@ -58,6 +60,8 @@ class StackOwnershipTest {
             echo "$*" >> "$here/calls"
             if [[ "$1" == "ps" && "$*" == *"com.docker.compose.project="* ]]; then
                 cat "$here/owners"
+            elif [[ "$1" == "compose" && -e "$here/no-plugin" ]]; then
+                exit 1
             fi
             """;
 
@@ -66,8 +70,10 @@ class StackOwnershipTest {
 
     @BeforeEach
     void createRecordingDocker() throws IOException {
-        Path docker = Files.writeString(bin.resolve("docker"), DOCKER);
-        Files.setPosixFilePermissions(docker, PosixFilePermissions.fromString("rwxr-xr-x"));
+        for (String command : List.of("docker", "docker-compose")) {
+            Path script = Files.writeString(bin.resolve(command), DOCKER);
+            Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
         Files.createFile(bin.resolve("calls"));
         runningContainersOf();
     }
@@ -124,6 +130,47 @@ class StackOwnershipTest {
                 () -> assertTrue(run.output().contains("not found"), run.output()));
     }
 
+    @Test
+    @DisplayName("Should stop its own stack when it is called through a symbolic link to the checkout")
+    void shouldKnowItsOwnStackThroughALink() throws Exception {
+        runningContainersOf(MODULE.toString());
+        Path link = Files.createSymbolicLink(bin.resolve(MODULE.getFileName()), MODULE);
+
+        Run run = runAt(link, STOP);
+
+        assertAll("one directory under two names",
+                () -> assertEquals(0, run.exitCode(), run.output()),
+                () -> assertFalse(run.output().contains("belongs to"), run.output()),
+                () -> assertTrue(calls().contains(" down"), calls()));
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({START + ", '', 1", STOP + ", '', 0", STOP + ", --clean, 0"})
+    @DisplayName("Should touch no container when docker does not tell whose stack is running")
+    void shouldTouchNothingWhenTheOwnerIsUnknown(String script, String argument, int exitCode) throws Exception {
+        Files.delete(bin.resolve("owners"));
+
+        Run run = argument.isEmpty() ? run(script) : run(script, argument);
+
+        assertAll("a failed look at the running containers",
+                () -> assertEquals(exitCode, run.exitCode(), run.output()),
+                () -> assertTrue(run.output().contains("cannot tell whose integration stack is running"),
+                        run.output()),
+                () -> assertFalse(calls().contains(" up "), calls()),
+                () -> assertFalse(calls().contains(" down"), calls()));
+    }
+
+    @Test
+    @DisplayName("Should name the Compose command of this machine for a stack whose directory is gone")
+    void shouldNameTheComposeCommandOfThisMachine() throws Exception {
+        Files.createFile(bin.resolve("no-plugin"));
+        runningContainersOf(OTHER_WORKTREE);
+
+        Run run = run(STOP);
+
+        assertTrue(run.output().contains("  docker-compose -p " + MODULE.getFileName()), run.output());
+    }
+
     private void runningContainersOf(String... directories) throws IOException {
         Files.writeString(bin.resolve("owners"), String.join("\n", directories) + "\n");
     }
@@ -133,7 +180,11 @@ class StackOwnershipTest {
     }
 
     private Run run(String script, String... arguments) throws IOException, InterruptedException {
-        ProcessBuilder builder = new ProcessBuilder(MODULE.resolve("scripts").resolve(script).toString());
+        return runAt(MODULE, script, arguments);
+    }
+
+    private Run runAt(Path module, String script, String... arguments) throws IOException, InterruptedException {
+        ProcessBuilder builder = new ProcessBuilder(module.resolve("scripts").resolve(script).toString());
         builder.command().addAll(List.of(arguments));
         builder.environment().merge("PATH", bin.toString(), (path, first) -> first + File.pathSeparator + path);
         builder.environment().keySet().removeAll(List.of("COMPOSE_PROJECT_NAME", "COMPOSE_OVERRIDE",

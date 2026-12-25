@@ -134,9 +134,11 @@ credentials MUST be protected at rest and MUST NOT be logged.
 *The signing key fits the algorithm.* `PrivateKeyJwtAuth` MUST refuse, when it is constructed, a private key
 that cannot sign with the configured algorithm: `ES256`, `ES384` and `ES512` need an EC key on P-256, P-384
 and P-521, the `RS` and `PS` algorithms an RSA key of at least 2048 bits, and a key restricted to RSASSA-PSS
-fits the `PS` algorithms only. The refusal is an `IllegalArgumentException` that names the algorithm and what
+fits the `PS` algorithms only, and of these the ones its own PSS parameters admit: the same digest and mask
+generation, and a salt that is not shorter than the key asks for. The refusal is an `IllegalArgumentException` that names the algorithm and what
 it needs, and nothing of the key. A key whose material stays in its provider, as one of a hardware module
-may, tells neither its size nor its curve and is judged by its algorithm name alone.
+may, tells neither its size nor its curve and is judged by its algorithm name alone; so is an EC key that
+names no curve.
 
 * Source: https://www.rfc-editor.org/rfc/rfc7518#section-3.3[RFC 7518 §3.3 to §3.5] (key requirements per algorithm), https://www.rfc-editor.org/rfc/rfc7523[RFC 7523], https://www.rfc-editor.org/rfc/rfc8705[RFC 8705], https://www.rfc-editor.org/rfc/rfc9700#section-2.2[RFC 9700 §2.2] (client authentication), https://www.rfc-editor.org/rfc/rfc6749#section-2.3[RFC 6749 §2.3].
 

@@ -15,6 +15,9 @@
  */
 package de.cuioss.sheriff.token.architecture;
 
+import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.util.JavacTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,12 +25,19 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaCompiler;
+import javax.tools.JavaFileObject;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.ToolProvider;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -55,8 +65,11 @@ class CoverageIncludeTest {
         for (Path pom : poms(root)) {
             List<String> named = ruleIncludes(pom);
             includes += named.size();
-            named.stream().filter(include -> !matchesClass(pom.resolveSibling("src/main/java"), include))
-                    .map(include -> root.relativize(pom) + " -> " + include).forEach(unmatched::add);
+            for (String include : named) {
+                if (!matchesClass(pom.resolveSibling("src/main/java"), include)) {
+                    unmatched.add(root.relativize(pom) + " -> " + include);
+                }
+            }
         }
 
         assertTrue(includes > 0, "no include was found, so nothing was checked");
@@ -67,12 +80,24 @@ class CoverageIncludeTest {
     @DisplayName("Should tell an existing class, a nested one and a missing one apart")
     void shouldTellMissingClassApart(@TempDir Path sources) throws Exception {
         Path folder = Files.createDirectories(sources.resolve("org/example"));
-        Files.writeString(folder.resolve("Outer.java"), "public final class Outer { record Nested(int a) { } }");
+        Files.writeString(folder.resolve("Outer.java"), """
+                /** Once held a record Removed(int a). */
+                public final class Outer {
+                    /* record Commented(int a) { } */
+                    static final String TEXT = "record Quoted(int a) { }";
+                    record Nested(int a) { enum Deep { ONE } }
+                }
+                """);
 
         assertAll("the forms an include takes",
                 () -> assertTrue(matchesClass(sources, "org.example.Outer")),
                 () -> assertTrue(matchesClass(sources, "org.example.Outer.Nested")),
+                () -> assertTrue(matchesClass(sources, "org.example.Outer.Nested.Deep")),
+                () -> assertFalse(matchesClass(sources, "org.example.Outer.Deep"), "it is nested in Nested"),
                 () -> assertFalse(matchesClass(sources, "org.example.Outer.Renamed")),
+                () -> assertFalse(matchesClass(sources, "org.example.Outer.Removed"), "a word of the Javadoc"),
+                () -> assertFalse(matchesClass(sources, "org.example.Outer.Commented"), "a comment"),
+                () -> assertFalse(matchesClass(sources, "org.example.Outer.Quoted"), "a string"),
                 () -> assertFalse(matchesClass(sources, "org.example.Outre")),
                 () -> assertFalse(matchesClass(sources, "org.elsewhere.Outer")),
                 () -> assertFalse(matchesClass(sources, "org/example/Outer"), "JaCoCo matches dotted names only"));
@@ -102,7 +127,7 @@ class CoverageIncludeTest {
     }
 
     /** Whether a dotted name, {@code package.Outer} or {@code package.Outer.Nested}, is declared in the sources. */
-    private static boolean matchesClass(Path sources, String include) {
+    private static boolean matchesClass(Path sources, String include) throws IOException {
         List<String> segments = List.of(include.split("\\."));
         int outer = 0;
         while (outer < segments.size() && !TYPE_NAME.matcher(segments.get(outer)).matches()) {
@@ -115,8 +140,26 @@ class CoverageIncludeTest {
         if (!Files.isRegularFile(file)) {
             return false;
         }
-        String source = String.join("\n", RequirementIdSources.readLines(file));
-        return segments.subList(outer, segments.size()).stream().allMatch(type ->
-                Pattern.compile("\\b(?:class|record|enum|interface)\\s+" + type + "\\b").matcher(source).find());
+        List<? extends Tree> declared = declarationsOf(file);
+        for (String type : segments.subList(outer, segments.size())) {
+            Optional<ClassTree> found = declared.stream().filter(ClassTree.class::isInstance).map(ClassTree.class::cast)
+                    .filter(candidate -> candidate.getSimpleName().contentEquals(type)).findFirst();
+            if (found.isEmpty()) {
+                return false;
+            }
+            declared = found.get().getMembers();
+        }
+        return true;
+    }
+
+    /** The top-level declarations of a source file, as the compiler reads them: a comment or a string is none. */
+    private static List<? extends Tree> declarationsOf(Path file) throws IOException {
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        DiagnosticCollector<JavaFileObject> problems = new DiagnosticCollector<>();
+        try (StandardJavaFileManager files = compiler.getStandardFileManager(problems, null, StandardCharsets.UTF_8)) {
+            JavacTask task = (JavacTask) compiler.getTask(null, files, problems, List.of("-proc:none"), null,
+                    files.getJavaFileObjects(file));
+            return task.parse().iterator().next().getTypeDecls();
+        }
     }
 }

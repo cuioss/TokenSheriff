@@ -32,16 +32,14 @@ import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.security.Security;
 import java.security.Signature;
 import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
-import java.util.Arrays;
 import java.util.Base64;
-import java.util.List;
 import java.util.Objects;
-import java.util.stream.Stream;
 
 /**
  * Loads a key pair from one bounded, strictly parsed PEM file.
@@ -165,10 +163,6 @@ public final class PemKeyPairLoader {
     /** Refusal text for halves that do not form one key pair. */
     static final String KEY_PAIR_MISMATCH = "PEM private and public keys do not form one key pair";
 
-    /** The key types of the JDK the loader never loads; the last two are known to a JDK of version 24 and later. */
-    private static final List<String> OTHER_KEY_FACTORIES =
-            List.of("RSASSA-PSS", "EdDSA", "XDH", "DSA", "DiffieHellman", "ML-DSA", "ML-KEM");
-
     private static final String PRIVATE_KEY_LABEL = "PRIVATE KEY";
     private static final String PUBLIC_KEY_LABEL = "PUBLIC KEY";
     private static final String BOUNDARY_DASHES = "-----";
@@ -289,12 +283,12 @@ public final class PemKeyPairLoader {
     }
 
     /**
-     * Whether the block decodes as a public key of any type the JDK has a factory for, so that a key of a type
-     * the policy does not admit is told apart from a corrupt one. The decoded key is discarded.
+     * Whether the block decodes as a public key of any type a registered security provider has a factory for, so
+     * that a key of a type the policy does not admit is told apart from a corrupt one. The decoded key is discarded.
      */
     private static boolean isPublicKeyOfAnyType(byte[] der) {
-        return Stream.concat(Arrays.stream(KeyType.values()).map(PemKeyPairLoader::factoryAlgorithm),
-                OTHER_KEY_FACTORIES.stream()).anyMatch(algorithm -> decodePublic(algorithm, der) != null);
+        return Security.getAlgorithms("KeyFactory").stream()
+                .anyMatch(algorithm -> decodePublic(algorithm, der) != null);
     }
 
     /**

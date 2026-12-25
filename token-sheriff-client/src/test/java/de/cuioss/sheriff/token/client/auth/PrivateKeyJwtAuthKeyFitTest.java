@@ -25,7 +25,12 @@ import java.io.Serial;
 import java.security.GeneralSecurityException;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
+import java.security.interfaces.ECKey;
 import java.security.spec.ECGenParameterSpec;
+import java.security.spec.ECParameterSpec;
+import java.security.spec.MGF1ParameterSpec;
+import java.security.spec.PSSParameterSpec;
+import java.security.spec.RSAKeyGenParameterSpec;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -50,12 +55,26 @@ class PrivateKeyJwtAuthKeyFitTest {
         KeyPairGenerator pss = KeyPairGenerator.getInstance("RSASSA-PSS");
         pss.initialize(2048);
         KEYS.put("PSS2048", pss.generateKeyPair().getPrivate());
+        KEYS.put("PSS-SHA512", restrictedPssKey("SHA-512", MGF1ParameterSpec.SHA512, 64));
+        KEYS.put("PSS-SHA256", restrictedPssKey("SHA-256", MGF1ParameterSpec.SHA256, 32));
+        KEYS.put("PSS-SHORT-SALT", restrictedPssKey("SHA-256", MGF1ParameterSpec.SHA256, 20));
+        KEYS.put("PSS-LONG-SALT", restrictedPssKey("SHA-256", MGF1ParameterSpec.SHA256, 64));
+        KEYS.put("PSS-OTHER-MGF", restrictedPssKey("SHA-256", MGF1ParameterSpec.SHA512, 32));
         for (String curve : new String[]{"secp256r1", "secp384r1", "secp521r1"}) {
             KeyPairGenerator ec = KeyPairGenerator.getInstance("EC");
             ec.initialize(new ECGenParameterSpec(curve));
             KEYS.put(curve, ec.generateKeyPair().getPrivate());
         }
         KEYS.put("Ed25519", KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPrivate());
+    }
+
+    /** An RSASSA-PSS key that may be used with this digest, this mask generation and at least this salt length only. */
+    private static PrivateKey restrictedPssKey(String digest, MGF1ParameterSpec mask, int minimumSaltLength)
+            throws GeneralSecurityException {
+        KeyPairGenerator pss = KeyPairGenerator.getInstance("RSASSA-PSS");
+        pss.initialize(new RSAKeyGenParameterSpec(2048, RSAKeyGenParameterSpec.F4,
+                new PSSParameterSpec(digest, "MGF1", mask, minimumSaltLength, 1)));
+        return pss.generateKeyPair().getPrivate();
     }
 
     private static PrivateKeyJwtAuth auth(PrivateKey key, String algorithm) {
@@ -74,7 +93,11 @@ class PrivateKeyJwtAuthKeyFitTest {
             "secp256r1, ES512, the algorithm ES512 needs an EC key on curve P-521",
             "PSS2048, RS256, the algorithm RS256 needs an RSA key",
             "RSA1024, RS256, the algorithm RS256 needs an RSA key of at least 2048 bits",
-            "RSA1024, PS512, the algorithm PS512 needs an RSA key of at least 2048 bits"
+            "RSA1024, PS512, the algorithm PS512 needs an RSA key of at least 2048 bits",
+            "PSS-SHA512, PS256, the algorithm PS256 needs an RSA key that admits the PSS parameters of PS256",
+            "PSS-SHA256, PS384, the algorithm PS384 needs an RSA key that admits the PSS parameters of PS384",
+            "PSS-LONG-SALT, PS256, the algorithm PS256 needs an RSA key that admits the PSS parameters of PS256",
+            "PSS-OTHER-MGF, PS256, the algorithm PS256 needs an RSA key that admits the PSS parameters of PS256"
     })
     void shouldRefuseAKeyThatDoesNotFit(String key, String algorithm, String message) {
         PrivateKey privateKey = KEYS.get(key);
@@ -87,7 +110,8 @@ class PrivateKeyJwtAuthKeyFitTest {
 
     @ParameterizedTest(name = "{0} with {1}")
     @DisplayName("Should sign with a key that fits")
-    @CsvSource({"RSA2048, RS256", "RSA2048, PS512", "PSS2048, PS256", "secp256r1, ES256", "secp384r1, ES384",
+    @CsvSource({"RSA2048, RS256", "RSA2048, PS512", "PSS2048, PS256", "PSS-SHA512, PS512",
+            "PSS-SHA256, PS256", "PSS-SHORT-SALT, PS256", "secp256r1, ES256", "secp384r1, ES384",
             "secp521r1, ES512"})
     void shouldSignWithAKeyThatFits(String key, String algorithm) {
         Map<String, String> form = new HashMap<>();
@@ -105,6 +129,38 @@ class PrivateKeyJwtAuthKeyFitTest {
         assertAll("a key held in a hardware module",
                 () -> assertDoesNotThrow(() -> auth(opaque, "RS256")),
                 () -> assertThrows(IllegalArgumentException.class, () -> auth(opaque, "ES256")));
+    }
+
+    @Test
+    @DisplayName("Should judge an EC key without curve parameters by its algorithm name")
+    void shouldJudgeAnEcKeyWithoutParametersByItsName() {
+        PrivateKey implicitCurve = new ImplicitCurveKey("EC");
+
+        assertAll("a key whose provider holds the curve",
+                () -> assertDoesNotThrow(() -> auth(implicitCurve, "ES256")),
+                () -> assertThrows(IllegalArgumentException.class, () -> auth(implicitCurve, "RS256")));
+    }
+
+    /** An EC key that names no curve, as Bouncy Castle has for implicitly configured parameters. */
+    private record ImplicitCurveKey(String getAlgorithm) implements PrivateKey, ECKey {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public String getFormat() {
+            return null;
+        }
+
+        @Override
+        public byte[] getEncoded() {
+            return null;
+        }
+
+        @Override
+        public ECParameterSpec getParams() {
+            return null;
+        }
     }
 
     /** A key whose material stays in its provider: it names its algorithm and nothing else. */

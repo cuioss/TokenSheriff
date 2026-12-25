@@ -977,7 +977,8 @@ context) (`bff`)
 |===
 
 `StackOwnershipTest` (`stack`) is a unit test of the start and stop scripts: they leave the stack of another
-worktree alone.
+worktree alone, and every stack when docker does not tell whose it is. `BffApplicationResourceTest` (`bff`) is a unit
+test of the step-up example at the edge of its limit.
 
 Support classes that are not specifications: `BffBrowser` (`bff`), `BaseIntegrationTest`, `TestConstants`,
 `TestProviders` and `TestRealm` (root package), `BackChannelLogoutReceiver`, `FormPostSupport`,

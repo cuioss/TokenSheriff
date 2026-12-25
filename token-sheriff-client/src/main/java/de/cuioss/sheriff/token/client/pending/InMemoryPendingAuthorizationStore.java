@@ -153,7 +153,7 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
             purgeExpiredStoreWide(now);
             stored = storeInSource(source, bindingDigest, context, now, expiresAt);
         }
-        return stored.orElseThrow(() -> refuse(now));
+        return stored.orElseThrow(this::refuse);
     }
 
     @Override
@@ -263,8 +263,10 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
         }
     }
 
-    private PendingAuthorizationStoreSaturatedException refuse(Instant now) {
+    private PendingAuthorizationStoreSaturatedException refuse() {
+        // Read in this order, and not taken from the start: a start that waited would look like a clock set back
         Instant last = lastWarning.get();
+        Instant now = clock.instant();
         // The distance, not the time since: a warning from a clock that ran ahead must not silence the next ones
         boolean due = last == null || Duration.between(last, now).abs().compareTo(WARN_INTERVAL) >= 0;
         if (due && lastWarning.compareAndSet(last, now)) {
