@@ -47,8 +47,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Pins that an application fails augmentation when a bean that may outlive the request injects
- * {@link BearerTokenResult} directly, and that the failure names each such bean and none of the permitted
- * forms in the same archive.
+ * {@link BearerTokenResult} directly, and that the failure names each such injection point and none of the
+ * permitted forms in the same archive.
  * <p>
  * {@link BearerTokenResultInjectionBootTest} boots the permitted forms and shows that each of them validates
  * every request anew.
@@ -59,14 +59,14 @@ class BearerTokenResultInjectionRefusalBootTest {
 
     private static final String REFUSAL = "BearerTokenResult is injected directly into ";
 
-    /** The refused beans, each with the scope the message must name. */
+    /** The refused beans, each with the injection point and the scope the message must name. */
     private static final List<Refused> REFUSED = List.of(
-            new Refused(ResourceWithoutScope.class, "@Singleton"),
-            new Refused(SingletonConstructor.class, "@Singleton"),
-            new Refused(ApplicationScopedField.class, "@ApplicationScoped"),
-            new Refused(ApplicationScopedInitializer.class, "@ApplicationScoped"),
-            new Refused(DependentField.class, "@Dependent"),
-            new Refused(ProducerParameter.class, "@ApplicationScoped"));
+            new Refused(ResourceWithoutScope.class, "%s#tokenResult", "@Singleton"),
+            new Refused(SingletonConstructor.class, "parameter 'tokenResult' of %s constructor", "@Singleton"),
+            new Refused(ApplicationScopedField.class, "%s#tokenResult", "@ApplicationScoped"),
+            new Refused(ApplicationScopedInitializer.class, "parameter 'result' of %s#initialize()", "@ApplicationScoped"),
+            new Refused(DependentField.class, "%s#tokenResult", "@Dependent"),
+            new Refused(ProducerParameter.class, "parameter 'tokenResult' of %s#produce()", "@ApplicationScoped"));
 
     private static final List<Class<?>> PERMITTED = List.of(RequestScopedField.class, SingletonProvider.class,
             ApplicationScopedInstance.class, SingletonObserver.class);
@@ -83,25 +83,24 @@ class BearerTokenResultInjectionRefusalBootTest {
             .overrideConfigKey("quarkus.arc.remove-unused-beans", "false")
             .assertException(BearerTokenResultInjectionRefusalBootTest::assertInjectionRefusal);
 
-    private record Refused(Class<?> bean, String scope) {
+    private record Refused(Class<?> bean, String injectionPoint, String scope) {
+
+        String expectedStart() {
+            return REFUSAL + injectionPoint.formatted(bean.getName()) + ", which belongs to a " + scope + " bean.";
+        }
     }
 
     private static void assertInjectionRefusal(Throwable thrown) {
         List<String> refusals = refusals(thrown);
         assertAll("refusals: " + refusals + " of " + thrown,
                 () -> assertAll(REFUSED.stream().map(refused -> () -> assertEquals(1,
-                        refusals.stream().filter(message -> names(message, refused.bean())
-                                && message.contains("belongs to a " + refused.scope() + " bean")
+                        refusals.stream().filter(message -> message.startsWith(refused.expectedStart())
                                 && message.contains("Provider<BearerTokenResult>")).count(),
                         "one refusal must name " + refused))),
                 () -> assertAll(PERMITTED.stream().map(permitted -> () -> assertTrue(
-                        refusals.stream().noneMatch(message -> names(message, permitted)),
+                        refusals.stream().noneMatch(message -> message.contains(permitted.getName())),
                         permitted.getName() + " is a permitted form"))),
                 () -> assertEquals(REFUSED.size(), refusals.size(), "no other bean may be refused"));
-    }
-
-    private static boolean names(String message, Class<?> bean) {
-        return message.contains(bean.getName());
     }
 
     /** Collects the refusals from the cause chain and the suppressed exceptions Quarkus attaches. */

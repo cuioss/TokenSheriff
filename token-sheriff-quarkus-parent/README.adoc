@@ -187,10 +187,11 @@ public class InstanceEndpoint {
 }
 ----
 
-Three rules apply to this injection:
+Four rules apply to this injection:
 
-* Call `get()` once per request and keep the result in a local variable. Each call validates the request again, and with DPoP a second validation of the same proof is refused as a replay. For the same reason, do not combine it with `@BearerAuth` on one method.
-* Do not inject `BearerTokenResult` itself. A resource class without a scope annotation is a singleton, so it would keep the result of its first caller for every later caller, also for one without a token. The build fails for such an injection unless the bean is `@RequestScoped`.
+* Call `get()` once per request and keep the result in a local variable. Each call validates the request again, and with DPoP a second validation of the same proof is refused as a replay. For the same reason, do not combine it with `@BearerAuth`, neither on the method nor on its class: a `@BearerAuth` on the class covers every method in it.
+* When you change a method from `@BearerAuth` to this injection, repeat all its requirements in `@BearerToken`, including those of a `@BearerAuth` on the class. If other methods still need the annotation on the class, move the changed method to a class of its own.
+* Do not inject `BearerTokenResult` itself, and do not keep a result in a field. A resource class without a scope annotation is a singleton, so it would keep the result of its first caller for every later caller, also for one without a token. The build fails for such an injection unless the bean is `@RequestScoped`.
 * `@BearerToken` has no effect on a parameter of a resource method, because CDI does not inject such a parameter.
 
 For more examples and detailed usage, see the xref:doc/README.adoc[Quarkus Extension Documentation].

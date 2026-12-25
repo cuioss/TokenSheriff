@@ -82,8 +82,12 @@ import java.lang.annotation.Target;
  * <h2>Accessing Validated Token:</h2>
  * The interceptor does not hand its result to the method. A method that needs the token content uses
  * {@link BearerToken} instead of this annotation, see <em>Comparison with Producer Pattern</em>. Use one of the two
- * on a method, not both: each validates the request, and with DPoP the second validation of the same proof is
+ * for a method, not both: each validates the request, and with DPoP the second validation of the same proof is
  * refused as a replay.
+ * <p>
+ * An annotation on the class covers every method in it, also one that uses {@link BearerToken}. To change a single
+ * method, move it to a class without this annotation and repeat all its requirements in {@link BearerToken},
+ * including those of the class. The other methods keep the protection of the class.
  *
  * <h2>Error Handling:</h2>
  * A failed validation throws a {@link jakarta.ws.rs.WebApplicationException} that carries the error response of

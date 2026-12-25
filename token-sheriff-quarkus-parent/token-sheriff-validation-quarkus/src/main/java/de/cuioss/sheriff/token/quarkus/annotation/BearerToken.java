@@ -72,7 +72,8 @@ import java.lang.annotation.Target;
  * }</pre>
  * Call {@code get()} once per request and keep the result in a local variable. Each call validates the current
  * request again, and with DPoP a second validation of the same proof is refused as a replay. For the same reason
- * do not combine this pattern with {@link BearerAuth} on one method.
+ * do not combine this pattern with {@link BearerAuth}, neither on the method nor on its class. The
+ * {@link BearerAuth} documentation describes how to change a method from one to the other.
  *
  * <h2>Constructor Injection:</h2>
  * <pre>{@code
