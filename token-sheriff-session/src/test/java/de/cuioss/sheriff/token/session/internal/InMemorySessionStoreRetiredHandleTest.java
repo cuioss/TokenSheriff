@@ -33,10 +33,11 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Pins what the store remembers of a retired handle ({@code SESSION-3}): the handle a session's latest
- * re-issue retired still finds that session through {@link InMemorySessionStore#resolveRetired} — the lookup
+ * Pins what the store remembers of a retired handle ({@code SESSION-3}): a handle one of a session's last
+ * {@value SessionEntry#REMEMBERED_RETIRED_HANDLES} re-issues retired still finds that session through {@link InMemorySessionStore#resolveRetired} — the lookup
  * an end uses, so that a logout sent with the handle a concurrent re-issue has just replaced does not leave
- * the session alive — while it resolves no session for any read or write; an earlier handle names nothing;
+ * the session alive — while it resolves no session for any read or write; a handle
+ * retired longer ago names nothing;
  * the retired handle survives the writes that keep the session and goes with the session when it ends.
  */
 @DisplayName("InMemorySessionStore retired handle")
@@ -67,21 +68,33 @@ class InMemorySessionStoreRetiredHandleTest {
     }
 
     @Test
-    @DisplayName("Should find a session by the handle its latest re-issue retired, and by no earlier one")
-    void shouldRememberTheLatestRetiredHandleOnly() {
+    @DisplayName("Should find a session by the handles its last re-issues retired, and by no earlier one")
+    void shouldRememberTheLastRetiredHandles() {
         SessionHandle first = SessionHandle.generate(random);
         store.create("s1", sessionRecord("sid1"), first, T0);
         Optional<String> beforeAnyReissue = retired(first);
         SessionHandle second = reissue(sessionRecord("sid1"), 0L, sessionRecord("sid1"));
         Optional<String> afterOneReissue = retired(first);
         SessionHandle third = reissue(sessionRecord("sid1"), 1L, sessionRecord("sid1"));
+        Optional<String> afterTwoReissues = retired(first);
+        SessionHandle latestRetired = third;
+        for (long generation = 2L;generation < SessionEntry.REMEMBERED_RETIRED_HANDLES;generation++) {
+            latestRetired = reissue(sessionRecord("sid1"), generation, sessionRecord("sid1"));
+        }
+        Optional<String> atTheBound = retired(first);
+        SessionHandle current = reissue(sessionRecord("sid1"), SessionEntry.REMEMBERED_RETIRED_HANDLES,
+                sessionRecord("sid1"));
+        SessionHandle lastRetired = latestRetired;
 
-        assertAll("one retired handle per session",
+        assertAll("a bounded number of retired handles per session",
                 () -> assertEquals(Optional.empty(), beforeAnyReissue, "a current handle is no retired one"),
                 () -> assertEquals(Optional.of("s1"), afterOneReissue),
-                () -> assertEquals(Optional.empty(), retired(first), "two re-issues back"),
+                () -> assertEquals(Optional.of("s1"), afterTwoReissues),
+                () -> assertEquals(Optional.of("s1"), atTheBound),
+                () -> assertEquals(Optional.empty(), retired(first), "past the bound"),
                 () -> assertEquals(Optional.of("s1"), retired(second)),
-                () -> assertEquals(Optional.empty(), retired(third), "the current handle"),
+                () -> assertEquals(Optional.of("s1"), retired(lastRetired)),
+                () -> assertEquals(Optional.empty(), retired(current), "the current handle"),
                 () -> assertTrue(store.resolve(second, T0).isEmpty(), "a retired handle resolves nothing"),
                 () -> assertFalse(store.recordAccess(second, T0), "and records no access"),
                 () -> assertEquals(Optional.empty(), retired(SessionHandle.generate(random)), "an unknown handle"),

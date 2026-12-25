@@ -119,7 +119,8 @@ final class SealedCookieBindingFixture implements SessionCookieBinding {
         if (isExpired(held)) {
             return Optional.empty();
         }
-        return Optional.of(bound(new Sealed(replacement, tokens, held.deadline(), held.reference())));
+        BoundSession reissued = bound(new Sealed(replacement, tokens, held.deadline(), held.reference()));
+        return Optional.of(new BoundSession(reissued.session(), reissued.setCookieHeaders(), held.tokens()));
     }
 
     @Override
@@ -236,6 +237,8 @@ final class SealedCookieBindingFixture implements SessionCookieBinding {
             writeOptional(out, tokens.idToken());
             writeOptional(out, tokens.expiresAt() == null ? null : Long.toString(tokens.expiresAt().getEpochSecond()));
             writeOptional(out, tokens.subject());
+            // A resource indicator holds no whitespace, so the list travels as one value; absent stays absent
+            writeOptional(out, tokens.resources() == null ? null : String.join(" ", tokens.resources()));
         }
         return bytes.toByteArray();
     }
@@ -254,10 +257,18 @@ final class SealedCookieBindingFixture implements SessionCookieBinding {
             String idToken = readOptional(in);
             String expiresAt = readOptional(in);
             String subject = readOptional(in);
+            String resources = readOptional(in);
             return new Sealed(sessionRecord.build(), new StoredToken(accessToken, refreshToken, idToken, null,
-                    expiresAt == null ? null : Instant.ofEpochSecond(Long.parseLong(expiresAt)), subject), deadline,
+                    expiresAt == null ? null : Instant.ofEpochSecond(Long.parseLong(expiresAt)), subject, resourcesOf(resources)), deadline,
                     reference);
         }
+    }
+
+    private static @Nullable List<String> resourcesOf(@Nullable String joined) {
+        if (joined == null) {
+            return null;
+        }
+        return joined.isEmpty() ? List.of() : List.of(joined.split(" "));
     }
 
     private static void writeOptional(DataOutputStream out, @Nullable String value) throws IOException {

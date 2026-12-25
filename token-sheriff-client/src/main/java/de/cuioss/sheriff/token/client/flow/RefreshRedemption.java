@@ -37,7 +37,7 @@ import java.util.Optional;
  * quarantined — although the server may already have rotated the token after a connection failure or
  * a {@code 5xx}, since a token request is a non-idempotent {@code POST};
  * {@link RefreshFailureClassification.Kind#SCOPE_REFUSED}, where the server refused the requested
- * scope ({@code invalid_scope}) without issuing a grant — the session is kept and the same request must
+ * scope ({@code invalid_scope}) or a requested resource ({@code invalid_target}) without issuing a grant — the session is kept and the same request must
  * not be retried, since the answer depends on the request and a retry cannot change it; and
  * {@link RefreshFailureClassification.Kind#CREDENTIAL_REJECTED}, where the server
  * declared the presented token invalid without redeeming it — no redemption state exists because

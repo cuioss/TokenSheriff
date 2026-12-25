@@ -179,8 +179,8 @@ or to the consumer application.
 
 == The store
 
-The store keys sessions by their internal session id and keeps four further maps: handle digest to
-id, creation order to id, `(iss, sid)` to ids and `(iss, sub)` to ids. The two indexes are the two
+The store keys sessions by their internal session id and keeps further indexes: handle digest to
+id, creation order to id, the instant a session expires to id, `(iss, sid)` to ids and `(iss, sub)` to ids. The last two are the two
 selections of a back-channel logout (`LogoutSessionSelector.BySession` and `BySubject`). A replacement
 record whose `sid` differs is re-indexed, so a stale `sid` can no longer end the session. The handle
 map is keyed by the SHA-256 digest of the handle, so a lookup never compares a presented handle byte by
@@ -204,6 +204,19 @@ sessions once and re-tests; a store still full of live sessions refuses with
 `SessionCapacityExceededException`. A subject at its own bound is therefore admitted at a full store
 (its oldest session ends), and a subject below its bound at a full store is refused without ending
 anything.
+
+*Expiry order.* The sessions are held in the order they expire in, and an access moves its session in that
+order. A sweep walks the expired ones and stops at the first live one, so a login refused at a full store costs
+one look at the head of that order and no scan under the monitor.
+
+*Remembered logouts.* `internal.RecentLogouts` holds the selections of the back-channel logouts of the last ten
+minutes. An entry leaves only when its time is over, never to make room for another
+(xref:../adr/0034-A_bounded_store_of_security_state_never_evicts_another_owners_live_entry.adoc[ADR-0034]); the replay
+guard of the logout-token validator, which refuses tokens at its capacity, bounds how many are added in a time. `create` and `reissue` consult it under the monitor that
+`endAll` writes it under, so a login and the logout that ends it have one order: either the session exists when the
+logout looks for it, or the logout is remembered when the login comes to create it
+(xref:requirements.adoc#SESSION-6[SESSION-6]). A refused creation yields a handle the store never registered.
+The instant of a subject's logout is this host's; the login's `auth_time` it is compared with is the provider's.
 
 *End reports.* Every way the store ends a session — `end`, `endAll`, expiry found on a lookup, an
 access or a keeping write, the sweep, the per-subject bound, the reclaiming sweep of a creation — is
@@ -302,14 +315,14 @@ before the swap, or finds the handle retired and writes or reads nothing. A requ
 previous cookie just before a step-up therefore never reads the step-up's grant.
 
 An end goes the other way: it must win. `end(handle)` finds its session first — by the handle that names
-it or, after a swap, as the session whose latest re-issue retired that handle
+it or, after a swap, as the session that remembers that handle as retired
 (`InMemorySessionStore.resolveRetired`) — and then ends that session under its lock by its internal id,
 not by the handle. No re-issue between the lookup and the lock saves the session, however many there are,
 and the caller receives the tokens the session holds at that moment, to revoke. A session found expired
-under the lock is evicted as expired. One retired handle is kept per session, to end the session by and
-to tell a refresh under it that the session lives (`HANDLE_RETIRED`, see
-xref:#_refresh_coordination[Refresh coordination]): it
-resolves nothing, records no access, reads and writes no tokens, and a handle an earlier re-issue retired
+under the lock is evicted as expired. The last five retired handles are kept per session, to end the session by
+and to tell a refresh under it that the session lives (`HANDLE_RETIRED`, see
+xref:#_refresh_coordination[Refresh coordination]): they
+resolve nothing, record no access, read and write no tokens, and a handle retired longer ago
 names nothing to a request that arrives with it.
 
 *Every end path clears the tokens.* The binding is the store's `SessionEndListener`. For every ended
@@ -336,8 +349,8 @@ first lookup, or at the handle check under the session lock. Such a call returns
 clear succeeded: the bundle of an expired session is not handed out. When the clear of the evicted
 session fails, `end(handle)` throws the same `IllegalStateException` as for a live session, after the
 session has ended, so a failed clear is never reported as an empty result on this path either. A
-handle the session's latest re-issue retired ends the session like its current handle; a handle an
-earlier re-issue retired names no session: `end` ends nothing and returns empty.
+handle the session remembers as retired ends the session like its current handle; a handle
+retired longer ago names no session: `end` ends nothing and returns empty.
 
 === Lock order
 
@@ -394,8 +407,8 @@ and its `RefreshDisposition` table
 (xref:../client/requirements.adoc#CLIENT-38[CLIENT-38]) decides what a refused refresh owes the session's
 tokens. The coordinator classifies no refusal and revokes nothing.
 
-. It resolves the session. A handle that resolves none is `HANDLE_RETIRED` when the latest re-issue of a
-  live session retired it — the session lives under the handle that re-issue returned, and the caller
+. It resolves the session. A handle that resolves none is `HANDLE_RETIRED` when one of the last five
+  re-issues of a live session retired it — the session lives under a newer handle, and the caller
   does not clear the cookie — and `GONE` otherwise. The same two answers are given wherever a later step
   finds that the handle no longer resolves.
 . A session whose `iss` is not the issuer of the coordinator's provider metadata is `NOT_REFRESHABLE`, and
@@ -407,29 +420,27 @@ tokens. The coordinator classifies no refusal and revokes nothing.
 . An access token outside the engine's proactive-refresh window is `NOT_DUE`; a session whose last
   refused refresh is less than 5 seconds ago is `BACKING_OFF`, as long as it still holds the grant that
   was refused. The bundle is read through the handle check of `tokens`: a handle a step-up has retired
-  by the instant of that read is `HANDLE_RETIRED`, and no refresh is started for it. A step-up that lands after the
-  read and before the engine's own read of the token store in the next step is not seen: the refresh
-  then presents the grant that step-up installed
-  (a residual risk of the xref:threat-model.adoc[threat model]).
-. Otherwise it calls `TokenLifecycleManager.refreshBearer`, which declines a sender-constrained bundle on
-  the very read whose refresh token the exchange would present, before the rotation family is touched; a
-  DPoP bundle stored after the coordinator's read therefore sends no request either. An empty result means
+  by the instant of that read is `HANDLE_RETIRED`, and no refresh is started for it.
+. Otherwise it calls `TokenLifecycleManager.refreshBearer` with the refresh token it read. The engine declines a
+  sender-constrained bundle, and a bundle with another refresh token, on
+  the very read whose refresh token the exchange would present, before the rotation family is touched; the
+  grant of a step-up, or a DPoP bundle, stored after the coordinator's read therefore sends no request either. An empty result means
   the engine holds no bundle it refreshes for the session. Every end of the session causes that, but so
-  does a bundle without a refresh token or a sender-constrained bundle stored, or a token store that dropped
+  does another bundle stored, or a token store that dropped
   its entry, since the coordinator read it; so the coordinator resolves the handle again:
   `NOT_REFRESHABLE` when it still resolves, `HANDLE_RETIRED` when a re-issue of the live session retired
   it, `GONE` otherwise.
-. On success it drops the session's back-off entry. The returned bundle is the refreshed one or, when a
+. On success it drops the back-off entry of the grant it read. The returned bundle is the refreshed one or, when a
   newer grant was stored while the exchange was in flight, that grant's bundle, whose ID token this
   refresh did not carry. When the returned bundle carries an ID token other than the one held before, the
   coordinator reads the token's claims through `IdTokenValidationBridge.validateRefreshedIdToken` and
   rebuilds the record by the claim rules of xref:requirements.adoc#SESSION-5[SESSION-5]. The binding
-  writes it in one step under the session lock: only while the `TokenStore` still holds that ID token and
-  as a compare-and-set against the record the session was resolved with. A session that ended is `GONE`;
+  writes it in one step under the session lock, only while the `TokenStore` still holds that ID token: it
+  hands the store a function of the record, which the store applies to the one the session holds at that
+  moment. A session that ended is `GONE`;
   a session that holds another ID token is `REFRESHED` with nothing written. When another write replaced
   the record, the token's `groups`, and its `sid` when it carries one, are applied to the record that write
-  left on the same terms, at most three writes in all; when every one is superseded, the record keeps the
-  last write that superseded it. A rebuilt record equal to the held one, and a bundle without a new ID
+  left. A rebuilt record equal to the held one, and a bundle without a new ID
   token, write nothing, but for claims an earlier write missed. When the `TokenStore` cannot be read before
   the write, the failure reaches the caller and the coordinator keeps the claims, with a SHA-256 fingerprint
   of the ID token in place of the token: the next refresh that returns the same ID token writes them,
@@ -499,7 +510,8 @@ written here.
 | Every session the engine's `LogoutSessionSelector` names
   (xref:../client/requirements.adoc#CLIENT-35[CLIENT-35]) ends, and its tokens are cleared locally.
   Nothing is revoked: the identity provider has already ended the session. No `SessionLogout` is
-  involved.
+  involved. The answer counts the sessions whose tokens were cleared, not one whose clear failed. The
+  selection is remembered for ten minutes, for a login that completes after it.
 
 | `bindReplacing(presented, record)`
 | `REPLACED_BY_LOGIN`
@@ -674,7 +686,8 @@ with the engine's `AuthorizationCodeFlow`, and the engine verifies the result (`
    idToken.nonce == FlowContext.nonce                             throws on a grant of another flow
    verify(challenge, idToken, record.iss, record.sub, startedAt)  throws on a refused result
    up to 3 times:
-     reissue(basis, rebuilt record, tokens) -- written ---------> COMPLETED (action, values, Set-Cookie)
+     reissue(basis, rebuilt record, tokens) -- written ---------> COMPLETED (action, values, Set-Cookie,
+                                                                             replaced grant)
      resolve(cookie) again -- none, or another session ---------> SESSION_GONE
      same session, newer record: rebuild on it and write again
                                                                   SUPERSEDED
@@ -761,7 +774,8 @@ are held in the same process, so the callback of a step-up must reach the instan
 total above that loses client-side refresh-token reuse detection for the families the manager
 evicts. The cap is per manager, so several bindings over one manager share it. The total stays
 configurable; a binding logs `TokenSheriffSession-100` at construction when the configured totals of
-every binding constructed over the same manager, its own included, together exceed 10,000.
+the bindings in use over the same manager, its own included, together exceed 10,000. A binding nothing
+references any more stops counting once it has been collected.
 
 == Native image
 
@@ -782,12 +796,11 @@ initialisation cannot capture a seeded generator.
   cycle rule cuts finer than packages — the published value types, the seam and the SPI (`api`), the
   stores in `internal` (`store`), and `ServerSessionBinding` together with `SessionRefreshCoordinator`,
   which calls the binding's package-private hooks, and `SessionStepUp`, which keeps its transactions in
-  `internal` and rebuilds the record through the coordinator (`binding`). The cookie-level seam, its
+  `internal` (`binding`). The cookie-level seam, its
   server-mode implementation and the session-info view use published types only and belong to `api`. The
   direction is `binding -> store -> api` and `binding -> api`; an edge back is a cycle
   (`SessionArchitectureTest`), and
-  `SessionArchitectureNegativeControlTest` shows the rule reports one in a fixture package. The
-  per-package slices of the module are free of cycles as well.
+  `SessionArchitectureNegativeControlTest` shows the rule reports one in a fixture package.
 * *Direction*: the client engine never depends on the session module (`ClientArchitectureTest`), and
   neither do validation and commons (`SessionDependencyDirectionTest`).
 * *Coverage*: a JaCoCo `CLASS` rule at `BRANCH >= 0.80` and `INSTRUCTION >= 0.90` over the classes that

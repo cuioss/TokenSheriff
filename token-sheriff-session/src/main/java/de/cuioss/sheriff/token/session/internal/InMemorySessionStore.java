@@ -38,10 +38,13 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 /**
  * The per-process session store ({@code SESSION-1}), bounded in total and per subject.
@@ -50,8 +53,9 @@ import java.util.function.Supplier;
  * resolves the digest of a session's current {@link SessionHandle} to that id, so the raw handle is never
  * a map key. Two secondary indexes resolve {@code (iss, sid)} and {@code (iss, sub)} to the ids they name —
  * the keys of the client engine's {@code LogoutSessionSelector.BySession} and {@code BySubject} — so a
- * back-channel logout finds its sessions without scanning the primary map, and a creation-order index
- * resolves a session's position in the creation order to its id. Every removal goes through one
+ * back-channel logout finds its sessions without scanning the primary map, a creation-order index
+ * resolves a session's position in the creation order to its id, and an expiry index holds the sessions in the
+ * order in which they expire. Every removal goes through one
  * internal seam that drops the handle, both secondary index entries and the creation-order entry with the
  * session, so a removed session never leaves a handle or an index entry behind; a replace or a re-issue
  * whose replacement record carries a different {@code sid} is re-indexed through the same seam, so a stale
@@ -68,35 +72,43 @@ import java.util.function.Supplier;
  * holds its bound of sessions, it drops the subject's expired sessions, then ends the subject's oldest live
  * sessions — oldest by creation order, whatever their last access — until the new session fits. Below the
  * bound nothing of the subject is dropped. Only then does it apply the total bound: at the bound
- * it sweeps expired sessions once and re-tests, and only a store still full of live sessions refuses
+ * it drops the expired sessions and re-tests, and only a store still full of live sessions refuses
  * with {@link SessionCapacityExceededException}. A subject at its own bound is therefore admitted at a full
  * store (its oldest session ends), while a subject below its bound at a full store of live sessions is
- * refused without anything being ended.
+ * refused without anything being ended. The expired sessions lead the expiry index, so a refusal examines one
+ * live session and not every one: refused logins at a full store do not hold the monitor for long.
+ * <p>
+ * <strong>A logout is remembered.</strong> {@link #endAll} keeps what its selector named for
+ * {@link #LOGOUT_MEMORY}. A {@link #create} for the provider session of a remembered {@code sid}, or for a login
+ * its subject made before a remembered logout of all its sessions, stores nothing, and a {@link #reissue} that
+ * would move a session to such a {@code sid} writes nothing. A login that was being completed when the logout
+ * arrived therefore leaves no live session.
  * <p>
  * <strong>Deadlines.</strong> A session is expired at or after the earlier of its absolute deadline (its
  * creation plus the configured lifetime) and its idle deadline (its last access plus the idle timeout).
  * Both deadlines saturate at {@link Instant#MAX}: a sum that would pass the end of the time line yields
  * {@link Instant#MAX}, so no accepted configuration makes a creation or a later evaluation fail.
  * Expired sessions are evicted lazily by {@link #resolve}, {@link #recordAccess}, {@link #reissue} and
- * {@link #replaceIfCurrent}, by the two bound steps of {@link #create} and by {@link #sweep}, which the
+ * {@link #replaceIfCurrent} and {@link #update}, by the two bound steps of {@link #create} and by {@link #sweep}, which the
  * caller schedules; the store starts no thread and no timer. Only {@link #recordAccess} moves the last
  * access, and only forward; no write moves the absolute deadline.
  * <p>
- * <strong>Writes that keep the session.</strong> Both are compare-and-sets against the caller's basis.
+ * <strong>Writes that keep the session.</strong> Two are compare-and-sets against the caller's basis; the
+ * third, {@link #update}, derives the new record from whatever the session holds.
  * {@link #replaceIfCurrent} replaces a session's record only while the stored record still equals the
  * basis record; a re-issue that kept the record therefore does not supersede it. {@link #reissue} replaces
  * the record and the handle only while the stored record equals the basis record and the stored handle
  * generation equals the basis generation, so neither a basis a later write replaced nor a snapshot taken
- * under a handle a later re-issue retired can re-issue. Both treat a session expired at the caller's instant
- * as gone: they evict it and write nothing. Both keep the internal id, the creation order, the absolute
- * deadline and the last access, and neither creates a session.
+ * under a handle a later re-issue retired can re-issue. All three treat a session expired at the caller's
+ * instant as gone: they evict it and write nothing. All keep the internal id, the creation order, the absolute
+ * deadline and the last access, and none creates a session.
  * <p>
  * <strong>Ended sessions are reported.</strong> Every way a session ends reports the entry it held and the
  * cause of the end to the {@link SessionEndListener} exactly once, after the store monitor has been left, on
  * the thread whose operation ended it, also when the operation then throws: {@link #end} reports the cause
  * its caller names, {@link #endAll} reports {@link SessionEndCause#BACK_CHANNEL}; the lazy eviction in
- * {@link #resolve}, {@link #recordAccess}, {@link #reissue} and {@link #replaceIfCurrent}, {@link #sweep},
- * the reclaiming sweep of {@link #create} at the total bound and the expired sessions its per-subject bound
+ * {@link #resolve}, {@link #recordAccess}, {@link #reissue}, {@link #replaceIfCurrent} and {@link #update},
+ * {@link #sweep}, the reclaiming sweep of {@link #create} at the total bound and the expired sessions its per-subject bound
  * step drops report {@link SessionEndCause#EXPIRY}; the live sessions that step ends report
  * {@link SessionEndCause#BOUND}. A replace or a re-issue ends at most its own session, when it finds it
  * expired. A successful replace, a successful re-issue and a recorded access report nothing for their own
@@ -114,6 +126,9 @@ import java.util.function.Supplier;
 public final class InMemorySessionStore {
 
     private static final CuiLogger LOGGER = new CuiLogger(InMemorySessionStore.class);
+
+    /** For how long a back-channel logout is remembered against a login that completes after it. */
+    public static final Duration LOGOUT_MEMORY = Duration.ofMinutes(10);
 
     private static final String DIGEST_ALGORITHM = "SHA-256";
     private static final Base64.Encoder DIGEST_ENCODER = Base64.getEncoder().withoutPadding();
@@ -133,13 +148,18 @@ public final class InMemorySessionStore {
     private final Map<String, String> idByHandleDigest = new HashMap<>();
 
     /**
-     * The session each handle named until that session's latest re-issue: a key to end the session by, and
+     * The session each remembered retired handle named until a re-issue: a key to end the session by, and
      * to tell that the session lives under another handle. It resolves no session for a read or a write.
      */
     private final Map<String, String> idByRetiredHandleDigest = new HashMap<>();
     private final Map<IndexKey, Set<String>> bySid = new HashMap<>();
     private final Map<IndexKey, Set<String>> bySub = new HashMap<>();
     private final Map<Long, String> idByCreationOrder = new HashMap<>();
+
+    /** Every held session, the one that expires next first. */
+    private final NavigableSet<SessionEntry> byExpiry;
+
+    private final RecentLogouts recentLogouts = new RecentLogouts(LOGOUT_MEMORY);
 
     /** The creation order of the next new session; read and advanced under the store monitor. */
     private long nextCreationOrder;
@@ -164,6 +184,8 @@ public final class InMemorySessionStore {
         this.idleTimeout = configuration.getIdleTimeout();
         this.maxSessions = configuration.getMaxSessions();
         this.maxSessionsPerSubject = configuration.getMaxSessionsPerSubject();
+        this.byExpiry = new TreeSet<>(Comparator.comparing((SessionEntry entry) -> entry.expiresAt(idleTimeout))
+                .thenComparingLong(SessionEntry::creationOrder));
     }
 
     /**
@@ -173,12 +195,16 @@ public final class InMemorySessionStore {
      * The per-subject bound is applied first, then the total bound (see the class documentation). A refused
      * creation ends nothing: the store never holds more than its total bound, so a creation that ended any
      * session has freed the slot the new one takes.
+     * <p>
+     * A session whose provider session or login a remembered back-channel logout has ended is not stored: the
+     * returned entry is held by nothing then, its handle resolves nothing, no other session is ended for it and
+     * nothing is reported.
      *
      * @param internalSessionId the new session's internal id, never {@code null}
      * @param sessionRecord     the new session's record, never {@code null}
      * @param handle            the new session's handle, never {@code null}
      * @param now               the creation instant, never {@code null}
-     * @return the stored entry
+     * @return the entry, stored unless a logout has ended its login already
      * @throws SessionCapacityExceededException if the store still holds its total bound of live sessions
      *                                          after sweeping expired ones
      * @throws IllegalStateException            if the internal id is already held, or the handle already
@@ -205,20 +231,24 @@ public final class InMemorySessionStore {
         if (idByHandleDigest.containsKey(handleDigest)) {
             throw new IllegalStateException("handle already resolves to another session");
         }
+        SessionEntry entry = new SessionEntry(internalSessionId, sessionRecord, handleDigest, nextCreationOrder++,
+                absoluteDeadline, now);
+        if (recentLogouts.hasEnded(sessionRecord, now)) {
+            LOGGER.debug("No session created: a back-channel logout ended the login while it completed");
+            return entry;
+        }
         // The subject's own bound first: a session of the same subject ended here frees the slot the
         // new one takes, so the total-bound test below cannot refuse a subject at its own bound.
         endOldestSessionsOf(IndexKey.subject(sessionRecord), now);
         if (byId.size() >= maxSessions) {
             // Expired sessions hold their slots until something reclaims them; reaching the bound is the
-            // trigger. A store still at the bound after one sweep is full of live sessions, and refusing
+            // trigger. A store still at the bound after they are gone is full of live sessions, and refusing
             // is the fail-closed answer.
             sweepLocked(now);
             if (byId.size() >= maxSessions) {
                 throw new SessionCapacityExceededException(maxSessions);
             }
         }
-        SessionEntry entry = new SessionEntry(internalSessionId, sessionRecord, handleDigest, nextCreationOrder++,
-                absoluteDeadline, now);
         store(entry);
         return entry;
     }
@@ -276,16 +306,16 @@ public final class InMemorySessionStore {
     }
 
     /**
-     * Looks up the session whose latest re-issue retired {@code handle}, evicting it when it is expired at
-     * {@code now}. A retired handle resolves no session for any read or write; this lookup exists so that
+     * Looks up the session one of whose last {@value SessionEntry#REMEMBERED_RETIRED_HANDLES} re-issues retired
+     * {@code handle}, evicting it when it is expired at {@code now}. A retired handle resolves no session for any read or write; this lookup exists so that
      * the session can still be <em>ended</em> by the handle the browser held a moment ago — a logout sent
      * with the cookie a concurrent re-issue has just replaced must not leave the session alive — and so
-     * that a refresh under that handle can be told that the session lives and is not gone. Only the
-     * handle of the latest re-issue is known; an older one names nothing.
+     * that a refresh under that handle can be told that the session lives and is not gone. A
+     * handle retired longer ago names nothing.
      *
      * @param handle the presented handle, never {@code null}
      * @param now    the instant to evaluate the deadlines at, never {@code null}
-     * @return the entry, or empty when no live session's latest re-issue retired the handle
+     * @return the entry, or empty when no live session remembers the handle as retired
      */
     public Optional<SessionEntry> resolveRetired(SessionHandle handle, Instant now) {
         return resolveIn(idByRetiredHandleDigest, handle, now);
@@ -339,7 +369,8 @@ public final class InMemorySessionStore {
      * resolves nothing from here on. A basis whose record a later write replaced, and a snapshot taken under
      * a handle a later re-issue retired, write nothing, register no handle and report nothing. Nothing is
      * written when the session is not held, so a re-issue in flight while the session ended does not bring
-     * it back; a session expired at {@code now} is evicted and counts as not held. A successful re-issue is
+     * it back; a session expired at {@code now} is evicted and counts as not held. Nothing is written either when
+     * a remembered back-channel logout has named the {@code sid} of {@code replacement}. A successful re-issue is
      * not an end of its own session and is not reported.
      *
      * @param internalSessionId     the session's internal id, never {@code null}
@@ -372,7 +403,8 @@ public final class InMemorySessionStore {
                 return false;
             }
             requireSameIdentity(entry.sessionRecord(), replacement);
-            if (!entry.sessionRecord().equals(basis) || entry.handleGeneration() != basisHandleGeneration) {
+            if (!entry.sessionRecord().equals(basis) || entry.handleGeneration() != basisHandleGeneration
+                    || recentLogouts.hasEndedProviderSession(replacement, now)) {
                 return false;
             }
             String owner = idByHandleDigest.get(newHandleDigest);
@@ -409,9 +441,11 @@ public final class InMemorySessionStore {
                 return false;
             }
             if (now.isAfter(entry.lastAccess())) {
-                // Same id, handle, handle generation and record, so neither the handle map nor an index
-                // changes.
-                byId.put(internalSessionId, entry.accessed(now));
+                // Same id, handle, handle generation and record, so only the expiry index changes.
+                SessionEntry accessed = entry.accessed(now);
+                byExpiry.remove(entry);
+                byExpiry.add(accessed);
+                byId.put(internalSessionId, accessed);
             }
             return true;
         });
@@ -456,6 +490,48 @@ public final class InMemorySessionStore {
             }
             store(entry.replaced(replacement));
             return ReplaceOutcome.REPLACED;
+        });
+    }
+
+    /**
+     * Replaces a session's record by what {@code change} makes of the record the session holds, in one step
+     * under the store monitor: no other write can come between, so the change is never lost to one. Otherwise
+     * as {@link #replaceIfCurrent}.
+     *
+     * @param internalSessionId the session's internal id, never {@code null}
+     * @param change            derives the new record from the held one, never {@code null}; it runs under the
+     *                          store monitor, so it computes and does nothing else
+     * @param now               the instant to evaluate the deadlines at, never {@code null}
+     * @return {@code true} if the session is live and holds the changed record now; {@code false} when it is
+     *         not held or expired, or was ended here because a back-channel logout has just named the {@code sid}
+     *         of the changed record
+     * @throws IllegalArgumentException if the changed record carries another {@code iss} or {@code sub} than
+     *                                  the live session's record; nothing is written then
+     */
+    public boolean update(String internalSessionId, UnaryOperator<SessionRecord> change, Instant now) {
+        Objects.requireNonNull(internalSessionId, INTERNAL_SESSION_ID_REQUIRED);
+        Objects.requireNonNull(change, "change must not be null");
+        Objects.requireNonNull(now, NOW_REQUIRED);
+        return announcingEnds(() -> {
+            SessionEntry entry = byId.get(internalSessionId);
+            if (entry == null) {
+                return false;
+            }
+            if (entry.isExpiredAt(now, idleTimeout)) {
+                endInternal(internalSessionId, SessionEndCause.EXPIRY);
+                return false;
+            }
+            SessionRecord changed = Objects.requireNonNull(change.apply(entry.sessionRecord()),
+                    REPLACEMENT_REQUIRED);
+            requireSameIdentity(entry.sessionRecord(), changed);
+            if (recentLogouts.hasEndedProviderSession(changed, now)) {
+                endInternal(internalSessionId, SessionEndCause.BACK_CHANNEL);
+                return false;
+            }
+            if (!changed.equals(entry.sessionRecord())) {
+                store(entry.replaced(changed));
+            }
+            return true;
         });
     }
 
@@ -507,26 +583,42 @@ public final class InMemorySessionStore {
 
     /**
      * Ends every session a back-channel logout selector names: the sessions of the issuer's {@code sid}
-     * for {@code BySession}, the sessions of the issuer's {@code sub} for {@code BySubject}. Each is
-     * reported with {@link SessionEndCause#BACK_CHANNEL}.
+     * for {@code BySession}, the sessions of the issuer's {@code sub} for {@code BySubject}. When no session
+     * holds the {@code sid} and the selector names a subject, the sessions of that subject that hold no
+     * {@code sid} at all are ended: their provider puts it into its logout tokens only. Each is
+     * reported with {@link SessionEndCause#BACK_CHANNEL}. The logout is remembered for {@link #LOGOUT_MEMORY},
+     * also when it ends nothing.
      *
      * @param selector the selector, never {@code null}
+     * @param now      the instant of the logout, never {@code null}
      * @return the number of sessions ended
      */
-    public int endAll(LogoutSessionSelector selector) {
+    public int endAll(LogoutSessionSelector selector, Instant now) {
         Objects.requireNonNull(selector, "selector must not be null");
+        Objects.requireNonNull(now, NOW_REQUIRED);
         return announcingEnds(() -> {
-            Set<String> internalIds = switch (selector) {
-                case BySession(String issuer, String sessionId) -> bySid.get(new IndexKey(issuer, sessionId));
-                case BySubject(String issuer, String subject) -> bySub.get(new IndexKey(issuer, subject));
+            recentLogouts.remember(selector, now);
+            // A copy, because ending a session removes it from the index this reads
+            List<String> named = switch (selector) {
+                case BySession(String issuer, String sessionId, String subject) -> {
+                    Set<String> holders = bySid.get(new IndexKey(issuer, sessionId));
+                    yield holders == null ? withoutSid(issuer, subject) : List.copyOf(holders);
+                }
+                case BySubject(String issuer, String subject) ->
+                    List.copyOf(bySub.getOrDefault(new IndexKey(issuer, subject), Set.of()));
             };
-            if (internalIds == null) {
-                return 0;
-            }
-            List<String> snapshot = List.copyOf(internalIds);
-            snapshot.forEach(internalSessionId -> endInternal(internalSessionId, SessionEndCause.BACK_CHANNEL));
-            return snapshot.size();
+            named.forEach(internalSessionId -> endInternal(internalSessionId, SessionEndCause.BACK_CHANNEL));
+            return named.size();
         });
+    }
+
+    private List<String> withoutSid(String issuer, @Nullable String subject) {
+        if (subject == null) {
+            return List.of();
+        }
+        return bySub.getOrDefault(new IndexKey(issuer, subject), Set.of()).stream()
+                .filter(internalSessionId -> byId.get(internalSessionId).sessionRecord().sid() == null)
+                .toList();
     }
 
     /**
@@ -541,13 +633,12 @@ public final class InMemorySessionStore {
     }
 
     private int sweepLocked(Instant now) {
-        // Collected first: ending a session removes it from the map this reads.
-        List<String> expired = byId.values().stream()
-                .filter(entry -> entry.isExpiredAt(now, idleTimeout))
-                .map(SessionEntry::internalSessionId)
-                .toList();
-        expired.forEach(internalSessionId -> endInternal(internalSessionId, SessionEndCause.EXPIRY));
-        return expired.size();
+        int swept = 0;
+        while (!byExpiry.isEmpty() && byExpiry.first().isExpiredAt(now, idleTimeout)) {
+            endInternal(byExpiry.first().internalSessionId(), SessionEndCause.EXPIRY);
+            swept++;
+        }
+        return swept;
     }
 
     /**
@@ -600,7 +691,8 @@ public final class InMemorySessionStore {
         removeInternal(internalSessionId);
         byId.put(internalSessionId, entry);
         idByHandleDigest.put(entry.handleDigest(), internalSessionId);
-        entry.retiredHandleDigest().ifPresent(retired -> idByRetiredHandleDigest.put(retired, internalSessionId));
+        entry.retiredHandleDigests().forEach(retired -> idByRetiredHandleDigest.put(retired, internalSessionId));
+        byExpiry.add(entry);
         idByCreationOrder.put(entry.creationOrder(), internalSessionId);
         SessionRecord sessionRecord = entry.sessionRecord();
         index(bySub, IndexKey.subject(sessionRecord), internalSessionId);
@@ -632,7 +724,8 @@ public final class InMemorySessionStore {
             return;
         }
         idByHandleDigest.remove(entry.handleDigest());
-        entry.retiredHandleDigest().ifPresent(idByRetiredHandleDigest::remove);
+        entry.retiredHandleDigests().forEach(idByRetiredHandleDigest::remove);
+        byExpiry.remove(entry);
         idByCreationOrder.remove(entry.creationOrder());
         SessionRecord sessionRecord = entry.sessionRecord();
         deindex(bySub, IndexKey.subject(sessionRecord), internalSessionId);
@@ -701,9 +794,9 @@ public final class InMemorySessionStore {
     }
 
     /** An index key: an issuer and a {@code sid} or a {@code sub} of that issuer. */
-    private record IndexKey(String iss, String value) {
+    record IndexKey(String iss, String value) {
 
-        private static IndexKey subject(SessionRecord sessionRecord) {
+        static IndexKey subject(SessionRecord sessionRecord) {
             return new IndexKey(sessionRecord.iss(), sessionRecord.sub());
         }
     }

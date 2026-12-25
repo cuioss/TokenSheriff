@@ -122,8 +122,8 @@ class DefaultBeanReplacementTest {
         }
 
         @Override
-        public void store(String sessionId, StoredToken token) {
-            tokens.put(sessionId, token);
+        public Optional<StoredToken> store(String sessionId, StoredToken token) {
+            return Optional.ofNullable(tokens.put(sessionId, token));
         }
 
         @Override

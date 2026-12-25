@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.session;
 
+import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -33,31 +34,36 @@ import java.util.Objects;
  *                         {@code null} otherwise
  * @param setCookieHeaders the {@code Set-Cookie} values that carry the re-issued session, for
  *                         {@link Kind#COMPLETED}; empty otherwise; never {@code null}; copied
+ * @param replaced         the grant the step-up's grant replaced, for {@link Kind#COMPLETED} when the session
+ *                         held one; {@code null} otherwise. The step-up revokes nothing: the caller decides
  * @since 1.0
  */
-public record StepUpCompletion(Kind kind, @Nullable VerifiedStepUp verified, List<String> setCookieHeaders) {
+public record StepUpCompletion(Kind kind, @Nullable VerifiedStepUp verified, List<String> setCookieHeaders,
+@Nullable ReplacedGrant replaced) {
 
     /**
      * @throws NullPointerException     if {@code kind} or {@code setCookieHeaders} is {@code null}
      * @throws IllegalArgumentException if the verified values are absent for {@link Kind#COMPLETED}, or
-     *                                  present, or accompanied by a cookie, for another kind
+     *                                  present, or accompanied by a cookie or a replaced grant, for
+     *                                  another kind
      */
     public StepUpCompletion {
         Objects.requireNonNull(kind, "kind must not be null");
         setCookieHeaders = List.copyOf(Objects.requireNonNull(setCookieHeaders,
                 "setCookieHeaders must not be null"));
         boolean completed = kind == Kind.COMPLETED;
-        if ((verified != null) != completed || (!completed && !setCookieHeaders.isEmpty())) {
+        if ((verified != null) != completed || (!completed && !(setCookieHeaders.isEmpty() && replaced == null))) {
             throw new IllegalArgumentException("the components do not match the kind " + kind);
         }
     }
 
     static StepUpCompletion of(Kind kind) {
-        return new StepUpCompletion(kind, null, List.of());
+        return new StepUpCompletion(kind, null, List.of(), null);
     }
 
-    static StepUpCompletion completed(VerifiedStepUp verified, List<String> setCookieHeaders) {
-        return new StepUpCompletion(Kind.COMPLETED, verified, setCookieHeaders);
+    static StepUpCompletion completed(VerifiedStepUp verified, List<String> setCookieHeaders,
+            @Nullable ReplacedGrant replaced) {
+        return new StepUpCompletion(Kind.COMPLETED, verified, setCookieHeaders, replaced);
     }
 
     /**
@@ -69,6 +75,30 @@ public record StepUpCompletion(Kind kind, @Nullable VerifiedStepUp verified, Lis
     @Override
     public String toString() {
         return "StepUpCompletion[kind=" + kind + ", setCookieHeaders=" + setCookieHeaders.size() + "]";
+    }
+
+    /**
+     * The grant a completed step-up replaced. Its tokens are still valid at the authorization server, and no
+     * session holds them any more.
+     * <p>
+     * <strong>What a caller may revoke.</strong> The access token, always. The refresh token only when
+     * {@code sameProviderSession} is {@code false}: RFC 7009 §2.1 lets an authorization server end what
+     * belongs to the same authorization with it, and some end the client's whole session at the provider —
+     * Keycloak does. The step-up's own grant lives in that session, so it would end as well.
+     *
+     * @param tokens              the bundle the session held, never {@code null}
+     * @param sameProviderSession whether the new grant may belong to the provider session of the replaced one:
+     *                            {@code false} only when both name a {@code sid} and the two differ
+     * @since 1.0
+     */
+    public record ReplacedGrant(StoredToken tokens, boolean sameProviderSession) {
+
+        /**
+         * @throws NullPointerException if {@code tokens} is {@code null}
+         */
+        public ReplacedGrant {
+            Objects.requireNonNull(tokens, "tokens must not be null");
+        }
     }
 
     /**

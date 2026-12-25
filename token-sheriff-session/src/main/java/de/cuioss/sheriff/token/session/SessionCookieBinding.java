@@ -71,7 +71,8 @@ public interface SessionCookieBinding {
      * @param sessionRecord the identity the login established, never {@code null}
      * @param tokens        the token bundle of the login's grant, never {@code null}
      * @return the session as bound and the {@code Set-Cookie} values that carry it; empty when the session
-     *         ended again before its tokens were held, in which case nothing is bound
+     *         ended again before its tokens were held, or when a back-channel logout ended the login while it
+     *         completed, in which case nothing is bound
      * @throws SessionCapacityExceededException if the binding holds its bound of live sessions
      */
     Optional<BoundSession> bind(@Nullable String cookieHeader, SessionRecord sessionRecord, StoredToken tokens);
@@ -117,7 +118,8 @@ public interface SessionCookieBinding {
      * @param basis       the session as the caller resolved it from this binding, never {@code null}
      * @param replacement the record to hold from now on, never {@code null}
      * @param tokens      the token bundle of the step-up's grant, never {@code null}
-     * @return the session as re-issued and the {@code Set-Cookie} values that carry it; empty when the
+     * @return the session as re-issued, the {@code Set-Cookie} values that carry it and the bundle of the
+     *         grant this call replaced, which the caller can revoke; empty when the
      *         implementation observed that the session has ended, or that it is no longer the session the
      *         caller resolved — nothing is written then
      * @throws IllegalArgumentException if {@code basis} was resolved by another binding, or if
@@ -147,7 +149,7 @@ public interface SessionCookieBinding {
      * <p>
      * A binding that can tell which session a cookie named until a {@link #reissue} replaced it ends that
      * session for the replaced cookie too, so that a logout sent beside a step-up is not lost; the
-     * server-mode binding does, for the cookie the latest re-issue replaced. A binding without server-side
+     * server-mode binding does, for the cookies the last five re-issues replaced. A binding without server-side
      * state cannot, and ends nothing but what the browser then drops.
      *
      * @param cookieHeader the raw request {@code Cookie} header, may be absent
@@ -163,7 +165,7 @@ public interface SessionCookieBinding {
      * the sessions of the issuer's {@code sub}. Nothing is revoked at the authorization server.
      *
      * @param selector the logout selector, never {@code null}
-     * @return the number of sessions ended; always {@code 0} when {@link #idpTermination()} reports
+     * @return the number of sessions ended and cleared of their tokens; always {@code 0} when {@link #idpTermination()} reports
      *         {@link IdpTermination#UNSUPPORTED}
      */
     int endAll(LogoutSessionSelector selector);
@@ -204,9 +206,22 @@ public interface SessionCookieBinding {
      *
      * @param session          the session as bound, never {@code null}
      * @param setCookieHeaders the {@code Set-Cookie} values to emit, never {@code null}; copied
+     * @param replacedTokens   the bundle of the grant a {@link #reissue} replaced; {@code null} when the
+     *                         session held none, or held the same grant, and for a {@link #bind}
      * @since 1.0
      */
-    record BoundSession(ResolvedSession session, List<String> setCookieHeaders) {
+    record BoundSession(ResolvedSession session, List<String> setCookieHeaders,
+    @Nullable StoredToken replacedTokens) {
+
+        /**
+         * A bound session that replaced no grant.
+         *
+         * @param session          the session as bound, never {@code null}
+         * @param setCookieHeaders the {@code Set-Cookie} values to emit, never {@code null}; copied
+         */
+        public BoundSession(ResolvedSession session, List<String> setCookieHeaders) {
+            this(session, setCookieHeaders, null);
+        }
 
         /**
          * Rejects absent components and copies the list.

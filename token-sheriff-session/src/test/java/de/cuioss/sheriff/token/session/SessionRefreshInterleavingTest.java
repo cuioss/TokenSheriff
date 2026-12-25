@@ -293,12 +293,12 @@ class SessionRefreshInterleavingTest {
 
         @Test
         @Timeout(value = 10, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-        @DisplayName("Should give up after the bounded writes when every one is superseded")
-        void shouldBoundReapplication() {
+        @DisplayName("Should apply sid and groups however often another write replaces the record meanwhile")
+        void shouldNotLoseTheGroupsToOtherWrites() {
             SessionHandle handle = liveSession();
             AtomicInteger writes = new AtomicInteger();
             refreshFlow.respondWith(scriptedIdToken("sid-refreshed", List.of("g-refreshed")));
-            // From the coordinator's claim read on, every read of the token store — the check before each
+            // From the coordinator's claim read on, every read of the token store — the check before a
             // record write — lets another write replace the record first
             idTokenBridge.onCall(2, () -> tokenStore.onEveryRetrieve(() -> assertEquals(PersistOutcome.WRITTEN,
                     binding.persist(binding.resolve(handle).orElseThrow(),
@@ -307,12 +307,13 @@ class SessionRefreshInterleavingTest {
             SessionRefreshOutcome outcome = coordinator.refreshIfDue(handle);
             tokenStore.onEveryRetrieve(null);
 
-            assertAll("bounded",
+            SessionRecord after = recordOf(handle);
+            assertAll("a group the provider removed is gone",
                     () -> assertEquals(SessionRefreshOutcome.REFRESHED, outcome),
-                    () -> assertEquals(SessionRefreshCoordinator.RECORD_WRITE_ATTEMPTS, writes.get(),
-                            "one check, and one superseding write, per attempt"),
-                    () -> assertEquals(otherRecord("other-" + writes.get()), recordOf(handle),
-                            "the record keeps the last write that superseded it"));
+                    () -> assertTrue(writes.get() > 0, "precondition: another write came first"),
+                    () -> assertEquals(List.of("g-refreshed"), after.groups()),
+                    () -> assertEquals("sid-refreshed", after.sid()),
+                    () -> assertEquals("acr-other-" + writes.get(), after.acr(), "the other write's acr is kept"));
         }
     }
 

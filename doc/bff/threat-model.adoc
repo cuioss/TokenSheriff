@@ -273,10 +273,11 @@ concern a gateway only stay in API Sheriff.
   for its refresh while two step-ups of the session complete carries an older handle, is answered as
   gone, and the answer clears the cookie of the elevated session, which stays live on the server; the
   user logs in again.
-* *A refresh asked for under a retired handle acts on the session's current tokens.* The session module
-  checks the handle when it reads the tokens to refresh, and the client engine then selects the tokens
-  of the session again. A step-up that completes between the two makes the refresh act on the elevated
-  grant, and a refusal of the identity provider that is final then ends the elevated session.
+* *The refresh token a step-up replaced is not always revoked.* When the step-up stayed in the same session at
+  the identity provider, or a `sid` is missing, only the replaced access token is revoked
+  (xref:requirements.adoc#BFF-11[BFF-11]): some identity providers end the whole session with a refresh token,
+  and the elevated session would lose its tokens. The replaced refresh token stays valid until the provider
+  session ends; it never left the server.
 * *Sessions with DPoP-bound tokens are not refreshed.* The session module declines them
   (xref:../session/requirements.adoc#SESSION-5[SESSION-5]), so such a session keeps the groups of its
   login until it ends, and its access token expires without renewal.

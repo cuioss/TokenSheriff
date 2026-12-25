@@ -82,7 +82,8 @@ class SessionCookieBindingSpiTest {
     }
 
     private static StoredToken tokens() {
-        return new StoredToken("at-1", "rt-1", "id-token-1", null, T0.plusSeconds(300), SUB);
+        return new StoredToken("at-1", "rt-1", "id-token-1", null, T0.plusSeconds(300), SUB,
+                List.of("https://api.example.com"));
     }
 
     private static String cookieHeader(List<String> setCookieHeaders) {
@@ -195,7 +196,7 @@ class SessionCookieBindingSpiTest {
         SessionInfoView view = new SessionInfoView(sealed, new SessionInfoClaimFilter(List.of("name"),
                 List.of("name")), idToken -> {
             validatedIdToken.set(idToken);
-            return Map.of("name", "Alice");
+            return Map.of("iss", ISS, "sub", SUB, "name", "Alice");
         });
 
         SessionInfoOutcome outcome = view.view(cookie, null);

@@ -43,8 +43,10 @@ public interface TokenStore {
      *
      * @param sessionId the opaque session identifier; must not be {@code null} or blank
      * @param token     the token bundle to store; must not be {@code null}
+     * @return the bundle this call replaced, read and replaced in one atomic step, so that no replaced bundle
+     *         is lost between two concurrent calls; {@link Optional#empty()} when none was held
      */
-    void store(String sessionId, StoredToken token);
+    Optional<StoredToken> store(String sessionId, StoredToken token);
 
     /**
      * Retrieves the token bundle held for a session.

@@ -148,12 +148,13 @@
                                     <includes>
                                         <include>de.cuioss.sheriff.token.session.internal.InMemorySessionStore</include>
                                         <include>de.cuioss.sheriff.token.session.internal.SessionEntry</include>
+                                        <include>de.cuioss.sheriff.token.session.internal.RecentLogouts</include>
                                         <include>de.cuioss.sheriff.token.session.ServerSessionBinding</include>
                                         <include>de.cuioss.sheriff.token.session.ServerSessionBinding.TokenCustody</include>
                                         <include>de.cuioss.sheriff.token.session.ServerSessionBinding.ClearCapture</include>
                                         <include>de.cuioss.sheriff.token.session.SessionHandle</include>
                                         <include>de.cuioss.sheriff.token.session.SessionRefreshCoordinator</include>
-                                        <include>de.cuioss.sheriff.token.session.SessionRefreshCoordinator.RefreshedClaims</include>
+                                        <include>de.cuioss.sheriff.token.session.RefreshedClaims</include>
                                         <include>de.cuioss.sheriff.token.session.SessionLogout</include>
                                         <include>de.cuioss.sheriff.token.session.SessionStepUp</include>
                                         <include>de.cuioss.sheriff.token.session.internal.StepUpTransactionStore</include>

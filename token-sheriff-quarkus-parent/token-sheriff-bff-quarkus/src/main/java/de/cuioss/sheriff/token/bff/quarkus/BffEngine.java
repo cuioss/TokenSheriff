@@ -23,6 +23,7 @@ import de.cuioss.sheriff.token.client.flow.StepUpHandler.StepUpRequest;
 import de.cuioss.sheriff.token.client.logout.LogoutStep.LogoutResult;
 import de.cuioss.sheriff.token.session.SessionRecord;
 import de.cuioss.sheriff.token.session.SessionStepUp;
+import de.cuioss.sheriff.token.session.StepUpCompletion;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import org.jspecify.annotations.Nullable;
 
@@ -67,6 +68,18 @@ interface BffEngine {
      * @return the validated ID token and the token bundle of the grant
      */
     SessionStepUp.Grant redeem(FlowContext context, CallbackParameters parameters);
+
+    /**
+     * Revokes the grant a completed step-up replaced: its access token, and its refresh token only when the
+     * step-up's grant belongs to another session at the provider. Some providers end the whole provider
+     * session with a refresh token, the step-up's grant with it.
+     *
+     * @param replaced the replaced grant
+     * @throws de.cuioss.sheriff.token.commons.error.TokenSheriffException if the provider's metadata is not
+     *                               available or a revocation failed; every token was tried unless the
+     *                               metadata was missing
+     */
+    void revokeReplaced(StepUpCompletion.ReplacedGrant replaced);
 
     /**
      * @param idToken the validated ID token of a login

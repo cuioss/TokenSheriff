@@ -125,7 +125,7 @@ final class ProducedBff {
         RevocationClient revocation = new RevocationClient(client);
         ClientEngine.Logout logout = producer.engineLogout(settings, client, sessionBinding, sessions, revocation);
         TokenSheriffBffProducer.Discovery discovery = producer.discovery(new DiscoveryResolver(client));
-        engine = producer.bffEngine(settings, client, discovery, flow, logout, tokenValidator);
+        engine = producer.bffEngine(settings, client, discovery, flow, logout, revocation, tokenValidator);
         endpoints = producer.bffEndpoints(settings, client, engine,
                 producer.stores(pendingLogins, sessions, sessionInfo), tokenValidator,
                 producer.hooks(settings, sessions, csrfTokens, producer.returnAddressPolicy(), new FixedInstance<>(),

@@ -412,7 +412,7 @@ class TokenSheriffBffProducerTest {
     class Grants {
 
         @Test
-        @DisplayName("stores the tokens as issued, with the access token's expiry, the subject and the sender constraint")
+        @DisplayName("stores the tokens as issued, with the expiry, the subject, the sender constraint and the resources")
         void shouldMapAuthenticationResult() throws Exception {
             OffsetDateTime expiry = OffsetDateTime.of(2030, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
             AccessTokenContent accessToken = new AccessTokenContent(Map.of(ClaimName.EXPIRATION.getName(),
@@ -423,8 +423,8 @@ class TokenSheriffBffProducerTest {
             SenderConstraint constraint = SenderConstraint.dpop(
                     new DpopProofGenerator(generator.generateKeyPair(), "ES256"));
 
-            SessionStepUp.Grant grant = ClientEngine.grant(new AuthenticationResult(accessToken, idToken, "raw-refresh"),
-                    constraint.binding());
+            SessionStepUp.Grant grant = ClientEngine.grant(new AuthenticationResult(accessToken, idToken, "raw-refresh",
+                    List.of("https://api.example.com")), constraint.binding());
 
             StoredToken tokens = grant.tokens();
             assertAll(
@@ -434,6 +434,8 @@ class TokenSheriffBffProducerTest {
                     () -> assertEquals(idToken.getRawToken(), tokens.idToken()),
                     () -> assertEquals(expiry.toInstant(), tokens.expiresAt()),
                     () -> assertEquals("sub-alice", tokens.subject()),
+                    () -> assertEquals(List.of("https://api.example.com"), tokens.resources(),
+                            "a refresh names the resources of this login"),
                     () -> assertEquals(constraint.binding(), tokens.constraintBinding()));
         }
     }

@@ -57,7 +57,7 @@ class SessionInfoViewTest {
 
     private final CookieSeamFixture fixture = new CookieSeamFixture();
     private final Map<String, Object> tokenClaims = new LinkedHashMap<>(Map.of(
-            "sub", "sub-alice", "name", "Alice", "email", "alice@example.com",
+            "iss", CookieSeamFixture.ISS, "sub", "sub-alice", "name", "Alice", "email", "alice@example.com",
             "groups", List.of("admin", "user"), "secret_claim", "never-disclosed"));
     private final AtomicInteger claimSourceCalls = new AtomicInteger();
     private final SessionInfoClaimSource claimSource = idToken -> {
@@ -285,6 +285,25 @@ class SessionInfoViewTest {
             assertAll("fail closed on disclosure, truthful on the session",
                     () -> assertEquals(200, outcome.status()),
                     () -> assertEquals(Map.of("rights", List.of("read")), claims(outcome)));
+        }
+
+        @ParameterizedTest(name = "{0} = {1}")
+        @CsvSource({"iss, https://other-issuer.example.com", "sub, sub-mallory", "iss,", "sub,"})
+        @DisplayName("Should disclose no token claim when the ID token is not that of the session's end-user")
+        void shouldDiscloseNoClaimOfAnotherEndUser(String claim, @Nullable String value) {
+            String cookie = login();
+            if (value == null) {
+                tokenClaims.remove(claim);
+            } else {
+                tokenClaims.put(claim, value);
+            }
+
+            SessionInfoOutcome outcome = view().view(cookie, "*");
+
+            assertAll("the session lives, the token discloses nothing",
+                    () -> assertEquals(200, outcome.status()),
+                    () -> assertEquals(1, claimSourceCalls.get(), "precondition: the token was read"),
+                    () -> assertEquals(Map.of(), claims(outcome)));
         }
 
         @Test

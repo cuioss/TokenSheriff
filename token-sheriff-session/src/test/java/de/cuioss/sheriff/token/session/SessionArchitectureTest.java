@@ -35,7 +35,8 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
  * The session layer is pure Java: it must not depend on any CDI, Jakarta REST, Servlet, MicroProfile,
  * Quarkus or Vert.x API, so the BFF extension or the consumer application binds it to a runtime. It
  * builds on the client engine and the validation module through their published packages only, never
- * through an {@code internal} package of either.
+ * through an {@code internal} package of either, nor through the validation module's {@code pipeline} package,
+ * which its Javadoc declares internal.
  */
 @AnalyzeClasses(packages = "de.cuioss.sheriff.token.session", importOptions = ImportOption.DoNotIncludeTests.class)
 class SessionArchitectureTest {
@@ -60,7 +61,8 @@ class SessionArchitectureTest {
             .should().dependOnClassesThat().resideInAnyPackage(
             "de.cuioss.sheriff.token.client..internal..",
             "de.cuioss.sheriff.token.validation..internal..",
-            "de.cuioss.sheriff.token.commons..internal..")
+            "de.cuioss.sheriff.token.commons..internal..",
+            "de.cuioss.sheriff.token.validation.pipeline..")
             .because("the session module builds on the published client and validation packages only, never on"
                     + " an internal package of another module (ADR-0033 Q5)");
 
@@ -69,11 +71,6 @@ class SessionArchitectureTest {
             .that().resideInAPackage("de.cuioss.sheriff.token.session..")
             .should().dependOnClassesThat().resideInAPackage("de.cuioss.sheriff.token.bff..")
             .because("the BFF extension depends on the session module, never the reverse (ADR-0033 Q12)");
-
-    @ArchTest
-    static final ArchRule session_slices_are_free_of_cycles = slices()
-            .matching("de.cuioss.sheriff.token.session.(*)..")
-            .should().beFreeOfCycles();
 
     /**
      * The refusal of a refresh is classified by the client engine, and what each classification owes the

@@ -22,7 +22,7 @@ the client engine's (xref:../client/requirements.adoc[Client Requirements]).
 Requirement IDs use the `BFF-N` scheme and run sequentially in document order. Each requirement names
 the ADR-0033 question it implements.
 
-BFF-1 to BFF-10 are implemented and tested; no requirement of this document is open
+BFF-1 to BFF-11 are implemented and tested; no requirement of this document is open
 (xref:../developer/test-impl-mapping.adoc#bff-quarkus[test mapping]).
 
 [cols="1,3,1", options="header"]
@@ -39,6 +39,7 @@ BFF-1 to BFF-10 are implemented and tested; no requirement of this document is o
 | xref:#BFF-8[BFF-8] | `config.BffRuntimeConfig`, `config.BffConfigMapper`, `BffHttpSecurity`, the deployment module's `TokenSheriffBffProcessor` | complete
 | xref:#BFF-9[BFF-9] | `BffEndpoints.sessionInfo` over the session module's `SessionInfoView` | complete
 | xref:#BFF-10[BFF-10] | `SessionGate`, `SessionRefresher`, `SessionSideTable` | complete
+| xref:#BFF-11[BFF-11] | `BffEndpoints`, `ClientEngine.revokeReplaced` | complete
 |===
 
 [cols="1,3", options="header"]
@@ -333,3 +334,14 @@ session is refreshed: at most one token request per session in 30 seconds, wheth
 refused. A session whose tokens are bound to a DPoP key is not refreshed: the session module declines
 it and sends no token request. The extension schedules no
 second sweep for the refresh.
+
+[#BFF-11]
+=== BFF-11: Revocation of the grant a step-up replaced
+
+When a step-up has completed, the extension MUST revoke the access token the session held before, and its
+refresh token only when the step-up's grant belongs to another session at the identity provider
+(xref:../session/requirements.adoc#SESSION-8[SESSION-8]). The revocation is best effort: a failure is logged as
+`TokenSheriffBff-111` and MUST NOT change the answer, which carries the cookie of the re-issued session. It runs
+before the answer is sent, so an unresponsive revocation endpoint delays the return from a step-up by at most
+the deadline of one exchange per token (xref:../commons/requirements.adoc#COMMONS-4[COMMONS-4]). The previous cookie
+is retired by then: a request made with it meanwhile is answered as one of an ended session.

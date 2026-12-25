@@ -576,6 +576,19 @@ xref:#CLIENT-24[]). The engine MUST: refresh access tokens with `refresh_token`,
 logout (xref:#CLIENT-13[]) through the engine's own revocation back-channel call (RFC 7009); protect tokens at
 rest; and prefer short-lived access tokens.
 
+*Storing a new grant hands back the replaced one.* `TokenLifecycleManager.store` MUST return the bundle of
+the grant it replaced, and nothing when none was held or when the held bundle belongs to the same grant (the
+same refresh token or, without one, the same access token). `TokenStore.store` reads and replaces in one
+atomic step for it. The caller decides whether to revoke the replaced grant. Its access token can always be
+revoked. Its refresh token MUST NOT be revoked while the new grant may belong to the same session at the
+provider: a server may end what belongs to the same authorization with it (RFC 7009 §2.1), and Keycloak ends
+the client's whole session of that `sid`, the new grant included.
+
+*A refresh can name the grant it expects.* `refreshBearer` with an expected refresh token MUST send no
+request, write nothing and return empty when the session holds another refresh token at the read whose token
+the exchange would present, so a newer grant is left alone. A call that joins a refresh in flight receives
+that refresh's result, whichever grant it presented.
+
 * Source: https://www.rfc-editor.org/rfc/rfc9700#section-4.14[RFC 9700 §4.14] (refresh-token protection / rotation), https://www.rfc-editor.org/rfc/rfc7009[RFC 7009] (revocation), https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps[Browser-Based Apps] (tokens held server-side).
 
 [#CLIENT-23]
@@ -985,7 +998,8 @@ re-implement the mapping. The handler MUST validate the token through a caller-b
 (xref:../validation/requirements.adoc#VALIDATION-10.4[VALIDATION-10.4]), calling it once per token,
 and MUST return a result that carries either a session selector or the refusal:
 
-* an accepted token whose `sid` is present MUST select that one session, by issuer and `sid`;
+* an accepted token whose `sid` is present MUST select that one session, by issuer and `sid`, and MUST name the
+  token's `sub` with it when the token carries one, for a session layer whose sessions may hold no `sid`;
 * an accepted token without `sid` MUST select every session of the issuer and `sub`;
 * a refused token MUST pass the validator's failed check through unchanged, with no selector; an absent
   token is refused like any other the validator refuses.
@@ -1017,7 +1031,9 @@ resource indicators.
 `sheriff.client.resources`), empty by default. A caller MAY name a per-call list for one authorization
 request (`AuthorizationRequestOptions.resources`, xref:#CLIENT-18[]) and for one refresh
 (`RefreshFlow.refresh(metadata, refreshToken, scopes, resources)`, xref:#CLIENT-22[]), so one refresh
-token can be redeemed for several resources in turn. A per-call list MUST replace the configured list
+token can be redeemed for several resources in turn. `RefreshFlow.refreshForResources(metadata, refreshToken,
+resources)` names resources with the configured scopes, so a client that configures no scope names a resource
+without inventing one. A per-call list of either `refresh` or an authorization request MUST replace the configured list
 for that call and MUST NOT be merged with it; an empty per-call list MUST be refused — a caller that
 wants the configured list names none.
 
@@ -1031,6 +1047,12 @@ the same way. A caller that composes the request itself, from `AuthorizationRequ
 context of the public `FlowContext.create(...)` factories, records no list: the exchange then sends the
 configured one, so such a caller MUST NOT pass per-call resources to `build`. The `client_credentials`
 request sends the configured list only.
+
+*A session is refreshed for the resources it was authorized for.* The result of the code exchange MUST state
+the list the grant was requested with (`AuthenticationResult.resources`), and the stored bundle carries it
+(`StoredToken.resources`). A refresh of the lifecycle manager MUST name that list, also when it is empty, and the
+configured list only for a bundle that records none: naming the configured list for a session authorized for
+another one would widen its token, change its audience, or be refused as `invalid_target`.
 
 *Validation.* Every value MUST pass the one rule `ResourceIndicatorValidator` applies (RFC 8707 §2):
 not `null` or blank, printable ASCII without whitespace or control characters (checked before the value
@@ -1200,9 +1222,12 @@ authorization server with no session holding it.
   session id by removing and re-storing it during a refresh of the old id therefore sees that token
   revoked. `refresh` MUST return empty on this path, to the caller and to a caller that joined the
   in-flight refresh, even when that cleanup fails: an unchecked exception from `TokenStore.remove` or from
-  an overriding `RevocationClient.revoke` MUST be contained on this path and logged at `DEBUG` with the
+  an overriding `RevocationClient.revoke` MUST be contained on this path. Such a failure, and a revocation
+  the authorization server refused or did not answer, MUST be logged as `TokenSheriffClient-120` at `WARN`,
+  because a live refresh token may be left that no session holds, with the
   masked session id and the exception class name only, never its message or the throwable, because a
-  custom store or client may put a token in either. On every other path a cleanup failure propagates.
+  custom store or client may put a token in either. The engine cannot tell a moved bundle from a removed one:
+  `TokenStore` has no lookup by token. On every other path a cleanup failure propagates.
 
 * *Save failed.* When saving the refreshed bundle fails with an unchecked exception other than the
   identity or sender-constraint binding refusal `StoredToken.refreshed` raises inside the apply and
@@ -1213,9 +1238,14 @@ authorization server with no session holding it.
   `IllegalStateException` the `TokenStore` throws itself MUST take this row: only the binding refusal,
   which reaches the caller as an `IllegalStateException` too, keeps its own path. The save failure MUST be
   rethrown unless the cleanup throws; when the cleanup throws, its exception MUST carry the save failure
-  as suppressed. A caller that joined the in-flight refresh MUST receive the same exception instance as the
-  caller that led it; when the leading caller fails with an `Error`, a joining caller receives an
-  `IllegalStateException` instead.
+  as suppressed.
+
+*A caller that joined a failed refresh* MUST receive a `JoinedRefreshException` of its own whose cause is what
+the leading caller received, an `Error` included; the leading caller receives the failure itself.
+`RefreshFlow.classify` MUST answer for that cause, so both callers select the same row.
+
+*The kept rows are told apart in the log.* The `DEBUG` record of a row names what selected it, a
+classification kind or a write outcome, beside the row.
 
 The refreshed-ID-token, binding and reuse refusals keep their own paths and are not rows of this table. That
 includes a reuse refusal raised by `applyRefresh`, which MUST be handled as reuse and not as a failed save.
@@ -1251,8 +1281,9 @@ provider advertises no `revocation_endpoint`.
 
 *Never throws on a revocation failure.* A failed revocation MUST NOT propagate: the step catches the
 `TransportException` and any other unchecked exception an overriding `revoke` throws. The first failure of
-a step instance MUST log `TokenSheriffClient-119` at `WARN`; every later failure of the same instance logs
-at `DEBUG` only, through one latch per instance. A `null` removed bundle, metadata or client
+a step instance MUST log `TokenSheriffClient-119` at `WARN`; later failures of the same instance log at `DEBUG`
+only, until a logout has revoked every token it held: the next failure is a new outage and MUST log at `WARN`
+again. A `null` removed bundle, metadata or client
 authentication MUST be refused with a `NullPointerException`.
 
 *Redirect or none.* The step MUST build the end-session redirect only when the metadata advertises an

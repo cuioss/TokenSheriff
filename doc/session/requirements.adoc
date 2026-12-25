@@ -107,7 +107,9 @@ per-subject bound: when the subject already holds its bound of sessions, its exp
 dropped, then its live sessions are ended in creation order — whatever their last access — until the
 new one fits; below its bound nothing of the subject is dropped. It then applies the total
 bound: at the bound, expired sessions are swept once; a store still full of live sessions refuses
-the new session and ends no session of another subject.
+the new session and ends no session of another subject. Finding the expired sessions MUST NOT cost a scan of
+the live ones, because anyone who can start a login could then make every request wait for scans at a full
+store.
 
 The defaults follow
 xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q4:
@@ -156,11 +158,11 @@ re-issue replaced since the resolve, and a snapshot taken under a handle a later
 also when that re-issue kept the record — re-issue nothing: the call returns empty and registers no
 handle. A retired handle resolves no session for any read or write; a snapshot taken under it reads no
 tokens (`tokens`), so a request that carried the previous handle never reads the grant a step-up
-installed beside it. The handle a session's *latest*
-re-issue retired MUST still end that session, through `end` and through the end step of `bindReplacing`,
-and do nothing else: a logout or a login sent with the handle the browser held when a step-up re-issued
-it then ends the stepped-up session instead of leaving it alive. A handle an earlier re-issue retired
-names nothing. An end that has found its session — by the current handle or by the latest retired one —
+installed beside it. A session MUST remember the handles its last
+five re-issues retired, and no more. Each of them MUST still end that session, through `end` and through the
+end step of `bindReplacing`, and do nothing else: a logout or a login sent with the handle the browser held
+when a step-up re-issued it then ends the stepped-up session instead of leaving it alive. A handle retired
+longer ago names nothing. An end that has found its session — by the current handle or by a remembered one —
 MUST end that session whatever re-issues it before the end takes the session's lock. `persist` and `reissue` both refuse a replacement that changes the `iss` or `sub` of a live session
 (xref:#SESSION-1[SESSION-1]).
 
@@ -182,9 +184,9 @@ A login that completes while the browser still presents a session handle MUST en
 it creates the new one (`bindReplacing`). The live session the presented handle names ends with the
 cause `REPLACED_BY_LOGIN` (xref:#SESSION-7[SESSION-7]); the new session is then created as `bind`
 creates it, under the same per-subject and total bounds (xref:#SESSION-1[SESSION-1]), and its handle is
-returned. The handle a session's latest re-issue retired names that session for this end
-(xref:#SESSION-3[SESSION-3]). A presented handle that names no live session — unknown, retired by an
-earlier re-issue, or already ended — ends nothing; an expired session it names is evicted as any lookup
+returned. A handle the session remembers as retired names that session for this end
+(xref:#SESSION-3[SESSION-3]). A presented handle that names no live session — unknown, retired longer ago
+than that, or already ended — ends nothing; an expired session it names is evicted as any lookup
 evicts it, with the cause `EXPIRY`.
 
 The replaced session's tokens MUST be cleared locally through `TokenLifecycleManager.revokeAndClear`, as
@@ -209,11 +211,11 @@ reports one `SessionRefreshOutcome`:
 * `NOT_REFRESHABLE` — the session holds no tokens, its bundle holds no refresh token, the bundle is
   sender-constrained (DPoP), or the session's `iss` is not the issuer of the coordinator's provider
   metadata, so a refresh token is never sent to a provider other than the one that issued the session; also when the engine returned no bundle while the handle still names the
-  session — among others because such a bundle was stored after the coordinator read the session's tokens;
-* `HANDLE_RETIRED` — the handle names no session, but its session lives: the session's latest re-issue,
+  session — among others because another bundle was stored after the coordinator read the session's tokens;
+* `HANDLE_RETIRED` — the handle names no session, but its session lives: one of the session's last five re-issues,
   a completed step-up for one (xref:#SESSION-8[SESSION-8]), retired the handle. It is reported when the
   session is looked up, when its tokens are read, and after the engine returned no bundle;
-* `GONE` — the handle names no live session and no live session's latest re-issue retired it: when the
+* `GONE` — the handle names no live session and no live session remembers it as retired: when the
   session is looked up, when its tokens are read, when the rebuilt record is written, or after the engine
   returned no bundle;
 * `REFRESHED` — the engine returned the refreshed bundle, or the bundle of a newer grant stored while
@@ -222,21 +224,21 @@ reports one `SessionRefreshOutcome`:
 A caller MUST NOT clear the session cookie on `HANDLE_RETIRED`: the request carried the cookie a re-issue
 has replaced, the browser may already hold the new one under the same name, and a clearing `Set-Cookie`
 would remove it. A logged-out and an expired session MUST be reported as `GONE` under every handle they
-had. Only the handle of a session's latest re-issue is known as retired; a handle an earlier re-issue
-retired is reported as `GONE`.
+had. Only the handles of a session's last five re-issues are known as retired
+(xref:#SESSION-3[SESSION-3]); a handle retired longer ago is reported as `GONE`.
 
 A refused refresh is not an outcome: the refusal itself reaches the caller. A DPoP-bound session MUST
 NOT be refreshed by this path, and no token request is made for it: the coordinator does not refresh a
 sender-constrained bundle it reads, and `refreshBearer` declines one on the read whose refresh token it
 would present, so a DPoP bundle stored after the coordinator's read sends no request either.
 
-On success the session record MUST be written as a compare-and-set against the record the session was
-resolved with, under the session's lock and only while the `TokenStore` still holds the returned ID token:
+On success the session record MUST be written in one step with the read of the record the session holds at
+that moment, under the session's lock and only while the `TokenStore` still holds the returned ID token:
 the handle is kept, a session that ended during the refresh is not brought back — the refresh then reports
 `GONE` — and the claims of an ID token the session no longer holds are not written. When another write
 replaced the record since the resolve, the new token's `groups`, and its `sid` when it carries one, are
-applied to the record that write left, its other claims kept, on the same terms and at most three writes
-in all; when every one is superseded, the record keeps the last write that superseded it.
+applied to the record that write left, its other claims kept, on the same terms. No number of other writes
+MUST be able to supersede this one: a group the provider has withdrawn would otherwise stay in the session.
 When the returned bundle carries an ID token other than the one held before — for a newer grant's bundle,
 an ID token this refresh did not carry — its claims are read through
 `IdTokenValidationBridge.validateRefreshedIdToken` and the record is rebuilt: `groups` from the new token,
@@ -259,7 +261,8 @@ unless, under its lock, its handle generation is no longer the one it was resolv
 meanwhile and is kept. A `TokenStore` that cannot be read at that check is no evidence of a change: the
 session is ended and the read's failure is attached to the rethrown failure as suppressed. The
 validation pipeline keeps a claim no mapper maps as the text of its value, so for a signed ID token the
-JSON type of `sid`, `acr` and `amr` MUST be read from the body of the already validated token; an `amr`
+JSON type of `sid`, `acr` and `amr` MUST be read from the body of the already validated token, with the
+published JSON types of the validation module and without validating it again; an `amr`
 already mapped to a list — a JSON array of strings, or the list a configured claim mapper produced — is
 taken as it is, an `amr` a configured claim mapper mapped to a string is read as the JSON array of strings
 or the JSON string its body shows, and a JSON `null` claim is absent. When the body of a signed token
@@ -283,16 +286,17 @@ written onto its record.
 The back-off map MUST be keyed by internal session id and bounded: 5 seconds per entry and at most
 10,000 entries. An entry holds back the grant that was refused, by the SHA-256 digest of its refresh
 token, and not the session: once a step-up has replaced the grant (xref:#SESSION-8[SESSION-8]), the entry
-is dropped at the next call and the new grant is refreshed when it is due. Where a step-up lands inside a
-refresh this is best effort, because the engine does not report which bundle an attempt presented: the new
-grant can be refreshed once more before it is held back, or held back for one interval without having
-been refused. A refresh is started only for a request whose handle is still the session's: the coordinator
+holds nothing back any more, and the new grant is refreshed when it is due. A call made with the replaced grant
+MUST NOT drop an entry of the new one. A caller that joined a refresh in flight records a refusal against the
+grant it read itself, which is then held back for one interval without having been refused. A refresh is started only for a request whose handle is still the session's: the coordinator
 reads the bundle through the handle check of `tokens` (xref:#SESSION-3[SESSION-3]) and answers
-`HANDLE_RETIRED` for a handle a step-up has retired since the request resolved it. A step-up that lands after that read and
-before the engine's own read is not seen; the refresh then acts on the grant the session holds, as the
-next request under the re-issued handle would. At the bound, entries whose back-off has passed are dropped first; a failure that still
-finds the map full is not recorded. A successful refresh, a refused refresh after which no tokens are held,
-and a refresh the engine answers with no bundle MUST remove the session's entry. A session ended on another path MAY keep its entry: nothing
+`HANDLE_RETIRED` for a handle a step-up has retired since the request resolved it. It MUST name the refresh token
+it read to the engine (xref:../client/requirements.adoc#CLIENT-22[CLIENT-22]): the grant of a step-up that lands
+after that read and before the engine's own is left alone, no token request is sent, and the answer is
+`HANDLE_RETIRED` as well. At the bound, entries whose back-off has passed are dropped first; a failure that still
+finds the map full is not recorded. A successful refresh and a refresh the engine answers with no bundle MUST
+remove the entry of the grant they were asked for, and a refused refresh after which no tokens are held the
+session's entry. A session ended on another path MAY keep its entry: nothing
 reads it again, and it is dropped with the other passed entries at the bound. The bound check, the purge and the insert are one step, so concurrent failures cannot take the map past
 its bound.
 
@@ -305,16 +309,36 @@ An RP-initiated logout (`SessionLogout.logout`) MUST end the session first — `
 `LOGOUT` (xref:#SESSION-7[SESSION-7]) — and only then call the engine's `LogoutStep.logout`
 (xref:../client/requirements.adoc#CLIENT-39[CLIENT-39]) on the bundle `end` returned, which revokes the
 refresh token and then the access token, best effort, and builds the end-session redirect when one is
-possible. The handle a session's latest re-issue retired ends that session like its current handle
-(xref:#SESSION-3[SESSION-3]). A handle that names no live session — unknown, retired by an earlier
-re-issue, already ended or expired — and a session
+possible. A handle the session remembers as retired ends that session like its current handle
+(xref:#SESSION-3[SESSION-3]). A handle that names no live session — unknown, retired longer ago than
+that, already ended or expired — and a session
 that held no tokens yield a result with neither redirect nor state, and no revocation is attempted. When `end` throws the `IllegalStateException` of a failed token clear
 (xref:#SESSION-3[SESSION-3]), the exception propagates and `LogoutStep` is not called. The module has no
 revocation path of its own.
 
 A back-channel logout MUST end the sessions the engine's `LogoutSessionSelector` names through `endAll`
 (xref:../client/requirements.adoc#CLIENT-35[CLIENT-35]), each with the cause `BACK_CHANNEL`. It clears
-their tokens locally and revokes nothing: the identity provider has already ended the session.
+their tokens locally and revokes nothing: the identity provider has already ended the session. The answer of
+`endAll` counts the sessions that ended with their tokens cleared; a session whose clear failed has ended, is
+logged as `TokenSheriffSession-101` and MUST NOT be counted.
+
+A selection by `sid` that no session carries, and that also names the subject, MUST end that subject's
+sessions that carry no `sid`: their record cannot tell which provider session they belong to. The subject's
+sessions with another `sid` are kept.
+
+*A logout that crosses a login.* The provider can send the logout while the login it ends has not created its
+session yet. The server-mode binding MUST therefore remember each selection for ten minutes, MUST NOT
+drop one earlier to make room for another, and MUST NOT leave a live session behind for a login that completes
+within that time
+
+* when the login's `sid` is the one the logout named; or
+* when the logout ended the subject's sessions, or the login carries no `sid` and the logout named its
+  subject, and the login's `auth_time` is not later than the logout. A login without `auth_time` cannot be placed before or after the logout and is admitted, because
+  a user who has logged out everywhere must be able to log in again.
+
+Such a login gets a handle that names no session, and its tokens are not stored: it is answered as a login whose
+session was logged out a moment after it. A step-up whose ID token carries the `sid` of a remembered logout
+re-issues nothing, and a session whose refreshed ID token brings such a `sid` ends.
 
 * Source: xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q2, Q5, and its follow-up on the logout step.
 
@@ -465,7 +489,9 @@ of the grant; a bundle that does not carry that ID token is refused.
 The module MUST NOT rely on the consumer's exchange for the tie between the grant and the transaction: it
 compares the ID token's `nonce` with the `nonce` of the transaction's `FlowContext` itself, in constant
 time, and refuses a token without that `nonce` with `ClientProtocolException`. A validated ID token of
-another flow — the session's own login token, for one — is therefore not merged.
+another flow — the session's own login token, for one — is therefore not merged. An ID token with a claim that
+cannot be read into the record is refused with `ClientProtocolException` as well. An `IllegalStateException` of
+`complete` therefore always means that a store of this side failed, never that the provider's answer was refused.
 
 The result MUST be verified through
 `StepUpResultVerifier.verify(challenge, idToken, iss, sub, stepUpStartedAt)` with the session's own `iss`
@@ -475,8 +501,14 @@ does not satisfy the challenge with `ClientProtocolException`. After a refusal, 
 throws, nothing is written, the transaction is used up and the refused tokens are not stored. The exception
 is the only record of a refusal: the module writes no log record for it and counts no event, so a consumer
 that audits refused step-ups does so where it catches the exception. The module revokes nothing: the
-consumer holds the refused grant and may revoke it. The tokens a completed step-up replaces are dropped
-from the store and are not handed to the consumer.
+consumer holds the refused grant and may revoke it.
+
+*The replaced grant is handed to the consumer.* `StepUpCompletion.replaced` MUST carry the bundle a completed
+step-up replaced, read in the step that wrote the new one, and say whether the new grant may belong to the same
+session at the provider: `false` only when the session's `sid` and that of the new ID token are both known and
+differ. The consumer SHOULD revoke the replaced access token, and MUST NOT revoke the replaced refresh token
+while the provider session may be the same: some providers — Keycloak for one — end the whole provider session with
+it, and with that the grant of the step-up (xref:../client/requirements.adoc#CLIENT-22[CLIENT-22]).
 
 *What `max_age` measures.* `begin` measures the age of the authentication the session holds, at the
 instant of the check. `complete` measures a `max_age` above 0 as the age of the new authentication at the
@@ -602,7 +634,8 @@ state of its own. Its cookie carries the session handle and nothing else:
   and a value that is no handle, name no session; nothing is thrown for what a browser sent.
 * *Writes.* `bind` is `SessionBinding.bindReplacing` for a readable cookie and `bind` otherwise, and then
   stores the grant's tokens under the new handle through `storeTokens`, which writes only while that handle
-  names a live session; a session that ended in between yields an empty result. `reissue` is
+  names a live session; a session that ended in between, or that a back-channel logout ended before it was
+  created (xref:#SESSION-6[SESSION-6]), yields an empty result. `reissue` is
   `SessionBinding.reissue(basis, replacement, tokens)`: the compare-and-set on record and handle generation
   and the write of the tokens, in one step under the session's lock (xref:#SESSION-3[SESSION-3]). When a
   token write throws, the session, which no cookie reaches yet, is ended — its end is published with the
@@ -683,7 +716,8 @@ claim the session does not hold is left out.
 `TokenValidator.getRawClaims` on a token the engine's `IdTokenValidationBridge` validated at that moment
 (`SessionInfoClaimSource.validated`): an array stays an array, a number a number, a boolean a boolean and
 an object an object. The view parses no token and caches no claim. When the session holds no ID token, or
-its token does not validate — it has expired, for one — the view discloses no claim of it and still
+its token does not validate — it has expired, for one — or its `iss` and `sub` are not those of the session,
+the view discloses no claim of it and still
 answers `200`: the session is live, and the view is also the logged-in sentinel.
 
 *An expired ID token is validated once.* The view is polled, and a session commonly outlives its ID token.

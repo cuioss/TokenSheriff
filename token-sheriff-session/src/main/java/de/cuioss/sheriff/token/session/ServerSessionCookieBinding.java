@@ -168,7 +168,9 @@ public final class ServerSessionCookieBinding implements SessionCookieBinding {
     @Override
     public Optional<BoundSession> reissue(ResolvedSession basis, SessionRecord replacement, StoredToken tokens) {
         Objects.requireNonNull(tokens, "tokens must not be null");
-        return sessionBinding.reissue(basis, replacement, tokens).flatMap(this::boundAt);
+        return sessionBinding.reissue(basis, replacement, tokens).flatMap(reissued -> boundAt(reissued.handle())
+                .map(bound -> new BoundSession(bound.session(), bound.setCookieHeaders(),
+                        reissued.replacedTokens())));
     }
 
     @Override

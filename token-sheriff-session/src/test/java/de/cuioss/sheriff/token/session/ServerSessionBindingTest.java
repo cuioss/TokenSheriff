@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySession;
 import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector.BySubject;
+import de.cuioss.sheriff.token.session.internal.SessionEntry;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.lang.ref.WeakReference;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -93,6 +95,16 @@ class ServerSessionBindingTest {
         return sessionRecord(ISS, sub, sid);
     }
 
+    /** Re-issues the session {@code handle} names {@code times} times, keeping its record. */
+    static SessionHandle reissued(ServerSessionBinding binding, SessionHandle handle, int times) {
+        SessionHandle current = handle;
+        for (int reissue = 0;reissue < times;reissue++) {
+            ResolvedSession basis = binding.resolve(current).orElseThrow();
+            current = binding.reissue(basis, basis.sessionRecord()).orElseThrow();
+        }
+        return current;
+    }
+
     static StoredToken token(String accessToken) {
         return new StoredToken(accessToken, "refresh-" + accessToken, null, null, null, null);
     }
@@ -103,9 +115,9 @@ class ServerSessionBindingTest {
         final Set<String> storedIds = ConcurrentHashMap.newKeySet();
 
         @Override
-        public void store(String sessionId, StoredToken token) {
+        public Optional<StoredToken> store(String sessionId, StoredToken token) {
             storedIds.add(sessionId);
-            super.store(sessionId, token);
+            return super.store(sessionId, token);
         }
 
         long heldCount() {
@@ -673,7 +685,7 @@ class ServerSessionBindingTest {
                     new TokenLifecycleManager(failingStore, new RefreshScheduler()), CLOCK);
             SessionHandle handle = binding.bind(sessionRecord("sub1", "sid1"));
 
-            assertEquals(1, binding.endAll(new BySession(ISS, "sid1")));
+            assertEquals(0, binding.endAll(new BySession(ISS, "sid1")), "ended, but not cleanly");
             assertTrue(binding.resolve(handle).isEmpty());
             LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffSession-101");
         }
@@ -792,29 +804,27 @@ class ServerSessionBindingTest {
         }
 
         @Test
-        @DisplayName("Should end a session by the handle its latest re-issue retired, and by no earlier one")
-        void shouldEndByTheLatestRetiredHandleOnly() {
+        @DisplayName("Should end a session by a handle one of its last re-issues retired, and by no earlier one")
+        void shouldEndByARememberedRetiredHandleOnly() {
             ServerSessionBinding binding = bindingOn(CLOCK);
             SessionHandle first = binding.bind(sessionRecord("sub1", null));
             binding.storeTokens(first, token("at1"));
-            SessionHandle second = binding.reissue(binding.resolve(first).orElseThrow(),
-                    sessionRecord("sub1", null)).orElseThrow();
-            SessionHandle third = binding.reissue(binding.resolve(second).orElseThrow(),
-                    sessionRecord("sub1", null)).orElseThrow();
+            SessionHandle second = reissued(binding, first, 1);
+            SessionHandle current = reissued(binding, second, SessionEntry.REMEMBERED_RETIRED_HANDLES);
 
             Optional<StoredToken> underTheEarlierOne = binding.end(first);
-            boolean livesOn = binding.resolve(third).isPresent();
+            boolean livesOn = binding.resolve(current).isPresent();
             boolean retiredHandleReads = binding.resolve(second).isPresent() || binding.recordAccess(second)
                     || binding.storeTokens(second, token("at-forged"));
-            Optional<StoredToken> underTheLatestRetired = binding.end(second);
+            Optional<StoredToken> underTheOldestRemembered = binding.end(second);
 
             assertAll("a retired handle ends, and does nothing else",
-                    () -> assertTrue(underTheEarlierOne.isEmpty(), "a handle two re-issues back names nothing"),
+                    () -> assertTrue(underTheEarlierOne.isEmpty(), "a handle past the bound names nothing"),
                     () -> assertTrue(livesOn, "and the session lived on"),
-                    () -> assertFalse(retiredHandleReads, "the latest retired handle resolves and writes nothing"),
-                    () -> assertEquals("at1", underTheLatestRetired.orElseThrow().accessToken(),
+                    () -> assertFalse(retiredHandleReads, "a retired handle resolves and writes nothing"),
+                    () -> assertEquals("at1", underTheOldestRemembered.orElseThrow().accessToken(),
                             "but it ends the session and hands its tokens to the logout"),
-                    () -> assertTrue(binding.resolve(third).isEmpty()),
+                    () -> assertTrue(binding.resolve(current).isEmpty()),
                     () -> assertEquals(0, tokenStore.heldCount()),
                     () -> assertTrue(binding.end(second).isEmpty(), "an ended session is ended once"));
         }
@@ -856,6 +866,23 @@ class ServerSessionBindingTest {
             LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
                     "Configured session total 10001 across the session bindings sharing one token lifecycle "
                             + "manager exceeds the 10000 rotation families");
+        }
+
+        @Test
+        @DisplayName("Should count a binding only while it is in use")
+        void shouldNotCountADiscardedBinding() {
+            int cap = ServerSessionBinding.ROTATION_FAMILY_CAP;
+            WeakReference<ServerSessionBinding> discarded = new WeakReference<>(binding(cap, 10));
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                while (discarded.get() != null) {
+                    System.gc();
+                    Thread.onSpinWait();
+                }
+            });
+
+            binding(cap, 10);
+
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "TokenSheriffSession-100");
         }
 
         @Test

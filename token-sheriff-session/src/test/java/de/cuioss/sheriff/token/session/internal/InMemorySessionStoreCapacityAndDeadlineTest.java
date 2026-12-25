@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.session.internal;
 
+import de.cuioss.sheriff.token.session.SessionCapacityExceededException;
 import de.cuioss.sheriff.token.session.SessionConfiguration;
 import de.cuioss.sheriff.token.session.SessionEndCause;
 import de.cuioss.sheriff.token.session.SessionHandle;
@@ -41,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("InMemorySessionStore capacity handling and deadlines at the end of the time line")
 class InMemorySessionStoreCapacityAndDeadlineTest {
 
+    private static final Instant T0 = Instant.parse("2026-07-23T10:00:00Z");
     private static final String ISS = "https://issuer.example.com";
 
     private final SecureRandom random = new SecureRandom();
@@ -60,6 +62,31 @@ class InMemorySessionStoreCapacityAndDeadlineTest {
 
     private static SessionRecord sessionRecord(String sub) {
         return SessionRecord.builder().iss(ISS).sub(sub).sid(null).amr(List.of("pwd")).groups(List.of()).build();
+    }
+
+    @Test
+    @DisplayName("Should not examine every session for each login a full store refuses")
+    void shouldRefuseAtAFullStoreWithoutAScan() {
+        int bound = 100_000;
+        InMemorySessionStore store = newStore(Duration.ofHours(1), Duration.ofMinutes(10), bound, 1);
+        for (int index = 0;index < bound;index++) {
+            store.create("s" + index, sessionRecord("sub" + index), SessionHandle.generate(random), T0);
+        }
+        SessionRecord oneTooMany = sessionRecord("one-too-many");
+        SessionHandle handle = SessionHandle.generate(random);
+
+        // A scan per refusal examines 2,000,000,000 entries here
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            for (int attempt = 0;attempt < 20_000;attempt++) {
+                assertThrows(SessionCapacityExceededException.class,
+                        () -> store.create("refused", oneTooMany, handle, T0));
+            }
+        });
+        store.create("admitted", oneTooMany, handle, T0.plus(Duration.ofMinutes(10)));
+
+        assertAll("an expired session still makes room",
+                () -> assertEquals(1, store.size(), "every session had expired"),
+                () -> assertEquals(bound, ended.size()));
     }
 
     @Nested

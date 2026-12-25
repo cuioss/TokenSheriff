@@ -403,7 +403,7 @@ class ServerSessionCookieBindingTest {
         void shouldEndSessionWhenTokenWriteFails() {
             RecordingTokenStore failing = new RecordingTokenStore() {
                 @Override
-                public void store(String sessionId, StoredToken token) {
+                public Optional<StoredToken> store(String sessionId, StoredToken token) {
                     throw new IllegalStateException("store failure");
                 }
             };

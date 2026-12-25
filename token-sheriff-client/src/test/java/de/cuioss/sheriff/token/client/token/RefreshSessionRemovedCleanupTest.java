@@ -169,7 +169,8 @@ class RefreshSessionRemovedCleanupTest extends RefreshDispositionTestSupport {
         assertAll(
                 () -> assertTrue(refreshed.isEmpty(), "a terminated session yields no refreshed bundle"),
                 () -> assertTrue(revocationClient.revoked(successor), "the successor revocation ran before the clear"));
-        assertCleanupFailureLoggedSafely(readFailure);
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, TokenLifecycleManager.class);
+        assertFailureLoggedSafely(TestLogLevel.DEBUG, readFailure);
     }
 
     @Test
@@ -210,19 +211,24 @@ class RefreshSessionRemovedCleanupTest extends RefreshDispositionTestSupport {
         }
     }
 
-    /**
-     * One DEBUG record names the class of {@code failure}; no record carries its message, the throwable
-     * itself, the raw session id or a token.
-     */
+    /** One WARN record names the class of {@code failure}: a live refresh token may be left behind. */
     private void assertCleanupFailureLoggedSafely(RuntimeException failure) {
-        LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG, failure.getClass().getName());
+        assertWarn("TokenSheriffClient-120");
+        assertFailureLoggedSafely(TestLogLevel.WARN, failure);
+    }
+
+    /**
+     * A record at {@code level} names the class of {@code failure}; no record carries its message, the
+     * throwable itself, the raw session id or a token.
+     */
+    private void assertFailureLoggedSafely(TestLogLevel level, RuntimeException failure) {
+        LogAsserts.assertLogMessagePresentContaining(level, failure.getClass().getName());
         assertAll(
                 () -> assertNotLogged(secret, "the exception message is never logged"),
                 () -> assertNotLogged(session, "the session id is logged masked only"),
                 () -> assertTrue(TestLoggerFactory.getTestHandler().getRecords().stream()
                                 .noneMatch(logRecord -> logRecord.getThrown() == failure),
                         "the throwable is not attached to any record"));
-        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, TokenLifecycleManager.class);
         assertNoTokenLogged();
     }
 

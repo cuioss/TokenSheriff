@@ -216,12 +216,31 @@ class InMemorySessionStoreTest {
         }
 
         @Test
+        @DisplayName("Should end a session whose changed record names a provider session logged out just before")
+        void shouldEndOnAChangeIntoALoggedOutProviderSession() {
+            InMemorySessionStore store = unbounded();
+            create(store, "s1", sessionRecord("sub1", null), T0);
+            create(store, "s2", sessionRecord("sub2", null), T0);
+            store.endAll(new BySession(ISS, "sid1"), T0);
+
+            boolean loggedOut = store.update("s1", _ -> sessionRecord("sub1", "sid1"), T0);
+            boolean other = store.update("s2", _ -> sessionRecord("sub2", "sid2"), T0);
+
+            assertAll("only the provider session that ended",
+                    () -> assertFalse(loggedOut, "the logged-out provider session is not resumed"),
+                    () -> assertFalse(store.isHeld("s1")),
+                    () -> assertTrue(other),
+                    () -> assertTrue(store.isHeld("s2")));
+        }
+
+        @Test
         @DisplayName("Should reject a missing argument")
         void shouldRejectMissingArguments() {
             InMemorySessionStore store = unbounded();
             SessionRecord sessionRecord = sessionRecord("sub1", null);
             SessionHandle handle = SessionHandle.generate(random);
             SessionConfiguration configuration = SessionConfiguration.defaults();
+            BySession logout = new BySession(ISS, "sid1");
 
             assertAll("null arguments",
                     () -> assertThrows(NullPointerException.class, () -> new InMemorySessionStore(null, listener)),
@@ -244,7 +263,9 @@ class InMemorySessionStoreTest {
                             () -> store.reissue("s1", sessionRecord, FIRST_GENERATION, sessionRecord, handle, null)),
                     () -> assertThrows(NullPointerException.class, () -> store.end(null, SessionEndCause.LOGOUT)),
                     () -> assertThrows(NullPointerException.class, () -> store.end("s1", null)),
-                    () -> assertThrows(NullPointerException.class, () -> store.endAll(null)),
+                    () -> assertThrows(NullPointerException.class, () -> store.endAll(null, T0)),
+                    () -> assertThrows(NullPointerException.class,
+                            () -> store.endAll(logout, null)),
                     () -> assertThrows(NullPointerException.class, () -> store.sweep(null)),
                     () -> assertThrows(NullPointerException.class, () -> store.isHeld(null)));
             assertEquals(0, store.size(), "no rejected call stored anything");
@@ -294,7 +315,7 @@ class InMemorySessionStoreTest {
             SessionHandle unrelated = create(store, "s3", sessionRecord("sub3", "sid-b"), T0);
             SessionHandle foreign = create(store, "s4", sessionRecord(OTHER_ISS, "sub4", "sid-a"), T0);
 
-            int ended = store.endAll(new BySession(ISS, "sid-a"));
+            int ended = store.endAll(new BySession(ISS, "sid-a"), T0);
 
             assertAll("BySession logout",
                     () -> assertEquals(2, ended),
@@ -302,7 +323,7 @@ class InMemorySessionStoreTest {
                     () -> assertTrue(store.resolve(second, T0).isEmpty()),
                     () -> assertTrue(store.resolve(unrelated, T0).isPresent(), "another sid is untouched"),
                     () -> assertTrue(store.resolve(foreign, T0).isPresent(), "the same sid of another issuer is untouched"),
-                    () -> assertEquals(0, store.endAll(new BySession(ISS, "sid-a")), "the index was cleaned"),
+                    () -> assertEquals(0, store.endAll(new BySession(ISS, "sid-a"), T0), "the index was cleaned"),
                     () -> assertEquals(List.of(new Report("s1", SessionEndCause.BACK_CHANNEL),
                             new Report("s2", SessionEndCause.BACK_CHANNEL)), listener.sortedReports()));
         }
@@ -315,7 +336,7 @@ class InMemorySessionStoreTest {
             create(store, "s2", sessionRecord("user-x", null), T0);
             SessionHandle unrelated = create(store, "s3", sessionRecord("user-y", null), T0);
 
-            int ended = store.endAll(new BySubject(ISS, "user-x"));
+            int ended = store.endAll(new BySubject(ISS, "user-x"), T0);
 
             assertAll("BySubject logout",
                     () -> assertEquals(2, ended),
@@ -334,7 +355,7 @@ class InMemorySessionStoreTest {
 
             assertAll("no sid",
                     () -> assertEquals(List.of("s1"), idsOf(store.findBySubject(ISS, "sub1"))),
-                    () -> assertEquals(0, store.endAll(new BySession(ISS, "sub1"))),
+                    () -> assertEquals(0, store.endAll(new BySession(ISS, "sub1"), T0)),
                     () -> assertEquals(1, store.size()));
         }
 
@@ -348,7 +369,7 @@ class InMemorySessionStoreTest {
             assertTrue(store.reissue("s1", created, FIRST_GENERATION, sessionRecord("sub1", "new-sid"), reissued, T0),
                     "precondition");
 
-            int endedByStaleKey = store.endAll(new BySession(ISS, "old-sid"));
+            int endedByStaleKey = store.endAll(new BySession(ISS, "old-sid"), T0);
 
             assertAll("re-indexed by sid",
                     () -> assertEquals(0, endedByStaleKey, "the previous sid no longer reaches the session"),
@@ -580,7 +601,7 @@ class InMemorySessionStoreTest {
             InMemorySessionStore store = unbounded();
             SessionRecord created = sessionRecord("sub1", "sid1");
             create(store, "s1", created, T0);
-            store.endAll(new BySession(ISS, "sid1"));
+            store.endAll(new BySession(ISS, "sid1"), T0);
             SessionHandle reissued = SessionHandle.generate(random);
 
             boolean result = store.reissue("s1", created, FIRST_GENERATION, created, reissued, T0);
@@ -614,8 +635,8 @@ class InMemorySessionStoreTest {
 
         static Stream<Arguments> endPaths() {
             Consumer<InMemorySessionStore> byEnd = store -> store.end("s1", SessionEndCause.LOGOUT);
-            Consumer<InMemorySessionStore> bySid = store -> store.endAll(new BySession(ISS, "sid1"));
-            Consumer<InMemorySessionStore> bySub = store -> store.endAll(new BySubject(ISS, "sub1"));
+            Consumer<InMemorySessionStore> bySid = store -> store.endAll(new BySession(ISS, "sid1"), T0);
+            Consumer<InMemorySessionStore> bySub = store -> store.endAll(new BySubject(ISS, "sub1"), T0);
             Consumer<InMemorySessionStore> bySweep = store -> store.sweep(EXPIRY);
             return Stream.of(Arguments.of("end", byEnd, SessionEndCause.LOGOUT),
                     Arguments.of("endAll by sid", bySid, SessionEndCause.BACK_CHANNEL),
@@ -791,9 +812,9 @@ class InMemorySessionStoreTest {
             store.end("by-end", SessionEndCause.LOGOUT);
             store.end("by-end", SessionEndCause.LOGOUT);
             create(store, "by-sid", sessionRecord("sub2", "sid2"), LATER);
-            store.endAll(new BySession(ISS, "sid2"));
+            store.endAll(new BySession(ISS, "sid2"), T0);
             create(store, "by-sub", sessionRecord("sub3", null), LATER);
-            store.endAll(new BySubject(ISS, "sub3"));
+            store.endAll(new BySubject(ISS, "sub3"), T0);
             SessionHandle lazy = create(store, "lazy", sessionRecord("sub4", null), T0);
             store.resolve(lazy, EXPIRY);
             create(store, "swept", sessionRecord("sub5", null), T0);
@@ -822,7 +843,7 @@ class InMemorySessionStoreTest {
             create(store, "by-end", sessionRecord("sub1", null), LATER);
             store.end("by-end", SessionEndCause.LOGOUT);
             create(store, "by-sid", sessionRecord("sub2", "sid2"), LATER);
-            store.endAll(new BySession(ISS, "sid2"));
+            store.endAll(new BySession(ISS, "sid2"), T0);
             SessionHandle lazy = create(store, "lazy", sessionRecord("sub3", null), T0);
             store.resolve(lazy, EXPIRY);
             create(store, "swept", sessionRecord("sub4", null), T0);
@@ -861,8 +882,8 @@ class InMemorySessionStoreTest {
             InMemorySessionStore store = unbounded();
 
             store.end("unknown", SessionEndCause.LOGOUT);
-            store.endAll(new BySession(ISS, "unknown"));
-            store.endAll(new BySubject(ISS, "unknown"));
+            store.endAll(new BySession(ISS, "unknown"), T0);
+            store.endAll(new BySubject(ISS, "unknown"), T0);
             store.sweep(EXPIRY);
 
             assertEquals(List.of(), listener.ended());

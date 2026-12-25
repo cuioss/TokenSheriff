@@ -61,9 +61,12 @@ import java.util.Optional;
  * transactions may: a further start of that owner is refused until one of them is stored or released. An
  * owner therefore occupies at most twice the per-owner bound of the total.
  * <p>
- * <strong>Time does not run backwards.</strong> Every operation is evaluated at the latest instant any
- * operation has presented. A transaction stored with an instant its caller read before another caller's is
- * therefore not older than the transactions stored before it, and the transactions lie in order of expiry.
+ * <strong>Time does not run backwards, but a clock is corrected.</strong> Every operation is evaluated at the
+ * latest instant any operation has presented. A transaction stored with an instant its caller read before
+ * another caller's is therefore not older than the transactions stored before it, and the transactions lie in
+ * order of expiry. An instant more than one lifetime before the latest is no late caller: the clock had run
+ * ahead and was set right. The store then goes on from that instant, and every transaction it holds expires one
+ * lifetime after it at the latest.
  * <p>
  * The key is the {@code state} of the step-up's authorization request. The map is keyed by its SHA-256
  * digest, so a lookup never compares a presented value with a stored one byte by byte.
@@ -93,7 +96,7 @@ public final class StepUpTransactionStore<T> {
     /** How many of the reserved slots each owner holds; an owner without one has no entry. */
     private final Map<Object, Integer> reservedByOwner = new HashMap<>();
 
-    /** The latest instant an operation has presented. */
+    /** The instant the store has reached; see {@link #advanceTo}. */
     private Instant latest = Instant.MIN;
 
     /**
@@ -262,11 +265,18 @@ public final class StepUpTransactionStore<T> {
         reservedByOwner.computeIfPresent(owner, (_, held) -> held == 1 ? null : held - 1);
     }
 
-    /** @return the latest instant any operation has presented, {@code now} included */
+    /**
+     * @return the latest instant any operation has presented, {@code now} included; {@code now} itself when the
+     *         clock was set back by more than one lifetime
+     */
     private Instant advanceTo(Instant now) {
         Objects.requireNonNull(now, "now must not be null");
         if (now.isAfter(latest)) {
             latest = now;
+        } else if (latest.isAfter(deadline(now))) {
+            latest = now;
+            Instant latestDeadline = deadline(now);
+            transactions.replaceAll((_, entry) -> entry.expiringBy(latestDeadline));
         }
         return latest;
     }
@@ -282,5 +292,9 @@ public final class StepUpTransactionStore<T> {
     }
 
     private record Entry<T>(Object owner, long sessionReference, T transaction, Instant expiresAt) {
+
+        Entry<T> expiringBy(Instant deadline) {
+            return expiresAt.isAfter(deadline) ? new Entry<>(owner, sessionReference, transaction, deadline) : this;
+        }
     }
 }
