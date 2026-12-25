@@ -76,58 +76,31 @@ import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.WAR
  * <p>
  * CDI injection usage example:
  * <pre>{@code
- * @RequestScoped
  * @Path("/api")
  * public class MyResource {
  *
  *     @Inject
  *     @BearerToken(requiredScopes = {"read", "write"})
- *     BearerTokenResult tokenResult;
+ *     Provider<BearerTokenResult> bearerToken;
  *
  *     @GET
  *     public Response getData() {
- *         if (tokenResult.isNotSuccessfullyAuthorized()) {
- *             return tokenResult.createErrorResponse();
+ *         BearerTokenResult result = bearerToken.get();
+ *         if (result.isNotSuccessfullyAuthorized()) {
+ *             return result.createErrorResponse();
  *         }
- *         AccessTokenContent token = tokenResult.getAccessTokenContent()
+ *         AccessTokenContent token = result.getAccessTokenContent()
  *                 .orElseThrow(() -> new IllegalStateException("Token content missing after successful authorization"));
- *         // Use validated token - getSubject() returns Optional&lt;String&gt;
+ *         // Use validated token
  *         return Response.ok(token.getSubject().orElse("unknown")).build();
  *     }
  * }
  * }</pre>
  * <p>
- * <strong>Important:</strong> For Application-Scoped beans, use {@link jakarta.inject.Provider} since
- * BearerTokenResult is RequestScoped. The preferred way is for the containing class to be RequestScoped
- * as well, then you can use constructor injection:
- * <pre>{@code
- * @RequestScoped
- * public class MyService {
- *     private final BearerTokenResult tokenResult;
- *
- *     @Inject
- *     public MyService(@BearerToken(requiredRoles = {"admin"}) BearerTokenResult tokenResult) {
- *         this.tokenResult = tokenResult;
- *     }
- * }
- * }</pre>
- * <p>
- * For direct service usage, use the CDI producer method with annotations:
- * <pre>{@code
- * @Inject
- * @BearerToken(requiredScopes = {"read"}, requiredRoles = {"user"})
- * BearerTokenResult tokenResult;
- *
- * public Response someMethod() {
- *     if (tokenResult.isNotSuccessfullyAuthorized()) {
- *         return tokenResult.createErrorResponse();
- *     }
- *     AccessTokenContent content = tokenResult.getAccessTokenContent()
- *             .orElseThrow(() -> new IllegalStateException("Token content missing after successful authorization"));
- *     // Use validated token
- *     return Response.ok().build();
- * }
- * }</pre>
+ * <strong>Important:</strong> The produced result is {@code @Dependent} and holds the outcome of one request.
+ * Inject {@link jakarta.inject.Provider} and call {@code get()} once per request. A direct injection of
+ * {@link BearerTokenResult} fails the deployment unless the bean is {@code @RequestScoped}, because any other bean
+ * may keep the result of its first caller for later callers. {@link BearerToken} gives the details.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -365,27 +338,28 @@ public class BearerTokenProducer {
      * {@code Authorization} header, with the cookie as fallback when {@code sheriff.token.token.header}
      * is {@code Cookie}) and validates it using the configured TokenValidator.
      * <p>
-     * The producer method is @Dependent scoped, which means it will be created fresh
-     * for each injection point. Unlike the AccessTokenContent producer, this method
-     * always returns a valid BearerTokenResult object containing detailed information
-     * about the validation outcome.
+     * The producer method is {@code @Dependent}: a directly injected result is computed once and lives as long as
+     * the bean that holds it. Inject {@link jakarta.inject.Provider} instead, whose {@code get()} validates the
+     * current request; {@link BearerToken} gives the details. The method always returns a {@link BearerTokenResult}
+     * that describes the validation outcome.
      * <p>
      * Usage example:
      * <pre>{@code
      * @Inject
      * @BearerToken(requiredScopes = {"read", "write"})
-     * BearerTokenResult tokenResult;
+     * Provider<BearerTokenResult> bearerToken;
      *
      * public void someMethod() {
-     *     switch (tokenResult.getStatus()) {
+     *     BearerTokenResult result = bearerToken.get();
+     *     switch (result.getStatus()) {
      *         case FULLY_VERIFIED:
-     *             AccessTokenContent token = tokenResult.getAccessTokenContent().get();
+     *             AccessTokenContent token = result.getAccessTokenContent().get();
      *             // Use validated token
      *             break;
      *         case PARSING_ERROR:
      *             // Handle parsing errors with detailed information
-     *             EventType eventType = tokenResult.getEventType().get();
-     *             String message = tokenResult.getMessage().get();
+     *             EventType eventType = result.getErrorEventType().get();
+     *             String message = result.getErrorMessage().get();
      *             break;
      *         default:
      *             // Handle other validation failures

@@ -158,19 +158,25 @@ public Response getRestrictedData() {
 }
 ----
 
-When you need access to the validated token content, use parameter injection:
+When you need access to the validated token content, inject a `Provider<BearerTokenResult>` with `@BearerToken` instead of using `@BearerAuth`:
 
 [source,java]
 ----
 @Path("/api/instance")
-@RequestScoped
 public class InstanceEndpoint {
+
+    @Inject
+    @BearerToken(requiredScopes = {"read"})
+    Provider<BearerTokenResult> bearerToken;
 
     @GET
     @Path("/data")
-    @BearerAuth(requiredScopes = {"read"})
-    public Response getData(@BearerToken BearerTokenResult tokenResult) {
-        AccessTokenContent token = tokenResult.getAccessTokenContent()
+    public Response getData() {
+        BearerTokenResult result = bearerToken.get();
+        if (result.isNotSuccessfullyAuthorized()) {
+            return result.createErrorResponse();
+        }
+        AccessTokenContent token = result.getAccessTokenContent()
                 .orElseThrow(() -> new IllegalStateException("Token content missing after successful authorization"));
         // Token-Sheriff-specific API with richer types
         String userId = token.getSubject().orElse("unknown");
@@ -180,6 +186,12 @@ public class InstanceEndpoint {
     }
 }
 ----
+
+Three rules apply to this injection:
+
+* Call `get()` once per request and keep the result in a local variable. Each call validates the request again, and with DPoP a second validation of the same proof is refused as a replay. For the same reason, do not combine it with `@BearerAuth` on one method.
+* Do not inject `BearerTokenResult` itself. A resource class without a scope annotation is a singleton, so it would keep the result of its first caller for every later caller, also for one without a token. The build fails for such an injection unless the bean is `@RequestScoped`.
+* `@BearerToken` has no effect on a parameter of a resource method, because CDI does not inject such a parameter.
 
 For more examples and detailed usage, see the xref:doc/README.adoc[Quarkus Extension Documentation].
 
