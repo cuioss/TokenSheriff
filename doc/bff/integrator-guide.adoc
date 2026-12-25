@@ -174,7 +174,7 @@ tokens of a login, and it accepts the tokens of a configured issuer only:
   does not, when the ID token carries it as well. `expected-token-type` is no way out here, because it applies to the
   ID token of the login too.
 * *Name the client.* `expected-client-id` has to hold the client id of the BFF client. It refuses a token that carries
-  neither `azp` nor `client_id`. Keycloak always sends `azp`; a provider may leave both out of an ID token that is for one
+  neither `azp` nor `client_id`. Keycloak sends `azp`; a provider may leave both out of an ID token that is for one
   client only, and then every login is refused. Leave the line out for such a provider: the ID token stays tied to your
   client by its audience.
 
