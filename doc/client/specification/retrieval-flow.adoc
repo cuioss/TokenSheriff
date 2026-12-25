@@ -199,6 +199,8 @@ overrides only the four-argument `requestToken` is not reached by a resource-bea
 
 *Refusal.* An `invalid_target` error from the token endpoint or the PAR endpoint, in a JSON body with a `4xx` status, is
 raised as `InvalidTargetException` and never retried (xref:token-handling.adoc#_refresh_refusal_classification[Token handling § Refresh-refusal classification]).
+The answer must carry the media type `application/json`: without it no error code is read, and the refusal is a plain
+`TransportException`.
 The engine performs no client-side audience check of the returned access token against the requested
 resources — the resource server owns that check — and keeps no per-resource token cache.
 

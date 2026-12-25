@@ -31,6 +31,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -180,18 +181,34 @@ class SessionGateRaceTest {
         assertEquals(List.of(List.of(), List.of()), admissions.stream().map(Admission::setCookieHeaders).toList());
     }
 
-    @Test
-    @DisplayName("admits a request with the current handle that waited for one whose handle is retired and unknown")
-    void shouldNotShareGoneAcrossHandles() throws Exception {
-        String retired = fixture.login();
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = SessionRefreshOutcome.class, names = {"GONE", "HANDLE_RETIRED"})
+    @DisplayName("decides for itself when the request it waited for had a replaced handle: refreshes the current grant, then admits")
+    void shouldDecideAgainAfterWaitingForAnotherHandle(SessionRefreshOutcome ofReplacedHandle) throws Exception {
+        String replaced = fixture.login();
+        AtomicInteger asked = new AtomicInteger();
+        Iterator<SessionRefreshOutcome> outcomes = List.of(ofReplacedHandle, SessionRefreshOutcome.REFRESHED).iterator();
 
-        List<Admission> admissions = overlapping(retired, () -> reissued(reissued(retired)), new AtomicInteger(),
-                () -> SessionRefreshOutcome.GONE);
+        List<Admission> admissions = overlapping(replaced, () -> reissued(reissued(replaced)), asked, outcomes::next);
 
+        assertEquals(2, asked.get(), "the outcome for the replaced handle says nothing about the current grant");
         assertEquals(List.of(false, true), admissions.stream().map(Admission::isAdmitted).sorted().toList(),
                 "the session lives under the handle of the second request");
         assertTrue(admissions.stream().filter(Admission::isAdmitted)
                 .allMatch(admission -> admission.setCookieHeaders().isEmpty()));
+    }
+
+    @Test
+    @DisplayName("sends no second token request when the request it waited for refreshed under a replaced handle")
+    void shouldNotRefreshAgainAfterARefreshUnderAnotherHandle() throws Exception {
+        String replaced = fixture.login();
+        AtomicInteger asked = new AtomicInteger();
+
+        List<Admission> admissions = overlapping(replaced, () -> reissued(replaced), asked,
+                () -> SessionRefreshOutcome.REFRESHED);
+
+        assertEquals(1, asked.get());
+        assertEquals(List.of(false, true), admissions.stream().map(Admission::isAdmitted).sorted().toList());
     }
 
     private String reissued(String cookie) {

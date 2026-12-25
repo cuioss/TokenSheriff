@@ -128,13 +128,19 @@ final class SessionGate {
         // One request of a session at a time decides about a refresh: a second one waits for it and goes on
         // with what it did, so that overlapping requests send one token request, not one each. When the
         // handle of the first names no session any more, the cookie of a second one with the same handle is
-        // cleared as well; a request with another handle of the session finds out for itself.
+        // cleared as well.
         Decision mine = new Decision(handle.get(), new CompletableFuture<>());
         Decision other = deciding.putIfAbsent(reference, mine);
         if (other != null) {
             boolean otherIsGone = other.gone().join();
-            return otherIsGone && other.handle().equals(mine.handle()) ? sessionGone()
-                    : admitted(cookieHeader, reference);
+            if (!other.handle().equals(mine.handle())) {
+                // A step-up replaced one of the two handles. What was found for the other one says nothing
+                // about this request's grant, which can be due itself: decided from the start. A token
+                // request the other one sent counts, by the instant the side table keeps. A handle that is
+                // replaced already does not come this far, so only requests under way at the step-up repeat it.
+                return admit(cookieHeader);
+            }
+            return otherIsGone ? sessionGone() : admitted(cookieHeader, reference);
         }
         boolean gone = false;
         try {
