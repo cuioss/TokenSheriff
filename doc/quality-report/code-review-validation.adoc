@@ -744,8 +744,6 @@ Probe: escape and other control characters from a broken status line, and a comp
 
 Related: with cleartext HTTP allowed, `getHttpHandler(String)` logs the advertised `jwks_uri` in full, although the loader takes care elsewhere to keep that URI out of the log (`HttpJwksLoader.java:696-699`).
 
-cui-http logs the same raw text itself (HTTP-114 and HTTP-200), so the text also has to be cleaned there.
-
 *Recommendation:* Use `ErrorTextSanitizer` at all three places. The guard test change in xref:#VS-2[VS-2] would have found the first two.
 
 [#VS-11]
