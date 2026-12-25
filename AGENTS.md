@@ -338,7 +338,8 @@ its broad catch is deliberate, and these are all the forms the tree holds:
   `Exception`.
 - **A library that signals unreadable input with unchecked exceptions outside its contract.**
   `TokenEndpointClient` catches what DSL-JSON throws at its two JSON-reading sites and folds it into
-  the `IOException` its callers already handle.
+  the `IOException` its callers already handle. `PemKeyPairLoader` catches what a key factory of a registered
+  security provider throws for a block it cannot read, and refuses the block with its own exception.
 - **A boundary that must not propagate an exception of an open unchecked set.**
   `TokenValidatorHealthCheck` catches `RuntimeException` and reports a liveness probe whose failure
   sources (CDI resolution, configuration access) are an open set of unchecked exceptions as a fixed

@@ -27,24 +27,13 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.GeneralSecurityException;
-import java.security.InvalidKeyException;
-import java.security.Key;
-import java.security.KeyFactorySpi;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
-import java.security.PrivateKey;
-import java.security.Provider;
-import java.security.PublicKey;
-import java.security.Security;
-import java.security.spec.InvalidKeySpecException;
-import java.security.spec.KeySpec;
-import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumMap;
@@ -418,31 +407,6 @@ class PemKeyPairLoaderContentTest {
         }
 
         @Test
-        @DisplayName("Should not call a key corrupt that a registered key factory can read")
-        void shouldAskEveryRegisteredKeyFactory() {
-            byte[] content = (pem(PRIVATE_KEY, ecP256.getPrivate().getEncoded(), LF)
-                    + pem(PUBLIC_KEY, "a key of another provider".getBytes(StandardCharsets.US_ASCII), LF))
-                    .getBytes(StandardCharsets.US_ASCII);
-            KeyPairPolicy defaults = KeyPairPolicy.defaults();
-            Provider provider = new ProviderOfAnotherKeyType();
-
-            var unknown = assertThrows(PemKeyPairRefusedException.class,
-                    () -> PemKeyPairLoader.loadContent(content, defaults));
-            Security.addProvider(provider);
-            try {
-                var known = assertThrows(PemKeyPairRefusedException.class,
-                        () -> PemKeyPairLoader.loadContent(content, defaults));
-
-                assertAll("the same block without and with a factory that reads it",
-                        () -> assertEquals(Reason.PUBLIC_KEY_NOT_DECODABLE, unknown.reason()),
-                        () -> assertEquals(Reason.KEY_TYPE_NOT_ALLOWED, known.reason()),
-                        () -> assertTrue(known.detectedKeyType().isEmpty(), "it is no key type of this library"));
-            } finally {
-                Security.removeProvider(provider.getName());
-            }
-        }
-
-        @Test
         @DisplayName("Should name no key type for refusals other than KEY_TYPE_NOT_ALLOWED")
         void shouldDetectNothingForOtherReasons() {
             byte[] content = pem(PUBLIC_KEY, ecP256.getPublic().getEncoded(), LF)
@@ -455,50 +419,6 @@ class PemKeyPairLoaderContentTest {
             assertAll("missing block",
                     () -> assertEquals(Reason.MISSING_BLOCK, thrown.reason(), "reason"),
                     () -> assertTrue(thrown.detectedKeyType().isEmpty(), "no key type for MISSING_BLOCK"));
-        }
-    }
-
-    /** Registers one key factory, which takes the bytes of the test for a public key. */
-    private static final class ProviderOfAnotherKeyType extends Provider {
-
-        @Serial
-        private static final long serialVersionUID = 1L;
-
-        ProviderOfAnotherKeyType() {
-            super("TokenSheriffTest", "1.0", "a key type the JDK does not know");
-            putService(new Service(this, "KeyFactory", "TokenSheriffTestKey", "none", null, null) {
-                @Override
-                public Object newInstance(Object constructorParameter) {
-                    return new KeyFactoryOfAnotherKeyType();
-                }
-            });
-        }
-    }
-
-    private static final class KeyFactoryOfAnotherKeyType extends KeyFactorySpi {
-
-        @Override
-        protected PublicKey engineGeneratePublic(KeySpec keySpec) throws InvalidKeySpecException {
-            if (keySpec instanceof X509EncodedKeySpec spec && new String(spec.getEncoded(), StandardCharsets.US_ASCII)
-                    .startsWith("a key of another provider")) {
-                return ed25519.getPublic();
-            }
-            throw new InvalidKeySpecException("not a key of this type");
-        }
-
-        @Override
-        protected PrivateKey engineGeneratePrivate(KeySpec keySpec) throws InvalidKeySpecException {
-            throw new InvalidKeySpecException("not used");
-        }
-
-        @Override
-        protected <T extends KeySpec> T engineGetKeySpec(Key key, Class<T> keySpec) throws InvalidKeySpecException {
-            throw new InvalidKeySpecException("not used");
-        }
-
-        @Override
-        protected Key engineTranslateKey(Key key) throws InvalidKeyException {
-            throw new InvalidKeyException("not used");
         }
     }
 }

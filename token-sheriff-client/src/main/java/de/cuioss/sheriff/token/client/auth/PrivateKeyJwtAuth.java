@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.validation.security.JwsAlgorithm;
 import de.cuioss.sheriff.token.validation.util.JsonStringEscaper;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.AlgorithmParameters;
 import java.security.GeneralSecurityException;
@@ -28,9 +29,9 @@ import java.security.interfaces.ECKey;
 import java.security.interfaces.RSAKey;
 import java.security.spec.ECGenParameterSpec;
 import java.security.spec.ECParameterSpec;
-import java.security.spec.MGF1ParameterSpec;
 import java.security.spec.PSSParameterSpec;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.Map;
@@ -209,20 +210,34 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
 
     /**
      * Whether the restriction an {@code RSASSA-PSS} key may carry (RFC 4055 §3.1) lets the algorithm sign with it:
-     * the same digest, the same mask generation, and a salt that is not shorter than the key asks for. A key that
+     * the same digest, mask generation and trailer, and a salt that is not shorter than the key asks for. A key that
      * names no restriction admits every algorithm.
      */
     private static boolean admitsParametersOf(JwsAlgorithm algorithm, RSAKey key) {
+        if (!(key.getParams() instanceof PSSParameterSpec admitted)) {
+            return true;
+        }
         PSSParameterSpec needed = algorithm.getPssParameters().orElseThrow();
-        return !(key.getParams() instanceof PSSParameterSpec admitted)
-                || admitted.getDigestAlgorithm().equalsIgnoreCase(needed.getDigestAlgorithm())
-                && admitted.getMGFAlgorithm().equalsIgnoreCase(needed.getMGFAlgorithm())
-                && maskDigestOf(admitted).equalsIgnoreCase(maskDigestOf(needed))
-                && admitted.getSaltLength() <= needed.getSaltLength();
+        PSSParameterSpec withNeededSalt = new PSSParameterSpec(admitted.getDigestAlgorithm(),
+                admitted.getMGFAlgorithm(), admitted.getMGFParameters(), needed.getSaltLength(),
+                admitted.getTrailerField());
+        return admitted.getSaltLength() <= needed.getSaltLength() && isSameEncoding(withNeededSalt, needed);
     }
 
-    private static String maskDigestOf(PSSParameterSpec parameters) {
-        return parameters.getMGFParameters() instanceof MGF1ParameterSpec mask ? mask.getDigestAlgorithm() : "";
+    /** Compares the encoded parameters, because a digest has several names: {@code SHA256} is {@code SHA-256}. */
+    private static boolean isSameEncoding(PSSParameterSpec one, PSSParameterSpec other) {
+        try {
+            return Arrays.equals(encoded(one), encoded(other));
+        } catch (GeneralSecurityException | IOException _) {
+            // Parameters without an encoding are none the signature accepts
+            return false;
+        }
+    }
+
+    private static byte[] encoded(PSSParameterSpec parameters) throws GeneralSecurityException, IOException {
+        AlgorithmParameters encoder = AlgorithmParameters.getInstance(RSASSA_PSS);
+        encoder.init(parameters);
+        return encoder.getEncoded();
     }
 
     private static void requireEcKey(JwsAlgorithm algorithm, PrivateKey key) {

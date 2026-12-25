@@ -60,6 +60,10 @@ class PrivateKeyJwtAuthKeyFitTest {
         KEYS.put("PSS-SHORT-SALT", restrictedPssKey("SHA-256", MGF1ParameterSpec.SHA256, 20));
         KEYS.put("PSS-LONG-SALT", restrictedPssKey("SHA-256", MGF1ParameterSpec.SHA256, 64));
         KEYS.put("PSS-OTHER-MGF", restrictedPssKey("SHA-256", MGF1ParameterSpec.SHA512, 32));
+        KEYS.put("PSS-OTHER-DIGEST", restrictedPssKey("SHA-512", MGF1ParameterSpec.SHA256, 32));
+        KEYS.put("PSS-OTHER-NAME", restrictedPssKey("SHA256", new MGF1ParameterSpec("SHA256"), 32));
+        KEYS.put("PSS-OTHER-TRAILER", restrictedPssKey(
+                new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 2)));
         for (String curve : new String[]{"secp256r1", "secp384r1", "secp521r1"}) {
             KeyPairGenerator ec = KeyPairGenerator.getInstance("EC");
             ec.initialize(new ECGenParameterSpec(curve));
@@ -71,9 +75,12 @@ class PrivateKeyJwtAuthKeyFitTest {
     /** An RSASSA-PSS key that may be used with this digest, this mask generation and at least this salt length only. */
     private static PrivateKey restrictedPssKey(String digest, MGF1ParameterSpec mask, int minimumSaltLength)
             throws GeneralSecurityException {
+        return restrictedPssKey(new PSSParameterSpec(digest, "MGF1", mask, minimumSaltLength, 1));
+    }
+
+    private static PrivateKey restrictedPssKey(PSSParameterSpec restriction) throws GeneralSecurityException {
         KeyPairGenerator pss = KeyPairGenerator.getInstance("RSASSA-PSS");
-        pss.initialize(new RSAKeyGenParameterSpec(2048, RSAKeyGenParameterSpec.F4,
-                new PSSParameterSpec(digest, "MGF1", mask, minimumSaltLength, 1)));
+        pss.initialize(new RSAKeyGenParameterSpec(2048, RSAKeyGenParameterSpec.F4, restriction));
         return pss.generateKeyPair().getPrivate();
     }
 
@@ -97,7 +104,9 @@ class PrivateKeyJwtAuthKeyFitTest {
             "PSS-SHA512, PS256, the algorithm PS256 needs an RSA key that admits the PSS parameters of PS256",
             "PSS-SHA256, PS384, the algorithm PS384 needs an RSA key that admits the PSS parameters of PS384",
             "PSS-LONG-SALT, PS256, the algorithm PS256 needs an RSA key that admits the PSS parameters of PS256",
-            "PSS-OTHER-MGF, PS256, the algorithm PS256 needs an RSA key that admits the PSS parameters of PS256"
+            "PSS-OTHER-MGF, PS256, the algorithm PS256 needs an RSA key that admits the PSS parameters of PS256",
+            "PSS-OTHER-DIGEST, PS256, the algorithm PS256 needs an RSA key that admits the PSS parameters of PS256",
+            "PSS-OTHER-TRAILER, PS256, the algorithm PS256 needs an RSA key that admits the PSS parameters of PS256"
     })
     void shouldRefuseAKeyThatDoesNotFit(String key, String algorithm, String message) {
         PrivateKey privateKey = KEYS.get(key);
@@ -111,7 +120,8 @@ class PrivateKeyJwtAuthKeyFitTest {
     @ParameterizedTest(name = "{0} with {1}")
     @DisplayName("Should sign with a key that fits")
     @CsvSource({"RSA2048, RS256", "RSA2048, PS512", "PSS2048, PS256", "PSS-SHA512, PS512",
-            "PSS-SHA256, PS256", "PSS-SHORT-SALT, PS256", "secp256r1, ES256", "secp384r1, ES384",
+            "PSS-SHA256, PS256", "PSS-SHORT-SALT, PS256", "PSS-OTHER-NAME, PS256",
+            "secp256r1, ES256", "secp384r1, ES384",
             "secp521r1, ES512"})
     void shouldSignWithAKeyThatFits(String key, String algorithm) {
         Map<String, String> form = new HashMap<>();

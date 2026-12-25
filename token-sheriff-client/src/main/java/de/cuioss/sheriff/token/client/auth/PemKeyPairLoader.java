@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.security.Key;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.PrivateKey;
@@ -334,20 +335,36 @@ public final class PemKeyPairLoader {
     }
 
     private static @Nullable PublicKey decodePublic(String factoryAlgorithm, byte[] der) {
+        // Null: not a public key of this type; the next one is tried.
+        return decoded(() -> KeyFactory.getInstance(factoryAlgorithm).generatePublic(new X509EncodedKeySpec(der)));
+    }
+
+    private static PrivateKey decodePrivate(KeyType keyType, byte[] der) {
+        PrivateKey privateKey = decoded(() -> KeyFactory.getInstance(factoryAlgorithm(keyType))
+                .generatePrivate(new PKCS8EncodedKeySpec(der)));
+        if (privateKey == null) {
+            throw new PemKeyPairRefusedException(Reason.KEY_PAIR_MISMATCH);
+        }
+        return privateKey;
+    }
+
+    /** @return the key a key factory reads from a block, or {@code null} when it cannot read it */
+    private static <K extends Key> @Nullable K decoded(KeyDecoder<K> decoder) {
         try {
-            return KeyFactory.getInstance(factoryAlgorithm).generatePublic(new X509EncodedKeySpec(der));
-        } catch (GeneralSecurityException _) {
-            // Not a public key of this type, or a type this JDK does not know; the next one is tried.
+            return decoder.decode();
+        }
+        // A key factory is code of a security provider, and one outside the JDK, Bouncy Castle for example, answers
+        // some unreadable blocks with unchecked exceptions its contract does not name.
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (GeneralSecurityException | RuntimeException _) {
             return null;
         }
     }
 
-    private static PrivateKey decodePrivate(KeyType keyType, byte[] der) {
-        try {
-            return KeyFactory.getInstance(factoryAlgorithm(keyType)).generatePrivate(new PKCS8EncodedKeySpec(der));
-        } catch (GeneralSecurityException e) {
-            throw new PemKeyPairRefusedException(Reason.KEY_PAIR_MISMATCH);
-        }
+    @FunctionalInterface
+    private interface KeyDecoder<K extends Key> {
+
+        K decode() throws GeneralSecurityException;
     }
 
     private static void requirePolicy(KeyType keyType, PublicKey publicKey, KeyPairPolicy policy) {
