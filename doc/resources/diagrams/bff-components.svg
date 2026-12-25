@@ -4,7 +4,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">The parts of a BFF deployment and who talks to whom</title>
-  <desc  id="desc">Three columns. On the left the browser, which holds only two __Host- cookies and never a token. In the middle the application, one process: its own resources and hook beans on top, below them the token-sheriff-bff-quarkus extension with its endpoints under /auth, the anti-CSRF check and the authentication mechanism, below that the framework-neutral token-sheriff-session module that keeps the sessions and their tokens in memory, and at the bottom the client engine token-sheriff-client with token-sheriff-validation. On the right the identity provider. The browser talks to the application with its cookie and is redirected to the identity provider to sign in. The application calls the identity provider over the back channel for pushed requests, tokens, refresh and revocation. The identity provider calls the application for a back-channel logout.</desc>
+  <desc  id="desc">Three columns. On the left the browser, which holds only two __Host- cookies and never an access or a refresh token; the ID token passes through it once, in the address of the logout. In the middle the application, one process: its own resources and hook beans on top, below them the token-sheriff-bff-quarkus extension with its endpoints under /auth, the anti-CSRF check and the authentication mechanism, below that the framework-neutral token-sheriff-session module that keeps the sessions and their tokens in memory, and at the bottom the client engine token-sheriff-client with token-sheriff-validation. On the right the identity provider. The browser talks to the application with its cookie and is redirected to the identity provider to sign in. The application calls the identity provider over the back channel for pushed requests, tokens, refresh and revocation. The identity provider calls the application for a back-channel logout.</desc>
 
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
@@ -32,10 +32,11 @@
   </defs>
   <text x="110" y="64" class="col-header">Browser</text>
   <rect class="stroke" x="16" y="80" width="188" height="150" rx="6" ry="6"/>
-  <text x="110" y="112" class="col-sub">holds two cookies only</text>
+  <text x="110" y="112" class="col-sub">holds two cookies</text>
   <text x="110" y="144" class="code">__Host-sheriff-session</text>
   <text x="110" y="168" class="code">__Host-sheriff-login</text>
-  <text x="110" y="204" class="col-sub">never sees a token</text>
+  <text x="110" y="198" class="col-sub">no access or refresh token;</text>
+  <text x="110" y="214" class="col-sub">ID token in the logout address</text>
   <text x="500" y="64" class="col-header">Your application (one process)</text>
   <rect class="stroke" x="300" y="80" width="400" height="420" rx="6" ry="6"/>
   <rect class="stroke" x="320" y="100" width="360" height="76" rx="4" ry="4"/>

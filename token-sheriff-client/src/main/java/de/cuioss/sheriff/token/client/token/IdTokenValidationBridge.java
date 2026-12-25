@@ -15,11 +15,15 @@
  */
 package de.cuioss.sheriff.token.client.token;
 
+import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
+import de.cuioss.sheriff.token.commons.events.SecurityEventCounter.EventType;
 import de.cuioss.sheriff.token.validation.TokenValidator;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.context.IdTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
+import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
@@ -27,6 +31,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -53,11 +58,62 @@ public class IdTokenValidationBridge {
 
     private final TokenValidator tokenValidator;
 
+    /** The client the tokens must be issued to; {@code null} when the validator alone decides. */
+    private final @Nullable ClientConfiguration client;
+
     /**
+     * Creates a bridge that checks no client: which issuers and audiences are accepted is what
+     * {@code tokenValidator} is configured to accept. A client that logs users in uses
+     * {@link #IdTokenValidationBridge(TokenValidator, ClientConfiguration)}.
+     *
      * @param tokenValidator the configured multi-issuer validator; must not be {@code null}
      */
     public IdTokenValidationBridge(TokenValidator tokenValidator) {
         this.tokenValidator = Objects.requireNonNull(tokenValidator, "tokenValidator must not be null");
+        this.client = null;
+    }
+
+    /**
+     * Creates a bridge that accepts only the ID tokens of one client (OIDC Core §3.1.3.7). The validator serves
+     * access tokens too, so it may trust several issuers, expect the audience of an API beside the client id or check
+     * none. A validator that expects the audience of an API alone refuses every ID token itself. Whatever it
+     * is configured to accept, this bridge refuses an ID token whose {@code iss} is not the issuer of
+     * {@code configuration}, whose {@code aud} does not contain its client id, or whose {@code azp} is present and
+     * names another client.
+     *
+     * @param tokenValidator the configured multi-issuer validator; must not be {@code null}
+     * @param configuration  the client the tokens are issued to; must not be {@code null}
+     */
+    public IdTokenValidationBridge(TokenValidator tokenValidator, ClientConfiguration configuration) {
+        this.tokenValidator = Objects.requireNonNull(tokenValidator, "tokenValidator must not be null");
+        this.client = Objects.requireNonNull(configuration, "configuration must not be null");
+    }
+
+    /** Validates the token through the pipeline and, for a bridge of one client, against that client. */
+    private IdTokenContent validated(String idToken) {
+        IdTokenContent content = tokenValidator.createIdToken(IdTokenRequest.of(idToken));
+        if (client != null) {
+            requireIssuedTo(client, content.getClaims());
+        }
+        return content;
+    }
+
+    private static void requireIssuedTo(ClientConfiguration client, Map<String, ClaimValue> claims) {
+        ClaimValue issuer = claims.get(ClaimName.ISSUER.getName());
+        if (issuer == null || !client.getIssuer().equals(issuer.getOriginalString())) {
+            throw new TokenValidationException(EventType.ISSUER_MISMATCH,
+                    "ID token was not issued by the issuer of the configured client");
+        }
+        ClaimValue audience = claims.get(ClaimName.AUDIENCE.getName());
+        if (audience == null || !audience.getAsList().contains(client.getClientId())) {
+            throw new TokenValidationException(EventType.AUDIENCE_MISMATCH,
+                    "ID token is not intended for the configured client");
+        }
+        ClaimValue authorizedParty = claims.get(ClaimName.AUTHORIZED_PARTY.getName());
+        if (authorizedParty != null && !client.getClientId().equals(authorizedParty.getOriginalString())) {
+            throw new TokenValidationException(EventType.AZP_MISMATCH,
+                    "ID token was issued to another client than the configured one");
+        }
     }
 
     /**
@@ -75,7 +131,7 @@ public class IdTokenValidationBridge {
         Objects.requireNonNull(idToken, "idToken must not be null");
         Objects.requireNonNull(expectedNonce, "expectedNonce must not be null");
 
-        IdTokenContent content = tokenValidator.createIdToken(IdTokenRequest.of(idToken));
+        IdTokenContent content = validated(idToken);
 
         ClaimValue nonceClaim = content.getClaims().get(NONCE_CLAIM);
         String actualNonce = nonceClaim == null ? null : nonceClaim.getOriginalString();
@@ -182,7 +238,7 @@ public class IdTokenValidationBridge {
      */
     public IdTokenContent validateRefreshedIdToken(String idToken) {
         Objects.requireNonNull(idToken, "idToken must not be null");
-        return tokenValidator.createIdToken(IdTokenRequest.of(idToken));
+        return validated(idToken);
     }
 
     /**

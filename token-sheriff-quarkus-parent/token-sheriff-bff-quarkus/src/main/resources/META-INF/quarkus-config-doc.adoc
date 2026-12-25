@@ -27,16 +27,36 @@ with an index (`sheriff.bff.csrf.trusted-origins[0]`).
 ----
 sheriff.bff.enabled=true
 
+# The client registered at the identity provider.
 sheriff.client.issuer=https://idp.example.com/realms/main
 sheriff.client.client-id=my-application
 sheriff.client.client-secret=${BFF_CLIENT_SECRET}
 sheriff.client.redirect-uri=https://app.example.com/auth/callback
 sheriff.client.scopes=openid,profile
+
+# The issuer whose tokens the application accepts.
+sheriff.token.issuers.main.enabled=true
+sheriff.token.issuers.main.issuer-identifier=https://idp.example.com/realms/main
+sheriff.token.issuers.main.jwks.http.well-known-url=https://idp.example.com/realms/main/.well-known/openid-configuration
+sheriff.token.issuers.main.expected-client-id=my-application
+sheriff.token.issuers.main.audience-validation-disabled=true
 ----
 
 With `sheriff.bff.enabled=true` the client must be configured, `sheriff.client.redirect-uri` must be
 set, `sheriff.client.scopes` must hold `openid`, and `sheriff.client.auth-method` must be
 `client_secret_basic`, `client_secret_post` or `private_key_jwt`.
+
+The issuer entry is read by the validation extension
+(xref:../../../../../token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[Validation Quarkus Extension Configuration Reference]),
+which checks the tokens of a login. Without an enabled issuer the application starts, but refuses every login. An
+enabled issuer needs an audience decision, `expected-audience` or `audience-validation-disabled=true`, or the start
+fails. `expected-client-id` refuses a token without `azp`: leave it out when the identity provider sends none in its ID
+tokens. The audience of the ID token is checked against `sheriff.client.client-id` in any case.
+An application that also accepts bearer tokens sets `expected-audience` to the client id and the audience of its API,
+because the setting applies to the ID token as well. A token for the client alone, the ID token of a login included,
+then passes the check of a bearer token too. So each endpoint that takes bearer tokens has to require a scope, and to
+check the audience itself where a token has to name the API: see the
+xref:../../../../../../doc/bff/integrator-guide.adoc#_minimal_working_configuration[guide].
 
 == Extension and Endpoints
 

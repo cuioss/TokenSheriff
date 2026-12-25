@@ -115,7 +115,7 @@ although every step succeeded, and the command after it is then not run: read th
   and ends it as `timeout`.
 - `running` or `queued` with a `job_id` is the normal answer for a build longer than 300 s, not a failure: the call is
   a bounded wait. Re-attach with `plan-marshall:build-server-client:build_server wait --job-id <id> --bound 540`, again
-  until the status is terminal. Never background a routed build and never start it a second time.
+  until `job_status` is terminal. Never background a routed build and never start it a second time.
 - A terminal `timeout` means the build ran past its bound. That happens for a command the project has not measured (the
   default is 300 s), for a measured one the plan has made longer, as a new module does, and for any command while other
   builds load the machine, as a second session does: the bound comes from a measured duration, which a loaded machine
@@ -155,7 +155,7 @@ although every step succeeded, and the command after it is then not run: read th
   package, not only the package you work on: tests that check the whole module, as of assertion messages, builders or
   test doubles, can lie in another package, and tests green in their own package have failed there, which cost three
   more runs. When a green log shows no count, read it in `<module>/target/surefire-reports/`.
-- Read `status`, `errors` and `log_file` of every result. The answer of `build_server wait` holds no test count: it is
+- Read `job_status`, `errors` and `log_file` of every result. The answer of `build_server wait` holds no test count: it is
   at the end of the log `log_file` names. There, `status: success` says only that the wait worked: the result of the
   build is `job_status`.
 - Indent a wrapped line of Java as the gate does, 8 columns from the start of its statement and no deeper. The two lines

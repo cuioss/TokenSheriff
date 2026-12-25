@@ -55,13 +55,13 @@ import static org.junit.jupiter.api.Assertions.*;
  * OpenID Connect Back-Channel Logout 1.0 against the real Keycloak container ({@code CLIENT-35}).
  * <p>
  * Keycloak signs and delivers the logout tokens; the production {@link BackChannelLogoutHandler} maps them
- * to session selectors. Keycloak delivers them to the compose service {@code backchannel-sink}, and the
- * {@link BackChannelLogoutReceiver} reads them back through its loopback-only port. In {@code @BeforeAll} the
+ * to session selectors. Keycloak delivers them over HTTPS to a sink in the application under test, and the
+ * {@link BackChannelLogoutReceiver} reads them back from there. In {@code @BeforeAll} the
  * spec creates two ephemeral confidential clients in realm {@code integration} through
  * {@link KeycloakAdminSupport}, each with a run-unique {@code clientId} and the sink URL for that client as
  * its {@code backchannel.logout.url}: one asks for {@code sid} in the logout token
  * ({@code backchannel.logout.session.required=true}), the other does not. {@code @AfterAll} deletes both
- * clients and closes the receiver, so no ephemeral client is left in the realm.
+ * clients, so no ephemeral client is left in the realm.
  * <p>
  * Each case obtains an ID token for {@code integration-user} through the direct-access grant with one of the
  * clients and ends exactly that session with an RP-initiated end-session request carrying
@@ -127,9 +127,6 @@ class BackChannelLogoutSpecIT extends BaseIntegrationTest {
                         }
                     });
         } finally {
-            if (receiver != null) {
-                receiver.close();
-            }
             if (tokenValidator != null) {
                 tokenValidator.close();
             }

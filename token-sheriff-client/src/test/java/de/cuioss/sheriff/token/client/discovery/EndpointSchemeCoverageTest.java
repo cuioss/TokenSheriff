@@ -24,11 +24,14 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -36,86 +39,111 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Guards the https-scheme check of {@link DiscoveryResolver} against drift of the
- * {@link ProviderMetadata} fields: every URL-valued field the discovery document maps must be among
- * the endpoints {@link DiscoveryResolver#checkedEndpoints(ProviderMetadata)} returns, so a field added
- * to {@link ProviderMetadata} without being added to the check fails this test.
+ * {@link ProviderMetadata} fields: a field added to {@link ProviderMetadata} is either among the endpoints
+ * {@link DiscoveryResolver#checkedEndpoints(ProviderMetadata)} returns or named here as one that holds no
+ * endpoint, and otherwise fails this test.
  * <p>
- * A field counts as URL-valued when it is a public, non-static {@link String} field whose JSON name
- * ends in {@code _endpoint} or {@code _uri}. The JSON name is taken from the compiled DSL-JSON mapping
- * itself, by serializing a document in which only that field is set: the {@code @JsonAttribute}
- * annotation is not retained at runtime, so reflection alone cannot read it. The issuer identifier
- * maps to {@code issuer}, and the list and boolean capability fields are not {@link String}, so
- * neither is in the set.
+ * Nothing about the field decides whether it is looked at, neither its type nor its JSON name, so a URL field
+ * without a {@code @JsonAttribute}, one named {@code service_documentation} and one of the type {@link URI} are
+ * all found. Which fields the check reads is found out by giving each its own value.
  */
 @DisplayName("DiscoveryResolver endpoint-scheme check coverage")
 class EndpointSchemeCoverageTest {
 
+    /**
+     * The fields that hold no endpoint. The issuer is compared with the configured one, whose scheme is checked;
+     * the others are capability lists and flags.
+     */
+    private static final Set<String> NO_ENDPOINT = Set.of("issuer", "codeChallengeMethodsSupported",
+            "tokenEndpointAuthMethodsSupported", "dpopSigningAlgValuesSupported",
+            "authorizationResponseIssParameterSupported");
+
     private static final DslJson<Object> DSL_JSON = ParserConfig.builder().build().getDslJson();
 
     @Test
-    @DisplayName("Should check every URL-valued ProviderMetadata field, reading each from its own field")
-    void shouldCheckEveryUrlValuedField() throws Exception {
-        Map<String, Field> urlFields = urlValuedFields();
-        var metadata = new ProviderMetadata();
-        for (Map.Entry<String, Field> entry : urlFields.entrySet()) {
-            entry.getValue().set(metadata, "https://issuer.example.com/" + entry.getKey());
-        }
+    @DisplayName("Should check every field of ProviderMetadata that is not known to hold no endpoint")
+    void shouldCheckEveryEndpointField() throws Exception {
+        Set<String> checked = checkedFields().keySet();
 
-        Map<String, String> checked = DiscoveryResolver.checkedEndpoints(metadata);
+        assertFalse(checked.isEmpty(), "the check must read fields, otherwise the guard is vacuous");
+        assertAll("every field is accounted for",
+                () -> assertEquals(Set.of(), unaccounted(ProviderMetadata.class, checked, NO_ENDPOINT),
+                        "add the field to DiscoveryResolver.checkedEndpoints, or here when it holds no endpoint"),
+                () -> assertTrue(names(ProviderMetadata.class).containsAll(NO_ENDPOINT),
+                        "a name in NO_ENDPOINT is no field of ProviderMetadata any more"),
+                () -> assertTrue(checked.stream().noneMatch(NO_ENDPOINT::contains), "a field is one or the other"));
+    }
 
-        assertFalse(urlFields.isEmpty(), "The mapping must yield URL-valued fields, otherwise the guard is vacuous");
-        assertEquals(Set.of(), missingLabels(urlFields.keySet(), checked.keySet()),
-                "Every URL-valued ProviderMetadata field must be covered by the https-scheme check");
-        assertEquals(urlFields.keySet(), checked.keySet(),
-                "The https-scheme check must cover exactly the URL-valued ProviderMetadata fields");
-        for (Map.Entry<String, Field> entry : urlFields.entrySet()) {
-            assertEquals(entry.getValue().get(metadata), checked.get(entry.getKey()),
-                    "The checked value of " + entry.getKey() + " must be read from its own field");
+    @Test
+    @DisplayName("Should name each checked endpoint as the discovery document does")
+    void shouldNameEndpointsAsTheDocument() throws Exception {
+        for (Map.Entry<String, String> field : checkedFields().entrySet()) {
+            assertEquals(jsonNameOf(field.getKey()), field.getValue(), "the label of " + field.getKey());
         }
     }
 
     @Test
-    @DisplayName("Should report a URL-valued field missing from an incomplete checked set")
-    void shouldReportMissingLabelForIncompleteCheckedSet() throws Exception {
-        Set<String> reflected = urlValuedFields().keySet();
-        Set<String> incomplete = new LinkedHashSet<>(reflected);
-        String dropped = incomplete.iterator().next();
-        incomplete.remove(dropped);
-
-        Set<String> missing = missingLabels(reflected, incomplete);
-
-        assertEquals(Set.of(dropped), missing, "The guard must name the label left out of the checked set");
+    @DisplayName("Should report a new field whatever its type and name")
+    void shouldReportNewField() {
+        assertEquals(Set.of("serviceDocumentation", "policy", "mirrors"),
+                unaccounted(DriftedMetadata.class, Set.of("tokenEndpoint"), Set.of("issuer")),
+                "a URL field without a JSON name, one of another type and a list of URLs");
     }
 
-    private static Set<String> missingLabels(Set<String> reflected, Set<String> checked) {
-        Set<String> missing = new LinkedHashSet<>(reflected);
-        missing.removeAll(checked);
-        return missing;
+    /** What {@link ProviderMetadata} may grow: a checked and an exempt field, and three nobody accounted for. */
+    @SuppressWarnings("unused") // read by reflection
+    private static final class DriftedMetadata {
+
+        public static final String CONSTANT = "not a field of the document";
+        public String issuer;
+        public String tokenEndpoint;
+        public String serviceDocumentation;
+        public URI policy;
+        public List<String> mirrors;
     }
 
-    private static Map<String, Field> urlValuedFields() throws IllegalAccessException, IOException {
-        Map<String, Field> fields = new LinkedHashMap<>();
-        for (Field field : ProviderMetadata.class.getDeclaredFields()) {
-            int modifiers = field.getModifiers();
-            if (Modifier.isPublic(modifiers) && !Modifier.isStatic(modifiers) && field.getType() == String.class) {
-                String jsonName = jsonNameOf(field);
-                if (jsonName.endsWith("_endpoint") || jsonName.endsWith("_uri")) {
-                    fields.put(jsonName, field);
-                }
-            }
-        }
+    private static Set<String> unaccounted(Class<?> metadata, Set<String> checked, Set<String> exempt) {
+        Set<String> fields = names(metadata);
+        fields.removeAll(checked);
+        fields.removeAll(exempt);
         return fields;
     }
 
-    private static String jsonNameOf(Field field) throws IllegalAccessException, IOException {
-        String marker = "marker-" + field.getName();
+    private static Set<String> names(Class<?> metadata) {
+        Set<String> names = new TreeSet<>();
+        Arrays.stream(metadata.getDeclaredFields())
+                .filter(field -> Modifier.isPublic(field.getModifiers()) && !Modifier.isStatic(field.getModifiers()))
+                .map(Field::getName).forEach(names::add);
+        return names;
+    }
+
+    /** The name of each field whose value the check returns, with the label it is returned under. */
+    private static Map<String, String> checkedFields() throws IllegalAccessException {
         var metadata = new ProviderMetadata();
-        field.set(metadata, marker);
+        for (Field field : ProviderMetadata.class.getDeclaredFields()) {
+            if (field.getType() == String.class && !Modifier.isStatic(field.getModifiers())) {
+                field.set(metadata, field.getName());
+            }
+        }
+        Map<String, String> labels = new LinkedHashMap<>();
+        DiscoveryResolver.checkedEndpoints(metadata).forEach((label, field) -> assertNull(labels.put(field, label),
+                "two endpoints are read from the field " + field));
+        return labels;
+    }
+
+    /**
+     * The name of a field in the document, read from the compiled DSL-JSON mapping by serializing a document in
+     * which only that field is set: the annotation is not retained at run time.
+     */
+    private static String jsonNameOf(String fieldName) throws ReflectiveOperationException, IOException {
+        String marker = "marker-" + fieldName;
+        var metadata = new ProviderMetadata();
+        ProviderMetadata.class.getField(fieldName).set(metadata, marker);
         var out = new ByteArrayOutputStream();
         DSL_JSON.serialize(metadata, out);
         String json = out.toString(StandardCharsets.UTF_8);
         Matcher matcher = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"" + Pattern.quote(marker) + "\"").matcher(json);
-        assertTrue(matcher.find(), "Field " + field.getName() + " must be serialized by the DSL-JSON mapping: " + json);
+        assertTrue(matcher.find(), "Field " + fieldName + " must be serialized by the DSL-JSON mapping: " + json);
         return matcher.group(1);
     }
 }

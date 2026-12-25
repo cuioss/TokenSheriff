@@ -93,6 +93,12 @@ public final class ErrorTextSanitizer {
     /** Appended by {@link #renderCauseChain(Throwable)} when causes beyond {@link #MAX_CAUSE_DEPTH} remain. */
     private static final String CAUSE_ELISION = CAUSE_SEPARATOR + "...";
 
+    /** Rendered by {@link #renderCauseChain(Throwable)} for a message whose {@code getMessage} throws. */
+    private static final String MESSAGE_UNAVAILABLE = "[message unavailable]";
+
+    /** Rendered by {@link #renderCauseChain(Throwable)} for a cause whose {@code getCause} throws. */
+    private static final String CAUSE_UNAVAILABLE = "[cause unavailable]";
+
     /** U+007F DELETE, the first character of the DEL plus C1 control range. */
     private static final char DELETE = 0x007F;
 
@@ -312,6 +318,11 @@ public final class ErrorTextSanitizer {
      * At most {@value #MAX_CAUSE_DEPTH} elements are rendered; when further causes remain,
      * {@code " <- ..."} is appended. A cyclic chain stops, without that marker, at the first throwable
      * already rendered.
+     * <p>
+     * This method is called where a failure is being reported, so a throwable that throws from its own
+     * {@code getMessage} or {@code getCause} does not replace that failure with another one: the element is
+     * rendered with {@value #MESSAGE_UNAVAILABLE} for its message, and the chain ends with
+     * {@value #CAUSE_UNAVAILABLE} in place of the cause.
      *
      * @param throwable the throwable to render, never {@code null}
      * @return the rendered cause chain
@@ -332,9 +343,47 @@ public final class ErrorTextSanitizer {
             }
             appendCauseElement(rendered, current);
             depth++;
-            current = current.getCause();
+            current = causeOf(current, rendered);
         }
         return rendered.toString();
+    }
+
+    /**
+     * Reads the cause of a throwable, any subclass of which may override {@code getCause} and throw from it.
+     *
+     * @param throwable the throwable to ask
+     * @param rendered  the line being built, marked when the cause cannot be read
+     * @return the cause, or {@code null} when there is none or it cannot be read
+     */
+    private static @Nullable Throwable causeOf(Throwable throwable, StringBuilder rendered) {
+        try {
+            return throwable.getCause();
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException _) {
+            // Deliberately broad: any subclass may override the method, which declares no throws, and what one
+            // throws must not hide the failure being reported. An Error still propagates.
+            rendered.append(CAUSE_SEPARATOR).append(CAUSE_UNAVAILABLE);
+            return null;
+        }
+    }
+
+    /**
+     * Reads the message of a throwable, any subclass of which may override {@code getMessage} and throw from it.
+     *
+     * @param throwable the throwable to ask
+     * @return the escaped message, {@value #MESSAGE_UNAVAILABLE} when it cannot be read, or {@code null}
+     */
+    private static @Nullable String messageOf(Throwable throwable) {
+        try {
+            return escapePreservingUnicode(throwable.getMessage(), MAX_LENGTH, TRUNCATION_MARKER);
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException _) {
+            // Deliberately broad: any subclass may override the method, which declares no throws, and what one
+            // throws must not hide the failure being reported. An Error still propagates.
+            return MESSAGE_UNAVAILABLE;
+        }
     }
 
     /**
@@ -349,9 +398,9 @@ public final class ErrorTextSanitizer {
         // type) can carry any character; escape it like the message so the line cannot be forged.
         rendered.append(escapePreservingUnicode(
                 simpleName.isEmpty() ? throwable.getClass().getName() : simpleName, MAX_LENGTH, TRUNCATION_MARKER));
-        String message = throwable.getMessage();
+        String message = messageOf(throwable);
         if (message != null) {
-            rendered.append(": ").append(escapePreservingUnicode(message, MAX_LENGTH, TRUNCATION_MARKER));
+            rendered.append(": ").append(message);
         }
     }
 

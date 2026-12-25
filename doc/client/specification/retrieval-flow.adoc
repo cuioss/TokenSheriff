@@ -331,7 +331,10 @@ client address as a trusted proxy reports it. An IPv6 client is commonly assigne
 send from any address in it, so for IPv6 the key is that prefix, not the full address. A key taken from
 something the client can drop or replace, such as a pre-session cookie, gives every request a new source,
 so one client can fill the store up to the total bound
-(xref:../threat-model.adoc#T-PENDING-EXHAUSTION[T-PENDING-EXHAUSTION]).
+(xref:../threat-model.adoc#T-PENDING-EXHAUSTION[T-PENDING-EXHAUSTION]). The bound slows down one source, it
+does not stop a client with many: under the defaults 40 sources at their bound fill the store (39 × 256 = 9,984),
+and a site that is assigned a `/56` has 256 prefixes of `/64`. A rate limit in front of the login endpoint is
+what bounds such a client. The store keeps the SHA-256 digest of the source key, so a long key costs no memory.
 
 A `put` applies the limits in this order:
 
@@ -348,7 +351,8 @@ A `put` applies the limits in this order:
 . A source key below its bound reserves a place in the total bound by compare-and-set, so concurrent
   starts never exceed it.
 
-. When no place is free, expired records are purged store-wide and the reservation is tried once more.
+. When no place is free, expired records are purged store-wide and the reservation is tried once more. An
+  index in the order of expiry finds them, so a refused start looks at no live record.
 
 . When there is still no place, the start is refused with `PendingAuthorizationStoreSaturatedException`
   (an `IllegalStateException`); every login already started is kept.
@@ -356,7 +360,12 @@ A `put` applies the limits in this order:
 Each source key has its own lock and there is no global lock. Every removal — take, release, eviction,
 expiry — is a conditional removal of the expected record, so a take racing an eviction of the same
 record has at most one winner. A take, release or expiry frees exactly one place; an eviction passes
-its place on to the record that replaces it.
+its place on to the record that replaces it. A `put` that fails gives its place back and evicts nothing.
+
+`take` consumes the record on the reference and the binding value alone. The callback's `state` is compared
+afterwards, with the context `take` returned, and the login is gone also when it does not match. A page of
+another site that sends the browser to the callback with an invented `state` can end a login in progress that
+way; it completes nothing, and the user starts again.
 
 === Clock and logging
 
@@ -364,10 +373,8 @@ Expiry is decided by a `java.time.Clock` passed to the constructor (`Clock.syste
 so a test moves time without sleeping. A record expires once the clock reaches its start time plus the
 lifetime.
 
-The first refused `put` of a saturation episode logs `TokenSheriffClient-117`
-(`PENDING_AUTHORIZATION_STORE_SATURATED`) at `WARN`, naming the total bound; later refusals of the same
-saturation episode log at `DEBUG`. The next successful `put` that takes a free place ends the episode; a
-`put` that only replaces the source key's own oldest record leaves it open. No log record names a source
+A refused `put` logs `TokenSheriffClient-117` (`PENDING_AUTHORIZATION_STORE_SATURATED`) at `WARN`, naming the
+total bound, at most once a minute by the store's clock; the other refusals log at `DEBUG`. No log record names a source
 key, a reference or a binding value.
 
 The in-memory store lives in one process. An application running several instances, or one that must

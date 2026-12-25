@@ -197,6 +197,25 @@ class StepUpHandlerPushedTest {
     }
 
     @Test
+    @DisplayName("Should keep the query an authorization endpoint already has")
+    void shouldKeepTheQueryOfTheEndpoint(URIBuilder uriBuilder) {
+        var configuration = config();
+        var metadata = metadata(uriBuilder);
+        metadata.authorizationEndpoint = AUTH_ENDPOINT + "?tenant=a";
+
+        var pushed = handler.initiatePushed(configuration, metadata, challenge(), new ParClient(configuration),
+                auth(configuration), AuthorizationRequestOptions.DEFAULTS);
+        var direct = handler.initiate(configuration, metadata, challenge());
+
+        assertAll("the endpoint's query comes first",
+                () -> assertTrue(pushed.authorizationUrl().startsWith(AUTH_ENDPOINT + "?tenant=a&client_id="),
+                        pushed.authorizationUrl()),
+                () -> assertEquals(pushed.authorizationUrl().indexOf('?'), pushed.authorizationUrl().lastIndexOf('?')),
+                () -> assertTrue(direct.authorizationUrl().startsWith(AUTH_ENDPOINT + "?tenant=a&"),
+                        direct.authorizationUrl()));
+    }
+
+    @Test
     @DisplayName("Should push every step-up of one client over the same connection")
     void shouldReuseConnection(URIBuilder uriBuilder, MockWebServer server) throws Exception {
         var configuration = config();

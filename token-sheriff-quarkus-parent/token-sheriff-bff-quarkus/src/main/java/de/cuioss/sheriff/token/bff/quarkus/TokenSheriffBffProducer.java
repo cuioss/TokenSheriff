@@ -68,10 +68,7 @@ import java.security.InvalidAlgorithmParameterException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
-import java.security.PrivateKey;
 import java.security.SecureRandom;
-import java.security.interfaces.ECKey;
-import java.security.interfaces.RSAKey;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
 import java.time.Duration;
@@ -528,10 +525,9 @@ public class TokenSheriffBffProducer {
         try {
             KeyPair keyPair = PemKeyPairLoader.load(key.keyFile());
             // The audience is the issuer identifier, the one value every authorization server accepts.
-            ClientAuthentication authentication = new PrivateKeyJwtAuth(configuration.getClientId(),
-                    configuration.getIssuer(), keyPair.getPrivate(), key.keyId(), key.algorithm());
-            requireKeyOf(key.algorithm(), keyPair.getPrivate());
-            return authentication;
+            requireLoadableKeyFor(key.algorithm());
+            return new PrivateKeyJwtAuth(configuration.getClientId(), configuration.getIssuer(),
+                    keyPair.getPrivate(), key.keyId(), key.algorithm());
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("The key of private_key_jwt client authentication is not usable: "
                     + e.getMessage() + ". Check '" + BffRuntimeConfig.PRIVATE_KEY_JWT_KEY_FILE + "' and '"
@@ -540,21 +536,13 @@ public class TokenSheriffBffProducer {
     }
 
     /**
-     * The authentication signs first at the first login, so a key of another type than the algorithm's would
-     * start an application that cannot log anyone in. {@code algorithm} is one {@link PrivateKeyJwtAuth}
-     * accepted; the key is one {@link PemKeyPairLoader} admits, which for an EC key is one on P-256.
+     * {@link PemKeyPairLoader} admits an EC key on P-256 only, which signs one algorithm. {@link PrivateKeyJwtAuth}
+     * would refuse the key as well, but name a curve this configuration cannot load a key of.
      */
-    private static void requireKeyOf(String algorithm, PrivateKey key) {
-        boolean ellipticCurve = algorithm.startsWith("ES");
-        if (ellipticCurve && !(key instanceof ECKey)) {
-            throw new IllegalArgumentException("the algorithm " + algorithm + " needs an EC key");
-        }
-        if (ellipticCurve && !P256_ALGORITHM.equals(algorithm)) {
+    private static void requireLoadableKeyFor(String algorithm) {
+        if (algorithm.startsWith("ES") && !P256_ALGORITHM.equals(algorithm)) {
             throw new IllegalArgumentException("an EC key on P-256 signs " + P256_ALGORITHM + " only, not "
                     + algorithm);
-        }
-        if (!ellipticCurve && !(key instanceof RSAKey)) {
-            throw new IllegalArgumentException("the algorithm " + algorithm + " needs an RSA key");
         }
     }
 

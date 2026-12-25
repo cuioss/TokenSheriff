@@ -22,6 +22,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.Serial;
+import java.lang.invoke.MethodHandles;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
@@ -269,6 +274,45 @@ class ErrorTextSanitizerUnicodePreservingTest {
         }
 
         @Test
+        @DisplayName("Should escape a class name that carries characters no source file can")
+        void shouldEscapeAHostileClassName() throws Exception {
+            // The JVM admits any character but . ; [ / in a class name
+            Throwable hostile = throwableOfClassNamed("Evil\nFORGED\u202Eabc");
+
+            assertEquals("Evil" + BACKSLASH + "u000AFORGED" + BACKSLASH + "u202Eabc: boom",
+                    ErrorTextSanitizer.renderCauseChain(hostile));
+        }
+
+        /** Defines a copy of {@link TemplateException} under another name of the same length in bytes. */
+        private static Throwable throwableOfClassNamed(String name) throws ReflectiveOperationException, IOException {
+            String template = TemplateException.class.getSimpleName();
+            byte[] compiled;
+            try (InputStream in = TemplateException.class.getResourceAsStream(template + ".class")) {
+                compiled = in.readAllBytes();
+            }
+            byte[] encoded = name.getBytes(StandardCharsets.UTF_8);
+            assertEquals(template.length(), encoded.length, "precondition: the constant pool keeps its layout");
+            String renamed = new String(compiled, StandardCharsets.ISO_8859_1)
+                    .replace(template, new String(encoded, StandardCharsets.ISO_8859_1));
+            return (Throwable) MethodHandles.lookup()
+                    .defineClass(renamed.getBytes(StandardCharsets.ISO_8859_1))
+                    .getDeclaredConstructor(String.class).newInstance("boom");
+        }
+
+        @Test
+        @DisplayName("Should render what it can of a throwable whose getMessage or getCause throws")
+        void shouldSurviveAThrowableThatThrows() {
+            Throwable chain = new IllegalStateException("outer", new BrokenMessageException());
+            Throwable brokenCause = new BrokenCauseException();
+
+            assertAll("the original failure is still reported",
+                    () -> assertEquals("IllegalStateException: outer <- BrokenMessageException: [message unavailable]"
+                            + " <- IllegalArgumentException: root", ErrorTextSanitizer.renderCauseChain(chain)),
+                    () -> assertEquals("BrokenCauseException: broken <- [cause unavailable]",
+                            ErrorTextSanitizer.renderCauseChain(brokenCause)));
+        }
+
+        @Test
         @DisplayName("Should stop a cyclic chain at the first repeat")
         void shouldStopCycleAtFirstRepeat() {
             Throwable first = new IllegalStateException("A");
@@ -333,5 +377,37 @@ class ErrorTextSanitizerUnicodePreservingTest {
      */
     private static String escape(char unit) {
         return BACKSLASH + String.format("u%04X", (int) unit);
+    }
+
+    /** A throwable whose message is built on demand and fails to be. */
+    private static final class BrokenMessageException extends RuntimeException {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        BrokenMessageException() {
+            super(new IllegalArgumentException("root"));
+        }
+
+        @Override
+        public String getMessage() {
+            throw new IllegalStateException("lazy message");
+        }
+    }
+
+    /** A throwable that cannot tell its cause. */
+    private static final class BrokenCauseException extends RuntimeException {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        BrokenCauseException() {
+            super("broken");
+        }
+
+        @Override
+        public synchronized Throwable getCause() {
+            throw new IllegalStateException("lazy cause");
+        }
     }
 }

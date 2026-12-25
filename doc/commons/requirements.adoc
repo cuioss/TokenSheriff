@@ -290,7 +290,8 @@ commons-layer sanitiser, `ErrorTextSanitizer`. No second sanitiser is introduced
   emoji included.
 
 * *Cause chain.* `renderCauseChain(throwable)` renders an exception and its causes as one bounded,
-  cycle-safe line through the Unicode-preserving form.
+  cycle-safe line through the Unicode-preserving form. A throwable whose own `getMessage()` or
+  `getCause()` throws is rendered with a placeholder, and the rendering does not fail.
 
 See xref:specification/error-model.adoc#printable_ascii_escape[Error-model specification].
 

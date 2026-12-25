@@ -28,10 +28,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.security.Key;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.security.Security;
 import java.security.Signature;
 import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPublicKey;
@@ -147,8 +149,11 @@ public final class PemKeyPairLoader {
     /** Refusal text for a file lacking the private-key or the public-key block. */
     static final String MISSING_BLOCK = "PEM key file must contain one PRIVATE KEY and one PUBLIC KEY block";
 
-    /** Refusal text for a public key whose type the policy does not admit or that does not decode. */
+    /** Refusal text for a public key whose type the policy does not admit. */
     static final String KEY_TYPE_NOT_ALLOWED = "PEM public key is not of a key type the policy admits";
+
+    /** Refusal text for a public-key block that decodes as no public key. */
+    static final String PUBLIC_KEY_NOT_DECODABLE = "PEM public key block does not decode as a public key";
 
     /** Refusal text for an RSA key shorter than the policy minimum. */
     static final String RSA_MODULUS_TOO_SHORT = "PEM RSA key is shorter than the policy minimum";
@@ -271,8 +276,20 @@ public final class PemKeyPairLoader {
                 return new KeyPair(publicKey, privateKey);
             }
         }
-        throw new PemKeyPairRefusedException(Reason.KEY_TYPE_NOT_ALLOWED,
-                detectRefusedKeyType(blocks.publicKey(), policy));
+        KeyType refused = detectRefusedKeyType(blocks.publicKey(), policy);
+        if (refused == null && !isPublicKeyOfAnyType(blocks.publicKey())) {
+            throw new PemKeyPairRefusedException(Reason.PUBLIC_KEY_NOT_DECODABLE);
+        }
+        throw new PemKeyPairRefusedException(Reason.KEY_TYPE_NOT_ALLOWED, refused);
+    }
+
+    /**
+     * Whether the block decodes as a public key of any type a registered security provider has a factory for, so
+     * that a key of a type the policy does not admit is told apart from a corrupt one. The decoded key is discarded.
+     */
+    private static boolean isPublicKeyOfAnyType(byte[] der) {
+        return Security.getAlgorithms("KeyFactory").stream()
+                .anyMatch(algorithm -> decodePublic(algorithm, der) != null);
     }
 
     /**
@@ -314,20 +331,40 @@ public final class PemKeyPairLoader {
     }
 
     private static @Nullable PublicKey decodePublic(KeyType keyType, byte[] der) {
+        return decodePublic(factoryAlgorithm(keyType), der);
+    }
+
+    private static @Nullable PublicKey decodePublic(String factoryAlgorithm, byte[] der) {
+        // Null: not a public key of this type; the next one is tried.
+        return decoded(() -> KeyFactory.getInstance(factoryAlgorithm).generatePublic(new X509EncodedKeySpec(der)));
+    }
+
+    private static PrivateKey decodePrivate(KeyType keyType, byte[] der) {
+        PrivateKey privateKey = decoded(() -> KeyFactory.getInstance(factoryAlgorithm(keyType))
+                .generatePrivate(new PKCS8EncodedKeySpec(der)));
+        if (privateKey == null) {
+            throw new PemKeyPairRefusedException(Reason.KEY_PAIR_MISMATCH);
+        }
+        return privateKey;
+    }
+
+    /** @return the key a key factory reads from a block, or {@code null} when it cannot read it */
+    private static <K extends Key> @Nullable K decoded(KeyDecoder<K> decoder) {
         try {
-            return KeyFactory.getInstance(factoryAlgorithm(keyType)).generatePublic(new X509EncodedKeySpec(der));
-        } catch (GeneralSecurityException e) {
-            // Not a public key of this type; the next admitted type is tried.
+            return decoder.decode();
+        }
+        // A key factory is code of a security provider, and one outside the JDK, Bouncy Castle for example, answers
+        // some unreadable blocks with unchecked exceptions its contract does not name.
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (GeneralSecurityException | RuntimeException _) {
             return null;
         }
     }
 
-    private static PrivateKey decodePrivate(KeyType keyType, byte[] der) {
-        try {
-            return KeyFactory.getInstance(factoryAlgorithm(keyType)).generatePrivate(new PKCS8EncodedKeySpec(der));
-        } catch (GeneralSecurityException e) {
-            throw new PemKeyPairRefusedException(Reason.KEY_PAIR_MISMATCH);
-        }
+    @FunctionalInterface
+    private interface KeyDecoder<K extends Key> {
+
+        K decode() throws GeneralSecurityException;
     }
 
     private static void requirePolicy(KeyType keyType, PublicKey publicKey, KeyPairPolicy policy) {

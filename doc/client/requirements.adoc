@@ -131,7 +131,16 @@ strong client-authentication route. DPoP (RFC 9449) is the sender-constraining d
 `COMMONS-2`) and via `client_secret_basic` / `client_secret_post` — never in a URL. Client
 credentials MUST be protected at rest and MUST NOT be logged.
 
-* Source: https://www.rfc-editor.org/rfc/rfc7523[RFC 7523], https://www.rfc-editor.org/rfc/rfc8705[RFC 8705], https://www.rfc-editor.org/rfc/rfc9700#section-2.2[RFC 9700 §2.2] (client authentication), https://www.rfc-editor.org/rfc/rfc6749#section-2.3[RFC 6749 §2.3].
+*The signing key fits the algorithm.* `PrivateKeyJwtAuth` MUST refuse, when it is constructed, a private key
+that cannot sign with the configured algorithm: `ES256`, `ES384` and `ES512` need an EC key on P-256, P-384
+and P-521, the `RS` and `PS` algorithms an RSA key of at least 2048 bits, and a key restricted to RSASSA-PSS
+fits the `PS` algorithms only, and of these the ones its own PSS parameters admit: the same digest and mask
+generation, and a salt that is not shorter than the key asks for. The refusal is an `IllegalArgumentException` that names the algorithm and what
+it needs, and nothing of the key. A key whose material stays in its provider, as one of a hardware module
+may, tells neither its size nor its curve and is judged by its algorithm name alone; so is an EC key that
+names no curve.
+
+* Source: https://www.rfc-editor.org/rfc/rfc7518#section-3.3[RFC 7518 §3.3 to §3.5] (key requirements per algorithm), https://www.rfc-editor.org/rfc/rfc7523[RFC 7523], https://www.rfc-editor.org/rfc/rfc8705[RFC 8705], https://www.rfc-editor.org/rfc/rfc9700#section-2.2[RFC 9700 §2.2] (client authentication), https://www.rfc-editor.org/rfc/rfc6749#section-2.3[RFC 6749 §2.3].
 
 [#CLIENT-5]
 === CLIENT-5: Session-bound `state` (callback CSRF defence)
@@ -286,7 +295,8 @@ The engine MUST support RP-initiated logout: it triggers the IdP `end_session_en
 sending `id_token_hint`, an *exact-matched* registered `post_logout_redirect_uri`, and a
 session-bound `state`. Logout MUST also revoke the tokens it holds (xref:#CLIENT-22[]) so a
 logout does not leave live tokens behind. Front-/back-channel logout *receivers* and the
-Session-Management iframe are the BFF application's concern, not this engine's. A BFF that
+Session-Management iframe are not this engine's concern. The BFF extension `token-sheriff-bff-quarkus`
+serves the back-channel receiver (xref:../bff/requirements.adoc#BFF-1[BFF-1]). A BFF that
 implements the back-channel logout receiver endpoint passes the received logout token, unvalidated,
 to the engine's back-channel logout handler (xref:#CLIENT-35[]). The handler validates it with the
 `token-sheriff-validation` logout-token validator
@@ -556,7 +566,10 @@ validated, not merely received.
 === CLIENT-21: ID-token and userinfo validation
 
 The ID token MUST be validated per OpenID Connect (signature via the validation pipeline;
-`iss`, `aud`, `azp`, `exp`, `nonce` (xref:#CLIENT-6[]) and, where present, `at_hash`). When the
+`iss`, `aud`, `azp`, `exp`, `nonce` (xref:#CLIENT-6[]) and, where present, `at_hash`). An
+`IdTokenValidationBridge` constructed with the `ClientConfiguration` MUST refuse, at login and at a refresh,
+an ID token whose `iss` is not the configured issuer, whose `aud` does not contain the client id, or whose
+`azp` is present and is not the client id, whatever audience the validator accepts for an access token. When the
 userinfo endpoint is used, the response MUST be validated (signature if signed) and its
 `sub` MUST be bound to the `sub` of the validated ID token — a userinfo response whose `sub`
 does not match MUST be rejected. Identity MUST NOT be taken from an unvalidated userinfo
@@ -614,8 +627,11 @@ session-id cookie + server-side token store, backend proxies resource calls) or 
 BFF (access token returned to the browser only inside an HttpOnly cookie encrypted with a
 server-side symmetric key). The engine seam — confidential-client retrieval, server-side
 lifecycle, validation — MUST be identical for both; the browser↔backend session cookie,
-symmetric-key management, backend-API CSRF and request proxying are the *BFF application's*
-concern and are *not* implemented here.
+symmetric-key management, backend-API CSRF and request proxying are the concern of the *layers above*
+and are *not* implemented here. For the stateful shape `token-sheriff-session` holds the sessions and
+`token-sheriff-bff-quarkus` provides the cookie and the CSRF check
+(xref:../bff/requirements.adoc[BFF Requirements]); an encrypted cookie, its keys and request proxying
+stay with the application.
 
 * Source: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps[OAuth 2.0 for Browser-Based Apps] (stateful & stateless BFF).
 
@@ -913,7 +929,9 @@ the reason instead of comparing message texts. `getMessage()` MUST stay the fixe
 unchanged from before the reason was introduced, and MUST carry no path and no key material; no cause
 is attached. For `KEY_TYPE_NOT_ALLOWED`, `detectedKeyType()` MUST name the key type the refused public
 key decodes as when that type is one the policy does not admit (for example `ED25519` under an
-RSA/EC-only policy); the key is decoded to name its type only and is never returned or used.
+RSA/EC-only policy); the key is decoded to name its type only and is never returned or used. A public
+key block that decodes as no public key at all, a corrupt one for example, MUST be refused as
+`PUBLIC_KEY_NOT_DECODABLE` and not as a forbidden key type.
 
 * Source: https://www.rfc-editor.org/rfc/rfc7468[RFC 7468] (PEM), https://www.rfc-editor.org/rfc/rfc5208[RFC 5208] (PKCS#8), https://www.rfc-editor.org/rfc/rfc5280#section-4.1[RFC 5280 §4.1] (`SubjectPublicKeyInfo`).
 
@@ -925,14 +943,18 @@ registration, `PublishableJwk.builder(PublicKey)`, so a caller does not assemble
 key members MUST come from `JwkPublicMembers.of` (xref:#CLIENT-27[]), so the published JWK and the
 RFC 7638 thumbprint of the same key never disagree. The optional members MUST be checked: `use` is
 `sig` or `enc`; `alg` resolves through the validation module's `JwsAlgorithm` catalog to an algorithm
-of the key's type, and an EC key admits `ES256` only; `kid` is non-blank printable US-ASCII and
+of the key's type, and an EC key admits `ES256` only; `use=enc` together with an `alg` is refused, because
+every algorithm of that catalog signs; `kid` is non-blank printable US-ASCII and
 defaults to the RFC 7638 thumbprint of the key. The members MUST be kept in the stable order `kty`,
 `use`, `alg`, `kid`, then the key members (`n`, `e` for RSA; `crv`, `x`, `y` for EC; `crv`, `x` for
 OKP), so two builds of the same input render byte-identical JSON (`toJson()`).
 
-A publishable JWK MUST never carry private-key material. The public guard
+An RSA key shorter than 2048 bits, the minimum the validation module accepts from a JWKS, MUST be refused.
+
+A publishable JWK MUST never carry private-key material: the builder takes a `PublicKey` and assembles its
+public members only. For a JWK assembled elsewhere, the public guard
 `PublishableJwk.requireNoPrivateMembers(Map)` MUST refuse any JWK holding `d`, `p`, `q`, `dp`, `dq`,
-`qi`, `oth` or `k`, and `build()` MUST apply it to every JWK it assembles. Every refusal is an
+`qi`, `oth` or `k`. Every refusal is an
 `IllegalArgumentException` with a fixed text that names no member value and no key material.
 
 The P-256 domain-parameter check of xref:#CLIENT-27[] MUST be public as
@@ -1112,7 +1134,12 @@ authorization request until its callback returns.
 bits from `SecureRandom`, encoded URL-safe. `take(reference, binding)` MUST be atomic and single-use:
 exactly one caller receives the context, and an unknown, expired or already taken reference yields
 nothing. `release(reference)` MUST free the place of a start whose authorization request failed, for
-example a refused pushed authorization request.
+example a refused pushed authorization request. A `put` that fails MUST leave no place taken.
+
+*The login is consumed before `state` is checked.* `take` knows the reference and the binding value, not the
+callback's `state`; the engine compares that with the context `take` handed out. A page of another site that
+sends the browser to the callback while a login is in progress can therefore end that login. It cannot
+complete one.
 
 *Browser binding.* Every record MUST be bound to the browser that started the login. `put` MUST require
 a non-blank binding value, and there is no unbound `put` or `take`. `take` MUST compare the presented
@@ -1122,7 +1149,9 @@ sends on the callback request. For `response_mode=query`, a top-level `GET`, a `
 suffices; for `form_post`, the engine default, the callback is a cross-site `POST`, so the cookie MUST
 be `SameSite=None; Secure`.
 
-*Bounds.* Before a bound applies, expired entries MUST be purged. A source key at its per-source bound
+*Bounds.* Before a bound applies, expired entries MUST be purged; at the total bound the store finds them
+without a scan of the live ones, so a refused start costs no more in a full store. The store keeps a digest of
+the source key, so its length does not count. A source key at its per-source bound
 MUST lose its own oldest entry, and no other source's. At the total bound a new start of a source below
 its per-source bound MUST be refused visibly, with `PendingAuthorizationStoreSaturatedException`, and
 the logins already started MUST be kept; a start is never dropped silently. A source at its per-source
@@ -1142,9 +1171,8 @@ MUST fail at construction and is never clamped.
 |===
 
 *Logging.* A refused start MUST log `TokenSheriffClient-117` (`PENDING_AUTHORIZATION_STORE_SATURATED`)
-at `WARN` once per saturation episode: on the episode's first refused `put`. Later
-refusals in the same episode log at `DEBUG` only. The episode ends at the next successful `put` that
-takes a free place; a `put` that only replaces the source key's own oldest entry MUST NOT end it. No
+at `WARN` at most once a minute, by the store's clock, and at `DEBUG` otherwise, so the number of warnings
+does not follow the number of requests, also when the store alternates between full and not full. No
 record carries a source key, reference or binding value.
 
 *Exclusions.* The store handles no cookie, HTTP or session type: the source key and the binding value

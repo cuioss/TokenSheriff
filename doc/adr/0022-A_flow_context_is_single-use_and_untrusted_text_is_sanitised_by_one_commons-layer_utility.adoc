@@ -50,7 +50,8 @@ to discard it after the callback, but the single-use guarantee no longer depends
 **Untrusted text is sanitised by `ErrorTextSanitizer` in the validation module's commons layer.** It is
 the single implementation of the unsafe-character set: the ASCII control characters including CR, LF
 and tab, DEL, the C1 controls U+0080 to U+009F, U+2028 / U+2029, and the bidirectional controls
-U+202A to U+202E and U+2066 to U+2069. Both forms cut a long value without splitting a surrogate pair:
+U+202A to U+202E and U+2066 to U+2069. The xref:#_amendment[amendment] below widens this set and adds a
+fourth form. The two forms cut a long value without splitting a surrogate pair:
 a cut that would leave a lone high surrogate keeps one character fewer. It offers two forms over that
 one set, and a third, stricter form:
 
@@ -88,7 +89,8 @@ per-site loop. What the one sanitiser covers has grown.
 
 * **A cause-chain helper.** `renderCauseChain(throwable)` renders an exception and its causes through
   that form as one line, `SimpleClassName: message` joined by `" <- "`, cycle-safe and bounded by
-  `MAX_CAUSE_DEPTH` (10).
+  `MAX_CAUSE_DEPTH` (10). A throwable whose `getMessage` or `getCause` throws cannot break the line: the
+  helper writes `[message unavailable]` or `[cause unavailable]` in its place.
 
 == Consequences
 

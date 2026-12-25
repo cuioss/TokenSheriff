@@ -201,8 +201,9 @@ public class ClientConfiguration {
      * wait until the response headers arrive on JDK 21, 25 and 27. On JDK 21 and 25 the request timeout
      * was observed not to bound a body that stalls after the response headers; on JDK 27 it was observed
      * to, so such a call ends with the request-timeout failure or with the JDK's own {@code IOException}
-     * for the body it cut short. The code therefore does not rely on a time bound for the body read; it
-     * relies on the size bound, the ceiling of the endpoint called — the JWT payload ceiling
+     * for the body it cut short. The code therefore does not rely on the JDK for the body read: a whole
+     * call, headers and body, is ended and cancelled after twice this timeout, and the body has a size bound,
+     * the ceiling of the endpoint called — the JWT payload ceiling
      * ({@code ParserConfig.getMaxPayloadSize()}) for the token, PAR, userinfo and revocation calls,
      * {@link #discoveryDocumentMaxSize} for discovery. Defaults to
      * {@value #DEFAULT_READ_TIMEOUT_SECONDS} seconds. Configurable for the same reason as

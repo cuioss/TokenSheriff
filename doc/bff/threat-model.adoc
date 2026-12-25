@@ -31,7 +31,8 @@ concern a gateway only stay in API Sheriff.
 == System context
 
 * A browser application and its backend are served from one origin. The browser holds the session
-  cookie and, during a login, the pending-login cookie; it never holds a token.
+  cookie and, during a login, the pending-login cookie. It never holds an access or a refresh token. The ID
+  token passes through it once, as `id_token_hint` in the address of the RP-initiated logout.
 * The extension runs inside the application's Quarkus process and registers its handlers on the
   application's router. It sees every request of the application.
 * The identity provider is reached from the server: for discovery, the token endpoint and revocation. It
@@ -175,9 +176,9 @@ concern a gateway only stay in API Sheriff.
 | [[T-BFF-COOKIE-RACE]]T-BFF-COOKIE-RACE
 | *A late answer clears a newer cookie.* A request that still carries a handle a step-up has retired is
   answered with a clearing cookie, which logs the user out of the session they just elevated.
-| A request under the handle the last step-up retired is answered as one without a session, and no
-  clearing cookie is sent. Only a session that is gone clears the cookie. For a handle retired by an
-  earlier step-up, and for a session a new login replaced in the meantime, see the
+| A request under a handle one of the last five step-ups retired is answered as one without a session, and no
+  clearing cookie is sent. Only a session that is gone clears the cookie. For a handle retired
+  before those, and for a session a new login replaced in the meantime, see the
   xref:#_residual_risks[residual risks].
 | xref:requirements.adoc#BFF-10[BFF-10]
 | `SessionGateTest`, `BffAuthenticationMechanismTest`
@@ -242,6 +243,13 @@ concern a gateway only stay in API Sheriff.
 
 == Residual risks
 
+* *The logout address carries the ID token through the browser.* OpenID Connect RP-Initiated Logout has the relying
+  party send the ID token as `id_token_hint`, and the address is one the browser visits. The token therefore reaches
+  the front end's script, and can stay in the browser's history and in the access log of the identity provider. It
+  opens nothing at the application, which accepts no ID token as a credential; it discloses its claims, and at
+  the identity provider it can serve as the hint of a further logout. The answer that carries it is `no-store`, and no
+  record of the extension holds it. A deployment that must not disclose it configures no post-logout redirect URI:
+  the logout then answers `204`, and the session at the identity provider stays.
 * *A browser that sends neither header is refused.* The check passes a request that names a trusted
   origin or is marked same-origin. A client that sends neither on an unsafe request — a browser from
   before `Sec-Fetch-Site` that also omits `Origin`, or a script outside a browser that sends the session
@@ -259,8 +267,19 @@ concern a gateway only stay in API Sheriff.
 * *A WebSocket handshake is not checked.* It is a `GET`, so the check does not apply to it; a WebSocket
   endpoint that acts on the session relies on the `SameSite` attribute of the session cookie and has to
   check the `Origin` of the handshake itself.
+* *A login that crosses a back-channel logout is recognised for a limited time.* The session module
+  remembers a logout for ten minutes (xref:../session/requirements.adoc#SESSION-6[SESSION-6]), so that a login the
+  identity provider has already ended leaves no session: the callback answers `400`. A user who logs in again gets a
+  new session at the identity provider and is not affected. A login keeps its session until its deadlines or until
+  the identity provider refuses its refresh token when it completes after the ten minutes, or when the logout cannot
+  be matched to it. A logout that names the `sid` of the login always matches. When either of the two has no `sid`,
+  the subject and the time of the login decide, so a login without `auth_time` and a logout token without the subject
+  match nothing, and a provider's clock ahead of this host's lets a login made shortly before the logout pass. With
+  the clock behind, a login made just after the logout is refused and the user logs in again. The
+  xref:../session/threat-model.adoc[session threat model] lists the cases.
 * *Tokens of a login that then fails are not revoked.* When the identity provider has redeemed the code
-  and the login fails afterwards — an augmentor throws, or the session store is at its bound — no
+  and the login fails afterwards — an augmentor throws, the session store is at its bound, or a
+  back-channel logout ended the login while it completed — no
   session exists, and the tokens of that exchange are dropped without a revocation call. They stay valid
   at the identity provider until they expire. No party holds them: they never left the process.
 * *A late answer to an ended session can clear the cookie of the login that replaced it.* A request of a
@@ -268,9 +287,9 @@ concern a gateway only stay in API Sheriff.
   refresh then finds the old session gone and the answer clears the cookie, which by then is the new
   session's. The new session stays on the server until its idle time ends, and the user logs in again.
   Both requests have to be under way at the same moment in one browser.
-* *A request under a handle retired twice is answered as gone.* The session module tells a retired
-  handle from an ended session for the handle the last step-up retired. A request that is still waiting
-  for its refresh while two step-ups of the session complete carries an older handle, is answered as
+* *A request under a handle retired long ago is answered as gone.* The session module tells a retired
+  handle from an ended session for the handles the last five step-ups retired. A request that is still waiting
+  for its refresh while six step-ups of the session complete carries an older handle, is answered as
   gone, and the answer clears the cookie of the elevated session, which stays live on the server; the
   user logs in again.
 * *The refresh token a step-up replaced is not always revoked.* When the step-up stayed in the same session at

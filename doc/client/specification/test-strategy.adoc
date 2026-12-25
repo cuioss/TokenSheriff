@@ -414,7 +414,8 @@ an isolated-component or server-capability test alone does not qualify the row a
 | `client_credentials` + refresh against KC | 2, 4
 
 | xref:../requirements.adoc#CLIENT-4[CLIENT-4] | T-CLIENT-CRED
-| Configured client-auth method asserted on the recorded request; no secret in a URL
+| Configured client-auth method asserted on the recorded request; no secret in a URL.
+  `PrivateKeyJwtAuthKeyFitTest`: a key of the wrong type, curve or size refused at construction
 | Each method accepted by KC | 3
 
 | xref:../requirements.adoc#CLIENT-5[CLIENT-5] | T-CSRF
@@ -471,39 +472,6 @@ an isolated-component or server-capability test alone does not qualify the row a
 | `token_type` / artifacts checked; response `iss` confirmed; codes / tokens never in a URL
 | Token-response validation against KC | 1, 5
 
-| xref:../requirements.adoc#CLIENT-20[CLIENT-20] | T-AUD-CONFUSION
-| Tampered token → pipeline rejects (`JwtTokenTamperingUtil`)
-| Real KC token validated by the pipeline | 2
-
-| xref:../requirements.adoc#CLIENT-21[CLIENT-21] | T-IDTOKEN-INTEGRITY
-| Userinfo `sub` mismatch rejected; ID-token claims validated
-| Userinfo from KC, `sub` bound to the ID token | 7
-
-| xref:../requirements.adoc#CLIENT-22[CLIENT-22] | T-REFRESH-THEFT, T-LOGOUT
-| *Wired-flow:* `RefreshFlow` / `TokenLifecycleManager` route through the token family; a reused
-  rotated token drives RFC 7009 revocation; single-flight refresh; storage isolation
-| Refresh cycle + revocation against KC | 4, 9
-
-| xref:../requirements.adoc#CLIENT-23[CLIENT-23] | T-CONSTRAINT-LOSS
-| Binding survives storage and refresh
-| DPoP-bound token refresh keeps `cnf.jkt` against KC | 8
-
-| xref:../requirements.adoc#CLIENT-24[CLIENT-24] | (BFF groundwork)
-| Engine seam identical for stateful / stateless; no usable browser artifact returned
-| — (BFF application concern) | 9
-
-| xref:../requirements.adoc#CLIENT-25[CLIENT-25] | commons T-LEAK (delegated)
-| Engine throws typed exceptions; produces no problem+json itself
-| Quarkus edge maps to `application/problem+json`, leaking no detail | 10
-
-| xref:../requirements.adoc#CLIENT-28[CLIENT-28] | (engine boundary)
-| ArchUnit: no CDI / JAX-RS in the engine; `client → validation` only
-| — | all
-
-| xref:../requirements.adoc#CLIENT-29[CLIENT-29] | (cross-cutting)
-| Concurrent flows; *every* threat → a fail-closed adversarial unit test
-| The full `*IT` suite across providers | all
-
 | xref:../requirements.adoc#CLIENT-15[CLIENT-15] | (transport trust seam)
 | The configured `SSLContext` reaches *every* endpoint handler `BackChannelHttp` produces; absent
   one, the JVM default truststore is used; a rejected context still surfaces as `TransportException`
@@ -534,14 +502,6 @@ an isolated-component or server-capability test alone does not qualify the row a
   an RFC 6750 §3.1 header parses, a second scheme, a line-break injection and a different `error`
   are refused (no OP emits `insufficient_scope` in a flow, so no Keycloak round trip) | all
 
-| xref:../requirements.adoc#CLIENT-30[CLIENT-30] | (native-image contract)
-| `ClientNativeReflectionMetadataTest` and `ClientNativeRuntimeInitializationTest`: the shipped
-  metadata registers exactly the converters and the classes declaring a static field of a `Random`
-  type (a `SecureRandom` included) enumerated from the compiled classes (xref:#_native_image_contract[])
-| `ClientNativeImageSpecIT`: inside the native executable, `credential_rejected` for Keycloak's
-  `invalid_grant`, `jkt_mismatch` for a `cnf.jkt` naming another key, `accepted` for the matching
-  key | all
-
 | xref:../requirements.adoc#CLIENT-18[CLIENT-18] | T-URL-LEAK, T-PARAM-INTEGRITY
 | `AuthorizationRequestBuilderParametersTest`: the ordered, unmodifiable parameter map equals what
   `build` emits, and a request without options carries the pinned parameter order and encoding;
@@ -560,19 +520,6 @@ an isolated-component or server-capability test alone does not qualify the row a
   not mutated, concurrent calls keep their own sets,
   and the two-argument refresh form is unchanged
 | `PushedAuthorizationFlowSpecIT`: the pushed path against real Keycloak (capability-gated) | all
-
-| xref:../requirements.adoc#CLIENT-26[CLIENT-26] | T-REFRESH-IDENTITY, T-IDTOKEN-INTEGRITY, T-REFRESH-REFUSAL
-| `RefreshResultVerifierTest`: absent and blank ID token return `null`, a valid one is returned,
-  a pipeline failure is carried by `RedeemedValidationRefusalException` with the original as cause,
-  an `iss` mismatch logs `TokenSheriffClient-109` exactly once, a `sub` mismatch, an access token
-  without a `sub` (passes §12.2), a bound subject that differs or is absent, and a `null` bound
-  subject (step skipped); every refusal is classified `REDEEMED` with `rotated(successor)` for a
-  rotated and `notRotated()` for an unrotated input. `RefreshResultVerifierAdversarialTest`: the
-  attack cases of xref:#_adversarial_coverage[]. `RedeemedIdentityRefusalExceptionTest`: message and
-  cause kept, the redemption carried, a serialization round trip degrades to `rotationUnknown()`
-  without the successor. The lifecycle manager's refresh tests stay unchanged and green on the
-  verifier
-| `RefreshProductionPathSpecIT`: refresh through the lifecycle manager against real Keycloak | all
 
 | xref:../requirements.adoc#CLIENT-19[CLIENT-19] | T-DISCOVERY-STALE, T-SSRF-ADVERTISED
 | `CachingDiscoveryResolverTest`: TTL freshness, defensive copies, jitter bounds (over 200 caches
@@ -607,6 +554,46 @@ an isolated-component or server-capability test alone does not qualify the row a
 | `DiscoverySpecIT`: two resolutions within the TTL against the real Keycloak realm return equal,
   independent copies, and the cache reports `RESOLVED` and `LoaderStatus.OK` | all
 
+| xref:../requirements.adoc#CLIENT-20[CLIENT-20] | T-AUD-CONFUSION
+| Tampered token → pipeline rejects (`JwtTokenTamperingUtil`)
+| Real KC token validated by the pipeline | 2
+
+| xref:../requirements.adoc#CLIENT-21[CLIENT-21] | T-IDTOKEN-INTEGRITY
+| Userinfo `sub` mismatch rejected; ID-token claims validated.
+  `IdTokenValidationBridgeClientBindingTest`: a token of another issuer, for another client or issued to
+  another one refused under a validator that checks no audience
+| Userinfo from KC, `sub` bound to the ID token | 7
+
+| xref:../requirements.adoc#CLIENT-22[CLIENT-22] | T-REFRESH-THEFT, T-LOGOUT
+| *Wired-flow:* `RefreshFlow` / `TokenLifecycleManager` route through the token family; a reused
+  rotated token drives RFC 7009 revocation; single-flight refresh; storage isolation
+| Refresh cycle + revocation against KC | 4, 9
+
+| xref:../requirements.adoc#CLIENT-23[CLIENT-23] | T-CONSTRAINT-LOSS
+| Binding survives storage and refresh
+| DPoP-bound token refresh keeps `cnf.jkt` against KC | 8
+
+| xref:../requirements.adoc#CLIENT-24[CLIENT-24] | (BFF groundwork)
+| Engine seam identical for stateful / stateless; no usable browser artifact returned
+| — (the cookie and the session belong to `token-sheriff-bff-quarkus` and `token-sheriff-session`, whose tests cover them) | 9
+
+| xref:../requirements.adoc#CLIENT-25[CLIENT-25] | commons T-LEAK (delegated)
+| Engine throws typed exceptions; produces no problem+json itself
+| Quarkus edge maps to `application/problem+json`, leaking no detail | 10
+
+| xref:../requirements.adoc#CLIENT-26[CLIENT-26] | T-REFRESH-IDENTITY, T-IDTOKEN-INTEGRITY, T-REFRESH-REFUSAL
+| `RefreshResultVerifierTest`: absent and blank ID token return `null`, a valid one is returned,
+  a pipeline failure is carried by `RedeemedValidationRefusalException` with the original as cause,
+  an `iss` mismatch logs `TokenSheriffClient-109` exactly once, a `sub` mismatch, an access token
+  without a `sub` (passes §12.2), a bound subject that differs or is absent, and a `null` bound
+  subject (step skipped); every refusal is classified `REDEEMED` with `rotated(successor)` for a
+  rotated and `notRotated()` for an unrotated input. `RefreshResultVerifierAdversarialTest`: the
+  attack cases of xref:#_adversarial_coverage[]. `RedeemedIdentityRefusalExceptionTest`: message and
+  cause kept, the redemption carried, a serialization round trip degrades to `rotationUnknown()`
+  without the successor. The lifecycle manager's refresh tests stay unchanged and green on the
+  verifier
+| `RefreshProductionPathSpecIT`: refresh through the lifecycle manager against real Keycloak | all
+
 | xref:../requirements.adoc#CLIENT-27[CLIENT-27] | T-TOKEN-REPLAY, T-CLIENT-CRED, T-SSRF-ADVERTISED, T-LOGOUT
 | `JwkPublicMembersTest`: the RSA, EC P-256 and Ed25519 member sets, coordinate left-padding and the
   unsigned RSA modulus, an unmodifiable map, and the refusal of an off-curve point, secp256k1, P-384,
@@ -620,7 +607,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   repeated and mismatched labels, the encrypted PKCS#8, PKCS#1 and SEC1 encodings, PEM injection,
   invalid base64, a non-ASCII byte, mismatched halves, RSA 1024, P-384 and Ed448 — each refused with
   its fixed text, containing neither the path nor any body fragment — and an off-curve EC public half,
-  refused with either fixed text the policy allows (`EC_KEY_NOT_P256`, or `KEY_TYPE_NOT_ALLOWED` when
+  refused with either fixed text the policy allows (`EC_KEY_NOT_P256`, or `PUBLIC_KEY_NOT_DECODABLE` when
   the JDK validates the point at decode time), against an on-curve P-256 positive control;
   `BackChannelOriginValidatorTest`: the accepted origins and the refused inputs (user-info credential,
   query, fragment, path, non-http(s), relative, blank, `null`, control and Unicode characters), no
@@ -641,6 +628,22 @@ an isolated-component or server-capability test alone does not qualify the row a
   without one, propagates `TransportException`, delegates to an overridden `revoke` (ADR-0006), and
   refuses invalid arguments before any request
 | — (no OP behaviour to observe; the existing suite runs on bare allow-list hosts) | all
+
+| xref:../requirements.adoc#CLIENT-28[CLIENT-28] | (engine boundary)
+| ArchUnit: no CDI / JAX-RS in the engine; `client → validation` only
+| — | all
+
+| xref:../requirements.adoc#CLIENT-29[CLIENT-29] | (cross-cutting)
+| Concurrent flows; *every* threat → a fail-closed adversarial unit test
+| The full `*IT` suite across providers | all
+
+| xref:../requirements.adoc#CLIENT-30[CLIENT-30] | (native-image contract)
+| `ClientNativeReflectionMetadataTest` and `ClientNativeRuntimeInitializationTest`: the shipped
+  metadata registers exactly the converters and the classes declaring a static field of a `Random`
+  type (a `SecureRandom` included) enumerated from the compiled classes (xref:#_native_image_contract[])
+| `ClientNativeImageSpecIT`: inside the native executable, `credential_rejected` for Keycloak's
+  `invalid_grant`, `jkt_mismatch` for a `cnf.jkt` naming another key, `accepted` for the matching
+  key | all
 
 | xref:../requirements.adoc#CLIENT-31[CLIENT-31] | T-STEPUP, T-CHALLENGE-INJECTION
 | `WwwAuthenticateParserTest`: several field values, a `Bearer` challenge before and after another
@@ -672,15 +675,15 @@ an isolated-component or server-capability test alone does not qualify the row a
   reason, the unchanged message text, no cause and no key material in the message; the 16 KiB bound
   on both paths (exactly `MAX_FILE_BYTES` bytes is not refused for its size, one byte more is refused
   as `TOO_LARGE`); an Ed25519 key under an RSA/EC-only policy refused as `KEY_TYPE_NOT_ALLOWED` with
-  `detectedKeyType()` = `ED25519`; RSA, EC P-256 and Ed25519 loaded through `loadContent`.
-  `PemKeyPairLoaderTest` and `PemKeyPairLoaderAdversarialTest` pass unedited
+  `detectedKeyType()` = `ED25519`; a corrupt public key refused as `PUBLIC_KEY_NOT_DECODABLE`; RSA, EC P-256 and Ed25519 loaded through `loadContent`.
+  `PemKeyPairLoaderTest` passes unedited
 | — (no OP behaviour to observe) | all
 
 | xref:../requirements.adoc#CLIENT-33[CLIENT-33] | T-TOKEN-REPLAY, T-CLIENT-CRED
 | `PublishableJwkTest`: the member order for RSA, EC P-256 and Ed25519 keys; `kid` defaulting to the
   RFC 7638 thumbprint (equal to `JwkThumbprintUtil.computeThumbprint`); explicit `kid`, `use` and
   `alg`; an `alg` of the wrong family and `ES384` on an EC key refused; a `use` other than `sig` or
-  `enc` refused; the private-member guard refusing each of its eight member names on RSA- and
+  `enc` refused, `enc` with an `alg` and an RSA key below 2048 bits too; the private-member guard refusing each of its eight member names on RSA- and
   EC-shaped maps and accepting a public-only map; `toJson()` round-tripping through a JSON parser in
   the same member order; `JwkPublicMembers.requireP256Curve` accepting P-256 parameters and refusing
   secp256k1 with the `CURVE_NOT_P256` text. `JwkPublicMembersTest` passes unedited
@@ -711,8 +714,8 @@ an isolated-component or server-capability test alone does not qualify the row a
   `sid` selects `BySubject`, the `SIGNATURE`, `ISSUER`, `AUDIENCE` and `REPLAYED` refusals of the
   `LogoutTokenValidator` are passed through unchanged with no selector, a replayed token is refused
   by the validator's own guard, and the result and selector string forms carry no claim value
-| `BackChannelLogoutSpecIT`: Keycloak delivers logout tokens for two ephemeral clients to the
-  compose service `backchannel-sink`, and `BackChannelLogoutReceiver` reads them back; a `sid` token selects the ended session by `sid`, a `sub`-only token selects
+| `BackChannelLogoutSpecIT`: Keycloak delivers logout tokens for two ephemeral clients over
+  HTTPS to a sink in the application under test, and `BackChannelLogoutReceiver` reads them back; a `sid` token selects the ended session by `sid`, a `sub`-only token selects
   the user's sessions by `sub`, the same token handed in twice is refused as `REPLAYED`, and a
   handler expecting another audience refuses the Keycloak-signed token as `AUDIENCE` | all
 
@@ -735,8 +738,9 @@ an isolated-component or server-capability test alone does not qualify the row a
   `take`, a wrong, blank or missing binding refused without consuming the record, `release`, expiry at
   the lifetime driven by a test clock. `InMemoryPendingAuthorizationStoreBoundsTest`: own-oldest
   eviction per source, refusal at the total bound with every started login kept, expiry purge before
-  either bound, a slot freed by `release` and by `take`, `TokenSheriffClient-117` once per saturation
-  episode. `InMemoryPendingAuthorizationStoreConcurrencyTest`: one winner among concurrent takers, the
+  either bound, a slot freed by `release` and by `take`. `InMemoryPendingAuthorizationStoreFloodTest`:
+  `TokenSheriffClient-117` at most once a minute and without an input, a slot given back when storing
+  fails, a source key of any length. `InMemoryPendingAuthorizationStoreConcurrencyTest`: one winner among concurrent takers, the
   total bound never exceeded by concurrent starts, at most one owner when a take races an eviction, a
   source at its own bound never refused while other sources compete for the full store.
   `ClientNativeRuntimeInitializationTest`: the store is run-time initialized

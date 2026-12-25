@@ -19,12 +19,19 @@ import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.validation.security.JwsAlgorithm;
 import de.cuioss.sheriff.token.validation.util.JsonStringEscaper;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.AlgorithmParameters;
 import java.security.GeneralSecurityException;
 import java.security.PrivateKey;
 import java.security.Signature;
+import java.security.interfaces.ECKey;
+import java.security.interfaces.RSAKey;
+import java.security.spec.ECGenParameterSpec;
+import java.security.spec.ECParameterSpec;
 import java.security.spec.PSSParameterSpec;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.Map;
@@ -42,7 +49,13 @@ import java.util.UUID;
  * ({@code RS256} / {@code RS384} / {@code RS512}), the RSASSA-PSS family
  * ({@code PS256} / {@code PS384} / {@code PS512}), and the ECDSA family
  * ({@code ES256} / {@code ES384} / {@code ES512}, emitted in the JOSE-required IEEE P1363
- * {@code R||S} format). The signing key must match the chosen algorithm family.
+ * {@code R||S} format).
+ * <p>
+ * The signing key must fit the algorithm, or the constructor refuses it: an RSA key of at least
+ * {@value KeyPairPolicy#MINIMUM_RSA_MODULUS_BITS} bits for the RSA families (RFC 7518, sections 3.3 and 3.5; a key
+ * restricted to RSASSA-PSS fits the {@code PS} algorithms only), and for {@code ES256}, {@code ES384} and
+ * {@code ES512} an EC key on P-256, P-384 and P-521 (section 3.4). A key whose material stays in its provider, as
+ * one of a hardware module may, tells no size or curve and is judged by its algorithm name alone.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -68,6 +81,15 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
             JwsAlgorithm.PS256, JwsAlgorithm.PS384, JwsAlgorithm.PS512,
             JwsAlgorithm.ES256, JwsAlgorithm.ES384, JwsAlgorithm.ES512);
 
+    private static final String KEY_TYPE_EC = "EC";
+    private static final String KEY_TYPE_RSA = "RSA";
+    private static final String RSASSA_PSS = "RSASSA-PSS";
+
+    private static final Map<JwsAlgorithm, NamedCurve> CURVES = Map.of(
+            JwsAlgorithm.ES256, new NamedCurve("P-256", "secp256r1"),
+            JwsAlgorithm.ES384, new NamedCurve("P-384", "secp384r1"),
+            JwsAlgorithm.ES512, new NamedCurve("P-521", "secp521r1"));
+
     private final String clientId;
     private final String audience;
     private final PrivateKey privateKey;
@@ -84,6 +106,8 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
      * @param keyId      the {@code kid} identifying the public key at the AS; must not be {@code null}
      * @param algorithm  the JWT signing algorithm — one of {@code RS256}/{@code RS384}/{@code RS512},
      *                   {@code PS256}/{@code PS384}/{@code PS512}, or {@code ES256}/{@code ES384}/{@code ES512}
+     * @throws IllegalArgumentException if the algorithm is not one of these, or {@code privateKey} does not fit it;
+     *                                  the message names the algorithm and what it needs, and nothing of the key
      */
     public PrivateKeyJwtAuth(String clientId, String audience, PrivateKey privateKey, String keyId,
             String algorithm) {
@@ -93,6 +117,7 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
         this.keyId = Objects.requireNonNull(keyId, "keyId must not be null");
         Objects.requireNonNull(algorithm, "algorithm must not be null");
         this.algorithm = requireSupportedAlgorithm(algorithm);
+        requireFittingKey(this.algorithm, privateKey);
         this.jcaAlgorithm = jcaSignatureAlgorithmOf(this.algorithm);
     }
 
@@ -158,6 +183,95 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
                 .filter(SUPPORTED_ALGORITHMS::contains)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "unsupported private_key_jwt signing algorithm: " + algorithm));
+    }
+
+    private static void requireFittingKey(JwsAlgorithm algorithm, PrivateKey key) {
+        if (KEY_TYPE_EC.equals(algorithm.getKeyType())) {
+            requireEcKey(algorithm, key);
+        } else {
+            requireRsaKey(algorithm, key);
+        }
+    }
+
+    private static void requireRsaKey(JwsAlgorithm algorithm, PrivateKey key) {
+        boolean pssKey = RSASSA_PSS.equals(key.getAlgorithm());
+        boolean fits = pssKey ? algorithm.getPssParameters().isPresent() : KEY_TYPE_RSA.equals(key.getAlgorithm());
+        if (!fits) {
+            throw unfitKey(algorithm, "an RSA key");
+        }
+        if (key instanceof RSAKey rsaKey
+                && rsaKey.getModulus().bitLength() < KeyPairPolicy.MINIMUM_RSA_MODULUS_BITS) {
+            throw unfitKey(algorithm, "an RSA key of at least " + KeyPairPolicy.MINIMUM_RSA_MODULUS_BITS + " bits");
+        }
+        if (pssKey && key instanceof RSAKey rsaKey && !admitsParametersOf(algorithm, rsaKey)) {
+            throw unfitKey(algorithm, "an RSA key that admits the PSS parameters of " + algorithm.getJwaName());
+        }
+    }
+
+    /**
+     * Whether the restriction an {@code RSASSA-PSS} key may carry (RFC 4055 §3.1) lets the algorithm sign with it:
+     * the same digest, mask generation and trailer, and a salt that is not shorter than the key asks for. A key that
+     * names no restriction admits every algorithm.
+     */
+    private static boolean admitsParametersOf(JwsAlgorithm algorithm, RSAKey key) {
+        if (!(key.getParams() instanceof PSSParameterSpec admitted)) {
+            return true;
+        }
+        PSSParameterSpec needed = algorithm.getPssParameters().orElseThrow();
+        PSSParameterSpec withNeededSalt = new PSSParameterSpec(admitted.getDigestAlgorithm(),
+                admitted.getMGFAlgorithm(), admitted.getMGFParameters(), needed.getSaltLength(),
+                admitted.getTrailerField());
+        return admitted.getSaltLength() <= needed.getSaltLength() && isSameEncoding(withNeededSalt, needed);
+    }
+
+    /** Compares the encoded parameters, because a digest has several names: {@code SHA256} is {@code SHA-256}. */
+    private static boolean isSameEncoding(PSSParameterSpec one, PSSParameterSpec other) {
+        try {
+            return Arrays.equals(encoded(one), encoded(other));
+        } catch (GeneralSecurityException | IOException _) {
+            // Parameters without an encoding are none the signature accepts
+            return false;
+        }
+    }
+
+    private static byte[] encoded(PSSParameterSpec parameters) throws GeneralSecurityException, IOException {
+        AlgorithmParameters encoder = AlgorithmParameters.getInstance(RSASSA_PSS);
+        encoder.init(parameters);
+        return encoder.getEncoded();
+    }
+
+    private static void requireEcKey(JwsAlgorithm algorithm, PrivateKey key) {
+        if (!KEY_TYPE_EC.equals(key.getAlgorithm())) {
+            throw unfitKey(algorithm, "an EC key");
+        }
+        NamedCurve curve = CURVES.get(algorithm);
+        // A provider that keeps the curve to itself returns no parameters; the key is then judged by its name
+        boolean otherCurve = key instanceof ECKey ecKey
+                && Optional.ofNullable(ecKey.getParams()).map(parameters -> !curve.isCurveOf(parameters)).orElse(false);
+        if (otherCurve) {
+            throw unfitKey(algorithm, "an EC key on curve " + curve.joseName());
+        }
+    }
+
+    private static IllegalArgumentException unfitKey(JwsAlgorithm algorithm, String needed) {
+        return new IllegalArgumentException("the algorithm " + algorithm.getJwaName() + " needs " + needed);
+    }
+
+    /** The curve an ECDSA algorithm is defined on, by its JOSE and its JCA name. */
+    private record NamedCurve(String joseName, String jcaName) {
+
+        boolean isCurveOf(ECParameterSpec parameters) {
+            try {
+                AlgorithmParameters named = AlgorithmParameters.getInstance(KEY_TYPE_EC);
+                named.init(new ECGenParameterSpec(jcaName));
+                ECParameterSpec expected = named.getParameterSpec(ECParameterSpec.class);
+                return expected.getCurve().equals(parameters.getCurve())
+                        && expected.getGenerator().equals(parameters.getGenerator())
+                        && expected.getOrder().equals(parameters.getOrder());
+            } catch (GeneralSecurityException e) {
+                throw new IllegalStateException("curve " + jcaName + " is not available", e);
+            }
+        }
     }
 
     /**

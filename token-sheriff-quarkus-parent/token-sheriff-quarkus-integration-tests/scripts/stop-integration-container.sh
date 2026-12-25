@@ -3,7 +3,7 @@
 
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 
 # shellcheck source=lib-docker-compose.sh
@@ -23,6 +23,18 @@ if [[ -z "$COMPOSE_BASE" ]]; then
 fi
 if ! docker_daemon_up; then
     echo "Docker daemon not running — nothing to stop, skipping cleanup."
+    exit 0
+fi
+
+# `down` works on every container of the Compose project, and all worktrees share that project: the
+# containers, images and volumes of another worktree's running stack are left alone.
+if ! FOREIGN_OWNERS="$(foreign_stack_owners "$PROJECT_DIR")"; then
+    echo "Nothing stopped: cannot tell whose integration stack is running, because 'docker ps' failed."
+    exit 0
+fi
+if [[ -n "$FOREIGN_OWNERS" ]]; then
+    echo "Nothing stopped: the integration stack of another worktree is running."
+    print_foreign_stack "$FOREIGN_OWNERS" "$PROJECT_DIR"
     exit 0
 fi
 

@@ -205,6 +205,31 @@ class PublishableJwkTest {
             assertEquals(PublishableJwk.USE_NOT_ALLOWED, thrown.getMessage(), "fixed refusal text");
         }
 
+        @Test
+        @DisplayName("Should refuse use enc beside a signature algorithm, in either order")
+        void shouldRefuseContradictingUseAndAlg() {
+            PublishableJwk.Builder useFirst = PublishableJwk.builder(ecKey).use("enc").alg("ES256");
+            PublishableJwk.Builder algFirst = PublishableJwk.builder(rsaKey).alg("RS256").use("enc");
+
+            assertAll("every alg of the catalog signs",
+                    () -> assertEquals(PublishableJwk.USE_CONTRADICTS_ALG,
+                            assertThrows(IllegalArgumentException.class, useFirst::build).getMessage()),
+                    () -> assertEquals(PublishableJwk.USE_CONTRADICTS_ALG,
+                            assertThrows(IllegalArgumentException.class, algFirst::build).getMessage()));
+        }
+
+        @Test
+        @DisplayName("Should refuse an RSA key every validator of the library refuses as too short")
+        void shouldRefuseAShortRsaKey() throws Exception {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(1024);
+            PublicKey shortKey = generator.generateKeyPair().getPublic();
+
+            var thrown = assertThrows(IllegalArgumentException.class, () -> PublishableJwk.builder(shortKey));
+
+            assertEquals(PublishableJwk.RSA_KEY_TOO_SHORT, thrown.getMessage(), "fixed refusal text");
+        }
+
         @ParameterizedTest
         @ValueSource(strings = {"", "   ", "key\n1", "kidé", "tab\tkid"})
         @DisplayName("Should refuse a blank or non-printable kid")

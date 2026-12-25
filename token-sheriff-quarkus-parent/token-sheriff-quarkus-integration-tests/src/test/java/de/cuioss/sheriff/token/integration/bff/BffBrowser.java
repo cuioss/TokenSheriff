@@ -155,10 +155,33 @@ final class BffBrowser {
      * @return the path and query of the application's callback Keycloak redirects back to
      */
     String authenticateAt(String authorizationUrl) {
+        return callbackAfter(followToProvider(authorizationUrl));
+    }
+
+    /**
+     * Follows an authorization request to Keycloak, which must ask for the credentials there although it
+     * holds a session for this browser, and authenticates.
+     *
+     * @param authorizationUrl the address the application redirected to
+     * @return the path and query of the application's callback Keycloak redirects back to
+     */
+    String authenticateAgainAt(String authorizationUrl) {
+        Response answer = followToProvider(authorizationUrl);
+        assertEquals(200, answer.statusCode(),
+                "Keycloak must ask for the credentials, not answer from the session it holds");
+        return callbackAfter(answer);
+    }
+
+    private Response followToProvider(String authorizationUrl) {
         assertNotNull(authorizationUrl, "the application must name the authorization request");
         assertTrue(authorizationUrl.startsWith(AUTHORIZATION_ENDPOINT),
                 "the browser must be sent to the realm's public authorization endpoint");
-        Response answer = atProvider(authorizationUrl);
+        return atProvider(authorizationUrl);
+    }
+
+    /** Submits the credentials when Keycloak answered with its login page, and expects the way back. */
+    private String callbackAfter(Response first) {
+        Response answer = first;
         if (answer.statusCode() == 200) {
             answer = withinProvider(submitCredentials(answer));
         }

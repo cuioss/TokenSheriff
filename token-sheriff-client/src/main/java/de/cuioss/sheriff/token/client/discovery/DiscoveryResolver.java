@@ -46,8 +46,8 @@ import java.util.Objects;
  * transport, so it gets the same controls as every other back-channel call: URL path validation, the
  * TLS scheme check, the host-address egress policy
  * ({@link ClientConfiguration#getEgressPolicy()}) on the URL actually contacted, the back-channel
- * origin rewrite, and a bounded read. It then maps the document into an immutable
- * {@link ProviderMetadata} via DSL-JSON.
+ * origin rewrite, and a bounded read. It then maps the document into a {@link ProviderMetadata} via
+ * DSL-JSON. That class has public fields, so each caller gets an instance of its own.
  * <p>
  * The commons {@code HttpWellKnownResolver} only surfaces {@code issuer} and {@code jwks_uri},
  * whereas the client flows need the full endpoint set and capability flags; this resolver
@@ -225,7 +225,7 @@ public class DiscoveryResolver {
             // The catch also covers an ArrayIndexOutOfBoundsException, which is outside the library's
             // declared IOException contract. A body truncated inside a string escape is reported as a
             // ParsingException (an IOException). Both take the same TransportException, as in
-            // TokenEndpointClient.deserialize.
+            // OAuthErrorReader.deserialize.
             // The parse-error message can echo an OP-controlled JSON fragment; sanitize it (CWE-117)
             // before it reaches the log appender or the exception message. The throwable itself is kept
             // away from the logger, because the appender would print its raw, unsanitized message; the
@@ -286,8 +286,8 @@ public class DiscoveryResolver {
      * @param metadata the parsed discovery document
      * @return a new insertion-ordered map from endpoint label to advertised URL
      */
-    static Map<String, String> checkedEndpoints(ProviderMetadata metadata) {
-        Map<String, String> endpoints = new LinkedHashMap<>();
+    static Map<String, @Nullable String> checkedEndpoints(ProviderMetadata metadata) {
+        Map<String, @Nullable String> endpoints = new LinkedHashMap<>();
         endpoints.put("authorization_endpoint", metadata.authorizationEndpoint);
         endpoints.put("token_endpoint", metadata.tokenEndpoint);
         endpoints.put("userinfo_endpoint", metadata.userinfoEndpoint);

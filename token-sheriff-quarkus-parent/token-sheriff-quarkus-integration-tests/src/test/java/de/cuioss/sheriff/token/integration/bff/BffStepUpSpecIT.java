@@ -22,21 +22,28 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.stream.Stream;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * A step-up through the BFF extension against real Keycloak: an action of the application asks for an
- * authentication newer than the session's, the extension sends the browser to Keycloak with
- * {@code max_age=0}, and the new authentication goes into the same session — the session keeps its
+ * authentication that is recent enough, the extension sends the browser to Keycloak, which asks for the
+ * credentials again, and the new authentication goes into the same session — the session keeps its
  * reference and gets a new cookie.
  */
 @DisplayName("BFF step-up against real Keycloak")
 class BffStepUpSpecIT extends BaseIntegrationTest {
 
-    private static final String SENSITIVE_PATH = "/bff-app/sensitive?confirmed-after=";
+    private static final String SENSITIVE_PATH = "/bff-app/sensitive";
+    private static final String STEP_UP = "step_up";
+
+    /** The limit of the action, {@code BffApplicationResource#sensitive}. */
+    private static final Duration LIMIT_OF_THE_ACTION = Duration.ofSeconds(10);
     private static final Map<String, String> SAME_ORIGIN_NAVIGATION =
             Map.of(BffBrowser.SEC_FETCH_SITE, BffBrowser.SAME_ORIGIN, "Accept", "text/html");
 
@@ -49,31 +56,29 @@ class BffStepUpSpecIT extends BaseIntegrationTest {
 
     @Test
     @DisplayName("Should take one step-up into the same session: new authentication, new cookie, same session")
-    void shouldStepUpIntoSameSession() throws Exception {
+    void shouldStepUpIntoSameSession() {
         browser.login(BffBrowser.ME_PATH);
         String cookieBefore = browser.sessionCookie();
         JsonPath before = BffBrowser.liveSession(cookieBefore);
-        // The action asks for an authentication made from now on; the login is older by more than a second.
-        Thread.sleep(1_100);
-        String sensitive = SENSITIVE_PATH + Instant.now().getEpochSecond();
+        assertEquals(200, browser.get(SENSITIVE_PATH).statusCode(), "the login just made is recent enough");
+        awaitOlderThan(LIMIT_OF_THE_ACTION, before);
 
-        Response denied = browser.get(sensitive);
+        Response denied = browser.get(SENSITIVE_PATH);
         assertEquals(403, denied.statusCode(), "the action must ask for a newer authentication");
-        String stepUpAddress = denied.jsonPath().getString("step_up");
+        String stepUpAddress = denied.jsonPath().getString(STEP_UP);
         assertTrue(stepUpAddress.startsWith("/auth/step-up?"), "the step-up address, got " + stepUpAddress);
 
         Response start = browser.get(stepUpAddress, SAME_ORIGIN_NAVIGATION);
         assertEquals(302, start.statusCode(), "the step-up must send the browser to the identity provider");
         String authorizationUrl = start.getHeader(BffBrowser.LOCATION);
-        // Keycloak holds a session for this browser; only max_age=0 makes it ask again. authenticateAt
-        // submits the credentials when asked and fails when Keycloak answers anything else.
-        Response back = browser.get(browser.authenticateAt(authorizationUrl));
+        // Keycloak holds a session for this browser; only the max_age of the step-up makes it ask again.
+        Response back = browser.get(browser.authenticateAgainAt(authorizationUrl));
 
         String cookieAfter = browser.sessionCookie();
         JsonPath after = BffBrowser.liveSession(cookieAfter);
         assertAll("the completed step-up",
                 () -> assertEquals(302, back.statusCode()),
-                () -> assertEquals(sensitive, back.getHeader(BffBrowser.LOCATION),
+                () -> assertEquals(SENSITIVE_PATH, back.getHeader(BffBrowser.LOCATION),
                         "the browser must return to the action that asked for the step-up"),
                 () -> assertNotEquals(cookieBefore, cookieAfter, "the session must get a new cookie"),
                 () -> assertEquals(404, BffBrowser.probe(cookieBefore).statusCode(),
@@ -86,8 +91,40 @@ class BffStepUpSpecIT extends BaseIntegrationTest {
                                 .isAfter(Instant.parse(before.getString("auth_time"))),
                         "the session must hold the new authentication: " + before.getString("auth_time")
                                 + " -> " + after.getString("auth_time")),
-                () -> assertEquals(200, browser.get(sensitive).statusCode(),
+                () -> assertEquals(200, browser.get(SENSITIVE_PATH).statusCode(),
                         "the action must be served after the step-up"));
+    }
+
+    @Test
+    @DisplayName("Should ask for the credentials at once for a step-up with max_age=0")
+    void shouldAskForCredentialsWithMaxAgeZero() {
+        browser.login(BffBrowser.ME_PATH);
+        // auth_time counts whole seconds: within the second of the login the session is of age 0.
+        awaitOlderThan(Duration.ofSeconds(1), BffBrowser.liveSession(browser.sessionCookie()));
+
+        Response start = browser.get("/auth/step-up?max_age=0&return=" + BffBrowser.encode(BffBrowser.ME_PATH),
+                SAME_ORIGIN_NAVIGATION);
+        assertEquals(302, start.statusCode(), "no session is recent enough for max_age=0");
+        Response back = browser.get(browser.authenticateAgainAt(start.getHeader(BffBrowser.LOCATION)));
+
+        assertAll("the completed step-up",
+                () -> assertEquals(302, back.statusCode()),
+                () -> assertEquals(BffBrowser.ME_PATH, back.getHeader(BffBrowser.LOCATION)));
+    }
+
+    @Test
+    @DisplayName("Should refuse the action to an old session, whatever the request carries")
+    void shouldNotLetTheRequestLowerTheLimit() {
+        browser.login(BffBrowser.ME_PATH);
+        awaitOlderThan(LIMIT_OF_THE_ACTION, BffBrowser.liveSession(browser.sessionCookie()));
+
+        assertAll("an action with a limit of its own", Stream.of("", "?confirmed-after=0", "?confirmed-after=-1",
+                "?max_age=86400", "?maxAge=86400", "?max_age=0&acr_values=silver").map(query -> () -> {
+            Response denied = browser.get(SENSITIVE_PATH + query);
+            assertEquals(403, denied.statusCode(), "the request must not lower the limit: " + query);
+            assertFalse(denied.jsonPath().getString(STEP_UP).contains("86400"),
+                    "nor reach the step-up address: " + query);
+        }));
     }
 
     @Test
@@ -108,5 +145,11 @@ class BffStepUpSpecIT extends BaseIntegrationTest {
                 () -> assertEquals(403, unmarked.statusCode()),
                 () -> assertEquals(cookie, browser.sessionCookie(), "a refused start leaves the session as it is"),
                 () -> assertEquals(200, browser.get(BffBrowser.ME_PATH).statusCode()));
+    }
+
+    private static void awaitOlderThan(Duration age, JsonPath session) {
+        Instant older = Instant.parse(session.getString("auth_time")).plus(age).plusSeconds(1);
+        await("the authentication is older than " + age).atMost(age.plusSeconds(5))
+                .until(() -> Instant.now().isAfter(older));
     }
 }

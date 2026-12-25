@@ -38,6 +38,12 @@ import java.util.Optional;
  * party that learned a reference can neither complete nor, through {@code take}, burn another browser's
  * login. The {@code state} check alone does not give that binding.
  * <p>
+ * <strong>A callback consumes the login before its {@code state} is checked.</strong> The store knows no
+ * {@code state}: the engine compares it with the context {@code take} has handed out, and the login is gone by
+ * then. The browser sends its cookies with a cross-site request to the callback too, under the {@code SameSite}
+ * settings above. A page of another site that sends the browser there with an invented {@code state} while a login
+ * is in progress therefore ends that login: it completes nothing, and the user starts again.
+ * <p>
  * <strong>The binding value is a secret.</strong> The store cannot judge the value it is given, so the
  * binding is only as strong as that value: generate it from a {@link java.security.SecureRandom} for
  * the starting browser, never derive it from something another party knows or can guess (a client
@@ -89,7 +95,8 @@ public interface PendingAuthorizationStore {
      * <p>
      * The take is atomic: when several callers present the same reference and the matching binding,
      * exactly one receives the context. A wrong, blank or missing binding yields nothing and leaves the
-     * record in place.
+     * record in place. The record is consumed whatever the caller finds afterwards, a {@code state} that does not
+     * match the context included.
      *
      * @param reference the reference {@link #put(String, String, FlowContext)} returned
      * @param binding   the binding value presented by the browser on the callback

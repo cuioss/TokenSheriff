@@ -23,7 +23,7 @@ or to the consumer application.
 
 [source,text]
 ----
- consumer (API Sheriff, later token-sheriff-bff-quarkus)
+ consumer (token-sheriff-bff-quarkus, API Sheriff)
             |
             v
  token-sheriff-session  ---->  token-sheriff-client  ---->  token-sheriff-validation

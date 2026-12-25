@@ -11,8 +11,8 @@ an integrator works in.
 
 The code and the configuration in this guide are taken from the application the integration tests run
 against, `token-sheriff-quarkus-integration-tests`. That application runs as a native image against
-Keycloak in every CI run, so each snippet is one that works. The marked regions it quotes are named
-below each snippet.
+Keycloak in every CI run, so each snippet is one that works. The text names the marked region a snippet
+quotes, and a test fails the build when the two differ.
 
 For the rules behind the behaviour see the xref:requirements.adoc[BFF Requirements], the
 xref:architecture.adoc[BFF Architecture] and the xref:threat-model.adoc[BFF Threat Model].
@@ -20,12 +20,13 @@ xref:architecture.adoc[BFF Architecture] and the xref:threat-model.adoc[BFF Thre
 == What you get
 
 The extension makes your application the backend of a browser-based front end (a "backend for
-frontend"). The browser holds one session cookie. The tokens of the identity provider stay on the
-server. The extension serves the login, the callback, the logout, the back-channel logout, the step-up
+frontend"). The browser holds one session cookie. The access token and the refresh token stay on the
+server. The ID token leaves it once, at the logout: the address that ends the session at the identity
+provider carries it as `id_token_hint` (see xref:#_logout[Logout]). The extension serves the login, the callback, the logout, the back-channel logout, the step-up
 and a session-info endpoint, checks state-changing requests against cross-site request forgery, gives
 each request of a session a Quarkus `SecurityIdentity`, and refreshes the session's tokens.
 
-image::../resources/diagrams/bff-components.svg["The parts of a BFF deployment — the browser holds two cookies and no token; the application holds your resources and hook beans above token-sheriff-bff-quarkus, token-sheriff-session and the client engine; the application calls the identity provider over the back channel and the identity provider calls the application for a back-channel logout", align=center]
+image::../resources/diagrams/bff-components.svg["The parts of a BFF deployment — the browser holds two cookies and no access or refresh token, and passes the ID token on in the logout address; the application holds your resources and hook beans above token-sheriff-bff-quarkus, token-sheriff-session and the client engine; the application calls the identity provider over the back channel and the identity provider calls the application for a back-channel logout", align=center]
 
 Three layers are involved, and you depend on the top one only:
 
@@ -75,7 +76,8 @@ the application at this address and trust its certificate. Ask for the session i
 
 |Post-logout redirect URI
 |A public page of the application, for example `\https://app.example.com/signed-out`
-|Only when the browser shall return after a logout. Also the value of
+|Needed for a logout that also ends the browser's session at the identity provider. Without it the extension builds no
+end-session address, and the next login may pass without credentials. Also the value of
 `sheriff.bff.logout.post-logout-redirect-uri`.
 
 |Client authentication
@@ -124,15 +126,97 @@ module arrive with it.
 </dependencies>
 ----
 
-The tokens of a login are validated by the validation extension, which the BFF extension brings along.
-It needs an issuer entry for your identity provider under `sheriff.token.issuers.*`, as a resource
-server has one (see the
-xref:../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[validation configuration reference]).
-The client id of the BFF client has to be one of the issuer's `expected-client-id` values.
-
 == Minimal working configuration
 
-The client, in `application.properties`. Region `bff-client` of the test application:
+An application starts with these lines in its `application.properties`, and with the secret in the environment
+variable `BFF_CLIENT_SECRET`:
+
+[source,properties]
+----
+sheriff.bff.enabled=true
+
+# The client registered at the identity provider.
+sheriff.client.issuer=https://idp.example.com/realms/main
+sheriff.client.client-id=my-application
+sheriff.client.client-secret=${BFF_CLIENT_SECRET}
+sheriff.client.redirect-uri=https://app.example.com/auth/callback
+sheriff.client.scopes=openid,profile
+
+# The issuer whose tokens the application accepts.
+sheriff.token.issuers.main.enabled=true
+sheriff.token.issuers.main.issuer-identifier=https://idp.example.com/realms/main
+sheriff.token.issuers.main.jwks.http.well-known-url=https://idp.example.com/realms/main/.well-known/openid-configuration
+sheriff.token.issuers.main.expected-client-id=my-application
+sheriff.token.issuers.main.audience-validation-disabled=true
+----
+
+The last block is easily forgotten. The validation extension, which the BFF extension brings along, checks the
+tokens of a login, and it accepts the tokens of a configured issuer only:
+
+* *Enable the entry.* Without an enabled issuer the application starts, and every login fails (see
+  xref:#_when_the_start_fails[When the start fails]).
+* *Decide on the audience.* An enabled issuer needs either `expected-audience` or
+  `audience-validation-disabled=true`, or the start fails. The audience of an *ID token* is checked in both cases:
+  it has to be the client of `sheriff.client.client-id`. The audience of an *access token* is the API it is meant
+  for, which in Keycloak is not the client unless you add a mapper, so an application that only logs users in
+  switches the check off, as above.
+* *Set two audiences when you also accept bearer tokens.* An application that takes access tokens from the
+  `Authorization` header, for example with `@BearerAuth`, needs the check: without it, the application would accept
+  a token that was issued for another API. `expected-audience` applies to every token of the issuer, the ID token of
+  a login included, and a token passes when it names one of the listed values. So list the client id beside
+  the audience of your API, `expected-audience=my-application,https://api.example.com`: with the API alone, every login is
+  refused. Have the identity provider put one of the two into the access tokens of this client as well.
+* *Require a scope on every endpoint that takes a bearer token*, for example
+  `@BearerAuth(requiredScopes = "orders")` on the method or its class. With the client id in the list, a token that
+  names only the client is accepted too, and the ID token of a login is such a token: by default nothing else tells it
+  from an access token. Identity providers normally put no scope into an ID token, so a required scope refuses it. A
+  required role or group does not, when the ID token carries it as well. `expected-token-type` is no way out here,
+  because it applies to the ID token of the login too.
+* *Check the audience yourself where a token has to name your API.* A scope does not say whom a token was meant for, and
+  `@BearerAuth` does not hand the token to the method. Replace it by an injected result, as in the example below:
+** Repeat in `@BearerToken` every scope, role and group that `@BearerAuth` required, on the method *and* on its class.
+   `@BearerToken` reads nothing from there, and what you leave out is no longer checked.
+** Move the method to a class without `@BearerAuth`, so that the other methods keep the protection of theirs. Do not
+   use both for one method: the token is then validated twice, and with DPoP the second validation is refused as a replay.
+** Call `get()` once per request. The result refuses nothing by itself, so the method has to answer.
+* *Name the client.* `expected-client-id` has to hold the client id of the BFF client. It refuses a token without
+  `azp`, also when its `client_id` matches. Keycloak sends `azp`; a provider may leave it out of an ID token that is
+  for one client only, and then every login is refused. Leave the line out for such a provider: the ID token stays tied
+  to your client by its audience.
+
+An endpoint that takes only tokens for its API:
+
+[source,java]
+----
+@Path("/orders")
+public class OrderResource {
+
+    @Inject
+    @BearerToken(requiredScopes = "orders")
+    Provider<BearerTokenResult> bearerToken;
+
+    @GET
+    public Response orders() {
+        BearerTokenResult result = bearerToken.get();
+        if (result.isNotSuccessfullyAuthorized()) {
+            return result.createErrorResponse();
+        }
+        boolean forThisApi = result.getAccessTokenContent()
+                .filter(token -> token.getAudience().contains("https://api.example.com"))
+                .isPresent();
+        if (!forThisApi) {
+            return Response.status(Response.Status.UNAUTHORIZED)
+                    .header("WWW-Authenticate", "Bearer error=\"invalid_token\"").build();
+        }
+        return Response.ok(List.of()).build();
+    }
+}
+----
+
+Every key of the block is in the
+xref:../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[validation configuration reference].
+
+The test application splits the same settings into regions. The client, region `bff-client`:
 
 [source,properties]
 ----
@@ -145,8 +229,7 @@ sheriff.client.redirect-uri=https://localhost:10443/auth/callback
 sheriff.client.scopes=openid,profile
 ----
 
-In your application the secret comes from the environment, not from the file:
-`sheriff.client.client-secret=${BFF_CLIENT_SECRET}`.
+The secret is in the file because it is a test secret. In your application it comes from the environment, as above.
 
 The extension. Region `bff-extension` of the test application:
 
@@ -186,6 +269,16 @@ Keep the public issuer and name the internal origin for the server's own calls. 
 # to a site-local address, which the egress guard refuses unless the host is listed.
 sheriff.client.back-channel-origin=https://keycloak:8443
 sheriff.client.allowed-egress-hosts=keycloak
+----
+
+The two keys apply to the calls of the client. The entry of the issuer loads the signing keys itself, so point it at the
+internal address as well, with `jwks.http.url` in place of `jwks.http.well-known-url`. The `issuer-identifier` stays the
+public one. For the realm `main` of a Keycloak:
+
+[source,properties]
+----
+sheriff.token.issuers.main.jwks.http.url=https://keycloak:8443/realms/main/protocol/openid-connect/certs
+sheriff.token.issuers.main.jwks.http.allowed-egress-hosts=keycloak
 ----
 
 List a host under `allowed-egress-hosts` only when you know why its address is a private one.
@@ -249,6 +342,11 @@ are open for the methods the extension answers, which is `GET` except for the tw
 method on them needs an identity, which the extension never gives there, so serve nothing of your own there. A
 permission you set on one of these exact paths applies as well; one with `methods` replaces the extension's for these
 methods.
+
+An endpoint that takes bearer tokens needs a permission of its own with the policy `permit` when a wider one asks for
+`authenticated`. `@BearerAuth` and `@BearerToken` check the token, but give the request no identity of Quarkus, so the
+permission would refuse it first. Every method on such a path then needs the token check or an annotation of its own:
+the permission no longer protects it.
 
 A REST endpoint can be protected by an annotation (`@Authenticated`, `@RolesAllowed`) instead of a permission. The
 answer without a session is the same, on RESTEasy Classic and on Quarkus REST.
@@ -326,12 +424,36 @@ session ends at once in the application, and the answer clears the cookie. The e
 identity provider to revoke the session's tokens. That is an attempt: a revocation the provider
 refuses or does not answer is logged and changes neither the answer nor the ended session, and it is
 not tried again. Neither status of the answer therefore says that the provider has invalidated the
-tokens. When the extension could build an end-session address, which needs a post-logout redirect URI
-and a session that was live, the answer is `200` with `{"redirect": "<end-session address>"}`, and the
-front end navigates there, which ends the session at the identity provider and brings the browser back
-to your public page. In every other case the answer is `204` without a body: no post-logout redirect
-URI is configured, the request carried no live session, or the identity provider's metadata could not
-be read. A front end therefore reads the status before it reads a body.
+tokens. When the extension could build an end-session address, the front end is given it and navigates there, which ends the session at the identity
+provider and brings the browser back to your public page.
+
+[cols="1,4", options="header"]
+|===
+|Answer |When
+
+|`200`
+|The body is `{"redirect": "<end-session address>"}`. The session has ended, the cookie is cleared.
+
+|`204`
+|No body: there is no address to go to, and the browser's session at the identity provider may live on. No post-logout
+redirect URI is configured, the identity provider announces no end-session endpoint or its metadata could not be read,
+or the request carried no live session or one without an ID token. The cookie is cleared.
+
+|`403`
+|The anti-CSRF check refused the request. The session and the cookie are untouched.
+
+|`500`
+|Problem type `logout-failed`: the session has ended and the cookie is cleared, but its tokens could not be
+cleared from the token store, and none was revoked.
+|===
+
+A front end therefore reads the status before it reads a body.
+
+*The end-session address carries the user's ID token*, as the parameter `id_token_hint`. The specification of the
+logout asks for it, and the identity provider recognises the session by it. It is the one token that reaches the
+browser: it stands in the answer, in the address the browser visits and possibly in its history and in the
+access log of the identity provider. Navigate to the address and do nothing else with it: do not log, store or
+send it on. What the token discloses is its claims, so ask for the claims in it that you need and no more.
 
 === Back-channel logout
 
@@ -340,6 +462,14 @@ browser: when the user logs out elsewhere, or an administrator ends the session,
 logout token to `POST /auth/backchannel-logout`. The extension validates the token and ends the session
 it names by `sid`, or every session of the subject when it names only `sub`. A token that is refused is
 answered `400` and ends nothing.
+
+The logout can arrive while the login it ends is still on its way. The extension remembers a logout for ten
+minutes, so a login or a step-up that completes in the session just logged out at the identity provider leaves
+no session behind. The login is answered `400` with the problem type `login-refused`, the step-up `401`; the user
+logs in again. A login is matched by its `sid`. When the logout token or the ID token has none, the user and the time of
+the login decide, which has limits: a login whose ID token has no `auth_time` is missed, and so is a login without `sid`
+when the logout token does not name the user. The comparison is as exact as the clocks of the two servers agree
+(xref:../session/threat-model.adoc[session threat model]).
 
 image::../resources/diagrams/bff-logout-sequence.svg["Logout and back-channel logout — a logout by the user passes the anti-CSRF check, ends the session, asks the identity provider to revoke the tokens and answers with the cleared cookie and the end-session address of the identity provider; a back-channel logout is a signed logout token the identity provider posts to the application, which validates it and ends the sessions it selects, so the next request of the browser finds no session", align=center]
 
@@ -358,9 +488,8 @@ before your code. A browser sends both headers by itself for a `fetch` from your
 end served from the application's origin needs no change. Two cases need your attention:
 
 * A front end on another origin, such as `\https://admin.example.com`: list that origin under
-  `sheriff.bff.csrf.trusted-origins`. Its requests also need the session cookie, which `SameSite=Lax`
-  sends cross-site only for top-level navigations, so in practice serve the front end from the
-  application's own site.
+  `sheriff.bff.csrf.trusted-origins`. That alone is not enough; see
+  xref:#_a_front_end_on_another_origin[A front end on another origin].
 * A client that is no browser, such as a test or a script: it has to send one of the two headers
   itself.
 
@@ -369,6 +498,24 @@ session-info view then delivers a token as `session.csrf_token`, and each unsafe
 it in the `X-CSRF-Token` header.
 
 Do not change state in a `GET`. The check does not cover safe methods.
+
+=== A front end on another origin
+
+Serve the front end from the application's own origin when you can. From another one, such as
+`\https://admin.example.com`, four things stand in the way:
+
+* *The cookie.* The session cookie is `SameSite=Lax`, so a `fetch` carries it only between origins of one site,
+  such as `admin.example.com` and `app.example.com`, and only with `credentials: 'include'`. A front end on
+  another site cannot use the session.
+* *CORS.* The browser asks the application whether the other origin may call it, and blocks the call or hides the
+  answer when the application does not agree. The extension sets no CORS header; switch the filter of Quarkus on
+  with `quarkus.http.cors.enabled=true`, `quarkus.http.cors.origins=https://admin.example.com` and
+  `quarkus.http.cors.access-control-allow-credentials=true`. List the origins one by one, never a wildcard.
+* *The return address.* The default `ReturnAddressPolicy` sends the browser back to the application's own origin
+  only. Your own policy has to name the page of the front end.
+* *The step-up.* It cannot be started from there: `/auth/step-up` serves a same-origin navigation only, and no
+  setting changes that. Send the user to a page of the application's own origin first and start the step-up from
+  that page.
 
 == The session-info endpoint
 
@@ -403,21 +550,28 @@ session's authentication is recent enough, and otherwise tells the front end whe
 ----
 @GET
 @Path("/sensitive")
-public Response sensitive(@QueryParam(CONFIRMED_AFTER) long confirmedAfter) {
+public Response sensitive() {
+    // The application sets the limit, in seconds. Taken from the request, a caller could raise it.
+    int maxAge = 10;
     Instant authTime = identity.getAttribute(BffIdentityProvider.AUTH_TIME);
-    if (authTime != null && authTime.getEpochSecond() >= confirmedAfter) {
+    // In whole seconds, as the step-up counts: a finer check would refuse what the step-up finds recent enough.
+    long oldest = Instant.now().getEpochSecond() - maxAge;
+    if (authTime != null && authTime.getEpochSecond() >= oldest) {
         return Response.ok(Map.of("confirmed", true, "auth_time", authTime.toString())).build();
     }
-    // max_age=0 asks the identity provider for a new authentication, whatever the session holds.
-    String stepUp = stepUpRequirement.stepUpAddress(new StepUpChallenge(null, 0),
-            SENSITIVE_PATH + "?" + CONFIRMED_AFTER + "=" + confirmedAfter);
+    String stepUp = stepUpRequirement.stepUpAddress(new StepUpChallenge(null, maxAge), SENSITIVE_PATH);
     return Response.status(Response.Status.FORBIDDEN).entity(Map.of("step_up", stepUp)).build();
 }
 ----
 
+The limit, ten seconds here for the sake of the tests, belongs to the action. Set it in your code or
+configuration and never read it from the request: a parameter that carries it lets a caller widen it and
+reach the action with an old session.
+
 `StepUpChallenge(acrValues, maxAge)` names what is asked for: authentication contexts, a maximum age in
 seconds, or both. The second argument of `stepUpAddress` is the pending action, the address the browser
-returns to.
+returns to. It passes the `ReturnAddressPolicy` at the start and on the return, and one the policy refuses is replaced
+by the address the policy answers.
 
 The front end then navigates to the address it was given, `GET /auth/step-up?…`. The start must be a
 same-origin navigation (`Sec-Fetch-Site: same-origin`); anything else is answered `403`. After the user
@@ -425,19 +579,20 @@ authenticated, the new authentication goes into the *same* session: the session 
 your application, gets a new cookie, and the old cookie stops working. The browser returns to the
 pending action.
 
-Two rules for your code:
+Three rules for your code:
 
 * *Check again after the return.* The return only says that a step-up completed. Whether the pending
-  action is still the one the user confirmed is your check, as in the method above, which is asked
-  again and decides from the session's `auth_time`.
-* *`max_age=0` and clocks.* `auth_time` is the identity provider's clock. When that clock runs behind
-  yours, a fresh authentication can look older than the start of the step-up and is refused. Give the
-  difference an allowance with `sheriff.bff.step-up.allowed-clock-skew`, at most five minutes. An
-  allowance also widens the start: an authentication younger than the allowance satisfies a
-  `max_age=0` without a new prompt. Your own check has to grant the same allowance. A check that asks
-  for an authentication newer than the moment of the request, as the method above does, refuses again
-  what the extension has just let through, and the user is sent back and forth without a prompt until
-  the session is older than the allowance.
+  action is still the one the user confirmed is your check. The method above is asked again and decides
+  from the session's `auth_time`.
+* *Ask for what you check.* Pass the limit of your own check as the maximum age. With another one, the
+  extension can find the session recent enough while your check refuses it, and the user is sent back and
+  forth without a prompt.
+* *Clocks.* `auth_time` is the identity provider's clock. When that clock runs behind yours by more than
+  the maximum age, a fresh authentication already looks too old and is refused. Give the difference an
+  allowance with `sheriff.bff.step-up.allowed-clock-skew`, at most five minutes, and grant the same
+  allowance in your own check: the extension then lets a session through that is older than the maximum
+  age by up to the allowance. With `max_age=0`, which asks for a new authentication in any case, an
+  authentication younger than the allowance needs no new prompt.
 
 == The hooks
 
@@ -600,9 +755,10 @@ The extension authenticates and keeps the session. It does not know your domain.
 Sessions, started logins and started step-ups live in the memory of one process. Nothing is shared and
 nothing survives a restart.
 
-* *Route by session.* With several replicas the load balancer has to send a browser to the replica
-  that holds its session (sticky sessions), for the login as well: the callback must reach the replica
-  that started the login.
+* *Route by browser, with an affinity of the load balancer's own.* With several replicas the load balancer has to
+  send a browser always to the same one, from the login start on: the callback must reach the replica that
+  started the login. Use a cookie the load balancer sets itself. A hash of the session cookie does not work:
+  there is no session cookie before the callback has answered, and a step-up replaces its value.
 * *A back-channel logout reaches one replica only.* The identity provider posts the logout token to
   one address. The replica that receives it ends the sessions it holds; a session on another replica
   lives on until its deadlines or the end of its tokens. If you need back-channel logout to be
@@ -625,6 +781,20 @@ naming the key. The usual causes:
 |A key of a feature that is off, such as `sheriff.bff.step-up.lifetime` without
 `sheriff.bff.step-up.enabled=true`, or any key while `sheriff.bff.enabled` is not `true`. Switch the
 feature on or remove the key.
+
+|`expectedAudience must be non-empty for issuer '…'`
+|An enabled issuer under `sheriff.token.issuers.*` has no audience decision. Set
+`sheriff.token.issuers.<name>.expected-audience`, or `sheriff.token.issuers.<name>.audience-validation-disabled=true`;
+xref:#_minimal_working_configuration[Minimal working configuration] says which.
+
+|`No issuer configurations found in properties` or `No enabled issuer configurations found`
+|There is no issuer entry, or none with `enabled=true`. This one does *not* stop the start, since an application may
+bring a `TokenValidator` of its own: every login is then refused at the callback with `400`, problem type
+`login-refused`, and the log names an `IllegalStateException`. Add the issuer entry.
+
+|`… is set but '…' is not private_key_jwt, so it would be ignored`
+|A key under `sheriff.bff.private-key-jwt.` while `sheriff.client.auth-method` is another method. Set the method, or
+remove the key.
 
 |`… the Token-Sheriff client is not configured`
 |Set `sheriff.client.issuer` and `sheriff.client.client-id`.
@@ -668,21 +838,122 @@ the first login, as `502` with the problem type `idp-communication`.
 `token-sheriff-session` is framework-neutral and has no dependency on Quarkus, CDI or an HTTP server.
 An application on another stack uses it directly and writes the edge itself.
 
-. Depend on `token-sheriff-session`. It brings the client engine.
-. Build the engine's `TokenLifecycleManager`, a `ServerSessionBinding` over it, and a
+. *Dependency.* Depend on `token-sheriff-session`. It brings the client engine and the validation.
+. *Session layer.* Build the engine's `TokenLifecycleManager`, a `ServerSessionBinding` over it, and a
   `ServerSessionCookieBinding` over that. The module's
-  xref:../../token-sheriff-session/README.adoc[README] shows the three lines.
-. Run the login with the engine's `AuthorizationCodeFlow`, build a `SessionRecord` from the validated
-  ID token, and call `bind`. Add the `Set-Cookie` headers it returns to your response.
-. On each request call `resolve` with the `Cookie` header, and `recordAccess` when the request is a use
-  of the session.
-. End a session with `SessionLogout`, and add the clearing `Set-Cookie` headers.
+  xref:../../token-sheriff-session/README.adoc[README] shows the lines.
+. *ID-token check.* Give the flows `new IdTokenValidationBridge(tokenValidator, clientConfiguration)`. The
+  constructor with the validator alone does not check that an ID token was issued to your client.
+. *Shared objects.* Build the session binding, the pending-login store, `SessionStepUp`, `SessionRefreshCoordinator`,
+  `LogoutTokenValidator` and one `CachingDiscoveryResolver` for the provider metadata once and share them: they keep
+  state between requests. A `LogoutTokenValidator` per request, for example, would accept a replayed logout token.
+  Replace the coordinator only when the content of the metadata changes.
+. *Return of the browser.* Decide first how the browser comes back, because a login ends the session it replaces, and
+  a step-up finds its session, *only when the request carries the session cookie*.
+** With `ResponseMode.QUERY` in the `AuthorizationRequestOptions` the callback is a `GET`, and a session cookie with
+   `SameSite=Lax` is on it. This is what the extension does. The code is part of the address: never render a page at
+   that address that stays, log no query, and send `Referrer-Policy: no-referrer`.
+** With `form_post`, the engine's default, the callback is a cross-site `POST`, which carries neither a `Lax` nor a
+   `Strict` cookie. Answer it with a page of your own origin that hands the parameters on in a form `POST`, not in the
+   address, and complete the login or the step-up on that second request, at a path of its own. The page submits the
+   form with a script that its `Content-Security-Policy` admits by a nonce, and has a button for a browser that runs
+   none.
+** A session cookie with `SameSite=Strict` needs such a page with either mode.
+** The page repeats values anyone can send to your callback: escape each one for HTML, and send the page with a
+   restrictive `Content-Security-Policy` and `Cache-Control: no-store`.
+. *Login start.* Build the request with the engine's `AuthorizationCodeFlow` and keep its `FlowContext` in the
+  engine's `InMemoryPendingAuthorizationStore`: `put(sourceKey, binding, context)` answers a reference. Call `release`
+  when the start fails after `put`, and answer `PendingAuthorizationStoreSaturatedException` with a `503`.
+** The source key is the client's address as a proxy you trust reports it, for IPv6 its `/64` prefix: with the full
+   address one client can fill the store.
+** The binding is a value from a `SecureRandom`. Send the reference, the binding and a digest of `context.state()` to
+   the browser in a cookie of its own, `HttpOnly`, `Secure` and `SameSite=Lax`, with the `__Host-` prefix, so that no
+   sibling host can plant it.
+** Check the return address before you keep it and again before you redirect to it, and allow only addresses of your own
+   application. The same holds for the pending action of a step-up: the modules pass both on unchecked.
+** A page of another site can start a login that the identity provider completes without the user, and so exchange the
+   session. When `Sec-Fetch-Site` is `cross-site` or `same-site` and the browser holds a live session, start no login
+   and redirect to the checked return address. A `Strict` session cookie is not on such a start: note in the login
+   cookie that another site caused it. When the request that completes such a login carries a live session, redeem no
+   code, do not call `bind`, and redirect to the return address.
+. *Callback.* Read the raw query or form body, with a limit on its size, with `CallbackParameters.parse`, which refuses
+  a repeated parameter.
+** `take(reference, binding)` hands the context out once and uses the login up, whatever `state` the callback carries.
+   Call it only when the `state` fits the digest in the login cookie. Any other callback is a step-up's or a forged
+   one: a step-up returns to the same redirect URI. Give it to the step-up and leave the login cookie alone.
+** Exchange the code with the context and answer a failure as a refused login. Build a `SessionRecord` from the
+   validated ID token and a `StoredToken` with *every* field you have: the raw access, refresh and ID token, the expiry
+   of the access token, the subject of the ID token, the sender constraint when you use DPoP, and
+   `AuthenticationResult.resources()`. Without the expiry every request asks for a refresh, without the subject the
+   first refresh does not check the user, and without the ID token the logout has no redirect.
+** Call `bind` and add the `Set-Cookie` headers it returns to your response. An empty answer means that the session has
+   ended already: treat it as a refused login. Answer `SessionCapacityExceededException` with a `503`.
+. *Each request.* Join several `Cookie` header fields, which HTTP/2 allows, with `; `. Read the handle with
+  `handle(cookieHeader)`; without one there is no session. Call `SessionRefreshCoordinator.refreshIfDue` with it, or
+  the access token expires and the groups never change. Then call `resolve` with the `Cookie` header: only its answer
+  says whether there is a session.
+** `refreshIfDue` answers at once when nothing is due. It throws the refusal of a refresh, also when the identity
+   provider cannot be reached: catch it, log its type and go on with `resolve`, or an outage of the provider fails the
+   requests of live sessions.
+** Clear the cookie for the outcome `GONE`, never for `HANDLE_RETIRED` or for an exception.
+** Limit how often a session asks for a refresh. The extension waits 30 seconds: an access token of unknown expiry is
+   always due.
+. *Use of the session.* Call `recordAccess` when the request is a use of the session, and *add the `Set-Cookie`
+  headers it returns* to the response. The server-mode binding returns none; a binding that keeps its deadline in
+  the cookie depends on them.
+. *Session-info.* `SessionInfoView.view(cookieHeader, selection)` answers status, headers and body for the front
+  end. Build it with a `SessionInfoClaimFilter`, your allowed claims, and the shipped
+  `SessionInfoClaimSource.validated(tokenValidator, idTokenValidationBridge)`, which validates the session's ID token
+  before it reads a claim.
+. *Step-up.* `SessionStepUp.begin` and `complete` (xref:../session/requirements.adoc#SESSION-8[SESSION-8]).
+** `begin` checks no origin: start a step-up only for a request that comes from your own origin.
+** `complete` needs the session cookie: without it the answer is `NO_SESSION`.
+** For the kind `COMPLETED`, *add the `setCookieHeaders()` of the answer to your response*, also when that response is
+   an error, for example because the return address turns out to be unusable: the session has a new cookie and the old
+   one no longer opens it. The other kinds carry no cookie; do not clear the session cookie on `SESSION_GONE` alone.
+** `replaced()` holds the grant the step-up replaced, or is `null`. Revoke its access token, and its refresh token only
+   when `sameProviderSession()` is `false`: some identity providers end the whole session with a refresh token. Catch a
+   failure of the revocation, because the response has to carry the new cookie all the same.
+. *Logout.* Serve it for `POST` only, behind your anti-CSRF check. A request the check refuses changes nothing and
+  gets no clearing header. For every other one, end the session with `SessionLogout` and add the clearing `Set-Cookie`
+  headers of the binding, whatever the logout returns or throws. The redirect it returns may be `null`; it carries the
+  ID token, as described under xref:#_logout[Logout].
+** `SessionLogout` needs the provider metadata before it ends anything. When they are not available, end the session
+   with `end(cookieHeader)` of the cookie binding, or the user stays logged in.
+** An `IllegalStateException` says that the session has ended but its tokens could not be cleared: answer an error, with
+   the clearing headers.
+. *Back-channel logout.* Read `logout_token` from the form body, with a limit on its size, and pass it to a
+  `BackChannelLogoutHandler` over a `LogoutTokenValidator` for your issuer and client id. Pass the selector of its
+  result to `endAll` and answer `200`; answer `400` when it was refused.
+. *Sweep.* Call `ServerSessionBinding.sweep` regularly, once a minute for example, so that expired sessions leave
+  the memory and their listeners are told.
+. *Headers and anti-CSRF.* Send `Cache-Control: no-store` with every answer that sets or clears a cookie and with the
+  answer of the logout, and `Referrer-Policy: no-referrer` from your login, callback and logout endpoints. Check every
+  unsafe request that carries the session cookie, and every logout, against cross-site use. Leave out the authorization
+  callback and the request that completes it after a `form_post`, which the `state` and the login or session cookie
+  protect, and the back-channel logout receiver, which the signed logout token protects.
 
-What the extension does and the module does not, and so becomes your work: the HTTP endpoints, the
-pending-login store and its cookie, the anti-CSRF check, the challenge of a request without a session,
-the mapping to your framework's identity, the periodic sweep of expired sessions, and the wiring of the
-listeners. The xref:../session/architecture.adoc[Session Architecture] describes the seams, the
+What the extension does and none of the modules does, and so becomes your work: the HTTP endpoints, the cookie of
+the started login, the check of return addresses, the anti-CSRF check, the challenge of a request without a session,
+the mapping to your framework's identity, the timer of the sweep, and the wiring of the listeners. The
+xref:../session/architecture.adoc[Session Architecture] describes the seams, the
 xref:../session/threat-model.adoc[Session Threat Model] what each of these parts defends against.
+
+=== A binding of your own that seals the session into the cookie
+
+`SessionCookieBinding` also admits a binding without a store, which encrypts the session and its tokens into the
+cookie. The modules ship none. `SessionRefreshCoordinator` and `SessionLogout` work with the server-side session only.
+With a binding of your own, write the refresh with the engine's `RefreshFlow`, check its result with
+`RefreshResultVerifier` against the subject of the session, store the new record *and the new tokens* with `reissue`,
+and send the `Set-Cookie` headers it returns. `persist` takes no tokens: it would keep the ones the refresh has
+replaced. For a logout, hand the tokens that `end(cookieHeader)` returns to the engine's `LogoutStep` and send the
+clearing headers.
+
+Such a binding *cannot see that a session has ended*. A logout only clears the cookie
+of the browser that asked for it; a copy of the cookie stays good until the deadlines sealed into it. A back-channel
+logout reaches no such session, so the binding reports `IdpTermination.UNSUPPORTED` and the endpoint answers `404`. A
+step-up cannot make the cookie it replaces invalid. Choose it only when short deadlines are enough, and say so in
+your own documentation.
 
 == See also
 

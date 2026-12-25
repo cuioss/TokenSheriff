@@ -146,8 +146,8 @@ public class IssuerConfig implements LoadingStatusProvider {
 
     /**
      * Set of expected client ID values.
-     * These values are matched against the "azp" or "client_id" claim in the token.
-     * If the token's client ID claim matches any of these values, it is considered valid.
+     * These values are matched against the "azp" claim in the token, and against "client_id" in a token without
+     * "azp" only when {@code clientIdFallbackEnabled} is set. A match with any of these values is valid.
      */
     @Getter
     private final Set<String> expectedClientId;
@@ -549,8 +549,9 @@ public class IssuerConfig implements LoadingStatusProvider {
         /**
          * Adds a single expected client ID value for token validation.
          * <p>
-         * This value will be matched against the "azp" (authorized party) or "client_id" claims in tokens.
-         * If the token's client ID claim matches any of the configured expected client IDs,
+         * This value will be matched against the "azp" (authorized party) claim in tokens, and against "client_id"
+         * in a token without "azp" only when {@link #clientIdFallbackEnabled(boolean)} is switched on.
+         * If the claim matches any of the configured expected client IDs,
          * it is considered valid. Multiple client ID values can be added by calling this method multiple times.
          * </p>
          * <p>
@@ -577,8 +578,9 @@ public class IssuerConfig implements LoadingStatusProvider {
         /**
          * Sets the complete set of expected client ID values for token validation.
          * <p>
-         * This replaces any previously configured client ID values. The token's "azp" or "client_id"
-         * claim must match at least one of these values for the token to be considered valid.
+         * This replaces any previously configured client ID values. The token's "azp"
+         * claim must match at least one of these values for the token to be considered valid. "client_id" stands in
+         * for a missing "azp" only when {@link #clientIdFallbackEnabled(boolean)} is switched on.
          * </p>
          *
          * @param expectedClientId the set of client ID values that tokens must match

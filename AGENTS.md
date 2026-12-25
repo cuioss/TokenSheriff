@@ -96,7 +96,8 @@ commands specific to their module.
 **`clean` normally stops the integration stack.** In `token-sheriff-quarkus-integration-tests` the
 `exec-maven-plugin` execution `stop-docker-containers` is bound to `pre-clean` and runs
 `./scripts/stop-integration-container.sh --clean`, which tries to stop the running Docker Compose
-stack and remove its images and volumes. The stop is best-effort: the execution accepts exit code 1
+stack and remove its images and volumes. A stack another worktree started is left alone (_One
+integration stack per machine_ below). The stop is best-effort: the execution accepts exit code 1
 beside 0, and the script exits 0 without stopping anything when Docker Compose or the Docker daemon is
 unavailable, so a failing compose command or a missing Docker does not fail the build. Every reactor
 `clean` that includes that module (the development build above, *Run all tests* below) therefore
@@ -112,11 +113,14 @@ enough: it skips only the stop script, while `clean` still deletes the module's 
 **One integration stack per machine.** The Compose project takes its name from the module directory,
 `token-sheriff-quarkus-integration-tests`, and that name, the image tags
 (`token-sheriff-integration-tests:distroless` and `:jfr`) and the published host ports are the same in
-every checkout and git worktree. Two integration, JFR or benchmark runs on one machine therefore share
-one stack: the `clean` of one removes the containers and the images of the other, whose tests then fail
-with connection errors that its change did not cause. Run one at a time. Before a start, look for a
-Maven process of another checkout with `-Pintegration-tests`, `-Pjfr` or `-Pbenchmark` and for
-containers of the project (`docker ps`). The native build of the integration module takes about 12 GB
+every checkout and git worktree. Two integration, JFR or benchmark runs on one machine therefore cannot
+run side by side. The scripts ask Docker which directory the running containers were started from: while
+the stack of another worktree runs, `start-integration-container.sh` refuses and names the owner, and
+`stop-integration-container.sh`, `clean` included, stops and removes nothing. The refusal comes after the
+native build, and the image tag is shared all the time: a build replaces the image another worktree has
+built and not started yet. So run one at a time still. Before a start, look for a Maven process of another
+checkout with `-Pintegration-tests`, `-Pjfr` or `-Pbenchmark` and for containers of the project
+(`docker ps`). The native build of the integration module takes about 12 GB
 of memory: on a machine with 16 GB, a second Maven build of any kind at the same time has ended with
 one of the two killed by the kernel (`dmesg` names the process). A killed integration build has left
 its nested native build running as a container; the session that started it removes it.
@@ -334,7 +338,8 @@ its broad catch is deliberate, and these are all the forms the tree holds:
   `Exception`.
 - **A library that signals unreadable input with unchecked exceptions outside its contract.**
   `TokenEndpointClient` catches what DSL-JSON throws at its two JSON-reading sites and folds it into
-  the `IOException` its callers already handle.
+  the `IOException` its callers already handle. `PemKeyPairLoader` catches what a key factory of a registered
+  security provider throws for a block it cannot read, and refuses the block with its own exception.
 - **A boundary that must not propagate an exception of an open unchecked set.**
   `TokenValidatorHealthCheck` catches `RuntimeException` and reports a liveness probe whose failure
   sources (CDI resolution, configuration access) are an open set of unchecked exceptions as a fixed
@@ -346,6 +351,9 @@ its broad catch is deliberate, and these are all the forms the tree holds:
   refresh instead of escaping with no state written, and an `Error` still propagates. A refresh
   aborted by an interrupt is the one exception: it is not recorded as a failed refresh, it writes no
   state and keeps the interrupt flag.
+  `ErrorTextSanitizer.renderCauseChain` catches `RuntimeException` around `getMessage()` and `getCause()`,
+  which any `Throwable` may override: a placeholder is rendered, so a failing override does not hide the
+  failure being reported.
 - **Release steps that must all run.** `TokenValidator` catches `Throwable` around the `Runnable`
   release steps of `close()`, so every step runs after any failure, and rethrows the last failure
   unwrapped once they have run, with each earlier distinct failure attached as suppressed. An earlier

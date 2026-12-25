@@ -26,8 +26,8 @@ threat depends on them and does not restate them.
 == System context
 
 * The module holds sessions in the memory of one process, bounded in total and per subject, and
-  binds each to an opaque handle. It reads no request and writes no response: the consumer (API Sheriff,
-  later the BFF extension) passes it the request's `Cookie` header and emits the `Set-Cookie` values, the
+  binds each to an opaque handle. It reads no request and writes no response: the consumer (the BFF
+  extension, API Sheriff) passes it the request's `Cookie` header and emits the `Set-Cookie` values, the
   redirect address or the view it answers. In server mode the cookie carries the handle and nothing else.
 * A started step-up is kept in the memory of the same process, bounded in total and per end-user, until
   its callback returns or its lifetime passes.

@@ -35,8 +35,8 @@ import java.util.Set;
  * one of the expected client IDs if client ID validation is configured.
  * <p>
  * RFC 9068 permits falling back to the {@code client_id} claim when {@code azp} is absent. This
- * substitution can be disabled per-issuer via {@code IssuerConfig#clientIdFallbackEnabled(false)}; when
- * disabled, a token that omits {@code azp} is never accepted on the strength of a matching {@code client_id}.
+ * substitution is off unless {@code IssuerConfig#clientIdFallbackEnabled(true)} is set for the issuer; while
+ * it is off, a token that omits {@code azp} is never accepted on the strength of a matching {@code client_id}.
  *
  * @apiNote This class is internal to Token-Sheriff and not part of the public API.
  * @since 1.0

@@ -5,7 +5,7 @@ set -e
 
 # The directory the caller started the script in: a relative LOG_TARGET_DIR is read against it
 CALLER_DIR="$(pwd)"
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 ROOT_DIR="$(dirname "$(dirname "$PROJECT_DIR")")"
 
@@ -24,6 +24,17 @@ if [[ -z "$COMPOSE_BASE" ]]; then
 fi
 if ! docker_daemon_up; then
     echo "Error: Docker daemon not running — start Docker/Rancher Desktop first"
+    exit 1
+fi
+
+# One integration stack per machine: starting this one would replace the containers of the other
+if ! FOREIGN_OWNERS="$(foreign_stack_owners "$PROJECT_DIR")"; then
+    echo "Error: cannot tell whose integration stack is running, because 'docker ps' failed"
+    exit 1
+fi
+if [[ -n "$FOREIGN_OWNERS" ]]; then
+    echo "Error: the integration stack of another worktree is running, and there is one per machine"
+    print_foreign_stack "$FOREIGN_OWNERS" "$PROJECT_DIR"
     exit 1
 fi
 

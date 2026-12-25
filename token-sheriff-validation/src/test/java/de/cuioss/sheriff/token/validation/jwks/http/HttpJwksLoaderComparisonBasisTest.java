@@ -160,6 +160,25 @@ class HttpJwksLoaderComparisonBasisTest {
     }
 
     @Test
+    @DisplayName("A key set that drops an installed key id and adds none is discarded")
+    void shouldDiscardKeySetThatDropsKeyIds(URIBuilder uriBuilder) throws Exception {
+        moduleDispatcher.serve(UnknownKidJwksDispatcher.Mode.DEFAULT_AND_ROTATED_KEYS);
+        HttpJwksLoader loader = initializedLoader(configBuilder(uriBuilder).build());
+        moduleDispatcher.serve(UnknownKidJwksDispatcher.Mode.DEFAULT_KEY);
+
+        assertTrue(loader.getKeyInfo(FORGED_KID).isEmpty());
+        drainExecutor();
+
+        assertAll("a forged key id removes no key; the periodic refresh does",
+                () -> assertEquals(2, moduleDispatcher.getRequestCount(), "the fetch did reach the server"),
+                () -> assertEquals(Set.of(DEFAULT_KID, ROTATED_KID), loader.getKeyIds(), "both key ids stay"),
+                () -> assertTrue(loader.getKeyInfo(ROTATED_KID).isPresent(), "the dropped key still resolves"));
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                HttpJwksLoader.DISCARD_NO_NEW_KEY_ID);
+        loader.close();
+    }
+
+    @Test
     @DisplayName("A key set whose key ids are all in the basis, one only through a retired set in grace, is discarded")
     void shouldDiscardKeySetAddingNoKeyIdBeyondRetiredSetInGrace(URIBuilder uriBuilder) throws Exception {
         HttpJwksLoader loader = initializedLoader(configBuilder(uriBuilder).build());
