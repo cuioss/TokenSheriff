@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.architecture;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,8 +52,8 @@ class QuotedRegionTest {
     /** A region as it is named in the text, and the next listing. */
     private static final Pattern QUOTE = Pattern.compile("[Rr]egion\\s+`([a-z0-9-]+)`(.*?)\\n----\\n(.*?)\\n----\\n",
             Pattern.DOTALL);
-    private static final Pattern REGION = Pattern.compile(
-            "[^\\n]*tag::([a-z0-9-]+)\\[]\\n(.*?)\\n[^\\n]*end::\\1\\[]", Pattern.DOTALL);
+    private static final String TAG = "tag::";
+    private static final String TAG_END = "[]";
 
     private static final Map<String, String> QUOTED = new HashMap<>();
     private static final Map<String, String> TAGGED = new HashMap<>();
@@ -60,12 +62,12 @@ class QuotedRegionTest {
     static void readGuideAndApplication() throws IOException {
         Path root = RequirementIdSources.resolveRepositoryRoot(
                 Path.of(System.getProperty("basedir", System.getProperty("user.dir"))));
-        collect(QUOTE, 3, root.resolve(GUIDE), QUOTED);
+        collectQuoted(root.resolve(GUIDE));
         List<Path> sources;
         try (Stream<Path> files = Files.walk(root.resolve(TEST_APPLICATION))) {
             sources = files.filter(file -> file.toString().matches(".*\\.(java|properties)")).sorted().toList();
         }
-        sources.forEach(file -> collect(REGION, 2, file, TAGGED));
+        sources.forEach(QuotedRegionTest::collectTagged);
     }
 
     static Set<String> regions() {
@@ -91,11 +93,39 @@ class QuotedRegionTest {
                 "the guide or the application was not read: " + regions());
     }
 
-    private static void collect(Pattern pattern, int content, Path file, Map<String, String> target) {
-        Matcher matcher = pattern.matcher(String.join("\n", RequirementIdSources.readLines(file)) + "\n");
+    private static void collectQuoted(Path guide) {
+        Matcher matcher = QUOTE.matcher(String.join("\n", RequirementIdSources.readLines(guide)) + "\n");
         while (matcher.find()) {
-            assertNull(target.put(matcher.group(1), matcher.group(content).stripTrailing().stripIndent()),
-                    "region " + matcher.group(1) + " is given twice, the second time in " + file);
+            put(QUOTED, matcher.group(1), matcher.group(3), guide);
         }
+    }
+
+    /** Reads the lines between {@code tag::name[]} and {@code end::name[]}. */
+    private static void collectTagged(Path source) {
+        String region = null;
+        List<String> content = new ArrayList<>();
+        for (String line : RequirementIdSources.readLines(source)) {
+            if (region == null) {
+                region = regionOpenedBy(line);
+            } else if (line.contains("end::" + region + TAG_END)) {
+                put(TAGGED, region, String.join("\n", content), source);
+                region = null;
+                content.clear();
+            } else {
+                content.add(line);
+            }
+        }
+        assertNull(region, "a region of " + source + " does not end");
+    }
+
+    private static @Nullable String regionOpenedBy(String line) {
+        int tag = line.indexOf(TAG);
+        int end = tag < 0 ? -1 : line.indexOf(TAG_END, tag);
+        return end < 0 ? null : line.substring(tag + TAG.length(), end);
+    }
+
+    private static void put(Map<String, String> target, String region, String content, Path file) {
+        assertNull(target.put(region, content.stripTrailing().stripIndent()),
+                "region " + region + " is given twice, the second time in " + file);
     }
 }

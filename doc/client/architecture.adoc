@@ -149,8 +149,8 @@ assigns it:
   (xref:../session/architecture.adoc[Session Architecture]). It holds the session record, the bounded
   store, the deadlines, `bind` / `persist`, login replacement, refresh coordination, RP-initiated
   logout, the ending of the sessions a back-channel logout selects and the session-ended event, and
-  keeps each session's tokens in this engine's `TokenLifecycleManager`; the identity and session view
-  is not built yet.
+  keeps each session's tokens in this engine's `TokenLifecycleManager`. `SessionInfoView` is the identity and
+  session view (xref:../session/requirements.adoc#SESSION-10[SESSION-10]).
 
 | Browser-facing endpoints, session cookie, CSRF check, `SecurityIdentity`
 | *`token-sheriff-bff-quarkus`* (xref:../bff/requirements.adoc[BFF Requirements]).
