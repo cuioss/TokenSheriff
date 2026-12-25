@@ -31,6 +31,8 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class HistoricalDataManagerTest {
 
+    private static final String HISTORY_DIR_PROPERTY = "benchmark.history.dir";
+
     @Test
     void hasHistoricalData(@TempDir Path tempDir) throws Exception {
         HistoricalDataManager manager = new HistoricalDataManager();
@@ -103,6 +105,29 @@ class HistoricalDataManagerTest {
     void resolveHistoryDirDefaultsToOutputSubdirectory(@TempDir Path tempDir) {
         assertEquals(tempDir.resolve("history"),
                 HistoricalDataManager.resolveHistoryDir(tempDir.toString()));
+    }
+
+    @Test
+    void hasHistoricalDataHonorsHistoryDirProperty(@TempDir Path tempDir) throws Exception {
+        HistoricalDataManager manager = new HistoricalDataManager();
+        Path outputDir = tempDir.resolve("output");
+        Path externalHistory = tempDir.resolve("external-history");
+        String previous = System.getProperty(HISTORY_DIR_PROPERTY);
+        System.setProperty(HISTORY_DIR_PROPERTY, externalHistory.toString());
+        try {
+            assertFalse(manager.hasHistoricalData(outputDir.toString()));
+
+            manager.archiveCurrentRun(new HashMap<>(), outputDir.toString(), "abcdef1234567890");
+
+            assertTrue(manager.hasHistoricalData(outputDir.toString()),
+                    "the archived run must be found where archiveCurrentRun wrote it");
+        } finally {
+            if (previous == null) {
+                System.clearProperty(HISTORY_DIR_PROPERTY);
+            } else {
+                System.setProperty(HISTORY_DIR_PROPERTY, previous);
+            }
+        }
     }
 
     @Test

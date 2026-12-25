@@ -17,6 +17,7 @@ Usage in CI:
     python3 benchmarking/scripts/benchmark-pages.py assemble \\
         --micro-results benchmarking/benchmark-core/target/benchmark-results/gh-pages-ready \\
         --integration-results benchmarking/benchmark-integration-wrk/target/benchmark-results/gh-pages-ready \\
+        --history-dir "$GITHUB_WORKSPACE/benchmark-history" \\
         --previous-pages-dir previous-pages/TokenSheriff/benchmarks \\
         --output-dir gh-pages \\
         --commit-sha "$COMMIT_SHA"
@@ -93,12 +94,14 @@ def assemble(args: argparse.Namespace) -> None:
     """Merge history, enforce retention, and combine artifacts for deployment.
 
     Note: History archiving (current run -> history/) is handled by Maven's
-    HistoricalDataManager.archiveCurrentRun() during the benchmark verify phase.
-    This function only merges previously deployed history and enforces retention.
+    HistoricalDataManager.archiveCurrentRun() during the benchmark verify phase. It writes to
+    the directory passed as benchmark.history.dir, which is <history-dir>/<type> in CI and lies
+    outside the module results, so the archived run has to be collected from there.
     """
     now = datetime.now(timezone.utc)
     output_dir = Path(args.output_dir)
     previous_dir = Path(args.previous_pages_dir) if args.previous_pages_dir else None
+    archive_dir = Path(args.history_dir) if args.history_dir else None
     commit_sha = args.commit_sha
     max_history = args.max_history
 
@@ -114,7 +117,16 @@ def assemble(args: argparse.Namespace) -> None:
               file=sys.stderr)
         sys.exit(1)
 
-    # 1. Merge previous history (skip files that already exist to avoid overwriting current run)
+    # 1. Collect the history Maven worked on, which includes the archived current run
+    if archive_dir:
+        for name, results_dir in modules:
+            archived = archive_dir / name
+            if not archived.is_dir():
+                continue
+            count = _copy_json_files(archived, results_dir / "history")
+            print(f"Collected {count} {name} history files from {archived}")
+
+    # 2. Merge previous history (skip files that already exist to avoid overwriting current run)
     if previous_dir and previous_dir.is_dir():
         for name, results_dir in modules:
             prev_history = previous_dir / name / "history"
@@ -124,13 +136,15 @@ def assemble(args: argparse.Namespace) -> None:
             count = _copy_json_files(prev_history, history_dir, skip_existing=True)
             print(f"Merged {count} previous {name} history files")
 
-    # 2. Enforce retention policy per module
+    # 3. Enforce retention policy per module
     for name, results_dir in modules:
+        if not any((results_dir / "history").glob("*.json")):
+            print(f"::warning::No {name} history to deploy, the trend will show 'No history'")
         removed = _enforce_retention(results_dir / "history", max_history)
         if removed:
             print(f"Removed {removed} old {name} history files (retention: {max_history})")
 
-    # 3. Combine into output directory
+    # 4. Combine into output directory
     output_dir.mkdir(parents=True, exist_ok=True)
     badges_dir = output_dir / "badges"
     badges_dir.mkdir(exist_ok=True)
@@ -152,7 +166,7 @@ def assemble(args: argparse.Namespace) -> None:
                 if src.is_file():
                     shutil.copy2(src, badges_dir / dst_name)
 
-    # 4. Write deployment metadata
+    # 5. Write deployment metadata
     metadata = {
         "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "commit": commit_sha,
@@ -198,6 +212,10 @@ def main() -> None:
     asm.add_argument(
         "--integration-results",
         help="Path to integration benchmark gh-pages-ready directory",
+    )
+    asm.add_argument(
+        "--history-dir",
+        help="Path passed to prepare-history as --output-dir, where Maven archived the current run",
     )
     asm.add_argument(
         "--previous-pages-dir",

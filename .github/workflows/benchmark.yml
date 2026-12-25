@@ -115,6 +115,7 @@ jobs:
           python3 benchmarking/scripts/benchmark-pages.py assemble \
             --micro-results benchmarking/benchmark-core/target/benchmark-results/gh-pages-ready \
             --integration-results benchmarking/benchmark-integration-wrk/target/benchmark-results/gh-pages-ready \
+            --history-dir "${GITHUB_WORKSPACE}/benchmark-history" \
             --previous-pages-dir previous-pages/TokenSheriff/benchmarks \
             --output-dir gh-pages \
             --commit-sha "${{ github.sha }}"
