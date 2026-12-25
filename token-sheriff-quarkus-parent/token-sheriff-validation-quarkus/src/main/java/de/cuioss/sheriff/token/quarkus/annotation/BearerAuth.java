@@ -80,25 +80,18 @@ import java.lang.annotation.Target;
  * }</pre>
  *
  * <h2>Accessing Validated Token:</h2>
- * Use parameter injection with {@link BearerToken} to access the validated token:
- * <pre>{@code
- * @GET
- * @BearerAuth(requiredScopes = {"read"})
- * public Response getData(@BearerToken BearerTokenResult tokenResult) {
- *     AccessTokenContent token = tokenResult.getAccessTokenContent()
- *         .orElseThrow(() -> new IllegalStateException("Token not available"));
- *
- *     String userId = token.getSubject().orElse("unknown");
- *
- *     return Response.ok(data).build();
- * }
- * }</pre>
+ * The interceptor does not hand its result to the method. A method that needs the token content uses
+ * {@link BearerToken} instead of this annotation, see <em>Comparison with Producer Pattern</em>. Use one of the two
+ * for a method, not both: each validates the request, and with DPoP the second validation of the same proof is
+ * refused as a replay.
+ * <p>
+ * An annotation on the class covers every method in it, also one that uses {@link BearerToken}. To change a single
+ * method, move it to a class without this annotation and repeat all its requirements in {@link BearerToken},
+ * including those of the class. The other methods keep the protection of the class.
  *
  * <h2>Error Handling:</h2>
- * <ul>
- *   <li>Methods returning {@link jakarta.ws.rs.core.Response}: Automatic error response via {@link de.cuioss.sheriff.token.quarkus.producer.BearerTokenResponseFactory}</li>
- *   <li>Other return types: Validation still occurs, access token via {@link BearerToken} parameter injection</li>
- * </ul>
+ * A failed validation throws a {@link jakarta.ws.rs.WebApplicationException} that carries the error response of
+ * {@link de.cuioss.sheriff.token.quarkus.producer.BearerTokenResponseFactory}, whatever the method returns.
  *
  * <h2>HTTP Response Codes:</h2>
  * <ul>
@@ -108,20 +101,22 @@ import java.lang.annotation.Target;
  * </ul>
  *
  * <h2>Comparison with Producer Pattern:</h2>
- * For explicit validation control, use {@link BearerToken} with CDI injection instead:
+ * For explicit validation control and access to the token, use {@link BearerToken} with CDI injection instead:
  * <pre>{@code
  * @Inject
  * @BearerToken(requiredScopes = {"read"})
- * BearerTokenResult tokenResult;
+ * Provider<BearerTokenResult> bearerToken;
  *
  * @GET
  * public Response getData() {
- *     if (tokenResult.isNotSuccessfullyAuthorized()) {
- *         return tokenResult.createErrorResponse();
+ *     BearerTokenResult result = bearerToken.get();
+ *     if (result.isNotSuccessfullyAuthorized()) {
+ *         return result.createErrorResponse();
  *     }
  *     // Business logic
  * }
  * }</pre>
+ * The {@link BearerToken} documentation explains why the {@code Provider} is needed.
  *
  * <h2>Token Validation Process:</h2>
  * <ul>
@@ -133,8 +128,7 @@ import java.lang.annotation.Target;
  *       ({@code sheriff.token.token.cookie-name}, default {@code Bearer})</li>
  *   <li>Validates JWT signature and claims using configured TokenValidator</li>
  *   <li>Checks all required scopes, roles, and groups are present</li>
- *   <li>Returns automatic error response if validation fails (for Response return types)</li>
- *   <li>Stores validated token in request context for method access</li>
+ *   <li>Returns automatic error response if validation fails</li>
  * </ul>
  *
  * @since 1.0

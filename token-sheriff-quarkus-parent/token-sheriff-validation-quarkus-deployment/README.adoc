@@ -46,6 +46,8 @@ Main deployment processor handling build-time configuration:
 * link:src/main/java/de/cuioss/sheriff/token/quarkus/deployment/TokenSheriffProcessor.java[TokenSheriffProcessor]
 * Registers the extension's own Quarkus-specific classes for reflection
 * Registers CDI beans, JAX-RS providers, and DSL-JSON service providers
+* Fails the build when a required scope of `@BearerAuth` or `@BearerToken` cannot be carried by an `insufficient_scope` challenge
+* Fails the build when `BearerTokenResult` is injected directly into a bean that is not `@RequestScoped`, because such a bean may keep the result of one caller for the next
 * Sets up DevUI integration in development mode
 
 === DevUI Components

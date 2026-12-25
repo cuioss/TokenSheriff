@@ -45,17 +45,19 @@ import java.util.Set;
  *   <li>Error details from TokenValidationException if parsing failed</li>
  * </ul>
  * <p>
- * Usage example with CDI injection:
+ * A result describes one request and must not be kept for another one. Usage example with CDI injection, where
+ * {@link jakarta.inject.Provider} supplies the result of the current request:
  * <pre>{@code
  * @Inject
  * @BearerToken(requiredScopes = {"read"}, requiredRoles = {"user"})
- * BearerTokenResult tokenResult;
+ * Provider<BearerTokenResult> bearerToken;
  *
  * public Response handleRequest() {
- *     if (tokenResult.isNotSuccessfullyAuthorized()) {
- *         return tokenResult.createErrorResponse();
+ *     BearerTokenResult result = bearerToken.get();
+ *     if (result.isNotSuccessfullyAuthorized()) {
+ *         return result.createErrorResponse();
  *     }
- *     AccessTokenContent token = tokenResult.getAccessTokenContent()
+ *     AccessTokenContent token = result.getAccessTokenContent()
  *             .orElseThrow(() -> new IllegalStateException("Token content missing after successful authorization"));
  *     // Use validated token
  *     return Response.ok().build();
