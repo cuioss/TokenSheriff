@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.architecture;
 
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.JavacTask;
 import org.junit.jupiter.api.DisplayName;
@@ -33,6 +34,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -77,6 +79,8 @@ class CoverageIncludeTest {
     void shouldTellMissingClassApart(@TempDir Path sources) throws Exception {
         Path folder = Files.createDirectories(sources.resolve("org/example"));
         Files.writeString(folder.resolve("Outer.java"), """
+                package org.example;
+
                 /** Once held a record Removed(int a). */
                 public final class Outer {
                     /* record Commented(int a) { } */
@@ -84,8 +88,12 @@ class CoverageIncludeTest {
                     record Nested(int a) { enum Deep { ONE } }
                 }
                 """);
+        Files.writeString(folder.resolve("Moved.java"), "package org.elsewhere; final class Moved { }");
+        Files.writeString(folder.resolve("Unnamed.java"), "final class Unnamed { }");
 
         assertAll("the forms an include takes",
+                () -> assertFalse(matchesClass(sources, "org.example.Moved"), "it declares another package"),
+                () -> assertFalse(matchesClass(sources, "org.example.Unnamed"), "it declares no package"),
                 () -> assertTrue(matchesClass(sources, "org.example.Outer")),
                 () -> assertTrue(matchesClass(sources, "org.example.Outer.Nested")),
                 () -> assertTrue(matchesClass(sources, "org.example.Outer.Nested.Deep")),
@@ -136,7 +144,11 @@ class CoverageIncludeTest {
         if (!Files.isRegularFile(file)) {
             return false;
         }
-        List<? extends Tree> declared = declarationsOf(file);
+        CompilationUnitTree source = parsed(file);
+        if (!String.join(".", segments.subList(0, outer)).equals(Objects.toString(source.getPackageName(), ""))) {
+            return false;
+        }
+        List<? extends Tree> declared = source.getTypeDecls();
         for (String type : segments.subList(outer, segments.size())) {
             Optional<ClassTree> found = declared.stream().filter(ClassTree.class::isInstance).map(ClassTree.class::cast)
                     .filter(candidate -> candidate.getSimpleName().contentEquals(type)).findFirst();
@@ -148,14 +160,14 @@ class CoverageIncludeTest {
         return true;
     }
 
-    /** The top-level declarations of a source file, as the compiler reads them: a comment or a string is none. */
-    private static List<? extends Tree> declarationsOf(Path file) throws IOException {
+    /** A source file as the compiler reads it: a comment or a string declares nothing. */
+    private static CompilationUnitTree parsed(Path file) throws IOException {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> problems = new DiagnosticCollector<>();
         try (StandardJavaFileManager files = compiler.getStandardFileManager(problems, null, StandardCharsets.UTF_8)) {
             JavacTask task = (JavacTask) compiler.getTask(null, files, problems, List.of("-proc:none"), null,
                     files.getJavaFileObjects(file));
-            return task.parse().iterator().next().getTypeDecls();
+            return task.parse().iterator().next();
         }
     }
 }

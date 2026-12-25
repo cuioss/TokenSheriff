@@ -272,10 +272,10 @@ concern a gateway only stay in API Sheriff.
   identity provider has already ended leaves no session: the callback answers `400`. A user who logs in again gets a
   new session at the identity provider and is not affected. A login keeps its session until its deadlines or until
   the identity provider refuses its refresh token when it completes after the ten minutes, or when the logout cannot
-  be matched to it. A logout that names the `sid` of the login always matches. Without that the subject and the time
-  of the login decide, so a login without `auth_time` and a logout token without the subject match nothing, and a
-  provider's clock ahead of this host's lets a login made shortly before the logout pass. With the clock behind, a
-  login made just after the logout is refused and the user logs in again. The
+  be matched to it. A logout that names the `sid` of the login always matches. When either of the two has no `sid`,
+  the subject and the time of the login decide, so a login without `auth_time` and a logout token without the subject
+  match nothing, and a provider's clock ahead of this host's lets a login made shortly before the logout pass. With
+  the clock behind, a login made just after the logout is refused and the user logs in again. The
   xref:../session/threat-model.adoc[session threat model] lists the cases.
 * *Tokens of a login that then fails are not revoked.* When the identity provider has redeemed the code
   and the login fails afterwards — an augmentor throws, the session store is at its bound, or a

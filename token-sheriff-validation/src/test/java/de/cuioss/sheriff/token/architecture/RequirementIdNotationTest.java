@@ -97,6 +97,8 @@ class RequirementIdNotationTest {
     @DisplayName("Every form of a link is checked against the document it names")
     @ValueSource(strings = {"xref:reference.adoc#%s[rule]", "link:reference.adoc#%s[rule]", "<<reference.adoc#%s>>",
             "<<reference.adoc#%s,the rule>>", "<<reference#%s,the rule>>", "[the rule](reference.adoc#%s)",
+            "[the rule](reference.adoc#%s \"The rule\")", "[the rule](reference.adoc#%s 'The rule')",
+            "xref:reference#%s[rule]",
             "xref:requirements.adoc#%s[rule]"})
     void shouldCheckEveryLinkForm(String form) {
         Map<String, List<String>> documents = Map.of("doc/sample/reference.adoc", List.of(anchor("7")),
@@ -110,6 +112,20 @@ class RequirementIdNotationTest {
                 () -> assertEquals(List.of(), findUnresolvedXrefs(SAMPLE_PREFIX, resolving, documents::get)),
                 () -> assertEquals(1, findUnresolvedXrefs(SAMPLE_PREFIX, dangling, documents::get).size(),
                         "an id defined elsewhere is no anchor of the linked document"));
+    }
+
+    @ParameterizedTest
+    @DisplayName("A form that names its target literally needs the extension of the document")
+    @ValueSource(strings = {"link:reference#ID-7[rule]", "[the rule](reference#ID-7)",
+            "[the rule](reference#ID-7 'The rule')"})
+    void shouldTakeLiteralTargetsAsWritten(String form) {
+        Map<String, List<String>> documents = Map.of("doc/sample/reference.adoc", List.of(anchor("7")));
+
+        List<XrefReference> link = xrefs(SOURCE, sample(form));
+
+        assertAll(form,
+                () -> assertEquals(1, link.size(), "the link is seen"),
+                () -> assertEquals(1, findUnresolvedXrefs(SAMPLE_PREFIX, link, documents::get).size()));
     }
 
     @ParameterizedTest

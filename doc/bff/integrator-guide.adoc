@@ -160,18 +160,23 @@ tokens of a login, and it accepts the tokens of a configured issuer only:
   for, which in Keycloak is not the client unless you add a mapper, so an application that only logs users in
   switches the check off, as above.
 * *Set two audiences when you also accept bearer tokens.* An application that takes access tokens from the
-  `Authorization` header, for example with `@BearerToken`, needs the check: without it, the application would accept
+  `Authorization` header, for example with `@BearerAuth`, needs the check: without it, the application would accept
   a token that was issued for another API. `expected-audience` applies to every token of the issuer, the ID token of
   a login included, and a token passes when it names one of the listed values. So list the client id beside
   the audience of your API, `expected-audience=my-application,https://api.example.com`: with the API alone, every login is
   refused. Have the identity provider put one of the two into the access tokens of this client as well.
 * *Require a scope on every endpoint that takes a bearer token*, for example
-  `@BearerToken(requiredScopes = "orders")`. With the client id in the list, a token that names only the client is
+  `@BearerAuth(requiredScopes = "orders")` on the method or its class. The other way, an injected
+  `Provider<BearerTokenResult>` with the qualifier `@BearerToken`, refuses nothing by itself: the method has to check the
+  result. With the client id in the list, a token that names only the client is
   accepted too, and the ID token of a login is such a token: by default nothing else tells it from an access token.
   Identity providers normally put no scope into an ID token, so a required scope refuses it. A required role or group
   does not, when the ID token carries it as well. `expected-token-type` is no way out here, because it applies to the
   ID token of the login too.
-* *Name the client.* `expected-client-id`, when set, has to hold the client id of the BFF client.
+* *Name the client.* `expected-client-id` has to hold the client id of the BFF client. It refuses a token that carries
+  neither `azp` nor `client_id`. Keycloak always sends `azp`; a provider may leave both out of an ID token that is for one
+  client only, and then every login is refused. Leave the line out for such a provider: the ID token stays tied to your
+  client by its audience.
 
 Every key of the block is in the
 xref:../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[validation configuration reference].
@@ -411,8 +416,9 @@ answered `400` and ends nothing.
 The logout can arrive while the login it ends is still on its way. The extension remembers a logout for ten
 minutes, so a login or a step-up that completes in the session just logged out at the identity provider leaves
 no session behind. The login is answered `400` with the problem type `login-refused`, the step-up `401`; the user
-logs in again. A logout token that names only the user is matched by the time of the login. It misses a login whose
-ID token has no `auth_time`, and it is as exact as the clocks of the two servers agree
+logs in again. A login is matched by its `sid`. When the logout token or the ID token has none, the user and the time of
+the login decide, which has limits: a login whose ID token has no `auth_time` is missed, and so is a login without `sid`
+when the logout token does not name the user. The comparison is as exact as the clocks of the two servers agree
 (xref:../session/threat-model.adoc[session threat model]).
 
 image::../resources/diagrams/bff-logout-sequence.svg["Logout and back-channel logout — a logout by the user passes the anti-CSRF check, ends the session, asks the identity provider to revoke the tokens and answers with the cleared cookie and the end-session address of the identity provider; a back-channel logout is a signed logout token the identity provider posts to the application, which validates it and ends the sessions it selects, so the next request of the browser finds no session", align=center]

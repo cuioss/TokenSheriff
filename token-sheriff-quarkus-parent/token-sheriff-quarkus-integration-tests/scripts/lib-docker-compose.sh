@@ -61,10 +61,10 @@ print_foreign_stack() {
     local owner
     while IFS= read -r owner; do
         echo "The running integration stack belongs to ${owner}"
-        echo "  Its owner ends it with: ${owner}/scripts/stop-integration-container.sh"
+        printf '  Its owner ends it with: %q\n' "${owner}/scripts/stop-integration-container.sh"
         if [[ ! -d "$owner" ]]; then
             echo "  That directory no longer exists. Once nobody uses the stack, remove it with:"
-            echo "  ${COMPOSE_BASE} -p ${COMPOSE_PROJECT_NAME:-$(basename "$2")} --profile \"*\" down"
+            printf '  %s -p %q --profile "*" down\n' "${COMPOSE_BASE}" "${COMPOSE_PROJECT_NAME:-$(basename "$2")}"
         fi
     done <<< "$1"
 }

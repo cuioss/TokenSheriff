@@ -536,10 +536,11 @@ final class RequirementIdSources {
      */
     static List<XrefReference> parseXrefs(String prefix, String source, List<String> lines, boolean[] excluded) {
         String id = "(" + prefix + SEPARATOR + "(\\d+)(?:\\.(\\d+))?)";
-        List<Pattern> links = List.of(
-                Pattern.compile("(?:xref|link):([^\\[\\s#]*)#" + id + "\\["),
-                Pattern.compile("<<(?:([^>,\\s#]*)#)?" + id + "(?:,[^>]*)?>>"),
-                Pattern.compile("]\\(([^)\\s#]*)#" + id + "\\)"));
+        List<LinkForm> links = List.of(
+                new LinkForm(Pattern.compile("xref:([^\\[\\s#]*)#" + id + "\\["), DOCUMENT_EXTENSION),
+                new LinkForm(Pattern.compile("<<(?:([^>,\\s#]*)#)?" + id + "(?:,[^>]*)?>>"), DOCUMENT_EXTENSION),
+                new LinkForm(Pattern.compile("link:([^\\[\\s#]*)#" + id + "\\["), ""),
+                new LinkForm(Pattern.compile("]\\(([^)\\s#]*)#" + id + "(?:\\s[^)]*)?\\)"), ""));
         Path directory = Optional.ofNullable(Path.of(source).getParent()).orElse(Path.of(""));
         List<XrefReference> xrefs = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
@@ -548,10 +549,10 @@ final class RequirementIdSources {
             }
             String location = source + ":" + (index + 1);
             String text = lines.get(index).strip();
-            for (Pattern link : links) {
-                link.matcher(text).results()
+            for (LinkForm link : links) {
+                link.pattern().matcher(text).results()
                         .filter(match -> match.group(1) == null || !match.group(1).contains("://"))
-                        .map(match -> new XrefReference(linkTarget(source, directory, match.group(1)),
+                        .map(match -> new XrefReference(linkTarget(source, directory, match.group(1), link),
                                 toId(match.group(3), match.group(4)), match.group(2), location, text))
                         .forEach(xrefs::add);
             }
@@ -559,13 +560,23 @@ final class RequirementIdSources {
         return xrefs;
     }
 
-    /** Resolves the document a link names; AsciiDoc allows its extension to be left out. */
-    private static String linkTarget(String source, Path directory, @Nullable String named) {
+    /**
+     * One notation of a link.
+     *
+     * @param pattern the notation, with the target, the id and the numbers of the id as its groups
+     * @param impliedExtension what the notation adds to a target without an extension; a cross-reference of AsciiDoc
+     *         implies the one of a document, a {@code link:} macro and a Markdown link name their target literally
+     */
+    private record LinkForm(Pattern pattern, String impliedExtension) {
+    }
+
+    /** Resolves the document a link names. */
+    private static String linkTarget(String source, Path directory, @Nullable String named, LinkForm form) {
         if (named == null || named.isEmpty()) {
             return source;
         }
         Path target = directory.resolve(named).normalize();
-        String extension = target.getFileName().toString().contains(".") ? "" : DOCUMENT_EXTENSION;
+        String extension = target.getFileName().toString().contains(".") ? "" : form.impliedExtension();
         return target.toString().replace('\\', '/') + extension;
     }
 

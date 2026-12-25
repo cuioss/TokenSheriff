@@ -171,6 +171,16 @@ class StackOwnershipTest {
         assertTrue(run.output().contains("  docker-compose -p " + MODULE.getFileName()), run.output());
     }
 
+    @Test
+    @DisplayName("Should print a command that a shell takes as one word when the path holds spaces")
+    void shouldQuoteThePathOfTheOwner() throws Exception {
+        runningContainersOf("/work/other work tree/module");
+
+        Run run = run(STOP);
+
+        assertTrue(run.output().contains("ends it with: /work/other\\ work\\ tree/module/scripts/" + STOP), run.output());
+    }
+
     private void runningContainersOf(String... directories) throws IOException {
         Files.writeString(bin.resolve("owners"), String.join("\n", directories) + "\n");
     }
