@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.client.token;
 import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
+import de.cuioss.sheriff.token.client.flow.JoinedRefreshException;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;
 import de.cuioss.sheriff.token.client.lifecycle.InMemoryTokenStore;
 import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
@@ -67,8 +68,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * The cases live here rather than in {@code RefreshAdversarialTest} so neither class grows past the
  * project's 500-line test-class guideline; both consume the shared {@link RefreshTestSupport} fixture.
  * <p>
- * That the joining caller receives the leading caller's very exception instance, a
- * {@code CompletionException} included, is pinned by {@code RefreshSaveFailureManagerTest}.
+ * That the joining caller's exception carries the leading caller's failure as its cause, a
+ * {@code CompletionException} and an {@code Error} included, is pinned by
+ * {@code RefreshSaveFailureManagerTest}.
  *
  * @since 1.0
  */
@@ -183,8 +185,8 @@ class RefreshInFlightFailureTest extends RefreshTestSupport {
             assertAll("both callers observe the one failure",
                     () -> assertEquals(TransportException.class, leader.get(AWAIT_SECONDS, TimeUnit.SECONDS),
                             "the leading caller surfaces the transport failure"),
-                    () -> assertEquals(TransportException.class, joiner.get(AWAIT_SECONDS, TimeUnit.SECONDS),
-                            "the joining caller is rethrown the leader's failure, not a CompletionException around it"),
+                    () -> assertEquals(JoinedRefreshException.class, joiner.get(AWAIT_SECONDS, TimeUnit.SECONDS),
+                            "the joining caller receives an exception of its own"),
                     () -> assertEquals(1, getModuleDispatcher().getCallCounter(),
                             "the joining caller must join the in-flight rotation, never redeem the token itself"));
         } finally {
@@ -278,8 +280,8 @@ class RefreshInFlightFailureTest extends RefreshTestSupport {
         }
 
         @Override
-        public void store(String sessionId, StoredToken token) {
-            delegate.store(sessionId, token);
+        public Optional<StoredToken> store(String sessionId, StoredToken token) {
+            return delegate.store(sessionId, token);
         }
 
         @Override

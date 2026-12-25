@@ -294,8 +294,8 @@ LogoutStep.LogoutResult result =
 
 . *Best effort, never thrown.* Each revocation runs on its own: a failure of the first does not skip the
   second. The step catches the `TransportException` and any other unchecked exception an overriding
-  `revoke` throws. The first failure of a step instance logs `TokenSheriffClient-119` at `WARN`; every
-  later failure of the same instance logs at `DEBUG` only. A failure names the token type hint and the
+  `revoke` throws. The first failure of a step instance logs `TokenSheriffClient-119` at `WARN`; later
+  failures of the same instance log at `DEBUG` only, until a logout has revoked every token it held. A failure names the token type hint and the
   exception class, never a token value.
 
 . *Redirect or none.* The step builds the end-session redirect through
@@ -311,7 +311,7 @@ built, both `null` otherwise. Its `toString` shows only whether each value is pr
 the browser session and checks it on the way back with `EndSessionFlow.verifyPostLogoutState`. A `null`
 removed bundle, metadata or client authentication is refused with a `NullPointerException`. The step is
 thread-safe; its only mutable state is the failure latch, and that latch is per instance, so a long-lived
-step reports one `WARN` for a failing revocation endpoint instead of one per logout.
+step reports one `WARN` per outage of the revocation endpoint instead of one per logout.
 
 === Boundary: receivers are the BFF's concern
 
@@ -353,7 +353,8 @@ ends (xref:../requirements.adoc#CLIENT-35[CLIENT-35], xref:../threat-model.adoc#
   `getSelector()` and `getFailedCheck()` read it.
 
 | `LogoutSessionSelector`
-| A sealed interface naming the sessions to end, by issuer: `BySession(issuer, sessionId)` or
+| A sealed interface naming the sessions to end, by issuer: `BySession(issuer, sessionId, subject)`, whose
+  `subject` is `null` when the token names none, or
   `BySubject(issuer, subject)`.
 |===
 
@@ -364,7 +365,8 @@ ends (xref:../requirements.adoc#CLIENT-35[CLIENT-35], xref:../threat-model.adoc#
 . A refused token yields a refused result whose check is the validator's own, passed through
   unchanged, and no selector. An absent or blank token is refused like any other the validator
   refuses (as `SIGNATURE`).
-. An accepted token carrying `sid` yields `BySession` — that one session of the issuer.
+. An accepted token carrying `sid` yields `BySession` — that one session of the issuer, with the token's
+  `sub` when it carries one.
 . An accepted token without `sid` yields `BySubject` — every session of the issuer that belongs to
   the `sub`.
 

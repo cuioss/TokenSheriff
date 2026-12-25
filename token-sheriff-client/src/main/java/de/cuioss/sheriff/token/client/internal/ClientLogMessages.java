@@ -295,14 +295,24 @@ public final class ClientLogMessages {
         /**
          * The logout step ({@code LogoutStep}) failed to revoke a token at the authorization server. The
          * session was already destroyed locally, so the logout continues and nothing is thrown. Fires
-         * once per logout-step instance, on its first revocation failure; later failures of the same
-         * instance log at {@code DEBUG} only. The record names the RFC 7009 token type hint and the
+         * once per outage and logout-step instance: later failures log at {@code DEBUG} only, until a logout
+         * revoked all of its tokens. The record names the RFC 7009 token type hint and the
          * cause's exception class only, never a token value.
          */
         public static final LogRecord LOGOUT_REVOCATION_FAILED = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(119)
-                .template("Revoking the %s at the authorization server (RFC 7009) failed during logout (%s); the session was already destroyed locally, so the logout continues and later revocation failures log at DEBUG only")
+                .template("Revoking the %s at the authorization server (RFC 7009) failed during logout (%s); the session was already destroyed locally, so the logout continues; further failures log at DEBUG until a logout revoked its tokens again")
+                .build();
+
+        /**
+         * Logged when a session was removed while its refresh ran and cleaning up after that refresh failed.
+         * Arguments: the masked session id, the class name of the failure.
+         */
+        public static final LogRecord REMOVED_SESSION_CLEANUP_FAILED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(120)
+                .template("Cleaning up after the refresh of session '%s', which was removed while the refresh ran, failed (%s); its refresh token may still be valid at the authorization server, and no session holds it any more")
                 .build();
     }
 

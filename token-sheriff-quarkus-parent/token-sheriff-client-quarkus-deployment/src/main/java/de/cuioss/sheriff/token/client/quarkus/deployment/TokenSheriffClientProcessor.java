@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.client.quarkus.deployment;
 
 import de.cuioss.sheriff.token.client.discovery.CachingDiscoveryResolver;
 import de.cuioss.sheriff.token.client.quarkus.ClientExceptionMapper;
+import de.cuioss.sheriff.token.client.quarkus.JoinedRefreshExceptionMapper;
 import de.cuioss.sheriff.token.client.quarkus.TokenSheriffClientProducer;
 import de.cuioss.sheriff.token.client.quarkus.TokenSheriffClientRecorder;
 import de.cuioss.tools.logging.CuiLogger;
@@ -41,8 +42,8 @@ import org.jboss.jandex.DotName;
  *   <li>contributes the {@link TokenSheriffClientProducer} to the CDI bean archive so the
  *       framework-agnostic client engine is exposed as
  *       {@link jakarta.enterprise.context.ApplicationScoped} beans, and</li>
- *   <li>registers the {@link ClientExceptionMapper} as a JAX-RS provider (RESTEasy Classic only),
- *       and</li>
+ *   <li>registers the {@link ClientExceptionMapper} and the {@link JoinedRefreshExceptionMapper} as JAX-RS
+ *       providers (RESTEasy Classic only), and</li>
  *   <li>records a runtime-init check that refuses the start when an injection point asks for
  *       {@link CachingDiscoveryResolver} while the discovery cache is not enabled.</li>
  * </ul>
@@ -121,6 +122,17 @@ public class TokenSheriffClientProcessor {
     @BuildStep
     public ResteasyJaxrsProviderBuildItem registerClientExceptionMapper() {
         return new ResteasyJaxrsProviderBuildItem(ClientExceptionMapper.class.getName());
+    }
+
+    /**
+     * Register the {@link JoinedRefreshExceptionMapper} as a JAX-RS provider, on the terms of
+     * {@link #registerClientExceptionMapper()}.
+     *
+     * @return a {@link ResteasyJaxrsProviderBuildItem} for the {@link JoinedRefreshExceptionMapper}
+     */
+    @BuildStep
+    public ResteasyJaxrsProviderBuildItem registerJoinedRefreshExceptionMapper() {
+        return new ResteasyJaxrsProviderBuildItem(JoinedRefreshExceptionMapper.class.getName());
     }
 
     /**

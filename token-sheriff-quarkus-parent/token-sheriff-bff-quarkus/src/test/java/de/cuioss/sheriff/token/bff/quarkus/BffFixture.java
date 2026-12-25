@@ -42,6 +42,7 @@ import de.cuioss.sheriff.token.session.SessionInfoContributor;
 import de.cuioss.sheriff.token.session.SessionInfoView;
 import de.cuioss.sheriff.token.session.SessionRecord;
 import de.cuioss.sheriff.token.session.SessionStepUp;
+import de.cuioss.sheriff.token.session.StepUpCompletion;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
@@ -285,6 +286,11 @@ final class BffFixture {
         final List<StepUpChallenge> challenges = new ArrayList<>();
         int redemptions;
         int logouts;
+        final List<StepUpCompletion.ReplacedGrant> revoked = new ArrayList<>();
+
+        /** Thrown by {@link #revokeReplaced} when set, after the call was recorded. */
+        @Nullable
+        RuntimeException revokeFailure;
 
         /** Thrown by {@link #authorize} and {@link #initiateStepUp} when set. */
         @Nullable
@@ -352,8 +358,14 @@ final class BffFixture {
             duringRedeem.run();
             IdTokenContent idToken = idToken("{\"iss\":\"" + issuer + "\",\"sub\":\"" + subject + "\",\"nonce\":\""
                     + context.nonce() + "\"," + idTokenMembers + "}");
-            return new SessionStepUp.Grant(idToken, new StoredToken(ACCESS_TOKEN, "refresh-" + ACCESS_TOKEN,
+            return new SessionStepUp.Grant(idToken, new StoredToken(ACCESS_TOKEN, "refresh-" + redemptions,
                     idToken.getRawToken(), null, null, subject));
+        }
+
+        @Override
+        public void revokeReplaced(StepUpCompletion.ReplacedGrant replaced) {
+            revoked.add(replaced);
+            throwIfSet(revokeFailure);
         }
 
         @Override

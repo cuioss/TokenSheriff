@@ -309,8 +309,10 @@ concurrent starts, take against eviction; `CLIENT-37`), `InMemoryPendingAuthoriz
 |`token`
 |`IdTokenValidationBridgeTest`, `RefreshAdversarialTest`, `RefreshConcurrencyTest`,
 `RefreshDispositionManagerTest` (the lifecycle manager carrying out the disposition table,
-including both write outcomes, `CLIENT-38`), `RefreshSaveFailureManagerTest` (a failed save
-reaching joining callers as itself, and a store `IllegalStateException` told apart from the binding
+including both write outcomes, `CLIENT-38`), `RefreshGrantContractTest` (a refresh naming the
+resources the session was authorized for, a newer grant left alone, the replaced grant handed back;
+`CLIENT-22`, `CLIENT-36`), `RefreshSaveFailureManagerTest` (a failed save, an `Error` included,
+reaching a joining caller as the cause of its own exception, and a store `IllegalStateException` told apart from the binding
 refusal, `CLIENT-38`), `RefreshSessionRemovedCleanupTest` (a session removed while its refresh was
 in flight returns empty even when the cleanup fails, `CLIENT-38`), `RefreshFamilyReseedTest`,
 `RefreshIdTokenValidationQuarantineTest`, `RefreshInFlightFailureTest`,
@@ -368,9 +370,12 @@ replaced session not failing the login; `SESSION-4`), `SessionLogoutTest` (the s
 `LogoutStep` runs, the refresh token revoked before the access token, the post-logout redirect URI and
 the state passed through to the redirect, no revocation for an unknown handle, an ended or expired
 session or a live session without tokens, a failed clear surfacing after the end; `SESSION-6`),
-`SessionRecordTest`, `SessionRefreshCoordinatorTest` (the claim rules, the JSON types of `sid`, `acr`
+`SessionLogoutDuringLoginTest` (a login or step-up that completes after the back-channel logout of its provider
+session leaves no live session, a login made after a subject's logout is admitted, a logout by an unmatched `sid`
+ends the subject's sessions without one, a session whose clear failed is not counted; `SESSION-6`),
+`SessionRecordTest`, `RefreshedClaimsTest` (the claim rules, the JSON types of `sid`, `acr`
 and `amr` read from real tokens, an extreme `auth_time` exponent never expanded and a fraction dropped
-towards the earlier second also before the epoch, `NOT_DUE`,
+towards the earlier second also before the epoch; `SESSION-5`), `SessionRefreshCoordinatorTest` (`NOT_DUE`,
 `NOT_REFRESHABLE` for a DPoP bundle with no exchange made and for a live session whose token-store
 entry was dropped in flight, `BACKING_OFF`, `GONE`, the back-off window and its 10,000-entry bound, no
 back-off for the grant a re-issue installed after the refusal of the grant it replaced, no refresh
@@ -383,12 +388,12 @@ as the session sees it: kept with a back-off, ended with one `REFRESH` event, or
 `GONE`; `SESSION-5`), `SessionRefreshInterleavingTest` (no token request for a bundle stored
 sender-constrained after the coordinator's read; `sid` and `groups` applied to a record another write or a
 re-issue replaced, the `sid` index following, nothing written for an ID token the session no longer holds,
-and the re-application bounded; after a refusal a grant stored meanwhile never destroyed; after unreadable
+and the groups written however many other writes replaced the record; after a refusal a grant stored meanwhile never destroyed; after unreadable
 claims a session holding another ID token or re-issued kept, and one whose token store cannot be read
 ended with the failed read attached; `SESSION-5`), `SessionRefreshRetiredHandleTest` (`HANDLE_RETIRED`
 for a handle a step-up retired before the lookup and when the engine returns no bundle; `GONE` for a
 logged-out session under its own handle, under the handle a step-up retired and when the logout lands
-after the lookup, for an expired session, and for a handle an earlier re-issue retired; `SESSION-5`),
+after the lookup, for an expired session, and for a handle retired six re-issues ago; `SESSION-5`),
 `SessionWriteIntegrityTest` (a re-issue from a replaced record, a re-issue from a
 retired-handle snapshot, and a `persist` or re-issue that changes `iss` or `sub`, each refused;
 `SESSION-1`, `SESSION-3`), `SessionStepUpTest` (a step-up of the same subject merged into the session
@@ -413,14 +418,17 @@ repeated logins not filling the bound of started step-ups; no authorization requ
 the total bound refuses, also for a start that arrives while another holds the last slot; a user's
 concurrent starts beyond the per-user bound refused and no other user's; a `state`
 already stored not stored again; a retry not carried over to another session the cookie resolves to; a
-logout under the cookie a completed step-up replaced ending the stepped-up session; the pending action
+logout under the cookie a completed step-up replaced ending the stepped-up session; a start that took longer than
+a transaction lives at the provider leaving another step-up its time; the pending action
 and the `state` in no log line; `SESSION-8`),
 `SessionStepUpSupersededTest` (a step-up applied
 to the record a refresh wrote during the exchange, the write attempts bounded at three, a cookie another
 re-issue retired not followed, of two step-ups of one session the one that completes last stating the
 session's authentication, and `SessionBinding.tokens` reading the bundle of a live session only;
 `SESSION-3`, `SESSION-8`), `SessionStepUpLimitsTest` (the defaults and the range of each limit, and
-step-up outcomes whose components must match their kind; `SESSION-8`), `ServerSessionCookieBindingTest`
+step-up outcomes whose components must match their kind; `SESSION-8`), `SessionStepUpReplacedGrantTest` (the
+replaced grant handed back, and whether it belongs to the same provider session, judged on the grant actually
+replaced when a refresh installed another one during the exchange; `SESSION-8`), `ServerSessionCookieBindingTest`
 (a `Set-Cookie` value round-tripping through a `Cookie` header to the same session, the hardened
 attributes and the handle as the cookie's only content, a login replacing the presented session, a handle
 re-issue keeping the session's identity and retiring the previous cookie, a re-issue of an ended session
@@ -433,7 +441,8 @@ basis and an ended session taking neither record nor tokens; a refresh that stor
 step-up writing nothing after it, and finding no instant at which the stepped-up record meets its
 bundle; a failed token write of a re-issue ending the session with the cause `LOGOUT`, also when the
 clear fails too; a refused identity change ending nothing; no tokens read through a snapshot whose
-handle a re-issue has retired; `Max-Age` rounded up so that a session in its
+handle a re-issue has retired; the replaced grant handed back also when the session ends right after the
+write; `Max-Age` rounded up so that a session in its
 last half second keeps its cookie; a `Cookie` header of a million empty pairs
 read within the time limit; `SESSION-3`, `SESSION-9`), `SessionInfoViewTest` (`401` problem JSON
 without a live session and `403` for a claim outside the allowlist, the default, explicit and full
@@ -467,7 +476,10 @@ and the end reports with their causes; `SESSION-1`, `SESSION-7`),
 and writes nothing, and a replacement that changes the issuer or subject of a live session is refused with
 `IllegalArgumentException` before anything is written or ended; `SESSION-1`, `SESSION-3`),
 `InMemorySessionStoreCapacityAndDeadlineTest` (the absolute and idle deadlines saturated at
-`Instant.MAX`, with both bounds applied to a saturated creation; `SESSION-1`, `SESSION-2`),
+`Instant.MAX`, with both bounds applied to a saturated creation, and refusals at a full store without a scan; `SESSION-1`,
+`SESSION-2`), `RecentLogoutsTest` (every logout of the last ten minutes is kept, however many follow it, also across a clock set
+back, and a repeated one counts from its later instant;
+`SESSION-6`),
 `SessionLogMessagesIdentifierTest`, `StepUpTransactionStoreTest` (a transaction taken once, by the
 session that stored it only and not after its lifetime, also by one of many concurrent takers; an owner
 losing its own oldest transaction at its bound, counted over all of its sessions; a refusal at the total
@@ -475,8 +487,8 @@ bound that keeps the stored ones; slots reserved before a transaction is built, 
 total bound, bounded per owner and given back when released; a transaction stored at the end of time
 without another being dropped; a key already stored refused and an expired one stored again;
 expired transactions dropped before a bound applies, in order of expiry also when a start presents an
-earlier instant; `SESSION-8`), `InMemorySessionStoreRetiredHandleTest` (a session found for an end by the
-handle its latest re-issue retired and by no earlier one; that handle resolving nothing and recording no
+earlier instant, and the store recovering after a clock jump; `SESSION-8`), `InMemorySessionStoreRetiredHandleTest` (a session found for an end by the
+handles its last five re-issues retired and by no earlier one; such a handle resolving nothing and recording no
 access; kept over a replaced record and a recorded access, and forgotten with the session; `SESSION-3`)
 |===
 
@@ -485,7 +497,7 @@ Fixtures that are not test classes: `FixtureBinding` (test package
 package pair
 `SessionArchitectureNegativeControlTest` checks the cycle rule against; `CookieSeamFixture` and
 `StepUpFixture`, the server-mode cookie binding on a settable clock and the scripted step-up over it;
-`DelegatingCookieBinding`, a `SessionCookieBinding` that forwards to another and lets a test replace one
+`IdTokenFixture`, ID tokens over real JSON bodies; `DelegatingCookieBinding`, a `SessionCookieBinding` that forwards to another and lets a test replace one
 operation; and `SealedCookieBindingFixture` (test package `de.cuioss.sheriff.token.session.external`),
 the `SessionCookieBinding` written outside the module that seals the session into the cookie value.
 
@@ -623,7 +635,7 @@ Package prefix: `de.cuioss.sheriff.token.client.quarkus`.
 |Production package |Test classes
 
 |`quarkus`
-|`ClientExceptionMapperTest`, `TokenSheriffClientDiscoveryCacheTest`,
+|`ClientExceptionMapperTest`, `JoinedRefreshExceptionMapperTest`, `TokenSheriffClientDiscoveryCacheTest`,
 `TokenSheriffClientDiscoveryCacheValidationTest`, `TokenSheriffClientProducerEgressTest`,
 `TokenSheriffClientProducerTest`, `TokenSheriffClientResourceConfigTest` (the
 `sheriff.client.resources` mapping and its startup refusal, `CLIENT-36`)
@@ -699,7 +711,8 @@ request for overlapping requests, no session held up by another; `BFF-10`), `Bff
 start another site caused over a live session, the place in the store taken before the push, a refused client
 authentication there, an augmentor's `null` value; `BFF-1`, `BFF-6`, `BFF-7`),
 `BffEndpointsStepUpFailureTest` (a failing return-address policy, a failing token store, a refused client
-authentication at the start; `BFF-6`, `BFF-7`), `BffRoutesUpstreamTest` (a body the application's body handler
+authentication at the start, a failing revocation of the replaced grant; `BFF-6`, `BFF-7`, `BFF-11`),
+`ReplacedGrantRevocationTest` (which tokens of the replaced grant are revoked; `BFF-11`), `BffRoutesUpstreamTest` (a body the application's body handler
 consumed first, a forwarding header the server applied; `BFF-7`, `BFF-8`), `BffChallengeFilterTest` (the problem
 document of an annotated REST endpoint; `BFF-5`), `BffHttpSecurityTest` (the own paths opened per method, Basic
 authentication handed back while the extension is off; `BFF-5`, `BFF-8`)

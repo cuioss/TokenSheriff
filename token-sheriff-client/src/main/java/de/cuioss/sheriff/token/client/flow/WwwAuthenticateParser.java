@@ -41,7 +41,7 @@ import java.util.Optional;
  *   <li>is longer than 8192 characters, checked before any other work;</li>
  *   <li>carries {@code CR}, {@code LF} or {@code NUL}, or any other C0 control character or {@code DEL}
  *       (horizontal tab is tolerated as optional whitespace);</li>
- *   <li>opens with an {@code auth-param} instead of a scheme;</li>
+ *   <li>does not open with a scheme, as one that opens with an {@code auth-param} does not;</li>
  *   <li>carries a quote or a backslash outside a complete quoted value;</li>
  *   <li>carries a {@code Bearer} challenge with a defect: a {@code token68}, an element that is no
  *       {@code auth-param} (an empty name included), an {@code auth-param} named twice, or an unquoted value

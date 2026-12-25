@@ -23,6 +23,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -48,6 +49,11 @@ import java.util.Optional;
  * stored with a {@code null} subject (the principal was not yet known) skips the check and adopts the
  * refreshed subject, so the binding takes effect from the first refresh that names a principal.
  * <p>
+ * <strong>The resources the session was authorized for travel with it.</strong> {@code resources} is the
+ * RFC 8707 list the authorization request and the code exchange named. A refresh names the same list, also
+ * when it differs from the configured one ({@code CLIENT-36}); every successor bundle keeps it. A store that
+ * persists bundles has to persist this list too: without it, a refresh falls back to the configured list.
+ * <p>
  * The value object is immutable; a refresh produces a new {@code StoredToken} rather than mutating
  * shared state, so concurrent flows over the same session never observe a half-updated bundle.
  *
@@ -58,12 +64,16 @@ import java.util.Optional;
  * @param expiresAt         the access-token expiry instant, or {@code null} when unknown
  * @param subject           the principal the session is bound to, or {@code null} when the principal
  *                          was not known at storage time
+ * @param resources         the resource indicators the session was authorized for, as
+ *                          {@link de.cuioss.sheriff.token.client.flow.AuthorizationCodeFlow.AuthenticationResult#resources()}
+ *                          reports them — an empty list when it was authorized with none — or {@code null} when
+ *                          they were not recorded, in which case a refresh names the configured list; copied
  * @since 1.0
  * @author Oliver Wolff
  */
 public record StoredToken(String accessToken, @Nullable String refreshToken, @Nullable String idToken,
 @Nullable ConstraintBinding constraintBinding, @Nullable Instant expiresAt,
-@Nullable String subject) {
+@Nullable String subject, @Nullable List<String> resources) {
 
     /**
      * @param accessToken       the raw access token; must not be {@code null} or blank
@@ -72,12 +82,30 @@ public record StoredToken(String accessToken, @Nullable String refreshToken, @Nu
      * @param constraintBinding the sender-constraint binding, or {@code null}
      * @param expiresAt         the access-token expiry, or {@code null}
      * @param subject           the bound principal, or {@code null}
+     * @param resources         the resource indicators the session was authorized for, or {@code null} when
+     *                          they were not recorded
      */
     public StoredToken {
         Objects.requireNonNull(accessToken, "accessToken must not be null");
         if (accessToken.isBlank()) {
             throw new IllegalArgumentException("accessToken must not be blank");
         }
+        resources = resources == null ? null : List.copyOf(resources);
+    }
+
+    /**
+     * Creates a bundle that records no resource indicators: a refresh of it names the configured list.
+     *
+     * @param accessToken       the raw access token; must not be {@code null} or blank
+     * @param refreshToken      the raw refresh token, or {@code null}
+     * @param idToken           the raw ID token, or {@code null}
+     * @param constraintBinding the sender-constraint binding, or {@code null}
+     * @param expiresAt         the access-token expiry, or {@code null}
+     * @param subject           the bound principal, or {@code null}
+     */
+    public StoredToken(String accessToken, @Nullable String refreshToken, @Nullable String idToken,
+            @Nullable ConstraintBinding constraintBinding, @Nullable Instant expiresAt, @Nullable String subject) {
+        this(accessToken, refreshToken, idToken, constraintBinding, expiresAt, subject, null);
     }
 
     /**
@@ -181,7 +209,7 @@ public record StoredToken(String accessToken, @Nullable String refreshToken, @Nu
         return new StoredToken(newAccessToken,
                 newRefreshToken != null ? newRefreshToken : refreshToken,
                 newIdToken != null ? newIdToken : idToken, refreshedBinding, newExpiresAt,
-                refreshedSubject != null ? refreshedSubject : subject);
+                refreshedSubject != null ? refreshedSubject : subject, resources);
     }
 
     /**

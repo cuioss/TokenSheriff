@@ -132,17 +132,17 @@ class SessionStepUpLimitsTest {
 
         assertAll("completion invariants",
                 () -> assertThrows(IllegalArgumentException.class,
-                        () -> new StepUpCompletion(StepUpCompletion.Kind.COMPLETED, null, cookie)),
+                        () -> new StepUpCompletion(StepUpCompletion.Kind.COMPLETED, null, cookie, null)),
                 () -> assertThrows(IllegalArgumentException.class,
-                        () -> new StepUpCompletion(StepUpCompletion.Kind.SESSION_GONE, verified, none)),
+                        () -> new StepUpCompletion(StepUpCompletion.Kind.SESSION_GONE, verified, none, null)),
                 () -> assertThrows(IllegalArgumentException.class,
-                        () -> new StepUpCompletion(StepUpCompletion.Kind.SUPERSEDED, null, cookie)),
-                () -> assertThrows(NullPointerException.class, () -> new StepUpCompletion(null, null, none)),
+                        () -> new StepUpCompletion(StepUpCompletion.Kind.SUPERSEDED, null, cookie, null)),
+                () -> assertThrows(NullPointerException.class, () -> new StepUpCompletion(null, null, none, null)),
                 () -> assertThrows(NullPointerException.class,
-                        () -> new StepUpCompletion(StepUpCompletion.Kind.NO_SESSION, null, null)),
+                        () -> new StepUpCompletion(StepUpCompletion.Kind.NO_SESSION, null, null, null)),
                 () -> assertThrows(NullPointerException.class, () -> new VerifiedStepUp(null, null, none, null)),
                 () -> assertThrows(NullPointerException.class, () -> new VerifiedStepUp("action", null, null, null)),
                 () -> assertEquals(cookie,
-                        new StepUpCompletion(StepUpCompletion.Kind.COMPLETED, verified, cookie).setCookieHeaders()));
+                        new StepUpCompletion(StepUpCompletion.Kind.COMPLETED, verified, cookie, null).setCookieHeaders()));
     }
 }

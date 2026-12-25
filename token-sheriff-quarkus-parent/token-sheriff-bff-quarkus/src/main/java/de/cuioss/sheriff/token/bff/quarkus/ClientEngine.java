@@ -32,6 +32,7 @@ import de.cuioss.sheriff.token.client.flow.ResponseMode;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
 import de.cuioss.sheriff.token.client.flow.StepUpHandler;
 import de.cuioss.sheriff.token.client.flow.StepUpHandler.StepUpRequest;
+import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.logout.LogoutStep.LogoutResult;
 import de.cuioss.sheriff.token.session.ServerSessionCookieBinding;
@@ -39,6 +40,7 @@ import de.cuioss.sheriff.token.session.SessionHandle;
 import de.cuioss.sheriff.token.session.SessionLogout;
 import de.cuioss.sheriff.token.session.SessionRecord;
 import de.cuioss.sheriff.token.session.SessionStepUp;
+import de.cuioss.sheriff.token.session.StepUpCompletion;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import org.jspecify.annotations.Nullable;
 
@@ -74,6 +76,7 @@ final class ClientEngine implements BffEngine {
     private final Supplier<ProviderMetadata> metadata;
     private final Flow flow;
     private final Logout logout;
+    private final RevocationClient revocationClient;
     private final Function<IdTokenContent, Map<String, Object>> claims;
     private final ParMode par;
     private final ParClient parClient;
@@ -85,15 +88,17 @@ final class ClientEngine implements BffEngine {
      *                      when it is not available
      * @param flow          the authorization-code flow and what it authenticates and binds with
      * @param logout        what an RP-initiated logout runs on
+     * @param revocation    revokes the grant a step-up replaced
      * @param claims        reads the claims of a validated ID token in their JSON types
      * @param settings      the extension's settings
      */
     ClientEngine(ClientConfiguration configuration, Supplier<ProviderMetadata> metadata, Flow flow, Logout logout,
-            Function<IdTokenContent, Map<String, Object>> claims, BffSettings settings) {
+            RevocationClient revocation, Function<IdTokenContent, Map<String, Object>> claims, BffSettings settings) {
         this.configuration = Objects.requireNonNull(configuration, "configuration must not be null");
         this.metadata = Objects.requireNonNull(metadata, "metadata must not be null");
         this.flow = Objects.requireNonNull(flow, "flow must not be null");
         this.logout = Objects.requireNonNull(logout, "logout must not be null");
+        this.revocationClient = Objects.requireNonNull(revocation, "revocation must not be null");
         this.claims = Objects.requireNonNull(claims, "claims must not be null");
         this.parClient = new ParClient(configuration);
         this.par = settings.flow().par();
@@ -127,13 +132,30 @@ final class ClientEngine implements BffEngine {
 
     /**
      * The token bundle of a redeemed code: the tokens as the provider issued them, the access token's
-     * expiry, the subject of the ID token and the sender constraint the tokens are bound to.
+     * expiry, the subject of the ID token, the sender constraint the tokens are bound to and the resources the
+     * login named, which a refresh names again ({@code CLIENT-36}).
      */
     static SessionStepUp.Grant grant(AuthenticationResult result, @Nullable ConstraintBinding tokenBinding) {
         IdTokenContent idToken = result.idToken();
         return new SessionStepUp.Grant(idToken, new StoredToken(result.accessToken().getRawToken(),
                 result.refreshToken(), idToken.getRawToken(), tokenBinding,
-                result.accessToken().getExpirationDateTime().toInstant(), idToken.getSubject().orElse(null)));
+                result.accessToken().getExpirationDateTime().toInstant(), idToken.getSubject().orElse(null),
+                result.resources()));
+    }
+
+    @Override
+    public void revokeReplaced(StepUpCompletion.ReplacedGrant replaced) {
+        ProviderMetadata resolved = metadata.get();
+        String refreshToken = replaced.tokens().refreshToken();
+        try {
+            if (!replaced.sameProviderSession() && refreshToken != null && !refreshToken.isBlank()) {
+                revocationClient.revokeIfSupported(resolved, refreshToken, "refresh_token",
+                        flow.clientAuthentication());
+            }
+        } finally {
+            revocationClient.revokeIfSupported(resolved, replaced.tokens().accessToken(), "access_token",
+                    flow.clientAuthentication());
+        }
     }
 
     @Override

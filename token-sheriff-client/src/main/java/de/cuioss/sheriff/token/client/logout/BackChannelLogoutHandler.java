@@ -30,7 +30,7 @@ import java.util.Optional;
  * {@link LogoutTokenValidator} and maps the outcome:
  * <ul>
  *   <li>an accepted token carrying a {@code sid} selects that one session of its issuer,
- *   {@link LogoutSessionSelector.BySession}</li>
+ *   {@link LogoutSessionSelector.BySession}, which also carries the token's {@code sub} when there is one</li>
  *   <li>an accepted token without a {@code sid} selects every session of its issuer and {@code sub},
  *   {@link LogoutSessionSelector.BySubject}</li>
  *   <li>a refused token passes the validator's {@link LogoutTokenCheck} through unchanged, with no
@@ -77,7 +77,7 @@ public final class BackChannelLogoutHandler {
         String issuer = result.getIssuer().orElseThrow();
         Optional<String> sessionId = result.getSessionId();
         LogoutSessionSelector selector = sessionId.isPresent()
-                ? new LogoutSessionSelector.BySession(issuer, sessionId.get())
+                ? new LogoutSessionSelector.BySession(issuer, sessionId.get(), result.getSubject().orElse(null))
                 : new LogoutSessionSelector.BySubject(issuer, result.getSubject().orElseThrow());
         return BackChannelLogoutResult.accepted(selector);
     }

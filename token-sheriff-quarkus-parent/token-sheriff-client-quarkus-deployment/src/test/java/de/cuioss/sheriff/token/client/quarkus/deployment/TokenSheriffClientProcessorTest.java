@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.client.quarkus.deployment;
 
 import de.cuioss.sheriff.token.client.quarkus.ClientExceptionMapper;
+import de.cuioss.sheriff.token.client.quarkus.JoinedRefreshExceptionMapper;
 import de.cuioss.sheriff.token.client.quarkus.TokenSheriffClientProducer;
 import de.cuioss.sheriff.token.client.quarkus.TokenSheriffClientRecorder;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -74,6 +75,15 @@ class TokenSheriffClientProcessorTest {
         assertTrue(TokenSheriffClientProcessor.class.getDeclaredMethod("registerClientExceptionMapper")
                         .isAnnotationPresent(BuildStep.class),
                 "registerClientExceptionMapper must be a @BuildStep, otherwise Quarkus never invokes it");
+    }
+
+    @Test
+    @DisplayName("Should register the JoinedRefreshExceptionMapper as a JAX-RS provider")
+    void shouldRegisterJoinedRefreshExceptionMapperProvider() throws Exception {
+        assertEquals(JoinedRefreshExceptionMapper.class.getName(),
+                processor.registerJoinedRefreshExceptionMapper().getName());
+        assertTrue(TokenSheriffClientProcessor.class.getDeclaredMethod("registerJoinedRefreshExceptionMapper")
+                .isAnnotationPresent(BuildStep.class), "Quarkus only invokes a @BuildStep");
     }
 
     @Test

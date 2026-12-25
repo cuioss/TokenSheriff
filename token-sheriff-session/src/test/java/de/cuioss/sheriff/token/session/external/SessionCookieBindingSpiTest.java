@@ -82,7 +82,8 @@ class SessionCookieBindingSpiTest {
     }
 
     private static StoredToken tokens() {
-        return new StoredToken("at-1", "rt-1", "id-token-1", null, T0.plusSeconds(300), SUB);
+        return new StoredToken("at-1", "rt-1", "id-token-1", null, T0.plusSeconds(300), SUB,
+                List.of("https://api.example.com"));
     }
 
     private static String cookieHeader(List<String> setCookieHeaders) {
@@ -153,6 +154,21 @@ class SessionCookieBindingSpiTest {
     }
 
     @Test
+    @DisplayName("Should hand back the grant a re-issue replaced, and none when the session keeps its grant")
+    void shouldHandBackTheReplacedGrant() {
+        BoundSession bound = sealed.bind(null, sessionRecord(), tokens()).orElseThrow();
+        StoredToken newGrant = new StoredToken("at-new-grant", "rt-new-grant", null, null, null, null);
+
+        BoundSession kept = sealed.reissue(bound.session(), sessionRecord(), tokens()).orElseThrow();
+        BoundSession replaced = sealed.reissue(kept.session(), sessionRecord(), newGrant).orElseThrow();
+
+        assertAll("the bundle the caller may revoke",
+                () -> assertNull(bound.replacedTokens(), "a login replaces nothing"),
+                () -> assertNull(kept.replacedTokens(), "the session still holds this grant"),
+                () -> assertEquals(tokens(), replaced.replacedTokens()));
+    }
+
+    @Test
     @DisplayName("Should refuse a replacement for another issuer or subject in both writes")
     void shouldRefuseAnotherIdentity() {
         BoundSession bound = sealed.bind(null, sessionRecord(), tokens()).orElseThrow();
@@ -195,7 +211,7 @@ class SessionCookieBindingSpiTest {
         SessionInfoView view = new SessionInfoView(sealed, new SessionInfoClaimFilter(List.of("name"),
                 List.of("name")), idToken -> {
             validatedIdToken.set(idToken);
-            return Map.of("name", "Alice");
+            return Map.of("iss", ISS, "sub", SUB, "name", "Alice");
         });
 
         SessionInfoOutcome outcome = view.view(cookie, null);

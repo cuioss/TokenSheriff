@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.MutableClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.RecordingTokenStore;
+import de.cuioss.sheriff.token.session.internal.SessionEntry;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -133,27 +134,26 @@ class SessionLoginReplacementTest {
     }
 
     @Test
-    @DisplayName("Should replace the session whose latest re-issue retired the presented handle, and none before")
-    void shouldReplaceByTheLatestRetiredHandleOnly() {
+    @DisplayName("Should replace the session that remembers the presented handle as retired, and none past the bound")
+    void shouldReplaceByARememberedRetiredHandleOnly() {
         ServerSessionBinding binding = binding();
         SessionHandle first = binding.bind(sessionRecord("sub1", "sid1"));
-        SessionHandle second = binding.reissue(binding.resolve(first).orElseThrow(),
-                sessionRecord("sub1", "sid1")).orElseThrow();
-        SessionHandle third = binding.reissue(binding.resolve(second).orElseThrow(),
-                sessionRecord("sub1", "sid1")).orElseThrow();
+        SessionHandle second = ServerSessionBindingTest.reissued(binding, first, 1);
+        SessionHandle current = ServerSessionBindingTest.reissued(binding, second,
+                SessionEntry.REMEMBERED_RETIRED_HANDLES);
 
         SessionHandle underTheEarlierOne = binding.bindReplacing(first, sessionRecord("sub1", "sid2"));
-        boolean livedOn = binding.resolve(third).isPresent();
+        boolean livedOn = binding.resolve(current).isPresent();
         List<SessionEndCause> causesBefore = List.copyOf(causes());
-        SessionHandle underTheLatestRetired = binding.bindReplacing(second, sessionRecord("sub1", "sid3"));
+        SessionHandle underTheOldestRemembered = binding.bindReplacing(second, sessionRecord("sub1", "sid3"));
 
         assertAll("the cookie a re-issue just replaced still names the session to replace",
-                () -> assertTrue(livedOn, "a handle two re-issues back replaces nothing"),
+                () -> assertTrue(livedOn, "a handle past the bound replaces nothing"),
                 () -> assertEquals(List.of(), causesBefore),
-                () -> assertTrue(binding.resolve(third).isEmpty(), "the re-issued session was replaced"),
+                () -> assertTrue(binding.resolve(current).isEmpty(), "the re-issued session was replaced"),
                 () -> assertEquals(List.of(SessionEndCause.REPLACED_BY_LOGIN), causes()),
                 () -> assertTrue(binding.resolve(underTheEarlierOne).isPresent(), "each login binds a session"),
-                () -> assertTrue(binding.resolve(underTheLatestRetired).isPresent()));
+                () -> assertTrue(binding.resolve(underTheOldestRemembered).isPresent()));
     }
 
     @Test

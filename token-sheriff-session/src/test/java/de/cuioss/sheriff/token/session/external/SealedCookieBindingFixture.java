@@ -41,6 +41,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -119,7 +120,15 @@ final class SealedCookieBindingFixture implements SessionCookieBinding {
         if (isExpired(held)) {
             return Optional.empty();
         }
-        return Optional.of(bound(new Sealed(replacement, tokens, held.deadline(), held.reference())));
+        BoundSession reissued = bound(new Sealed(replacement, tokens, held.deadline(), held.reference()));
+        return Optional.of(new BoundSession(reissued.session(), reissued.setCookieHeaders(),
+                isSameGrant(held.tokens(), tokens) ? null : held.tokens()));
+    }
+
+    /** The rule of {@code TokenLifecycleManager.store}: the same refresh token or, without one, access token. */
+    private static boolean isSameGrant(StoredToken held, StoredToken stored) {
+        return Objects.equals(held.refreshToken(), stored.refreshToken())
+                && (stored.refreshToken() != null || held.accessToken().equals(stored.accessToken()));
     }
 
     @Override
@@ -236,6 +245,8 @@ final class SealedCookieBindingFixture implements SessionCookieBinding {
             writeOptional(out, tokens.idToken());
             writeOptional(out, tokens.expiresAt() == null ? null : Long.toString(tokens.expiresAt().getEpochSecond()));
             writeOptional(out, tokens.subject());
+            // A resource indicator holds no whitespace, so the list travels as one value; absent stays absent
+            writeOptional(out, tokens.resources() == null ? null : String.join(" ", tokens.resources()));
         }
         return bytes.toByteArray();
     }
@@ -254,10 +265,18 @@ final class SealedCookieBindingFixture implements SessionCookieBinding {
             String idToken = readOptional(in);
             String expiresAt = readOptional(in);
             String subject = readOptional(in);
+            String resources = readOptional(in);
             return new Sealed(sessionRecord.build(), new StoredToken(accessToken, refreshToken, idToken, null,
-                    expiresAt == null ? null : Instant.ofEpochSecond(Long.parseLong(expiresAt)), subject), deadline,
+                    expiresAt == null ? null : Instant.ofEpochSecond(Long.parseLong(expiresAt)), subject, resourcesOf(resources)), deadline,
                     reference);
         }
+    }
+
+    private static @Nullable List<String> resourcesOf(@Nullable String joined) {
+        if (joined == null) {
+            return null;
+        }
+        return joined.isEmpty() ? List.of() : List.of(joined.split(" "));
     }
 
     private static void writeOptional(DataOutputStream out, @Nullable String value) throws IOException {

@@ -535,6 +535,7 @@ public final class BffEndpoints {
      */
     private BffResponse stepUpCompleted(StepUpCompletion completion) {
         LOGGER.info(INFO.STEP_UP_COMPLETED);
+        revokeReplaced(completion.replaced());
         List<String> cookies = completion.setCookieHeaders();
         try {
             String target = returnAddress(Objects.requireNonNull(completion.verified()).pendingAction());
@@ -547,6 +548,23 @@ public final class BffEndpoints {
             LOGGER.error(ERROR.UNEXPECTED_FAILURE, settings.navigatesByPage() ? settings.paths().stepUpReturn()
                     : settings.paths().callback(), e.getClass().getSimpleName());
             return BffProblem.UNEXPECTED_FAILURE.response().cookies(cookies).build();
+        }
+    }
+
+    /** Revokes the grant the step-up replaced, best effort: the step-up is written, whatever the provider says. */
+    private void revokeReplaced(StepUpCompletion.@Nullable ReplacedGrant replaced) {
+        if (replaced == null) {
+            return;
+        }
+        try {
+            parts.engine().revokeReplaced(replaced);
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException e) {
+            // Deliberate broad catch: the RevocationClient bean is an open set of application replacements that
+            // declares no throws, and its failure must not cost the browser the cookie of the re-issued session.
+            // The type is logged, never the message, which can quote a token.
+            LOGGER.warn(WARN.REPLACED_GRANT_NOT_REVOKED, e.getClass().getSimpleName());
         }
     }
 

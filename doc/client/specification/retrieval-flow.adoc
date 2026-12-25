@@ -130,6 +130,11 @@ resources, the authorization endpoint, PKCE and the presence of the PAR endpoint
 checked when the request is sent, so the caller gives the place back when the push fails. A caller that stores the
 context there takes its place in the pending-login store first, so a login the store refuses costs the AS no
 authenticated request.
+
+A caller that calls `ParClient` itself pushes the resources itself: `parameters(...)` returns a single-valued map
+without them, so it passes the list of the request to the `ParClient.pushAuthorizationRequest` overload that takes
+resources (xref:#_resource_indicators[]). A redirect built without them asks for a token of no particular
+resource.
 The plain `authorize` entry points build the authorization URL with the parameters above on the
 front channel, whether or not the AS advertises a PAR endpoint. A caller that needs PAR — FAPI 2.0
 makes it mandatory — calls the pushed path, or composes `ParClient` itself and builds the redirect

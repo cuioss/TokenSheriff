@@ -17,7 +17,9 @@ package de.cuioss.sheriff.token.session;
 
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector;
+import org.jspecify.annotations.Nullable;
 
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -76,6 +78,10 @@ public interface SessionBinding {
      * bound the binding sweeps the expired sessions of every subject once and refuses when the store is
      * still full; it never ends another subject's live session to make room.
      *
+     * A binding that remembers the back-channel logouts of the last minutes creates nothing for a login one of
+     * them has ended while it completed; the handle then names no session, and {@link #storeTokens} answers
+     * {@code false} for it.
+     *
      * @param sessionRecord the identity the login established, never {@code null}
      * @return the new session's handle
      * @throws SessionCapacityExceededException if this binding holds its total bound of live sessions
@@ -88,9 +94,9 @@ public interface SessionBinding {
      * then creates the new session exactly as {@link #bind} does and returns its handle. The browser never
      * keeps a session across a login, so a session fixed on it before the login is gone after it.
      * <p>
-     * The handle a session's latest {@link #reissue} retired names that session for this end, as for
-     * {@link #end}. A presented handle that names no live session — unknown, retired by an earlier
-     * re-issue, or already ended — ends nothing; an expired session it names is evicted as any lookup evicts it, with cause
+     * A handle one of a session's last {@link #reissue re-issues} retired names that session for this end, as for
+     * {@link #end}. A presented handle that names no live session — unknown, retired longer ago than the
+     * session remembers, or already ended — ends nothing; an expired session it names is evicted as any lookup evicts it, with cause
      * {@link SessionEndCause#EXPIRY}. The replaced session's tokens and rotation family are cleared locally
      * and not revoked at the authorization server. A failed clear of the replaced session is logged and does
      * not fail the login: the replaced session has ended all the same.
@@ -176,14 +182,16 @@ public interface SessionBinding {
      * @param basis       the session as the caller resolved it from this binding, never {@code null}
      * @param replacement the record to hold from now on, never {@code null}
      * @param tokens      the token bundle of the new grant, never {@code null}
-     * @return the new handle; empty when the session has ended, when its record was replaced since the
-     *         resolve, or when the handle {@code basis} was resolved under was retired — nothing is written
-     *         and no handle is registered then
+     * @return the new handle, the session as this call left it, which may have ended since, and the bundle of
+     *         the grant this call replaced, which the caller can revoke;
+     *         empty when the session has ended, when its record was replaced since the resolve, or when the
+     *         handle {@code basis} was resolved under was retired — nothing is written and no handle is
+     *         registered then
      * @throws IllegalArgumentException if {@code basis} was resolved by another binding, or if
      *                                  {@code replacement} carries another {@code iss} or {@code sub} than
      *                                  the live session; nothing is written then
      */
-    Optional<SessionHandle> reissue(ResolvedSession basis, SessionRecord replacement, StoredToken tokens);
+    Optional<Reissued> reissue(ResolvedSession basis, SessionRecord replacement, StoredToken tokens);
 
     /**
      * Ends the session a handle names, with cause {@link SessionEndCause#LOGOUT}, and clears its tokens and
@@ -202,9 +210,10 @@ public interface SessionBinding {
      * clear succeeded; the bundle is not handed out. A failed clear of such a session is not swallowed
      * either: the call throws the same {@link IllegalStateException}, after the session has ended.
      * <p>
-     * The handle a session's latest {@link #reissue} retired still ends that session, and only ends it: a
-     * logout sent with the handle the browser held when a step-up re-issued it must not leave the
-     * stepped-up session alive. A handle an earlier re-issue retired names no session and ends nothing.
+     * A handle one of a session's last {@link #reissue re-issues} retired still ends that session, and only ends
+     * it: a logout sent with the handle the browser held when a step-up re-issued it must not leave the
+     * stepped-up session alive. How many retired handles a session remembers is the binding's; the server-mode
+     * binding remembers five. A handle retired longer ago names no session and ends nothing.
      *
      * @param handle the presented handle, never {@code null}
      * @return the token bundle the live session held when it ended, for the caller to revoke at the
@@ -222,10 +231,12 @@ public interface SessionBinding {
      * {@link SessionEndCause#BACK_CHANNEL}.
      * <p>
      * Nothing is revoked: the authorization server has already ended the session it told the binding about,
-     * so the tokens are cleared locally only.
+     * so the tokens are cleared locally only. When no session holds the {@code sid} and the selector names a
+     * subject, that subject's sessions without a {@code sid} are ended.
      *
      * @param selector the logout selector, never {@code null}
-     * @return the number of sessions ended
+     * @return the number of sessions ended and cleared of their tokens; a session whose tokens could not be
+     *         cleared has ended too, but is not counted
      */
     int endAll(LogoutSessionSelector selector);
 
@@ -265,4 +276,26 @@ public interface SessionBinding {
      * @return the number of sessions ended
      */
     int sweep();
+
+    /**
+     * A session re-issued with the tokens of a new grant.
+     *
+     * @param handle         the handle the browser presents from now on, never {@code null}
+     * @param session        the session as this write left it, never {@code null}. It may have ended since: the
+     *                       write took place all the same, and the replaced grant is still to be revoked
+     * @param replacedTokens the bundle of the grant the session held until then; {@code null} when it held
+     *                       none, or held the same grant. It is still valid at the authorization server, and
+     *                       nothing holds it any more
+     * @since 1.0
+     */
+    record Reissued(SessionHandle handle, ResolvedSession session, @Nullable StoredToken replacedTokens) {
+
+        /**
+         * @throws NullPointerException if {@code handle} or {@code session} is {@code null}
+         */
+        public Reissued {
+            Objects.requireNonNull(handle, "handle must not be null");
+            Objects.requireNonNull(session, "session must not be null");
+        }
+    }
 }

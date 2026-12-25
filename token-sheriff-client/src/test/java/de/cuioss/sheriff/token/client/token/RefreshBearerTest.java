@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.dpop.ConstraintBinding;
+import de.cuioss.sheriff.token.client.flow.JoinedRefreshException;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;
 import de.cuioss.sheriff.token.client.lifecycle.InMemoryTokenStore;
 import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
@@ -147,8 +148,8 @@ class RefreshBearerTest extends RefreshTestSupport {
             assertAll("the joining caller receives the refresh's own outcome",
                     () -> assertTrue(IllegalStateException.class.isAssignableFrom(leaderFailure),
                             "refresh sends the request and refuses the bearer result for a DPoP bundle"),
-                    () -> assertEquals(leaderFailure, joiner.get(AWAIT_SECONDS, TimeUnit.SECONDS),
-                            "the refreshBearer caller receives the same failure"),
+                    () -> assertEquals(JoinedRefreshException.class, joiner.get(AWAIT_SECONDS, TimeUnit.SECONDS),
+                            "the refreshBearer caller receives that failure as the cause of its own"),
                     () -> assertEquals(1, getModuleDispatcher().getCallCounter(),
                             "the only token request is the one the leading refresh sent"));
         } finally {
@@ -255,8 +256,8 @@ class RefreshBearerTest extends RefreshTestSupport {
             }
 
             @Override
-            public void store(String sessionId, StoredToken token) {
-                delegate.store(sessionId, token);
+            public Optional<StoredToken> store(String sessionId, StoredToken token) {
+                return delegate.store(sessionId, token);
             }
 
             @Override

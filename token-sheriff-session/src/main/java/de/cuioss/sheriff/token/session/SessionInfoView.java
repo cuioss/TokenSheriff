@@ -67,7 +67,9 @@ import java.util.Set;
  * <strong>An ID token that does not validate discloses nothing.</strong> When the session holds no ID token,
  * or its token no longer validates — it has expired without a refresh that renewed it, for one — the view
  * discloses no claim of it and still answers {@code 200} with the session's metadata and the allowed
- * contributed members: the session is live, and the view is also the logged-in sentinel.
+ * contributed members: the session is live, and the view is also the logged-in sentinel. A token that does not
+ * name the session's own {@code iss} and {@code sub} discloses nothing either: its claims are not those of the
+ * user the page shows.
  * <p>
  * <strong>No session is {@code 401}, never a redirect.</strong> The view is polled by script; where the
  * browser navigates next is the client's decision. Every outcome carries {@code Cache-Control: no-store}.
@@ -83,6 +85,9 @@ import java.util.Set;
 public final class SessionInfoView {
 
     private static final CuiLogger LOGGER = new CuiLogger(SessionInfoView.class);
+
+    private static final String ISS = "iss";
+    private static final String SUB = "sub";
 
     /** The selection that answers every claim the operator allows. */
     public static final String FULL_VIEW = "*";
@@ -107,7 +112,7 @@ public final class SessionInfoView {
      * ID token discloses a claim of one of these names; a {@link SessionInfoContributor} never does, also
      * while the session's ID token does not validate.
      */
-    public static final Set<String> PROTOCOL_CLAIMS = Set.of("iss", "sub", "aud", "exp", "iat", "nbf", "jti",
+    public static final Set<String> PROTOCOL_CLAIMS = Set.of(ISS, SUB, "aud", "exp", "iat", "nbf", "jti",
             AUTH_TIME, "nonce", ACR, "amr", "azp", "sid", "at_hash", "c_hash");
 
     /** The metadata member that holds the anti-CSRF token, when one is configured. */
@@ -241,14 +246,23 @@ public final class SessionInfoView {
         return candidates;
     }
 
-    /** The validated claims of the session's ID token; none when it holds no ID token or it does not validate. */
+    /**
+     * The validated claims of the session's ID token; none when it holds no ID token, when that token does not
+     * validate, or when it does not name the session's end-user.
+     */
     private Map<String, Object> tokenClaims(ResolvedSession session) {
         Optional<String> idToken = sessionCookieBinding.tokens(session).map(StoredToken::idToken);
         if (idToken.isEmpty()) {
             return Map.of();
         }
         try {
-            return claimSource.claims(idToken.get());
+            Map<String, Object> claims = claimSource.claims(idToken.get());
+            SessionRecord sessionRecord = session.sessionRecord();
+            if (sessionRecord.iss().equals(claims.get(ISS)) && sessionRecord.sub().equals(claims.get(SUB))) {
+                return claims;
+            }
+            LOGGER.debug("Session-info view discloses no ID-token claim: the token names another end-user");
+            return Map.of();
         } catch (TokenValidationException e) {
             // The session is live, but its ID token does not validate now: no claim of it is disclosed.
             LOGGER.debug("Session-info view discloses no ID-token claim: the token does not validate (%s)",

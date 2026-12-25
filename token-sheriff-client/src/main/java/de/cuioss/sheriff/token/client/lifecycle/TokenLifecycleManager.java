@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.client.lifecycle;
 import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.dpop.ConstraintBinding;
+import de.cuioss.sheriff.token.client.flow.JoinedRefreshException;
 import de.cuioss.sheriff.token.client.flow.RedeemedIdentityRefusalException;
 import de.cuioss.sheriff.token.client.flow.RedeemedValidationRefusalException;
 import de.cuioss.sheriff.token.client.flow.RefreshFailureClassification;
@@ -37,10 +38,12 @@ import de.cuioss.tools.logging.LogRecord;
 import org.jspecify.annotations.Nullable;
 
 import java.io.Serial;
+import java.lang.reflect.UndeclaredThrowableException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -51,6 +54,8 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -112,7 +117,8 @@ import java.util.concurrent.locks.ReentrantLock;
  *       {@code 5xx} the server may already have rotated the token, and the next refresh is then
  *       refused.</li>
  *   <li>{@link RefreshFailureClassification.Kind#SCOPE_REFUSED} — the server refused the requested
- *       scope (RFC 6749 §5.2 {@code invalid_scope}) before applying any grant. No new token was issued
+ *       scope (RFC 6749 §5.2 {@code invalid_scope}) or a requested resource indicator (RFC 8707
+ *       {@code invalid_target}) before applying any grant. No new token was issued
  *       and the client has no evidence that the presented token was rotated, so the session is kept;
  *       nothing is revoked or cleared, no retry is scheduled and no
  *       {@code WARN} is logged, because repeating the request would get the same answer.</li>
@@ -130,8 +136,10 @@ import java.util.concurrent.locks.ReentrantLock;
  *       re-storing it while a refresh of the old id is in flight therefore sees that token revoked.
  *       {@link #refresh} returns empty here, to a joining caller as well, even when this cleanup fails:
  *       an unchecked exception from {@link TokenStore#remove} or from an overriding
- *       {@link RevocationClient#revoke} is contained on this path only and logged at debug level with the
- *       masked session id and the exception class name, never its message.</li>
+ *       {@link RevocationClient#revoke} is contained on this path only. It, and a revocation the
+ *       authorization server refused or did not answer, is logged as {@code TokenSheriffClient-120} with the
+ *       masked session id and the exception class name, never its message: a live refresh token may be left
+ *       at the authorization server, and no session holds it any more.</li>
  *   <li><em>Saving the refreshed bundle failed</em> — {@link #applyRefresh} threw an unchecked exception
  *       other than the identity or sender-constraint binding refusal of {@link StoredToken#refreshed} and
  *       {@link RefreshTokenFamilyRevokedException}, which is reuse and is handled as such. An
@@ -143,9 +151,8 @@ import java.util.concurrent.locks.ReentrantLock;
  *       not rotate, the stored bundle is still usable and nothing is revoked or cleared. The original
  *       exception is rethrown unless the cleanup throws; the cleanup failure then propagates carrying the
  *       save failure as {@linkplain Throwable#getSuppressed() suppressed}, and a store that also fails on
- *       removal keeps its entry. A caller that joined the in-flight refresh receives the same
- *       exception instance (see {@link #refresh} for a leading caller that fails with an
- *       {@link Error}).</li>
+ *       removal keeps its entry. A caller that joined the in-flight refresh receives a
+ *       {@link JoinedRefreshException} of its own whose cause is that exception.</li>
  * </ul>
  * <p>
  * <strong>Logout is fail-closed with no stale-read window.</strong> {@link #revokeAndClear} performs a
@@ -298,8 +305,29 @@ public class TokenLifecycleManager {
      */
     private static final int MAX_CAPTURE_ATTEMPTS = 3;
 
-    /** The refresh token a {@link #doRefresh} presents, paired with the rotation family captured for it. */
-    private record HeldRefresh(String presentedRefreshToken, RefreshTokenFamily family) {
+    /**
+     * The refresh token a {@link #doRefresh} presents, paired with the rotation family captured for it and the
+     * resource list its session was authorized for, {@code null} when none was recorded.
+     */
+    private record HeldRefresh(String presentedRefreshToken, RefreshTokenFamily family,
+    @Nullable List<String> resources) {
+    }
+
+    /**
+     * Which held bundle a refresh may present; any other is declined in the capture step, before a request.
+     *
+     * @param bearerOnly           whether a sender-constrained bundle is declined
+     * @param expectedRefreshToken the only refresh token to present, or {@code null} for whichever is held
+     */
+    private record Presentable(boolean bearerOnly, @Nullable String expectedRefreshToken) {
+
+        static final Presentable ANY = new Presentable(false, null);
+        static final Presentable BEARER = new Presentable(true, null);
+
+        boolean admits(StoredToken held) {
+            return (!bearerOnly || held.constraintBinding() == null)
+                    && (expectedRefreshToken == null || expectedRefreshToken.equals(held.refreshToken()));
+        }
     }
 
     /**
@@ -364,23 +392,41 @@ public class TokenLifecycleManager {
      *       replaced the same way, so a fresh login recovers a session a detected reuse had ended.</li>
      * </ul>
      *
+     * <strong>The replaced grant is handed back.</strong> It is still valid at the authorization server and
+     * nothing in this process holds it any more, so the caller decides whether to revoke it. Revoking its
+     * <em>refresh token</em> is not always safe: RFC 7009 §2.1 lets a server end everything issued for the same
+     * authorization, and some end the client's whole provider session. When the new grant belongs to the same
+     * provider session (the same {@code sid}), as after a step-up, that would end the new grant too. A bundle of
+     * the same grant is not handed back, although its access token may be another one: §2.1 also lets a server
+     * revoke the respective refresh token with an access token, and the session still uses that one.
+     *
      * @param sessionId the opaque session identifier; must not be {@code null} or blank
      * @param token     the token bundle; must not be {@code null}
+     * @return the bundle of the grant this call replaced; {@link Optional#empty()} when the session held none,
+     *         or held the same grant: a bundle with the same refresh token or, without one, the same access
+     *         token
      */
-    public void store(String sessionId, StoredToken token) {
+    public Optional<StoredToken> store(String sessionId, StoredToken token) {
         ReentrantLock grantLock = grantLockFor(sessionId);
         grantLock.lock();
         try {
-            tokenStore.store(sessionId, token);
+            Optional<StoredToken> previous = tokenStore.store(sessionId, token);
             String refreshToken = token.refreshToken();
             if (refreshToken != null && !refreshToken.isBlank()) {
                 // One atomic compute, never a read followed by a put: a concurrent rotation of the same
                 // family cannot slip between the reseed decision and the install.
                 families.compute(sessionId, (key, existing) -> familyForGrant(existing, refreshToken));
             }
+            return previous.filter(replaced -> !isSameGrant(replaced, token));
         } finally {
             grantLock.unlock();
         }
+    }
+
+    /** Whether two bundles carry one grant: the same refresh token or, without one, the same access token. */
+    private static boolean isSameGrant(StoredToken previous, StoredToken current) {
+        return Objects.equals(previous.refreshToken(), current.refreshToken())
+                && (current.refreshToken() != null || previous.accessToken().equals(current.accessToken()));
     }
 
     /** The stripe of {@link #grantLocks} guarding {@code sessionId}. */
@@ -627,7 +673,8 @@ public class TokenLifecycleManager {
      *   <li>A detected reuse revokes the replayed token and then the successor, and a clear is
      *       attempted.</li>
      *   <li>A refusal before the server processed the request, or a refusal of the requested scope
-     *       ({@code invalid_scope}) before any grant was applied, leaves the session untouched.</li>
+     *       ({@code invalid_scope}) or of a requested resource ({@code invalid_target}) before any grant was
+     *       applied, leaves the session untouched.</li>
      * </ul>
      * The refusals raised inside the exchange are dispatched through the published
      * {@link RefreshDisposition} table rather than a switch of this class's own. The same table decides
@@ -637,8 +684,9 @@ public class TokenLifecycleManager {
      *       successor is revoked when the server rotated, otherwise the presented token, and a clear is
      *       attempted; the method then returns empty, and so does it for a joining caller. It returns empty
      *       even when that cleanup fails: an unchecked exception from {@link TokenStore#remove} or from
-     *       {@code revocationClient} is contained on this path and logged at debug level with the masked
-     *       session id and the exception class name only, never its message. A caller that moves a bundle to
+     *       {@code revocationClient} is contained on this path and logged as {@code TokenSheriffClient-120}, as
+     *       a refused revocation is, with the masked session id and the exception class name only, never its
+     *       message. A caller that moves a bundle to
      *       a new session id by removing and re-storing it during the refresh sees that token revoked.</li>
      *   <li>The save failed with an unchecked exception other than the binding refusal of
      *       {@link StoredToken#refreshed} (handled as above) and {@link RefreshTokenFamilyRevokedException}
@@ -650,9 +698,15 @@ public class TokenLifecycleManager {
      *       the cleanup throws, its exception carries the save failure as
      *       {@linkplain Throwable#getSuppressed() suppressed}.</li>
      * </ul>
-     * A caller that joined the in-flight refresh receives the very exception instance the leading caller
-     * receives. The one case that differs is a leading caller failing with an {@link Error}: a joining
-     * caller then receives an {@link IllegalStateException} stating that the refresh did not complete.
+     * A caller that joined the in-flight refresh receives a {@link JoinedRefreshException} of its own when that
+     * refresh failed. Its cause is what the leading caller received, an {@link Error} included;
+     * {@link RefreshFlow#classify(Throwable)} answers for that cause.
+     * <p>
+     * The request names the resource list the session was authorized for
+     * ({@link StoredToken#resources()}, {@code CLIENT-36}), and the configured one when none was recorded. This
+     * method refreshes the session's own token: a token for a single other resource is obtained through
+     * {@link RefreshFlow} by the caller, which must then hand a rotated refresh token back through
+     * {@link #applyRefresh} together with an access token the session is to hold.
      * Every revocation is best-effort and is attempted only when the provider advertises a revocation
      * endpoint. A redemption whose response could not be parsed names no successor and so revokes nothing.
      * What the paths that revoke or clear share is the disposition: the revocations are attempted, then a
@@ -702,7 +756,8 @@ public class TokenLifecycleManager {
      *                                {@code null}
      * @return the refreshed stored bundle, or {@link Optional#empty()} when no refreshable bundle is
      *         held, the session was removed while the exchange was in flight, or the call joined an
-     *         in-flight {@link #refreshBearer} that declined a sender-constrained bundle
+     *         in-flight {@link #refreshBearer} that declined the bundle: a sender-constrained one, or one whose
+     *         refresh token is not the one its caller expected
      * @throws de.cuioss.sheriff.token.commons.error.ClientProtocolException if refresh-token reuse is
      *                               detected (revoking the replayed token and its successor is
      *                               attempted best-effort and a clear of the store is attempted first;
@@ -725,7 +780,7 @@ public class TokenLifecycleManager {
      *                               ({@code PRE_REDEMPTION}) the stored bundle is likewise left
      *                               untouched and the token is kept locally, although the server may
      *                               already have rotated it; and when the server refused the requested
-     *                               scope before applying the grant ({@code SCOPE_REFUSED}) the stored
+     *                               scope or resource before applying the grant ({@code SCOPE_REFUSED}) the stored
      *                               bundle is left untouched, because no new token was issued and nothing
      *                               shows that this one was rotated
      * @throws TokenValidationException if the refreshed ID token fails the token-validation pipeline
@@ -754,15 +809,16 @@ public class TokenLifecycleManager {
      *                               nothing is revoked or cleared and the stored bundle stays usable.
      *                               An {@code IllegalStateException} the token store throws while saving
      *                               the refreshed bundle is not such a refusal: it is a failed save and is
-     *                               handled as one (see above). A caller that joined an in-flight refresh
-     *                               receives this exception type as well when the leading caller failed
-     *                               with an {@link Error}
+     *                               handled as one (see above)
+     * @throws JoinedRefreshException if this call joined a refresh another caller led, and that refresh
+     *                               failed; every exception above reaches such a caller as the cause of this
+     *                               one
      */
     public Optional<StoredToken> refresh(String sessionId, ProviderMetadata metadata,
             RefreshFlow refreshFlow, RevocationClient revocationClient,
             IdTokenValidationBridge idTokenValidationBridge, ClientAuthentication clientAuthentication) {
         return refreshSingleFlight(sessionId, metadata, refreshFlow, revocationClient, idTokenValidationBridge,
-                clientAuthentication, false);
+                clientAuthentication, Presentable.ANY);
     }
 
     /**
@@ -785,7 +841,7 @@ public class TokenLifecycleManager {
      *       — for a sender-constrained bundle the request that refresh sent and the binding refusal it then
      *       raised;</li>
      *   <li>a caller of {@link #refresh} that joins this method receives empty when this method declined the
-     *       bundle, and otherwise the result or failure of the bearer refresh.</li>
+     *       bundle, also when it did because another refresh token was expected, and otherwise the result or failure of the bearer refresh.</li>
      * </ul>
      *
      * @param sessionId               the opaque session identifier; must not be {@code null} or blank
@@ -806,19 +862,55 @@ public class TokenLifecycleManager {
             RefreshFlow refreshFlow, RevocationClient revocationClient,
             IdTokenValidationBridge idTokenValidationBridge, ClientAuthentication clientAuthentication) {
         return refreshSingleFlight(sessionId, metadata, refreshFlow, revocationClient, idTokenValidationBridge,
-                clientAuthentication, true);
+                clientAuthentication, Presentable.BEARER);
+    }
+
+    /**
+     * Drives the refresh {@link #refreshBearer(String, ProviderMetadata, RefreshFlow, RevocationClient,
+     * IdTokenValidationBridge, ClientAuthentication)} drives, but only for the grant the caller expects.
+     * <p>
+     * A caller that read the session's bundle, decided that it is due and then asks for the refresh names the
+     * refresh token it read. When the session holds another one by the time the exchange would present it —
+     * a step-up or a new login stored a newer grant in between — that grant is left alone: no request is sent,
+     * nothing is written and the method returns empty. The comparison is made on the very read whose refresh
+     * token the exchange would present, so no grant stored after the caller's own read is ever presented.
+     * <p>
+     * A call that finds a refresh of the session in flight joins it, whichever grant that refresh presented,
+     * and receives its result.
+     *
+     * @param sessionId               the opaque session identifier; must not be {@code null} or blank
+     * @param metadata                the resolved provider metadata; must not be {@code null}
+     * @param refreshFlow             the refresh-token exchange; must not be {@code null}
+     * @param revocationClient        the RFC 7009 revocation client, used as {@link #refresh} uses it; must
+     *                                not be {@code null}
+     * @param idTokenValidationBridge the ID-token validation bridge; must not be {@code null}
+     * @param clientAuthentication    the client authentication to present on revocation; must not be
+     *                                {@code null}
+     * @param expectedRefreshToken    the refresh token of the grant to refresh; must not be {@code null}
+     * @return the refreshed stored bundle; or {@link Optional#empty()} when the session holds another refresh
+     *         token than the expected one, and in every case the method without the parameter returns empty
+     * @throws RuntimeException every exception {@link #refresh} documents, under the same conditions
+     * @since 1.0
+     */
+    public Optional<StoredToken> refreshBearer(String sessionId, ProviderMetadata metadata,
+            RefreshFlow refreshFlow, RevocationClient revocationClient,
+            IdTokenValidationBridge idTokenValidationBridge, ClientAuthentication clientAuthentication,
+            String expectedRefreshToken) {
+        Objects.requireNonNull(expectedRefreshToken, "expectedRefreshToken must not be null");
+        return refreshSingleFlight(sessionId, metadata, refreshFlow, revocationClient, idTokenValidationBridge,
+                clientAuthentication, new Presentable(true, expectedRefreshToken));
     }
 
     /**
      * The single-flight both {@link #refresh} and {@link #refreshBearer} run: one in-flight entry per
      * session, joined by every caller of either method while it is installed.
      *
-     * @param bearerOnly whether the capture declines a sender-constrained bundle
+     * @param presentable which held bundle the capture admits
      */
     private Optional<StoredToken> refreshSingleFlight(String sessionId, ProviderMetadata metadata,
             RefreshFlow refreshFlow, RevocationClient revocationClient,
             IdTokenValidationBridge idTokenValidationBridge, ClientAuthentication clientAuthentication,
-            boolean bearerOnly) {
+            Presentable presentable) {
         Objects.requireNonNull(sessionId, "sessionId must not be null");
         Objects.requireNonNull(metadata, "metadata must not be null");
         Objects.requireNonNull(refreshFlow, "refreshFlow must not be null");
@@ -832,30 +924,38 @@ public class TokenLifecycleManager {
             onSingleFlightJoin(sessionId);
             return awaitInFlight(alreadyInFlight);
         }
+        // The exchange runs as a task on this thread, which records whatever it throws — an Error included —
+        // so that a joining caller, blocked on the shared future, always learns how it ended.
+        FutureTask<Optional<StoredToken>> exchange = new FutureTask<>(() -> doRefresh(sessionId, metadata,
+                refreshFlow, revocationClient, idTokenValidationBridge, clientAuthentication, presentable));
         try {
-            Optional<StoredToken> refreshed = doRefresh(sessionId, metadata, refreshFlow, revocationClient,
-                    idTokenValidationBridge, clientAuthentication, bearerOnly);
-            mine.complete(refreshed);
-            return refreshed;
-        }
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException failure) {
-            // Deliberate broad catch: a joining caller must receive exactly what the leading caller
-            // receives, and doRefresh rethrows more than its declared refusals — a failed save rethrows
-            // whatever unchecked exception the TokenStore SPI raised, and an unchecked exception from a
-            // revocation call or from TokenStore.remove replaces the refusal. Narrowing this catch would
-            // hand those joiners the substitute completion below instead of the real failure.
-            mine.completeExceptionally(failure);
-            throw failure;
+            exchange.run();
         } finally {
-            // Defensive completion for an Error, the one throwable the catch above does not name: it
-            // would otherwise leave mine uncompleted while a joining caller is already blocked on it in
-            // awaitInFlight, hanging that caller indefinitely. CompletableFuture completion is
-            // idempotent, so this is a no-op on the normal path and on the catch path.
-            mine.completeExceptionally(new IllegalStateException(
-                    "refresh terminated without completing the single-flight future"));
+            if (exchange.state() == Future.State.SUCCESS) {
+                mine.complete(exchange.resultNow());
+            } else {
+                mine.completeExceptionally(exchange.exceptionNow());
+            }
             inFlight.remove(sessionId, mine);
         }
+        if (exchange.state() == Future.State.SUCCESS) {
+            return exchange.resultNow();
+        }
+        throw asRaised(exchange.exceptionNow());
+    }
+
+    /**
+     * The leading caller's failure, to be thrown as it was raised.
+     *
+     * @throws Error the failure itself, when it is one
+     */
+    private static RuntimeException asRaised(Throwable failure) {
+        if (failure instanceof Error error) {
+            throw error;
+        }
+        // Nothing the exchange calls declares a checked exception; a custom TokenStore can still throw one
+        // undeclared, which is wrapped the way the JDK wraps it.
+        return failure instanceof RuntimeException raised ? raised : new UndeclaredThrowableException(failure);
     }
 
     /**
@@ -913,17 +1013,17 @@ public class TokenLifecycleManager {
      * {@link #applyRefresh} while holding it, which keeps the lock order documented on
      * {@link #grantLocks} acyclic.
      *
-     * @param bearerOnly whether an attempt that reads a sender-constrained bundle declines it
+     * @param presentable which held bundle an attempt admits
      * @return the presented token with its family, or {@link Optional#empty()} when the session holds no
-     *         refresh token, or when {@code bearerOnly} is set and an attempt read a sender-constrained bundle
+     *         refresh token, or when an attempt read a bundle {@code presentable} does not admit
      */
-    private Optional<HeldRefresh> captureHeldRefresh(String sessionId, boolean bearerOnly) {
+    private Optional<HeldRefresh> captureHeldRefresh(String sessionId, Presentable presentable) {
         ReentrantLock grantLock = grantLockFor(sessionId);
         HeldRefresh capture = null;
         for (int attempt = 0; attempt < MAX_CAPTURE_ATTEMPTS; attempt++) {
             grantLock.lock();
             try {
-                Optional<HeldRefresh> attemptCapture = captureOnce(sessionId, bearerOnly);
+                Optional<HeldRefresh> attemptCapture = captureOnce(sessionId, presentable);
                 if (attemptCapture.isEmpty()) {
                     return Optional.empty();
                 }
@@ -943,17 +1043,18 @@ public class TokenLifecycleManager {
      * lock.
      *
      * @return the held token paired with its (possibly adopted) family, or {@link Optional#empty()} when
-     *         the session holds no refresh token, or when {@code bearerOnly} is set and the held bundle is
-     *         sender-constrained; the family is not touched then
+     *         the session holds no refresh token, or when {@code presentable} does not admit the held bundle;
+     *         the family is not touched then
      */
-    private Optional<HeldRefresh> captureOnce(String sessionId, boolean bearerOnly) {
+    private Optional<HeldRefresh> captureOnce(String sessionId, Presentable presentable) {
         Optional<StoredToken> held = tokenStore.retrieve(sessionId);
         if (held.isEmpty()) {
             return Optional.empty();
         }
-        if (bearerOnly && held.get().constraintBinding() != null) {
+        if (!presentable.admits(held.get())) {
             // Declined on the very read whose refresh token the exchange would present, before the family
-            // is touched: refreshBearer sends no request for a sender-constrained bundle.
+            // is touched: refreshBearer sends no request for a sender-constrained bundle, nor for another
+            // grant than the one its caller expects.
             return Optional.empty();
         }
         String presentedRefreshToken = held.get().refreshToken();
@@ -962,18 +1063,18 @@ public class TokenLifecycleManager {
         }
         RefreshTokenFamily family = families.compute(sessionId,
                 (key, existing) -> familyForGrant(existing, presentedRefreshToken));
-        return Optional.of(new HeldRefresh(presentedRefreshToken, family));
+        return Optional.of(new HeldRefresh(presentedRefreshToken, family, held.get().resources()));
     }
 
     private Optional<StoredToken> doRefresh(String sessionId, ProviderMetadata metadata,
             RefreshFlow refreshFlow, RevocationClient revocationClient,
             IdTokenValidationBridge idTokenValidationBridge, ClientAuthentication clientAuthentication,
-            boolean bearerOnly) {
+            Presentable presentable) {
         // The family is captured BEFORE the exchange and the rotation below runs on this instance. A
         // re-login that lands while the exchange is in flight installs a reseeded successor in the map
         // rather than mutating this instance, so it cannot turn the in-flight rotation into a false
         // reuse; the compare-and-set apply below then yields to that newer grant.
-        Optional<HeldRefresh> capture = captureHeldRefresh(sessionId, bearerOnly);
+        Optional<HeldRefresh> capture = captureHeldRefresh(sessionId, presentable);
         if (capture.isEmpty()) {
             return Optional.empty();
         }
@@ -982,7 +1083,10 @@ public class TokenLifecycleManager {
 
         RotationResult rotation;
         try {
-            rotation = refreshFlow.refresh(metadata, presentedRefreshToken);
+            // The list the session was authorized for, which may differ from the configured one (CLIENT-36)
+            List<String> resources = capture.get().resources();
+            rotation = resources == null ? refreshFlow.refresh(metadata, presentedRefreshToken)
+                    : refreshFlow.refreshForResources(metadata, presentedRefreshToken, resources);
         } catch (TokenSheriffException refusedExchange) {
             handleRefusedExchange(refusedExchange, sessionId, presentedRefreshToken, metadata,
                     revocationClient, clientAuthentication);
@@ -1148,9 +1252,10 @@ public class TokenLifecycleManager {
             RefreshDisposition.WriteOutcome persistFailed =
                     RefreshDisposition.WriteOutcome.persistFailed(rotatedSuccessor(rotation));
             try {
-                applyDisposition(RefreshDisposition.dispose(persistFailed), sessionId, presentedRefreshToken,
-                        ownRefreshTokens(presentedRefreshToken, persistFailed.rotatedSuccessor()), metadata,
-                        revocationClient, clientAuthentication);
+                applyDisposition(persistFailed.kind().name(), RefreshDisposition.dispose(persistFailed), sessionId,
+                        presentedRefreshToken,
+                        ownRefreshTokens(presentedRefreshToken, persistFailed.rotatedSuccessor()),
+                        new Revocation(metadata, revocationClient, clientAuthentication));
             }
             // cui-rewrite:disable InvalidExceptionUsageRecipe
             catch (RuntimeException cleanupFailure) {
@@ -1173,7 +1278,9 @@ public class TokenLifecycleManager {
      * <strong>A cleanup failure is contained here, on this path only.</strong> {@link #refresh} returns
      * empty for a removed session, so an unchecked exception from {@link TokenStore#remove} or from an
      * overriding {@link RevocationClient#revoke} must not escape in its place: the session the caller asked
-     * about is gone either way. The failure is logged at DEBUG with the masked session id and the exception
+     * about is gone either way. The failure is logged as {@code TokenSheriffClient-120}, as is a revocation
+     * that failed: either can leave a live refresh token behind that no session holds any more, and nothing else
+     * reports it. The record carries the masked session id and the exception
      * class name only — never its message or the throwable, because a custom store or client may put a
      * token in either. Every other path lets a cleanup failure propagate.
      *
@@ -1191,15 +1298,19 @@ public class TokenLifecycleManager {
         try {
             RefreshDisposition.WriteOutcome terminated =
                     RefreshDisposition.WriteOutcome.sessionTerminated(rotatedSuccessor);
-            applyDisposition(RefreshDisposition.dispose(terminated), sessionId, presentedRefreshToken,
-                    List.of(presentedRefreshToken), metadata, revocationClient, clientAuthentication);
+            applyDisposition(terminated.kind().name(), RefreshDisposition.dispose(terminated), sessionId,
+                    presentedRefreshToken, List.of(presentedRefreshToken),
+                    new Revocation(metadata, revocationClient, clientAuthentication))
+                    .ifPresent(failureClassName -> LOGGER.warn(
+                            ClientLogMessages.WARN.REMOVED_SESSION_CLEANUP_FAILED, maskSessionId(sessionId),
+                            failureClassName));
         }
         // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException cleanupFailure) {
             // Deliberate broad catch: TokenStore.remove and an overriding RevocationClient.revoke declare no
             // unchecked type to narrow against. Only the class name is logged; see the Javadoc above.
-            LOGGER.debug("Cleanup of session %s, removed while its refresh was in flight, failed: %s",
-                    maskSessionId(sessionId), cleanupFailure.getClass().getName());
+            LOGGER.warn(ClientLogMessages.WARN.REMOVED_SESSION_CLEANUP_FAILED, maskSessionId(sessionId),
+                    cleanupFailure.getClass().getName());
         }
     }
 
@@ -1215,16 +1326,9 @@ public class TokenLifecycleManager {
             RevocationClient revocationClient, ClientAuthentication clientAuthentication) {
         LOGGER.debug("Refresh for session %s yielded to a newer grant; revoking the orphaned successor",
                 maskSessionId(sessionId));
-        metadata.getRevocationEndpoint().ifPresent(endpoint -> {
-            try {
-                revocationClient.revoke(endpoint, orphanedSuccessor, REFRESH_TOKEN_TYPE_HINT, clientAuthentication);
-            } catch (TransportException revocationFailure) {
-                // Best-effort: the newer grant is already in place and must be returned regardless. Only
-                // the class name is logged: an overriding client may put a token in the message.
-                LOGGER.debug("RFC 7009 revocation of an orphaned successor failed: %s",
-                        revocationFailure.getClass().getName());
-            }
-        });
+        // Best-effort: the newer grant is already in place and must be returned regardless.
+        metadata.getRevocationEndpoint().ifPresent(endpoint -> revokeBestEffort(endpoint, orphanedSuccessor,
+                revocationClient, clientAuthentication));
     }
 
     /**
@@ -1263,8 +1367,9 @@ public class TokenLifecycleManager {
             String presentedRefreshToken, ProviderMetadata metadata, RevocationClient revocationClient,
             ClientAuthentication clientAuthentication) {
         RefreshFailureClassification classification = RefreshFlow.classify(refusedExchange);
-        applyDisposition(RefreshDisposition.dispose(classification), sessionId, presentedRefreshToken,
-                List.of(presentedRefreshToken), metadata, revocationClient, clientAuthentication);
+        applyDisposition(classification.kind().name(), RefreshDisposition.dispose(classification), sessionId,
+                presentedRefreshToken, List.of(presentedRefreshToken),
+                new Revocation(metadata, revocationClient, clientAuthentication));
     }
 
     /**
@@ -1274,35 +1379,43 @@ public class TokenLifecycleManager {
      * nothing and clears nothing — the table has no row that keeps a session while revoking one of its
      * tokens.
      *
+     * @param situation             the name of the classification kind or write outcome the row was selected
+     *                              for, which tells the rows that keep the session apart in the log; never
+     *                              {@code null}
      * @param disposition           the row to carry out; never {@code null}
      * @param sessionId             the session the row applies to; never {@code null}
      * @param presentedRefreshToken the refresh token the exchange presented, from which the row derives
      *                              the token to revoke; never {@code null}
      * @param ownRefreshTokens      the refresh tokens the clear treats as this exchange's own: a stored
      *                              bundle holding any other token is spared; never {@code null} or empty
-     * @param metadata              the provider metadata used for any revocation call; never {@code null}
-     * @param revocationClient      the client used for best-effort revocation; never {@code null}
-     * @param clientAuthentication  the authentication presented on a revocation call; never {@code null}
+     * @param revocation            what a revocation call needs; never {@code null}
+     * @return the class name of a revocation failure that was swallowed, as {@link #revokeAndClearFailClosed}
+     *         returns it
      */
-    private void applyDisposition(RefreshDisposition disposition, String sessionId, String presentedRefreshToken,
-            List<String> ownRefreshTokens, ProviderMetadata metadata, RevocationClient revocationClient,
-            ClientAuthentication clientAuthentication) {
+    private Optional<String> applyDisposition(String situation, RefreshDisposition disposition, String sessionId,
+            String presentedRefreshToken, List<String> ownRefreshTokens, Revocation revocation) {
         switch (disposition.logLevel()) {
             case WARN -> {
                 LogRecord warnRecord = disposition.logRecord().orElseThrow();
                 LOGGER.warn(warnRecord, maskSessionId(sessionId));
             }
-            case DEBUG -> LOGGER.debug("Refresh disposition for session %s: %s", maskSessionId(sessionId),
-                    disposition);
+            case DEBUG -> LOGGER.debug("Refresh disposition for session %s after %s: %s", maskSessionId(sessionId),
+                    situation, disposition);
             case NONE -> {
                 // The row is silent: a redemption that did not rotate leaves a usable session behind.
             }
         }
         if (disposition.sessionFate() == RefreshDisposition.SessionFate.ENDED) {
-            revokeAndClearFailClosed(sessionId, ownRefreshTokens, metadata,
+            return revokeAndClearFailClosed(sessionId, ownRefreshTokens, revocation.metadata(),
                     revocationTargets(disposition.tokenToRevoke(presentedRefreshToken).orElse(null)),
-                    revocationClient, clientAuthentication);
+                    revocation.client(), revocation.authentication());
         }
+        return Optional.empty();
+    }
+
+    /** What an RFC 7009 revocation call needs: the endpoint's metadata, the client and its authentication. */
+    private record Revocation(ProviderMetadata metadata, RevocationClient client,
+    ClientAuthentication authentication) {
     }
 
     /**
@@ -1402,26 +1515,21 @@ public class TokenLifecycleManager {
      * propagates after the clear has run, and one from {@link TokenStore#remove} propagates out of the
      * clear; either replaces the failure the caller was about to rethrow. Only
      * {@link #disposeTerminatedSession}, which has no failure to rethrow, contains it.
+     *
+     * @return the class name of the last swallowed {@link TransportException}, or {@link Optional#empty()} when
+     *         no revocation failed
      */
-    private void revokeAndClearFailClosed(String sessionId, List<String> ownRefreshTokens,
+    private Optional<String> revokeAndClearFailClosed(String sessionId, List<String> ownRefreshTokens,
             ProviderMetadata metadata, List<String> revocationTargets, RevocationClient revocationClient,
             ClientAuthentication clientAuthentication) {
+        List<String> failures = new ArrayList<>();
         try {
-            if (!revocationTargets.isEmpty()) {
-                metadata.getRevocationEndpoint().ifPresent(endpoint -> {
-                    for (String token : revocationTargets) {
-                        try {
-                            revocationClient.revoke(endpoint, token, REFRESH_TOKEN_TYPE_HINT, clientAuthentication);
-                        } catch (TransportException revocationFailure) {
-                            // Revocation is best-effort: a failed AS revocation must not stop the
-                            // client-side fail-closed store clear below, must not stop the remaining
-                            // targets, and must not mask the original refusal to the caller. Only the
-                            // class name is logged: an overriding client may put a token in the message.
-                            LOGGER.debug("RFC 7009 revocation on fail-closed clear failed: %s",
-                                    revocationFailure.getClass().getName());
-                        }
-                    }
-                });
+            Optional<String> endpoint = metadata.getRevocationEndpoint();
+            if (endpoint.isPresent()) {
+                for (String token : revocationTargets) {
+                    revokeBestEffort(endpoint.get(), token, revocationClient, clientAuthentication)
+                            .ifPresent(failures::add);
+                }
             }
         } finally {
             // The clear is the fail-closed guarantee itself, so it must not be reachable only on the
@@ -1433,6 +1541,27 @@ public class TokenLifecycleManager {
             // while leaving propagation unchanged: TransportException stays caught and best-effort,
             // anything else still reaches the caller, only now after the clear has run.
             clearUnlessNewerGrant(sessionId, ownRefreshTokens);
+        }
+        return failures.stream().findFirst();
+    }
+
+    /**
+     * Revokes one refresh token at the authorization server. Revocation is best-effort: a failed one must not
+     * stop the client-side fail-closed clear, must not stop the remaining targets, and must not mask the
+     * original refusal to the caller. Only the class name is logged: an overriding client may put a token in
+     * the message.
+     *
+     * @return the class name of the {@link TransportException} that was swallowed, if one was
+     */
+    private static Optional<String> revokeBestEffort(String endpoint, String token,
+            RevocationClient revocationClient, ClientAuthentication clientAuthentication) {
+        try {
+            revocationClient.revoke(endpoint, token, REFRESH_TOKEN_TYPE_HINT, clientAuthentication);
+            return Optional.empty();
+        } catch (TransportException revocationFailure) {
+            String failureClassName = revocationFailure.getClass().getName();
+            LOGGER.debug("RFC 7009 revocation of a refresh token failed: %s", failureClassName);
+            return Optional.of(failureClassName);
         }
     }
 
@@ -1517,14 +1646,17 @@ public class TokenLifecycleManager {
         return carrier.getCause() instanceof RuntimeException original ? original : carrier;
     }
 
+    /**
+     * Waits for the refresh another caller leads. Its failure is reported as the cause of an exception of the
+     * joining caller's own: a throwable is mutable, and one instance on two threads would mix their traces.
+     */
     private static Optional<StoredToken> awaitInFlight(
             CompletableFuture<Optional<StoredToken>> inFlightRotation) {
-        // handle() is given the instance the leading caller completed the future with. join() on the future
-        // itself wraps that instance in a CompletionException, except when it already is one, so unwrapping
-        // its cause cannot tell a wrapper from the leading caller's own failure.
-        Throwable failure = inFlightRotation.handle((refreshed, raised) -> raised).join();
-        if (failure instanceof RuntimeException leaderFailure) {
-            throw leaderFailure;
+        // handle() is given the instance the leading caller completed the future with; join() on the future
+        // itself would wrap it in a CompletionException.
+        @Nullable Throwable failure = inFlightRotation.handle((refreshed, raised) -> raised).join();
+        if (failure != null) {
+            throw new JoinedRefreshException(failure);
         }
         return inFlightRotation.join();
     }

@@ -300,6 +300,25 @@ class StepUpTransactionStoreTest {
     }
 
     @Test
+    @DisplayName("Should recover once a clock that had jumped ahead is corrected")
+    void shouldRecoverAfterAForwardClockJump() {
+        StepUpTransactionStore<String> two = new StepUpTransactionStore<>(LIFETIME, 2, 2);
+        Instant ahead = T0.plus(Duration.ofDays(1));
+        two.reserve("alice", ahead);
+        two.put("alice-1", "alice", ALICE, "tx-alice", ahead);
+
+        two.reserve("bob", T0);
+        two.put("bob-1", "bob", BOB, "tx-bob", T0);
+        Instant justBeforeTheDeadline = T0.plus(LIFETIME).minusNanos(1);
+
+        assertAll("every transaction lives one lifetime of the corrected clock at most",
+                () -> assertThrows(PendingAuthorizationStoreSaturatedException.class,
+                        () -> two.reserve("carol", justBeforeTheDeadline), "both are live, so the store is full"),
+                () -> assertDoesNotThrow(() -> two.reserve("carol", T0.plus(LIFETIME))),
+                () -> assertEquals(0, two.size()));
+    }
+
+    @Test
     @DisplayName("Should store a transaction at the end of time without dropping another")
     void shouldStoreAtTheEndOfTime() {
         StepUpTransactionStore<String> one = new StepUpTransactionStore<>(LIFETIME, 2, 1);

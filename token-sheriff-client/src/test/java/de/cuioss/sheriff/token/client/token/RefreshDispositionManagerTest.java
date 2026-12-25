@@ -158,6 +158,28 @@ class RefreshDispositionManagerTest extends RefreshDispositionTestSupport {
     }
 
     @Test
+    @DisplayName("The cases that keep the session are told apart in the log")
+    void keptSessionsAreDistinguishableInTheLog() {
+        getModuleDispatcher().returnError();
+        TokenLifecycleManager unreachable = managerHolding(new ScriptedTokenStore());
+        assertThrows(TransportException.class, () -> refresh(unreachable));
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.DEBUG, "PRE_REDEMPTION");
+
+        getModuleDispatcher().reset();
+        getModuleDispatcher().respondWith(400, "{\"error\":\"invalid_scope\"}");
+        TokenLifecycleManager refused = managerHolding(new ScriptedTokenStore());
+        assertThrows(TransportException.class, () -> refresh(refused));
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.DEBUG, "SCOPE_REFUSED");
+
+        getModuleDispatcher().reset();
+        respondRotating(null);
+        TokenLifecycleManager unsaved = managerHolding(
+                ScriptedTokenStore.failingApply(new IllegalStateException("simulated"), false, null));
+        assertThrows(IllegalStateException.class, () -> refresh(unsaved));
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.DEBUG, "PERSIST_FAILED");
+    }
+
+    @Test
     @DisplayName("CREDENTIAL_REJECTED after a newer grant without a refresh token: the grant is kept, the refusal reaches the caller")
     void credentialRejectedSparesNewerGrantWithoutRefreshToken() {
         StoredToken newerGrant = bearerBundle(null, null);

@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.bff.quarkus;
 import de.cuioss.sheriff.token.bff.quarkus.BffFixture.Application;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
+import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.session.ResolvedSession;
 import de.cuioss.sheriff.token.session.SessionCookieBinding.BoundSession;
 import de.cuioss.sheriff.token.session.SessionRecord;
@@ -97,6 +98,40 @@ class BffEndpointsStepUpFailureTest {
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.ERROR,
                 "TokenSheriffBff-201: Request to '/auth/callback' failed unexpectedly:");
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.ERROR, "/app/sign");
+    }
+
+    @Test
+    @DisplayName("the grant the step-up replaced is revoked")
+    void shouldRevokeTheReplacedGrant() {
+        BffFixture fixture = new BffFixture(STEP_UP_ON);
+        Started started = start(fixture);
+
+        fixture.endpoints.callback(get(started.session(), started.query()));
+
+        assertAll(
+                () -> assertEquals(1, fixture.engine.revoked.size()),
+                () -> assertTrue(fixture.engine.revoked.getFirst().sameProviderSession(), "both name sid-1"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(classes = {TransportException.class, IllegalStateException.class})
+    @DisplayName("a revocation that fails is a WARN with its type; the step-up stays completed")
+    void shouldCompleteWhenRevocationFails(Class<? extends RuntimeException> type) {
+        BffFixture fixture = new BffFixture(STEP_UP_ON);
+        Started started = start(fixture);
+        fixture.engine.revokeFailure = type == TransportException.class
+                ? new TransportException("revocation of at-login failed")
+                : new IllegalStateException("revocation of at-login failed");
+
+        BffResponse response = fixture.endpoints.callback(get(started.session(), started.query()));
+
+        String reissued = BffFixture.cookiePair(response, fixture.settings.sessionCookie().name());
+        assertAll(
+                () -> assertEquals(302, response.status()),
+                () -> assertTrue(fixture.sessions.resolve(reissued).isPresent(), "the session goes on"));
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "TokenSheriffBff-111:");
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, type.getSimpleName());
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "at-login");
     }
 
     /** What a policy that breaks its contract returns. */

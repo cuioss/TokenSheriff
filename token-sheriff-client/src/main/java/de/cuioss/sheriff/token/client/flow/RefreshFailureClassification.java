@@ -35,11 +35,12 @@ import java.util.Objects;
  *       failure or a {@code 5xx} the server may already have rotated the token while the client never
  *       saw the response, and the next refresh can then be refused. Quarantining here would still
  *       destroy a working session over a transient network fault in the common case.</li>
- *   <li>{@link Kind#SCOPE_REFUSED} — the authorization server judged the requested scope and refused it
- *       (RFC 6749 §5.2 {@code invalid_scope} on a client-error status). The server answered with an
+ *   <li>{@link Kind#SCOPE_REFUSED} — the authorization server judged the requested scope or resource and
+ *       refused it (RFC 6749 §5.2 {@code invalid_scope} or RFC 8707 {@code invalid_target} on a client-error
+ *       status). The server answered with an
  *       error, not a grant, so it issued no new token and the client has no evidence that the presented
  *       token was rotated; the client keeps it and the session is kept. The refusal says nothing about
- *       whether the presented token itself is still valid — the server judged the scope, not
+ *       whether the presented token itself is still valid — the server judged the request, not
  *       necessarily the credential — so a later refresh can still be refused as
  *       {@link Kind#CREDENTIAL_REJECTED}. The answer depends on the request, not on network
  *       conditions, so no retry of the same request will change it. A refused RFC 8707 resource

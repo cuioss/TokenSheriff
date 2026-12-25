@@ -488,7 +488,7 @@ public class AuthorizationCodeFlow {
 
         // The refresh token is opaque to this client and is carried through verbatim: it is a
         // pass-through of whatever the AS returned, never validated or normalized here.
-        return new AuthenticationResult(accessToken, idToken, tokenResponse.refreshToken);
+        return new AuthenticationResult(accessToken, idToken, tokenResponse.refreshToken, resources);
     }
 
     /**
@@ -525,19 +525,25 @@ public class AuthorizationCodeFlow {
      *                     error. The value is a pass-through of whatever the AS returned rather
      *                     than a revocation target, so it is carried unmodified and is not
      *                     blank-rejected either
+     * @param resources    the RFC 8707 resource indicators the code exchange named, empty when it named
+     *                     none; never {@code null}; copied. A caller that keeps the tokens records the list
+     *                     with them ({@link de.cuioss.sheriff.token.client.lifecycle.StoredToken#resources()}),
+     *                     so that a later refresh names the same resources
      */
     public record AuthenticationResult(AccessTokenContent accessToken, IdTokenContent idToken,
-    @Nullable String refreshToken) {
+    @Nullable String refreshToken, List<String> resources) {
 
         /**
          * @param accessToken  the validated access token content; must not be {@code null}
          * @param idToken      the validated ID token content; must not be {@code null}
          * @param refreshToken the raw refresh token, or {@code null} when the AS issued none;
          *                     deliberately unvalidated (see the component documentation)
+         * @param resources    the resource indicators of the exchange; must not be {@code null}
          */
         public AuthenticationResult {
             Objects.requireNonNull(accessToken, "accessToken must not be null");
             Objects.requireNonNull(idToken, "idToken must not be null");
+            resources = List.copyOf(Objects.requireNonNull(resources, "resources must not be null"));
         }
 
         /**

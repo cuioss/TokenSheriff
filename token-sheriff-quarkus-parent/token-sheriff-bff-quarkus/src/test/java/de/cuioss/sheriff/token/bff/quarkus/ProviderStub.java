@@ -64,6 +64,12 @@ final class ProviderStub implements AutoCloseable {
     /** The decoded form parameters of every request to the token endpoint. */
     final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
 
+    /** The status the revocation endpoint answers a request with whose hint is {@code refresh_token}. */
+    volatile int refreshTokenRevocationStatus = 200;
+
+    /** The {@code token} of every request to the revocation endpoint. */
+    final List<@Nullable String> revokedTokens = new CopyOnWriteArrayList<>();
+
     /** The {@code DPoP} header of every request to the token endpoint that carried one. */
     final List<String> tokenProofs = new CopyOnWriteArrayList<>();
 
@@ -109,6 +115,13 @@ final class ProviderStub implements AutoCloseable {
                 respond(exchange, tokenStatus, "{\"error\":\"" + tokenError + "\"}");
             }
         });
+        server.createContext("/revoke", exchange -> {
+            Map<String, String> request = form(
+                    new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            revokedTokens.add(request.get("token"));
+            respond(exchange, "refresh_token".equals(request.get("token_type_hint")) ? refreshTokenRevocationStatus
+                    : 200, "{}");
+        });
         server.start();
     }
 
@@ -126,6 +139,7 @@ final class ProviderStub implements AutoCloseable {
         String issuer = issuer();
         return "{\"issuer\":\"" + issuer + "\",\"authorization_endpoint\":\"" + issuer + "/authorize\","
                 + "\"token_endpoint\":\"" + issuer + "/token\",\"jwks_uri\":\"" + issuer + "/jwks\","
+                + "\"revocation_endpoint\":\"" + issuer + "/revoke\","
                 + "\"end_session_endpoint\":\"" + issuer + "/logout\","
                 + (pushedAuthorizationRequests
                 ? "\"pushed_authorization_request_endpoint\":\"" + issuer + "/par\","

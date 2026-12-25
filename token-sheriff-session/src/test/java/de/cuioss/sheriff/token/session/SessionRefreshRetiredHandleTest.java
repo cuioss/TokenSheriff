@@ -18,13 +18,16 @@ package de.cuioss.sheriff.token.session;
 import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
+import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.HookClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.MutableClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.RecordingTokenStore;
 import de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.ScriptedIdTokenBridge;
 import de.cuioss.sheriff.token.session.SessionRefreshDispositionTest.ScriptedRefreshFlow;
+import de.cuioss.sheriff.token.session.internal.SessionEntry;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -34,6 +37,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -41,8 +45,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * Pins what the {@link SessionRefreshCoordinator} answers under a handle that resolves no session
  * ({@code SESSION-5}): {@link SessionRefreshOutcome#HANDLE_RETIRED} when the latest re-issue of a live session
  * retired the handle — at the lookup, and when the engine returned no bundle — and
- * {@link SessionRefreshOutcome#GONE} for a session that was logged out or has expired, and for a handle an
- * earlier re-issue retired. The re-issue between the lookup and the token read is pinned by
+ * {@link SessionRefreshOutcome#GONE} for a session that was logged out or has expired, and for a handle
+ * retired longer ago than the session remembers. The re-issue between the lookup and the token read is pinned by
  * {@code SessionRefreshCoordinatorTest}.
  */
 @EnableGeneratorController
@@ -103,7 +107,7 @@ class SessionRefreshRetiredHandleTest {
     /** Completes a step-up of the session {@code handle} names: a new record, a new handle, a new grant. */
     private static SessionHandle stepUp(ServerSessionBinding sessionBinding, SessionHandle handle, String acr) {
         return sessionBinding.reissue(sessionBinding.resolve(handle).orElseThrow(), steppedUpRecord(acr), bundle())
-                .orElseThrow(() -> new AssertionError("the step-up must re-issue the live session"));
+                .orElseThrow(() -> new AssertionError("the step-up must re-issue the live session")).handle();
     }
 
     private List<SessionEndCause> causes() {
@@ -152,6 +156,38 @@ class SessionRefreshRetiredHandleTest {
                 () -> assertEquals(1, refreshFlow.exchanges(), "the exchange ran before the handle was retired"),
                 () -> assertTrue(binding.resolve(reissued.getFirst()).isPresent(), "the re-issued handle resolves"),
                 () -> assertEquals(List.of(), causes(), "no session ended"));
+    }
+
+    @Test
+    @DisplayName("Should leave the grant of a step-up alone that landed after the bundle was read, and its back-off too")
+    void shouldLeaveTheGrantOfALaterStepUpAlone() {
+        HookedScheduler scheduler = new HookedScheduler();
+        ServerSessionBinding hooked = new ServerSessionBinding(SessionConfiguration.defaults(),
+                new TokenLifecycleManager(tokenStore, scheduler), clock);
+        SessionRefreshCoordinator overHooked = coordinator(hooked);
+        SessionHandle handle = sessionHolding(hooked);
+        StoredToken stepUpGrant = bundle();
+        List<SessionHandle> reissued = new ArrayList<>();
+        // The request has read the old bundle and asks whether it is due. The step-up lands now, and a
+        // request under the new cookie sees its own refresh refused, which records a back-off.
+        scheduler.onNextCheck(() -> {
+            SessionHandle current = hooked.reissue(hooked.resolve(handle).orElseThrow(), steppedUpRecord("acr-high"),
+                    stepUpGrant).orElseThrow().handle();
+            reissued.add(current);
+            refreshFlow.refuseWith(new TransportException("token endpoint unreachable"));
+            assertThrows(TransportException.class, () -> overHooked.refreshIfDue(current));
+            refreshFlow.respondWith(null);
+        });
+
+        SessionRefreshOutcome underTheRetiredHandle = overHooked.refreshIfDue(handle);
+
+        SessionHandle current = reissued.getFirst();
+        assertAll("the request under the previous cookie touches nothing of the new grant",
+                () -> assertEquals(SessionRefreshOutcome.HANDLE_RETIRED, underTheRetiredHandle),
+                () -> assertEquals(1, refreshFlow.exchanges(), "only the refresh under the new cookie was sent"),
+                () -> assertEquals(Optional.of(stepUpGrant), hooked.tokens(hooked.resolve(current).orElseThrow())),
+                () -> assertEquals(SessionRefreshOutcome.BACKING_OFF, overHooked.refreshIfDue(current),
+                        "the back-off of the new grant holds"));
     }
 
     @Test
@@ -207,16 +243,41 @@ class SessionRefreshRetiredHandleTest {
     }
 
     @Test
-    @DisplayName("Should know only the handle the latest re-issue retired")
-    void shouldAnswerGoneForAHandleAnEarlierReissueRetired() {
-        SessionHandle first = sessionHolding(binding);
-        SessionHandle second = stepUp(binding, first, "acr-high");
-        SessionHandle third = stepUp(binding, second, "acr-higher");
+    @DisplayName("Should answer HANDLE_RETIRED within the bound of remembered handles, and GONE past it")
+    void shouldAnswerHandleRetiredWithinTheBound() {
+        List<SessionHandle> handles = new ArrayList<>(List.of(sessionHolding(binding)));
+        for (int reissues = 0;reissues <= SessionEntry.REMEMBERED_RETIRED_HANDLES;reissues++) {
+            handles.add(stepUp(binding, handles.getLast(), "acr-" + reissues));
+        }
 
-        assertAll("two re-issues since the first handle was current",
-                () -> assertEquals(SessionRefreshOutcome.GONE, coordinator.refreshIfDue(first)),
-                () -> assertEquals(SessionRefreshOutcome.HANDLE_RETIRED, coordinator.refreshIfDue(second)),
-                () -> assertTrue(binding.resolve(third).isPresent(), "the session lives"),
+        List<SessionRefreshOutcome> outcomes = handles.subList(0, handles.size() - 1).stream()
+                .map(coordinator::refreshIfDue).toList();
+
+        assertAll("one re-issue more than the session remembers",
+                () -> assertEquals(SessionRefreshOutcome.GONE, outcomes.getFirst()),
+                () -> assertEquals(Collections.nCopies(SessionEntry.REMEMBERED_RETIRED_HANDLES,
+                        SessionRefreshOutcome.HANDLE_RETIRED), outcomes.subList(1, outcomes.size())),
+                () -> assertTrue(binding.resolve(handles.getLast()).isPresent(), "the session lives"),
                 () -> assertEquals(List.of(), causes(), "no session ended"));
+    }
+
+    /** A scheduler that runs an armed action once, when it is next asked whether a token is due. */
+    private static final class HookedScheduler extends RefreshScheduler {
+
+        private @Nullable Runnable nextCheck;
+
+        void onNextCheck(Runnable action) {
+            nextCheck = action;
+        }
+
+        @Override
+        public boolean needsRefresh(StoredToken token, Instant now) {
+            Runnable action = nextCheck;
+            nextCheck = null;
+            if (action != null) {
+                action.run();
+            }
+            return super.needsRefresh(token, now);
+        }
     }
 }
