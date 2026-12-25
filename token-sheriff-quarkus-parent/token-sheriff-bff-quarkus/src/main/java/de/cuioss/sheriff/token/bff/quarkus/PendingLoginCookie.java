@@ -34,7 +34,7 @@ import java.util.Optional;
  * The cookie is {@code __Host-}, {@code HttpOnly}, {@code Secure}, {@code Path=/} and {@code SameSite=Lax} —
  * {@code Lax} and not {@code Strict}, because it must arrive on the top-level navigation the identity
  * provider's redirect causes. It lives as long as the pending-login store keeps the login, and it is cleared
- * by the callback that uses it. Its value holds four fields:
+ * by the callback that uses it. Its value holds five fields:
  * <ul>
  *   <li>the <em>reference</em> the pending-login store returned for the login;</li>
  *   <li>the <em>browser binding</em>, a random value the store releases the login for only when it is
@@ -43,6 +43,9 @@ import java.util.Optional;
  *   <li>a SHA-256 digest of the login's {@code state}. The callback compares it with the {@code state} it
  *       was called with <em>before</em> it asks the store, so a callback forged with another {@code state}
  *       — a cross-site link, for one — does not use up the login the user has in progress;</li>
+ *   <li>whether a page of another site caused the start ({@code BFF-4}): the login then replaces no live
+ *       session. With {@code SameSite=Strict} the start does not see the session such a page would replace,
+ *       so the request that completes the login has to know;</li>
  *   <li>the address to return to after the login: the one the application's {@link ReturnAddressPolicy}
  *       allowed at the start, kept as it is up to {@value ReturnAddresses#MAX_LENGTH} bytes of UTF-8. The
  *       cookie decides nothing about it: a value changed in the browser is put to the policy again before
@@ -57,10 +60,12 @@ import java.util.Optional;
  * @param reference     the pending-login store's reference
  * @param binding       the browser-binding value
  * @param stateDigest   the digest of the login's {@code state}, base64url
- * @param returnAddress the address to return to
+ * @param foreign       whether a page of another site caused the start
+ * @param returnAddress the address to return to; empty when none is carried
  * @since 1.0
  */
-record PendingLoginCookie(String reference, String binding, String stateDigest, String returnAddress) {
+record PendingLoginCookie(String reference, String binding, String stateDigest, boolean foreign,
+String returnAddress) {
 
     /** The cookie's name. */
     static final String NAME = BffRuntimeConfig.PENDING_LOGIN_COOKIE_NAME;
@@ -73,6 +78,8 @@ record PendingLoginCookie(String reference, String binding, String stateDigest, 
 
     private static final int BINDING_BYTES = 32;
     private static final String SEPARATOR = ".";
+    private static final String BY_ANOTHER_SITE = "f";
+    private static final String BY_THIS_SITE = "o";
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
 
@@ -111,7 +118,7 @@ record PendingLoginCookie(String reference, String binding, String stateDigest, 
 
     /**
      * Reads the cookie from a request. The header is split at each {@code ;}; a header that carries the name
-     * more than once names no login, and neither does a value that does not hold the four fields.
+     * more than once names no login, and neither does a value that does not hold the five fields.
      *
      * @param cookieHeader the raw {@code Cookie} header, may be absent
      * @return the cookie, or empty; nothing is thrown for what a browser sent
@@ -137,17 +144,22 @@ record PendingLoginCookie(String reference, String binding, String stateDigest, 
         if (value.length() > MAX_VALUE_LENGTH) {
             return Optional.empty();
         }
-        // Split from the right: the last three fields are base64url and hold no dot, a store's reference may.
-        int third = value.lastIndexOf(SEPARATOR);
+        // Split from the right: the last four fields hold no dot, a store's reference may.
+        int fourth = value.lastIndexOf(SEPARATOR);
+        int third = value.lastIndexOf(SEPARATOR, fourth - 1);
         int second = value.lastIndexOf(SEPARATOR, third - 1);
         int first = value.lastIndexOf(SEPARATOR, second - 1);
         if (first <= 0 || second - first == 1 || third - second == 1) {
             return Optional.empty();
         }
+        String origin = value.substring(third + 1, fourth);
+        if (!BY_ANOTHER_SITE.equals(origin) && !BY_THIS_SITE.equals(origin)) {
+            return Optional.empty();
+        }
         try {
-            String returnAddress = new String(DECODER.decode(value.substring(third + 1)), StandardCharsets.UTF_8);
+            String returnAddress = new String(DECODER.decode(value.substring(fourth + 1)), StandardCharsets.UTF_8);
             return Optional.of(new PendingLoginCookie(value.substring(0, first), value.substring(first + 1, second),
-                    value.substring(second + 1, third), carried(returnAddress)));
+                    value.substring(second + 1, third), BY_ANOTHER_SITE.equals(origin), carried(returnAddress)));
         } catch (IllegalArgumentException _) {
             return Optional.empty();
         }
@@ -183,17 +195,17 @@ record PendingLoginCookie(String reference, String binding, String stateDigest, 
      * The return address the cookie carries for the one the application's {@link ReturnAddressPolicy}
      * allowed. The cookie keeps the policy's answer as it is, an absolute address included; only an answer
      * longer than {@value ReturnAddresses#MAX_LENGTH} bytes of UTF-8, which the cookie has no room for,
-     * becomes {@code /}. The address read back is no decision: the policy is asked again before the redirect.
+     * is left out, and the policy is then asked without an address. The address read back is no decision: the policy is asked again before the redirect.
      *
      * @param allowed the address the policy allowed
-     * @return the address the cookie carries
+     * @return the address the cookie carries; empty when it has no room for it
      */
     static String carried(String allowed) {
-        return allowed.getBytes(StandardCharsets.UTF_8).length > ReturnAddresses.MAX_LENGTH ? "/" : allowed;
+        return allowed.getBytes(StandardCharsets.UTF_8).length > ReturnAddresses.MAX_LENGTH ? "" : allowed;
     }
 
     private String value() {
-        return String.join(SEPARATOR, reference, binding, stateDigest,
+        return String.join(SEPARATOR, reference, binding, stateDigest, foreign ? BY_ANOTHER_SITE : BY_THIS_SITE,
                 ENCODER.encodeToString(carried(returnAddress).getBytes(StandardCharsets.UTF_8)));
     }
 

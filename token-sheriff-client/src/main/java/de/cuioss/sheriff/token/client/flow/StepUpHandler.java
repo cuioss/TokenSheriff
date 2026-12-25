@@ -44,8 +44,8 @@ import java.util.Objects;
  *   <li>{@link #initiate(ClientConfiguration, ProviderMetadata, StepUpChallenge)} and its
  *       {@link AuthorizationRequestOptions} overload build a front-channel authorization URL carrying the
  *       parameters;</li>
- *   <li>{@link #initiatePushed(ClientConfiguration, ProviderMetadata, StepUpChallenge, ClientAuthentication,
- *       AuthorizationRequestOptions)} pushes the parameters to the RFC 9126 PAR endpoint and returns a URL
+ *   <li>{@link #initiatePushed(ClientConfiguration, ProviderMetadata, StepUpChallenge, ParClient,
+ *       ClientAuthentication, AuthorizationRequestOptions)} pushes the parameters to the RFC 9126 PAR endpoint and returns a URL
  *       carrying only {@code client_id} and the issued {@code request_uri} ({@code CLIENT-34}). It is
  *       refused with a {@link PushedAuthorizationEndpointMissingException} when the AS advertises no PAR
  *       endpoint; there is no fallback to a front-channel request.</li>
@@ -166,6 +166,11 @@ public class StepUpHandler {
      *                             redirect URI for the interactive flow
      * @param metadata             the resolved provider metadata; must not be {@code null}
      * @param challenge            the parsed step-up challenge; must not be {@code null}
+     * @param parClient            the client the request is pushed with; must not be {@code null}. It holds the
+     *                             connections to the authorization server, so a caller creates it once and
+     *                             passes the same one for every step-up. Build it from {@code configuration}:
+     *                             its trust material and egress policy decide where the request may go, and
+     *                             the handler does not compare the two
      * @param clientAuthentication the client authentication to present at the PAR endpoint; must not be
      *                             {@code null}
      * @param options              the per-call options; must not be {@code null}
@@ -182,20 +187,23 @@ public class StepUpHandler {
      *                                  endpoint, so the metadata carries none; a broken invariant, not a
      *                                  protocol refusal
      * @throws de.cuioss.sheriff.token.commons.error.TransportException if the PAR request fails or its
-     *         response carries no {@code request_uri}
+     *         response carries no {@code request_uri}; the subtypes {@link ClientAuthenticationFailedException}
+     *         and {@link InvalidTargetException} as {@link ParClient#pushAuthorizationRequest} raises them
      * @since 1.0
      */
     public StepUpRequest initiatePushed(ClientConfiguration configuration, ProviderMetadata metadata,
-            StepUpChallenge challenge, ClientAuthentication clientAuthentication,
+            StepUpChallenge challenge, ParClient parClient, ClientAuthentication clientAuthentication,
             AuthorizationRequestOptions options) {
         Objects.requireNonNull(configuration, "configuration must not be null");
         Objects.requireNonNull(metadata, "metadata must not be null");
         Objects.requireNonNull(challenge, "challenge must not be null");
+        Objects.requireNonNull(parClient, "parClient must not be null");
         Objects.requireNonNull(clientAuthentication, "clientAuthentication must not be null");
         Objects.requireNonNull(options, "options must not be null");
         AuthorizationCodeFlow.AuthorizationRedirect redirect = AuthorizationCodeFlow.pushAuthorizationRequest(
                 configuration, metadata, () -> stepUpContext(configuration, metadata, challenge, options),
-                authorizationRequestBuilder, new ParClient(configuration), clientAuthentication, options);
+                authorizationRequestBuilder, new AuthorizationCodeFlow.Push(parClient, clientAuthentication,
+                        AuthorizationCodeFlow.Push.NO_HOOK), options);
         return new StepUpRequest(redirect.authorizationUrl(), redirect.context());
     }
 

@@ -25,14 +25,20 @@ import org.jspecify.annotations.Nullable;
  * the request names, and again when it completes, for the address it stored — so a policy that tightens
  * between the two is obeyed. The address it returns becomes the {@code Location} of a redirect, or the
  * target of the navigation page, unchanged. Between the two it is kept in the pending-login cookie, which has
- * room for 512 bytes of it in UTF-8: a longer address the policy allows for a login start becomes {@code /}.
+ * room for 512 bytes of it in UTF-8: a longer address the policy allows for a login start is dropped, and the
+ * policy is asked without an address when the login completes.
  * <p>
  * The default, used when the application supplies no bean of this type, allows a path of this origin only:
  * it starts with a single {@code /}, holds neither {@code //} at its start nor a {@code \} anywhere, is
- * printable ASCII and at most 512 characters long; everything else becomes {@code /}. An application that
+ * printable ASCII and at most 512 characters long; everything else becomes the path the application is mounted
+ * under, {@code /} or {@code quarkus.http.root-path} with a trailing slash. An application that
  * supplies its own bean takes over that rule entirely: a policy that returns an absolute URL sends the
  * browser to another origin, and one that returns what the request named without checking it is an open
  * redirect.
+ * <p>
+ * A policy that throws, or returns {@code null}, fails the request with {@code 500}. At the end of a login no
+ * session exists yet; at the end of a step-up the session is already re-issued, and the answer carries its
+ * new cookie.
  * <p>
  * Implementations are safe for concurrent use and do not block.
  *

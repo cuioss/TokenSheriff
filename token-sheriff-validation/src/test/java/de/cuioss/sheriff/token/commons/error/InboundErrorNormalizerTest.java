@@ -34,10 +34,10 @@ class InboundErrorNormalizerTest {
     private static final char PS = 0x2029;
 
     @ParameterizedTest
-    @ValueSource(strings = {"invalid_request", "invalid_client", "invalid_grant", "unauthorized_client",
+    @ValueSource(strings = {"invalid_target", "invalid_request", "invalid_client", "invalid_grant", "unauthorized_client",
             "unsupported_grant_type", "unsupported_response_type", "access_denied", "invalid_scope",
             "server_error", "temporarily_unavailable"})
-    @DisplayName("Should recognize each registered RFC 6749 error code")
+    @DisplayName("Should recognize each registered RFC 6749 and RFC 8707 error code")
     void shouldRecognizeRegisteredErrorCodes(String code) {
         ClientProtocolException exception = InboundErrorNormalizer.normalize(code, null);
 

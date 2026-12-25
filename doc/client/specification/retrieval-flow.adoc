@@ -124,6 +124,12 @@ request; it never falls back to a front-channel request. It is a `ClientProtocol
 that handles `ClientProtocolException` handles this refusal as well, and an HTTP edge maps it to the same
 RFC 9457 status as every other protocol refusal. Only a caller that needs to tell the missing PAR endpoint
 apart from the other protocol refusals handles the subtype.
+The overload with a fourth argument, `authorizePushed(metadata, clientAuthentication, options, beforePush)`,
+hands the flow context to the caller before the request is sent, and after the checks of the redirect URI, the
+resources, the authorization endpoint, PKCE and the presence of the PAR endpoint. The address of the PAR endpoint is
+checked when the request is sent, so the caller gives the place back when the push fails. A caller that stores the
+context there takes its place in the pending-login store first, so a login the store refuses costs the AS no
+authenticated request.
 The plain `authorize` entry points build the authorization URL with the parameters above on the
 front channel, whether or not the AS advertises a PAR endpoint. A caller that needs PAR — FAPI 2.0
 makes it mandatory — calls the pushed path, or composes `ParClient` itself and builds the redirect
@@ -191,8 +197,11 @@ existing overridable entry points — the four-argument `build`, the three-argum
 resource-bearing overloads are called only when the effective list is non-empty, so a subclass that
 overrides only the four-argument `requestToken` is not reached by a resource-bearing token request.
 
-*Refusal.* An `invalid_target` answer from the token endpoint is raised as `InvalidTargetException` and
-never retried (xref:token-handling.adoc#_refresh_refusal_classification[Token handling § Refresh-refusal classification]).
+*Refusal.* An `invalid_target` error from the token endpoint or the PAR endpoint, in a JSON body with a `4xx` status, is
+raised as `InvalidTargetException` and never retried (xref:token-handling.adoc#_refresh_refusal_classification[Token handling § Refresh-refusal classification]).
+The answer must carry the media type `application/json`: without it no error code is read, and a final answer of that
+kind is a plain `TransportException`. A token request with a DPoP proof whose answer also carries a usable `DPoP-Nonce`
+is sent once more first; the second answer is then the final one.
 The engine performs no client-side audience check of the returned access token against the requested
 resources — the resource server owns that check — and keeps no per-resource token cache.
 
@@ -273,10 +282,11 @@ unchanged by it.
 | Called when the authorization request itself failed after `put` — for example a pushed authorization
   request the server refused (xref:#_pushed_authorization_requests[]). Frees the record and its place in
   the total bound. It checks no binding value, so the application passes only the reference its own
-  `put` returned while starting the login, never one read from a request. `authorizePushed` and
-  `StepUpHandler.initiatePushed` push the request before they return the context, so on those paths a
-  refused push leaves nothing to store or release; `release` serves a caller that stores the context
-  before its own request to the authorization server.
+  `put` returned while starting the login, never one read from a request. The form of `authorizePushed`
+  without a hook and `StepUpHandler.initiatePushed` push the request before they return the context, so on those
+  paths a refused push leaves nothing to store or release; `release` serves a caller that stores the context
+  before the request to the authorization server, in the `beforePush` hook of `authorizePushed` or before a
+  request of its own.
 |===
 
 === Browser binding and cookie rules

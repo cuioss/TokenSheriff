@@ -44,9 +44,6 @@ import java.util.concurrent.atomic.AtomicLong;
 @ApplicationScoped
 public class BffRouteRegistrar {
 
-    /** The key that makes the server take a request's address from a trusted proxy's forwarding header. */
-    static final String PROXY_ADDRESS_FORWARDING = "quarkus.http.proxy.proxy-address-forwarding";
-
     private static final long NO_TIMER = -1;
 
     private final AtomicLong sweepTimer = new AtomicLong(NO_TIMER);
@@ -80,8 +77,7 @@ public class BffRouteRegistrar {
         if (!BffConfigMapper.isEnabled(config)) {
             return;
         }
-        boolean honoursForwarding = config.getOptionalValue(PROXY_ADDRESS_FORWARDING, Boolean.class).orElse(false);
-        new BffRoutes(settings.get(), endpoints.get(), honoursForwarding).register(router);
+        new BffRoutes(settings.get(), endpoints.get()).register(router);
         ServerSessionBinding binding = sessionBinding.get();
         sweepTimer.set(BffRoutes.scheduleSweep(vertx, binding::sweep, BffRoutes.SWEEP_INTERVAL));
     }

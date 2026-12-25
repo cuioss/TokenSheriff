@@ -30,8 +30,10 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -57,8 +59,12 @@ class SessionRefreshTest {
     private final ProviderStub provider = new ProviderStub(false);
     private final String refreshedAccessToken = BffFixture.jwt("{\"iss\":\"" + provider.issuer()
             + "\",\"sub\":\"" + SUBJECT + "\",\"exp\":4102444800}");
-    private final ProducedBff bff = new ProducedBff(provider.issuer(), Map.of(),
-            new ProducedBff.Bridges(UnsignedIdTokens::new, UnsignedAccessTokens::new));
+    private ProducedBff bff = bff(Map.of());
+
+    private ProducedBff bff(Map<String, String> properties) {
+        return new ProducedBff(provider.issuer(), properties,
+                new ProducedBff.Bridges(UnsignedIdTokens::new, UnsignedAccessTokens::new));
+    }
 
     @AfterEach
     void stopProvider() {
@@ -101,6 +107,26 @@ class SessionRefreshTest {
                 () -> assertEquals("rt-1", provider.tokenRequests.getFirst().get("refresh_token")),
                 () -> assertEquals(refreshedAccessToken,
                         bff.sessions.tokens(admission.session()).orElseThrow().accessToken()));
+    }
+
+    @Test
+    @DisplayName("refreshes with the private_key_jwt authentication the logins use")
+    void shouldRefreshWithPrivateKeyJwt(@TempDir Path directory) throws Exception {
+        bff = bff(PrivateKeyJwtProperties.of(directory, "EC", "ES256"));
+        String cookie = session("rt-1", "g-old");
+        answerRefreshWith("g-new");
+
+        Admission admission = bff.gate.admit(cookie);
+
+        assertNotNull(admission.session());
+        assertEquals(List.of("g-new"), admission.session().sessionRecord().groups());
+        assertEquals(1, provider.tokenRequests.size());
+        Map<String, String> sent = provider.tokenRequests.getFirst();
+        assertAll(
+                () -> assertEquals("rt-1", sent.get("refresh_token")),
+                () -> assertEquals("urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                        sent.get("client_assertion_type")),
+                () -> assertNotNull(sent.get("client_assertion"), "the assertion is sent"));
     }
 
     @Test

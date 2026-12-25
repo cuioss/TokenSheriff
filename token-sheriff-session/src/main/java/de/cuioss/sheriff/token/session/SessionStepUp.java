@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.flow.AuthorizationRequestOptions;
 import de.cuioss.sheriff.token.client.flow.FlowContext;
+import de.cuioss.sheriff.token.client.flow.ParClient;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
 import de.cuioss.sheriff.token.client.flow.StepUpHandler;
 import de.cuioss.sheriff.token.client.flow.StepUpResultVerifier;
@@ -260,14 +261,14 @@ public final class SessionStepUp {
      *                                 if the returned ID token names another issuer or subject than the
      *                                 session; nothing is written
      * @throws ClientProtocolException if the returned ID token does not carry the {@code nonce} of the
-     *                                 transaction's authorization request, or does not satisfy the
+     *                                 transaction's authorization request, does not satisfy the
      *                                 challenge — for a {@code max_age} of {@code 0}, when its
-     *                                 {@code auth_time} is older than the start of the step-up; nothing is
-     *                                 written
-     * @throws IllegalStateException   if a claim of the returned ID token cannot be read into the session's
-     *                                 record, with a message that carries no claim value, and nothing is
-     *                                 written; or if the session was re-issued but clearing or writing its
-     *                                 tokens failed, as {@link SessionCookieBinding#reissue} reports it
+     *                                 {@code auth_time} is older than the start of the step-up — or has a
+     *                                 claim that cannot be read into the session's record, with a message
+     *                                 that carries no claim value; nothing is written
+     * @throws IllegalStateException   if the session was re-issued but clearing or writing its
+     *                                 tokens failed, as {@link SessionCookieBinding#reissue} reports it: a
+     *                                 failure of this side, never of the returned ID token
      * @throws RuntimeException        whatever {@code exchange} throws — a refused code, a token that does
      *                                 not validate; the transaction is used up all the same, and nothing is
      *                                 written
@@ -293,8 +294,7 @@ public final class SessionStepUp {
         stepUpResultVerifier.verify(transaction.challenge(), grant.idToken(), held.iss(), held.sub(),
                 transaction.startedAt());
         for (int attempt = 1;;attempt++) {
-            SessionRecord replacement = SessionRefreshCoordinator.rebuildAfterStepUp(basis.sessionRecord(),
-                    grant.idToken());
+            SessionRecord replacement = rebuilt(basis.sessionRecord(), grant.idToken());
             // A compare-and-set that never creates: a session that ended, a record another write replaced
             // and a cookie another re-issue retired all come back empty, with nothing written.
             Optional<BoundSession> reissued = sessionCookieBinding.reissue(basis, replacement, grant.tokens());
@@ -346,6 +346,16 @@ public final class SessionStepUp {
                 context.nonce().getBytes(StandardCharsets.UTF_8))) {
             throw new ClientProtocolException(
                     "step-up ID token does not carry the nonce of its authorization request");
+        }
+    }
+
+    /** The held record with the claims of the new authentication; an unreadable claim is the provider's fault. */
+    private static SessionRecord rebuilt(SessionRecord held, IdTokenContent idToken) {
+        try {
+            return SessionRefreshCoordinator.rebuildAfterStepUp(held, idToken);
+        } catch (IllegalStateException e) {
+            throw new ClientProtocolException(
+                    "a claim of the step-up ID token cannot be read into the session's record", e);
         }
     }
 
@@ -431,6 +441,9 @@ public final class SessionStepUp {
          * @param stepUpHandler        the engine's step-up handler, never {@code null}
          * @param configuration        the client configuration, never {@code null}
          * @param metadata             the resolved provider metadata, never {@code null}
+         * @param parClient            the client the request is pushed with, never {@code null}; the consumer
+         *                             creates it once and passes the same one for every step-up, because it
+         *                             holds the connections to the provider
          * @param clientAuthentication the client authentication presented at the PAR endpoint, never
          *                             {@code null}
          * @param options              the per-call options of the authorization request, never {@code null}
@@ -438,14 +451,15 @@ public final class SessionStepUp {
          * @throws NullPointerException if an argument is {@code null}
          */
         static Initiation pushed(StepUpHandler stepUpHandler, ClientConfiguration configuration,
-                ProviderMetadata metadata, ClientAuthentication clientAuthentication,
+                ProviderMetadata metadata, ParClient parClient, ClientAuthentication clientAuthentication,
                 AuthorizationRequestOptions options) {
             Objects.requireNonNull(stepUpHandler, "stepUpHandler must not be null");
             Objects.requireNonNull(configuration, "configuration must not be null");
             Objects.requireNonNull(metadata, "metadata must not be null");
+            Objects.requireNonNull(parClient, "parClient must not be null");
             Objects.requireNonNull(clientAuthentication, "clientAuthentication must not be null");
             Objects.requireNonNull(options, "options must not be null");
-            return challenge -> stepUpHandler.initiatePushed(configuration, metadata, challenge,
+            return challenge -> stepUpHandler.initiatePushed(configuration, metadata, challenge, parClient,
                     clientAuthentication, options);
         }
     }

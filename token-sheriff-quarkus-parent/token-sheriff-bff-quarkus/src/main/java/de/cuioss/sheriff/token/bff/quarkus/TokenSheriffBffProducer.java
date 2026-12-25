@@ -273,7 +273,8 @@ public class TokenSheriffBffProducer {
     @Reserve
     @Priority(0)
     public ReturnAddressPolicy returnAddressPolicy() {
-        return ReturnAddresses::checked;
+        String home = mountPoint() + "/";
+        return requested -> ReturnAddresses.checked(requested, home);
     }
 
     /**
@@ -289,10 +290,13 @@ public class TokenSheriffBffProducer {
     @Reserve
     @Priority(0)
     public StepUpRequirement stepUpRequirement(BffSettings settings) {
-        String mountPoint = StepUpAddresses.mountPointOf(
-                config.getOptionalValue(HTTP_ROOT_PATH, String.class).orElse("/"));
-        return new StepUpAddresses(mountPoint + settings.paths().stepUp(),
+        return new StepUpAddresses(mountPoint() + settings.paths().stepUp(),
                 settings.limits().stepUpSettings().isPresent());
+    }
+
+    /** The path the application's routes are mounted under, without a trailing slash; empty for the root. */
+    private String mountPoint() {
+        return StepUpAddresses.mountPointOf(config.getOptionalValue(HTTP_ROOT_PATH, String.class).orElse("/"));
     }
 
     /**
@@ -315,11 +319,14 @@ public class TokenSheriffBffProducer {
 
     /**
      * Produces the refresher of the sessions' tokens ({@code BFF-10}): one coordinator of the session module
-     * per metadata instance the discovery returns, on the client authentication the logins use.
+     * per version of the metadata the discovery returns, on the client authentication the logins use. The
+     * refresh-token exchange is built here and not injected: the client extension's one runs on that
+     * extension's authentication, which is a shared secret or none, so with {@code private_key_jwt} it could
+     * refresh no session.
      *
      * @param discovery      resolves the identity provider's metadata
      * @param sessionBinding the binding whose sessions are refreshed
-     * @param refreshFlow    the refresh-token exchange of the client engine
+     * @param configuration  the client's configuration
      * @param exchange       the engine's parts of a token exchange
      * @param flow           the flow of the logins, for its client authentication
      * @param revocation     revokes what a refused refresh owes
@@ -329,7 +336,10 @@ public class TokenSheriffBffProducer {
     // Singleton: the type is final, so it has no client proxy.
     @Singleton
     SessionRefresher sessionRefresher(Discovery discovery, ServerSessionBinding sessionBinding,
-            RefreshFlow refreshFlow, Exchange exchange, ClientEngine.Flow flow, RevocationClient revocation) {
+            ClientConfiguration configuration, Exchange exchange, ClientEngine.Flow flow,
+            RevocationClient revocation) {
+        RefreshFlow refreshFlow = new RefreshFlow(configuration, exchange.tokenEndpointClient(),
+                exchange.tokenValidationBridge(), flow.clientAuthentication());
         return new SessionRefresher(discovery.metadata(), metadata -> new SessionRefreshCoordinator(sessionBinding,
                 metadata, refreshFlow, revocation, exchange.idTokenValidationBridge(), flow.clientAuthentication()));
     }

@@ -43,12 +43,14 @@ import java.util.Set;
  * @since 1.0
  * @see <a href="https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2.1">RFC 6749 §4.1.2.1</a>
  * @see <a href="https://www.rfc-editor.org/rfc/rfc6749#section-5.2">RFC 6749 §5.2</a>
+ * @see <a href="https://www.rfc-editor.org/rfc/rfc8707#section-2">RFC 8707 §2</a>
  */
 public final class InboundErrorNormalizer {
 
     /**
      * The registered OAuth 2.0 error codes across the authorization endpoint (RFC 6749 §4.1.2.1) and
-     * the token endpoint (RFC 6749 §5.2). A code outside this set is reported as unrecognized rather
+     * the token endpoint (RFC 6749 §5.2), and the code of a refused resource indicator, which either
+     * endpoint answers (RFC 8707 §2). A code outside this set is reported as unrecognized rather
      * than trusted as a known protocol condition.
      */
     private static final Set<String> REGISTERED_ERROR_CODES = Set.of(
@@ -60,6 +62,7 @@ public final class InboundErrorNormalizer {
             "unsupported_response_type",
             "access_denied",
             "invalid_scope",
+            "invalid_target",
             "server_error",
             "temporarily_unavailable");
 

@@ -35,15 +35,20 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 /**
@@ -170,6 +175,15 @@ public final class BackChannelHttp {
      * future failed with a wrapped {@link CancellationException}.
      */
     static final String EXCHANGE_CANCELLED = "the HTTP exchange was cancelled";
+
+    /** The fixed text of the timeout {@link #exchange} raises when the whole exchange took too long. */
+    static final String EXCHANGE_DEADLINE_EXCEEDED = "the HTTP exchange exceeded its deadline";
+
+    /**
+     * The deadline of a whole exchange in multiples of its request timeout: the wait for the response headers
+     * takes at most one, so the body has at least another one to arrive in.
+     */
+    static final int DEADLINE_REQUEST_TIMEOUTS = 2;
 
     /**
      * Fixed text of the {@link IOException} that replaces every response-side failure of
@@ -524,17 +538,21 @@ public final class BackChannelHttp {
      * guard the caller against a raw exception or remote text rather than map an observed failure.
      * </p>
      * <p>
-     * The wait has no bound of its own. The timeout of {@code request} bounds it until the response headers
-     * arrive: every back-channel request is built through {@link HttpHandler#requestBuilder()}, which sets
+     * The whole exchange has a deadline: {@value #DEADLINE_REQUEST_TIMEOUTS} times the timeout of
+     * {@code request}, measured from the send. The timeout of {@code request} itself bounds the wait until the
+     * response headers arrive: every back-channel request is built through {@link HttpHandler#requestBuilder()}, which sets
      * that timeout to the configured read timeout, and the client completes the future with an
      * {@link java.net.http.HttpTimeoutException} when no response headers arrive within it. Whether the
      * request timeout also bounds the body read depends on the JDK: on JDK 21 and 25 it was observed not
-     * to, so a server that sends the headers and then stalls the body keeps the calling thread waiting; on
+     * to, so for a server that sends the headers and then stalls the body it is the deadline that ends the call,
+     * with an {@link java.net.http.HttpTimeoutException} of the fixed text
+     * {@code "the HTTP exchange exceeded its deadline"}, and the exchange is cancelled; on
      * JDK 27 it was observed to, so such a call ends with an {@link IOException}: the
      * {@link java.net.http.HttpTimeoutException} of the request timeout, or the plain {@link IOException} the JDK
      * reports for the body it cut short, and which of the two arrives varies. On every JDK the body
-     * read is bounded in size by {@code bodyHandler} — the {@link BoundedBodyHandler} ceiling on the
-     * back-channel path — and that size bound, not a time bound, is what this method relies on.
+     * read is also bounded in size by {@code bodyHandler}, the {@link BoundedBodyHandler} ceiling on the
+     * back-channel path. A {@code request} without a timeout has no deadline either; no back-channel request
+     * is built that way.
      * </p>
      * <p>
      * A calling thread that is already interrupted when this method is entered sends nothing: the
@@ -552,7 +570,7 @@ public final class BackChannelHttp {
      *                          malformed-framing failure; must not be {@code null}
      * @param <T>               the response body type
      * @return the response
-     * @throws IOException              if the exchange fails, times out or is cancelled, including a
+     * @throws IOException              if the exchange fails, times out, exceeds its deadline or is cancelled, including a
      *                                  response-side checked or runtime failure mapped to the fixed text
      *                                  {@code "the HTTP exchange failed"} and a wrapped cancellation mapped
      *                                  to {@code "the HTTP exchange was cancelled"}
@@ -574,11 +592,17 @@ public final class BackChannelHttp {
         try {
             // The request timeout (the read timeout, set by HttpHandler.requestBuilder()) bounds this wait
             // until the response headers arrive; whether it bounds the body read after them depends on the
-            // JDK (observed: not on 21 and 25, yes on 27), the body's size bound applies on every JDK.
-            return pending.get();
+            // JDK (observed: not on 21 and 25, yes on 27), so the exchange has a deadline of its own.
+            Optional<Duration> timeout = request.timeout();
+            return timeout.isPresent()
+                    ? pending.get(timeout.get().multipliedBy(DEADLINE_REQUEST_TIMEOUTS).toNanos(), TimeUnit.NANOSECONDS)
+                    : pending.get();
         } catch (InterruptedException e) {
             pending.cancel(true);
             throw e;
+        } catch (TimeoutException _) {
+            pending.cancel(true);
+            throw new HttpTimeoutException(EXCHANGE_DEADLINE_EXCEEDED);
         } catch (CancellationException e) {
             throw new IOException(EXCHANGE_CANCELLED, e);
         } catch (ExecutionException e) {

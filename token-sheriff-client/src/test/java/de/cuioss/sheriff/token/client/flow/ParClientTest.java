@@ -181,6 +181,39 @@ class ParClientTest {
                 () -> client.pushAuthorizationRequest(endpoint, params, auth));
     }
 
+    @ParameterizedTest(name = "{0} {1}: {2}")
+    @CsvSource({
+            "401, invalid_client, ClientAuthenticationFailedException",
+            "400, invalid_client, ClientAuthenticationFailedException",
+            "401, unauthorized_client, ClientAuthenticationFailedException",
+            "400, invalid_target, InvalidTargetException",
+            "403, unauthorized_client, TransportException",
+            "400, invalid_request, TransportException",
+            "400, invalid_scope, TransportException",
+            "400, invalid_grant, TransportException",
+            "503, invalid_client, TransportException",
+            "503, invalid_target, TransportException"})
+    @DisplayName("Should tell a refused client authentication and a refused resource from other failures")
+    void shouldClassifyRefusal(int status, String error, String expectedType, URIBuilder uriBuilder) {
+        moduleDispatcher.returnRefusal(status,
+                "{\"error\":\"" + error + "\",\"error_description\":\"line\\nbreak\"}");
+        var auth = new ClientSecretBasicAuth("client", "secret");
+        var endpoint = parEndpoint(uriBuilder);
+        var client = parClient();
+        var params = authorizationParameters();
+
+        var refusal = assertThrows(TransportException.class,
+                () -> client.pushAuthorizationRequest(endpoint, params, auth));
+
+        assertEquals(expectedType, refusal.getClass().getSimpleName());
+        assertTrue(refusal.getMessage().contains("HTTP") && !refusal.getMessage().contains("line"),
+                "the message holds the status and nothing the server wrote: " + refusal.getMessage());
+        if (refusal instanceof InvalidTargetException target) {
+            assertEquals("invalid_target", target.getErrorCode());
+            assertFalse(target.getErrorDescription().orElseThrow().contains("\n"), "the description is sanitized");
+        }
+    }
+
     @Test
     @DisplayName("Should surface a TransportException on a server error")
     void shouldRejectServerError(URIBuilder uriBuilder) {
@@ -364,11 +397,13 @@ class ParClientTest {
         private String malformedBody = "";
         private List<String> successContentTypes;
         private @Nullable String rawContentType;
+        private @Nullable MockResponse refusal;
 
         ParTestDispatcher returnDefault() {
             malformed = false;
             successContentTypes = null;
             rawContentType = null;
+            refusal = null;
             delegate.returnDefault();
             return this;
         }
@@ -417,6 +452,13 @@ class ParClientTest {
             return this;
         }
 
+        /** Serve this status with this JSON body. */
+        ParTestDispatcher returnRefusal(int status, String body) {
+            returnDefault();
+            refusal = new MockResponse(status, Headers.of("Content-Type", APPLICATION_JSON), body);
+            return this;
+        }
+
         void setCallCounter(int callCounter) {
             delegate.setCallCounter(callCounter);
         }
@@ -433,6 +475,9 @@ class ParClientTest {
 
         @Override
         public Optional<MockResponse> handlePost(RecordedRequest request) {
+            if (refusal != null) {
+                return Optional.of(refusal);
+            }
             if (malformed) {
                 return Optional.of(new MockResponse(200, Headers.of("Content-Type", APPLICATION_JSON), malformedBody));
             }

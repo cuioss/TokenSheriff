@@ -71,9 +71,10 @@ lines (xref:../requirements.adoc#CLIENT-31[CLIENT-31]). Such a response is read 
   continues from one line into the next; a well-formed challenge of another scheme, a `token68` one
   such as `Basic abc==` included, is skipped.
 . `StepUpChallengeParser.parseChallenge(ParsedBearerChallenge)` reads each returned challenge with
-  the same rules as `parse(String)`: the `error` must be `insufficient_user_authentication`, a blank
-  `acr_values` or `max_age` constrains nothing, and a challenge constraining neither yields no
-  step-up challenge.
+  the same rules as `parse(String)`: the `error` must be `insufficient_user_authentication`, and a
+  challenge that constrains neither value yields no step-up challenge. Nor does one with a constraint that cannot
+  be read, a blank `acr_values` or a `max_age` that is no integer: it is refused and not read without the
+  constraint.
 
 For the two field values `Basic realm="x"` and
 `Bearer error="insufficient_user_authentication", acr_values="mfa"` — or the same challenges joined
@@ -83,10 +84,11 @@ a `Bearer` challenge followed by another scheme is never read by the single-valu
 
 The multi-challenge parser is strict: one refused field value refuses the whole parse, never part of
 it. Besides the header guard of the single-value path (length, control characters), it refuses a
-field value that opens with an `auth-param` instead of a scheme, carries an element that is neither a
-challenge nor an `auth-param` (an empty name included), gives a `Bearer` challenge a `token68`, names
-an `auth-param` twice within one challenge, or carries an unterminated quoted value, a stray
-backslash or an unquoted value that is not an RFC 9110 `token`. It reads at most `MAX_FIELD_VALUES`
+field value that opens with an `auth-param` instead of a scheme, or carries a quote or a backslash outside a
+complete quoted value. In a `Bearer` challenge it also refuses a `token68`, an element that is no `auth-param` (an
+empty name included), an `auth-param` named twice and an unquoted value that is not an RFC 9110 `token`. The same
+defect in a challenge of another scheme costs that challenge only, so a badly written `Basic` challenge does not hide
+the `Bearer` challenge beside it. It reads at most `MAX_FIELD_VALUES`
 (16) field values and `MAX_CHALLENGES` (32) challenges of any scheme in total; one more of either, or
 a `null` field value, refuses the parse. Well-formed values without a `Bearer` challenge yield an
 empty list. `InsufficientScopeChallengeParser.parseChallenge(ParsedBearerChallenge)` reads the
@@ -162,11 +164,13 @@ age arithmetic are the same. A challenge with no constraint passes for any store
 ones included.
 
 *Pushed initiation.* `StepUpHandler.initiatePushed(ClientConfiguration, ProviderMetadata,
-StepUpChallenge, ClientAuthentication, AuthorizationRequestOptions)` mints the same fresh step-up
+StepUpChallenge, ParClient, ClientAuthentication, AuthorizationRequestOptions)` mints the same fresh step-up
 context as `initiate` — the challenge's `acr_values` and `max_age`, PKCE, `state` and `nonce` — but
 pushes the parameters through the PAR client (xref:../requirements.adoc#CLIENT-10[CLIENT-10]) over
 the authenticated back channel, the same push `AuthorizationCodeFlow.authorizePushed` uses. The
-returned `StepUpRequest` carries a URL with only `client_id` and the issued `request_uri`, so no
+caller passes the `ParClient`, built from the same configuration, whose trust material and egress policy it applies: it
+holds the connections to the authorization server, so one instance serves every
+step-up. The returned `StepUpRequest` carries a URL with only `client_id` and the issued `request_uri`, so no
 step-up parameter reaches the front channel. When the authorization server advertises no
 `pushed_authorization_request_endpoint` the call is refused with
 `PushedAuthorizationEndpointMissingException` before any HTTP request; it never falls back to a

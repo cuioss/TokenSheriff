@@ -26,6 +26,8 @@ import de.cuioss.sheriff.token.session.SessionStepUp;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import org.jspecify.annotations.Nullable;
 
+import java.util.function.Consumer;
+
 /**
  * What the endpoints ask of the identity provider. {@link ClientEngine} answers through the client engine;
  * the seam keeps {@link BffEndpoints} free of the engine's wiring.
@@ -41,9 +43,11 @@ interface BffEngine {
     /**
      * Builds the authorization request of a login with the flow defaults of {@code BFF-3}.
      *
-     * @return the address to send the browser to and the flow context to keep for the callback
+     * @param started receives the flow context once, before a pushed request is sent to the provider; whatever
+     *                it throws reaches the caller unchanged, and nothing is pushed then
+     * @return the address to send the browser to and that flow context
      */
-    AuthorizationRedirect authorize();
+    AuthorizationRedirect authorize(Consumer<FlowContext> started);
 
     /**
      * Builds the authorization request of a step-up with the same defaults.

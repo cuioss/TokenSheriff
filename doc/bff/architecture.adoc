@@ -63,6 +63,15 @@ sessions, which is cancelled when the application stops.
 mechanism decides whether a request is its concern and sends the challenge; the provider builds the
 identity on a worker thread.
 
+| `BffChallengeFilter`
+| Adds the problem document to the challenge of a REST endpoint protected by annotation: a REST stack asks the
+mechanism for a status and headers only. Registered with RESTEasy Classic or Quarkus REST, whichever the application
+has.
+
+| `BffHttpSecurity`
+| Permits the extension's own exact paths while it is switched on, and hands Quarkus its Basic mechanism back while it
+is switched off (xref:requirements.adoc#BFF-8[BFF-8]).
+
 | `SessionGate`
 | Admits a request to its session: resolve, refresh, record the access
 (xref:requirements.adoc#BFF-5[BFF-5], xref:requirements.adoc#BFF-10[BFF-10]). It has no Quarkus type,
@@ -110,7 +119,8 @@ alone.
 | after
 | Authorization (Quarkus) and the route
 | Applies the application's policies. A request without an identity that needs one is challenged by the
-mechanism: `401` with the login address, or `302` for a navigation.
+mechanism: `401` with the login address, or `302` for a navigation. The extension's own paths are permitted, so a
+policy on `/*` does not close them.
 |===
 
 Because the check runs first, a request it refuses is never authenticated: it starts no token refresh
@@ -155,9 +165,9 @@ the gate decided — the clearing cookie of a session that is gone — are added
 
 === The refresh coordinator and the metadata
 
-A `SessionRefreshCoordinator` is built for one instance of the identity provider's metadata.
-`SessionRefresher` keeps one coordinator and builds a new one when the discovery cache hands out another
-instance. The old coordinator's memory goes with it: the back-off of a session whose refresh was refused
+A `SessionRefreshCoordinator` is built for one state of the identity provider's metadata.
+`SessionRefresher` keeps one coordinator and builds a new one when the content of the metadata changed; a copy
+with the same content, which the discovery cache hands out, keeps it. The old coordinator's memory goes with it: the back-off of a session whose refresh was refused
 moments ago, and the claims of a refreshed ID token whose record write failed. The session's tokens and
 record are not affected; both live in the session binding. A refresh that runs on the old coordinator
 while it is replaced completes on it. While the metadata cannot be resolved, no token request is sent
@@ -185,7 +195,7 @@ oldest entry is dropped.
 
 | The refresh coordinator
 | `SessionRefresher`, one instance.
-| When the metadata instance changes.
+| When the content of the metadata changes. A copy the discovery cache hands out is no change.
 
 | The key of the anti-CSRF token
 | `CsrfTokens`, one key per process.
@@ -194,6 +204,11 @@ oldest entry is dropped.
 | Whether the warning about a forwarding header was logged
 | `BffRoutes`, one flag.
 | At the stop of the process: the warning is logged once.
+
+| The sessions a request is deciding about a refresh for
+| `SessionGate`, keyed by the session's reference; one entry per session with a running decision, so at most
+one per worker thread.
+| When that request has decided, whatever the outcome.
 
 | The timer of the sweep of expired sessions
 | `BffRouteRegistrar`, one timer id.
@@ -246,9 +261,9 @@ without a path; `https` unless the client allows insecure HTTP.
 | `sheriff.bff.session-cookie.same-site`
 | `lax` (default) or `strict`.
 
-| `quarkus.http.proxy.proxy-address-forwarding`
-| Read, not owned: whether the server honours forwarding headers, which decides the warning about a
-forwarding header that is not honoured.
+| `quarkus.http.root-path`
+| Read, not owned: the path the application is mounted under, which the addresses the extension emits carry
+and a login without a return address ends at.
 |===
 
 == Boundaries enforced

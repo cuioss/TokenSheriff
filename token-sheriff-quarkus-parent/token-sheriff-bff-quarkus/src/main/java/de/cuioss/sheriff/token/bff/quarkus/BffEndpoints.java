@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * What each endpoint of the extension does ({@code BFF-1}, {@code BFF-9}), free of any HTTP framework: a
@@ -60,8 +61,16 @@ import java.util.Optional;
  * <h2>Login</h2>
  * {@link #login} builds the authorization request, stores its flow context in the pending-login store and
  * answers {@code 302} to the identity provider with the pending-login cookie ({@link PendingLoginCookie}).
- * A full store answers {@code 503} with {@code Retry-After}; an identity provider that cannot be used
- * answers {@code 502}.
+ * The place in the store is taken before a pushed authorization request is sent, and given back when that
+ * request fails. A full store answers {@code 503} with {@code Retry-After}; an identity provider that cannot
+ * be used answers {@code 502}.
+ * <p>
+ * A start that a page of another site caused ({@code Sec-Fetch-Site}) replaces no live session: with a
+ * single-sign-on session at the identity provider the login would complete without the user, and that page
+ * would have exchanged the session. The browser is sent to the return address instead. With
+ * {@code SameSite=Strict} the start does not see the session, so the login is marked in the pending-login
+ * cookie and the request that completes it keeps a live session. A browser that does not send
+ * {@code Sec-Fetch-Site} is not recognised.
  * <p>
  * {@link #callback} completes it. A callback is a login's only when the request carries the pending-login
  * cookie of the login its {@code state} names; a callback without that cookie is refused and uses up
@@ -138,6 +147,8 @@ public final class BffEndpoints {
     private static final CuiLogger LOGGER = new CuiLogger(BffEndpoints.class);
 
     private static final String POST = "POST";
+    private static final String LOGIN_START = "login start";
+    private static final String STEP_UP_START = "step-up start";
     private static final String CODE_EXCHANGE = "code exchange";
     private static final String STEP_UP_CODE_EXCHANGE = "step-up code exchange";
     private static final String APPLICATION_JSON = "application/json";
@@ -165,40 +176,55 @@ public final class BffEndpoints {
      * Starts a login.
      *
      * @param request the request
-     * @return {@code 302} to the identity provider with the pending-login cookie; {@code 503} with
-     *         {@code Retry-After} when the pending-login store is full; {@code 502} when the identity
+     * @return {@code 302} to the identity provider with the pending-login cookie, or to the return address
+     *         when a page of another site caused the start and the browser holds a live session; {@code 503}
+     *         with {@code Retry-After} when the pending-login store is full; {@code 400} when the identity
+     *         provider refuses the client authentication of a pushed request; {@code 502} when the identity
      *         provider cannot be used
      * @throws IllegalStateException if the pending-login store's reference does not fit the pending-login
      *                               cookie; the pending login is released first
      */
     public BffResponse login(BffRequest request) {
         String returnAddress = returnAddress(request.queryParameter(RETURN_PARAMETER).orElse(null));
-        AuthorizationRedirect redirect;
-        try {
-            redirect = parts.engine().authorize();
-        } catch (TokenSheriffException | IllegalStateException e) {
-            return providerUnusable("login start", e);
+        boolean foreign = request.isCausedByOtherSite();
+        if (foreign && holdsAdmittedSession(request)) {
+            LOGGER.debug("A page of another site started a login over a live session: the session is kept");
+            return answer(FOUND).header(BffResponse.LOCATION, returnAddress).build();
         }
-        String binding = PendingLoginCookie.newBinding(random);
-        String reference;
+        PendingLoginStart pending = new PendingLoginStart(parts.pendingLogins(), request.sourceKey(),
+                PendingLoginCookie.newBinding(random), returnAddress, foreign);
+        boolean started = false;
         try {
-            reference = parts.pendingLogins().put(request.sourceKey(), binding, redirect.context());
+            AuthorizationRedirect redirect = parts.engine().authorize(pending);
+            started = true;
+            return answer(FOUND)
+                    .header(BffResponse.LOCATION, redirect.authorizationUrl())
+                    .cookies(List.of(pending.cookie().setCookieHeader(settings.limits().pendingLogin().lifetime())))
+                    .build();
         } catch (PendingAuthorizationStoreSaturatedException _) {
             return capacityReached("pending-login store", List.of());
+        } catch (ClientAuthenticationFailedException _) {
+            LOGGER.error(ERROR.CLIENT_AUTHENTICATION_REFUSED, LOGIN_START);
+            return loginRefused(ClientAuthenticationFailedException.class.getSimpleName(), List.of());
+        } catch (TokenSheriffException | IllegalStateException e) {
+            if (pending.failedWhileStoring()) {
+                throw e;
+            }
+            return providerUnusable(LOGIN_START, e);
+        } finally {
+            if (!started) {
+                pending.release();
+            }
         }
-        PendingLoginCookie cookie = new PendingLoginCookie(reference, binding,
-                PendingLoginCookie.digestOf(redirect.context().state()), returnAddress);
-        if (!cookie.fits()) {
-            // The callback would not read the cookie back: no login is started that cannot be completed.
-            parts.pendingLogins().release(reference);
-            throw new IllegalStateException("The reference of the pending-login store is too long for the"
-                    + " pending-login cookie, whose value holds at most " + PendingLoginCookie.MAX_VALUE_LENGTH
-                    + " characters");
-        }
-        return answer(FOUND)
-                .header(BffResponse.LOCATION, redirect.authorizationUrl())
-                .cookies(List.of(cookie.setCookieHeader(settings.limits().pendingLogin().lifetime())))
-                .build();
+    }
+
+    /**
+     * Whether the request carries a session the identity filter would admit. One it would not admit does not
+     * count: a browser sent back with such a session would be sent to the login start again.
+     */
+    private boolean holdsAdmittedSession(BffRequest request) {
+        return parts.sessions().resolve(request.cookieHeader())
+                .filter(parts.hooks().augmentation()::admits).isPresent();
     }
 
     /**
@@ -340,8 +366,11 @@ public final class BffEndpoints {
         } catch (IllegalArgumentException _) {
             LOGGER.warn(WARN.STEP_UP_REFUSED, "the challenge names neither acr_values nor max_age, or cannot be read");
             return BffProblem.INVALID_REQUEST.response().build();
+        } catch (ClientAuthenticationFailedException _) {
+            LOGGER.error(ERROR.CLIENT_AUTHENTICATION_REFUSED, STEP_UP_START);
+            return stepUpRefused(ClientAuthenticationFailedException.class.getSimpleName());
         } catch (TokenSheriffException | IllegalStateException e) {
-            return providerUnusable("step-up start", e);
+            return providerUnusable(STEP_UP_START, e);
         }
         return switch (start.kind()) {
             case NO_SESSION -> BffProblem.NO_SESSION.response().build();
@@ -360,7 +389,10 @@ public final class BffEndpoints {
      * @return {@code 302} to the address the step-up was started for, with the re-issued session cookie;
      *         {@code 401} without the session; {@code 400} for a return no started step-up matches or the
      *         identity provider refused; {@code 409} when another write replaced the session meanwhile;
-     *         {@code 404} when the step-up is off
+     *         {@code 404} when the step-up is off; {@code 500} with the re-issued cookie when the
+     *         return-address policy fails
+     * @throws IllegalStateException if the token store fails while the session is re-issued; the routes answer
+     *                               {@code 500}
      */
     public BffResponse stepUpReturn(BffRequest request) {
         if (parts.stepUp() == null) {
@@ -423,6 +455,10 @@ public final class BffEndpoints {
         if (context.isEmpty()) {
             return loginRefused("the pending login has expired or was already used", clearing);
         }
+        if (cookie.foreign() && holdsAdmittedSession(request)) {
+            LOGGER.debug("A login a page of another site started returns to a live session: the session is kept");
+            return answer(FOUND).header(BffResponse.LOCATION, storedReturnAddress(cookie)).cookies(clearing).build();
+        }
         SessionStepUp.Grant grant;
         SessionRecord sessionRecord;
         try {
@@ -441,7 +477,7 @@ public final class BffEndpoints {
         }
         // Before the session exists: an augmentor or a return-address policy that fails leaves no session behind.
         Map<String, Object> augmented = parts.hooks().augmentation().valuesOf(sessionRecord);
-        String target = returnAddress(cookie.returnAddress());
+        String target = storedReturnAddress(cookie);
         Optional<BoundSession> bound;
         try {
             bound = parts.sessions().bind(request.cookieHeader(), sessionRecord, grant.tokens());
@@ -461,9 +497,14 @@ public final class BffEndpoints {
     private BffResponse completeStepUp(BffRequest request, CallbackParameters parameters) {
         SessionStepUp stepUp = Objects.requireNonNull(parts.stepUp(), "the step-up is switched on");
         StepUpCompletion completion;
+        AtomicBoolean redeeming = new AtomicBoolean();
         try {
-            completion = stepUp.complete(request.cookieHeader(), parameters.state(),
-                    context -> parts.engine().redeem(context, parameters));
+            completion = stepUp.complete(request.cookieHeader(), parameters.state(), context -> {
+                redeeming.set(true);
+                SessionStepUp.Grant grant = parts.engine().redeem(context, parameters);
+                redeeming.set(false);
+                return grant;
+            });
         } catch (ClientAuthenticationFailedException _) {
             LOGGER.error(ERROR.CLIENT_AUTHENTICATION_REFUSED, STEP_UP_CODE_EXCHANGE);
             return stepUpRefused(ClientAuthenticationFailedException.class.getSimpleName());
@@ -471,20 +512,42 @@ public final class BffEndpoints {
             return e instanceof CredentialRejectedException
                     ? stepUpRefused(e.getClass().getSimpleName())
                     : providerUnusable(STEP_UP_CODE_EXCHANGE, e);
-        } catch (TokenSheriffException | IllegalStateException | IllegalArgumentException e) {
+        } catch (TokenSheriffException e) {
+            return stepUpRefused(e.getClass().getSimpleName());
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            if (!redeeming.get()) {
+                // Outside the exchange nothing of the request is at fault: the session's stores failed.
+                throw e;
+            }
             return stepUpRefused(e.getClass().getSimpleName());
         }
         return switch (completion.kind()) {
             case NO_SESSION, SESSION_GONE -> BffProblem.NO_SESSION.response().build();
             case UNKNOWN_TRANSACTION -> stepUpRefused("no started step-up of this session matches the return");
             case SUPERSEDED -> BffProblem.SUPERSEDED.response().build();
-            case COMPLETED -> {
-                LOGGER.info(INFO.STEP_UP_COMPLETED);
-                String target = returnAddress(Objects.requireNonNull(completion.verified()).pendingAction());
-                yield answer(FOUND).header(BffResponse.LOCATION, target).cookies(completion.setCookieHeaders())
-                        .build();
-            }
+            case COMPLETED -> stepUpCompleted(completion);
         };
+    }
+
+    /**
+     * The session is re-issued by now and its former cookie retired, so every answer carries the new one, also
+     * when the application's return-address policy fails.
+     */
+    private BffResponse stepUpCompleted(StepUpCompletion completion) {
+        LOGGER.info(INFO.STEP_UP_COMPLETED);
+        List<String> cookies = completion.setCookieHeaders();
+        try {
+            String target = returnAddress(Objects.requireNonNull(completion.verified()).pendingAction());
+            return answer(FOUND).header(BffResponse.LOCATION, target).cookies(cookies).build();
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException e) {
+            // Deliberate broad catch: ReturnAddressPolicy is an open set of application beans that declares no
+            // throws. The type is logged, never the message, which can quote the address.
+            LOGGER.error(ERROR.UNEXPECTED_FAILURE, settings.navigatesByPage() ? settings.paths().stepUpReturn()
+                    : settings.paths().callback(), e.getClass().getSimpleName());
+            return BffProblem.UNEXPECTED_FAILURE.response().cookies(cookies).build();
+        }
     }
 
     /** The provider's metadata was not available: the session is ended here, and nothing is revoked. */
@@ -510,6 +573,11 @@ public final class BffEndpoints {
         } catch (IllegalArgumentException _) {
             return Optional.empty();
         }
+    }
+
+    /** The address the pending-login cookie carries is put to the policy again; an empty one is none. */
+    private String storedReturnAddress(PendingLoginCookie cookie) {
+        return returnAddress(cookie.returnAddress().isEmpty() ? null : cookie.returnAddress());
     }
 
     private String returnAddress(@Nullable String requested) {

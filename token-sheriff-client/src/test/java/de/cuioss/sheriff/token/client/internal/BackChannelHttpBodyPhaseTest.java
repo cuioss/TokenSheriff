@@ -21,7 +21,6 @@ import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestReporter;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
@@ -41,31 +40,19 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Observes whether the request timeout of a back-channel request bounds the body read on the running JDK, and
- * pins that the wait for the response headers is bounded by it, as {@link BackChannelHttp#exchange} states.
+ * Pins the time bounds of a back-channel exchange that {@link BackChannelHttp#exchange} states: the request
+ * timeout bounds the wait for the response headers, and the deadline of the whole exchange bounds a body that
+ * stalls after them, on every JDK, whether or not the JDK's own request timeout covers the body read.
  * <p>
  * A loopback server sends the status line, the headers and the first part of the body, then holds the rest
- * until the test releases it. A call through {@link BackChannelHttp#send} is then awaited for twice the
- * configured read timeout, and two outcomes are accepted, because the JDKs differ: on JDK 21 and 25 the call is
- * still pending after the bounded wait, so the request timeout did not end it, and once the server is released
- * the whole body arrives; on JDK 27 the call ends within the bounded wait with one of two causes, each matched
- * by its exact class: an {@link HttpTimeoutException} when the request timeout wins, or a plain
- * {@link IOException}, of no subclass, that the JDK reports for the body it cut short when it closes the
- * connection at the timeout, and which of the two it is varies from run to run. A subclass of either, such as
- * an {@code HttpConnectTimeoutException}, is not accepted, and neither are the fixed-text {@link IOException}s
- * of {@link BackChannelHttp}, which stand for an unrecognised or a cancelled exchange. A response returned
- * before the release, and any other outcome, fails the test. The test publishes which outcome it saw,
- * together with the feature version of the running JDK, as a report entry and in its assertion messages, so a
- * build log names the observed behaviour. The positive control uses the same server holding everything, the
- * headers included: that call ends through the request timeout within the same bounded wait on JDK 21, 25
- * and 27.
- * {@link RawHttpServer} writes its whole answer at once and cannot hold part of it, so the stalling server is
- * local to this class. No test sleeps: the bounded waits are the subject of the test.
+ * until the test ends. {@link RawHttpServer} writes its whole answer at once and cannot hold part of it, so
+ * the stalling server is local to this class. The failure of the stalled call is an {@link IOException}: that
+ * of the deadline, or, on a JDK whose request timeout covers the body read, the JDK's own, which arrives
+ * first. No test sleeps: the bounded waits are the subject of the test.
  */
 @DisplayName("BackChannelHttp body phase")
 class BackChannelHttpBodyPhaseTest {
@@ -75,7 +62,6 @@ class BackChannelHttpBodyPhaseTest {
     private static final long SIGNAL_WAIT_SECONDS = 30;
     private static final String FIRST_PART = "first-part-of-the-body;";
     private static final String REST = "rest-of-the-body";
-    private static final String BODY_PHASE_ENTRY = "body-phase-outcome";
 
     private final CountDownLatch headSent = new CountDownLatch(1);
     private final CountDownLatch release = new CountDownLatch(1);
@@ -99,47 +85,23 @@ class BackChannelHttpBodyPhaseTest {
     }
 
     @Test
-    @DisplayName("should observe whether the request timeout bounds a stalled body read on the running JDK")
-    void shouldObserveWhetherRequestTimeoutBoundsBodyRead(TestReporter reporter) throws Exception {
-        String jdk = "JDK " + Runtime.version().feature();
+    @DisplayName("should end a call whose body stalls after the headers, at the deadline of the whole exchange")
+    void shouldBoundStalledBodyRead() throws Exception {
         String endpoint = startServer(true);
 
         Future<HttpResponse<String>> call = callerThread.submit(() -> send(endpoint));
         assertTrue(headSent.await(SIGNAL_WAIT_SECONDS, TimeUnit.SECONDS),
                 "The server sent the status line, the headers and the first part of the body");
 
-        Exception boundedWait = assertThrows(Exception.class, () -> call.get(BOUNDED_WAIT_SECONDS, TimeUnit.SECONDS),
-                jdk + ": the call did not return a response before the server released the rest of the body");
-
-        if (boundedWait instanceof TimeoutException) {
-            reporter.publishEntry(BODY_PHASE_ENTRY, jdk + ": the request timeout does not bound the body read");
-            release.countDown();
-            HttpResponse<String> response = call.get(SIGNAL_WAIT_SECONDS, TimeUnit.SECONDS);
-
-            assertAll("Released body on " + jdk,
-                    () -> assertEquals(200, response.statusCode(), jdk + ": the status line arrived"),
-                    () -> assertEquals(FIRST_PART + REST, response.body(),
-                            jdk + ": the call was still pending after twice the read timeout, "
-                                    + "and the whole body arrives after the release"));
-            return;
-        }
-        ExecutionException ended = assertInstanceOf(ExecutionException.class, boundedWait,
-                jdk + ": the bounded wait either timed out with the call pending or saw the call end, not "
-                        + boundedWait);
-        reporter.publishEntry(BODY_PHASE_ENTRY, jdk + ": the request timeout bounds the body read");
+        ExecutionException ended = assertThrows(ExecutionException.class,
+                () -> call.get(SIGNAL_WAIT_SECONDS, TimeUnit.SECONDS),
+                "The call ends although the server never sends the rest of the body");
         Throwable cause = ended.getCause();
-
-        assertNotNull(cause, jdk + ": the call ended within twice the read timeout with a cause");
-        Class<? extends Throwable> causeClass = cause.getClass();
-        assertTrue(causeClass == HttpTimeoutException.class || causeClass == IOException.class,
-                jdk + ": the call ended within twice the read timeout, so its cause is exactly the "
-                        + "HttpTimeoutException of the request timeout or exactly the IOException of the body the "
-                        + "JDK cut short at it, not " + cause);
+        assertInstanceOf(IOException.class, cause, "The caller's IOException handling covers it");
         assertNotEquals(BackChannelHttp.EXCHANGE_FAILED, cause.getMessage(),
-                jdk + ": the cause is the JDK's own failure, not the fixed text of an unrecognised failure");
+                "Not the fixed text of an unrecognised failure");
         assertNotEquals(BackChannelHttp.EXCHANGE_CANCELLED, cause.getMessage(),
-                jdk + ": the cause is the JDK's own failure, not the fixed text of a cancelled exchange");
-        reporter.publishEntry(BODY_PHASE_ENTRY, jdk + ": the call ended with " + causeClass.getName());
+                "Not the fixed text of a cancelled exchange");
     }
 
     @Test
@@ -205,7 +167,7 @@ class BackChannelHttpBodyPhaseTest {
                     headSent.countDown();
                 }
                 // No bound on this wait: a connection the fixture closed on its own would end the client's
-                // body read with the same premature-EOF IOException the probe accepts as the JDK's cut-short body.
+                // body read with a premature-EOF IOException, which is not the bound under test.
                 release.await();
                 if (sendHead) {
                     out.write(rest);

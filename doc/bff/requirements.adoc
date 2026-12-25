@@ -33,10 +33,10 @@ BFF-1 to BFF-10 are implemented and tested; no requirement of this document is o
 | xref:#BFF-2[BFF-2] | `PendingLoginCookie`, `BffResponse`, the session module's `ServerSessionCookieBinding` | complete
 | xref:#BFF-3[BFF-3] | `TokenSheriffBffProducer`, `ClientEngine` | complete
 | xref:#BFF-4[BFF-4] | `CsrfDefence`, `CsrfTokens`, `BffRoutes`, `BffEndpoints.logout` | complete
-| xref:#BFF-5[BFF-5] | `BffAuthenticationMechanism`, `BffIdentityProvider`, `SessionGate` | complete
+| xref:#BFF-5[BFF-5] | `BffAuthenticationMechanism`, `BffChallengeFilter`, `BffHttpSecurity`, `BffIdentityProvider`, `SessionGate` | complete
 | xref:#BFF-6[BFF-6] | `ReturnAddressPolicy`, `SessionAugmentor`, `StepUpRequirement`, `SessionViewContributor` | complete
 | xref:#BFF-7[BFF-7] | `BffProblem`, `BffEndpoints`, `config.BffConfigMapper` | complete
-| xref:#BFF-8[BFF-8] | `config.BffRuntimeConfig`, `config.BffConfigMapper`, the deployment module's `TokenSheriffBffProcessor` | complete
+| xref:#BFF-8[BFF-8] | `config.BffRuntimeConfig`, `config.BffConfigMapper`, `BffHttpSecurity`, the deployment module's `TokenSheriffBffProcessor` | complete
 | xref:#BFF-9[BFF-9] | `BffEndpoints.sessionInfo` over the session module's `SessionInfoView` | complete
 | xref:#BFF-10[BFF-10] | `SessionGate`, `SessionRefresher`, `SessionSideTable` | complete
 |===
@@ -90,8 +90,21 @@ completed (ADR-0033 Q4). The page itself completes nothing and sets no cookie.
 
 A new login MUST replace the session the browser already holds
 (xref:../session/requirements.adoc#SESSION-4[SESSION-4]), also with `SameSite=Strict`. The login start
-ends no session: a page of another origin that sends the browser to the login start MUST NOT be able to
-end the user's session that way.
+ends no session.
+
+A page of another site that sends the browser to the login start MUST NOT be able to end or replace the
+user's live session, also when the identity provider has a single-sign-on session and answers without
+asking the user. A start with `Sec-Fetch-Site: cross-site` or `same-site` in a browser that holds a live session is
+answered `302` to the return address, and no login is started. With `SameSite=Strict` such a start does not carry
+the session cookie, so the session cannot be seen there: the login is started and marked in the
+pending-login cookie, and the request that completes it keeps a live session and redeems no code. Without a
+live session the login is completed as any other. Two cases cannot be detected: a browser that sends no
+`Sec-Fetch-Site`, and a session this process would not admit, which counts as none
+(xref:threat-model.adoc#_residual_risks[residual risks]).
+
+A login MUST take its place in the pending-login store before a pushed authorization request is sent, so
+that a start the store refuses causes no authenticated request to the identity provider. A start that fails
+afterwards gives the place back.
 
 The endpoints an application has not switched on MUST answer `404`. Under a non-root
 `quarkus.http.root-path` every address the extension emits MUST carry that path.
@@ -106,13 +119,16 @@ with that value (ADR-0033 Q3). A callback without the cookie MUST be refused. Th
 `SameSite` defaults to `Lax`; `Strict` is an opt-in (`sheriff.bff.session-cookie.same-site`).
 
 Every response that sets or clears a cookie MUST be `Cache-Control: no-store`; the extension applies
-that centrally, to every response it writes.
+that centrally, to every response it writes. When it adds a cookie to an answer the application makes, as the
+clearing cookie of a session a refresh found gone, it replaces the answer's `Cache-Control` with `no-store`.
 
 [#BFF-3]
 === BFF-3: Flow defaults
 
 The extension MUST request `response_mode=query`, PKCE with `S256` and, when the identity provider
-offers it and `sheriff.bff.par` does not switch it off, a pushed authorization request. The callback is
+offers it and `sheriff.bff.par` does not switch it off, a pushed authorization request. A client
+authentication the identity provider refuses there is answered and logged as at the token endpoint
+(xref:#BFF-7[BFF-7]), and is no outage of the provider. The callback is
 therefore a top-level `GET` that carries the `Lax` pending-login cookie. Because the authorization code
 then travels in a URL, every answer of the extension carries `Referrer-Policy: no-referrer` and the code
 is redeemed once. DPoP and `private_key_jwt` are opt-in (ADR-0033 Q9).
@@ -170,10 +186,17 @@ check, challenged, or redirected MUST NOT be recorded.
 A request without a live session to a path the application protects MUST be answered `401` with a
 problem body that names the login address in its `login` member; a navigation — a `GET` with
 `Sec-Fetch-Mode: navigate`, or without that header and with an `Accept` that holds `text/html` — is
-answered `302` to the login start with the requested address as `return`.
+answered `302` to the login start with the requested address as `return`. The answer is the same whether the
+path is protected by an HTTP permission or the endpoint by an annotation (`@Authenticated`,
+`@RolesAllowed`), on RESTEasy Classic and on Quarkus REST.
 
 The extension's own paths are exempt: the session-info path never records an access and is never
-redirected, and the flow endpoints authenticate nothing through the filter.
+redirected, and the flow endpoints authenticate nothing through the filter. A permission the application
+sets on a wider path, such as `/*`, MUST NOT close them: the extension permits each of its exact paths, for the
+methods its endpoint answers. A request for another method on such a path MUST need an identity, and a permission
+the application sets on the same exact path MUST stay in force. The path
+of a feature that is switched off is the application's own: it is not permitted, the filter authenticates its
+requests and the anti-CSRF check covers it.
 
 [#BFF-6]
 === BFF-6: Hooks the application supplies
@@ -187,12 +210,13 @@ The extension MUST offer these hooks as CDI beans, each with the stated default:
 | `ReturnAddressPolicy`
 | Decides the address a login or a step-up returns to, at its start and again at its end.
 | A path of this origin of at most 512 characters, without `//` at its start, a backslash, a control character or a
-scheme; everything else becomes `/`.
+scheme; everything else becomes the path the application is mounted under: `/`, or
+`quarkus.http.root-path` with a trailing slash.
 
 | `SessionAugmentor`
 | Adds values to a session at login; they become attributes of the identity. Any number of beans; the
-first one's value wins on a shared name. An augmentor that throws fails the login, and no session is
-created.
+first one's value wins on a shared name. An augmentor that throws, or returns a `null` value, fails the login,
+and no session is created.
 | None.
 
 | `StepUpRequirement`
@@ -207,7 +231,9 @@ created.
 |===
 
 A default MUST step back when the application supplies a bean of the type. A contributor that throws
-MUST answer `500` with a problem body that discloses nothing of the session.
+MUST answer `500` with a problem body that discloses nothing of the session. A return-address policy that
+throws or returns `null` answers `500` too; at the end of a step-up, where the session is already re-issued, that
+answer MUST carry the new session cookie.
 
 The values of the augmentors are kept in the memory of the process with the session and dropped when it
 ends. While an application supplies an augmentor, a session without stored values MUST NOT be admitted.
@@ -230,8 +256,10 @@ authentication the identity provider refuses. A refused client authentication is
 | `404`, `405` | The endpoint is not switched on; the method is not the endpoint's.
 | `409` | A step-up was superseded by a newer one.
 | `413` | A back-channel logout body exceeds the endpoint's limit of 64 KiB. The endpoint reads its body
-itself, so the server's form-attribute limit, 2048 characters by default, does not bound a logout token.
-| `500` | A failure no rule answers.
+itself, so the server's form-attribute limit, 2048 characters by default, does not bound a logout token. When a
+body handler of the application reads every request first, the endpoint takes the body that handler kept, and
+the server's limit applies: raise `quarkus.http.limits.max-form-attribute-size` then.
+| `500` | A failure no rule answers, such as a token store that fails while a session is created or re-issued.
 | `502` | The identity provider cannot be reached or its answer cannot be used.
 | `503` with `Retry-After` | The pending-login store, the session store or the step-up store is at its
 bound.
@@ -240,14 +268,17 @@ bound.
 [#BFF-8]
 === BFF-8: Configuration
 
-The extension is configured under `sheriff.bff.*` and is off unless `sheriff.bff.enabled` is `true`.
+The extension is configured under `sheriff.bff.*` and is off unless `sheriff.bff.enabled` is `true`. While it is
+off it MUST leave the authentication of the application as it is without the extension: Quarkus does not
+find its mechanism, and Basic authentication, which Quarkus enables by itself only for an application without
+another mechanism, stays enabled.
 Every limit MUST be checked at the start of the application. An unknown key under the prefix, a key
 whose feature is not switched on, and a value outside its range MUST each fail the start, naming the
 key. The extension registers its classes for the native image.
 
-A login start that carries a `Forwarded` or `X-Forwarded-For` header while the server does not honour
-forwarding headers (`quarkus.http.proxy.proxy-address-forwarding`) MUST be logged at `WARN`, once, without
-the header's value. The header MUST NOT become the source key the pending-login store counts by.
+A login start that carries a `Forwarded` or `X-Forwarded-For` header the server did not apply MUST be logged at
+`WARN`, once, without the header's value: because address forwarding is off
+(`quarkus.http.proxy.proxy-address-forwarding`), or because the server does not trust the proxy. The header MUST NOT become the source key the pending-login store counts by.
 
 The periodic sweep of expired sessions MUST be cancelled when the application stops.
 
@@ -266,7 +297,12 @@ of the view MUST NOT move the idle deadline and MUST NOT start a token refresh.
 
 For an admitted request the extension MUST call the session module's refresh
 (xref:../session/requirements.adoc#SESSION-5[SESSION-5]) before it builds the identity, off the event
-loop, so that groups the identity provider changed take effect on that request.
+loop, so that groups the identity provider changed take effect on that request. Of the requests of one session
+that overlap, one asks for the refresh and the others wait for it. When a step-up gave the two of them
+different handles, the one that waited decides about the refresh itself, since its grant is another one. A token
+request MUST NOT hold up a request of another session, and every exchange of the client's back channel, the token
+request among them, MUST end within a deadline. The fetches of the validation side, JWKS and discovery, have the
+bounds xref:../commons/requirements.adoc#COMMONS-4[COMMONS-4] states.
 
 [cols="1,3", options="header"]
 |===

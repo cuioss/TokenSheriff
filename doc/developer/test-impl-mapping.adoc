@@ -246,7 +246,9 @@ refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthTest`,
 `ResourceIndicatorWireFormatTest`,
 `StepUpChallengeAttackDatabaseTest`, `StepUpChallengeParserTest`, `StepUpChallengeRoundTripTest`,
 `StepUpHandlerOptionsTest`, `StepUpHandlerPushedTest` (pushed step-up initiation, `CLIENT-34`),
-`StepUpHandlerTest`, `StepUpResultVerifierStoredSessionTest` (stored-session verification,
+`StepUpHandlerTest`,
+`StepUpResultVerifierParityTest` (the ID-token path and the stored-session path decide alike; `CLIENT-34`),
+`StepUpResultVerifierStoredSessionTest` (stored-session verification,
 `CLIENT-34`), `StepUpResultVerifierSubjectBindingTest` (subject-bound verification, `CLIENT-34`),
 `StepUpResultVerifierTest` (the `auth_time` freshness bound with and without clock skew, and `auth_time`
 as a NumericDate: an integer, a fraction dropped towards the earlier second also before the epoch, an
@@ -691,7 +693,15 @@ clearing cookie, the work off the event loop; `BFF-5`, `BFF-10`), `SessionRefres
 through the produced beans against `ProviderStub`: the new groups on the request, one token request for
 requests in a row; `BFF-10`), `SessionRefresherTest` (the coordinator kept and rebuilt, unavailable
 metadata), `SessionSideTableTest` and `LoginAugmentationTest` (what is kept per session and when it is
-dropped; `BFF-6`, `BFF-10`)
+dropped; `BFF-6`, `BFF-10`), `SessionGateRaceTest` (what changes while a request is decided, one token
+request for overlapping requests, no session held up by another; `BFF-10`), `BffEndpointsLoginGuardTest` (a
+start another site caused over a live session, the place in the store taken before the push, a refused client
+authentication there, an augmentor's `null` value; `BFF-1`, `BFF-6`, `BFF-7`),
+`BffEndpointsStepUpFailureTest` (a failing return-address policy, a failing token store, a refused client
+authentication at the start; `BFF-6`, `BFF-7`), `BffRoutesUpstreamTest` (a body the application's body handler
+consumed first, a forwarding header the server applied; `BFF-7`, `BFF-8`), `BffChallengeFilterTest` (the problem
+document of an annotated REST endpoint; `BFF-5`), `BffHttpSecurityTest` (the own paths opened per method, Basic
+authentication handed back while the extension is off; `BFF-5`, `BFF-8`)
 
 |`config`
 |`BffConfigMapperTest` (defaults, mapped keys, and every refusal of the `sheriff.bff.*` check),
@@ -702,7 +712,7 @@ the indexed spelling of a list key and of a single-valued key)
 |===
 
 Fixtures that are not test classes: `BffFixture`, the endpoints over the real session and pending-login
-stores with a scripted engine; `ProducedBff`, every bean wired through the producer's own methods;
+stores with a scripted engine; `PrivateKeyJwtProperties`, the configuration of a `private_key_jwt` client; `ProducedBff`, every bean wired through the producer's own methods;
 `ProviderStub`, an identity provider on the loopback interface that serves the discovery document, a
 token endpoint that refuses every request unless a test gives it a response and, when asked to, a pushed-authorization-request endpoint; `LogoutTokens`, signed logout tokens with the
 handler that accepts them; `DelegatingSessions`, a `SessionCookieBinding` that forwards to another and
@@ -744,11 +754,19 @@ decided by its groups, the challenge, the anti-CSRF check before the authenticat
 the body of a request the token check passes reaches the application's route, a request without the
 token is refused, the session-info path with a slash at its end is no access; `BFF-4`, `BFF-9`),
 `BffBackChannelLogoutBootTest` (a logout token above the server's form-attribute limit is read, a body
-above the endpoint's own limit is refused; `BFF-7`)
+above the endpoint's own limit is refused; `BFF-7`), `BffRestEasyClassicChallengeBootTest` and
+`BffQuarkusRestChallengeBootTest` (the challenge of an annotated endpoint on both REST stacks; `BFF-5`),
+`BffWholeApplicationProtectedBootTest` and `BffWholeApplicationProtectedRootPathBootTest` (a permission on
+`/*` leaves the extension's paths open; `BFF-5`), `BffOffImplicitBasicBootTest` (Basic authentication stays
+while the extension is off; `BFF-8`), `BffHookReplacementBootTest` (an application's `ReturnAddressPolicy` and
+`StepUpRequirement` take the place of the extension's; `BFF-6`), `BffPrivateKeyJwtRefreshBootTest` (a refresh
+with `private_key_jwt`; `BFF-10`), `BffTrustedProxyBootTest` and `BffUntrustedProxyBootTest` (the warning about
+a forwarding header follows what the server did with it; `BFF-8`)
 |===
 
-Fixture that is not a test class: `BffBootSupport`, the application the boot tests share and the
-assertion on a refused start.
+Fixtures that are not test classes: `BffBootSupport`, the application the boot tests share and the
+assertion on a refused start; `JaxRsChallengeContract` with `ProtectedResource`,
+`WholeApplicationProtectedContract` and `ForwardingHeaderContract`, the tests two boot classes each inherit.
 
 `token-sheriff-bff-quarkus-deployment/pom.xml` binds the `bff-processor-coverage-check` execution: a
 JaCoCo `check` rule with element `CLASS` over `TokenSheriffBffProcessor`, with the floor

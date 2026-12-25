@@ -23,6 +23,7 @@ import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.flow.AuthorizationRequestOptions;
 import de.cuioss.sheriff.token.client.flow.CallbackHandler;
 import de.cuioss.sheriff.token.client.flow.CallbackParameters;
+import de.cuioss.sheriff.token.client.flow.ParClient;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
 import de.cuioss.sheriff.token.client.flow.StepUpHandler;
@@ -150,7 +151,8 @@ class PushedStepUpSpecIT extends BaseIntegrationTest {
         StepUpChallenge challenge = new StepUpChallengeParser().parse(wwwAuthenticate)
                 .orElseThrow(() -> new AssertionError("the production parser must recognise the step-up challenge"));
         return new StepUpHandler().initiatePushed(configuration, metadata, challenge,
-                new ClientSecretBasicAuth(CLIENT_ID, CLIENT_SECRET), AuthorizationRequestOptions.DEFAULTS);
+                new ParClient(configuration), new ClientSecretBasicAuth(CLIENT_ID, CLIENT_SECRET),
+                AuthorizationRequestOptions.DEFAULTS);
     }
 
     private static ProviderMetadata resolvePushCapableMetadata(ClientConfiguration configuration) {

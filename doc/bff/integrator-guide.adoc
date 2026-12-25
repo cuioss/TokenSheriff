@@ -208,7 +208,8 @@ quarkus.http.proxy.allow-x-forwarded=true
 Without these settings every login start counts against the address of the proxy.
 `sheriff.bff.pending-login.max-per-source` then is one bound for all users, and one client that starts
 logins in a loop pushes the started logins of other users out. The extension logs a warning once when a
-login start carries a forwarding header that the server does not honour. It never reads such a header
+login start carries a forwarding header that the server did not apply: address forwarding is off, or the
+proxy is not in the list of trusted ones. It never takes an address from such a header
 itself: whom to trust is the server's setting. List the addresses of your proxy with
 `quarkus.http.proxy.trusted-proxies`: without that list Quarkus takes a forwarding header from any
 peer, and a client that reaches the application past the proxy names its own source address and so
@@ -242,14 +243,15 @@ A request without a live session is challenged by the extension:
 * Every other request is answered `401` with a problem document (`application/problem+json`) whose
   member `login` names the login start. Your front end reads it and navigates there.
 
-IMPORTANT: A permission on `/*` covers the extension's own paths too, and a login could then never
-start. Add a `permit` rule for them: `quarkus.http.auth.permission.bff-endpoints.paths=/auth/*` with
-`quarkus.http.auth.permission.bff-endpoints.policy=permit`. The extension protects its endpoints
-itself.
+A permission on `/*` is possible: the extension permits its own paths, so a login can still start. It does so for
+the exact path of each endpoint it serves, and Quarkus applies the permission of the most specific path. The paths
+are open for the methods the extension answers, which is `GET` except for the two logout endpoints; a request for another
+method on them needs an identity, which the extension never gives there, so serve nothing of your own there. A
+permission you set on one of these exact paths applies as well; one with `methods` replaces the extension's for these
+methods.
 
-NOTE: The `401` of a JAX-RS resource that is protected by an annotation (`@Authenticated`,
-`@RolesAllowed`) instead of an HTTP permission has no body at present. Use HTTP permissions, as above,
-when your front end relies on the problem document.
+A REST endpoint can be protected by an annotation (`@Authenticated`, `@RolesAllowed`) instead of a permission. The
+answer without a session is the same, on RESTEasy Classic and on Quarkus REST.
 
 The identity of a request is the `SecurityIdentity` of Quarkus. The principal is the subject (`sub`),
 the roles are the groups of the session, and the attributes hold `iss`, `sub`, `sid`, `acr`, `amr`,
@@ -311,7 +313,11 @@ What to know:
   (`sheriff.bff.pending-login.max-per-source`) is not refused: its new login takes the place of its
   oldest started one. When the store as a whole is full (`sheriff.bff.pending-login.max-total`), a
   login start is answered `503` with `Retry-After: 60`.
-* A login in a browser that already holds a session replaces that session.
+* A login in a browser that already holds a session replaces that session, when a page of your own origin or
+  the user started it. A link or a redirect from another site to `/auth/login` keeps a live session and sends the
+  browser to the return address.
+* A login without a return address, or with one the policy refuses, ends at the path your application is
+  mounted under (`quarkus.http.root-path`), `/` by default.
 
 === Logout
 

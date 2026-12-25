@@ -22,14 +22,20 @@ import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
+import io.quarkus.deployment.Capabilities;
 import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.RuntimeInitializedClassBuildItem;
+import io.quarkus.resteasy.common.spi.ResteasyJaxrsProviderBuildItem;
+import io.quarkus.resteasy.reactive.spi.ContainerResponseFilterBuildItem;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -59,14 +65,29 @@ class TokenSheriffBffProcessorTest {
     }
 
     @Test
-    @DisplayName("contributes the producer, the route registrar and the identity filter's pair as beans")
+    @DisplayName("contributes the producer, the route registrar, the identity filter's pair and the HTTP security as beans")
     void shouldContributeBeans() {
         AdditionalBeanBuildItem beans = processor.additionalBeans();
 
         assertEquals(Set.of(TokenSheriffBffProducer.class.getName(), BffRouteRegistrar.class.getName(),
                         "de.cuioss.sheriff.token.bff.quarkus.BffAuthenticationMechanism",
+                        "de.cuioss.sheriff.token.bff.quarkus.BffHttpSecurity",
                         "de.cuioss.sheriff.token.bff.quarkus.BffIdentityProvider"),
                 Set.copyOf(beans.getBeanClasses()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(nullValues = "-", value = {
+            "io.quarkus.resteasy, 1, 1, 0", "io.quarkus.resteasy.reactive, 1, 0, 1", "io.quarkus.unrelated, 0, 0, 0"})
+    @DisplayName("registers the challenge filter with the application's REST stack only")
+    void shouldRegisterChallengeFilterWithRestStack(String capability, int beanCount, int classicCount, int restCount) {
+        List<AdditionalBeanBuildItem> beans = new ArrayList<>();
+        List<ResteasyJaxrsProviderBuildItem> classic = new ArrayList<>();
+        List<ContainerResponseFilterBuildItem> rest = new ArrayList<>();
+
+        processor.registerChallengeFilter(new Capabilities(Set.of(capability)), beans::add, classic::add, rest::add);
+
+        assertEquals(List.of(beanCount, classicCount, restCount), List.of(beans.size(), classic.size(), rest.size()));
     }
 
     @Test

@@ -39,9 +39,6 @@ import org.jspecify.annotations.Nullable;
 @UtilityClass
 class ReturnAddresses {
 
-    /** The address used in place of a refused or absent candidate. */
-    static final String FALLBACK = "/";
-
     /** The longest address the rule accepts. */
     static final int MAX_LENGTH = 512;
 
@@ -50,10 +47,11 @@ class ReturnAddresses {
 
     /**
      * @param candidate the address a request or a cookie named, may be absent
-     * @return the candidate when the rule accepts it, else {@value #FALLBACK}
+     * @param home      the address used in place of a refused or absent candidate
+     * @return the candidate when the rule accepts it, else {@code home}
      */
-    static String checked(@Nullable String candidate) {
-        return isSameOriginPath(candidate) ? candidate : FALLBACK;
+    static String checked(@Nullable String candidate, String home) {
+        return isSameOriginPath(candidate) ? candidate : home;
     }
 
     private static boolean isSameOriginPath(@Nullable String candidate) {

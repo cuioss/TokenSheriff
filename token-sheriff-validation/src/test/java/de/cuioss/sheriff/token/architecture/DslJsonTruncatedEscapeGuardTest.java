@@ -90,9 +90,9 @@ class DslJsonTruncatedEscapeGuardTest {
             Map.entry("de.cuioss.sheriff.token.validation.pipeline.NonValidatingJwtParser#decodePayload",
                     EVERY_CALLER_CATCHES + " — its only caller decodeTokenParts catches"
                             + " IOException | ArrayIndexOutOfBoundsException"),
-            Map.entry("de.cuioss.sheriff.token.client.flow.TokenEndpointClient#deserialize",
+            Map.entry("de.cuioss.sheriff.token.client.flow.OAuthErrorReader#deserialize",
                     BROAD_FOLD + " — the single deserialize seam for every token-endpoint payload"),
-            Map.entry("de.cuioss.sheriff.token.client.flow.TokenEndpointClient#duplicateTopLevelMember",
+            Map.entry("de.cuioss.sheriff.token.client.flow.OAuthErrorReader#duplicateTopLevelMember",
                     BROAD_FOLD + " — the newReader walk over the top-level member names"));
 
     /** Catch types that count as covering an unchecked exception raised by the reader. */
@@ -158,10 +158,10 @@ class DslJsonTruncatedEscapeGuardTest {
                 "de.cuioss.sheriff.token.validation.jwks.parser.JwksParser#parse").isEmpty(),
                 "positive control: JwksParser.parse reads with DSL-JSON inside"
                         + " catch (IOException | ArrayIndexOutOfBoundsException) and must be found covered");
-        assertTrue(sitesOf("de.cuioss.sheriff.token.client.flow.TokenEndpointClient#deserialize").stream()
+        assertTrue(sitesOf("de.cuioss.sheriff.token.client.flow.OAuthErrorReader#deserialize").stream()
                 .noneMatch(Site::covered) && !sitesOf(
-                "de.cuioss.sheriff.token.client.flow.TokenEndpointClient#deserialize").isEmpty(),
-                "negative control: TokenEndpointClient.deserialize is guarded only by a broad"
+                "de.cuioss.sheriff.token.client.flow.OAuthErrorReader#deserialize").isEmpty(),
+                "negative control: OAuthErrorReader.deserialize is guarded only by a broad"
                         + " catch (RuntimeException), which must not count as coverage");
     }
 

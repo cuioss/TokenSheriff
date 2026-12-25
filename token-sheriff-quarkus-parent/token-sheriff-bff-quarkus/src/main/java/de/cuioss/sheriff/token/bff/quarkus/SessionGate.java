@@ -27,7 +27,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.stream.Stream;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
  * Admits a request by its session ({@code BFF-5}, {@code BFF-10}): the framework-free half of the identity
@@ -71,15 +73,26 @@ final class SessionGate {
 
     private static final CuiLogger LOGGER = new CuiLogger(SessionGate.class);
 
-    private static final int REFRESH_LOCKS = 64;
-
     private final ServerSessionCookieBinding sessions;
     private final Refresh refresh;
     private final SessionSideTable sideTable;
     private final boolean augmented;
 
-    /** Striped by the session's reference: a fixed number, whatever the number of sessions. */
-    private final Object[] refreshLocks = Stream.generate(Object::new).limit(REFRESH_LOCKS).toArray();
+    /**
+     * The sessions a request is deciding about a refresh for, by reference; completed and removed when it has
+     * decided. An entry exists only while such a request runs, and it belongs to one session: a token request
+     * that takes long holds up no other session.
+     */
+    private final ConcurrentMap<Long, Decision> deciding = new ConcurrentHashMap<>();
+
+    /**
+     * What a request decides about a refresh.
+     *
+     * @param handle the handle of the request
+     * @param gone   completed with whether that handle turned out to name no session any more
+     */
+    private record Decision(SessionHandle handle, CompletableFuture<Boolean> gone) {
+    }
 
     /**
      * @param sessions  the cookie-level seam of the session module
@@ -108,24 +121,55 @@ final class SessionGate {
             return Admission.NO_SESSION;
         }
         long reference = resolved.get().sessionReference();
-        // One request of a session at a time decides about a refresh: a second one waits, and then finds the
-        // instant the first one recorded, so that overlapping requests send one token request, not one each.
-        synchronized (refreshLocks[Math.floorMod(Long.hashCode(reference), refreshLocks.length)]) {
-            if (sideTable.mayRefresh(reference)) {
-                return admittedAfterRefresh(cookieHeader, handle.get(), reference);
-            }
+        // A running refresh is waited for whatever the clock says about the interval since the last one.
+        if (!deciding.containsKey(reference) && !sideTable.mayRefresh(reference)) {
+            return admitted(cookieHeader, reference);
         }
-        return admitted(cookieHeader, reference);
+        // One request of a session at a time decides about a refresh: a second one waits for it and goes on
+        // with what it did, so that overlapping requests send one token request, not one each. When the
+        // handle of the first names no session any more, the cookie of a second one with the same handle is
+        // cleared as well.
+        Decision mine = new Decision(handle.get(), new CompletableFuture<>());
+        Decision other = deciding.putIfAbsent(reference, mine);
+        if (other != null) {
+            boolean otherIsGone = other.gone().join();
+            if (!other.handle().equals(mine.handle())) {
+                // A step-up replaced one of the two handles. What was found for the other one says nothing
+                // about this request's grant, which can be due itself: decided from the start. A token
+                // request the other one sent counts, by the instant the side table keeps. A handle that is
+                // replaced already does not come this far, so only requests under way at the step-up repeat it.
+                return admit(cookieHeader);
+            }
+            return otherIsGone ? sessionGone() : admitted(cookieHeader, reference);
+        }
+        boolean gone = false;
+        try {
+            // Asked again: another request may have refreshed and left since the first answer.
+            if (!sideTable.mayRefresh(reference)) {
+                return admitted(cookieHeader, reference);
+            }
+            SessionRefreshOutcome outcome = refreshed(handle.get());
+            gone = outcome == SessionRefreshOutcome.GONE;
+            return admittedAfterRefresh(cookieHeader, outcome, reference);
+        } finally {
+            deciding.remove(reference, mine);
+            mine.gone().complete(gone);
+        }
+    }
+
+    /** A request of a session that is gone, whose cookie is cleared. */
+    private Admission sessionGone() {
+        return new Admission(null, Map.of(), sessions.clearingSetCookieHeaders());
     }
 
     /**
-     * Asks for the refresh. The instant is kept when a token request was sent, answered or refused; the
+     * Goes on after the refresh was asked for. The instant is kept when a token request was sent, answered or refused; the
      * side table records none for a session whose end was announced meanwhile.
      */
-    private Admission admittedAfterRefresh(@Nullable String cookieHeader, SessionHandle handle, long reference) {
-        SessionRefreshOutcome outcome = refreshed(handle);
+    private Admission admittedAfterRefresh(@Nullable String cookieHeader, @Nullable SessionRefreshOutcome outcome,
+            long reference) {
         if (outcome == SessionRefreshOutcome.GONE) {
-            return new Admission(null, Map.of(), sessions.clearingSetCookieHeaders());
+            return sessionGone();
         }
         if (outcome == SessionRefreshOutcome.HANDLE_RETIRED) {
             return Admission.NO_SESSION;

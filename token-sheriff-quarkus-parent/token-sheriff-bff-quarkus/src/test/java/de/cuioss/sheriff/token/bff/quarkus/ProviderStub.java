@@ -49,6 +49,9 @@ final class ProviderStub implements AutoCloseable {
     /** The {@code DPoP} header of every pushed authorization request that carried one. */
     final List<String> dpopProofs = new CopyOnWriteArrayList<>();
 
+    /** The RFC 6749 error code the PAR endpoint refuses every request with as {@code 401}; {@code null} to accept. */
+    volatile @Nullable String pushedError;
+
     /** The status the token endpoint refuses every request with. */
     volatile int tokenStatus = 400;
 
@@ -85,6 +88,11 @@ final class ProviderStub implements AutoCloseable {
             String proof = exchange.getRequestHeaders().getFirst("DPoP");
             if (proof != null) {
                 dpopProofs.add(proof);
+            }
+            String refusal = pushedError;
+            if (refusal != null) {
+                respond(exchange, 401, "{\"error\":\"" + refusal + "\"}");
+                return;
             }
             respond(exchange, 201, "{\"request_uri\":\"" + REQUEST_URI + "\",\"expires_in\":60}");
         });

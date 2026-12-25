@@ -67,6 +67,7 @@ public class ParClient {
     private final DslJson<Object> dslJson;
     private final int maxContentSize;
     private final BackChannelHttp backChannel;
+    private final OAuthErrorReader errorReader;
 
     /**
      * @param configuration the client configuration carrying the TLS policy; must not be {@code null}
@@ -78,6 +79,7 @@ public class ParClient {
         this.maxContentSize = parserConfig.getMaxPayloadSize();
         this.backChannel = new BackChannelHttp(configuration, maxContentSize,
                 BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        this.errorReader = new OAuthErrorReader("PAR endpoint", dslJson, maxContentSize);
     }
 
     /**
@@ -93,7 +95,9 @@ public class ParClient {
      * @throws TransportException if the request fails, the response is not successful, its
      *         {@code Content-Type} lines do not all carry {@code application/json} (parameters such as
      *         {@code charset} allowed), the body cannot be parsed, or the response omits the
-     *         {@code request_uri}
+     *         {@code request_uri}; the {@link ClientAuthenticationFailedException} subtype when the
+     *         authorization server refused the client's own authentication, and the
+     *         {@link InvalidTargetException} subtype when it refused a requested resource indicator
      */
     public ParResponse pushAuthorizationRequest(String parEndpoint,
             Map<String, String> authorizationParameters,
@@ -145,8 +149,7 @@ public class ParClient {
         try {
             HttpResponse<String> response = backChannel.send(client, requestBuilder.build(), FAILURE_CONTEXT);
             if (!HttpStatusFamily.isSuccess(response.statusCode())) {
-                throw new TransportException(
-                        "PAR endpoint returned unexpected HTTP status " + response.statusCode());
+                throw unsuccessfulResponseFailure(response);
             }
             if (!JsonResponseMediaType.isJson(response.headers())) {
                 throw new TransportException("PAR endpoint response Content-Type is not application/json");
@@ -159,6 +162,21 @@ public class ParClient {
             Thread.currentThread().interrupt();
             throw new TransportException("PAR request interrupted", e);
         }
+    }
+
+    /**
+     * Classifies a non-success answer. Only the two refusals that tell the caller what to correct get a type
+     * of their own: the client's authentication and a resource indicator. A PAR request presents no grant, so
+     * the token endpoint's other codes have no meaning here.
+     */
+    private TransportException unsuccessfulResponseFailure(HttpResponse<String> response) {
+        if (errorReader.clientAuthenticationFailed(response)) {
+            return errorReader.clientAuthenticationRefusal(response);
+        }
+        if (errorReader.targetRefused(response)) {
+            return errorReader.targetRefusal(response);
+        }
+        return new TransportException("PAR endpoint returned unexpected HTTP status " + response.statusCode());
     }
 
     // java:S2589 — body is non-null by every current caller/handler wiring, but the guard is kept
@@ -184,7 +202,7 @@ public class ParClient {
             // The catch also covers an ArrayIndexOutOfBoundsException, which is outside the library's
             // declared IOException contract. A body truncated inside a string escape is reported as a
             // ParsingException (an IOException). Both take the same TransportException, as in
-            // TokenEndpointClient.deserialize.
+            // OAuthErrorReader.deserialize.
             // The parse-error message can echo an AS-controlled JSON fragment; sanitize it (CWE-117)
             // before it reaches the log appender or the exception message.
             String sanitizedError = LogSanitizer.sanitize(e.getMessage());

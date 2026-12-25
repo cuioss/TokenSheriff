@@ -18,7 +18,7 @@ package de.cuioss.sheriff.token.bff.quarkus;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings;
 import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
-import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
+import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.DiscoveryResolver;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
@@ -30,6 +30,7 @@ import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
 import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.pending.PendingAuthorizationStore;
+import de.cuioss.sheriff.token.client.quarkus.TokenSheriffClientProducer;
 import de.cuioss.sheriff.token.client.quarkus.config.ClientConfigMapper;
 import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
@@ -119,9 +120,7 @@ final class ProducedBff {
         TokenValidationBridge tokenBridge = bridges.accessToken().apply(tokenValidator);
         TokenSheriffBffProducer.Exchange exchange = producer.exchange(tokenEndpointClient, tokenBridge, idTokenBridge,
                 new IssValidator());
-        // The client extension's own authentication bean: a shared secret, as its producer builds it.
-        ClientAuthentication sharedSecret = new ClientSecretBasicAuth(client.getClientId(),
-                client.getClientSecret() == null ? "unused" : client.getClientSecret());
+        ClientAuthentication sharedSecret = clientExtensionAuthentication(config, client);
         flow = producer.engineFlow(settings, client, exchange, new FixedInstance<>(sharedSecret));
         RevocationClient revocation = new RevocationClient(client);
         ClientEngine.Logout logout = producer.engineLogout(settings, client, sessionBinding, sessions, revocation);
@@ -131,12 +130,36 @@ final class ProducedBff {
                 producer.stores(pendingLogins, sessions, sessionInfo), tokenValidator,
                 producer.hooks(settings, sessions, csrfTokens, producer.returnAddressPolicy(), new FixedInstance<>(),
                         sideTable));
-        RefreshFlow refreshFlow = new RefreshFlow(client, tokenEndpointClient, tokenBridge, sharedSecret);
+        RefreshFlow refreshFlow = new RefreshFlow(client, tokenEndpointClient, tokenBridge,
+                flow.clientAuthentication());
         coordinators = metadata -> new SessionRefreshCoordinator(sessionBinding, metadata, refreshFlow, revocation,
-                idTokenBridge, sharedSecret);
+                idTokenBridge, flow.clientAuthentication());
         gate = producer.sessionGate(sessions, producer.sessionRefresher(discovery, sessionBinding,
-                        refreshFlow, exchange, flow, revocation),
+                        client, exchange, flow, revocation),
                 sideTable, new FixedInstance<>());
+    }
+
+    /**
+     * The authentication bean of the client extension, as a container hands it out: a proxy, whose producer
+     * runs at the first use and refuses every method but a shared secret.
+     */
+    private static ClientAuthentication clientExtensionAuthentication(Config config, ClientConfiguration client) {
+        return new ClientAuthentication() {
+
+            private ClientAuthentication produced() {
+                return new TokenSheriffClientProducer(config).clientAuthentication(client);
+            }
+
+            @Override
+            public ClientAuthMethod method() {
+                return produced().method();
+            }
+
+            @Override
+            public void decorate(Map<String, String> formParameters, Map<String, String> requestHeaders) {
+                produced().decorate(formParameters, requestHeaders);
+            }
+        };
     }
 
     /**

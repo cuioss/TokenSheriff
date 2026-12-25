@@ -186,24 +186,10 @@ class BffRoutesLoginTest {
     }
 
     @Test
-    @DisplayName("does not warn about a forwarding header the server honours")
-    void shouldNotWarnAboutHonouredForwardingHeader() throws Exception {
-        BffFixture fixture = new BffFixture();
-        Router router = Router.router(vertx);
-        new BffRoutes(fixture.settings, fixture.endpoints, true).register(router);
-        server = vertx.createHttpServer().requestHandler(router).listen(0, "127.0.0.1")
-                .toCompletionStage().toCompletableFuture().get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
-
-        assertEquals(302, send(request("/auth/login").header("X-Forwarded-For", "203.0.113.9")).statusCode());
-
-        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "TokenSheriffBff-107:");
-    }
-
-    @Test
     @DisplayName("answers 500 with a problem body, and nothing of the session, when a contributor of the view fails")
     void shouldAnswer500WhenContributorFails() throws Exception {
         BffFixture fixture = new BffFixture(Map.of(), sessions -> sessions, null,
-                new BffFixture.Application(ReturnAddresses::checked, List.of(), List.of(_ -> {
+                new BffFixture.Application(BffFixture.SAME_ORIGIN_PATHS, List.of(), List.of(_ -> {
                     throw new IllegalStateException("contributor failed for " + BffFixture.SUBJECT);
                 })));
         serve(fixture);

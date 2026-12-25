@@ -47,7 +47,8 @@ public interface SessionAugmentor {
     /**
      * @param sessionRecord the identity the login established, never {@code null}
      * @return the values to keep with the session, by name; never {@code null}, possibly empty. The map is
-     *         copied; it holds no {@code null} name or value, and its values should be immutable
+     *         copied; a {@code null} map, name or value fails the login as an exception does, and its values
+     *         should be immutable
      */
     Map<String, Object> augment(SessionRecord sessionRecord);
 }

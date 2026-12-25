@@ -16,8 +16,11 @@
 package de.cuioss.sheriff.token.bff.quarkus;
 
 import de.cuioss.sheriff.token.bff.quarkus.config.BffConfigMapper;
+import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings;
 import de.cuioss.sheriff.token.session.ServerSessionCookieBinding;
+import io.quarkus.arc.lookup.LookupIfProperty;
+import io.quarkus.arc.properties.StringValueMatch;
 import io.quarkus.security.AuthenticationFailedException;
 import io.quarkus.security.identity.IdentityProviderManager;
 import io.quarkus.security.identity.SecurityIdentity;
@@ -31,15 +34,20 @@ import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import org.eclipse.microprofile.config.Config;
+import org.jspecify.annotations.Nullable;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
  * The identity filter of the extension ({@code BFF-5}): authenticates a request by its session cookie and
- * challenges one without a session. While the extension is switched off it authenticates nothing and sends
- * no challenge, so an application with the extension on its classpath behaves as without it.
+ * challenges one without a session. While the extension is switched off Quarkus does not find the bean, so an
+ * application with the extension on its classpath behaves as without it: Basic authentication, which Quarkus
+ * enables by itself only without another mechanism, stays enabled.
  *
  * <h2>Which requests it authenticates</h2>
  * Every request that carries a readable session cookie, except those to the extension's own paths. The
@@ -63,10 +71,16 @@ import java.util.Set;
  * identity provider, so it is told where to send the browser. The session-info endpoint is never
  * redirected. Nothing the request sent is echoed but its own address in the {@code return} parameter,
  * percent-encoded, which the login start checks by the {@link ReturnAddressPolicy}.
+ * <p>
+ * The answer is the same whichever way Quarkus asks for it: a path-based permission has this class send it, and
+ * a REST endpoint protected by annotation is given the status and the headers, with the document added by
+ * {@link BffChallengeFilter}.
  *
  * @since 1.0
  */
 @ApplicationScoped
+@LookupIfProperty(name = BffRuntimeConfig.ENABLED, stringValue = BffAuthenticationMechanism.TRUE_VALUES,
+        match = StringValueMatch.REGEX)
 public class BffAuthenticationMechanism implements HttpAuthenticationMechanism {
 
     private static final String GET = "GET";
@@ -75,7 +89,13 @@ public class BffAuthenticationMechanism implements HttpAuthenticationMechanism {
     private static final String ACCEPT = "Accept";
     private static final String TEXT_HTML = "text/html";
     private static final int FOUND = 302;
-    private static final int UNAUTHORIZED = 401;
+    private static final String REQUESTED_CHALLENGE = "token-sheriff.bff.challenge";
+
+    /**
+     * Every spelling of {@code true} the configuration accepts for {@code sheriff.bff.enabled}: the lookup
+     * condition compares text. White space around the value is accepted, as the configuration trims it.
+     */
+    static final String TRUE_VALUES = "(?iu)\\s*(?:true|1|yes|y|on|ja|j|si|sim|oui)\\s*";
 
     private final boolean enabled;
     private final Instance<BffSettings> settings;
@@ -105,8 +125,7 @@ public class BffAuthenticationMechanism implements HttpAuthenticationMechanism {
         SessionAuthenticationRequest request = new SessionAuthenticationRequest(cookieHeader);
         return identityProviderManager.authenticate(request)
                 .onItemOrFailure().transformToUni((identity, failure) -> {
-            request.setCookieHeaders().forEach(
-                    header -> context.response().headers().add(BffResponse.SET_COOKIE, header));
+            addCookies(context, request.setCookieHeaders());
             if (failure == null || failure instanceof AuthenticationFailedException) {
                 // Not admitted: the request goes on without an identity.
                 return Uni.createFrom().item(identity);
@@ -115,14 +134,40 @@ public class BffAuthenticationMechanism implements HttpAuthenticationMechanism {
         });
     }
 
+    /**
+     * Adds the cookies to the answer the application is about to make, and has no cache store it
+     * ({@code BFF-2}). The application sets its own {@code Cache-Control} after this, so the header is replaced
+     * when the answer's headers are written.
+     */
+    private static void addCookies(RoutingContext context, List<String> setCookieHeaders) {
+        if (setCookieHeaders.isEmpty()) {
+            return;
+        }
+        setCookieHeaders.forEach(header -> context.response().headers().add(BffResponse.SET_COOKIE, header));
+        context.addHeadersEndHandler(
+                _ -> context.response().headers().set(BffResponse.CACHE_CONTROL, BffResponse.NO_STORE));
+    }
+
     @Override
     public Uni<ChallengeData> getChallenge(RoutingContext context) {
         if (!enabled) {
             return Uni.createFrom().nullItem();
         }
-        return Uni.createFrom().item(isNavigation(context)
-                ? new ChallengeData(FOUND, BffResponse.LOCATION, loginAddress(context))
-                : new ChallengeData(UNAUTHORIZED));
+        BffResponse challenge = challenge(context);
+        context.put(REQUESTED_CHALLENGE, challenge);
+        Map<CharSequence, String> headers = new LinkedHashMap<>();
+        // Without the media type: it belongs to the body, which the caller does not get.
+        challenge.headers().stream().filter(header -> !BffResponse.CONTENT_TYPE.equals(header.name()))
+                .forEach(header -> headers.put(header.name(), header.value()));
+        return Uni.createFrom().item(new ChallengeData(challenge.status(), headers));
+    }
+
+    /**
+     * @param context the request's routing context
+     * @return the answer {@link #getChallenge} described to its caller, or {@code null} when it was not asked
+     */
+    static @Nullable BffResponse requestedChallenge(RoutingContext context) {
+        return context.get(REQUESTED_CHALLENGE);
     }
 
     @Override
@@ -130,12 +175,15 @@ public class BffAuthenticationMechanism implements HttpAuthenticationMechanism {
         if (!enabled) {
             return Uni.createFrom().item(false);
         }
-        BffResponse challenge = isNavigation(context)
+        BffRoutes.write(context, challenge(context));
+        return Uni.createFrom().item(true);
+    }
+
+    private BffResponse challenge(RoutingContext context) {
+        return isNavigation(context)
                 ? BffResponse.status(FOUND).header(BffProblem.REFERRER_POLICY, BffProblem.NO_REFERRER)
                 .header(BffResponse.LOCATION, loginAddress(context)).build()
                 : BffProblem.noSession(BffRoutes.mountPoint(context) + settings.get().paths().login()).build();
-        BffRoutes.write(context, challenge);
-        return Uni.createFrom().item(true);
     }
 
     @Override

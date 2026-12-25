@@ -105,12 +105,22 @@ concern a gateway only stay in API Sheriff.
 | xref:requirements.adoc#BFF-1[BFF-1], xref:../session/requirements.adoc#SESSION-4[SESSION-4]
 | `BffEndpointsCallbackTest`, `BffRoutesLoginTest`
 
+| [[T-BFF-FORCED-LOGIN]]T-BFF-FORCED-LOGIN
+| *A foreign page exchanges the user's session.* A page of another site navigates the browser to the login
+  start. While the identity provider has a single-sign-on session it answers without asking, and the login
+  that completes replaces the live session: a step-up is lost, or the session becomes that of another account.
+| A start another site caused (`Sec-Fetch-Site: cross-site` or `same-site`) starts no login in a browser with a
+  live session. With `SameSite=Strict`, where the start does not see the session, the login is marked and the
+  request that completes it keeps the live session.
+| xref:requirements.adoc#BFF-1[BFF-1]
+| `BffEndpointsLoginGuardTest`
+
 | [[T-BFF-OPEN-REDIRECT]]T-BFF-OPEN-REDIRECT
 | *Open redirect.* The `return` parameter of a login or a step-up, or the address a challenge builds
   from the request, sends the browser to a foreign site after the login.
 | The return address passes the return-address policy at the start and again at the end. The default
   allows a path of this origin only: no scheme, no `//` at its start, no backslash, no control character, at most 512
-  characters; everything else becomes `/`. The address a challenge names is the request's own path and
+  characters; everything else becomes the path the application is mounted under. The address a challenge names is the request's own path and
   query, percent-encoded, and passes the same policy at the login start.
 | xref:requirements.adoc#BFF-6[BFF-6], xref:requirements.adoc#BFF-5[BFF-5]
 | `BffEndpointsHooksTest`, `BffEndpointPartsTest`, `BffAuthenticationMechanismTest`
@@ -119,9 +129,10 @@ concern a gateway only stay in API Sheriff.
 | *Cookie theft or overwrite.* A script reads the session cookie, a sibling subdomain or a plain-HTTP
   response overwrites it, or a cache stores a response that sets it.
 | Every cookie is `__Host-`, `HttpOnly`, `Secure`, `Path=/` and has no `Domain`, so only this host can
-  set it and no script can read it. Every response of the extension is `Cache-Control: no-store`.
+  set it and no script can read it. Every response of the extension is `Cache-Control: no-store`, and so is an
+  answer of the application the extension adds a cookie to.
 | xref:requirements.adoc#BFF-2[BFF-2]
-| `BffMessagesTest`, `BffEndpointPartsTest`, `BffRoutesTest`
+| `BffMessagesTest`, `BffEndpointPartsTest`, `BffRoutesTest`, `BffAuthenticationMechanismTest`
 
 | [[T-BFF-CODE-LEAK]]T-BFF-CODE-LEAK
 | *The authorization code leaks from the URL.* With `response_mode=query` the code is part of the
@@ -153,11 +164,13 @@ concern a gateway only stay in API Sheriff.
 | *The edge floods the identity provider.* The identity provider states no `expires_in`, or cannot be
   reached, and every request of every session sends a token request.
 | At most one token request is sent per session in 30 seconds, whether it was answered or refused. Requests
-  of one session that overlap decide one after the other. The session-info path and requests refused
+  of one session that overlap send one, and the others wait for it. The session-info path and requests refused
   before their authentication send none. The refresh runs on a worker thread, so a slow
-  identity provider does not stall the event loop.
+  identity provider does not stall the event loop; it holds up requests of its own session only, and the
+  exchange ends at a deadline of twice the client's read timeout.
 | xref:requirements.adoc#BFF-10[BFF-10]
-| `SessionRefreshTest`, `SessionGateTest`, `SessionSideTableTest`, `BffIdentityProviderTest`
+| `SessionRefreshTest`, `SessionGateTest`, `SessionGateRaceTest`, `SessionSideTableTest`,
+  `BffIdentityProviderTest`, `BackChannelHttpBodyPhaseTest`
 
 | [[T-BFF-COOKIE-RACE]]T-BFF-COOKIE-RACE
 | *A late answer clears a newer cookie.* A request that still carries a handle a step-up has retired is
@@ -173,7 +186,7 @@ concern a gateway only stay in API Sheriff.
 | *A session is admitted without the values the application adds.* The application decides by a value
   an augmentor adds, such as a tenant, and a session reaches it without that value.
 | While an augmentor is present, a session without stored values is not admitted. A login whose
-  augmentor fails creates no session. An augmented value never replaces an identity value, and
+  augmentor fails or returns a `null` value creates no session. An augmented value never replaces an identity value, and
   one under the name of an identity value the session does not hold is left out.
 | xref:requirements.adoc#BFF-6[BFF-6], xref:requirements.adoc#BFF-5[BFF-5]
 | `SessionGateTest`, `BffEndpointsHooksTest`, `LoginAugmentationTest`, `BffIdentityProviderTest`
@@ -182,21 +195,24 @@ concern a gateway only stay in API Sheriff.
 | *Pending logins exhaust the store.* An attacker starts logins without completing them until no user
   can start one. This is API Sheriff's threat BFF&#8209;20.
 | The pending-login store is bounded in total and per source, evicts a source's own oldest record first
-  and refuses only at saturation; the extension answers that with `503` and `Retry-After`. The store and
+  and refuses only at saturation; the extension answers that with `503` and `Retry-After`, and sends no
+  pushed authorization request for a login that was refused. The store and
   its bounds are the client engine's
   (xref:../client/threat-model.adoc[client threat model]).
-| xref:requirements.adoc#BFF-7[BFF-7], xref:../client/requirements.adoc#CLIENT-37[CLIENT-37]
-| `BffEndpointsLoginStartTest`
+| xref:requirements.adoc#BFF-7[BFF-7], xref:requirements.adoc#BFF-1[BFF-1],
+  xref:../client/requirements.adoc#CLIENT-37[CLIENT-37]
+| `BffEndpointsLoginStartTest`, `BffEndpointsLoginGuardTest`
 
 | [[T-BFF-SOURCE-SPOOF]]T-BFF-SOURCE-SPOOF
 | *A forged forwarding header defeats the per-source bound.* A client sends `X-Forwarded-For` with a new
   value for every login start, so each counts as another source.
 | The source key is the address of the connection as the server reports it. A forwarding header never
   becomes the key by the extension's doing; only the server's proxy settings decide whom to trust. A
-  login start that carries such a header while the server does not honour it is logged at `WARN`, once
+  login start whose header names another client than the connection, and that the server did not apply because
+  forwarding is off or the proxy is not trusted, is logged at `WARN`, once
   and without the header's value, because behind a proxy every login then counts against one source.
 | xref:requirements.adoc#BFF-8[BFF-8]
-| `BffRoutesLoginTest`
+| `BffRoutesLoginTest`, `BffRoutesUpstreamTest`, `BffTrustedProxyBootTest`, `BffUntrustedProxyBootTest`
 
 | [[T-BFF-BODY-FLOOD]]T-BFF-BODY-FLOOD
 | *An oversized body.* The back-channel logout receiver reads its body itself and is reachable without a
@@ -230,6 +246,10 @@ concern a gateway only stay in API Sheriff.
   origin or is marked same-origin. A client that sends neither on an unsafe request — a browser from
   before `Sec-Fetch-Site` that also omits `Origin`, or a script outside a browser that sends the session
   cookie — gets `403`. That is the intended direction of the failure.
+* *A login start of another site is recognised by `Sec-Fetch-Site` only.* In a browser that does not send that
+  header, a page of another site can still make a login replace the live session while the identity provider
+  has a single-sign-on session. The new session is one the identity provider issued to the same browser; the page
+  learns nothing of it.
 * *A trusted origin is trusted fully.* A page of an origin in `sheriff.bff.csrf.trusted-origins` can
   send any unsafe request with the user's session. A cross-site scripting defect in the application's own
   origin defeats the check altogether, with or without the token.
@@ -272,6 +292,10 @@ concern a gateway only stay in API Sheriff.
   against the proxy's address, so one client can use up the source's share and other users' oldest
   pending logins are evicted. The warning of xref:#T-BFF-SOURCE-SPOOF[T-BFF-SOURCE-SPOOF] names the
   condition; the remedy is the server's proxy configuration.
+* *A failed pushed request can cost an older pending login.* A login start takes its place in the pending-login store
+  before the pushed authorization request is sent, so that a refused start costs the identity provider nothing. A
+  source at its bound gives up its own oldest pending login for that place, and does not get it back when the
+  push then fails. That user starts the login again.
 * *What the extension keeps per session is lost with the process.* That is true of the sessions too, so
   no session survives whose values are missing. A new coordinator after a change of the identity
   provider's metadata forgets a running back-off, which costs at most one more token request per session.

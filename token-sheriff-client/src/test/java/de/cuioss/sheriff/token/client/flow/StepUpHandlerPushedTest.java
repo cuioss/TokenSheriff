@@ -136,7 +136,8 @@ class StepUpHandlerPushedTest {
     void shouldPushChallengeAndContext(URIBuilder uriBuilder, MockWebServer server) throws Exception {
         var configuration = config();
 
-        var request = handler.initiatePushed(configuration, metadata(uriBuilder), challenge(), auth(configuration),
+        var request = handler.initiatePushed(configuration, metadata(uriBuilder), challenge(), new ParClient(configuration),
+                auth(configuration),
                 AuthorizationRequestOptions.DEFAULTS);
 
         RecordedRequest recorded = server.takeRequest();
@@ -161,7 +162,8 @@ class StepUpHandlerPushedTest {
         var resources = List.of("https://api-a.example.com", "https://api-b.example.com");
         var options = AuthorizationRequestOptions.builder().resources(resources).build();
 
-        var request = handler.initiatePushed(configuration, metadata(uriBuilder), challenge(), auth(configuration),
+        var request = handler.initiatePushed(configuration, metadata(uriBuilder), challenge(), new ParClient(configuration),
+                auth(configuration),
                 options);
 
         var pushed = ResourceIndicatorWireFormatTest.formPairs(server.takeRequest());
@@ -178,7 +180,8 @@ class StepUpHandlerPushedTest {
         var configuration = config();
         var options = AuthorizationRequestOptions.builder().prompt(Prompt.LOGIN).build();
 
-        var request = handler.initiatePushed(configuration, metadata(uriBuilder), challenge(), auth(configuration),
+        var request = handler.initiatePushed(configuration, metadata(uriBuilder), challenge(), new ParClient(configuration),
+                auth(configuration),
                 options);
 
         assertAll("front-channel redirect",
@@ -194,16 +197,35 @@ class StepUpHandlerPushedTest {
     }
 
     @Test
+    @DisplayName("Should push every step-up of one client over the same connection")
+    void shouldReuseConnection(URIBuilder uriBuilder, MockWebServer server) throws Exception {
+        var configuration = config();
+        var metadata = metadata(uriBuilder);
+        var clientAuthentication = auth(configuration);
+        var parClient = new ParClient(configuration);
+
+        for (int i = 0; i < 3; i++) {
+            handler.initiatePushed(configuration, metadata, challenge(), parClient, clientAuthentication,
+                    AuthorizationRequestOptions.DEFAULTS);
+        }
+
+        int connection = server.takeRequest().getConnectionIndex();
+        assertEquals(connection, server.takeRequest().getConnectionIndex());
+        assertEquals(connection, server.takeRequest().getConnectionIndex());
+    }
+
+    @Test
     @DisplayName("Should return a fresh context carrying the challenge constraints")
     void shouldReturnFreshContextWithConstraints(URIBuilder uriBuilder) {
         var configuration = config();
         var metadata = metadata(uriBuilder);
         var clientAuthentication = auth(configuration);
+        var parClient = new ParClient(configuration);
         var challenge = challenge();
 
-        var first = handler.initiatePushed(configuration, metadata, challenge, clientAuthentication,
+        var first = handler.initiatePushed(configuration, metadata, challenge, parClient, clientAuthentication,
                 AuthorizationRequestOptions.DEFAULTS);
-        var second = handler.initiatePushed(configuration, metadata, challenge, clientAuthentication,
+        var second = handler.initiatePushed(configuration, metadata, challenge, parClient, clientAuthentication,
                 AuthorizationRequestOptions.DEFAULTS);
 
         assertAll("fresh step-up context",
@@ -229,9 +251,10 @@ class StepUpHandlerPushedTest {
         metadata.codeChallengeMethodsSupported = List.of("S256");
         var challenge = challenge();
         var clientAuthentication = auth(configuration);
+        var parClient = new ParClient(configuration);
 
         var thrown = assertThrows(PushedAuthorizationEndpointMissingException.class,
-                () -> handler.initiatePushed(configuration, metadata, challenge, clientAuthentication,
+                () -> handler.initiatePushed(configuration, metadata, challenge, parClient, clientAuthentication,
                         AuthorizationRequestOptions.DEFAULTS));
 
         assertAll("no PAR endpoint",
@@ -249,9 +272,10 @@ class StepUpHandlerPushedTest {
         var metadata = metadata(uriBuilder);
         var challenge = challenge();
         var clientAuthentication = auth(configuration);
+        var parClient = new ParClient(configuration);
 
         assertThrows(IllegalArgumentException.class,
-                () -> handler.initiatePushed(configuration, metadata, challenge, clientAuthentication,
+                () -> handler.initiatePushed(configuration, metadata, challenge, parClient, clientAuthentication,
                         AuthorizationRequestOptions.DEFAULTS));
         assertEquals(0, server.getRequestCount(), "nothing was pushed");
     }
@@ -263,21 +287,25 @@ class StepUpHandlerPushedTest {
         var metadata = metadata(uriBuilder);
         var challenge = challenge();
         var clientAuthentication = auth(configuration);
+        var parClient = new ParClient(configuration);
         var options = AuthorizationRequestOptions.DEFAULTS;
 
         assertAll("null guards",
                 () -> assertThrows(NullPointerException.class,
-                        () -> handler.initiatePushed(null, metadata, challenge, clientAuthentication, options)),
+                        () -> handler.initiatePushed(null, metadata, challenge, parClient, clientAuthentication, options)),
                 () -> assertThrows(NullPointerException.class,
-                        () -> handler.initiatePushed(configuration, null, challenge, clientAuthentication,
+                        () -> handler.initiatePushed(configuration, null, challenge, parClient, clientAuthentication,
                                 options)),
                 () -> assertThrows(NullPointerException.class,
-                        () -> handler.initiatePushed(configuration, metadata, null, clientAuthentication,
+                        () -> handler.initiatePushed(configuration, metadata, null, parClient, clientAuthentication,
                                 options)),
                 () -> assertThrows(NullPointerException.class,
-                        () -> handler.initiatePushed(configuration, metadata, challenge, null, options)),
+                        () -> handler.initiatePushed(configuration, metadata, challenge, parClient, null, options)),
                 () -> assertThrows(NullPointerException.class,
-                        () -> handler.initiatePushed(configuration, metadata, challenge, clientAuthentication,
+                        () -> handler.initiatePushed(configuration, metadata, challenge, null, clientAuthentication,
+                                options)),
+                () -> assertThrows(NullPointerException.class,
+                        () -> handler.initiatePushed(configuration, metadata, challenge, parClient, clientAuthentication,
                                 null)),
                 () -> assertEquals(0, moduleDispatcher.getCallCount(), "nothing was pushed"));
     }

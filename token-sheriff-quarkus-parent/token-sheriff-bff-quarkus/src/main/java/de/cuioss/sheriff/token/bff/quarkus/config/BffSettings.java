@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -94,9 +95,11 @@ SessionInfoClaimFilter sessionInfoClaims, Csrf csrf) {
      *
      * @param root        the path the login, callback, logout and step-up endpoints live under
      * @param sessionInfo the path of the session-info endpoint
+     * @param servesStepUp whether the step-up is switched on, so that its two paths are served
+     * @param servesBackChannelLogout whether the back-channel logout is switched on, so that its path is served
      * @since 1.0
      */
-    public record Paths(String root, String sessionInfo) {
+    public record Paths(String root, String sessionInfo, boolean servesStepUp, boolean servesBackChannelLogout) {
 
         /**
          * @return the paths under {@link #root}: every endpoint the extension can register but the
@@ -108,25 +111,55 @@ SessionInfoClaimFilter sessionInfoClaims, Csrf csrf) {
         }
 
         /**
+         * @return the paths the extension serves in this configuration: the session-info endpoint and the
+         *         {@link #flowEndpoints} without those of a feature that is switched off, which are the
+         *         application's
+         */
+        public List<String> served() {
+            List<String> served = new ArrayList<>(servedForGet());
+            served.addAll(servedForEveryMethod());
+            return List.copyOf(served);
+        }
+
+        /** @return those of the {@link #served served} paths the extension answers for {@code GET} only */
+        public List<String> servedForGet() {
+            return servesStepUp
+                    ? List.of(login(), loginReturn(), callback(), sessionInfo, stepUp(), stepUpReturn())
+                    : List.of(login(), loginReturn(), callback(), sessionInfo);
+        }
+
+        /**
+         * @return those of the {@link #served served} paths whose endpoint answers every method, and refuses all
+         *         but {@code POST}
+         */
+        public List<String> servedForEveryMethod() {
+            return servesBackChannelLogout ? List.of(logout(), backChannelLogout()) : List.of(logout());
+        }
+
+        /**
          * @param path a request's path, relative to where the application's routes are mounted
-         * @return whether the path is one of the extension's own: a flow endpoint or the session-info
-         *         endpoint, with or without a slash at its end, as the router matches them. The identity
-         *         filter leaves these alone
+         * @return whether the path is one the extension {@link #served serves}, with or without a slash at its
+         *         end, as the router matches them. The identity filter leaves these alone
          */
         public boolean isOwn(String path) {
-            String exact = path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
-            return sessionInfo.equals(exact) || flowEndpoints().contains(exact);
+            return served().contains(withoutTrailingSlash(path));
+        }
+
+        private static String withoutTrailingSlash(String path) {
+            return path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
         }
 
         /**
          * @param path a request's path, relative to where the application's routes are mounted
          * @return whether the endpoint at the path decides about an unsafe request itself: the logout, which
          *         runs the anti-CSRF check on every request, and the check's two exceptions, the
-         *         authorization callback and the back-channel logout receiver ({@code BFF-4})
+         *         authorization callback and the back-channel logout receiver ({@code BFF-4}). While the
+         *         back-channel logout is switched off its path is the application's, and checked
          */
         public boolean checksCrossSiteItself(String path) {
-            String exact = path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
-            return logout().equals(exact) || callback().equals(exact) || backChannelLogout().equals(exact);
+            String exact = withoutTrailingSlash(path);
+            return logout().equals(exact) || callback().equals(exact)
+                    || servesBackChannelLogout && backChannelLogout().equals(exact);
         }
 
         /** @return the path a login starts at */
