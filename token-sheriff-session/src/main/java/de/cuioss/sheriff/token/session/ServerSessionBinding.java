@@ -343,10 +343,10 @@ public final class ServerSessionBinding implements SessionBinding {
         // removed the session meanwhile clears them once it takes the lock.
         return tokenCustody.underSessionLock(sessionId, () -> sessionStore.reissue(sessionId, basis.sessionRecord(),
                 basis.handleGeneration(), replacement, newHandle, clock.instant()).map(entry -> {
-                    Optional<StoredToken> replaced = tokens == null ? Optional.empty()
-                            : storeOrEnd(sessionId, newHandle, tokens);
-                    return new Reissued(newHandle, snapshot(entry), replaced.orElse(null));
-                }));
+            Optional<StoredToken> replaced = tokens == null ? Optional.empty()
+                    : storeOrEnd(sessionId, newHandle, tokens);
+            return new Reissued(newHandle, snapshot(entry), replaced.orElse(null));
+        }));
     }
 
     /**
