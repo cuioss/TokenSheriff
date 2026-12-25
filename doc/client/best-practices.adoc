@@ -144,9 +144,11 @@ record that boundary.
 == Using the published seams
 
 What an application, a gateway or a session layer owes when it calls the engine's seams itself. The
-session module `token-sheriff-session` and the BFF extension `token-sheriff-bff-quarkus` do all of this
-already, except for one decision that stays with the application: which action needs a step-up, how strong or how
-recent the authentication has to be, and whether the session meets that, also after the step-up. The extension runs
+BFF extension `token-sheriff-bff-quarkus` does this already for the logins and sessions it serves, and the session
+module `token-sheriff-session` the part that concerns a session. Reading a `WWW-Authenticate` challenge of another
+server and publishing a key stay with the application, and so does one decision: which action
+needs a step-up, how strong or how recent the authentication has to be, and whether the session meets that, also
+after the step-up. The extension runs
 the step-up and does not check your action
 (xref:../bff/integrator-guide.adoc#_step_up[guide]). The requirements left out,
 `CLIENT-28` to `CLIENT-30`, ask nothing of an integrator.
@@ -198,8 +200,11 @@ the step-up and does not check your action
 | xref:requirements.adoc#CLIENT-36[CLIENT-36] / xref:threat-model.adoc#T-PARAM-INTEGRITY[T-PARAM-INTEGRITY]
 
 | *Keep started logins in a `PendingAuthorizationStore`.* Bind each to a value in a cookie of the browser
-  that started it, `SameSite=Lax` for `response_mode=query` and `SameSite=None; Secure` for `form_post`.
-  Use the client's address as the source key, taken from a proxy you trust. Give the place back with
+  that started it, `SameSite=Lax` for `response_mode=query`, and `SameSite=None; Secure` for a
+  `form_post` callback that takes the login itself. When that callback only hands its parameters on through a page of
+  your own origin, `Lax` is enough.
+  Take that value from a `SecureRandom`. Use the client's address, for IPv6 its `/64` prefix, as the source key, taken
+  from a proxy you trust. Give the place back with
   `release` when the start fails, and answer a saturated store with a refusal the user sees.
 | https://www.rfc-editor.org/rfc/rfc9700#section-4.7[RFC 9700 §4.7]
 | xref:requirements.adoc#CLIENT-37[CLIENT-37] / xref:threat-model.adoc#T-LOGIN-CSRF[T-LOGIN-CSRF], xref:threat-model.adoc#T-PENDING-EXHAUSTION[T-PENDING-EXHAUSTION]

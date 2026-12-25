@@ -76,7 +76,8 @@ the application at this address and trust its certificate. Ask for the session i
 
 |Post-logout redirect URI
 |A public page of the application, for example `\https://app.example.com/signed-out`
-|Only when the browser shall return after a logout. Also the value of
+|Needed for a logout that also ends the browser's session at the identity provider. Without it the extension builds no
+end-session address, and the next login may pass without credentials. Also the value of
 `sheriff.bff.logout.post-logout-redirect-uri`.
 
 |Client authentication
@@ -270,6 +271,16 @@ sheriff.client.back-channel-origin=https://keycloak:8443
 sheriff.client.allowed-egress-hosts=keycloak
 ----
 
+The two keys apply to the calls of the client. The entry of the issuer loads the signing keys itself, so point it at the
+internal address as well, with `jwks.http.url` in place of `jwks.http.well-known-url`. The `issuer-identifier` stays the
+public one. For the realm `main` of a Keycloak:
+
+[source,properties]
+----
+sheriff.token.issuers.main.jwks.http.url=https://keycloak:8443/realms/main/protocol/openid-connect/certs
+sheriff.token.issuers.main.jwks.http.allowed-egress-hosts=keycloak
+----
+
 List a host under `allowed-egress-hosts` only when you know why its address is a private one.
 
 === Behind a reverse proxy
@@ -331,6 +342,11 @@ are open for the methods the extension answers, which is `GET` except for the tw
 method on them needs an identity, which the extension never gives there, so serve nothing of your own there. A
 permission you set on one of these exact paths applies as well; one with `methods` replaces the extension's for these
 methods.
+
+An endpoint that takes bearer tokens needs a permission of its own with the policy `permit` when a wider one asks for
+`authenticated`. `@BearerAuth` and `@BearerToken` check the token, but give the request no identity of Quarkus, so the
+permission would refuse it first. Every method on such a path then needs the token check or an annotation of its own:
+the permission no longer protects it.
 
 A REST endpoint can be protected by an annotation (`@Authenticated`, `@RolesAllowed`) instead of a permission. The
 answer without a session is the same, on RESTEasy Classic and on Quarkus REST.
@@ -419,9 +435,9 @@ provider and brings the browser back to your public page.
 |The body is `{"redirect": "<end-session address>"}`. The session has ended, the cookie is cleared.
 
 |`204`
-|No body: there is no address to go to. No post-logout redirect URI is configured, the identity provider
-announces no end-session endpoint or its metadata could not be read, or the request carried no live session or
-one without an ID token. The cookie is cleared.
+|No body: there is no address to go to, and the browser's session at the identity provider may live on. No post-logout
+redirect URI is configured, the identity provider announces no end-session endpoint or its metadata could not be read,
+or the request carried no live session or one without an ID token. The cookie is cleared.
 
 |`403`
 |The anti-CSRF check refused the request. The session and the cookie are untouched.
@@ -554,7 +570,8 @@ reach the action with an old session.
 
 `StepUpChallenge(acrValues, maxAge)` names what is asked for: authentication contexts, a maximum age in
 seconds, or both. The second argument of `stepUpAddress` is the pending action, the address the browser
-returns to.
+returns to. It passes the `ReturnAddressPolicy` at the start and on the return, and one the policy refuses is replaced
+by the address the policy answers.
 
 The front end then navigates to the address it was given, `GET /auth/step-up?…`. The start must be a
 same-origin navigation (`Sec-Fetch-Site: same-origin`); anything else is answered `403`. After the user
@@ -827,53 +844,112 @@ An application on another stack uses it directly and writes the edge itself.
   xref:../../token-sheriff-session/README.adoc[README] shows the lines.
 . *ID-token check.* Give the flows `new IdTokenValidationBridge(tokenValidator, clientConfiguration)`. The
   constructor with the validator alone does not check that an ID token was issued to your client.
+. *Shared objects.* Build the session binding, the pending-login store, `SessionStepUp`, `SessionRefreshCoordinator`,
+  `LogoutTokenValidator` and one `CachingDiscoveryResolver` for the provider metadata once and share them: they keep
+  state between requests. A `LogoutTokenValidator` per request, for example, would accept a replayed logout token.
+  Replace the coordinator only when the content of the metadata changes.
+. *Return of the browser.* Decide first how the browser comes back, because a login ends the session it replaces, and
+  a step-up finds its session, *only when the request carries the session cookie*.
+** With `ResponseMode.QUERY` in the `AuthorizationRequestOptions` the callback is a `GET`, and a session cookie with
+   `SameSite=Lax` is on it. This is what the extension does. The code is part of the address: never render a page at
+   that address that stays, log no query, and send `Referrer-Policy: no-referrer`.
+** With `form_post`, the engine's default, the callback is a cross-site `POST`, which carries neither a `Lax` nor a
+   `Strict` cookie. Answer it with a page of your own origin that hands the parameters on in a form `POST`, not in the
+   address, and complete the login or the step-up on that second request, at a path of its own. The page submits the
+   form with a script that its `Content-Security-Policy` admits by a nonce, and has a button for a browser that runs
+   none.
+** A session cookie with `SameSite=Strict` needs such a page with either mode.
+** The page repeats values anyone can send to your callback: escape each one for HTML, and send the page with a
+   restrictive `Content-Security-Policy` and `Cache-Control: no-store`.
 . *Login start.* Build the request with the engine's `AuthorizationCodeFlow` and keep its `FlowContext` in the
-  engine's `InMemoryPendingAuthorizationStore`: `put(sourceKey, binding, context)` answers a reference. The
-  source key is the client's address as a proxy you trust reports it. The binding is a random value. Send the
-  reference and the binding to the browser in a cookie that is `HttpOnly` and `Secure`, and `SameSite=None`: the
-  engine asks for `response_mode=form_post`, so the callback is a cross-site `POST`, which carries no cookie with another value.
-  With `ResponseMode.QUERY` in the `AuthorizationRequestOptions` the callback is a `GET` and `SameSite=Lax` is
-  enough, but the code is then part of the address, which logs and the browser's history keep. Call `release` when the
-  start fails after `put`, and answer `PendingAuthorizationStoreSaturatedException` with a `503`.
-. *Callback.* `take(reference, binding)` with the values of that cookie hands the context out once. Exchange the
-  code with it, build a `SessionRecord` from the validated ID token and a `StoredToken` from the tokens, and call
-  `bind`. Hand `AuthenticationResult.resources()` to the `StoredToken`, so that a refresh asks for the resources of
-  this login. Add the `Set-Cookie` headers `bind` returns to your response. An empty answer means that the session
-  has ended already: treat it as a refused login.
-. *Each request.* Read the handle with `handle(cookieHeader)` and call `SessionRefreshCoordinator.refreshIfDue`
-  with it. Without that call the access token expires and the groups never change. It answers at once when nothing
-  is due, throws the refusal of a refresh, and its outcome says when the cookie may be cleared: for `GONE`, never
-  for `HANDLE_RETIRED`. Then call `resolve` with the `Cookie` header.
+  engine's `InMemoryPendingAuthorizationStore`: `put(sourceKey, binding, context)` answers a reference. Call `release`
+  when the start fails after `put`, and answer `PendingAuthorizationStoreSaturatedException` with a `503`.
+** The source key is the client's address as a proxy you trust reports it, for IPv6 its `/64` prefix: with the full
+   address one client can fill the store.
+** The binding is a value from a `SecureRandom`. Send the reference, the binding and a digest of `context.state()` to
+   the browser in a cookie of its own, `HttpOnly`, `Secure` and `SameSite=Lax`, with the `__Host-` prefix, so that no
+   sibling host can plant it.
+** Check the return address before you keep it and again before you redirect to it, and allow only addresses of your own
+   application. The same holds for the pending action of a step-up: the modules pass both on unchecked.
+** A page of another site can start a login that the identity provider completes without the user, and so exchange the
+   session. When `Sec-Fetch-Site` is `cross-site` or `same-site` and the browser holds a live session, start no login
+   and redirect to the checked return address. A `Strict` session cookie is not on such a start: note in the login
+   cookie that another site caused it. When the request that completes such a login carries a live session, redeem no
+   code, do not call `bind`, and redirect to the return address.
+. *Callback.* Read the raw query or form body, with a limit on its size, with `CallbackParameters.parse`, which refuses
+  a repeated parameter.
+** `take(reference, binding)` hands the context out once and uses the login up, whatever `state` the callback carries.
+   Call it only when the `state` fits the digest in the login cookie. Any other callback is a step-up's or a forged
+   one: a step-up returns to the same redirect URI. Give it to the step-up and leave the login cookie alone.
+** Exchange the code with the context and answer a failure as a refused login. Build a `SessionRecord` from the
+   validated ID token and a `StoredToken` with *every* field you have: the raw access, refresh and ID token, the expiry
+   of the access token, the subject of the ID token, the sender constraint when you use DPoP, and
+   `AuthenticationResult.resources()`. Without the expiry every request asks for a refresh, without the subject the
+   first refresh does not check the user, and without the ID token the logout has no redirect.
+** Call `bind` and add the `Set-Cookie` headers it returns to your response. An empty answer means that the session has
+   ended already: treat it as a refused login. Answer `SessionCapacityExceededException` with a `503`.
+. *Each request.* Join several `Cookie` header fields, which HTTP/2 allows, with `; `. Read the handle with
+  `handle(cookieHeader)`; without one there is no session. Call `SessionRefreshCoordinator.refreshIfDue` with it, or
+  the access token expires and the groups never change. Then call `resolve` with the `Cookie` header: only its answer
+  says whether there is a session.
+** `refreshIfDue` answers at once when nothing is due. It throws the refusal of a refresh, also when the identity
+   provider cannot be reached: catch it, log its type and go on with `resolve`, or an outage of the provider fails the
+   requests of live sessions.
+** Clear the cookie for the outcome `GONE`, never for `HANDLE_RETIRED` or for an exception.
+** Limit how often a session asks for a refresh. The extension waits 30 seconds: an access token of unknown expiry is
+   always due.
 . *Use of the session.* Call `recordAccess` when the request is a use of the session, and *add the `Set-Cookie`
   headers it returns* to the response. The server-mode binding returns none; a binding that keeps its deadline in
   the cookie depends on them.
 . *Session-info.* `SessionInfoView.view(cookieHeader, selection)` answers status, headers and body for the front
-  end. Build it with a `SessionInfoClaimFilter`, your allowed claims, and a `SessionInfoClaimSource`, which reads the
-  claims of the session's ID token.
-. *Step-up.* `SessionStepUp.begin` and `complete`. `complete` needs the session cookie, which a browser does not send
-  with the cross-site `POST` of `form_post`: without it the answer is `NO_SESSION`. Answer the callback with a page of
-  your own origin that navigates on to the completion, or select `ResponseMode.QUERY`, which works with a
-  `SameSite=Lax` cookie only (xref:../session/requirements.adoc#SESSION-8[SESSION-8]). A completed step-up hands
-  back the grant it replaced; revoke its access token, and its refresh token only when the new ID token names another
-  `sid`: some identity providers end the whole session with a refresh token.
-. *Logout.* End a session with `SessionLogout`, and add the clearing `Set-Cookie` headers. The redirect it returns
-  carries the ID token, as described under xref:#_logout[Logout].
+  end. Build it with a `SessionInfoClaimFilter`, your allowed claims, and the shipped
+  `SessionInfoClaimSource.validated(tokenValidator, idTokenValidationBridge)`, which validates the session's ID token
+  before it reads a claim.
+. *Step-up.* `SessionStepUp.begin` and `complete` (xref:../session/requirements.adoc#SESSION-8[SESSION-8]).
+** `begin` checks no origin: start a step-up only for a request that comes from your own origin.
+** `complete` needs the session cookie: without it the answer is `NO_SESSION`.
+** For the kind `COMPLETED`, *add the `setCookieHeaders()` of the answer to your response*, also when that response is
+   an error, for example because the return address turns out to be unusable: the session has a new cookie and the old
+   one no longer opens it. The other kinds carry no cookie; do not clear the session cookie on `SESSION_GONE` alone.
+** `replaced()` holds the grant the step-up replaced, or is `null`. Revoke its access token, and its refresh token only
+   when `sameProviderSession()` is `false`: some identity providers end the whole session with a refresh token. Catch a
+   failure of the revocation, because the response has to carry the new cookie all the same.
+. *Logout.* Serve it for `POST` only, behind your anti-CSRF check. A request the check refuses changes nothing and
+  gets no clearing header. For every other one, end the session with `SessionLogout` and add the clearing `Set-Cookie`
+  headers of the binding, whatever the logout returns or throws. The redirect it returns may be `null`; it carries the
+  ID token, as described under xref:#_logout[Logout].
+** `SessionLogout` needs the provider metadata before it ends anything. When they are not available, end the session
+   with `end(cookieHeader)` of the cookie binding, or the user stays logged in.
+** An `IllegalStateException` says that the session has ended but its tokens could not be cleared: answer an error, with
+   the clearing headers.
 . *Back-channel logout.* Read `logout_token` from the form body, with a limit on its size, and pass it to a
   `BackChannelLogoutHandler` over a `LogoutTokenValidator` for your issuer and client id. Pass the selector of its
   result to `endAll` and answer `200`; answer `400` when it was refused.
 . *Sweep.* Call `ServerSessionBinding.sweep` regularly, once a minute for example, so that expired sessions leave
   the memory and their listeners are told.
+. *Headers and anti-CSRF.* Send `Cache-Control: no-store` with every answer that sets or clears a cookie and with the
+  answer of the logout, and `Referrer-Policy: no-referrer` from your login, callback and logout endpoints. Check every
+  unsafe request that carries the session cookie, and every logout, against cross-site use. Leave out the authorization
+  callback and the request that completes it after a `form_post`, which the `state` and the login or session cookie
+  protect, and the back-channel logout receiver, which the signed logout token protects.
 
 What the extension does and none of the modules does, and so becomes your work: the HTTP endpoints, the cookie of
-the started login, the anti-CSRF check, the challenge of a request without a session, the mapping to your
-framework's identity, the timer of the sweep, and the wiring of the listeners. The
+the started login, the check of return addresses, the anti-CSRF check, the challenge of a request without a session,
+the mapping to your framework's identity, the timer of the sweep, and the wiring of the listeners. The
 xref:../session/architecture.adoc[Session Architecture] describes the seams, the
 xref:../session/threat-model.adoc[Session Threat Model] what each of these parts defends against.
 
 === A binding of your own that seals the session into the cookie
 
 `SessionCookieBinding` also admits a binding without a store, which encrypts the session and its tokens into the
-cookie. The modules ship none. Such a binding *cannot see that a session has ended*. A logout only clears the cookie
+cookie. The modules ship none. `SessionRefreshCoordinator` and `SessionLogout` work with the server-side session only.
+With a binding of your own, write the refresh with the engine's `RefreshFlow`, check its result with
+`RefreshResultVerifier` against the subject of the session, store the new record *and the new tokens* with `reissue`,
+and send the `Set-Cookie` headers it returns. `persist` takes no tokens: it would keep the ones the refresh has
+replaced. For a logout, hand the tokens that `end(cookieHeader)` returns to the engine's `LogoutStep` and send the
+clearing headers.
+
+Such a binding *cannot see that a session has ended*. A logout only clears the cookie
 of the browser that asked for it; a copy of the cookie stays good until the deadlines sealed into it. A back-channel
 logout reaches no such session, so the binding reports `IdpTermination.UNSUPPORTED` and the endpoint answers `404`. A
 step-up cannot make the cookie it replaces invalid. Choose it only when short deadlines are enough, and say so in
