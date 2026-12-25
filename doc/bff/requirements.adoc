@@ -300,9 +300,9 @@ For an admitted request the extension MUST call the session module's refresh
 loop, so that groups the identity provider changed take effect on that request. Of the requests of one session
 that overlap, one asks for the refresh and the others wait for it. When a step-up gave the two of them
 different handles, the one that waited decides about the refresh itself, since its grant is another one. A token
-request MUST NOT hold up a request of another session, and every exchange with the identity provider MUST end within
-a deadline
-(xref:../commons/requirements.adoc#COMMONS-4[COMMONS-4]).
+request MUST NOT hold up a request of another session, and every exchange of the client's back channel, the token
+request among them, MUST end within a deadline. The fetches of the validation side, JWKS and discovery, have the
+bounds xref:../commons/requirements.adoc#COMMONS-4[COMMONS-4] states.
 
 [cols="1,3", options="header"]
 |===
