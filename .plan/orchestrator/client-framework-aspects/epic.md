@@ -56,13 +56,13 @@ claims did not hold.
 
 ## Queue annotations
 
-- **PLAN-21** is staged and free to start since PLAN-10 landed (2026-12-24, #1042). It is the last plan: it carries every open finding this
-  repository owns. Nothing else is staged or running.
-- **Release 0.9.11 is not tagged** (latest tag 0.9.10, checked 2026-12-24). A release cut from `main` now contains Parts A, B and C,
-  without the audit and the fixes of PLAN-21. Cutting it is the operator's
+- **PLAN-21** has shipped (2026-12-25) as three pull requests: #1045 (`9bcc10a4`), #1053 (`b3d51a25`) and #1055 (`0ce73653`); see
+  `landings/PLAN-21.md`. It was the last plan. Nothing is staged or running.
+- **Release 0.9.11 is not tagged** (latest tag 0.9.10, checked 2026-12-24). The operator cuts it after this epic is archived. A release cut from `main` now contains Parts A, B and C,
+  with the audit and the fixes of PLAN-21 since `0ce73653`. Cutting it is the operator's
   act; afterwards write the hand-off note to API Sheriff's epic `api-sheriff-tokensheriff-dedup`, naming which gateway copy each
   shipped plan retires.
-- Everything else has shipped: PLAN-01 to PLAN-20 (`landings/`). The notes on their order, their overlaps and the
+- Everything has shipped: PLAN-01 to PLAN-21 (`landings/`). The notes on their order, their overlaps and the
   0.9.11 set are in `history.md:582-637`.
 
 ## Decisions
@@ -104,6 +104,13 @@ claims did not hold.
   token request per browser request. (2) PLAN-10 takes PLAN-20 L3-1 to L3-4 as deliverable 6. (3) ADR-0033's CI mitigation
   is amended, not the suite narrowed: PLAN-10 deliverable 5. Both plans stay unsplit at 6 deliverables: the additions
   are small, touch what the plan already changes, and a split would cost another review and lane run each.
+- 2026-12-24 — **Java 27 leaves the build matrix (operator)**, #1046 (merged, `e85035ec`), written by the orchestrator on the operator's order; the return is a
+  dated task under Watches (2026-12-26).
+- 2026-12-24 — **The operator answered the four open questions.** (1) 0.9.11 is released after this epic is archived. (2) A default squash
+  message: set on 2026-12-24 for TokenSheriff with the operator's yes, pull request title with an empty body (before: title and PR body). (3) The PLAN-03 ADR candidate becomes
+  ADR-0034, TokenSheriff #1044 (merged, `ea244474`), written by the orchestrator on the operator's order. (4) The stale ADR-0032 citations are corrected in
+  Audit Notary #237 (`f1d2ea78`) and API Sheriff #734 (`1547a67d`), both merged; the open defect is retired. #237 also corrects three requirement ids that Audit Notary held in their
+  planned numbers (CLIENT-31, -32, -33 are CLIENT-37, -38, -39). #1044 adds one line to `doc/README.adoc`, which PLAN-21 may also touch.
 - 2026-12-24 — **PLAN-10 landed (#1042, `d4856a4e`); its findings go into PLAN-21.** They fit deliverables 8 and 9 by content, so the count stays at
   ten; the cap of the standing rule is reached and nothing further fits. The leaf of the landing analysis rated the step-up example a blocker;
   recorded as major, because it is example code in a guide and a test application and nothing of it is released.
@@ -125,6 +132,21 @@ claims did not hold.
   first. New workstream WS-08. Ten deliverables, the cap of the standing rule; unsplit because the operator asked for one plan.
   Left out: findings other repositories own, limits the operator accepted, and parked features. Info-level findings that need no
   change stay in the landing records. It depends on PLAN-10.
+- 2026-12-25 — **PLAN-21 landed (#1045, #1053, #1055; `landings/PLAN-21.md`); inbox drained (1 landing message).** Corroborated against
+  git, the CI abstraction and a `review-gate` re-read (0 open threads on each; the lane's 25 body findings against the parser's 0 are
+  `undecidable`, and the lane states the difference itself). The Sonar re-read is `undecidable` (head branches deleted); `0` stays the lane's
+  claim. Read on three layers by one leaf, the non-info points re-read by the orchestrator:
+  - **No blocker.** The audit found one new major (no refresh with `private_key_jwt`), fixed with a booted test.
+  - **One major is open and predates the plan (SA-1 of the quality report):** see Open Defects. Reported to the operator; not staged.
+  - **5 (h) was declined by the lane without asking:** `CLIENT-38` stays as documented (a session stored again under a new id keeps no
+    token), because the `TokenStore` SPI has no lookup by token. The spec said to ask if both answers were defensible; it is not a major.
+  - **One hand-off statement of the lane is wrong and is corrected below:** the BFF revokes a replaced grant after a step-up only, not
+    after a login.
+  - **Split into three pull requests** by the lane, to stay below 100 files each. Ten files outside the declared surface
+    (`token-sheriff-client-quarkus`, its deployment module, `token-sheriff-validation-quarkus`); no collision, nothing else was in flight.
+  - Claim 6 of the spec is persisted `contradicted`, rescoped: `TokenStore.store` changed its return type (an SPI break, named below).
+  - The landing is incomplete at `total_tokens` only (the lane measures none), like PLAN-04 to PLAN-10 and PLAN-20.
+  - Retired: the watches on the shared integration-test stack and on the missing security audit.
 - 2026-11-23 — Stage everything now: A, the ADR, B and C (operator). Alternatives considered:
   "A plus the ADR now, B and C after" (recommended at the ask), and "A only". Accepted risk: B and C
   may need re-scoping once the ADR lands; the PLAN-01 annotation records that obligation.
@@ -518,10 +540,43 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
     RP-initiated logout differs from the module's rule; Audit Notary already revokes both.
   - Q9 corrects a premise: API Sheriff's ADR-0058 makes DPoP and `private_key_jwt` defaults, while the extension makes both opt-in.
   - Q6 keeps API Sheriff's sealed-cookie mode (ADR-0018 parts iii-v, ADR-0043) in API Sheriff behind the binding seam.
-  - The number is fixed: the session / BFF ADR is Token Sheriff ADR-0033, not ADR-0032 (see Open Defects for the citations
+  - The number is fixed: the session / BFF ADR is Token Sheriff ADR-0033, not ADR-0032 (corrected 2026-12-24, see Decisions, for the citations
     to re-point).
 
+- **API Sheriff and Audit Notary, what PLAN-21 changed (#1045, #1053, #1055; `landings/PLAN-21.md`; once a release carries it):**
+  the full list is in the archived inbox message `rb-21-open-findings-001.md`, "Changes a consumer can notice". Read these first:
+  - ⚠ **SPI break:** `TokenStore.store` returns the bundle it replaced (`Optional<StoredToken>`), so a consumer's own `TokenStore` no
+    longer compiles unchanged. `TokenLifecycleManager.store` returns the replaced grant. `AuthenticationResult` (4th component) and
+    `StoredToken` (7th) carry `resources`; a refresh names the resources the session was authorized for.
+  - ⚠ **An application with an unfit signing key no longer starts:** `PrivateKeyJwtAuth` refuses at construction a key that does not fit
+    the algorithm, RSA below 2048 bits and an RSASSA-PSS key restricted to other parameters. `PublishableJwk` refuses `use=enc` with a
+    signature `alg` and RSA below 2048 bits.
+  - ⚠ **Bearer tokens beside logins (SA-1, open):** an application that also accepts bearer tokens lists the client id and the API
+    audience in `expected-audience` and requires a scope on every such endpoint, because the ID token of a login passes the audience check
+    too. `expected-client-id` refuses a token without `azp`.
+  - An ID token whose `iss`, `aud` or `azp` does not match the client is refused by the extension;
+    `TokenSheriffClientProducer.idTokenValidationBridge` takes a second argument. A library user without the extension gets this only
+    with the two-argument constructor of `IdTokenValidationBridge`.
+  - A challenge with an unreadable `max_age` or a blank `acr_values` is refused (this closes the PLAN-02 warning above). A refused PAR has
+    types of its own. One exchange with the provider ends after twice the read timeout.
+  - `StepUpHandler.initiatePushed` and `SessionStepUp.Initiation.pushed` take a `ParClient`.
+  - Session module: `SessionBinding.reissue` takes three arguments and answers `Optional<Reissued>`; `BoundSession`, `StepUpCompletion`
+    and `BySession` (third component `subject`) changed. The last five handles a step-up replaced are answered `HANDLE_RETIRED`.
+  - BFF: the `401` of an annotation-protected endpoint carries the problem document with `login`. After a back-channel logout, a login,
+    step-up or refresh into the same provider session leaves no session for ten minutes (`400`, type `login-refused`). The pending-login
+    cookie has a fifth field.
+  - **Corrected against the lane's text:** the BFF revokes the replaced access token after a **step-up** only (`BFF-11`,
+    WARN `TokenSheriffBff-111`), and the replaced refresh token only when the provider session differs. A login that replaces a session
+    revokes nothing (`ServerSessionBinding.bindReplacing`).
+
 ## Open Defects
+
+- **SA-1: the bearer path does not tell an ID token from an access token** (major; predates PLAN-21, which declared it as residue;
+  `landings/PLAN-21.md` L3-1, re-read at `0ce73653`). With login and bearer tokens sharing `expected-audience`, the ID token of a login is
+  accepted as a bearer token on any endpoint without a required scope. Only the guide's advice mitigates it
+  (`doc/bff/integrator-guide.adoc:162-173`). The fix changes a default of `token-sheriff-validation` and needs a plan of its own, with an
+  audience setting for the bearer path. Not staged: that is the operator's word. A release cut now ships with it.
+  [keep: open_item — reported to the operator 2026-12-25, awaiting the word to stage or accept]
 
 > ↪ Archived to history.md § "Open Defects" — every finding this repository owns is carried by PLAN-21, or is settled; the table names both
 
@@ -540,30 +595,25 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
 | PLAN-10 defects (one major in the step-up example, three majors in the guide) | PLAN-21, 8 (g), 9 (g) and 9 (h) | `landings/PLAN-10.md` |
 | PLAN-20 L3-1 to L3-4 | fixed by PLAN-10 (#1042) | `history.md:1102-1107` |
 | PLAN-06 L3-4, a provider without `expires_in` | settled for the extension: one token request per session in 30 seconds (#1040); documented for other callers | `history.md:1183-1194` |
-| Landing records without `total_tokens` or `effort` (PLAN-04 to PLAN-10, PLAN-20) | settled: `land-spec` measures no tokens; nothing contradicts a landing | `history.md:1079-1088`, `history.md:1195-1221` |
-
-- **External citations of "Token Sheriff's ADR-0032" now point at the wrong ADR (2026-12-08).** PLAN-17 (#978)
-  took ADR-0032 for the JWKS install rule, so PLAN-01's session/BFF ADR will be ADR-0033 (all live specs, charters and
-  this file re-pointed on 2026-12-08). Outside this tree the old number remains:
-  - Audit Notary `doc/concepts/authentication-and-identity.adoc:237,350` and `doc/use-cases/01-access.adoc:30,491,507`
-    (read again 2026-12-24);
-  - API Sheriff ledger `api-sheriff-tokensheriff-dedup/epic.md:80`.
-  Not this epic's write. **Due since 2026-12-09: PLAN-01 merged (#983) and the number is fixed at 0033.** Re-point them
-  through each repository's own plan or ledger; add the item to the Audit Notary hand-off note. Retire when both are re-pointed.
-  [keep: owed_outside — two other repositories still cite the old ADR number]
+| Landing records without `total_tokens` or `effort` (PLAN-04 to PLAN-10, PLAN-20; PLAN-21 without `total_tokens`, 2026-12-25) | settled: `land-spec` measures no tokens; nothing contradicts a landing | `history.md:1079-1088`, `history.md:1195-1221` |
 
 ## Watches
 
-- **The integration-test stack is one per machine** (2026-12-23, PLAN-20): compose project, image tags and host ports are
-  the same in every worktree, and one run's `clean` removes another's containers. PLAN-08 and PLAN-20 broke each
-  other's runs. Do not run PLAN-10 beside another plan that starts the stack.
-  PLAN-21 10 (a) makes the start script refuse instead.
-  [keep: open_item — binds every plan until PLAN-21 has landed]
-  [decided: handle-open 2026-12-24, confidence 95: stays until PLAN-21; see Decisions 2026-12-24 (handle-open)]
-- **No security audit ran on the code of PLAN-06, PLAN-08 and PLAN-09, nor on the last fixes of PLAN-07.** PLAN-21 deliverable 1 runs it. Until
-  then a release ships that code unaudited (`history.md:1228-1229`, `history.md:1238-1239`, `history.md:1306-1315`).
-  [keep: open_item — armed until PLAN-21 deliverable 1 has reported]
-  [decided: handle-open 2026-12-24, confidence 95: carried by PLAN-21 deliverable 1; see Decisions 2026-12-24 (handle-open)]
+- **TASK FOR SATURDAY 2026-12-26: test Java 27 and put it back into the build matrix** (operator, 2026-12-24). #1046 takes `"27"` out of
+  `java-versions` in `.github/project.yml`, because the CI step "Set up JDK 27" fails: `api.adoptium.net` is offline while Adoptium
+  investigates a security incident (read 2026-12-24; run 51644405040). Not a fault of this repository's code.
+  1. Read what Adoptium says about the incident. Go on only when it is reported closed, not merely when the download answers again. If it
+     names JDK builds that must not be used, tell the operator before anything else.
+  2. Open a pull request that restores `'["25","27"]'` and removes the comment above it. Its job `build / build (27)` is the test.
+  3. Green: merge through the queue and retire this entry. Red: if the download still fails, set a new date here; if the build
+     fails, report it to the operator as a defect of its own.
+  Until then no CI job covers the Java 27 behaviour (body timeout, `ProtocolException` form). The epic is not archived with this task open.
+  [keep: open_item — due 2026-12-26]
+- **Retired 2026-12-25 (PLAN-21, #1055): the integration-test stack is one per machine.** The start script now refuses over a stack of
+  another worktree (`scripts/lib-docker-compose.sh`, `foreign_stack_owners`). Left: the check sees running containers only, and the image
+  tag stays shared (`landings/PLAN-21.md`, minors).
+- **Retired 2026-12-25 (PLAN-21, #1045): the missing security audit.** The audit ran first and its report is in the archived inbox message
+  `rb-21-open-findings-001.md`: 0 blockers, 1 new major, fixed. Three further audits covered the changed lines.
 - **ADR-0031 deployment scope check on interface default methods** (2026-11-24, from PLAN-15's finding `-001`): the
   check evaluates a default method's scopes on their own, so a merged set (class-level `@BearerAuth` plus the
   inherited default method) over the 64-scope limit fails at request time with a 500 instead of at deployment.

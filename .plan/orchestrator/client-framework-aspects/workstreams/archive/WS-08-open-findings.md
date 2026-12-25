@@ -21,7 +21,7 @@ names is fixed, or declined with a reason the operator accepted.
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-21-open-findings | staged | audit first, then the open findings by module; PLAN-10 has landed |
+| PLAN-21-open-findings | running | audit first, then the open findings by module; PLAN-10 has landed |
 
 ## Sequencing and Surface Notes
 

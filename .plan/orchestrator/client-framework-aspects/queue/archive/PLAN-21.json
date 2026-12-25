@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-21",
+  "slug": "open-findings",
+  "workstream": "WS-08",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "21-open-findings",
+  "pr": "1045,1053,1055",
+  "landing": "landings/PLAN-21.md",
+  "seq": 21
+}
