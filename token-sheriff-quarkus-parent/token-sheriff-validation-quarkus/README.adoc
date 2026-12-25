@@ -26,7 +26,7 @@ For Maven dependency information, see xref:../README.adoc#_maven_coordinates[Mav
 
 * CDI producers for TokenValidator and BearerTokenResult
 * `@BearerAuth` interceptor for declarative endpoint security
-* Parameter injection of `BearerTokenResult` via `@BearerToken`
+* Injection of `Provider<BearerTokenResult>` via `@BearerToken`
 * Integration with Quarkus dependency injection container
 * Request-scoped bearer token validation
 
@@ -80,7 +80,7 @@ CDI producer for JWT token validators:
 CDI producer for bearer token validation:
 
 * link:src/main/java/de/cuioss/sheriff/token/quarkus/producer/BearerTokenProducer.java[BearerTokenProducer]
-* Produces BearerTokenResult instances for injection
+* Produces the `BearerTokenResult` of the current request, to be injected as `Provider<BearerTokenResult>`; a direct injection into a bean that is not `@RequestScoped` fails the build (see xref:../README.adoc#bearer-auth-declarative-security[the example in the parent README])
 * Handles token extraction from HTTP requests
 * Supports scope, role, and group validation
 

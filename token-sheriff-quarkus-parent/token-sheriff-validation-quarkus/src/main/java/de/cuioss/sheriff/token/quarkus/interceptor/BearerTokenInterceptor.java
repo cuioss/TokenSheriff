@@ -47,7 +47,6 @@ import java.util.stream.Stream;
  *   <li>Delegates validation to {@link BearerTokenProducer}</li>
  *   <li>Throws WebApplicationException with error response for failed validation</li>
  *   <li>Proceeds with method execution if validation succeeds</li>
- *   <li>Makes validated token available via CDI event for intercepted methods</li>
  * </ul>
  * <p>
  * Usage example:
@@ -74,7 +73,7 @@ import java.util.stream.Stream;
  * <ul>
  *   <li>Failed validation throws WebApplicationException with appropriate error response</li>
  *   <li>Works for any method return type (Response, String, DTO, etc.)</li>
- *   <li>Successful validation allows method to proceed and access token via CDI event</li>
+ *   <li>Successful validation allows method to proceed</li>
  * </ul>
  *
  * @since 1.0
@@ -168,7 +167,6 @@ public class BearerTokenInterceptor {
         }
 
         // Validation successful - proceed with method execution
-        // Token is available via @BearerToken injection if needed
         return ctx.proceed();
     }
 

@@ -293,8 +293,8 @@ _See Requirement xref:requirements.adoc#VALIDATION-8.4[VALIDATION-8.4: Claims Va
 
 |E8
 |Scope upgrade attacks
-|Scopes accessible for application-level validation; Quarkus `@BearerAuth` interceptor enforces required scopes
-|link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/domain/token/AccessTokenContentTest.java[AccessTokenContentTest]
+|Scopes accessible for application-level validation; Quarkus `@BearerAuth` interceptor enforces required scopes. The Quarkus build refuses a `BearerTokenResult` that is injected directly into a bean which is not `@RequestScoped`, because such a bean may answer a caller with the scopes of another one. The build does not see a result that application code keeps itself, for example in a field after `Provider.get()`, nor an injected `@All List<BearerTokenResult>`: an application must not keep a result beyond its request
+|link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/domain/token/AccessTokenContentTest.java[AccessTokenContentTest], link:../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/src/test/java/de/cuioss/sheriff/token/quarkus/deployment/BearerTokenResultInjectionRefusalBootTest.java[BearerTokenResultInjectionRefusalBootTest], link:../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/src/test/java/de/cuioss/sheriff/token/quarkus/deployment/BearerTokenResultInjectionBootTest.java[BearerTokenResultInjectionBootTest]
 
 |E9
 |Mutable claims as identity

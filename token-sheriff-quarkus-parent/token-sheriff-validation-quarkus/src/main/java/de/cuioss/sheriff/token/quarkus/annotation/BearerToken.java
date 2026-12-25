@@ -47,59 +47,58 @@ import java.lang.annotation.Target;
  * <strong>Note:</strong> For declarative security with automatic validation, use {@link BearerAuth} instead.
  *
  * <h2>Usage Pattern: CDI Producer Pattern (Explicit Validation)</h2>
- * Inject {@link de.cuioss.sheriff.token.quarkus.producer.BearerTokenResult} and manually check authorization:
+ * Inject a {@link jakarta.inject.Provider} of
+ * {@link de.cuioss.sheriff.token.quarkus.producer.BearerTokenResult} and check the authorization of each request:
  * <pre>{@code
- * @RequestScoped
  * @Path("/api")
  * public class DataResource {
  *
  *     @Inject
  *     @BearerToken(requiredScopes = {"read", "write"}, requiredRoles = {"admin"})
- *     BearerTokenResult tokenResult;
+ *     Provider<BearerTokenResult> bearerToken;
  *
  *     @GET
  *     public Response getData() {
- *         if (tokenResult.isNotSuccessfullyAuthorized()) {
- *             return tokenResult.createErrorResponse();
+ *         BearerTokenResult result = bearerToken.get();
+ *         if (result.isNotSuccessfullyAuthorized()) {
+ *             return result.createErrorResponse();
  *         }
- *         AccessTokenContent token = tokenResult.getAccessTokenContent()
+ *         AccessTokenContent token = result.getAccessTokenContent()
  *                 .orElseThrow(() -> new IllegalStateException("Token content missing after successful authorization"));
  *         // Use validated token
  *         return Response.ok(token.getSubject().orElse("unknown")).build();
  *     }
  * }
  * }</pre>
+ * Call {@code get()} once per request and keep the result in a local variable. Each call validates the current
+ * request again, and with DPoP a second validation of the same proof is refused as a replay. For the same reason
+ * do not combine this pattern with {@link BearerAuth}, neither on the method nor on its class. The
+ * {@link BearerAuth} documentation describes how to change a method from one to the other.
  *
- * <h2>Constructor Injection (Recommended for Producer Pattern):</h2>
- * <pre>{@code
- * @RequestScoped
- * public class SecureService {
- *     private final BearerTokenResult tokenResult;
- *
- *     @Inject
- *     public SecureService(@BearerToken(requiredRoles = {"admin"}) BearerTokenResult tokenResult) {
- *         this.tokenResult = tokenResult;
- *     }
- * }
- * }</pre>
- *
- * <h2>For Application-Scoped beans, use Provider:</h2>
+ * <h2>Constructor Injection:</h2>
  * <pre>{@code
  * @ApplicationScoped
- * public class GlobalService {
+ * public class SecureService {
+ *     private final Provider<BearerTokenResult> bearerToken;
  *
  *     @Inject
- *     @BearerToken(requiredGroups = {"managers"})
- *     Provider<BearerTokenResult> tokenResultProvider;
- *
- *     public void doSomething() {
- *         BearerTokenResult result = tokenResultProvider.get();
- *         if (result.isSuccessfullyAuthorized()) {
- *             // Process with validated token
- *         }
+ *     public SecureService(@BearerToken(requiredRoles = {"admin"}) Provider<BearerTokenResult> bearerToken) {
+ *         this.bearerToken = bearerToken;
  *     }
  * }
  * }</pre>
+ *
+ * <h2>Why a Provider and Not the Result Itself:</h2>
+ * The result belongs to one request, but its producer is {@code @Dependent}: a result that is injected directly is
+ * computed once and lives as long as the bean that holds it. A JAX-RS resource class without a scope annotation is
+ * a singleton by default, so it would validate the token of its first caller and answer every later caller, also
+ * one without a token, with that result. The {@code Provider} is correct in a bean of any scope.
+ * <p>
+ * The build enforces this: a direct injection of {@code BearerTokenResult} fails the deployment unless the bean is
+ * {@code @RequestScoped}. This includes a {@code @Dependent} bean, because it lives as long as the bean it is
+ * injected into.
+ * <p>
+ * This qualifier has no effect on a parameter of a JAX-RS resource method: CDI does not inject such a parameter.
  *
  * <h2>Token Validation Process:</h2>
  * <ul>

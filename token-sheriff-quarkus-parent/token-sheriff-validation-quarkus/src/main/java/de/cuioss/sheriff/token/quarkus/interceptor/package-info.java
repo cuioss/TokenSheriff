@@ -20,8 +20,8 @@
  * at method level using the {@link de.cuioss.sheriff.token.quarkus.annotation.BearerAuth} annotation.
  * <p>
  * The interceptor validates Bearer tokens and automatically returns error responses for
- * failed validation. Validated token details can be accessed via {@link de.cuioss.sheriff.token.quarkus.annotation.BearerToken}
- * parameter injection.
+ * failed validation. A method that needs the validated token details uses
+ * {@link de.cuioss.sheriff.token.quarkus.annotation.BearerToken} with a {@code Provider<BearerTokenResult>} instead.
  * <p>
  * The interceptor pattern complements the existing producer pattern, providing
  * developers with a choice between explicit validation (producer) and declarative

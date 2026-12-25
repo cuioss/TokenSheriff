@@ -34,6 +34,7 @@ import de.cuioss.sheriff.token.quarkus.metrics.JwtMetricsCollector;
 import de.cuioss.sheriff.token.quarkus.observability.ObservedValidatorResolver;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenProducer;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenResponseFactory;
+import de.cuioss.sheriff.token.quarkus.producer.BearerTokenResult;
 import de.cuioss.sheriff.token.quarkus.producer.JsonWebTokenAdapter;
 import de.cuioss.sheriff.token.quarkus.producer.TokenValidatorProducer;
 import de.cuioss.sheriff.token.quarkus.producer.TokenValidatorStartupInitializer;
@@ -51,6 +52,9 @@ import io.quarkus.arc.deployment.BeanArchiveIndexBuildItem;
 import io.quarkus.arc.deployment.UnremovableBeanBuildItem;
 import io.quarkus.arc.deployment.ValidationPhaseBuildItem;
 import io.quarkus.arc.deployment.ValidationPhaseBuildItem.ValidationErrorBuildItem;
+import io.quarkus.arc.processor.BeanInfo;
+import io.quarkus.arc.processor.BuiltinScope;
+import io.quarkus.arc.processor.InjectionPointInfo;
 import io.quarkus.deployment.IsDevelopment;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
@@ -78,6 +82,7 @@ import org.jboss.jandex.MethodParameterInfo;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -123,6 +128,8 @@ public class TokenSheriffProcessor {
     private static final DotName BEARER_AUTH = DotName.createSimple(BearerAuth.class.getName());
 
     private static final DotName BEARER_TOKEN = DotName.createSimple(BearerToken.class.getName());
+
+    private static final DotName BEARER_TOKEN_RESULT = DotName.createSimple(BearerTokenResult.class.getName());
 
     private static final DotName VETOED = DotName.createSimple(Vetoed.class.getName());
 
@@ -351,8 +358,62 @@ public class TokenSheriffProcessor {
     public void validateAnnotationScopes(ValidationPhaseBuildItem validationPhase,
             BeanArchiveIndexBuildItem beanArchiveIndex, CombinedIndexBuildItem combinedIndex,
             BuildProducer<ValidationErrorBuildItem> validationErrors) {
-        List<String> violations = findScopeViolations(
-                scannedIndex(beanArchiveIndex.getIndex(), combinedIndex.getIndex()));
+        refuseDeployment(findScopeViolations(scannedIndex(beanArchiveIndex.getIndex(), combinedIndex.getIndex())),
+                validationErrors);
+    }
+
+    /**
+     * Refuses a {@link BearerTokenResult} that is injected directly into a bean which is not
+     * {@code @RequestScoped}.
+     * <p>
+     * The result belongs to one request, but its producer is {@code @Dependent}, so a directly injected result
+     * is computed once and lives as long as the bean that holds it. A JAX-RS resource class without a scope
+     * annotation is a singleton by default: it would validate the token of its first caller and answer every
+     * later caller, also one without a token, with that result. Nothing at runtime would report it, so the
+     * build fails instead.
+     * <p>
+     * The rule is deliberately simple: a direct injection is accepted in a {@code @RequestScoped} bean only.
+     * A {@code @Dependent} bean is refused as well, because it lives as long as the bean it is injected into.
+     * {@code Provider} and {@code Instance} are accepted everywhere, because each {@code get()} validates the
+     * current request. The parameter of an observer method is accepted too, because it is resolved for each
+     * event and not kept.
+     *
+     * @param validationPhase  gives access to the resolved injection points and the scopes of their beans
+     * @param validationErrors producer for the deployment errors, one per refused injection point
+     */
+    @BuildStep
+    public void validateBearerTokenResultInjection(ValidationPhaseBuildItem validationPhase,
+            BuildProducer<ValidationErrorBuildItem> validationErrors) {
+        Set<String> violations = new TreeSet<>();
+        for (InjectionPointInfo injectionPoint : validationPhase.getContext().getInjectionPoints()) {
+            BeanInfo resolved = injectionPoint.getResolvedBean();
+            if (resolved != null && resolved.hasType(BEARER_TOKEN_RESULT)) {
+                injectionPoint.getTargetBean()
+                        .filter(holder -> keepsBeyondRequest(holder, injectionPoint))
+                        .ifPresent(holder -> violations.add(keptResultMessage(holder, injectionPoint)));
+            }
+        }
+        refuseDeployment(violations, validationErrors);
+    }
+
+    /**
+     * A bean keeps what its fields, its constructor, its initializer methods or its producer method receive.
+     * ArC names the declaring bean as the target of an observer parameter as well, but does not list that
+     * parameter among the injection points of the bean.
+     */
+    private static boolean keepsBeyondRequest(BeanInfo holder, InjectionPointInfo injectionPoint) {
+        return !BuiltinScope.REQUEST.is(holder.getScope()) && holder.getAllInjectionPoints().contains(injectionPoint);
+    }
+
+    private static String keptResultMessage(BeanInfo holder, InjectionPointInfo injectionPoint) {
+        return "BearerTokenResult is injected directly into " + injectionPoint.getTargetInfo() + ", which belongs to a @"
+                + holder.getScope().getDotName().withoutPackagePrefix() + " bean. That bean would keep the result of its"
+                + " first caller for every later caller, also for one without a token. Inject"
+                + " Provider<BearerTokenResult> and call get() once per request, or declare the bean @RequestScoped.";
+    }
+
+    private static void refuseDeployment(Collection<String> violations,
+            BuildProducer<ValidationErrorBuildItem> validationErrors) {
         if (!violations.isEmpty()) {
             validationErrors.produce(new ValidationErrorBuildItem(violations.stream()
                     .map(DeploymentException::new)
