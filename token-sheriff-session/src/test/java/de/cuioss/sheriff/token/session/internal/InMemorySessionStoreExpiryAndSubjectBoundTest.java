@@ -108,7 +108,7 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
             assertTrue(store.isHeld("s1"), "precondition: expired but not evicted");
 
             boolean reissued = store.reissue("s1", sessionRecord("sub1"), FIRST_GENERATION, sessionRecord("sub1"),
-                    replacementHandle, EXPIRY);
+                    replacementHandle, EXPIRY).isPresent();
 
             assertAll("re-issue of an expired session",
                     () -> assertFalse(reissued),
@@ -163,7 +163,7 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
             ReplaceOutcome replaced = store.replaceIfCurrent("s1", basis, sessionRecord("sub1"),
                     EXPIRY.minusNanos(1));
             boolean reissued = store.reissue("s1", sessionRecord("sub1"), FIRST_GENERATION, sessionRecord("sub1"),
-                    replacementHandle, EXPIRY.minusNanos(1));
+                    replacementHandle, EXPIRY.minusNanos(1)).isPresent();
 
             assertAll("live session",
                     () -> assertEquals(ReplaceOutcome.REPLACED, replaced),
@@ -296,7 +296,7 @@ class InMemorySessionStoreExpiryAndSubjectBoundTest {
             create("a2", "sub-a", T0);
 
             boolean reissued = store.reissue("a2", sessionRecord("sub-a"), FIRST_GENERATION, sessionRecord("sub-a"),
-                    SessionHandle.generate(random), LATER);
+                    SessionHandle.generate(random), LATER).isPresent();
 
             assertAll("same subject at its bound",
                     () -> assertTrue(reissued),

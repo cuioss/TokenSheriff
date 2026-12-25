@@ -340,7 +340,9 @@ second sweep for the refresh.
 
 When a step-up has completed, the extension MUST revoke the access token the session held before, and its
 refresh token only when the step-up's grant belongs to another session at the identity provider
-(xref:../session/requirements.adoc#SESSION-8[SESSION-8]). The revocation is best effort: a failure is logged as
+(xref:../session/requirements.adoc#SESSION-8[SESSION-8]). A step-up whose grant carries the refresh token the session
+held already has replaced no grant (xref:../client/requirements.adoc#CLIENT-22[CLIENT-22]), and nothing is revoked:
+the provider may end that refresh token with the earlier access token. The revocation is best effort: a failure is logged as
 `TokenSheriffBff-111` and MUST NOT change the answer, which carries the cookie of the re-issued session. It runs
 before the answer is sent, so an unresponsive revocation endpoint delays the return from a step-up by at most
 the deadline of one exchange per token (xref:../commons/requirements.adoc#COMMONS-4[COMMONS-4]). The previous cookie

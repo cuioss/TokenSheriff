@@ -159,7 +159,8 @@ public final class StepUpTransactionStore<T> {
      *                         with {@code equals} and {@code hashCode}, never {@code null}
      * @param sessionReference the reference of the session that starts the step-up
      * @param transaction      what the transaction carries, never {@code null}
-     * @param now              the instant of the start, never {@code null}
+     * @param now              the instant of this call, never {@code null}: not that of the start, which may lie
+     *                         further back than one lifetime and would then read as a clock set back
      * @throws IllegalStateException if {@code owner} holds no reserved slot, or if a live transaction is
      *                               stored under {@code key}; that transaction is kept, whoever stored it
      */

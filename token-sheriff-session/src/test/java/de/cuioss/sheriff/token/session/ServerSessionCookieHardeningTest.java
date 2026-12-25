@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.client.logout.LogoutSessionSelector;
 import de.cuioss.sheriff.token.session.ServerSessionBinding.RefreshedRecordWrite;
+import de.cuioss.sheriff.token.session.ServerSessionBindingTest.HookClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.MutableClock;
 import de.cuioss.sheriff.token.session.ServerSessionBindingTest.RecordingTokenStore;
 import de.cuioss.sheriff.token.session.SessionCookieBinding.BoundSession;
@@ -230,6 +231,37 @@ class ServerSessionCookieHardeningTest {
         public Clock withZone(ZoneId zone) {
             return this;
         }
+    }
+
+    @Test
+    @DisplayName("Should hand back the replaced grant also when the session ends right after the re-issue")
+    void shouldHandBackTheReplacedGrantOfASessionThatEndsAtOnce() {
+        HookClock clock = new HookClock(T0);
+        RecordingTokenStore tokenStore = new RecordingTokenStore();
+        ServerSessionBinding sessionBinding = new ServerSessionBinding(
+                SessionConfiguration.builder().lifetime(LIFETIME).idleTimeout(IDLE_TIMEOUT).build(),
+                new TokenLifecycleManager(tokenStore, new RefreshScheduler()), clock, List.of());
+        ServerSessionCookieBinding cookieBinding = new ServerSessionCookieBinding(sessionBinding,
+                ServerSessionCookieBinding.DEFAULT_COOKIE_NAME, ServerSessionCookieBinding.SameSite.LAX, clock);
+        StoredToken login = tokens("at-login", "id-login");
+        ResolvedSession basis = cookieBinding.bind(null, loginRecord(), login).orElseThrow().session();
+        List<String> heldAtTheEnd = new ArrayList<>();
+        // The first read is that of the write, the second that of the cookie built for it.
+        clock.armAt(2, () -> {
+            tokenStore.storedIds.forEach(id -> tokenStore.retrieve(id).map(StoredToken::accessToken)
+                    .ifPresent(heldAtTheEnd::add));
+            sessionBinding.endAll(new LogoutSessionSelector.BySubject(ISS, SUB));
+        });
+
+        Optional<BoundSession> reissued = cookieBinding.reissue(basis, STEPPED_UP, tokens("at-step-up", "id-step-up"));
+
+        assertAll("the write took place, so its caller learns which grant to revoke",
+                () -> assertEquals(List.of("at-step-up"), heldAtTheEnd, "the session ended after the write"),
+                () -> assertEquals(0, tokenStore.heldCount()),
+                () -> assertEquals(Optional.of(login), reissued.map(BoundSession::replacedTokens)),
+                () -> assertEquals(STEPPED_UP, reissued.orElseThrow().session().sessionRecord()),
+                () -> assertTrue(cookieBinding.resolve(cookieHeader(reissued.orElseThrow())).isEmpty(),
+                        "the cookie names the ended session"));
     }
 
     @Test

@@ -165,12 +165,19 @@ public final class ServerSessionCookieBinding implements SessionCookieBinding {
         return new PersistResult(sessionBinding.persist(basis, replacement), List.of());
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The answer is built from what the write left, not from a second look at the session: a session that ends
+     * right after the write is answered like one that ends after this call has returned, so the caller learns
+     * which grant was replaced.
+     */
     @Override
     public Optional<BoundSession> reissue(ResolvedSession basis, SessionRecord replacement, StoredToken tokens) {
         Objects.requireNonNull(tokens, "tokens must not be null");
-        return sessionBinding.reissue(basis, replacement, tokens).flatMap(reissued -> boundAt(reissued.handle())
-                .map(bound -> new BoundSession(bound.session(), bound.setCookieHeaders(),
-                        reissued.replacedTokens())));
+        return sessionBinding.reissue(basis, replacement, tokens).map(reissued -> new BoundSession(
+                reissued.session(), List.of(setCookie(reissued.handle(), reissued.session())),
+                reissued.replacedTokens()));
     }
 
     @Override

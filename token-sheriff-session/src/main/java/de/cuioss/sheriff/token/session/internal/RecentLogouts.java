@@ -75,8 +75,9 @@ final class RecentLogouts {
         }
     }
 
+    /** Remembers {@code now}, or the later instant already remembered: callers read the clock before they get here. */
     private void remember(Map<IndexKey, Instant> logouts, IndexKey key, Instant now) {
-        logouts.remove(key);
+        Instant known = logouts.remove(key);
         Iterator<Instant> oldestFirst = logouts.values().iterator();
         boolean dropping = true;
         while (dropping && oldestFirst.hasNext()) {
@@ -85,7 +86,7 @@ final class RecentLogouts {
                 oldestFirst.remove();
             }
         }
-        logouts.put(key, now);
+        logouts.put(key, known != null && known.isAfter(now) && isRecent(known, now) ? known : now);
     }
 
     /** Whether a logout has ended the provider session or the login {@code sessionRecord} comes from. */

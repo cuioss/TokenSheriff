@@ -59,7 +59,7 @@ class InMemorySessionStoreRetiredHandleTest {
     /** Re-issues the session {@code s1}, whose record is {@code held} under handle generation {@code generation}. */
     private SessionHandle reissue(SessionRecord held, long generation, SessionRecord replacement) {
         SessionHandle next = SessionHandle.generate(random);
-        assertTrue(store.reissue("s1", held, generation, replacement, next, T0), "precondition: re-issued");
+        assertTrue(store.reissue("s1", held, generation, replacement, next, T0).isPresent(), "precondition: re-issued");
         return next;
     }
 
@@ -127,7 +127,7 @@ class InMemorySessionStoreRetiredHandleTest {
         SessionHandle firstOfTheOther = SessionHandle.generate(random);
         store.create("s2", sessionRecord("sid9"), firstOfTheOther, T0);
         SessionHandle next = SessionHandle.generate(random);
-        assertTrue(store.reissue("s2", sessionRecord("sid9"), 0L, sessionRecord("sid9"), next, T0));
+        assertTrue(store.reissue("s2", sessionRecord("sid9"), 0L, sessionRecord("sid9"), next, T0).isPresent());
 
         store.end("s1", SessionEndCause.LOGOUT);
         Optional<SessionEntry> afterTheEnd = store.resolveRetired(first, T0);

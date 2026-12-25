@@ -579,7 +579,9 @@ rest; and prefer short-lived access tokens.
 *Storing a new grant hands back the replaced one.* `TokenLifecycleManager.store` MUST return the bundle of
 the grant it replaced, and nothing when none was held or when the held bundle belongs to the same grant (the
 same refresh token or, without one, the same access token). `TokenStore.store` reads and replaces in one
-atomic step for it. The caller decides whether to revoke the replaced grant. Its access token can always be
+atomic step for it. Nothing is handed back for the same grant, although its earlier access token is no longer
+held: a server may revoke the respective refresh token with an access token (RFC 7009 §2.1), and that is the one
+the session still uses. The caller decides whether to revoke the replaced grant. Its access token can always be
 revoked. Its refresh token MUST NOT be revoked while the new grant may belong to the same session at the
 provider: a server may end what belongs to the same authorization with it (RFC 7009 §2.1), and Keycloak ends
 the client's whole session of that `sid`, the new grant included.

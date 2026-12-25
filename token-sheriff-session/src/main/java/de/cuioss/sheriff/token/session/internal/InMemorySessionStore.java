@@ -380,13 +380,13 @@ public final class InMemorySessionStore {
      * @param replacement           the record to hold from now on, never {@code null}
      * @param newHandle             the handle to resolve the session by from now on, never {@code null}
      * @param now                   the instant to evaluate the deadlines at, never {@code null}
-     * @return {@code true} if the session was live, its record and handle generation equalled the basis,
-     *         and it was re-issued
+     * @return the entry as re-issued; empty unless the session was live and its record and handle generation
+     *         equalled the basis
      * @throws IllegalArgumentException if {@code replacement} carries another {@code iss} or {@code sub}
      *                                  than the live session's record; nothing is written then
      * @throws IllegalStateException    if {@code newHandle} already resolves to another session
      */
-    public boolean reissue(String internalSessionId, SessionRecord basis, long basisHandleGeneration,
+    public Optional<SessionEntry> reissue(String internalSessionId, SessionRecord basis, long basisHandleGeneration,
             SessionRecord replacement, SessionHandle newHandle, Instant now) {
         Objects.requireNonNull(internalSessionId, INTERNAL_SESSION_ID_REQUIRED);
         Objects.requireNonNull(basis, BASIS_REQUIRED);
@@ -396,23 +396,24 @@ public final class InMemorySessionStore {
         return announcingEnds(() -> {
             SessionEntry entry = byId.get(internalSessionId);
             if (entry == null) {
-                return false;
+                return Optional.empty();
             }
             if (entry.isExpiredAt(now, idleTimeout)) {
                 endInternal(internalSessionId, SessionEndCause.EXPIRY);
-                return false;
+                return Optional.empty();
             }
             requireSameIdentity(entry.sessionRecord(), replacement);
             if (!entry.sessionRecord().equals(basis) || entry.handleGeneration() != basisHandleGeneration
                     || recentLogouts.hasEndedProviderSession(replacement, now)) {
-                return false;
+                return Optional.empty();
             }
             String owner = idByHandleDigest.get(newHandleDigest);
             if (owner != null && !owner.equals(internalSessionId)) {
                 throw new IllegalStateException("handle already resolves to another session");
             }
-            store(entry.reissued(replacement, newHandleDigest));
-            return true;
+            SessionEntry reissued = entry.reissued(replacement, newHandleDigest);
+            store(reissued);
+            return Optional.of(reissued);
         });
     }
 

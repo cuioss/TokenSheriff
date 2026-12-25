@@ -28,8 +28,10 @@ import java.io.Serial;
  * {@linkplain #getCause() cause} is that failure: a {@link Throwable} is mutable, and one instance shared by
  * several threads would mix their stack traces and suppressed exceptions.
  * <p>
- * The refresh has been disposed of by the caller that led it: tokens it owed a revocation were revoked, and a
- * session it had to end has ended. {@link RefreshFlow#classify(Throwable)} answers for the cause, so a caller
+ * What the failure called for was the leading caller's part, and that caller has attempted it before this type is
+ * raised: the revocation of tokens the failed refresh left behind, and the end of a session it had to end. Neither
+ * is certain to have succeeded, so an instance of this type does not tell that the tokens are revoked or that the
+ * session has ended. {@link RefreshFlow#classify(Throwable)} answers for the cause, so a caller
  * that classifies failures handles both forms alike.
  *
  * @since 1.0

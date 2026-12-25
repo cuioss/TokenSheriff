@@ -67,8 +67,9 @@ import java.util.Optional;
  * last refusal is younger than {@value #BACK_OFF_SECONDS} seconds, and a session without a refresh token are
  * left alone. So is a grant that a step-up installed after the coordinator read the session's bundle: the engine
  * is told which refresh token was read, presents no other, and the call is answered as one whose handle a
- * re-issue retired. A sender-constrained (DPoP) bundle is not refreshed either, and no token request is sent for it:
- * the coordinator reports one it reads as
+ * re-issue retired. A call that finds a refresh of the session in flight joins it before that comparison and is
+ * answered with the result of that refresh, whichever grant it read. A sender-constrained (DPoP) bundle is not
+ * refreshed either, and no token request is sent for it: the coordinator reports one it reads as
  * {@link SessionRefreshOutcome#NOT_REFRESHABLE}, and {@code refreshBearer} declines one on the very read whose
  * refresh token it would present, so a DPoP bundle stored after the coordinator's read is declined too. The
  * {@code applyRefresh} route a DPoP refresh would take is a second single-flight and disposition path this

@@ -106,7 +106,7 @@ record RefreshedClaims(@Nullable String sid, @Nullable String acr, @Nullable Lis
     static RefreshedClaims read(SessionRecord current, IdTokenContent idToken) {
         Map<String, ClaimValue> claims = idToken.getClaims();
         requireSameEndUser(current, claims);
-        Optional<MapRepresentation> body = needsJsonTypes(claims) ? jsonBody(idToken) : Optional.empty();
+        Optional<MapRepresentation> body = needsJsonTypes(claims) ? jsonBody(idToken.getRawToken()) : Optional.empty();
         return new RefreshedClaims(
                 jsonStringClaim(claims, body, CLAIM_SID).orElse(null),
                 jsonStringClaim(claims, body, CLAIM_ACR).orElse(null),
@@ -173,6 +173,27 @@ record RefreshedClaims(@Nullable String sid, @Nullable String acr, @Nullable Lis
     }
 
     /**
+     * Whether an ID token the session has held may come from the provider session {@code sid}. A token whose
+     * {@code sid} cannot be told, because it is encrypted, unreadable or no JSON string, may.
+     *
+     * @param rawIdToken the already validated ID token of a bundle, absent when the bundle carries none
+     * @param sid        the provider session to compare with
+     * @return {@code false} without an ID token, for one that names no {@code sid} and for one that names another
+     */
+    static boolean mayNameSid(@Nullable String rawIdToken, String sid) {
+        if (rawIdToken == null) {
+            return false;
+        }
+        try {
+            Optional<MapRepresentation> body = jsonBody(rawIdToken);
+            return body.isEmpty() || body.get().containsKey(CLAIM_SID)
+                    && body.get().getString(CLAIM_SID).filter(named -> !named.equals(sid)).isEmpty();
+        } catch (IllegalStateException _) {
+            return true;
+        }
+    }
+
+    /**
      * Reads the body of the already validated ID token, for the JSON type of its claims. Nothing is validated
      * again.
      *
@@ -181,8 +202,8 @@ record RefreshedClaims(@Nullable String sid, @Nullable String acr, @Nullable Lis
      * @throws IllegalStateException if the body of a signed token cannot be read; the failure, whose message may
      *                               quote the body, is not attached
      */
-    private static Optional<MapRepresentation> jsonBody(IdTokenContent idToken) {
-        String[] parts = idToken.getRawToken().split("\\.", -1);
+    private static Optional<MapRepresentation> jsonBody(String rawIdToken) {
+        String[] parts = rawIdToken.split("\\.", -1);
         if (parts.length == JWE_PART_COUNT) {
             return Optional.empty();
         }

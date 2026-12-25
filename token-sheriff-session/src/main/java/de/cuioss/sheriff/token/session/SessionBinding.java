@@ -280,18 +280,21 @@ public interface SessionBinding {
      * A session re-issued with the tokens of a new grant.
      *
      * @param handle         the handle the browser presents from now on, never {@code null}
+     * @param session        the session as this write left it, never {@code null}. It may have ended since: the
+     *                       write took place all the same, and the replaced grant is still to be revoked
      * @param replacedTokens the bundle of the grant the session held until then; {@code null} when it held
      *                       none, or held the same grant. It is still valid at the authorization server, and
      *                       nothing holds it any more
      * @since 1.0
      */
-    record Reissued(SessionHandle handle, @Nullable StoredToken replacedTokens) {
+    record Reissued(SessionHandle handle, ResolvedSession session, @Nullable StoredToken replacedTokens) {
 
         /**
-         * @throws NullPointerException if {@code handle} is {@code null}
+         * @throws NullPointerException if {@code handle} or {@code session} is {@code null}
          */
         public Reissued {
             Objects.requireNonNull(handle, "handle must not be null");
+            Objects.requireNonNull(session, "session must not be null");
         }
     }
 }

@@ -122,7 +122,7 @@ class RefreshGrantContractTest extends RefreshTestSupport {
     @MethodSource("recordedLists")
     @DisplayName("Should name the resources the session was authorized for, and keep them with the session")
     void shouldRefreshWithTheRecordedResources(String description, @Nullable List<String> recorded,
-            List<String> expected, URIBuilder uriBuilder, MockWebServer server) throws Exception {
+            List<String> expected, URIBuilder uriBuilder, MockWebServer server) {
         ClientConfiguration config = configWith(List.of(CONFIGURED), "openid");
         TokenLifecycleManager manager = manager();
         manager.store(session, bundle(recorded));

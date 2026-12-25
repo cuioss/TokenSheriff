@@ -23,10 +23,15 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static de.cuioss.sheriff.token.session.CookieSeamFixture.*;
 import static de.cuioss.sheriff.token.session.StepUpFixture.elevatedMembers;
@@ -60,6 +65,77 @@ class SessionStepUpReplacedGrantTest {
                 fixture.exchange(fixture.grant(ISS, SUB, members)));
 
         assertEquals(new ReplacedGrant(login, sameProviderSession), completion.replaced());
+    }
+
+    /** A bundle whose ID token names {@code sid}, as a refresh stores it. */
+    private static StoredToken refreshedBundle(String sid) {
+        return bundle("at-refreshed", "rt-refreshed", "\"sid\":\"" + sid + "\"");
+    }
+
+    private static StoredToken bundle(String accessToken, String refreshToken, String idTokenMembers) {
+        return new StoredToken(accessToken, refreshToken,
+                CookieSeamFixture.jwt(CookieSeamFixture.body(ISS, SUB, idTokenMembers)), null, null, SUB);
+    }
+
+    private ReplacedGrant replacedAfter(Consumer<String> duringExchange, String sidOfTheStepUp) {
+        String cookie = seam.login();
+        String state = fixture.begin(cookie);
+        StepUpCompletion completion = fixture.stepUp.complete(cookie, state,
+                fixture.exchange(() -> duringExchange.accept(cookie),
+                        fixture.grant(ISS, SUB, elevatedMembers() + ",\"sid\":\"" + sidOfTheStepUp + "\"")));
+        assertEquals(StepUpCompletion.Kind.COMPLETED, completion.kind());
+        return Objects.requireNonNull(completion.replaced(), "a grant was replaced");
+    }
+
+    private void store(String cookie, StoredToken tokens) {
+        assertTrue(seam.sessionBinding.storeTokens(seam.cookieBinding.handle(cookie).orElseThrow(), tokens));
+    }
+
+    @ParameterizedTest(name = "sid of the step-up''s ID token: {0}")
+    @CsvSource({"sid-refreshed, true", "sid-login, false"})
+    @DisplayName("Should judge the provider session of the grant it replaced, not of the one it started from")
+    void shouldJudgeTheGrantARefreshInstalled(String sid, boolean sameProviderSession) {
+        StoredToken refreshed = refreshedBundle("sid-refreshed");
+
+        ReplacedGrant replaced = replacedAfter(cookie -> {
+            store(cookie, refreshed);
+            ResolvedSession basis = seam.cookieBinding.resolve(cookie).orElseThrow();
+            assertEquals(PersistOutcome.WRITTEN, seam.sessionBinding.persist(basis,
+                    SessionRecord.builder().iss(ISS).sub(SUB).sid("sid-refreshed").acr("acr-login")
+                            .amr(List.of("pwd")).authTime(T0.minusSeconds(60)).groups(List.of()).build()));
+        }, sid);
+
+        assertEquals(new ReplacedGrant(refreshed, sameProviderSession), replaced);
+    }
+
+    @Test
+    @DisplayName("Should judge a grant whose refresh has not written its sid to the record yet by its ID token")
+    void shouldJudgeAGrantTheRecordDoesNotDescribeYet() {
+        StoredToken refreshed = refreshedBundle("sid-refreshed");
+
+        ReplacedGrant replaced = replacedAfter(cookie -> store(cookie, refreshed), "sid-refreshed");
+
+        assertEquals(new ReplacedGrant(refreshed, true), replaced);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("bundlesAndTheProviderSession")
+    @DisplayName("Should take the provider session for the same unless both sources tell another one")
+    void shouldTakeAnUnknownProviderSessionForTheSame(String described, StoredToken held,
+            boolean sameProviderSession) {
+        ReplacedGrant replaced = replacedAfter(cookie -> store(cookie, held), "sid-other");
+
+        assertEquals(new ReplacedGrant(held, sameProviderSession), replaced, described);
+    }
+
+    static Stream<Arguments> bundlesAndTheProviderSession() {
+        return Stream.of(
+                Arguments.of("no sid in the ID token: the record tells", bundle("at-1", "rt-1", ""), false),
+                Arguments.of("a sid that is no string", bundle("at-1", "rt-1", "\"sid\":7"), true),
+                Arguments.of("an ID token that cannot be read",
+                        new StoredToken("at-1", "rt-1", "not-a-token", null, null, SUB), true),
+                Arguments.of("an encrypted ID token",
+                        new StoredToken("at-1", "rt-1", "a.b.c.d.e", null, null, SUB), true));
     }
 
     @Test

@@ -418,7 +418,8 @@ repeated logins not filling the bound of started step-ups; no authorization requ
 the total bound refuses, also for a start that arrives while another holds the last slot; a user's
 concurrent starts beyond the per-user bound refused and no other user's; a `state`
 already stored not stored again; a retry not carried over to another session the cookie resolves to; a
-logout under the cookie a completed step-up replaced ending the stepped-up session; the pending action
+logout under the cookie a completed step-up replaced ending the stepped-up session; a start that took longer than
+a transaction lives at the provider leaving another step-up its time; the pending action
 and the `state` in no log line; `SESSION-8`),
 `SessionStepUpSupersededTest` (a step-up applied
 to the record a refresh wrote during the exchange, the write attempts bounded at three, a cookie another
@@ -426,7 +427,8 @@ re-issue retired not followed, of two step-ups of one session the one that compl
 session's authentication, and `SessionBinding.tokens` reading the bundle of a live session only;
 `SESSION-3`, `SESSION-8`), `SessionStepUpLimitsTest` (the defaults and the range of each limit, and
 step-up outcomes whose components must match their kind; `SESSION-8`), `SessionStepUpReplacedGrantTest` (the
-replaced grant handed back, and whether it belongs to the same provider session; `SESSION-8`), `ServerSessionCookieBindingTest`
+replaced grant handed back, and whether it belongs to the same provider session, judged on the grant actually
+replaced when a refresh installed another one during the exchange; `SESSION-8`), `ServerSessionCookieBindingTest`
 (a `Set-Cookie` value round-tripping through a `Cookie` header to the same session, the hardened
 attributes and the handle as the cookie's only content, a login replacing the presented session, a handle
 re-issue keeping the session's identity and retiring the previous cookie, a re-issue of an ended session
@@ -439,7 +441,8 @@ basis and an ended session taking neither record nor tokens; a refresh that stor
 step-up writing nothing after it, and finding no instant at which the stepped-up record meets its
 bundle; a failed token write of a re-issue ending the session with the cause `LOGOUT`, also when the
 clear fails too; a refused identity change ending nothing; no tokens read through a snapshot whose
-handle a re-issue has retired; `Max-Age` rounded up so that a session in its
+handle a re-issue has retired; the replaced grant handed back also when the session ends right after the
+write; `Max-Age` rounded up so that a session in its
 last half second keeps its cookie; a `Cookie` header of a million empty pairs
 read within the time limit; `SESSION-3`, `SESSION-9`), `SessionInfoViewTest` (`401` problem JSON
 without a live session and `403` for a claim outside the allowlist, the default, explicit and full
@@ -474,7 +477,8 @@ and writes nothing, and a replacement that changes the issuer or subject of a li
 `IllegalArgumentException` before anything is written or ended; `SESSION-1`, `SESSION-3`),
 `InMemorySessionStoreCapacityAndDeadlineTest` (the absolute and idle deadlines saturated at
 `Instant.MAX`, with both bounds applied to a saturated creation, and refusals at a full store without a scan; `SESSION-1`,
-`SESSION-2`), `RecentLogoutsTest` (the bound of each kind, the ten minutes also across a clock set back;
+`SESSION-2`), `RecentLogoutsTest` (every logout of the last ten minutes is kept, however many follow it, also across a clock set
+back, and a repeated one counts from its later instant;
 `SESSION-6`),
 `SessionLogMessagesIdentifierTest`, `StepUpTransactionStoreTest` (a transaction taken once, by the
 session that stored it only and not after its lifetime, also by one of many concurrent takers; an owner

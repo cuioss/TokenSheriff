@@ -41,6 +41,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -120,7 +121,14 @@ final class SealedCookieBindingFixture implements SessionCookieBinding {
             return Optional.empty();
         }
         BoundSession reissued = bound(new Sealed(replacement, tokens, held.deadline(), held.reference()));
-        return Optional.of(new BoundSession(reissued.session(), reissued.setCookieHeaders(), held.tokens()));
+        return Optional.of(new BoundSession(reissued.session(), reissued.setCookieHeaders(),
+                isSameGrant(held.tokens(), tokens) ? null : held.tokens()));
+    }
+
+    /** The rule of {@code TokenLifecycleManager.store}: the same refresh token or, without one, access token. */
+    private static boolean isSameGrant(StoredToken held, StoredToken stored) {
+        return Objects.equals(held.refreshToken(), stored.refreshToken())
+                && (stored.refreshToken() != null || held.accessToken().equals(stored.accessToken()));
     }
 
     @Override

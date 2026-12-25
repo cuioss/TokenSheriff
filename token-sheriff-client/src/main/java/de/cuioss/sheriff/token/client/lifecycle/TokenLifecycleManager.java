@@ -396,7 +396,9 @@ public class TokenLifecycleManager {
      * nothing in this process holds it any more, so the caller decides whether to revoke it. Revoking its
      * <em>refresh token</em> is not always safe: RFC 7009 §2.1 lets a server end everything issued for the same
      * authorization, and some end the client's whole provider session. When the new grant belongs to the same
-     * provider session (the same {@code sid}), as after a step-up, that would end the new grant too.
+     * provider session (the same {@code sid}), as after a step-up, that would end the new grant too. A bundle of
+     * the same grant is not handed back, although its access token may be another one: §2.1 also lets a server
+     * revoke the respective refresh token with an access token, and the session still uses that one.
      *
      * @param sessionId the opaque session identifier; must not be {@code null} or blank
      * @param token     the token bundle; must not be {@code null}

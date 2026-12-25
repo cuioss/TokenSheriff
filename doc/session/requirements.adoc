@@ -505,8 +505,11 @@ consumer holds the refused grant and may revoke it.
 
 *The replaced grant is handed to the consumer.* `StepUpCompletion.replaced` MUST carry the bundle a completed
 step-up replaced, read in the step that wrote the new one, and say whether the new grant may belong to the same
-session at the provider: `false` only when the session's `sid` and that of the new ID token are both known and
-differ. The consumer SHOULD revoke the replaced access token, and MUST NOT revoke the replaced refresh token
+session at the provider. That is `false` only when the `sid` of the new ID token is known and differs from the `sid`
+of the record the write replaced, which must be known too, and from the `sid` of the replaced bundle's ID token: a
+refresh stores its tokens before it writes their `sid` to the record, so the two can disagree. An ID token in the
+bundle that cannot be read, an encrypted one included, counts as the same session; without one, or when it names no
+`sid`, the record alone decides. The consumer SHOULD revoke the replaced access token, and MUST NOT revoke the replaced refresh token
 while the provider session may be the same: some providers — Keycloak for one — end the whole provider session with
 it, and with that the grant of the step-up (xref:../client/requirements.adoc#CLIENT-22[CLIENT-22]).
 
@@ -590,7 +593,8 @@ for it, possibly none.
 | `reissue(basis, replacement, tokens)`
 | The write of a step-up: replaces record and tokens and re-issues what the browser holds, never creates.
 Empty when the implementation observed that the session ended or is no longer the one resolved. Where the
-implementation holds the session server-side, record and tokens are replaced in one step.
+implementation holds the session server-side, record and tokens are replaced in one step, and a session that ends after
+that step does not make the answer empty: the caller is still owed the grant it replaced.
 
 | `tokens(session)`
 | The token bundle a live session holds, for the server-side caller. Never sent to the browser. Empty

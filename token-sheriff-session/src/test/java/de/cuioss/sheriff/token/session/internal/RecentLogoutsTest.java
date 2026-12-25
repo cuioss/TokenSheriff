@@ -119,6 +119,34 @@ class RecentLogoutsTest {
     }
 
     @Test
+    @DisplayName("Should keep the later instant when a logout that read the clock earlier is remembered last")
+    void shouldKeepTheLaterInstant() {
+        Instant later = T0.plusSeconds(5);
+        logouts.remember(new BySubject(ISS, "sub1"), later);
+        logouts.remember(new BySubject(ISS, "sub1"), T0);
+        logouts.remember(new BySession(ISS, "sid2", "sub2"), later);
+        logouts.remember(new BySession(ISS, "sid2", "sub2"), T0);
+        Instant inBetween = T0.plusSeconds(3);
+
+        assertAll("the logout that happened later still refuses what was authenticated before it",
+                () -> assertTrue(logouts.hasEnded(login("sub1", null, inBetween), later)),
+                () -> assertTrue(logouts.hasEnded(login("sub2", null, inBetween), later)),
+                () -> assertTrue(logouts.hasEnded(login("sub2", "sid2", null), T0.plusSeconds(602)),
+                        "ten minutes from the later one"));
+    }
+
+    @Test
+    @DisplayName("Should replace an instant the clock had jumped ahead to once it is corrected")
+    void shouldReplaceAnInstantFarAhead() {
+        logouts.remember(new BySubject(ISS, "sub1"), T0.plus(Duration.ofDays(1)));
+        logouts.remember(new BySubject(ISS, "sub1"), T0);
+
+        assertAll("the corrected clock counts",
+                () -> assertTrue(logouts.hasEnded(login("sub1", null, T0), T0)),
+                () -> assertFalse(logouts.hasEnded(login("sub1", null, T0.plusSeconds(1)), T0.plusSeconds(2))));
+    }
+
+    @Test
     @DisplayName("Should count a repeated logout from its latest instant")
     void shouldCountFromTheLatestLogout() {
         logouts.remember(new BySession(ISS, "sid1", null), T0);

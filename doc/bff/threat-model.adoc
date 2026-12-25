@@ -276,7 +276,8 @@ concern a gateway only stay in API Sheriff.
 * *The refresh token a step-up replaced is not always revoked.* When the step-up stayed in the same session at
   the identity provider, or a `sid` is missing, only the replaced access token is revoked
   (xref:requirements.adoc#BFF-11[BFF-11]): some identity providers end the whole session with a refresh token,
-  and the elevated session would lose its tokens. The replaced refresh token stays valid until the provider
+  and the elevated session would lose its tokens. For the same reason nothing is revoked when the step-up's grant
+  carries the refresh token the session held already: the earlier access token then runs out on its own. The replaced refresh token stays valid until the provider
   session ends; it never left the server.
 * *Sessions with DPoP-bound tokens are not refreshed.* The session module declines them
   (xref:../session/requirements.adoc#SESSION-5[SESSION-5]), so such a session keeps the groups of its

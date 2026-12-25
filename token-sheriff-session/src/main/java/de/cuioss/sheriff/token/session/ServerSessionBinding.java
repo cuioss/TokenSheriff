@@ -341,15 +341,12 @@ public final class ServerSessionBinding implements SessionBinding {
         // the previous handle completes before the handle changes, and one that checks after it finds
         // the previous handle retired. A grant's tokens are written under the same lock: an end that
         // removed the session meanwhile clears them once it takes the lock.
-        return tokenCustody.underSessionLock(sessionId, () -> {
-            if (!sessionStore.reissue(sessionId, basis.sessionRecord(), basis.handleGeneration(), replacement,
-                    newHandle, clock.instant())) {
-                return Optional.empty();
-            }
-            Optional<StoredToken> replaced = tokens == null ? Optional.empty()
-                    : storeOrEnd(sessionId, newHandle, tokens);
-            return Optional.of(new Reissued(newHandle, replaced.orElse(null)));
-        });
+        return tokenCustody.underSessionLock(sessionId, () -> sessionStore.reissue(sessionId, basis.sessionRecord(),
+                basis.handleGeneration(), replacement, newHandle, clock.instant()).map(entry -> {
+                    Optional<StoredToken> replaced = tokens == null ? Optional.empty()
+                            : storeOrEnd(sessionId, newHandle, tokens);
+                    return new Reissued(newHandle, snapshot(entry), replaced.orElse(null));
+                }));
     }
 
     /**

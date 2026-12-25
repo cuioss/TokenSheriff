@@ -188,7 +188,7 @@ class InMemorySessionStoreTest {
             SessionRecord created = sessionRecord("sub1", "sid1");
             create(store, "s1", created, T0);
             SessionRecord replacement = sessionRecord("sub1", "sid-stepped-up");
-            assertTrue(store.reissue("s1", created, FIRST_GENERATION, replacement, SessionHandle.generate(random), T0),
+            assertTrue(store.reissue("s1", created, FIRST_GENERATION, replacement, SessionHandle.generate(random), T0).isPresent(),
                     "precondition");
 
             SessionEntry ended = store.end("s1", SessionEndCause.REPLACED_BY_LOGIN).orElseThrow();
@@ -366,7 +366,7 @@ class InMemorySessionStoreTest {
             SessionRecord created = sessionRecord("sub1", "old-sid");
             create(store, "s1", created, T0);
             SessionHandle reissued = SessionHandle.generate(random);
-            assertTrue(store.reissue("s1", created, FIRST_GENERATION, sessionRecord("sub1", "new-sid"), reissued, T0),
+            assertTrue(store.reissue("s1", created, FIRST_GENERATION, sessionRecord("sub1", "new-sid"), reissued, T0).isPresent(),
                     "precondition");
 
             int endedByStaleKey = store.endAll(new BySession(ISS, "old-sid"), T0);
@@ -485,7 +485,7 @@ class InMemorySessionStoreTest {
 
             // At EXPIRY s1 is live and its neighbour has expired, so a sweep would show in the size.
             boolean reissued = store.reissue("s1", created, FIRST_GENERATION, sessionRecord("sub1", null),
-                    SessionHandle.generate(random), EXPIRY);
+                    SessionHandle.generate(random), EXPIRY).isPresent();
 
             assertTrue(reissued, "a re-issue consumes no slot");
             assertEquals(2, store.size(), "the expired neighbour still holds its slot");
@@ -547,7 +547,7 @@ class InMemorySessionStoreTest {
             SessionHandle reissued = SessionHandle.generate(random);
 
             boolean result = store.reissue("s1", before.sessionRecord(), before.handleGeneration(), replacement,
-                    reissued, T0);
+                    reissued, T0).isPresent();
 
             SessionEntry after = store.resolve(reissued, LATER).orElseThrow();
             assertAll("re-issue",
@@ -572,7 +572,7 @@ class InMemorySessionStoreTest {
             SessionHandle handle = create(store, "s1", created, T0);
             SessionRecord replacement = sessionRecord("sub1", "sid1");
 
-            assertTrue(store.reissue("s1", created, FIRST_GENERATION, replacement, handle, T0));
+            assertTrue(store.reissue("s1", created, FIRST_GENERATION, replacement, handle, T0).isPresent());
 
             assertEquals(replacement, store.resolve(handle, T0).orElseThrow().sessionRecord());
         }
@@ -585,7 +585,7 @@ class InMemorySessionStoreTest {
 
             SessionRecord sessionRecord = sessionRecord("sub1", "sid1");
 
-            boolean reissued = store.reissue("absent", sessionRecord, FIRST_GENERATION, sessionRecord, handle, T0);
+            boolean reissued = store.reissue("absent", sessionRecord, FIRST_GENERATION, sessionRecord, handle, T0).isPresent();
 
             assertAll("nothing written",
                     () -> assertFalse(reissued),
@@ -604,7 +604,7 @@ class InMemorySessionStoreTest {
             store.endAll(new BySession(ISS, "sid1"), T0);
             SessionHandle reissued = SessionHandle.generate(random);
 
-            boolean result = store.reissue("s1", created, FIRST_GENERATION, created, reissued, T0);
+            boolean result = store.reissue("s1", created, FIRST_GENERATION, created, reissued, T0).isPresent();
 
             assertFalse(result);
             assertEquals(0, store.size());
@@ -674,7 +674,7 @@ class InMemorySessionStoreTest {
                     CyclicBarrier start = new CyclicBarrier(2);
                     Future<Boolean> reissue = executor.submit(() -> {
                         start.await(5, TimeUnit.SECONDS);
-                        return store.reissue("s1", contended, FIRST_GENERATION, contended, reissued, T0);
+                        return store.reissue("s1", contended, FIRST_GENERATION, contended, reissued, T0).isPresent();
                     });
                     Future<?> end = executor.submit(() -> {
                         start.await(5, TimeUnit.SECONDS);
@@ -720,7 +720,7 @@ class InMemorySessionStoreTest {
             create(store, "s1", created, T0);
             SessionHandle second = create(store, "s2", sessionRecord("sub", null), T0.plusSeconds(1));
             SessionHandle reissued = SessionHandle.generate(random);
-            assertTrue(store.reissue("s1", created, FIRST_GENERATION, sessionRecord("sub", "sid1"), reissued, T0),
+            assertTrue(store.reissue("s1", created, FIRST_GENERATION, sessionRecord("sub", "sid1"), reissued, T0).isPresent(),
                     "precondition: s1 re-issued last");
             assertTrue(store.recordAccess(reissued, T0.plusSeconds(2)), "precondition: s1 accessed last");
 

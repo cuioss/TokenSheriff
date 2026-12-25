@@ -626,7 +626,9 @@ header and calls the `SessionBinding`:
 
 | `reissue`
 | `reissue(basis, replacement, tokens)`: the compare-and-set on record and handle generation and the
-  token write, in one step under the session lock; then `resolve(newHandle)`.
+  token write, in one step under the session lock. The cookie and the answer are built from the entry this step
+  wrote, not from a second `resolve`: a session that ends right after it is answered like one that ends after
+  the call, so the caller still learns which grant was replaced.
 
 | `resolve`, `recordAccess`, `end`
 | `SessionHandle.parse` on the cookie value, then the operation of the same name.

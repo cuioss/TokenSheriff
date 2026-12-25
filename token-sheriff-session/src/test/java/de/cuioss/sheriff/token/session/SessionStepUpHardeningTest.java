@@ -36,11 +36,14 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 import static de.cuioss.sheriff.token.session.CookieSeamFixture.*;
@@ -283,6 +286,35 @@ class SessionStepUpHardeningTest {
                 () -> assertEquals(1, reissues.get(), "no write was attempted on the other session"),
                 () -> assertEquals(loginRecord(),
                         seam.cookieBinding.resolve(otherSession).orElseThrow().sessionRecord()));
+    }
+
+    @Test
+    @DisplayName("Should not cut the life of another step-up short when a start took long at the provider")
+    void shouldStoreASlowStartAtTheInstantItIsStored() {
+        String slowCookie = seam.login();
+        String otherCookie = seam.login();
+        Deque<Runnable> duringTheStart = new ArrayDeque<>();
+        SessionStepUp shared = new SessionStepUp(seam.cookieBinding, ISS, challenge -> {
+            Runnable meanwhile = duringTheStart.poll();
+            if (meanwhile != null) {
+                meanwhile.run();
+            }
+            return fixture.initiation.initiate(challenge);
+        }, new StepUpResultVerifier(seam.clock, Duration.ZERO), SessionStepUpLimits.defaults(), seam.clock);
+        AtomicReference<String> otherState = new AtomicReference<>();
+        duringTheStart.add(() -> {
+            seam.clock.advance(SessionStepUpLimits.DEFAULT_LIFETIME.plusSeconds(1));
+            shared.begin(otherCookie, CHALLENGE, PENDING_ACTION);
+            otherState.set(fixture.initiation.lastState());
+        });
+        shared.begin(slowCookie, CHALLENGE, PENDING_ACTION);
+        SessionStepUp.Grant grant = fixture.grantFor(otherState.get(), ISS, SUB, "\"acr\":\"acr-high\",\"auth_time\":"
+                + seam.clock.instant().getEpochSecond());
+
+        StepUpCompletion completion = shared.complete(otherCookie, otherState.get(), fixture.exchange(grant));
+
+        assertEquals(StepUpCompletion.Kind.COMPLETED, completion.kind(),
+                "the other step-up was started a moment ago");
     }
 
     @Test
