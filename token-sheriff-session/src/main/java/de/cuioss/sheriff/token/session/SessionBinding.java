@@ -182,7 +182,8 @@ public interface SessionBinding {
      * @param basis       the session as the caller resolved it from this binding, never {@code null}
      * @param replacement the record to hold from now on, never {@code null}
      * @param tokens      the token bundle of the new grant, never {@code null}
-     * @return the new handle and the bundle of the grant this call replaced, which the caller can revoke;
+     * @return the new handle, the session as this call left it, which may have ended since, and the bundle of
+     *         the grant this call replaced, which the caller can revoke;
      *         empty when the session has ended, when its record was replaced since the resolve, or when the
      *         handle {@code basis} was resolved under was retired — nothing is written and no handle is
      *         registered then

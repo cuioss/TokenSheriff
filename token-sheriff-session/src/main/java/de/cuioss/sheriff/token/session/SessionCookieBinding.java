@@ -121,7 +121,8 @@ public interface SessionCookieBinding {
      * @return the session as re-issued, the {@code Set-Cookie} values that carry it and the bundle of the
      *         grant this call replaced, which the caller can revoke; empty when the
      *         implementation observed that the session has ended, or that it is no longer the session the
-     *         caller resolved — nothing is written then
+     *         caller resolved — nothing is written then. A session that ends after the write does not make the
+     *         answer empty: the caller is still owed the grant the write replaced
      * @throws IllegalArgumentException if {@code basis} was resolved by another binding, or if
      *                                  {@code replacement} carries another {@code iss} or {@code sub} than
      *                                  the session; nothing is written then

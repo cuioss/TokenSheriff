@@ -874,12 +874,14 @@ class ServerSessionBindingTest {
         void shouldNotCountADiscardedBinding() {
             int cap = ServerSessionBinding.ROTATION_FAMILY_CAP;
             WeakReference<ServerSessionBinding> discarded = new WeakReference<>(binding(cap, 10));
+            WeakReference<Object> anyDiscarded = new WeakReference<>(new Object());
             long givingUp = System.nanoTime() + Duration.ofSeconds(10).toNanos();
-            while (discarded.get() != null && System.nanoTime() < givingUp) {
+            while ((discarded.get() != null || anyDiscarded.get() != null) && System.nanoTime() < givingUp) {
                 System.gc();
                 Thread.onSpinWait();
             }
-            assumeTrue(discarded.get() == null, "this JVM did not collect the discarded binding, so there is nothing to see");
+            assumeTrue(anyDiscarded.get() == null, "this JVM collects nothing within the time");
+            assertNull(discarded.get(), "nothing holds the discarded binding");
 
             binding(cap, 10);
 

@@ -29,9 +29,9 @@ import java.io.Serial;
  * several threads would mix their stack traces and suppressed exceptions.
  * <p>
  * What the failure called for was the leading caller's part, and that caller has attempted it before this type is
- * raised: the revocation of tokens the failed refresh left behind, and the end of a session it had to end. Neither
- * is certain to have succeeded, so an instance of this type does not tell that the tokens are revoked or that the
- * session has ended. {@link RefreshFlow#classify(Throwable)} answers for the cause, so a caller
+ * raised: the revocation of tokens the failed refresh left behind, and the clear of the tokens stored for the
+ * session. Neither is certain to have succeeded, so an instance of this type does not tell that the tokens are
+ * revoked or cleared, nor that a session kept above the engine has ended. {@link RefreshFlow#classify(Throwable)} answers for the cause, so a caller
  * that classifies failures handles both forms alike.
  *
  * @since 1.0

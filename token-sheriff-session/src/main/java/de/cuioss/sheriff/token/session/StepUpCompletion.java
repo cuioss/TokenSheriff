@@ -87,8 +87,11 @@ public record StepUpCompletion(Kind kind, @Nullable VerifiedStepUp verified, Lis
      * Keycloak does. The step-up's own grant lives in that session, so it would end as well.
      *
      * @param tokens              the bundle the session held, never {@code null}
-     * @param sameProviderSession whether the new grant may belong to the provider session of the replaced one:
-     *                            {@code false} only when both name a {@code sid} and the two differ
+     * @param sameProviderSession whether the new grant may belong to the provider session of the replaced one.
+     *                            {@code false} only when the new ID token names a {@code sid}, the session's
+     *                            record named another one, and the ID token of {@code tokens} does not
+     *                            contradict the record: it is absent, names no {@code sid}, or names one that
+     *                            is not the new one either. An ID token that cannot be read contradicts it
      * @since 1.0
      */
     public record ReplacedGrant(StoredToken tokens, boolean sameProviderSession) {

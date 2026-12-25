@@ -118,9 +118,24 @@ class SessionStepUpReplacedGrantTest {
         assertEquals(new ReplacedGrant(refreshed, true), replaced);
     }
 
+    @Test
+    @DisplayName("Should take the provider session for the same when the session never had a sid")
+    void shouldNotJudgeASessionWithoutSid() {
+        SessionRecord withoutSid = SessionRecord.builder().iss(ISS).sub(SUB).acr("acr-login").amr(List.of("pwd"))
+                .authTime(T0.minusSeconds(60)).groups(List.of()).build();
+        StoredToken login = bundle("at-login", "rt-login");
+        String cookie = seam.login(withoutSid, login);
+        String state = fixture.begin(cookie);
+
+        StepUpCompletion completion = fixture.stepUp.complete(cookie, state,
+                fixture.exchange(fixture.grant(ISS, SUB, elevatedMembers() + ",\"sid\":\"sid-step-up\"")));
+
+        assertEquals(new ReplacedGrant(login, true), completion.replaced());
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("bundlesAndTheProviderSession")
-    @DisplayName("Should take the provider session for the same unless both sources tell another one")
+    @DisplayName("Should take the provider session for the same unless the record tells another one and the ID token does not contradict it")
     void shouldTakeAnUnknownProviderSessionForTheSame(String described, StoredToken held,
             boolean sameProviderSession) {
         ReplacedGrant replaced = replacedAfter(cookie -> store(cookie, held), "sid-other");
@@ -131,6 +146,8 @@ class SessionStepUpReplacedGrantTest {
     static Stream<Arguments> bundlesAndTheProviderSession() {
         return Stream.of(
                 Arguments.of("no sid in the ID token: the record tells", bundle("at-1", "rt-1", ""), false),
+                Arguments.of("a JSON null as sid counts as none", bundle("at-1", "rt-1", "\"sid\":null"), false),
+                Arguments.of("an empty sid", bundle("at-1", "rt-1", "\"sid\":\"\""), true),
                 Arguments.of("a sid that is no string", bundle("at-1", "rt-1", "\"sid\":7"), true),
                 Arguments.of("an ID token that cannot be read",
                         new StoredToken("at-1", "rt-1", "not-a-token", null, null, SUB), true),

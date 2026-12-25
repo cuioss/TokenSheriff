@@ -868,7 +868,7 @@ challenge of another scheme, a `token68` one such as `Basic abc==` included, is 
 The parser is strict and fail-closed: a refused field value refuses the whole parse, and the parse
 then yields no challenge list at all. A field value MUST be refused when it is longer than 8192
 characters, carries `CR`, `LF`, `NUL`, any other control character or `DEL` (horizontal tab is
-tolerated as optional whitespace), opens with an `auth-param` instead of a scheme, carries a quote or a
+tolerated as optional whitespace), does not open with a scheme (an `auth-param` first, for one), carries a quote or a
 backslash outside a complete quoted value, or carries a `Bearer` challenge with a defect: a `token68`, a list
 element that is no `auth-param` (an empty name included), an `auth-param` named twice, or an unquoted value that is
 not an RFC 9110 `token`. Such a defect in a challenge of another scheme MUST cost that challenge only: nothing is

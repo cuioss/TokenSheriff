@@ -174,7 +174,8 @@ record RefreshedClaims(@Nullable String sid, @Nullable String acr, @Nullable Lis
 
     /**
      * Whether an ID token the session has held may come from the provider session {@code sid}. A token whose
-     * {@code sid} cannot be told, because it is encrypted, unreadable or no JSON string, may.
+     * {@code sid} cannot be told, because the token is encrypted or unreadable or the claim is empty or no JSON
+     * string, may. A claim with the JSON value {@code null} is none.
      *
      * @param rawIdToken the already validated ID token of a bundle, absent when the bundle carries none
      * @param sid        the provider session to compare with
@@ -187,7 +188,7 @@ record RefreshedClaims(@Nullable String sid, @Nullable String acr, @Nullable Lis
         try {
             Optional<MapRepresentation> body = jsonBody(rawIdToken);
             return body.isEmpty() || body.get().containsKey(CLAIM_SID)
-                    && body.get().getString(CLAIM_SID).filter(named -> !named.equals(sid)).isEmpty();
+                    && body.get().getString(CLAIM_SID).filter(named -> !named.isBlank() && !named.equals(sid)).isEmpty();
         } catch (IllegalStateException _) {
             return true;
         }
