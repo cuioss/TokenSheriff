@@ -1,0 +1,1034 @@
+= Quality Report: Code Review: token-sheriff-client
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+Review date: 2026-12-24. Reviewed revision: `ea244474` (branch `main`).
+Verdict of the independent re-check for each finding: xref:adversarial-verification.adoc[Adversarial Verification]. Overview and scales: xref:README.adoc[README].
+
+== Client engine: flows, discovery, configuration
+
+=== Assessment: client engine flows, discovery, configuration
+
+The core of the authorization code flow is sound.
+`state` is compared in constant time and before an error callback is read, a flow context is claimed by one atomic step and works once, duplicate callback parameters are refused, and PKCE `S256` has no fallback.
+A token response with a repeated top-level member, a wrong media type, an unknown `token_type` or, under DPoP, a wrong key binding is refused.
+The code tells failures before and after the use of a grant apart with care, and only exact error codes on a `4xx` can end a session.
+The tests are large in number and mostly check real content, with positive and negative cases side by side.
+
+The weak points are at the seams between correct parts.
+The login accepts an ID token of any issuer the validator trusts, not only of the authorization server the flow was started with (xref:#CF-1[CF-1]).
+The token response has fixed size limits that are smaller than what the validator accepts (xref:#CF-2[CF-2]).
+The strongest client authentication and DPoP do not work together at a server that asks for a nonce and checks assertions for reuse (xref:#CF-3[CF-3]).
+The slice fails closed on nearly every branch that was read or probed. The exceptions are xref:#CF-1[CF-1], xref:#CF-4[CF-4] (tracked) and the empty step-up challenge of xref:#CF-12[CF-12].
+
+=== Coverage: client engine flows, discovery, configuration
+
+* *Read completely:* every production file of the root package, `config/`, `discovery/` and `flow/` under `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/`; `doc/client/requirements.adoc`, `doc/client/specification/retrieval-flow.adoc`, `doc/client/threat-model.adoc` from line 60, ADR-0010, lines 1 to 230 of `doc/client/specification/step-up-and-logout.adoc`.
+* *Read in part, to follow calls out of the slice:* `internal/`, `auth/`, `token/`, `ParserConfig`, and the BFF and session classes that call the flows.
+* *Sampled:* the tests. The names of all tests of the slice were listed, about ten classes were read in part, the others only by name. No JUnit run: the console launcher is not on the probe class path.
+* *Not covered:* the logout part of `step-up-and-logout.adoc` (from line 230), and `doc/client/specification/token-handling.adoc` except the refresh sections.
+* *Probes:* five Java programs against a local HTTP server on the loopback address. They covered refusals with and without `DPoP-Nonce`, malformed, large and extreme token responses, discovery with unusual issuers, builder input, callback parsing, challenge parsing, step-up verification, a malformed status line, and a complete code exchange with a foreign issuer.
+* *Status:* compared with PLAN-21 and with the diff of pull request 1045 as it was on the day of the review. No client finding marked FIXED in the prior review was seen to be back, but not every fix was checked again one by one.
+
+[#CF-1]
+=== CF-1: The login accepts an ID token from an issuer other than the configured one
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |fail-open
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java:420-430`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/IdTokenValidationBridge.java:74-86`, `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/ClientEngine.java:133-134`
+|Status |new
+|===
+
+`exchange` checks the `iss` parameter of the callback against the configured issuer. It does not check the `iss` claim of the ID token or of the access token against it. Both tokens go to the shared `TokenValidator`, which accepts every issuer it is configured for. The Javadoc of the bridge calls it the "multi-issuer pipeline".
+
+In a probe the configured issuer and the callback `iss` were one URL and both tokens named another issuer that the validator trusts. `exchange` returned a normal result. A mix is accepted as well: the access token of one issuer with the ID token of the other. The login compares the two tokens with each other neither by `iss` nor by `sub`; the refresh does (`RefreshResultVerifier`). The unit tests show the same: `AuthorizationCodeFlowTest` configures `https://issuer.example.com`, its tokens name `Token-Test-testIssuer`, and the tests of a successful exchange pass.
+
+OpenID Connect Core section 3.1.3.7 says that the issuer from discovery must exactly match the `iss` claim. CLIENT-16 says that "the token `iss` checks" must compare with the configured issuer exactly, and the Javadoc of `ClientConfiguration` (lines 314 to 316) says the same. No such comparison exists. A search for `getIssuer()` in the main code of all modules finds comparisons for refresh results, refresh of a session, step-up and logout tokens, but none at login. The BFF takes the session's `iss` from the ID token as it is.
+
+Failure scenario: an application accepts access tokens from its own identity provider A and from a partner B, so its validator has two issuer entries. The login is configured for A. If A, or whoever controls the answer of A's token endpoint, returns an ID token signed by B with the right `nonce` and audience, the user is logged in as a user of B. The precondition is high, because the answer must come from A's token endpoint and B must have signed the token. The step-up and the refresh do refuse a session of another issuer, so only the login lets it in.
+
+*Recommendation:* Compare the `iss` of the ID token with `configuration.getIssuer()` in `exchange` and throw a `ClientProtocolException` when it differs. The same comparison for the access token closes the mix; decide it for all three grants. Add a test with a validator that trusts two issuers, and let the fixtures of the tests use one issuer. Settle xref:#CF-8[CF-8] first, because a tolerated trailing slash would make this check fail.
+
+[#CF-2]
+=== CF-2: A token of 4096 characters or a response above 8 KiB is refused after the grant was used, and no setting changes it
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |correctness
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:139-143`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/ParserConfig.java:92-103, 252`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/config/ClientConfiguration.java:204-208`
+|Status |new
+|===
+
+The token endpoint client builds its own default `ParserConfig`. Two limits follow: 8 KiB for the whole body and 4 KiB for one JSON string. `ClientConfiguration` has no setting for either.
+
+Probe results: an access token of 4090 characters is read. From 4096 characters on, the answer is a `RedeemedResponseException` with "Maximum string buffer limit exceeded". Three tokens of 2800 characters each exceed the 8 KiB for the body and are refused as well.
+
+The validator of the same project accepts a signed token of up to 8 KB and, with decryption configured, an encrypted one of up to 32 KB (`doc/validation/security-reference.adoc:62`). So the client cannot fetch tokens that the validator accepts. The Javadoc of `readTimeoutSeconds` names `ParserConfig.getMaxPayloadSize()` as the ceiling of the token call; the value of 8 KiB stands only in the Javadoc of `discoveryDocumentMaxSize`. The limit for one string is not named in any document under `doc/client/`.
+
+Failure scenario: a user gets more roles or groups until the access token passes 4096 characters. The login of this user then always fails, after the code was used. On a refresh the failure counts as "rotation unknown", so the session is ended (`TokenSheriffClient-113`), and a new refresh token that the server issued stays valid and is not revoked. The operator can change nothing. The same kind of problem was already solved for discovery with `discoveryDocumentMaxSize`. `TokenResponseAdversarialTest.java:186-200` pins both refusals as wanted behaviour.
+
+*Recommendation:* Give the token response its own limits on `ClientConfiguration`. The default for one string should be at least the largest token the validator accepts, and the default for the body should hold three such tokens. Name both limits in `retrieval-flow.adoc`. Check the PAR and userinfo clients, which use the same defaults.
+
+[#CF-4]
+=== CF-4: An unreadable `max_age` or a blank `acr_values` is dropped beside a readable constraint
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |fail-open
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeParser.java:112-135`
+|Status |tracked: PLAN-21 item 4 (a), addressed by open PR #1045
+|===
+
+A challenge with `acr_values` and a `max_age` that is no number or too large is read as a challenge with `acr_values` only. The step-up then asks for less than the resource server did, and an old authentication passes. Tests pin this behaviour: `StepUpChallengeParserTest.java:215` and `:250`. `step-up-and-logout.adoc:74-76` describes a blank value as "constrains nothing" and must change too.
+
+*Recommendation:* Land PR #1045, which refuses such a challenge as a whole.
+
+[#CF-5]
+=== CF-5: A malformed token response puts up to 40 of its characters into exception messages and the DEBUG log
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:668, 818-824`; `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParClient.java:183-192`; `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/DiscoveryResolver.java:224-236`; `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoClient.java:269-279`
+|Status |new
+|===
+
+DSL-JSON adds up to 20 characters before and 20 after the error position to its message. The client escapes control characters in this text, but keeps it. It then writes it to the DEBUG log and into the message of the `RedeemedResponseException`, and it attaches the original exception as the cause.
+
+In the probes an invalid escape inside a token and an unquoted refresh token both gave messages with readable parts of the token. A short opaque token can be shown completely.
+
+The consequences section of ADR-0010 (line 132) says that no part of the error body reaches a log or an exception message. PR #1045 moves the reader of the error body and keeps this text.
+
+*Recommendation:* Use a fixed text such as "not valid JSON" and the position. DSL-JSON has the setting `errorInfo(ErrorInfo.MINIMAL)` for this. Do not attach the parser's exception as the cause on the token, PAR and userinfo paths. The userinfo text can hold personal data such as an email address. Add a test that searches the message, the cause and the log for the token.
+
+[#CF-7]
+=== CF-7: Any refusal with a `DPoP-Nonce` header is sent again, also a server error
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:297-312, 696-704`, `doc/adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc:66-79`
+|Status |documented trade-off: ADR-0010 (incomplete)
+|===
+
+The retry does not look at the error code, except for `invalid_scope` and `invalid_target`. The probes show a second request with the same refresh token after `503`, `invalid_grant` and `invalid_client`, each with a `DPoP-Nonce` header. The comment in the code says "the nonce retry exists for use_dpop_nonce only". RFC 9449 also lets a server send this header with any answer, only to supply the next nonce.
+
+ADR-0010 states that the code is not consulted. It does not say why, and it does not name the effect. A server that rotated the refresh token and then failed with `503` gets the old token again. It can take this for reuse and revoke the whole family. A wrong client secret counts as two failed attempts. No test covers these answers. The search for `DPoP-Nonce` and `use_dpop_nonce` in all tests finds only the codes `use_dpop_nonce`, `invalid_scope` and `invalid_target`.
+
+*Recommendation:* Send the request again only for a `4xx` whose error code is `use_dpop_nonce`. If the wide rule is wanted, state the reason and the effect in ADR-0010, correct the comment and add tests.
+
+[#CF-8]
+=== CF-8: Discovery tolerates a trailing slash in the issuer, the callback check does not
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/DiscoveryResolver.java:239-253`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/IssValidator.java:59-84`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java:392-393`
+|Status |new
+|===
+
+Discovery removes one trailing slash on both sides before it compares the issuer of the document with the configured one. The check of the callback `iss` compares exactly with the configured value.
+
+Failure scenario: the operator configures `https://idp/realms/demo/`, and the server names itself `https://idp/realms/demo`. Discovery passes and the application starts. Every callback with an `iss` is then refused as a mix-up attack, with a warning that points to an attack and not to the setting. The probe shows both halves. Each half has its own test (`DiscoveryResolverTest.java:108`, `IssValidatorTest.java:119`), but no test joins them.
+
+The result is safe, but it contradicts CLIENT-16, which demands an exact comparison in the discovery check as well.
+
+*Recommendation:* Either compare exactly in discovery and say in the message that only the slash differs, or keep the tolerance and use the issuer of the discovery document in all later checks.
+
+[#CF-9]
+=== CF-9: An issuer with a query, a fragment or user information is accepted
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/config/ClientConfiguration.java:543-556`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/DiscoveryResolver.java:159-161`
+|Status |new
+|===
+
+`validateIssuerUrl` checks only for an absolute `http` or `https` URL with a host. The well-known suffix is then added to the end of the text. In the probe an issuer with the query `?tenant=1` led to a request for `/r?tenant=1/.well-known/openid-configuration`, and an issuer with a fragment led to a request for `/r`. OpenID Connect Discovery section 3 allows no query and no fragment in an issuer. The setting `backChannelOrigin` in the same class refuses these parts.
+
+The refusal message repeats the raw value. A password in the user information of a mistyped issuer, or a line break, then appears in the start-up error.
+
+*Recommendation:* Refuse a query, a fragment and user information in the constructor, and do not repeat the value in the message.
+
+[#CF-10]
+=== CF-10: The configuration accepts a malformed `redirectUri` and a secret-based method without a secret
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/config/ClientConfiguration.java:397-432, 520-556`
+|Status |new
+|===
+
+The Javadoc says that "a malformed client can never be built and later fail obscurely on the wire" and that an exception is thrown "if any field is blank, malformed, or otherwise invalid". The probe built configurations with a blank `redirectUri`, a relative one, one with a fragment, one with a `javascript:` scheme and one with a line break. It also built `CLIENT_SECRET_BASIC` without a secret.
+
+The flow refuses only a blank redirect URI (`AuthorizationCodeFlow.java:350-356`). The authorization server refuses the others later, so there is no direct attack. The BFF extension checks these points itself (`BffConfigMapper`). The client extension checks only that the secret is there (`TokenSheriffClientProducer.java:402-408`). A user of the plain engine gets no check.
+
+*Recommendation:* Check `redirectUri` in the constructor: absolute, no fragment, no control characters, and `https` unless insecure HTTP is allowed. Check that a secret-based method has a secret. If this is not wanted, reduce the promise in the Javadoc to the fields that are checked.
+
+[#CF-11]
+=== CF-11: A step-up or scope challenge with the `DPoP` scheme is ignored
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/BearerChallengeParams.java:372`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/WwwAuthenticateParser.java`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeParser.java`
+|Status |new
+|===
+
+The parsers read `Bearer` challenges only. `DPoP error="insufficient_user_authentication", acr_values="mfa"` gives an empty result. A test pins this for `insufficient_scope` (`InsufficientScopeChallengeParserTest.java:108`).
+
+RFC 9470 section 3 defines the error code for the `Bearer` scheme "and other OAuth authentication schemes, such as those seen in [RFC9449]", which is DPoP. A resource server that requires DPoP answers with this scheme. DPoP is the way this engine binds tokens to a key, so a client that uses it does not see the step-up request. It treats the answer as a plain `401`. The documents speak of `Bearer` only and do not say that DPoP challenges are left out.
+
+*Recommendation:* Read challenges of the `DPoP` scheme with the same rules, or state the limit in CLIENT-12 and CLIENT-31.
+
+[#CF-12]
+=== CF-12: An empty `StepUpChallenge` passes every check of the verifier
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeParser.java:143-145`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpResultVerifier.java:160-167, 296-305`
+|Status |new
+|===
+
+`StepUpChallenge` is a public record, and `new StepUpChallenge(null, null)` is allowed. `verify` and `verifyStoredSession` then check nothing and return normally. The parser avoids this state, and its comment explains the danger: a caller would "grant a privileged operation on an unelevated authentication". For the stored session it is documented behaviour (Javadoc of `verifyStoredSession`, CLIENT-34 in `requirements.adoc:952-953`, `step-up-and-logout.adoc:161-162`). The Javadoc of the `verify` methods gives no warning.
+
+The BFF is safe, because `SessionStepUp.begin` refuses an empty challenge. An application that builds the record from its own settings has no such guard. If both settings are missing there, the step-up always succeeds.
+
+*Recommendation:* Refuse the empty challenge in the constructor of the record, or in every `verify` method. Change CLIENT-34 and the specification with it. Add a negative test.
+
+[#CF-13]
+=== CF-13: A missing ID token after the code was used is an `IllegalStateException`
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java:396, 422-424`, also `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ClientCredentialsFlow.java:128`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFlow.java:325`
+|Status |new
+|===
+
+CLIENT-25 demands that the engine reports failures through the typed exceptions of the commons module. A token response without an ID token is a wrong answer of the server, but it is thrown as `IllegalStateException`. The BFF catches this type. Any other caller that catches `TokenSheriffException` misses it, and the user sees an internal error. A test pins the type (`AuthorizationCodeFlowTest.java:398-411`), and the Javadoc of `exchange` documents it.
+
+A missing token endpoint in the metadata gives the same type in all three flows. Discovery already refuses such a document, so only metadata built by hand is affected there. The Javadoc of `ClientCredentialsFlow.obtainToken` and `RefreshFlow.refresh` does not name the exception.
+
+*Recommendation:* Throw a `ClientProtocolException`, or a redeemed type of its own, for the missing ID token. Document the case of the missing endpoint.
+
+[#CF-14]
+=== CF-14: An interactive login without the `openid` scope starts and fails only after the user has logged in
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationRequestBuilder.java:272-279`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java:422-424`
+|Status |new
+|===
+
+The builder sends the configured scopes, or none. It does not check for `openid`, although `exchange` cannot succeed without an ID token. The user logs in at the provider, the code is used, and then every login fails with "response is missing the ID token". Only the BFF extension refuses this at start (`BffConfigMapper`).
+
+*Recommendation:* Refuse a request without `openid` in `authorize`, `authorizePushed` and the step-up, before the redirect.
+
+[#CF-15]
+=== CF-15: An error callback is reported before its `iss` is checked
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackHandler.java:82-86`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java:386-393`
+|Status |new
+|===
+
+`CallbackHandler` throws for an `error` parameter before `exchange` calls the `iss` check. In the probe an error callback with the `iss` of another server was reported as "authorization server returned an error callback: access_denied". There was no warning about the wrong issuer.
+
+RFC 9207 section 2.4 says that clients "MUST NOT assume that the error originates from the intended authorization server". The login is refused in both cases, so no attacker gains a session. What is lost is the mix-up warning, and the error is blamed on the wrong server.
+
+*Recommendation:* Run the `iss` check after the `state` check and before the error is reported.
+
+[#CF-16]
+=== CF-16: `toString()` of the authorization redirect and of the step-up request prints `state` and `nonce`
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java:445-455`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpHandler.java:271-281`
+|Status |new
+|===
+
+Both records use the generated `toString()`, which prints the authorization URL. The URL holds `state` and `nonce`. The neighbours `CallbackParameters` and `AuthenticationResult` hide such values on purpose, and the Javadoc of `CallbackParameters` calls the leak of `state` through a stray `toString()` a risk. An application that logs the redirect object writes the CSRF value of a running login to its log.
+
+*Recommendation:* Print only the address of the endpoint without its query, and add a test as the neighbours have.
+
+[#CF-18]
+=== CF-18: No test runs the client credentials flow with a sender constraint
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ClientCredentialsFlow.java:98-111, 126-147`
+|Status |new
+|===
+
+CLIENT-11 covers all grants, and the flow has a constructor with a DPoP or mTLS constraint. The search for `new ClientCredentialsFlow(` in all modules finds three places: `ClientCredentialsFlowTest`, `ResourceIndicatorWireFormatTest` and `ResourceIndicatorSpecIT`. All use the form without a constraint. If the flow stopped passing the constraint on, it would fetch plain bearer tokens, and no test would fail. The branch for a missing token endpoint (line 128) has no test either.
+
+*Recommendation:* Add a test that expects a DPoP proof on the request and one that expects a refusal of a `Bearer` answer.
+
+[#CF-20]
+=== CF-20: The Javadoc of the refresh classification contradicts itself and counts its cases wrongly
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |javadoc
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFailureClassification.java:29-37, 59-60`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RedeemedRefreshFailure.java:36-48`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshRedemption.java:34-43`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFlow.java:89-90, 337-341, 393`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RedeemedResponseException.java:27-31`
+|Status |new
+|===
+
+These texts explain when a session must be ended. Several were not updated when `SCOPE_REFUSED` was added.
+
+* `RefreshFailureClassification` says of `PRE_REDEMPTION` that "the request never reached the point where the authorization server processed the grant". A few lines later it says that the server may already have rotated the token.
+* The comment in `RefreshFlow` (line 337) and the Javadoc of `RedeemedRefreshFailure` say that such a failure happened before the server processed the request. `RedeemedResponseException` says that it leaves the credential "untouched". After a `5xx` or a lost answer this is not known.
+* `RefreshFailureClassification` calls the family refusal "not a fourth situation", but lists four. `RedeemedRefreshFailure` speaks of "all three situations" and leaves out `SCOPE_REFUSED`. `RefreshRedemption` says "splits into two" and lists three. `RefreshFlow` says "splits that region in two", and names "four cases" where it lists five.
+
+*Recommendation:* Describe the kinds once, in `RefreshFailureClassification`, and link to it from the other classes. Say "no evidence that the server processed the grant" everywhere.
+
+[#CF-21]
+=== CF-21: A refused pushed authorization request loses the error code
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParClient.java:147-150`
+|Status |tracked: PLAN-21 item 4 (c), addressed by open PR #1045
+|===
+
+Every status other than a success gives a `TransportException` with the status only. A wrong client secret and a refused resource look like an outage.
+
+*Recommendation:* Land PR #1045, which types both cases.
+
+[#CF-22]
+=== CF-22: Each pushed step-up builds a new HTTP client
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpHandler.java:198`
+|Status |tracked: PLAN-21 item 4 (e), addressed by open PR #1045
+|===
+
+`initiatePushed` creates a `ParClient` per call, so connections are not reused.
+
+*Recommendation:* Land PR #1045, which takes the client from the caller.
+
+[#CF-23]
+=== CF-23: A malformed challenge of another scheme hides a valid `Bearer` challenge
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/BearerChallengeParams.java:376-410`
+|Status |tracked: PLAN-21 item 4 (f), addressed by open PR #1045
+|===
+
+Any defect in one challenge refuses the whole field, so a step-up request beside a broken challenge of another scheme is lost.
+
+*Recommendation:* Land PR #1045.
+
+[#CF-24]
+=== CF-24: The retrieval specification describes the callback check too narrowly and leaves out the nonce retry
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`doc/client/specification/retrieval-flow.adoc:207-209, 429-455`, `doc/client/requirements.adoc` (CLIENT-8)
+|Status |new
+|===
+
+The specification and CLIENT-8 say that `iss` is checked when more than one authorization server is configured. The code is stricter. It always checks an `iss` that is present, and it demands one when the server announces it. A reader could believe that a client with one server ignores a wrong `iss`.
+
+The specification describes the DPoP binding of a token response, but not that the client sends a refused request a second time when the answer has a `DPoP-Nonce` header. The retry is mentioned only in passing, where the refusals are classified (`token-handling.adoc:204`, `requirements.adoc:1041-1045`, `threat-model.adoc:435`) and in ADR-0010 and ADR-0015.
+
+*Recommendation:* Describe both rules as they are implemented.
+
+[#CF-25]
+=== CF-25: Several class comments say that the code adds "no transport hardening of its own"
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |javadoc
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:59-60`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParClient.java:51-52`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/package-info.java:20-24`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/DiscoveryResolver.java:49`
+|Status |new
+|===
+
+The sentence is out of date. All three clients use `BackChannelHttp`, which adds an egress check, a path check and a bounded read. The Javadoc of `DiscoveryResolver` lists these controls correctly, and its own package comment denies them. Two of the texts also call `ProviderMetadata` immutable, but the class has public fields that can be changed.
+
+*Recommendation:* Link to `BackChannelHttp` in place of the sentence, and drop the word "immutable".
+
+[#CF-26]
+=== CF-26: Small gaps in the Javadoc of the parsers
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |javadoc
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/WwwAuthenticateParser.java:38-50`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackParameters.java:58-68`
+|Status |new
+|===
+
+* The list of refused inputs in `WwwAuthenticateParser` leaves out two refusals that `BearerChallengeParams` applies (lines 152 to 157): an `auth-param` after a scheme that is directly followed by a comma, and a scheme that is not followed by a space. CLIENT-31 leaves them out as well. The new list in PR #1045 does not name them either.
+* `CallbackParameters.parse` throws an `IllegalArgumentException` for a malformed percent encoding (probe). Its `@throws` names only the repeated parameter.
+
+*Recommendation:* Add the missing cases.
+[#CF-3]
+=== CF-3: The DPoP nonce retry sends the same `private_key_jwt` assertion a second time
+
+_Merged into xref:#CL-1[CL-1]: the same defect, found independently in this slice._ The client credentials flow has the same defect (`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ClientCredentialsFlow.java:137`). RFC 9449 section 8.2 expects a client to keep the last nonce. The client keeps none, so the retry is the normal case. A probe against a server that stores the `jti` before it asks for a nonce ended with `invalid_client`, also on a second attempt. A server that checks the nonce first is not affected.
+
+[#CF-6]
+=== CF-6: A token response refused for its DPoP binding loses the new refresh token, which stays valid
+
+_Merged into xref:#CL-6[CL-6]: the same defect, found independently in this slice._ The client threat model promises to revoke the refresh token that is still live at the authorization server, and `doc/LogMessages.adoc` explains `TokenSheriffClient-113` with a body that cannot be parsed. Neither fits this case.
+
+[#CF-17]
+=== CF-17: A malformed HTTP status line reaches the error log and the exception message without escaping
+
+_Merged into xref:#CL-15[CL-15]: the same defect, found independently in this slice._ It adds two facts: `BackChannelHttp` already uses a fixed text for a broken `Content-Length` "because its message is remote content", and ADR-0022 demands one sanitiser for untrusted text.
+
+[#CF-19]
+=== CF-19: The test of the code exchange does not check the value of the PKCE verifier
+
+_Merged into xref:test-review-client.adoc#TF-2[TF-2]: the same defect, found independently in this slice._ Found from the production side: `AuthorizationCodeFlowTest.java:186` only asserts that the body contains `code_verifier=`.
+
+== Client engine: token lifecycle, client authentication, DPoP, logout, pending logins, back channel
+
+=== Assessment: client engine lifecycle and back channel
+
+The refresh path is built with care. The single flight per session, the compare-and-set against the presented refresh token and the
+published `RefreshDisposition` table match `doc/client/specification/token-handling.adoc`, and the tests drive them through a real token
+endpoint with matched positive and negative cases. The pending-login store, `EndSessionFlow`, `LogoutStep`, `PemKeyPairLoader` and the
+back-channel logout handler do what their documents promise. Token fields are redacted in every string form that was read.
+
+The slice fails closed for identity, sender constraint, rotation reuse and unusable token responses. A probe with nine hostile or odd
+token responses found no accepted result that should have been refused. Weak points are at the seams. The one DPoP nonce retry repeats
+a single-use client assertion. A stalled response body blocks a session for good. The `at_hash` digest is wrong for one signature
+family the library supports. A few refusals after a success status leave a live refresh token at the provider.
+
+=== Coverage: client engine lifecycle and back channel
+
+*Read completely:* all production files of the packages `lifecycle`, `token`, `internal`, `auth`, `dpop`, `logout` and `pending` under
+`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/`, the native-image files under `token-sheriff-client/src/main/resources`,
+and `token-sheriff-client/pom.xml`.
+
+*Read in part:* `flow/TokenEndpointClient.java`,
+`flow/RefreshFlow.java` and `flow/RefreshResultVerifier.java` (code, not all Javadoc), `EgressPolicy.java`, ADR-0010, ADR-0034,
+`token-handling.adoc`, `step-up-and-logout.adoc` from the challenge parsers on, and the requirements and threat-model sections the slice
+cites.
+
+*Sampled:* the tests. The display names of 25 test classes of the slice were listed. The bodies of `RefreshConcurrencyTest` and
+`StorageIsolationTest`, and parts of `ClientSecretAuthTest`, `PrivateKeyJwtAuthTest`, `IdTokenValidationBridgeTest`,
+`ClientCredentialsFlowTest`, `RefreshFlowScopeOverrideTest` and `BackChannelOriginRoutingTest`, were read. The other bodies were searched, not read.
+
+*Not covered:* mTLS client authentication beyond reading the code (alpha, ADR-0012), behaviour on a JDK other than 25, the native image,
+and the JDK default proxy selector. No existing JUnit class was run.
+
+*Probes run* (JDK 25.0.3, localhost only): DPoP nonce retry with `private_key_jwt`; stalled body with a leading and a joining caller;
+nine token responses through `TokenLifecycleManager.refresh`; key and algorithm fit; `at_hash` with an EdDSA ID token; userinfo parsing
+and error text; unknown expiry and store growth.
+
+[#CL-1]
+=== CL-1: The DPoP nonce retry sends the same `private_key_jwt` assertion twice
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |correctness
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:292-310`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFlow.java:335`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/auth/PrivateKeyJwtAuth.java:118`
+|Status |new
+|Found again by |xref:#CF-3[CF-3]
+|===
+
+The flow calls `clientAuthentication.decorate` once and hands the finished form to `requestToken`. That method encodes the form into `body`
+once. When the server answers with a `DPoP-Nonce`, the retry sends the same `body`. Only the DPoP proof is new. The client assertion, with
+its `jti`, goes out twice.
+
+OpenID Connect Core section 9 says that such an assertion must be used only once unless the parties agreed otherwise. A server that
+enforces this refuses the retry. The engine also keeps no nonce between requests, so each new request starts without one and needs the
+retry again.
+
+Failure scenario: a deployment uses `private_key_jwt` and DPoP, and its provider demands a nonce and tracks the `jti`. Every code exchange
+and every refresh ends with "refused the client authentication". The probe server showed it for two refreshes: both requests of each
+carried the same `jti`, and both refreshes ended as `ClientAuthenticationFailedException`. The BFF extension offers both settings, and
+`CLIENT-11` says that DPoP composes with `private_key_jwt`. A provider that checks the nonce before it records the `jti` is not affected.
+
+A search for `use_dpop_nonce` and `jti` in the tests of all modules, and for `nonce` in `doc/client` and `doc/adr`, found no test and no text
+for this combination.
+
+*Recommendation:* Let the token endpoint client call `decorate` again for the retry, so the second request has a new assertion. Add a test
+whose server refuses a repeated `jti`. Remember the last nonce per token endpoint (xref:#CL-26[CL-26]); this also saves one round trip per request. The Javadoc of `requestToken` says that the body "is encoded once and reused unchanged" for the retry and must change too.
+
+[#CL-2]
+=== CL-2: A stalled token response blocks every later refresh of the session
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java:573-578`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java:1520-1530`
+|Status |new, addressed by open PR #1045
+|===
+
+`BackChannelHttp.exchange` waits with `pending.get()` and no time bound. On JDK 21 and 25 the read timeout covers only the response headers.
+`doc/commons/threat-model.adoc:86-90` accepts that a stalled body "can keep the calling thread waiting".
+
+The effect on a session is larger than that text says. `TokenLifecycleManager` runs one refresh per session, and every other caller joins
+it through `join()`, which has no bound and ignores interrupts. The entry in `inFlight` goes away only when the first caller returns.
+
+Failure scenario: the connection to the provider dies after the headers of one token response. The refreshing thread waits. Every later
+request that refreshes this session waits too, and each holds a thread. The probe used a read timeout of one second. After eight
+seconds both callers were still waiting. Interrupting the joined caller did not free it. Interrupting the first caller freed both.
+
+PR #1045 gives the whole exchange a deadline of twice the read timeout, which removes the cause.
+
+In the BFF extension the wait reaches further. `SessionGate.java:113-119` holds one of 64 locks during the refresh, so requests of other sessions on the same lock wait as well (PLAN-21 item 3 (d)).
+
+*Recommendation:* Land the deadline. Add a test at the level of `TokenLifecycleManager`, with a stalled body and a joined caller. Say in the
+Javadoc of `refresh` that a joined caller waits as long as the first one.
+
+[#CL-3]
+=== CL-3: Logins with an EdDSA-signed ID token fail when the token carries `at_hash`
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |correctness
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/IdTokenValidationBridge.java:139-165`
+|Status |new
+|===
+
+`accessTokenHashDigest` picks the digest from the end of the `alg` name: `384`, `512`, and SHA-256 for everything else. `EdDSA` has no number,
+so it gets SHA-256. The OpenID Token Hash Algorithm Implementer's Guide 1.0 (https://openid.net/specs/openid-connect-token-hash-algorithms-1_0.html, table 1) names SHA-512 for Ed25519 and SHAKE256 with 114 output bytes for Ed448, and takes the curve from the key.
+
+The validation module accepts `EdDSA` in its default algorithm list. The probe signed an ID token with Ed25519. With `at_hash` over SHA-512 the
+bridge refused it: "ID token 'at_hash' does not bind the access token". With `at_hash` over SHA-256 it accepted it.
+
+Failure scenario: a provider signs ID tokens with EdDSA and sends `at_hash`. Every login fails, although signature, nonce and hash are right.
+The check fails closed, so this is an outage and not a bypass.
+
+The same method reads `alg` from the outer header with a regular expression. For an encrypted ID token that is the key-encryption algorithm
+and not the signature algorithm, so an inner `ES384` token under `RSA-OAEP-256` gets the wrong digest too (confirmed by a probe in the security review: an ID token signed with RS512 passes in plain form, and the same token under RSA-OAEP is refused). The first `"alg"` in the header also wins when it sits in a nested object.
+
+`IdTokenValidationBridgeTest` covers RS256, RS384 and RS512 only. Its helper `shaAlgorithm` repeats the production rule, so it cannot
+find this defect.
+
+*Recommendation:* Take the algorithm from the validated token and not from the raw string. Map `EdDSA` by curve, or refuse an `at_hash` that the
+library cannot compute with a message that names the algorithm. Add an Ed25519 case with a fixed expected value; table 2 of the guide has one.
+
+[#CL-4]
+=== CL-4: A refresh sends the configured `resource` list, not the one the session was authorized with
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |correctness
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java:985`
+|Status |tracked: PLAN-21 item 5 (a)
+|===
+
+`doRefresh` calls `refreshFlow.refresh(metadata, presentedRefreshToken)`. That form uses the resources of the client configuration. `StoredToken`
+has no field for the list the login used. When the configuration names resources, a session authorized for a list of its own asks for the wrong ones at its first refresh and gets a token for them or a refusal with `invalid_target`. When the configuration names none, the request carries no `resource`, and the server decides. `token-handling.adoc:127-128` documents that the lifecycle manager calls only this form, but not the effect.
+
+*Recommendation:* As planned: store the list with the session and use it for the refresh.
+
+[#CL-5]
+=== CL-5: An interrupt after a success status is treated as "not redeemed"
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:746-759`, `doc/client/specification/token-handling.adoc:209-211`
+|Status |new
+|===
+
+`send` records the status line. When the body read fails with an `IOException` after a 2xx status, it raises `RedeemedResponseException`,
+because the grant is already used. The branch for `InterruptedException` does not look at the recorded status. It raises a plain
+`TransportException`, which classifies as `PRE_REDEMPTION`.
+
+The specification says that an interrupt "throws out of the transport before a response object exists, so it can never reach the status
+check". The probe shows the other case: the server had sent `200`, the thread was interrupted during the body, the result was
+`PRE_REDEMPTION`, and the store still held the old refresh token.
+
+Failure scenario: a worker is interrupted, for example at a request timeout or a shutdown, while it reads the token response. The provider
+has rotated the token. The session keeps the used one. The next refresh presents it, and the provider treats it as reuse.
+
+*Recommendation:* Check the observed status in the interrupt branch as well and raise `RedeemedResponseException` after a 2xx. Correct the
+specification and add a test that interrupts during the body.
+
+[#CL-6]
+=== CL-6: A refused token response loses a successor token that the client has read
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:321-322`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:814`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFlow.java:439-440`
+|Status |new
+|Found again by |xref:#CF-6[CF-6]
+|===
+
+A response with the wrong `token_type`, or without the `cnf.jkt` that DPoP needs, raises `RedeemedResponseException`. `RefreshFlow.classify` maps
+this type to `rotationUnknown()`. The Javadoc explains that with a body that could not be parsed. Here the body was parsed and the new refresh
+token is known.
+
+The probe returned a valid body with a new refresh token in three forms: `Bearer` in answer to a DPoP request, no `token_type`, and an unknown
+`token_type`. The session was cleared each time, and no revocation was sent. For a refused access token in the same probe the successor was
+revoked.
+
+Failure scenario: a provider downgrades a DPoP refresh to a bearer token. The client refuses it, which is right. The new refresh token
+stays valid at the provider, no session holds it, and log record `TokenSheriffClient-113` says that the rotation is "unrecoverable".
+
+*Recommendation:* Let the exception carry the parsed refresh token, without showing it in any text, so the "rotated" row of the disposition
+table applies. Keep `rotationUnknown()` for bodies that cannot be read.
+
+[#CL-7]
+=== CL-7: `InMemoryTokenStore` has no bound and no expiry, and no document says so
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/InMemoryTokenStore.java:25-60`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java:217-223`, `doc/adr/0034-A_bounded_store_of_security_state_never_evicts_another_owners_live_entry.adoc:43-70`
+|Status |new
+|===
+
+The store is a plain map. An entry leaves it only through `remove`. The probe stored 200,000 bundles that had expired long ago, and all of them
+were still there. The class Javadoc says that tokens "are removed on logout" and nothing more.
+
+ADR-0034 rejects a store without a bound and says that each store needs one. Its table does not list this store, and neither do its
+exceptions. The Javadoc of `MAX_TRACKED_FAMILIES` explains the family limit with "`TokenStore` eviction or timeout". The default store has neither.
+
+With `token-sheriff-session` on top, the bounded session store clears the entries. The Quarkus client extension also produces this store as its
+default bean for applications without that module.
+
+The guide `token-sheriff-quarkus-parent/doc/integration/quarkus-integration.adoc:113` calls it "correct for a single instance".
+
+Failure scenario: such an application calls `store` at each login. Most users close the browser and never log out. Access tokens and
+refresh tokens stay in memory until the process ends.
+
+*Recommendation:* State in the Javadoc, in the Quarkus guide and in ADR-0034 that the caller must remove the entries of ended sessions. Or
+give the store a bound and a maximum age.
+
+[#CL-8]
+=== CL-8: `applyRefresh` stores a blank refresh token over a good one
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/StoredToken.java:182`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java:570-574`
+|Status |new
+|===
+
+`advanceFamily` reads a blank `newRefreshToken` as "no rotation". `StoredToken.refreshed` checks for `null` only and stores the blank value. The
+two halves of one atomic step disagree. In the probe a call with `""` replaced `rt-1`. The next `refresh` returned empty, sent no request and
+logged no reason at `WARN`.
+
+The library's own refresh is not affected: an empty `refresh_token` from the server kept the old one in the probe. The public `applyRefresh` is
+meant for callers that drive the exchange themselves, and those read the server's JSON.
+
+*Recommendation:* Treat blank like `null` in `StoredToken.refreshed`, or refuse it. Add the case to `TokenLifecycleManagerApplyRefreshTest`.
+
+[#CL-9]
+=== CL-9: `PrivateKeyJwtAuth` accepts a key that does not fit the algorithm
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/auth/PrivateKeyJwtAuth.java:88-97`
+|Status |tracked: PLAN-21 item 7 (a)
+|===
+
+An RSA key with `ES256`, or an EC key with `RS256`, fails at the first login with `IllegalStateException`. A P-384 key with `ES256` signs without an
+error and yields 96 bytes where `ES256` needs 64. An RSA key of 1024 bits is accepted. The plan item names the fit and not the RSA size,
+although `KeyPairPolicy` sets 2048 bits as the library's minimum.
+
+*Recommendation:* As planned, and include the curve and the RSA minimum in the check.
+
+[#CL-10]
+=== CL-10: `DpopProofGenerator` accepts a weak RSA key and two halves of different pairs
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/dpop/DpopProofGenerator.java:174-192`
+|Status |new
+|===
+
+The constructor checks the algorithm against the type of the public key. It checks neither the RSA size nor the private key. The probe built a
+generator with an RSA key of 1024 bits, and another with a public and a private key from different pairs. Both produced proofs. The class
+Javadoc promises that a mismatch "fails fast rather than surfacing later". A search for `1024` and `modulus` in the client tests found no
+test of a weak proof key.
+
+Failure scenario: an application loads the wrong private key file. The start succeeds. Every token request then fails with a proof error of
+the provider that does not point to the key.
+
+*Recommendation:* Refuse RSA below 2048 bits and prove the pair with one signature at construction, as `PemKeyPairLoader` does.
+
+[#CL-11]
+=== CL-11: `PrivateKeyJwtAuth` documents the token endpoint URL as audience, which RFC 10070 forbids
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/auth/PrivateKeyJwtAuth.java:81`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/auth/PrivateKeyJwtAuth.java:114`
+|Status |new
+|===
+
+The Javadoc describes `audience` as "the token endpoint (or issuer) URL", and a code comment names the token endpoint as the source. RFC 10070
+(November 2026) updates RFC 7523: the audience of a client authentication assertion must be the issuer identifier, and the token endpoint
+URL must not be used. The reason is an attack in which a hostile provider makes a client sign an assertion for another provider.
+
+The BFF extension already passes the issuer. A direct user of the class follows the Javadoc, and a provider that applies the new rule refuses
+the client. `RefreshClientAuthSpecIT` uses the token endpoint too. A search for `10070` in `doc/` found nothing.
+
+*Recommendation:* Document the issuer identifier as the only value, add RFC 10070 to `doc/client/references.adoc`, and switch the integration test.
+Consider the header type `client-authentication+jwt`, which the RFC recommends.
+
+[#CL-12]
+=== CL-12: Userinfo is refused as a whole when `email_verified` is a string or `null`
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoResponse.java:61-62`
+|Status |new
+|===
+
+`email_verified` is a primitive `boolean`. The probe sent `"true"` as a string, and `null`. Both ended in `TransportException`, and the caller got no
+subject either. Some providers are known to send this claim as a string.
+
+A missing claim reads as `false`, so the caller cannot tell "not verified" from "not stated".
+
+*Recommendation:* Read the claim with a converter that accepts a boolean and the strings `true` and `false`, and treats anything else as absent.
+Offer it as an optional value.
+
+[#CL-13]
+=== CL-13: A DPoP nonce challenge of the userinfo endpoint is never answered
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoClient.java:184-190`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoClient.java:245`
+|Status |new
+|===
+
+RFC 9449 section 9 lets a resource server answer `401` with a `DPoP-Nonce`. `UserInfoClient` always passes `null` as the nonce and turns every
+non-success status into a `TransportException`. The token endpoint client does handle the challenge. The Javadoc describes DPoP support for
+userinfo and does not mention the limit.
+
+Failure scenario: a provider demands nonces at its userinfo endpoint. Every call fails, and the message names only the status `401`.
+
+*Recommendation:* Add the same single retry, or state the limit in the Javadoc and in `CLIENT-21`.
+
+[#CL-14]
+=== CL-14: Userinfo accepts a repeated `sub` member and uses the last one
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoClient.java:263-268`
+|Status |new
+|===
+
+The token endpoint client refuses a response that repeats a top-level member, because its meaning is open. The userinfo client does not
+check. In the probe a document with two `sub` members was accepted with the second value.
+
+The binding of `sub` to the ID token limits the damage, but that check is a separate call the application must make. The repeated member can
+also be `email`, which nothing binds.
+
+The parser also catches `IOException` and `ArrayIndexOutOfBoundsException` only. Its comment says "as in TokenEndpointClient.deserialize", and that
+method now catches every `RuntimeException`.
+
+*Recommendation:* Use one shared reader for both clients. PR #1045 already moves that code into
+`OAuthErrorReader`. It sits in the `flow` package, which `token` must not depend on, so the reader belongs into `internal`.
+
+[#CL-15]
+=== CL-15: Text of the remote peer reaches log lines and exception messages unsanitised
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/RevocationClient.java:118-119`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoClient.java:196-197`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:747-755`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParClient.java:156-157`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/DiscoveryResolver.java:189-190`
+|Status |new
+|Found again by |xref:#CF-17[CF-17]
+|===
+
+`COMMONS-5` says that a caller treats the message of any exception from an HTTP exchange as remote content and sanitises it before logging. These
+five places log `e.getMessage()` and copy it into a new exception. The JSON parse failures in `TokenEndpointClient`
+and `UserInfoClient` do go through `LogSanitizer`.
+
+The probe answered with a broken status line that held an escape character. The `TransportException` of the userinfo and the revocation client
+carried the line in full, with the escape character. A second probe showed the same for the token, PAR and discovery calls. `DiscoveryResolver` logs at `ERROR`.
+
+Failure scenario: a hostile or broken peer writes terminal control characters or misleading text into the log of the application.
+
+*Recommendation:* Pass the message through `LogSanitizer` in all five places, or map the failure once in `BackChannelHttp`. The attached cause also
+prints the raw text, so either drop it or replace it. Add a test with a broken status line.
+
+[#CL-17]
+=== CL-17: The Javadoc of `needsRefresh` states the opposite for an unknown expiry
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |javadoc
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java:426-431`
+|Status |new
+|===
+
+The `@return` text says "false when no token is held or the expiry is unknown". `RefreshScheduler.needsRefresh` returns `true` for an unknown expiry and
+explains why. The probe returned `true` through the manager as well.
+
+A caller that trusts the text does not expect a refresh on each request. That is what happens with a provider that omits `expires_in`.
+
+*Recommendation:* Correct the text and say that such a token is refreshed at each check.
+
+[#CL-18]
+=== CL-18: Smaller Javadoc errors in the slice
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |javadoc
+|Confidence |high (trace)
+|Location |see the list
+|Status |new
+|===
+
+Paths are relative to `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/`.
+
+* `lifecycle/TokenLifecycleManager.java:166` and `:592` cite `CLIENT-5` for reuse detection. That requirement is the session-bound `state`. The right one
+  is `CLIENT-22`. The test class `RefreshAdversarialTest`, line 52, has the same error.
+* `dpop/DpopProofGenerator.java:73-76` says the generator "can never emit two proofs sharing a `jti`". It remembers the last 10,000 values only.
+* `lifecycle/StoredToken.java:205-208` calls the subject hash "non-reversible". It is 32 bits of a plain SHA-256. Whoever can list the likely
+  subjects, such as user names, can find the match.
+* `token/RefreshTokenFamily.java:61` points to section 4.13 of the security BCP. `RefreshTokenFamilyRevokedException.java:31` and
+  `TokenLifecycleManager.java:1333` name section 4.14.2, which is the right one.
+* Labels of old reviews without a definition in the repository's documents appear in published Javadoc, about 40 times in the main code of the client, for example "H8" (`StoredToken.java:202`,
+  `RotationResult.java:172`), "L11" (`RefreshScheduler.java:33`), "L15" and "M7" (`BackChannelHttp.java:104-106`), "design fork 2"
+  (`TokenStore.java:22`).
+
+*Recommendation:* Correct the references and remove the labels.
+
+[#CL-19]
+=== CL-19: Tracked minor findings of the slice that are still open
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (trace)
+|Location |see the list
+|Status |tracked: PLAN-21 item 5 (c), 5 (d), 5 (f), 7 (b), 7 (c), 7 (e), 7 (f)
+|===
+
+Each was read in the code at this revision. Paths are relative to
+`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/`.
+
+* 5 (c): `lifecycle/TokenLifecycleManager.java:1201` logs a failed cleanup of a removed session at `DEBUG`, although a live refresh token can remain.
+* 5 (d): `logout/LogoutStep.java:84` and `:140` keep a flag that is never reset, so a second outage gives no `WARN`.
+* 5 (f): `lifecycle/TokenLifecycleManager.java:1520-1530` hands the leader's exception instance to every joined caller. A search of the refresh tests
+  found no case with a leader that fails with an `Error`.
+* 7 (b): `dpop/PublishableJwk.java:190-222` accepts `use=enc` beside a signature `alg` and has no RSA minimum. The private-member check at line 260 can
+  never fire.
+* 7 (c): `auth/PemKeyPairLoader.java:258-276` reports a corrupt public key as a key type the policy does not admit.
+* 7 (e): `pending/InMemoryPendingAuthorizationStore.java:281-287` scans all records on each refused start. A slot taken before line 195 is lost when
+  storing fails.
+* 7 (f): the contract of `PendingAuthorizationStore.take` does not say that the login is used up before `state` is checked.
+
+*Recommendation:* As planned.
+
+[#CL-20]
+=== CL-20: A refreshed ID token is not checked against its `at_hash`
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/IdTokenValidationBridge.java:167-186`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshResultVerifier.java:126`
+|Status |new
+|===
+
+`CLIENT-21` asks for the `at_hash` check "where present" and makes no exception for a refresh. `validateRefreshedIdToken` explains why it skips the
+`nonce`. It does not mention `at_hash`. CLIENT-26 lists the checks of a refreshed ID token without it, and `token-handling.adoc:320-324` names `at_hash` as a binding of the login that the refresh lacked, and then says that the asymmetry is closed. No text says that the check is left out. The refresh compares `iss` and `sub` with the access token, so no
+attack is known that this misses.
+
+*Recommendation:* Check it when present, after CL-3 is fixed, or record the exception in `CLIENT-21` and in the Javadoc.
+
+[#CL-22]
+=== CL-22: `revokeAndClear` does not take the grant lock
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |edge case
+|Confidence |medium
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java:1540-1547`
+|Status |new
+|===
+
+The method removes the bundle and then the rotation family in two steps, without the lock that `store`, `applyRefresh` and the refused refresh
+take. A login under the same session id that lands between the steps keeps its bundle and loses its family. The next refresh creates a new
+family from the stored token, so only the memory of older tokens is lost. This was read from the code and not reproduced. The long Javadoc of
+`grantLocks` lists the paths that take the lock and does not name this exception.
+
+*Recommendation:* Take the lock here as well. No HTTP call runs inside, so the lock order stays the same.
+
+[#CL-23]
+=== CL-23: An access token with a line break ends up in an exception message
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |edge case
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoClient.java:239-242`
+|Status |new
+|===
+
+`fetchUserInfo` puts the access token into the `Authorization` header unchecked. For a token with a line break the JDK throws
+`IllegalArgumentException` with the whole header value in its message, and the method documents `TransportException` only. No header is injected.
+A token the library validated cannot contain a line break, so only a caller that passes another string is affected.
+
+*Recommendation:* Refuse such a token up front with a fixed text, using `HeaderValues.containsLineBreakOrNul`.
+
+[#CL-24]
+=== CL-24: `SenderConstraint.mtls` records a binding that nobody checks
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |false security
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/dpop/SenderConstraint.java:69-77`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:407-411`
+|Status |new
+|===
+
+`CLIENT-11` says that the engine does not request certificate-bound tokens. The public factory `mtls` still builds a constraint that the flows accept.
+For DPoP the engine checks that the issued token carries the binding. For mTLS it returns without a check. The Javadoc of a private method says so, and `retrieval-flow.adoc:453-454` says that a request with an mTLS constraint is not affected by the check. The public class does not say it.
+The public text speaks of "the resulting binding", so a caller can believe that the token is bound when the provider issued a plain one.
+
+*Recommendation:* Say in the Javadoc of `mtls` that the binding is not verified, or compare `cnf.x5t#S256` at issuance.
+
+[#CL-25]
+=== CL-25: The line-break check exists twice
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |duplication
+|Confidence |high (trace)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/JsonResponseMediaType.java:77`, `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/HeaderValues.java:41`
+|Status |new
+|===
+
+`JsonResponseMediaType` has a private `containsLineBreakOrNul` beside the shared one of `HeaderValues` in the same package.
+
+*Recommendation:* Use the shared method.
+
+[#CL-26]
+=== CL-26: The token endpoint client ignores a DPoP nonce that the server sends with a success
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (probe)
+|Location |`token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java:295-296`, `:701`
+|Status |new, found by the adversarial verification
+|===
+
+RFC 9449 section 8.2 says: "The client MUST use the new nonce value supplied for the next token request and for all subsequent token requests until the authorization server supplies a new nonce." The client always sends its first proof without a nonce and reads the header only from a refused request.
+
+Probe: three requests to a server that answered `200` with a `DPoP-Nonce` each time carried no nonce. At such a server every token request is refused once and sent twice, which also makes xref:#CL-1[CL-1] permanent there. No document names the limit.
+
+*Recommendation:* Keep the last nonce for each token endpoint and use it for the first attempt.
+[#CL-16]
+=== CL-16: Two client authentication rules have no test that can fail
+
+_Merged into xref:test-review-client.adoc#TL-9[TL-9], xref:test-review-client.adoc#TL-10[TL-10]: the same defect, found independently in this slice._ Found from the production side. `RefreshFlowScopeOverrideTest:364-366` even expects the unencoded form of the `Basic` credentials and passes.
+
+[#CL-21]
+=== CL-21: `AGENTS.md` names five gated classes, the build gates fifteen
+
+_Merged into xref:code-review-benchmarking-build.adoc#BT-21[BT-21]: the same defect, found independently in this slice._ `test-strategy.adoc` says that the list in the build file is the only source and is not repeated.

@@ -1,0 +1,935 @@
+= Quality Report: Test Review: Session, BFF, Quarkus and Integration Tests
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+Review date: 2026-12-24. Reviewed revision: `ea244474` (branch `main`).
+Verdict of the independent re-check for each finding: xref:adversarial-verification.adoc[Adversarial Verification]. Overview and scales: xref:README.adoc[README].
+
+== Session, BFF and client-extension tests
+
+=== Assessment: Session, BFF and client-extension tests
+
+These are mostly real tests. They check exact cookie strings, exact problem bodies, the cause and the number of session-ended events, and that a refused request changed nothing.
+Deadlines are tested at, just before and just after the boundary. Refusals nearly always have a positive counterpart.
+The BFF routes run on a real Vert.x server, configuration refusals run against a booted application, and eight integration test classes drive login, logout, step-up, refresh and the anti-CSRF check against Keycloak.
+No test was found that expects an insecure answer, and the refusals that are tested fail closed.
+
+The weak points are two. The threat model of the session module names tests as proof of its locking, but these tests pass when the locks are removed.
+And the BFF test fixture rebuilds the wiring of the extension by hand, so the real producer can ignore several security settings, the `SameSite` setting among them, and no test fails.
+The client extension has the thinnest tests: its exception mapper is never called and its start-up check never runs in a started application.
+
+Generators are used correctly where they are used: every class that calls `Generators` carries `@EnableGeneratorController`, and no generator was found that yields a constant or a forbidden value.
+They are used in 11 of the 86 test classes of the slice; the others work with fixed values.
+
+=== Coverage: Session, BFF and client-extension tests
+
+*Read completely:* all files under `token-sheriff-session/src/test`, and under `token-sheriff-quarkus-parent/` the `src/test` trees of `token-sheriff-bff-quarkus`, `token-sheriff-bff-quarkus-deployment`, `token-sheriff-client-quarkus` and `token-sheriff-client-quarkus-deployment`; all production files of the session module, of the client extension and of the two deployment modules.
+
+*Read in part:* the production files of the BFF runtime module, without `JsonWriter`, `BffLogMessages`, `BffEngine`, `SessionAugmentor`, `SessionAuthenticationRequest` and `BffRuntimeConfig`. The eight `Bff*SpecIT` classes of the integration-test module were read to see what is tested against a booted application.
+
+*Not run:* the tests of the two deployment modules and the integration tests. They need a booted Quarkus or Keycloak. What they prove is taken from reading.
+
+*Mutants:* a production class was copied, changed and put in front of the compiled classes. Then the unit tests of the module ran. The unchanged code ran as well: 572 tests of the session module, 582 of the BFF runtime module and 105 of the client extension, all passed.
+Some changes ran one by one, others together in one run. In a combined run a change counts as unnoticed when no failing test belongs to it.
+As a control, six changes that a test should notice ran together: the anti-CSRF check after the authentication, no second check of a login's return address, a step-up start from any origin, no lock in the session gate, values kept for an ended session, and no check of `state` on the `Strict` return. 19 tests failed. The tool prints the first 15; they belong to the first three changes.
+
+*Probes:* two small programs that let a token write or a token read overlap with a logout or a step-up (TS-1), and one that measured how often two generated strings are equal (1 in 200,000 for `Generators.nonBlankStrings()`, so no flaky test follows from it).
+
+==== Security branches per production package
+
+"Unit" is a test on plain objects, "HTTP" a test on a Vert.x server, "boot" a started Quarkus application, "IT" a test against Keycloak.
+
+[cols="2,4,4",options="header"]
+|===
+|Package |Covered |Not covered
+
+|`session` (binding, cookies)
+|Handle is new at login and at step-up, the old one is retired; fixation by a presented cookie; doubled, foreign and malformed cookie headers; exact attributes for set and clear; both deadlines at the boundary; logout, back-channel logout by `sid` and `sub`; failed token clear. Unit; the main paths also IT.
+|The session lock, except in one case (TS-1). The width of the internal session id (TS-9).
+
+|`session` (refresh)
+|Every row of the refresh disposition table; claims of another subject or issuer; back-off and its bound; a retired handle; one token request for concurrent callers. Unit; one refresh IT.
+|The rule that a refresh leaves `acr`, `amr` and `auth_time` of a newer record alone (TS-10). The bounds on claims kept after a failed write (TS-9).
+
+|`session` (step-up, info view)
+|`nonce`, subject, issuer, replay, lifetime, other session, logout during the exchange, superseded writes; allowlist, default view, contributor limits. Unit; the main paths IT.
+|A refused challenge is checked by exception type only in one test (TS-12).
+
+|`session.internal`
+|Bounds in total and per subject, expiry before bound, indexes after a changed `sid`, end reports outside the monitor, single use of a step-up transaction with concurrent takers. Unit.
+|The store's monitor (TS-1).
+
+|`bff.quarkus` (endpoints, routes)
+|State binding of the pending-login cookie, replay, repeated parameters, provider errors, store at its bound, `Strict` page and return, logout by `GET` or cross-site, origin and `Sec-Fetch-Site` combinations, token mode, cookie sent twice, order before authentication. Unit, HTTP, boot and IT.
+|The second address check of a step-up, the exact body limit, the exemption of the callback (TS-7, TS-9).
+
+|`bff.quarkus` (gate, identity)
+|Session that ends or is re-issued while a request is decided, one refresh for overlapping requests, clearing cookie only when the session is gone, own paths for the session-info view. Unit, HTTP and boot.
+|Own paths other than session-info (TS-9).
+
+|`bff.quarkus` (producer)
+|PAR modes, DPoP, `private_key_jwt` key checks, metadata cache, optional endpoints on and off. Unit.
+|`SameSite`, session limits, clock skew, step-up limits, freshness window, replay capacity (TS-2). Refresh with `private_key_jwt` (TS-3).
+
+|`bff.quarkus.config`
+|Every key with a valid and an invalid value, unknown keys, keys without their switch. Unit; seven refusals boot.
+|Accepting the largest allowed clock skew and path length (TS-9).
+
+|`bff.quarkus.deployment`
+|Build steps, extension off, extension on, configuration refusals, root path, replaced pending-login store. Unit and boot.
+|A successful login in a booted application without Keycloak.
+
+|`client.quarkus`, `client.quarkus.config`
+|Mapping of every key, discovery cache on and off, orphaned keys, resource list, egress rules, missing secret, `private_key_jwt` refused. Unit.
+|The exception mapper (TS-4), the start-up check in a started application (TS-5), `tls_client_auth` (TS-6).
+
+|`client.quarkus.deployment`
+|Refused injection of a disabled discovery cache, replaced default beans, parser under a foreign class loader. Boot.
+|The start-up check (TS-5).
+|===
+
+[#TS-1]
+=== TS-1: The tests that the threat model names as proof of the session lock pass without the lock
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |test gap / false security
+|Confidence |high (mutant) and high (probe)
+|Location |`token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/ServerSessionBinding.java:327-336`, `:411-422`, `:487-493`, `:900-908`, `:972-991`; `doc/session/threat-model.adoc:113-129` and `:317-323`
+|Status |new
+|===
+
+The class promises that token writes, re-issues and ends of one session are ordered by a session lock: "A late step-up after a logout therefore leaves no tokens behind" (`ServerSessionBinding.java:76-77`).
+Seven rows of the threat model name that lock as a defence. The two that this finding probes, `T-LATE-TOKEN-WRITE` and `T-STEPUP-STALE-COOKIE-READ`, name five test classes as evidence.
+
+The lock was removed in copies of the class, and the tests of the module ran against each copy:
+
+* No session lock anywhere: 571 of 572 tests pass. The one that fails is `SessionRefreshInterleavingTest.shouldNotDestroyGrantStoredAfterRefusal`. None of the seven rows names it; only `doc/developer/test-impl-mapping.adoc:381` does. Three runs gave the same result.
+* No lock in `reissue`: all 572 pass.
+* No lock in `end`: all 572 pass.
+* No lock around the clear of the tokens: all 572 pass.
+* No lock in the clear, in `tokens`, in `writeRefreshedRecord` and in `endIfClaimsUnchanged` together: all 572 pass.
+* No lock in `storeTokens` alone: `SessionRefreshInterleavingTest.shouldNotDestroyGrantStoredAfterRefusal` fails. Of the locks that were removed one at a time, this is the only one a test holds.
+* No monitor in `InMemorySessionStore` (`:576-590`): in three of four runs of all 572 tests one or two tests failed, each time "Should leave neither a session nor a handle behind when a re-issue races an end" (200 rounds). One run was green. The monitor is tested, but the result depends on luck.
+
+A probe shows that two of these locks matter:
+
+* A token write is held inside the token store, after its handle check, and a back-channel logout arrives. With the lock, the logout waits and no token stays. Without the lock around the clear, the logout overtakes the write and the new tokens stay in the token store, where no handle reaches them.
+* A token read is held inside the token store, after its handle check, and a step-up completes. With the lock, the read answers the tokens of before the step-up. Without it, the request with the previous cookie reads the tokens of the step-up. The lock in `reissue` and the lock in `tokens` are both needed for this.
+
+For the lock in `end` alone no harmful order was found, because the store operation and the clear are still ordered.
+
+The reason is the way the interleavings are tested. Most of them run the second action on the same thread, through a clock or a bridge that calls back, for example `ServerSessionCookieHardeningTest.shouldLeaveNoWindowBetweenRecordAndTokens` (`:231-256`). The lock is a `ReentrantLock`, so the same thread always passes it. Such a test proves the check inside the lock, not the lock.
+
+Failure scenario: a later change moves a statement out of the lock or uses another key for the stripe. All tests stay green, and a logout can leave a live refresh token behind.
+
+*Recommendation:* Add one test with two threads for each of the two orders above, and, if wanted, one for the store's monitor. Correct the evidence column of the seven rows. The probe shows that a `TokenStore` that waits in `store` or `retrieve` makes them deterministic; `SessionRefreshInterleavingTest` already has the helper that waits until the second thread blocks. Then correct the evidence column of the two rows.
+
+[#TS-2]
+=== TS-2: The BFF producer can ignore `SameSite=Strict` and other security settings without a failing test
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |test gap
+|Confidence |high (mutant) for the unit tests, high (trace) for the boot and integration tests
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/TokenSheriffBffProducer.java:184`, `:199-200`, `:455-456`, `:463-464`; `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/test/java/de/cuioss/sheriff/token/bff/quarkus/BffFixture.java:122-147`
+|Status |new
+|===
+
+`TokenSheriffBffProducer` hands the checked settings to the session binding, the cookie binding, the step-up and the logout-token validator. A copy of it was changed so that it ignores them:
+
+* the session cookie is always `SameSite=Lax`, whatever `sheriff.bff.session-cookie.same-site` says;
+* the session limits (lifetime, idle timeout, both bounds) are always the defaults;
+* the step-up ignores the configured clock skew (always zero, the default) and uses the default limits;
+* the freshness window and the replay capacity of the back-channel logout are constants.
+
+All of this ran together against the unit tests of the module: 582 of 582 tests pass.
+
+The settings look tested. `BffEndpointsCallbackTest` (`:155`) asserts `SameSite=Strict`, and `BffEndpointsStepUpTest` (`:247-257`) asserts the configured clock skew. But both run on `BffFixture`, which does not call the producer: it builds its own `ServerSessionCookieBinding`, `SessionStepUp` and `StepUpResultVerifier` from the settings. The tests check the copy. `LogoutTokens.handler()` (`LogoutTokens.java:60-69`) fixes the freshness window and the capacity as well.
+
+The other levels do not close the gap. `BffHttpRootPathBootTest` starts with `strict`, but checks the page and not the cookie. The integration tests use one application with `Lax` and set none of these keys. A search for `SameSite`, `STEP_UP_ALLOWED_CLOCK_SKEW`, `FRESHNESS_WINDOW`, `REPLAY_CAPACITY`, `SESSION_LIFETIME` and `SESSION_IDLE_TIMEOUT` in the unit, boot and integration tests found nothing else but tests of the configuration mapping.
+
+The pending-login limits and the audience of the logout token are not in this list. The unit tests do not notice them either, but `BffPendingLoginCapacitySpecIT` and `BffBackChannelLogoutSpecIT` do.
+
+Failure scenario: a refactoring of the producer drops one argument. An operator who set `strict` or a session lifetime of 30 minutes gets the default, and nobody is told.
+
+*Recommendation:* Test the beans the producer makes. `ProducedBff` already calls the producer: log in with `strict` and compare the whole `Set-Cookie` value, and let one test each reach a short lifetime, the configured skew and the freshness window. Better still, let `BffFixture` take its objects from the producer, so that there is one wiring.
+
+[#TS-3]
+=== TS-3: The refresh fixture uses a shared secret, so it hides that `private_key_jwt` cannot refresh
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |test quality / false security
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/test/java/de/cuioss/sheriff/token/bff/quarkus/ProducedBff.java:122-139`; `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/TokenSheriffClientProducer.java:331-335`, `:395-400`
+|Status |tracked: PLAN-21 item 3 (k), addressed by open PR #1045
+|===
+
+In a running application the BFF extension refreshes with the `RefreshFlow` bean of the client extension. That bean asks for the `ClientAuthentication` bean, whose producer throws for `private_key_jwt`. So every refresh fails with that setting; the production side is described in BF-2.
+
+`ProducedBff` stands for the produced application, but it builds the `RefreshFlow` itself, always with a shared secret, and with the text `unused` when no secret is configured. The fixture works where the real wiring throws. No test of the BFF extension refreshes with `private_key_jwt`: `SessionRefreshTest` and the `+Bff*SpecIT+` classes use a shared secret. `RefreshClientAuthSpecIT.java:158` does it for the client engine, with an authentication object the test builds itself, so it does not reach the producer.
+
+The pull request makes the fixture ask the client extension's producer and adds a unit test and a boot test for this case.
+
+*Recommendation:* Merge that change. Keep the rule behind it: a fixture takes a collaborator from the real producer or fails as the real producer does.
+
+[#TS-4]
+=== TS-4: The leak test of `ClientExceptionMapper` cannot fail, and the mapper is never called
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality / false security
+|Confidence |high (mutant)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/test/java/de/cuioss/sheriff/token/client/quarkus/ClientExceptionMapperTest.java:36-62`; `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/ClientExceptionMapper.java:58-64`
+|Status |new
+|===
+
+The test is named "Should render a constant document that cannot leak any internal detail" and claims `CLIENT-25`. It calls the helper `problemJson()`, which takes no argument, and checks that a constant string does not hold words such as `jdbc` or `timed out`. No exception is involved, so the check cannot fail.
+
+The method the runtime calls is `toResponse(TransportException)`. No test calls it. A search for `ClientExceptionMapper` and `idp-communication` in all modules finds only this test, a build-step test that checks the registration, and a BFF test that compares a type address. The integration tests provoke no `502` from this mapper.
+
+Failure scenario: someone adds the exception's message to the answer in `toResponse`, to make support easier. The message can name internal hosts. The leak test stays green.
+This was tried: with the exception's message as the body, all 105 tests of the module pass.
+
+*Recommendation:* Call `toResponse` with an exception whose message and cause hold a generated marker, and check status, media type and that the body does not hold the marker. `ProblemDetailExceptionMapperTest.java:47-58` of the validation extension does this for the sibling mapper and can serve as the model.
+
+[#TS-5]
+=== TS-5: No test shows that the client extension checks its configuration at start
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant) for the unit tests, high (trace) for the deployment tests
+|Location |`token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/TokenSheriffClientProducer.java:213-216`; `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/test/java/de/cuioss/sheriff/token/client/quarkus/TokenSheriffClientDiscoveryCacheValidationTest.java:99`
+|Status |new
+|===
+
+`validateConfigurationOnStartup(@Observes StartupEvent event)` refuses orphaned `sheriff.client.discovery-cache` keys and a malformed resource list. The tests call this method directly. None of the seven test classes of `token-sheriff-client-quarkus-deployment` starts an application with such a key.
+
+Failure scenario: the `@Observes` annotation is lost, or the bean is removed as unused. The application starts and ignores the setting. All 105 unit tests pass without the annotation, because they call the method themselves.
+
+The BFF extension shows how to do it: `BffConfigRefusalBootTest` proves seven refusals at a real start. Its cases do not cover this check, because the BFF extension maps the client configuration itself.
+
+*Recommendation:* Add one `QuarkusExtensionTest` with an orphaned discovery-cache key and one with a refused resource, each asserting the message of the failed start.
+
+[#TS-6]
+=== TS-6: No test holds the refusal of the key-based methods in the client extension
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/TokenSheriffClientProducer.java:331`; `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/test/java/de/cuioss/sheriff/token/client/quarkus/TokenSheriffClientProducerTest.java:429-444`
+|Status |new
+|===
+
+The producer throws for `private_key_jwt` and for `tls_client_auth`, so that neither falls back to a shared secret. The test "Should fail closed rather than downgrade when the method is key-based" uses `private_key_jwt` only.
+
+With `tls_client_auth` answered by `client_secret_basic`, all 105 tests of the module pass. The same holds for `private_key_jwt`: the test builds the producer without a client secret (`TokenSheriffClientProducerTest.java:431`), so a downgrade also ends in an `IllegalStateException`, from `requireSecret`.
+
+Failure scenario: one of the two cases is moved to the shared-secret branch. An operator who asked for a certificate or a signed assertion then sends the secret instead, if one is configured. The BFF extension refuses the method on its own (`BffConfigMapper.java:265`), so only applications that use the client extension alone are affected.
+
+*Recommendation:* Run the test for every value of `ClientAuthMethod` that needs a key, with a secret configured, so that a downgrade would work and is refused all the same.
+
+[#TS-7]
+=== TS-7: The test of the callback's exemption from the anti-CSRF check sends a request the check never looks at
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (mutant)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/test/java/de/cuioss/sheriff/token/bff/quarkus/BffRoutesCsrfTest.java:193-206`; `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/config/BffSettings.java:127-130`
+|Status |new
+|===
+
+`BFF-4` names two exceptions of the anti-CSRF check, the authorization callback and the back-channel receiver. The test for the callback sends a `GET`. A `GET` is a safe method and passes the check at every path. With the callback removed from the exemption, all unit tests still pass.
+
+The exemption has almost no effect today, because the callback route serves `GET` only. It decides only whether a cross-site `POST` to that path is refused by the check or by the router. The test therefore seems to prove a rule that it does not touch.
+
+*Recommendation:* Decide whether the exemption is wanted. If not, remove it from `checksCrossSiteItself` and from `BFF-4`: less is exempt then. If yes, test it with a `POST` and say what it is for.
+
+[#TS-8]
+=== TS-8: Two architecture rules can find nothing, and only one rule has a negative control
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality / false security
+|Confidence |high (trace)
+|Location |`token-sheriff-session/src/test/java/de/cuioss/sheriff/token/session/SessionArchitectureTest.java:73-76`; `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/test/java/de/cuioss/sheriff/token/bff/quarkus/BffArchitectureTest.java:33-42`, `:50-53`
+|Status |session slice rule tracked: PLAN-21 item 6 (j); the BFF rules new
+|===
+
+* `session_slices_are_free_of_cycles` matches `session.(*)..`. The module has one such package, `internal`. One slice has no cycle. `doc/session/architecture.adoc:789-790` cites the rule.
+* `bff_slices_are_free_of_cycles` matches `bff.quarkus.(*)..`. The only match is `config`. A use of the root package by `config` is not seen, because the root package is in no slice. `doc/bff/architecture.adoc:259-260` cites the rule as proof that the packages are free of cycles.
+* The patterns `validation..internal..` and `commons..internal..` in both classes match no package of today's code. They guard the future, which is fine, but the rule does not say so.
+
+`SessionArchitectureNegativeControlTest` proves with a fixture that the layer rule can fail. No other rule of the two classes has such a control.
+
+*Recommendation:* Replace the two slice rules by a direct one, for example that `config` does not use the root package of the extension, or remove them together with the sentences in the documents.
+
+[#TS-9]
+=== TS-9: Smaller branches that can be changed without a failing test
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant), the last item high (trace)
+|Location |see the list
+|Status |new; the body that was read already is tracked: PLAN-21 item 3 (a), addressed by open PR #1045
+|===
+
+Each item was changed in a copy of the class; the unit tests of the module did not notice.
+
+* `BffSettings.java:116-119`, `isOwn` answers true for the session-info path only. The identity filter would then also authenticate, refresh and count an access on the login, callback, logout and step-up paths. `BffAuthenticationMechanismTest` (`:232-248`) tests the session-info path only.
+* `BffEndpoints.java:483`, the return address of a step-up is not checked a second time. `BffEndpointsHooksTest` (`:243-255`) uses a policy that always gives the same answer, so it cannot tell one check from two. For the login the second check is tested. The impact is small, because the address of a step-up is kept on the server.
+* `BffRoutes.java:235`, a back-channel body of exactly 65,536 bytes is refused. The test sends a larger one only.
+* `BffRoutes.java:224-228`, the branch for a body that an earlier handler has read already is gone.
+* `BffConfigMapper.java:359`, a step-up clock skew of exactly five minutes is refused although the message allows it, and `:301`, a path of exactly the largest length is refused. For the freshness window the same change fails a test.
+* `ServerSessionBinding.java:791-795`, the internal session id is drawn from 4 bytes instead of 32. The comment promises 256 bits. The handle that goes into the cookie is tested for its width, the id that keys the token store is not. Two sessions with the same id are refused by the store, so the effect is a failed login and not a mix-up.
+* `SessionRefreshCoordinator.java:777-783`, neither bound on the claims kept after a failed write applies: two ID tokens per session and 10,000 sessions. `doc/session/architecture.adoc:437-439` states both. The bound on back-off entries is tested.
+* `SessionRefreshCoordinator.java:415`, claims that were kept after a failed write are not dropped once they are written.
+* The anti-CSRF token stays valid when a step-up re-issues the cookie, because it is computed from the session reference. No test in the BFF module checks this, so a front end could lose its token after a step-up unnoticed.
+
+*Recommendation:* Add the boundary values to the existing parameterized tests. Run the own-path test for every flow endpoint. Give the step-up test a policy that changes its answer, as the login test does.
+
+[#TS-10]
+=== TS-10: The tests that a refresh keeps the authentication level of a newer record cannot fail
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality / false security
+|Confidence |high (mutant)
+|Location |`token-sheriff-session/src/test/java/de/cuioss/sheriff/token/session/SessionRefreshInterleavingTest.java:138-152`, `:201-222`, `:256-275`, `:473-487`; `token-sheriff-session/src/test/java/de/cuioss/sheriff/token/session/SessionRefreshCoordinatorTest.java:680-704`; `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionRefreshCoordinator.java:372-373`, `:441`
+|Status |new
+|===
+
+When another write replaced the session's record while a refresh ran, the refresh may write only `sid` and `groups`. `acr`, `amr` and `auth_time` of the newer record must stay (`doc/session/architecture.adoc:428-432` and `:435-437`). Four tests assert this, one with the message "the step-up's acr is kept".
+
+In all four the refreshed ID token carries no `acr`, no `amr` and no `auth_time`. There is nothing that could overwrite the newer values, so the assertions hold whatever the code does. Both places in the coordinator were changed to write all claims of the refreshed token. The 213 tests about refresh, step-up and record writes still pass.
+
+Failure scenario: the rule is lost in a refactoring. A session whose record was replaced meanwhile then gets the authentication level and time of the older login back. The built-in step-up is not affected, because it replaces record and tokens in one step and the refresh finds its token gone. A consumer that re-issues or persists a record first and stores the tokens later is.
+
+*Recommendation:* Let the scripted ID token of these tests carry `acr`, `amr` and `auth_time` that differ from both records.
+
+[#TS-11]
+=== TS-11: The non-default protections never run against an identity provider
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/main/resources/application.properties:115-141`
+|Status |new
+|===
+
+The integration tests use one application with one configuration: shared secret, `SameSite=Lax`, no DPoP, no anti-CSRF token. A successful login over the real client engine exists only there. The unit tests script the engine or stop at the token request.
+
+So these combinations are never seen as a whole: a login with the `Strict` cookie and its extra page in a real browser flow, DPoP-bound tokens in a session, and `private_key_jwt` from login to logout. TS-3 shows what such a gap can hide.
+
+*Recommendation:* Start the integration-test application a second time under another profile with the strict settings, and run the login, step-up and logout classes against it.
+
+[#TS-12]
+=== TS-12: Assertions that are weaker than their test name
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |test quality
+|Confidence |high (trace)
+|Location |see the list
+|Status |new
+|===
+
+* `SessionStepUpTest.java:218-234`: four different unsatisfied step-ups, and the test checks the exception type only. The `nonce` check throws the same type, so a case can pass for the wrong reason. `SessionStepUpReauthenticationTest` compares the message; do the same here.
+* `BffRoutesCsrfTest.java:210-223`: the back-channel exemption is checked with "status is not 403". A `404` or a `500` passes. The expected answer is `400`.
+* `BffCsrfTokenBootTest.java:141-152`: the path with a trailing slash may answer `200` or `404`. The test should say which.
+* `TokenSheriffClientProducerTest.java:446-467`: "Should wire the validation bridges and flow orchestrators through their null-guards" passes `null` to each producer method and expects a `NullPointerException`. The name says what is checked, but nothing is wired.
+* `CsrfDefenceTest.java:166-181` and `:210-223` check nearly the same property, that the token is stable per session and key.
+
+*Recommendation:* State the expected answer in each case.
+
+[#TS-13]
+=== TS-13: Test helpers are copied between classes
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |duplication
+|Confidence |high (trace)
+|Location |see the list
+|Status |new
+|===
+
+* Clocks that can be moved: `ServerSessionBindingTest.java:117`, `SessionDeadlineTest.java:62`, `GateFixture.java:76`.
+* `RecordingListener`: `InMemorySessionStoreTest.java:900`, `InMemorySessionStoreExpiryAndSubjectBoundTest.java:312`.
+* `RecordingRevocationClient`: `SessionRefreshDispositionTest.java:460`, `SessionLogoutTest.java:315`.
+* In the session tests, a method that builds a session record exists in 14 classes, one that builds a token bundle in six, `causes()` in ten, `raw()` in four and `jwt()` in three.
+* The base properties of a switched-on BFF extension are written out in `BffFixture`, `BffConfigMapperTest`, `BffConfigMapperRequestSideTest`, `BffRuntimeConfigTest`, `BffBootSupport` and `BffExtensionOffBootTest`.
+* `keyFile()`: `TokenSheriffBffProducerTest.java:227` and `TokenSheriffBffProducerKeyTest.java:56`.
+
+A second copy that is a little better or worse than the first is how TS-3 came about.
+
+*Recommendation:* Move the clock, the recording doubles and the record and token builders of the session module into one public support class in the test sources (the tests are in three packages), and the BFF base properties into one place.
+
+== Quarkus validation-extension tests, integration tests, browser and Dev UI tests
+
+=== Assessment: Quarkus, integration and browser tests
+
+Many tests of this slice are real content tests. `BearerTokenProducerSchemeRuleTest` pairs every refusal with an accepted neighbour. The
+interceptor tests cover the subclass that the CDI container generates and prove that a missing annotation is refused.
+`WellKnownRetryConfigSpecIT` counts the attempts of a real container. The BFF specs send seven cross-site request shapes with a positive
+control each, and the refresh specs build a real overlap of two callers. No retry or rerun setting hides a failure in failsafe or
+Playwright.
+
+The weak part is the seam between configuration and validator. The resolvers are tested one by one, and the core is tested well, but
+several settings can be dropped on the way without any failing test. Some of them switch a check on (TQ-1, TQ-2). The Dev UI has
+less coverage than it seems: the Jest tests run copies of the components (reported as QK-6), and most browser tests of the status page pass
+when the page shows nothing (TQ-5).
+
+No test in the slice shows the extension accepting a token that it should refuse. The gaps mean that a later regression of that kind could
+stay unnoticed. They are not failures of today's code.
+
+=== Coverage: Quarkus, integration and browser tests
+
+*Read completely:* all test classes of `token-sheriff-validation-quarkus` with the production classes they target; the Java tests of
+`token-sheriff-validation-quarkus-deployment`; every `+*IT+` class and support class of `token-sheriff-quarkus-integration-tests` (packages
+`api`, `error`, `health`, `security`, `token`, `bearer`, `bff`, `client`) with `JwtValidationEndpoint` and the class-level endpoints; the four
+Playwright specs with their fixtures, `playwright.config.cjs` and `docker-compose.yml`; the integration-test `README.adoc`,
+`testing-configuration.adoc`, `multi-idp-testing.adoc`; the workflow `e2e-tests.yml`.
+
+*Read in part:* the body of `qwc-jwt-status-config.test.js`, the fixtures at the end of `JwksEndpointHealthCheckIssuerStatusFailureTest`, the Jest
+and Playwright helper files, `integration-tests.yml`, and `ClientEngineNativeEndpoint` with the BFF test application of the integration-test
+module. The realm JSON files were not read.
+
+*Not run:* tests that need a booted Quarkus, Docker, Keycloak, Node or a browser. Statements about them come from reading.
+
+*Changed copies of production code:* six classes were changed in the working directory and compiled in front of the module. The unchanged code
+was run first: 432 of 432 tests in three groups passed. With fifteen changes together, one test failed, the one for the status 400
+(TQ-10). The changes that survived are named in TQ-1, TQ-2, TQ-11, TQ-12 and TQ-13.
+
+*Other probes:* a JUnit run for a `@TestFactory` method with return type `void`, with a control; the examples of
+`testing-configuration.adoc`; `ClientIpExtractor` and `CustomAccessLogFilter` with hostile input; `ParserConfigResolver` and
+`IssuerConfigResolver` with the real SmallRye configuration.
+
+*Confirmed here, reported elsewhere:* the probes and the reading of this slice independently confirm QK-4 (line break in the access log), QK-6
+(Jest tests run copies), QK-7 (a comma as client address), QK-10 (a second key source is ignored) and QK-19 with DV-2 (two "should reject"
+samples of the testing guide accept the token), and the wrong provider statements and commands of DV-26 and QK-26. They are not repeated below.
+
+==== Security branches per feature
+
+"Unit" means a plain or booted test in the extension module. "IT" means a test against the native container.
+
+[cols="2,4,4"]
+|===
+|Feature |Covered |Not covered
+
+|Reading the bearer token
+|Unit: scheme rule, empty token, inner space, control character, cookie missing, empty, or outranked by the header. IT: missing header and wrong scheme.
+|Unit: the value read from the cookie (TQ-11). IT: cookie mode, which no integration configuration enables.
+
+|Token validity through the extension
+|IT: malformed token, unknown key id, tampered JWE ciphertext. The signature, issuer, time and audience checks themselves are tested in the core module.
+|IT: changed payload, foreign issuer, expired token, audience (TQ-9). Unit: forwarding of `expected-token-type` (TQ-2).
+
+|Custom rules and claim mappers
+|Unit: the two registries.
+|That the validator uses them at all (TQ-1).
+
+|DPoP
+|IT: valid proof, missing proof, wrong key, replay. Unit: `+dpop.*+` settings without `dpop.enabled`.
+|IT: a stale proof and a wrong token hash are refused for another reason; no case for a wrong method or address (TQ-4).
+
+|JWE
+|IT: valid ID token, tampered token. Unit: settings without a key source, unreadable keys, unknown default key id.
+|Which key is the default; a key loaded from a keystore, positive case (TQ-13).
+
+|Scopes, roles, groups
+|Unit: each kind at the producer. IT: class-level rules with positive and negative cases, one missing scope at the interceptor.
+|IT: a valid token without the needed right at the `@BearerToken` endpoints; a missing group anywhere (TQ-20).
+
+|Challenge responses
+|Unit: headers of the 401 and 403 answers, scopes that no challenge can carry, status of the 400 answer.
+|Unit: header of the 400 answer. IT: any challenge header of the validation extension (TQ-10).
+
+|Key loading and transport settings
+|Unit: cleartext refused by default, host-name check, egress host list, maximum staleness, unknown key id window, initial retry. IT: retry settings.
+|Timeouts, rotation grace period, retired key sets (TQ-2); how an unreadable value behaves (TQ-7).
+
+|Health and metrics
+|Unit: down, degraded and never loaded, sanitised failure text, counter differences. IT: `UP` and the load state of each issuer.
+|Cache expiry (TQ-15). IT: a failing or slow health call (TQ-14), counter values (TQ-16).
+
+|Access log
+|Unit: translation of path patterns, status range, fallback address, header priority.
+|Paths without a leading slash, hostile header values and line breaks (TQ-12).
+
+|Dev UI
+|Unit: valid, empty and malformed token, extension not configured.
+|A bad signature (TQ-6), the shipped components (QK-6), real page content (TQ-5), registration of the pages (TQ-21).
+
+|Client engine flows
+|IT: PKCE with a wrong and a foreign verifier, wrong client secret, mix-up, single-use and revoked refresh token, back-channel logout checks, logout address.
+|IT: a lost endpoint for pushed requests becomes a skip (TQ-17); a crash can count as a refusal (TQ-18).
+
+|BFF extension
+|IT: cross-site requests, idle deadline, foreign and unsigned logout token, cookie attributes, return address attacks, session limit, stolen callback.
+|A step-up threshold that the caller cannot lower, credentials asked again, `acr_values`, HTTPS for the logout receiver: all tracked in PLAN-21 items 8 (g), 9 (g) and 10 (b).
+|===
+
+[#TQ-1]
+=== TQ-1: No test shows that a custom validation rule or claim mapper reaches the validator
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |test gap / false security
+|Confidence |high (mutant)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/producer/TokenValidatorProducer.java:157-160`, `+.../config/IssuerConfigResolver.java:834-844+`
+|Status |new
+|===
+
+The integration guide offers `DiscoverableTokenValidationRule` for security decisions; its example refuses tokens without a tenant id. The registry that collects the rules has unit tests. The step after it has none: the producer hands the rules to the validator, and `TokenValidatorProducerUnitTest` passes `null` for both registries in all of its tests.
+
+Two changes were made in a copy of the production code: the call `+builder.tokenValidationRules(...)+` was removed, and so was `configureDiscoveredClaimMappers(builder)`. Then the 432 plain unit tests of the producer, interceptor, configuration, mapper, rule, key and access-log packages were run. None of them noticed. (One test failed because of another change in the same run, see TQ-10.) The booted tests could not be run this way; none of them uses a rule or a mapper.
+
+A search over all modules for the four type names and the two mapper switches found no booted test and no integration test that supplies a rule or a mapper. The remaining hits are the registry tests, the key list and the reflection registration. If the wiring breaks, an application starts normally and accepts every token that its own rule should refuse.
+
+*Recommendation:* Add a `QuarkusExtensionTest` with one rule that refuses a marked token. Validate the marked token and an unmarked one. Do the same for one mapper, and for a disabled rule. Send one such token in the integration tests too, because the native image needs the beans to survive the removal of unused beans.
+
+[#TQ-2]
+=== TQ-2: Several settings can be dropped between the configuration and the validator without a failing test
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/config/IssuerConfigResolver.java:215-216`, `:326-351`, `:779-816`, `+.../producer/TokenValidatorProducer.java:144-146+`
+|Status |new
+|===
+
+These lines were removed in a copy of the production code: the forwarding of `expected-token-type`, `access-token-audience-optional`, both HTTP timeouts, the rotation grace period, the number of retired key sets and the retry settings, and in the producer the parser and cache configuration. The same 432 unit tests did not notice any of it. The booted tests and the integration tests were searched for the keys instead: only the retry settings have a test there, and the cache size is set but its effect is not checked.
+
+The most important one is `expected-token-type`. Its Javadoc recommends the value `at+jwt` against the use of an ID token as an access token. The check does nothing when the value is absent. If the forwarding is lost, the check is silently off, although the setting is present. No test in the extension names this setting.
+
+`IssuerConfigResolverTest` does set timeouts (`:297-315`) and the refresh interval (`:317-334`), but it asserts only that a loader exists. The retry settings are the exception: `WellKnownRetryConfigSpecIT` proves them in the container.
+
+*Recommendation:* Write one table-driven test over all issuer keys. Set each key to a value that is not the default and compare it with the built `IssuerConfig` or `HttpJwksLoaderConfig`. Let the table be complete against the constants of `JwtPropertyKeys.ISSUERS`, as the existing guard tests do. Add a booted test that refuses a token with a wrong `typ`.
+
+[#TQ-3]
+=== TQ-3: The offline-access refresh-token test never runs
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality / documentation
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/token/TokenValidationSpecIT.java:125-146`, `doc/validation/specification/multi-idp-testing.adoc:151-155`
+|Status |new
+|===
+
+`validateRefreshTokenWithOfflineAccess` is annotated with `@TestFactory` but returns `void`, and the stream of tests it builds is thrown away. A probe with the same shape and the JUnit version of the project (6.1.3) shows what happens: JUnit writes a warning about the method into the log, does not execute it, and the run is green. The control that returns the stream runs and fails as intended.
+
+The method is the only user of `TestProviders.offlineAccessProviders()`. The other refresh test (`:104-123`) skips itself when the provider returns no refresh token. The default Dex request asks for no `offline_access`, and Zitadel uses the `client_credentials` grant, so both skip. Refresh-token validation therefore runs for Keycloak only. The provider table of `multi-idp-testing.adoc` says "Yes (with offline_access)" for Dex and "Yes" for Zitadel.
+
+*Recommendation:* Turn the method into a `@ParameterizedTest(allowZeroInvocations = true)` with `+@MethodSource("...TestProviders#offlineAccessProviders")+`, like its neighbours. Without `allowZeroInvocations` it would fail in every run without Dex, the only provider with offline access. Correct the table row for Zitadel. Set `junit.platform.discovery.issue.severity.critical=WARNING` for Surefire and Failsafe, so that such a method fails the build.
+
+[#TQ-4]
+=== TQ-4: Two DPoP negative tests stay green without the check they name, because their proof also carries a wrong address
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality / false security
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/security/DpopSpecIT.java:186-227`, `+.../security/DpopProofHelper.java:103-122+`
+|Status |new
+|===
+
+The tests for a stale proof and for a wrong token hash build their proof with `createResourceProofWithIat` and `createResourceProofWithAth`. Both helpers write the fixed address `https://localhost/jwt/validate` into the proof. The application is called at `https://localhost:10443/jwt/validate`, and `DpopProofValidator` compares the address with its port. Such a proof is refused in any case, by the address check at the latest. The tests assert only the status 401.
+
+If the check of the time or of the token hash is removed from `DpopProofValidator`, both tests stay green. The unit tests of the core module cover both checks, so the loss is the end-to-end proof only. The positive tests use the right address, and so does the replay test.
+
+No integration test sends a proof with a wrong method or a wrong address, and none looks at the reason of a refusal.
+
+*Recommendation:* Pass the real resource address to both helpers. Add one case each for a wrong method and a wrong address. Assert the reason, for example through the security-event metric.
+
+[#TQ-5]
+=== TQ-5: The browser tests of the Dev UI status page pass when the page shows only an error
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality / false security
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/e-2-e-playwright/tests/01-verify-status-config.spec.js:21-296`
+|Status |new
+|===
+
+Eleven of the thirteen tests wait for the page container, swallow the timeout with `+.catch(() => {})+`, and then assert only inside `if (await container.isVisible())`. When the container never appears, they pass without an assertion. The first test accepts the container, the loading text or the error text. The second test cannot fail: `textContent()` of the custom element does not include the content of its shadow root, and no production file contains `BUILD_TIME`. The health-indicator test has a second condition inside the first (`:259`).
+
+If the JSON-RPC call fails and the component shows its error state, the whole file is green. The production review found a defect on exactly this page (QK-17), which these tests did not report.
+
+*Recommendation:* Replace the pattern with `await expect(container).toBeVisible()` in the shared set-up. Remove the conditions. Assert real values from the test configuration, for example the two issuer addresses and the maximum token size.
+
+[#TQ-6]
+=== TQ-6: No test shows that the Dev UI refuses a bad signature, and the browser test does not check the result for a good token
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap / test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/runtime/TokenSheriffDevUIRuntimeServiceTest.java:108-135`, `:212-245`, `token-sheriff-quarkus-parent/e-2-e-playwright/tests/03-verify-token-debugger.spec.js:134-164`, `+.../self-devui-accessible.spec.js:54-97+`
+|Status |new
+|===
+
+Two unit tests send a token that must be refused and then branch on the answer: `if (valid)` asserts that a token type is present, `else` asserts that an error is present. An accepted bad token passes. `TokenSheriffDevUIRuntimeServiceUnitTest` has a real positive case (`:167`), but its negative case holds only empty and malformed input (`:183`).
+
+The browser test "should validate a real Keycloak token" skips itself on any error while it fetches the token. When it runs, it asserts that a result box is visible, not that the box says "valid". The JSON-RPC test accepts an error answer, because it only checks that `BUILD_TIME` is absent. The debugger decides nothing in production, so the effect is a wrong answer to a developer.
+
+`TokenSheriffDevUIRuntimeServiceTest` also holds a branch that cannot be reached (`:267-287`), two tests that only check for a non-null value (`:391-407`), and tests of its own fixture `TestConfig` (from `:440`).
+
+*Recommendation:* Assert `valid == false` and the error text for the wrong signature. In the browser test, assert the text of the result, and fail when Keycloak does not answer: the workflow starts it. Delete the fixture tests.
+
+[#TQ-7]
+=== TQ-7: The hand-written test configuration hides conversion errors, and one test asserts the opposite of production
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality / false security
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/test/TestConfig.java:61-73`, `+.../config/ParserConfigResolverTest.java:74-87+`
+|Status |new
+|===
+
+`TestConfig.getOptionalValue` catches the conversion error and returns an empty value. The real SmallRye configuration throws. `shouldHandleInvalidValues` states that an unreadable `sheriff.token.parser.max-token-size` leads to the default and must not throw. A probe with the real configuration and the same resolver shows that the start fails with `SRCFG00039`, which is the better behaviour.
+
+Nearly all resolver tests use `TestConfig`. None of them can see how production treats a value that cannot be read. The reader of the test learns a rule that does not exist.
+
+*Recommendation:* Build the test configuration with `SmallRyeConfigBuilder` and a map source, as the production code sees it. Turn the test into one that expects the failure. Add a case for a mistyped boolean of a security switch.
+
+[#TQ-8]
+=== TQ-8: `NativeTokenValidatorProducerIT` never runs, but the test mapping says it does
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap / documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/producer/NativeTokenValidatorProducerIT.java:34-53`, `doc/developer/test-impl-mapping.adoc:934-937`
+|Status |new
+|===
+
+The class ends in `IT`, so Surefire leaves it out. Failsafe would run it, but the plugin is configured only under `pluginManagement` of `token-sheriff-quarkus-parent/pom.xml:144-238`. The module does not activate it, and no parent does. The module also builds no application that `@QuarkusIntegrationTest` could start. The mapping document says that the test runs "inside the modules themselves".
+
+The records of the earlier quality plan noted that a run of this class was unconfirmed (`.plan/archived-orchestrators/quality-report/landings/PLAN-23.md:64`). This settles it: there is no run.
+
+*Recommendation:* Delete the class. Its only assertion, the started health check, belongs to the integration-test module, which has a native image. Correct the mapping document.
+
+[#TQ-9]
+=== TQ-9: No integration test sends a well-formed access or ID token with a changed payload, a foreign issuer, a passed expiry or a wrong audience
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/api/ApiValidationSpecIT.java:303-387`, `+.../bearer/BearerAuthSpecIT.java:277-318+`, `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/main/resources/application.properties:42`, `:70`, `:86`, `:101`
+|Status |new
+|===
+
+The refused tokens of these specs are strings such as `invalid.token.here`, which fail while they are decoded. `UnknownKidRefreshSpecIT` changes only the key id, so the lookup of the key refuses the token. The JWE spec changes the ciphertext. All four configured issuers set `audience-validation-disabled=true`.
+
+The native image is therefore never seen refusing an access token or ID token because of its signature, issuer, expiry or audience. For logout tokens the check exists: `BffBackChannelLogoutSpecIT.java:123-159` sends one that Keycloak signed for another client, and one without a signature. The core module tests these checks well on the JVM. A native image is a different program with its own registration of security providers, and the extension's own wiring sits in between.
+
+*Recommendation:* Take a genuine Keycloak token and change one payload character, keeping header and signature. Send a token of a realm that is not configured. Give one issuer an `expected-audience` and send one matching and one foreign token. The refresh specs already use a client with short-lived tokens; it can serve the expiry case.
+
+[#TQ-10]
+=== TQ-10: The header of the 400 answer has no test, and no integration test reads a challenge header of the validation extension
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/producer/BearerTokenResponseFactory.java:186-196`, `+.../producer/BearerTokenResponseFactoryTest.java+`, `+.../integration/client/InsufficientScopeChallengeSpecIT.java:43-70+`
+|Status |new
+|===
+
+`BearerTokenResponseFactoryTest` covers four of the five states. `INVALID_REQUEST`, the answer for an empty or malformed bearer token, is missing. `BearerTokenProducerSchemeRuleTest` checks its status 400 in one line; a changed copy that answered 200 was caught there. The header with `error="invalid_request"`, the cache headers and the body are not checked by any test.
+
+No integration test reads a `WWW-Authenticate` header. A 401 or 403 of the validation extension is checked by status, sometimes by body. `InsufficientScopeChallengeSpecIT` parses text written in the test. The application under test sends exactly this challenge, so the test could use the real one. Nothing ties the header that this library writes to the parser that this library offers.
+
+*Recommendation:* Add the 400 case to `BearerTokenResponseFactoryTest` with status, `error="invalid_request"` and cache headers. Assert the challenge in the existing 401 and 403 integration tests. Feed a real refused response into `InsufficientScopeChallengeParser`.
+
+[#TQ-11]
+=== TQ-11: The cookie tests never check which token reached the validator
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/producer/BearerTokenProducerTest.java:244-345`, `+.../producer/BearerTokenProducer.java:335-356+`
+|Status |new
+|===
+
+The tests for the default cookie name, a custom name and a quoted value use a mock validator that accepts any request (`anyObject(AccessTokenRequest.class)`). In a changed copy, `findCookieValue` returned a fixed foreign text instead of the cookie value. No test of the producer and interceptor packages noticed it. In the same run the validator received no request address and no method for the DPoP check. The unit tests did not notice this either, but the positive cases of `DpopSpecIT` would.
+
+No integration test uses the cookie mode, because no configuration of the test application sets `sheriff.token.token.header`. A mistake in the parsing would refuse good tokens or, with two cookies of a similar name, validate the wrong one.
+
+*Recommendation:* Capture the request and compare its token with the cookie value, for the plain, the quoted and the custom-name case. Add a cookie whose name only ends with the configured name.
+
+[#TQ-12]
+=== TQ-12: The access-log tests do not notice when a path without a leading slash is no longer logged, and send no hostile input
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/logging/CustomAccessLogFilterTest.java:141-169`, `+.../logging/ClientIpExtractorTest.java+`
+|Status |new
+|===
+
+`shouldMatchIncludePatternsWithoutLeadingSlash` is meant to show that a path without a leading slash is logged. It asserts only that no exception is thrown. The step that adds the missing slash was removed in a changed copy (`CustomAccessLogFilter.java:151`), so such a path is never logged. All tests of the package passed. The negative cases are better than they look: when a changed copy logged every request, four of them failed. They failed only because the incomplete mock made the formatting throw, not because of an assertion.
+
+No test sends hostile input. A header value of `,` makes `ClientIpExtractor` throw, `For=` in another letter case is ignored, and an encoded line break in the path starts a new log line. The probes for this section confirmed all three. The production review reports the defects as QK-4 and QK-7. The integration test application switches this filter on, but no integration test looks at its output.
+
+*Recommendation:* Assert the log entry in the positive case. Give the negative cases a complete mock and assert that no entry is written. Add a table of hostile headers and paths.
+
+[#TQ-13]
+=== TQ-13: Tests of the decryption keys check that a default key exists, not which one it is
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (mutant)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/jwe/JweDecryptionConfigResolverTest.java:80-100`, `:178-198`
+|Status |new
+|===
+
+With two keys and `default-key-id` set, the test asserts `resolveKey(null).isPresent()`. A changed copy that ignores `default-key-id` and always takes the first key passed all tests, because the configured key is also the first one. The keystore path has only failure cases. `DecryptionKeyLoaderTest.java:85-109` loads a real PKCS#12 store through the loader, but no test goes through `loadKeystoreKey` of the resolver, so the fallback from the key password to the store password is not covered.
+
+A wrong default key means that encrypted tokens without a key id cannot be decrypted after a key rotation. This fails closed, but it is an outage.
+
+*Recommendation:* Compare the default key with the expected private key, and set the default to the second key, not the first. Create a PKCS#12 store in a temporary directory and load it with and without a separate key password.
+
+[#TQ-14]
+=== TQ-14: The health-check response-time test counts timeouts and errors as fast answers
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/health/HealthCheckResponsivenessIT.java:41-79`, `:125-141`
+|Status |new
+|===
+
+A call that times out is recorded with exactly five seconds, and the check looks for calls slower than 5000 milliseconds, so a timeout passes. A call that ends with an exception is recorded with a duration of zero. The fields `success` and `status` are filled but never asserted. All calls can time out, fail or report `DOWN`, and the test stays green.
+
+*Recommendation:* Let timeouts and exceptions fail the test. Assert `UP` for every result.
+
+[#TQ-15]
+=== TQ-15: The expiry of the health-check cache is not tested
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/health/JwksEndpointHealthCheckTest.java:149-166`, `:284-314`
+|Status |new
+|===
+
+`healthCheckCacheExpiration` calls `await().atLeast(10, MILLISECONDS)` without `until`. This only configures Awaitility and does not wait. The issuer status is the same before and after, and the test compares status and name. It passes when the cache never expires and also when there is no cache. The value `1` that the test calls one millisecond is one second (`JwksEndpointHealthCheck.java:102`), so a real wait of 10 ms would not expire the cache either. `concurrentHealthCheckCalls` makes three calls one after the other on one thread.
+
+A cache that never expires would keep an instance `UP`, and so in the load balancer, after its keys are gone. No integration test covers this either.
+
+*Recommendation:* Use a loader whose status changes. Assert the old status within the cache time and the new status after it, with a clock that the test controls. Rename or remove the concurrency test.
+
+[#TQ-16]
+=== TQ-16: The burst test and the metrics test of the integration suite cannot fail for the reason they name
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/token/UnknownKidRefreshSpecIT.java:64-103`, `+.../token/TokenValidationSpecIT.java:185-240+`
+|Status |new
+|===
+
+`UnknownKidRefreshSpecIT` sends 50 tokens with invented key ids and expects 401. The changed header breaks the signature, so every token is refused with or without the refresh feature. The test does not count key-set requests and does not limit the time, although its text says that the burst must not block. Ignoring the setting in the container would not be noticed. The unit tests of the resolver do cover the setting.
+
+`verifySecurityEventCounterMetrics` has a branch for the case that no success counter exists, and then only asserts that some metrics exist. A cache-hit counter of zero is accepted (`+>= 0+`), and the error counter is checked by name only. The success branch never runs. The test looks for `sheriff_token_validation_success_total`, but the counter is exported as `sheriff_token_validation_success_operations_total` (the wrong name of DV-6). So the assertions about created tokens and cache hits are dead code.
+
+*Recommendation:* Correct the name first. Then read the counters before and after a known number of requests and compare the difference. For the burst, count the requests at the key endpoint or assert an upper limit for the total time.
+
+[#TQ-17]
+=== TQ-17: The tests of pushed authorization requests skip themselves when the code under test loses the endpoint
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/client/PushedAuthorizationFlowSpecIT.java:117`, `+.../client/PushedStepUpSpecIT.java:158+`, `+.../client/ParSpecIT.java:64-98+`
+|Status |new
+|===
+
+Both flow specs call `assumeTrue(metadata.getPushedAuthorizationRequestEndpoint().isPresent())`. The metadata comes from the production `DiscoveryResolver`. If a change stops reading this field, both specs are skipped and the build is green. The Keycloak version is pinned in the compose file, so the endpoint is known to exist.
+
+`ParSpecIT` has the same assumption and builds its request by hand. It uses no production class and so tests Keycloak only.
+
+*Recommendation:* Turn the assumptions into assertions. Drive `ParClient` in `ParSpecIT`, or delete the class, because `PushedAuthorizationFlowSpecIT` covers more.
+
+[#TQ-18]
+=== TQ-18: A crash inside the client engine counts as a correct refusal in the concurrency spec
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/client/RefreshConcurrentRedemptionSpecIT.java:104-110`, `:186-195`, `+.../client/RefreshEngineSupport.java:452-461+`, `+.../client/RefreshProductionPathSpecIT.java:123-128+`
+|Status |new
+|===
+
+The spec accepts "a rotation or a typed refusal" for each caller. A refusal counts as typed when any stack frame of the exception belongs to the package of the client engine. Every exception that leaves `RefreshFlow.refresh` has such a frame, a `NullPointerException` too. The spec also does not demand that at least one caller succeeds. If the refresh failed for both callers with any error, the test would pass.
+
+In `RefreshProductionPathSpecIT` the refreshed ID token is checked only when there is one. The class text says that every other refresh spec builds its requests by hand, which is no longer true.
+
+*Recommendation:* Assert the exception type and the refresh disposition. Demand at least one successful rotation, or explain in the test why Keycloak can refuse both. Assert that the ID token is present for the realm that returns one.
+
+[#TQ-19]
+=== TQ-19: The integration-test README promises certificate validation that most of the tests switch off
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation / duplication
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/README.adoc:369-374`, `:474`, `+.../integration/BaseIntegrationTest.java:36-55+`, twelve classes under `+.../integration/client/+`
+|Status |documented trade-off: `.plan/archived-orchestrators/quality-report/findings-disposition.md` (TC-9)
+|===
+
+The README says that "the integration tests reach Keycloak over HTTPS with proper certificate validation". `BaseIntegrationTest` calls `useRelaxedHTTPSValidation()` in a method named `configureCustomTruststore`, below the comment "Configure HTTPS with proper certificate validation using custom truststore". Twelve client specs each carry their own copy of a trust manager that accepts everything.
+
+The earlier review accepted the relaxed trust as a deliberate choice. That decision is not in the README. The reason for it has also become weaker: `RefreshEngineSupport.chainValidatingSslContext()` exists since then and validates the test certificate. The application container, the refresh specs, `BackChannelLogoutSpecIT`, `LogoutStepSpecIT` and `DpopBackChannelOriginSpecIT` validate certificates today. Four more specs do so for the engine under test and trust everything for their own requests.
+
+*Recommendation:* Use the validating context in all client specs and delete the twelve copies. RestAssured can use the same store. Until then, correct the README, the comment and the method name.
+
+[#TQ-20]
+=== TQ-20: The `@BearerToken` endpoints have no negative integration case for roles, groups or scopes
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test gap
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/bearer/BearerAuthSpecIT.java:49-99`, `:266-318`
+|Status |new
+|===
+
+The endpoints `/jwt/bearer-token/with-scopes`, `with-roles`, `with-groups` and `with-all` are called only with a token that has everything. The negative cases are a missing and a malformed token. If the producer ignored `requiredRoles`, all of these tests would pass. A valid token without the needed right is tested for the interceptor only, by one missing role and one missing scope; a missing group is never tested. The unit tests of the producer do cover all three.
+
+All endpoints read the result through `Instance.get()`, and no test sends the tokens of two different users to the same endpoint. That is why the suite could not see the defect QK-1 of the production review, where a directly injected result is kept for later callers.
+
+*Recommendation:* Add a second Keycloak user without roles, groups and the custom scope. Send its token to each endpoint and expect 401 or 403. Add a resource with a directly injected result and call it with two users in turn.
+
+[#TQ-21]
+=== TQ-21: The boot test for the Dev UI does not build the Dev UI
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/src/test/java/de/cuioss/sheriff/token/quarkus/deployment/TokenSheriffDevUIIntegrationTest.java:26-54`, `+.../deployment/TokenSheriffProcessorTest.java:45-53+`, `+.../test/TokenSheriffExtensionTest.java:40-48+`, `+.../deployment/TokenSheriffIntegrationTest.java:55-74+`
+|Status |new
+|===
+
+The class says it "verifies that DevUI build items are properly registered". Both build steps carry `onlyIf = IsDevelopment.class` (`TokenSheriffProcessor.java:580`, `:604`), and `QuarkusExtensionTest` starts the application in test mode, so the steps do not run. The only assertion is that a class name is not null. The test also sets `sheriff.token.enabled`, a key that does not exist.
+
+The three other classes are of the same kind. They assert that a constructor does not throw or that the configuration returns the values the test has just set.
+
+The test resources still hold leftovers of the old project name: `application.yaml` with `+cui.jwt.*+` keys and the logger category `de.cuioss.jwt` in both modules. `keys/test_public_key.pem` is unused.
+
+*Recommendation:* Use `QuarkusDevModeTest` and request the Dev UI page or call one JSON-RPC method. In the other classes, inject `TokenValidator` and validate one good and one bad token. Delete the unused files.
+
+[#TQ-22]
+=== TQ-22: A scoping test compares the name of the serving thread
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |medium
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/servlet/VertxServletObjectsResolverScopingTest.java:195-217`, `:259-269`
+|Status |new
+|===
+
+`shouldVerifyApplicationScopedResolverInstanceReuse` compares two complete answers of an endpoint. The answer contains the instance hash, the class name and `Thread.currentThread().getName()`. Two requests can be served by different worker threads. The test then fails although the instance is the same. Two requests in a row mostly reuse the thread, so the failure is rare. No failing run was seen.
+
+*Recommendation:* Remove the thread name from the answer, or compare only the line with the instance.
+
+[#TQ-23]
+=== TQ-23: The accessibility scans claim WCAG 2.1 AA but cannot report a violation
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |test quality
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/e-2-e-playwright/tests/accessibility-wcag-compliance.spec.js:1-77`, `token-sheriff-quarkus-parent/e-2-e-playwright/playwright.config.cjs:23`
+|Status |new
+|===
+
+The three scans keep only violations of the level `critical`, and `test-fixtures.js:71` limits them to the tags `wcag2aa`, `wcag21aa` and `best-practice`. Of the 34 rules that then run, only one has that level, and it never reports a violation. The critical rules, such as `label` and `button-name`, have the tag `wcag2a`. Missing contrast is reported as `serious` and passes. The scan of the status page starts without waiting for the component to render; a comment in the same file explains for the debugger page why this makes the scan worthless. The browser runs with `--disable-web-security`, which hides errors of the browser's origin rules.
+
+*Recommendation:* Add the tags `wcag2a` and `wcag21a`, and fail for `serious` too, limited to the extension's own elements. Wait for the status page to render. Remove the browser switch, or write down why it is needed.
+
+[#TQ-24]
+=== TQ-24: Smaller points in the tests of the extension
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |test quality / duplication
+|Confidence |high (trace)
+|Location |several files, listed below
+|Status |new
+|===
+
+Paths without a module are below `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/`.
+
+* `producer/MockInjectionPoint.java` is used by no test, and `test/TestConfigurations.java:77-90` (`conflictingIssuerConfig`) has no caller.
+* `producer/BearerTokenProducerJweSizeTest.java` uses generators without `@EnableGeneratorController`, so a failing value cannot be repeated from the report. Most other classes use fixed strings.
+* `config/AccessLogFilterConfigResolverTest.java:148-163` tests a helper method of the test itself.
+* The README of the integration-test module (`token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/README.adoc:26`, `:43`) names Keycloak and Dex for the multi-provider run and leaves out Zitadel. It calls the DPoP and JWE specs "parameterized" (`:238-239`), but each has one fixed realm.
+* `producer/BearerTokenResultTest.java` repeats cases of `BearerTokenResponseFactoryTest`.
+* `producer/QuarkusTokenValidatorProducerTest.java` accepts any `TokenValidationException`, so the token can be refused for another reason than intended.
+* `metrics/MetricsIntegrationTest.java:59-75` and `:103-120` assert that a counter is registered, not its value; `JwtMetricsCollectorRebaselineTest` covers the values.
+* `config/IssuerConfigResolverDpopTransportAndLoggingTest.java:190-243` expects only `IllegalArgumentException` for a cleartext address. A probe confirmed that the cleartext rule is the reason today; an assertion on the message of the cause would keep it so (the outer message is general).
+
+*Recommendation:* Delete the unused fixtures, and tighten the assertions when the classes are touched next.
