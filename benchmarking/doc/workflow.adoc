@@ -40,6 +40,7 @@ The benchmark processing is automatically triggered in GitHub Actions:
 
 5. **Artifact Combination**
    - Merge artifacts from both benchmark modules via `benchmark-pages.py assemble`
+   - Collect the run archived in `benchmark.history.dir` into the `history/` directory of each module, so that the next run can fetch it
    - Create unified GitHub Pages structure
    - Add metadata and timestamps
 

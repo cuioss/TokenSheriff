@@ -113,13 +113,14 @@ public class HistoricalDataManager {
     }
 
     /**
-     * Checks if historical data is available.
+     * Checks if historical data is available in the directory resolved by
+     * {@link #resolveHistoryDir(String)}.
      *
      * @param outputDir the base output directory
      * @return true if historical data exists, false otherwise
      */
     public boolean hasHistoricalData(String outputDir) {
-        Path historyDir = Path.of(outputDir, HISTORY_DIR);
+        Path historyDir = resolveHistoryDir(outputDir);
         if (!Files.exists(historyDir)) {
             return false;
         }
