@@ -256,7 +256,8 @@ public final class JwtPropertyKeys {
          * Set of expected client ID values (comma-separated).
          * Template: "sheriff.token.issuers.%s.expected-client-id"
          * <p>
-         * These values are matched against the "azp" or "client_id" claim in the token.
+         * These values are matched against the "azp" claim in the token. A token without "azp" is refused, also when
+         * its "client_id" claim matches.
          * If the token's client ID claim matches any of these values, it is considered valid.
          * </p>
          *

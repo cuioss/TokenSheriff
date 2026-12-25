@@ -50,11 +50,12 @@ The issuer entry is read by the validation extension
 (xref:../../../../../token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[Validation Quarkus Extension Configuration Reference]),
 which checks the tokens of a login. Without an enabled issuer the application starts, but refuses every login. An
 enabled issuer needs an audience decision, `expected-audience` or `audience-validation-disabled=true`, or the start
-fails. `expected-client-id` refuses a token with neither `azp` nor `client_id`: leave it out when the identity provider
-sends neither in its ID tokens. The audience of the ID token is checked against `sheriff.client.client-id` in any case.
+fails. `expected-client-id` refuses a token without `azp`: leave it out when the identity provider sends none in its ID
+tokens. The audience of the ID token is checked against `sheriff.client.client-id` in any case.
 An application that also accepts bearer tokens sets `expected-audience` to the client id and the audience of its API,
-because the setting applies to the ID token as well. The ID token of a login then passes the check of a bearer token too, so each endpoint that
-takes bearer tokens has to require a scope: see the
+because the setting applies to the ID token as well. A token for the client alone, the ID token of a login included,
+then passes the check of a bearer token too. So each endpoint that takes bearer tokens has to require a scope, and to
+check the audience itself where a token has to name the API: see the
 xref:../../../../../../doc/bff/integrator-guide.adoc#_minimal_working_configuration[guide].
 
 == Extension and Endpoints

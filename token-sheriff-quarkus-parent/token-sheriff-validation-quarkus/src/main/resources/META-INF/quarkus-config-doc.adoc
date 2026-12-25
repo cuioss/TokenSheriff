@@ -30,7 +30,7 @@ Properties under `sheriff.token.issuers.<name>.*` — one block per issuer.
 |`enabled` |boolean |`false` |Enable/disable this issuer. Must be explicitly set to `true` to activate the issuer.
 |`issuer-identifier` |String |— |Required for every enabled issuer (default and recommended form, also with `well-known-url`). Matched against the `iss` claim and checked against the discovery document's `issuer`.
 |`expected-audience` |String (csv) |— |Expected `aud` claim values
-|`expected-client-id` |String (csv) |— |Expected `azp` / `client_id` claim values
+|`expected-client-id` |String (csv) |— |Expected `azp` claim values. When set, a token without `azp` is refused, also when its `client_id` matches
 |`algorithm-preferences` |String (csv) |— |Allowed signature algorithms (default: all supported)
 |`claim-sub-optional` |boolean |`false` |Allow missing `sub` claim
 |`expected-token-type` |String |— (disabled) |Expected `typ` header value. Set to `at+jwt` for RFC 9068-compliant IdPs. Most IdPs (Keycloak, Zitadel, Dex) do *not* set `at+jwt` — verify before enabling.

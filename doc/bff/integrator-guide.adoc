@@ -166,17 +166,19 @@ tokens of a login, and it accepts the tokens of a configured issuer only:
   the audience of your API, `expected-audience=my-application,https://api.example.com`: with the API alone, every login is
   refused. Have the identity provider put one of the two into the access tokens of this client as well.
 * *Require a scope on every endpoint that takes a bearer token*, for example
-  `@BearerAuth(requiredScopes = "orders")` on the method or its class. The other way, an injected
-  `Provider<BearerTokenResult>` with the qualifier `@BearerToken`, refuses nothing by itself: the method has to check the
-  result. With the client id in the list, a token that names only the client is
-  accepted too, and the ID token of a login is such a token: by default nothing else tells it from an access token.
-  Identity providers normally put no scope into an ID token, so a required scope refuses it. A required role or group
-  does not, when the ID token carries it as well. `expected-token-type` is no way out here, because it applies to the
-  ID token of the login too.
-* *Name the client.* `expected-client-id` has to hold the client id of the BFF client. It refuses a token that carries
-  neither `azp` nor `client_id`. Keycloak sends `azp`; a provider may leave both out of an ID token that is for one
-  client only, and then every login is refused. Leave the line out for such a provider: the ID token stays tied to your
-  client by its audience.
+  `@BearerAuth(requiredScopes = "orders")` on the method or its class. With the client id in the list, a token that
+  names only the client is accepted too, and the ID token of a login is such a token: by default nothing else tells it
+  from an access token. Identity providers normally put no scope into an ID token, so a required scope refuses it. A
+  required role or group does not, when the ID token carries it as well. `expected-token-type` is no way out here,
+  because it applies to the ID token of the login too.
+* *Check the audience yourself where a token has to name your API.* A scope does not say whom a token was meant for.
+  Inject a `Provider<BearerTokenResult>` with the qualifier `@BearerToken` instead of using `@BearerAuth`. It refuses
+  nothing by itself: answer `createErrorResponse()` when the result is not authorized, and refuse the request when
+  `getAudience()` of its `getAccessTokenContent()` does not hold the audience of your API.
+* *Name the client.* `expected-client-id` has to hold the client id of the BFF client. It refuses a token without
+  `azp`, also when its `client_id` matches. Keycloak sends `azp`; a provider may leave it out of an ID token that is
+  for one client only, and then every login is refused. Leave the line out for such a provider: the ID token stays tied
+  to your client by its audience.
 
 Every key of the block is in the
 xref:../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[validation configuration reference].
