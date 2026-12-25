@@ -121,10 +121,8 @@ class TokenValidatorMetricsTest {
         String tokenString = testTokenHolder.getRawToken();
         TokenValidatorMonitor monitor = tokenValidator.getPerformanceMonitor();
 
-        // When - validate multiple times to get stable averages
-        for (int i = 0; i < 10; i++) {
-            tokenValidator.createAccessToken(AccessTokenRequest.of(tokenString));
-        }
+        // When - validate once: over several runs, the sum of the medians can exceed the median of the totals
+        tokenValidator.createAccessToken(AccessTokenRequest.of(tokenString));
 
         // Then - calculate sum of individual steps
         long sumOfSteps = 0;
@@ -155,10 +153,10 @@ class TokenValidatorMetricsTest {
             }
         }
 
-        // The complete validation time should be approximately equal to or greater than the sum
-        // Allow for small timing discrepancies due to nanosecond precision
-        assertTrue(completeValidationTime >= sumOfSteps * 0.95,
-                "Complete validation time should be approximately equal to or greater than sum of individual steps. " +
+        // The steps run one after another within the complete validation
+        assertTrue(sumOfSteps > 0, "The individual steps should be recorded");
+        assertTrue(completeValidationTime >= sumOfSteps,
+                "Complete validation time should be equal to or greater than sum of individual steps. " +
                         "Complete: " + completeValidationTime + " ns, Sum: " + sumOfSteps + " ns");
     }
 
