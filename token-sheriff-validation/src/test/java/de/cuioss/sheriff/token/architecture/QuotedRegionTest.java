@@ -49,9 +49,9 @@ class QuotedRegionTest {
     private static final String TEST_APPLICATION =
             "token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/main";
 
-    /** A region as it is named in the text, and the next listing. */
-    private static final Pattern QUOTE = Pattern.compile("[Rr]egion\\s+`([a-z0-9-]+)`(.*?)\\n----\\n(.*?)\\n----\\n",
-            Pattern.DOTALL);
+    /** A region as it is named in the text. */
+    private static final Pattern NAMED = Pattern.compile("[Rr]egion\\s+`([a-z0-9-]+)`");
+    private static final String FENCE = "\n----\n";
     private static final String TAG = "tag::";
     private static final String TAG_END = "[]";
 
@@ -93,10 +93,17 @@ class QuotedRegionTest {
                 "the guide or the application was not read: " + regions());
     }
 
+    /** Reads the first listing after each place that names a region. */
     private static void collectQuoted(Path guide) {
-        Matcher matcher = QUOTE.matcher(String.join("\n", RequirementIdSources.readLines(guide)) + "\n");
-        while (matcher.find()) {
-            put(QUOTED, matcher.group(1), matcher.group(3), guide);
+        String text = String.join("\n", RequirementIdSources.readLines(guide)) + "\n";
+        Matcher name = NAMED.matcher(text);
+        int position = 0;
+        while (name.find(position)) {
+            int start = text.indexOf(FENCE, name.end());
+            int end = start < 0 ? -1 : text.indexOf(FENCE, start + FENCE.length());
+            assertTrue(end > 0, "no listing follows the region " + name.group(1) + " in " + guide);
+            put(QUOTED, name.group(1), text.substring(start + FENCE.length(), end), guide);
+            position = end;
         }
     }
 
