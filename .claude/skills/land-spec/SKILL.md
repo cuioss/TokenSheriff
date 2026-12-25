@@ -75,6 +75,8 @@ although every step succeeded, and the command after it is then not run: read th
    version or a citation second). A split runs like this:
    - Do the whole work on the first branch. Then one commit returns the files of the second part to the state of
      `main`; keep their list and their diff in the progress directory.
+   - Cut along commits, one per deliverable, and not along files when the parts share classes: parts cut by file did not
+     compile on their own. Compile the first part with its tests before the push.
    - Before the first push, search the first part for what only the second one brings: links to its new files and its
      rows in a register or a traceability table. Two such leftovers have cost a commit of their own.
    - The first pull request passes every gate and merges. Its body says which "Done when" waits for the second.
@@ -135,11 +137,13 @@ although every step succeeded, and the command after it is then not run: read th
   sessions and at the free memory (`free -m`, on macOS `vm_stat`). Say by message that you start one, so that a session
   that looks at the same moment does not start a second. When another session is building, agree the order with it by
   message (`ListAgents`, `SendMessage`), wait for its answer, and write to it when you are done. Never stop a build you
-  did not start.
+  did not start. The queue of the build server is no such order: it counts jobs and not memory, and started a native
+  image beside other builds, which the kernel then killed.
 - On a loaded machine, start `"verify -Ppre-commit"` with `--timeout 1800` at once, in-process as a background command
   of Bash (below): when an earlier build of this session was `queued`, when `uptime` shows a load above the number of
   cores (`getconf _NPROCESSORS_ONLN`), or when you know that other builds run. The learned bound comes from a quieter
   machine and has ended such a build as `timeout` with no test failed, at 597 s, which cost the whole build once more.
+  The integration-test command takes `--timeout 2400` in the same cases, for the same reason.
 - `timeout_source: floor` in a result says that the measured duration was short and the least bound applied, 300 s for
   Maven: a `verify -Ppre-commit` measured at 80 s ended there at a load of 58. An in-process retry with a bound above
   540 runs as a background command of Bash, because the Bash timeout of 600000 ends it in the foreground; a routed build
@@ -157,7 +161,8 @@ although every step succeeded, and the command after it is then not run: read th
   more runs. When a green log shows no count, read it in `<module>/target/surefire-reports/`.
 - Read `job_status`, `errors` and `log_file` of every result. The answer of `build_server wait` holds no test count: it is
   at the end of the log `log_file` names. There, `status: success` says only that the wait worked: the result of the
-  build is `job_status`.
+  build is `job_status`. Wait for a build by its job id and take the log from its own answer, not the newest log of the
+  directory: while a build is queued, that one belongs to the build before it, and was taken for the result twice.
 - Indent a wrapped line of Java as the gate does, 8 columns from the start of its statement and no deeper. The two lines
   it moved in one run stood deeper: the `:` of a wrapped conditional, and a chained call inside an argument. Each cost a
   commit of its own and a gate run whose result belonged to the commit before.
@@ -228,6 +233,10 @@ although every step succeeded, and the command after it is then not run: read th
    - A rewrite of whitespace alone needs no further build: when `git diff -w` shows nothing and no changed line lies in
      a string literal, a text block or a resource file, commit it and go on, since the compiled code is the same. Most
      rewrites are of that kind, the indentation of a wrapped line.
+   - A head that differs only in files under `doc/` from one whose integration-test command was green needs no further
+     run of that command: no script, image or integration test reads them. The build with `"verify -Ppre-commit"`
+     stays, since unit tests check the documents. Name both commits in the pull request body. A `.adoc` file elsewhere,
+     as under `src/main/resources`, does not count.
    - Look at rewritten comparisons of floating-point numbers: `!(x > 0.0)` became `x <= 0.0`, which lets NaN through, in
      two classes. Write `Double.isNaN(x) || x <= 0.0`, which keeps the meaning of the original, with a test for NaN.
    - Fetch and read `git log --oneline HEAD..origin/main` in a call of its own, merge it when it moved, and submit the
@@ -296,6 +305,10 @@ although every step succeeded, and the command after it is then not run: read th
      holds findings on the whole change, not only on the push, and findings it was answered on before. Read it before
      you start the integration-test command for that push: a fix it calls for then shares the run with the one you
      pushed. Answer a repeated finding by naming the earlier answer.
+   - A finding that a guide or a recipe leaves out a step is searched for in the whole document, before the fix is
+     committed: have a fresh agent compare every step with the code that does the same, and check the corrected text
+     once more. Two reviews in a row named one gap each, and each cost a round of all gates; the comparison then
+     found 24.
    - Fix the findings of one review round in one commit and run gate 1 once for it. Where the fix is in a file only
      the integration-test command exercises, as a script of the integration module is, every commit costs a run of
      that command and the machine's one stack for about 15 minutes, and a run with the `jfr` profile when the script
@@ -346,9 +359,10 @@ although every step succeeded, and the command after it is then not run: read th
        reference then takes its type from a cast), and an unnamed record component names no type (`java:S7475`). Fix
        all of them in the touched files before the first push.
      - Each `catch` clause renamed this way is a new line to cover. Predict the condition locally: build with
-       `"clean verify -Pcoverage"` (JaCoCo appends to earlier runs; `doc/client/specification/test-strategy.adoc`,
-       _Clean before every coverage run_) and compare the changed lines of the main sources with the report
-       `target/site/jacoco/jacoco.xml` of each module.
+       `"clean verify -Pcoverage -Djacoco.haltOnFailure=false"` (JaCoCo appends to earlier runs;
+       `doc/client/specification/test-strategy.adoc`, _Clean before every coverage run_) and compare the changed lines
+       of the main sources with the report `target/site/jacoco/jacoco.xml` of each module. Without the property the
+       build ends at `benchmarking-common`, which is below the bundle rule of the profile, before it reaches the client.
      - A file you touch later, a test file for the coverage included, brings its own findings into the pull request.
      - So does a fix: hold the lines you write for a review or a Sonar finding against the list below as well. Two new
        findings, one of them of the type bug, came from such fixes and turned the quality gate red.
@@ -392,6 +406,7 @@ although every step succeeded, and the command after it is then not run: read th
          (`String.join("\n", …)`) instead of formatting them.
        - `java:S8786`, a regular expression that backtracks, such as `\s*(.*)`, where both parts match the same
          characters: drop the first and strip the group in code.
+       - `java:S3077`, `volatile` on a field that holds an object: keep the object in an `AtomicReference`.
        - `java:S1117`, a local variable with the name of a field: rename the variable.
        - `java:S127`, a loop counter changed in the body of its `for`: use a `while` loop.
        - `java:S1643`, a string put together with `+=` in a loop: use a `StringBuilder` or a joining collector.
@@ -417,6 +432,10 @@ although every step succeeded, and the command after it is then not run: read th
      started again. So when the head before the merge had passed gate 1, push the merge as soon as the tests of the
      modules it touches are green, and run gate 1 beside the checks and the review. Enqueue only when gate 1, the checks
      and gate 5 are all met at that same head; a file gate 1 rewrites or a failure it finds is a new head.
+   - Before the last integration-test run, ask the sessions that merge into this repository (`ListAgents`,
+     `SendMessage`) to merge nothing outside the exempt paths, nor a change to a file of yours, until your pull request
+     is merged. Say how long it takes, let an urgent change of theirs go first, and write to them when yours is merged.
+     Three merges in one evening each cost a round of the gates.
    - After every merge of `main`, look for an ADR number taken twice: git reports no conflict for two files of different
      names. This lists them:
      `git ls-files | grep -E 'doc/adr/[0-9]{3,4}-[^/]*$' | sed -E 's#^doc/adr/([0-9]{3,4})-.*#\1#' | sort | uniq -d`.
