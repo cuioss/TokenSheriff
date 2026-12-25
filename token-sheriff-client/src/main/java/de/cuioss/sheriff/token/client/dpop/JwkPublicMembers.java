@@ -56,8 +56,8 @@ import java.util.Objects;
  * An EC key is admitted only when its domain parameters are those of P-256 in full and its point
  * lies on that curve. The domain-parameter half of that check is public as
  * {@link #requireP256Curve(ECParameterSpec)}, so a caller holding EC parameters without a key — a
- * generator configuration, a key store entry — applies the same P-256 rule. A refused key raises an {@link IllegalArgumentException} with a fixed message
- * that carries no key material. The class is stateless and safe for concurrent use.
+ * generator configuration, a key store entry — applies the same P-256 rule. A refused key raises an
+ * {@link IllegalArgumentException} with a fixed message that carries no key material. The class is stateless and safe for concurrent use.
  *
  * @since 1.0
  * @author Oliver Wolff

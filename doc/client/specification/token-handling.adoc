@@ -50,7 +50,10 @@ xref:../threat-model.adoc#T-IDTOKEN-INTEGRITY[T-IDTOKEN-INTEGRITY]):
 
 * the *ID token* is validated for signature (via the pipeline) and claims — `iss`, `aud`,
   `azp`, `exp`, the session-bound `nonce` (xref:retrieval-flow.adoc[Retrieval & flow],
-  `CLIENT-6`), and `at_hash` where present;
+  `CLIENT-6`), and `at_hash` where present. The validator also serves access tokens, so it may trust several
+  issuers or check no audience. A bridge constructed with the `ClientConfiguration`, as the Quarkus extension
+  produces it, therefore requires the configured issuer, the client id in `aud` and, where `azp` is present,
+  the client id there, whatever the validator accepts;
 * when the *userinfo* endpoint is used, the response must carry `application/json` or
   `application/jwt` (an absent, other or mixed `Content-Type` is refused), it is validated
   (signature, if signed) and its `sub` is *bound to the `sub` of the validated ID token* — a
@@ -618,7 +621,10 @@ deployment without forcing the choice:
 
 The engine seam — confidential retrieval, server-side lifecycle, validation — is identical
 for both. The browser↔backend session cookie, symmetric-key management, backend-API CSRF and
-request proxying are the *BFF application's* concern and are not implemented here.
+request proxying are not implemented here. For a stateful BFF `token-sheriff-session` holds the sessions and
+`token-sheriff-bff-quarkus` provides the cookie and the CSRF check
+(xref:../../bff/requirements.adoc[BFF Requirements]); the encrypted cookie of a stateless one, its keys and
+request proxying stay with the application.
 
 * Source: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps[OAuth 2.0 for Browser-Based Apps].
 

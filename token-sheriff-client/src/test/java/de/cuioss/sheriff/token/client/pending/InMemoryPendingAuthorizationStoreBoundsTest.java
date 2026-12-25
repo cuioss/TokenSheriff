@@ -16,10 +16,7 @@
 package de.cuioss.sheriff.token.client.pending;
 
 import de.cuioss.sheriff.token.client.flow.FlowContext;
-import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
-import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
-import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,8 +32,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * The bounds of {@link InMemoryPendingAuthorizationStore} ({@code CLIENT-37}, {@code T-PENDING-EXHAUSTION}):
  * per-source eviction of the source's own oldest entry, the visible refusal at the total bound that keeps
- * every started login, expiry purge before a bound applies, release after a failed start and the
- * once-per-episode saturation WARN. The limits are small so the bounds are reached with few entries.
+ * every started login, expiry purge before a bound applies and release after a failed start. The limits are small so the bounds are reached with few entries.
  */
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 @DisplayName("InMemoryPendingAuthorizationStore bounds")
@@ -47,8 +43,6 @@ class InMemoryPendingAuthorizationStoreBoundsTest {
     private static final Duration LIFETIME = PendingAuthorizationLimits.MIN_LIFETIME;
     private static final int MAX_PER_SOURCE = 3;
     private static final int MAX_TOTAL = PendingAuthorizationLimits.MIN_MAX_TOTAL;
-    private static final String SATURATED =
-            ClientLogMessages.WARN.PENDING_AUTHORIZATION_STORE_SATURATED.resolveIdentifierString();
 
     private final InMemoryPendingAuthorizationStoreTest.MutableClock clock =
             new InMemoryPendingAuthorizationStoreTest.MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
@@ -207,47 +201,5 @@ class InMemoryPendingAuthorizationStoreBoundsTest {
 
         assertDoesNotThrow(() -> store.put("source-b", BINDING, FlowContext.create(REDIRECT_URI)),
                 "the freed slot takes a new start");
-    }
-
-    @Test
-    @DisplayName("Should log the saturation WARN once per episode and again after a successful put ends it")
-    void shouldWarnOncePerSaturationEpisode() {
-        var store = store(MAX_TOTAL);
-        List<String> started = fill(store, "source-a", MAX_TOTAL);
-        var context = FlowContext.create(REDIRECT_URI);
-
-        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.put("source-b", BINDING, context));
-        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.put("source-b", BINDING, context));
-        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.put("source-c", BINDING, context));
-
-        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, SATURATED);
-        LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG, "still at its total bound");
-
-        store.release(started.getFirst());
-        store.put("source-b", BINDING, context);
-        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.put("source-c", BINDING, context));
-
-        var warnings = TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(TestLogLevel.WARN, SATURATED);
-        assertAll("saturation WARN",
-                () -> assertEquals(2, warnings.size(), "one WARN per episode"),
-                () -> warnings.forEach(warning -> assertAll("no input in the record",
-                        () -> assertTrue(warning.getMessage().contains(String.valueOf(MAX_TOTAL)),
-                                "names the total bound: " + warning.getMessage()),
-                        () -> assertFalse(warning.getMessage().contains("source-"), "names no source key"),
-                        () -> assertFalse(warning.getMessage().contains(BINDING), "names no binding"))));
-    }
-
-    @Test
-    @DisplayName("Should keep one saturation episode while a source only replaces its own entries")
-    void shouldNotEndSaturationByEviction() {
-        var store = store(MAX_TOTAL);
-        fill(store, "source-a", MAX_TOTAL);
-        var context = FlowContext.create(REDIRECT_URI);
-        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.put("source-b", BINDING, context));
-
-        store.put("source-a", BINDING, context);
-        assertThrows(PendingAuthorizationStoreSaturatedException.class, () -> store.put("source-b", BINDING, context));
-
-        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, SATURATED);
     }
 }

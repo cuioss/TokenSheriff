@@ -47,12 +47,12 @@ import static org.junit.jupiter.api.Assertions.*;
  * periods and a last number) must resolve, and an explicit zero sub-number never resolves.</li>
  * <li><b>No duplicate definition</b> - every id is defined once, and only in its prefix's own
  * requirements document.</li>
- * <li><b>Resolving xrefs</b> - an {@code xref:} to a requirements document, or a local one with the
- * document omitted, whose fragment names an id must spell an anchor of the document it links to
- * exactly, not merely name an id defined somewhere.</li>
+ * <li><b>Resolving links</b> - a link to any document of the repository, or a local one with the document
+ * omitted, whose fragment names an id must spell an anchor of the document it links to exactly, not merely
+ * name an id defined somewhere.</li>
  * <li><b>No prefix-less shorthand</b> - a separator and a number following an id in the same list
  * (an id, a comma and {@code -NN}), on the same line or wrapped onto the next, names an id no other
- * check can see, so it is a violation.</li>
+ * check can see, so it is a violation. {@link RequirementIdNotationTest} holds the notations it sees.</li>
  * </ol>
  * The "Former identifiers" section of a requirements document (from the {@code [#former-identifiers]}
  * anchor to the next level-2 heading) lists ids that no longer exist by design and is excluded from

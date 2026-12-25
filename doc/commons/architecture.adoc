@@ -106,6 +106,34 @@ client, a gateway built on the library — uses one implementation
   must read `BoundedBodyHandler.BoundedBody.truncated()`.
 |===
 
+=== [[error_text_forms]] The forms of the sanitiser
+
+`ErrorTextSanitizer` neutralises untrusted text before it reaches a log line or a message (CWE-117). It has
+one set of unsafe characters: the ASCII control characters, DEL, the C1 controls, U+2028 and U+2029, every
+format character of Unicode category `Cf` (the bidirectional controls, the zero-width characters, U+00AD,
+U+FEFF and the tag characters among them) and every unpaired surrogate. Four forms apply it
+(xref:../adr/0022-A_flow_context_is_single-use_and_untrusted_text_is_sanitised_by_one_commons-layer_utility.adoc[ADR-0022]):
+
+[cols="2,3", options="header"]
+|===
+| Form | What it writes
+
+| `sanitize(value)`
+| Escapes the unsafe characters, with the short forms for CR, LF and tab, and cuts at 256 characters.
+
+| `sanitize` with a bound, a replacement and a marker
+| Puts the caller's character in the place of each unsafe one. For compact output such as a header value.
+
+| `escapeNonPrintableAscii`
+| Escapes everything outside U+0020 to U+007E and the backslash. For a sink that takes printable ASCII only.
+
+| `escapePreservingUnicode`
+| Escapes the unsafe characters and the backslash and keeps umlauts, CJK and emoji. For a sink that stays
+  readable in any language.
+|===
+
+`renderCauseChain(throwable)` writes an exception and its causes as one line through the fourth form.
+
 == [[archunit]] ArchUnit boundary
 
 The layering is enforced by ArchUnit rules living in `token-sheriff-validation`'s test

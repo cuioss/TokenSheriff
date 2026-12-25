@@ -26,6 +26,15 @@ if ! docker_daemon_up; then
     exit 0
 fi
 
+# `down` works on every container of the Compose project, and all worktrees share that project: the
+# containers, images and volumes of another worktree's running stack are left alone.
+FOREIGN_OWNERS="$(foreign_stack_owners "$PROJECT_DIR")"
+if [[ -n "$FOREIGN_OWNERS" ]]; then
+    echo "Nothing stopped: the integration stack of another worktree is running."
+    print_foreign_stack "$FOREIGN_OWNERS" "$PROJECT_DIR"
+    exit 0
+fi
+
 # Use the docker-compose.yml file (only file available)
 COMPOSE_FILE="docker-compose.yml"
 MODE="native"

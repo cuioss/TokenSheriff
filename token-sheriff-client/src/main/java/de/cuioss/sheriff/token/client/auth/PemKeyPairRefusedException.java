@@ -72,8 +72,10 @@ public final class PemKeyPairRefusedException extends IllegalArgumentException {
         INVALID_BASE64(PemKeyPairLoader.INVALID_BASE64),
         /** The private-key or the public-key block is missing. */
         MISSING_BLOCK(PemKeyPairLoader.MISSING_BLOCK),
-        /** The public key is not of a key type the policy admits, or does not decode. */
+        /** The public key is not of a key type the policy admits. */
         KEY_TYPE_NOT_ALLOWED(PemKeyPairLoader.KEY_TYPE_NOT_ALLOWED),
+        /** The public-key block does not decode as a public key of any type the JDK knows: it is corrupt. */
+        PUBLIC_KEY_NOT_DECODABLE(PemKeyPairLoader.PUBLIC_KEY_NOT_DECODABLE),
         /** The RSA key is shorter than the policy minimum. */
         RSA_MODULUS_TOO_SHORT(PemKeyPairLoader.RSA_MODULUS_TOO_SHORT),
         /** The EC key is not a valid point on curve P-256. */

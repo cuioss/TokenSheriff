@@ -24,18 +24,23 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.Iterator;
+import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * The default, in-memory {@link PendingAuthorizationStore} ({@code CLIENT-37}).
@@ -59,16 +64,20 @@ import java.util.concurrent.locks.ReentrantLock;
  * purges the source's expired entries. At the per-source bound it evicts the
  * source's own oldest entry and hands that entry's total slot to the new record; below the bound it
  * reserves a total slot with a compare-and-set that never counts past the total bound. When no slot is
- * free it purges expired entries store-wide and tries once more, and only then refuses the start with
+ * free it purges the expired entries store-wide, which an index in order of expiry finds without looking at
+ * a live one, and tries once more, and only then refuses the start with
  * {@link PendingAuthorizationStoreSaturatedException}, keeping every stored record. Every removal —
  * take, release, eviction or expiry — is one conditional map removal of the expected record, so exactly
  * one caller wins a record. A take, release or expiry releases exactly one reserved slot; an eviction
- * passes its slot on to the record that replaces it.
+ * passes its slot on to the record that replaces it. A {@code put} that fails gives its slot back and
+ * replaces no entry.
+ * <p>
+ * <strong>Source keys.</strong> The store keeps the SHA-256 digest of a source key and not the key, so its
+ * memory does not grow with the length of the keys an application derives.
  * <p>
  * <strong>Logging.</strong> A refused start logs
- * {@link ClientLogMessages.WARN#PENDING_AUTHORIZATION_STORE_SATURATED} once per saturation episode and
- * at {@code DEBUG} after that. The episode ends at the next successful {@code put} that takes a free
- * slot; a {@code put} that only replaces the source's own oldest entry leaves it open. No log record
+ * {@link ClientLogMessages.WARN#PENDING_AUTHORIZATION_STORE_SATURATED} at most once a minute, and
+ * at {@code DEBUG} otherwise, so the number of records does not follow the traffic. No log record
  * names a reference, binding value or source key.
  * <p>
  * The store lives in process memory; an application running several instances needs a shared
@@ -85,12 +94,20 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
     private static final int REFERENCE_BYTES = 32;
     private static final String DIGEST_ALGORITHM = "SHA-256";
 
+    /** The least time between two WARN records of refused starts. */
+    static final Duration WARN_INTERVAL = Duration.ofMinutes(1);
+
     private final PendingAuthorizationLimits limits;
     private final Clock clock;
+    private final Supplier<String> references;
     private final ConcurrentMap<String, PendingRecord> records = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, SourceQueue> sources = new ConcurrentHashMap<>();
     private final AtomicInteger reserved = new AtomicInteger();
-    private final AtomicBoolean saturated = new AtomicBoolean();
+    private final AtomicReference<@Nullable Instant> lastWarning = new AtomicReference<>();
+
+    /** Every stored record in the order it expires in, so that a full store finds the expired ones first. */
+    private final NavigableSet<PendingRecord> byExpiry = new ConcurrentSkipListSet<>(
+            Comparator.comparing(PendingRecord::expiresAt).thenComparing(PendingRecord::reference));
 
     /**
      * Creates a store with the {@link PendingAuthorizationLimits#defaults() default limits} and the
@@ -107,6 +124,16 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
      * @param clock  the clock that decides expiry; must not be {@code null}
      */
     public InMemoryPendingAuthorizationStore(PendingAuthorizationLimits limits, Clock clock) {
+        this(limits, clock, InMemoryPendingAuthorizationStore::newReference);
+    }
+
+    /**
+     * @param limits     the validated limits
+     * @param clock      the clock that decides expiry
+     * @param references draws the reference of a new record; it may fail
+     */
+    InMemoryPendingAuthorizationStore(PendingAuthorizationLimits limits, Clock clock, Supplier<String> references) {
+        this.references = Objects.requireNonNull(references, "references must not be null");
         this.limits = Objects.requireNonNull(limits, "limits must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
@@ -116,16 +143,17 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
         requireNonBlank(sourceKey, "sourceKey");
         requireNonBlank(binding, "binding");
         Objects.requireNonNull(context, "context must not be null");
+        String source = BASE64_URL.encodeToString(digest(sourceKey));
         byte[] bindingDigest = digest(binding);
         Instant now = clock.instant();
         // Computed before any record or slot is touched: if it throws, the store is unchanged.
         Instant expiresAt = now.plus(limits.lifetime());
-        Optional<String> stored = storeInSource(sourceKey, bindingDigest, context, now, expiresAt);
+        Optional<String> stored = storeInSource(source, bindingDigest, context, now, expiresAt);
         if (stored.isEmpty()) {
             purgeExpiredStoreWide(now);
-            stored = storeInSource(sourceKey, bindingDigest, context, now, expiresAt);
+            stored = storeInSource(source, bindingDigest, context, now, expiresAt);
         }
-        return stored.orElseThrow(this::refuse);
+        return stored.orElseThrow(() -> refuse(now));
     }
 
     @Override
@@ -184,34 +212,43 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
     private Optional<String> storeUnderLock(SourceQueue queue, String sourceKey, byte[] bindingDigest,
             FlowContext context, Instant now, Instant expiresAt) {
         purgeExpired(queue, now);
-        if (!evictOwnOldest(queue)) {
-            if (!reserveSlot()) {
-                retireIfEmpty(queue, sourceKey);
-                return Optional.empty();
-            }
-            // Only a free slot ends a saturation episode; replacing an own entry leaves the store as full.
-            saturated.set(false);
+        boolean replacing = queue.records.size() >= limits.maxPerSource();
+        if (!replacing && !reserveSlot()) {
+            retireIfEmpty(queue, sourceKey);
+            return Optional.empty();
         }
-        PendingRecord pending = new PendingRecord(newReference(), sourceKey, bindingDigest, context, expiresAt);
-        records.put(pending.reference, pending);
-        queue.records.addLast(pending);
-        return Optional.of(pending.reference);
+        boolean stored = false;
+        try {
+            // Drawing the reference is what can fail, and nothing is evicted before it
+            PendingRecord pending = new PendingRecord(references.get(), sourceKey, bindingDigest, context, expiresAt);
+            if (replacing) {
+                evictOldest(queue);
+            }
+            queue.records.addLast(pending);
+            byExpiry.add(pending);
+            records.put(pending.reference, pending);
+            stored = true;
+            return Optional.of(pending.reference);
+        } finally {
+            if (!stored) {
+                if (!replacing) {
+                    reserved.decrementAndGet();
+                }
+                retireIfEmpty(queue, sourceKey);
+            }
+        }
     }
 
     /**
-     * At the per-source bound, evicts the source's oldest record and keeps its total slot reserved for
+     * Evicts the oldest record of a source at its bound and keeps its total slot reserved for
      * the record about to be stored. The slot is never released in between, so a concurrent start of
      * another source cannot claim it and get this source refused after it lost a login. Runs under the
-     * source's lock.
-     *
-     * @return {@code true} if the slot of an evicted record was taken over
+     * source's lock, under which every record of the queue is also in the map.
      */
-    private boolean evictOwnOldest(SourceQueue queue) {
-        if (queue.records.size() < limits.maxPerSource()) {
-            return false;
-        }
+    private void evictOldest(SourceQueue queue) {
         PendingRecord oldest = queue.records.removeFirst();
-        return records.remove(oldest.reference, oldest);
+        byExpiry.remove(oldest);
+        records.remove(oldest.reference, oldest);
     }
 
     private boolean reserveSlot() {
@@ -226,11 +263,14 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
         }
     }
 
-    private PendingAuthorizationStoreSaturatedException refuse() {
-        if (saturated.compareAndSet(false, true)) {
+    private PendingAuthorizationStoreSaturatedException refuse(Instant now) {
+        Instant last = lastWarning.get();
+        // The distance, not the time since: a warning from a clock that ran ahead must not silence the next ones
+        boolean due = last == null || Duration.between(last, now).abs().compareTo(WARN_INTERVAL) >= 0;
+        if (due && lastWarning.compareAndSet(last, now)) {
             LOGGER.warn(ClientLogMessages.WARN.PENDING_AUTHORIZATION_STORE_SATURATED, limits.maxTotal());
         } else {
-            LOGGER.debug("Pending-authorization store still at its total bound of %s; refused a new login",
+            LOGGER.debug("Pending-authorization store is at its total bound of %s; refused a new login",
                     limits.maxTotal());
         }
         return new PendingAuthorizationStoreSaturatedException(limits.maxTotal());
@@ -254,6 +294,7 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
 
     private boolean removeUnderLock(SourceQueue queue, PendingRecord pending) {
         queue.records.remove(pending);
+        byExpiry.remove(pending);
         if (records.remove(pending.reference, pending)) {
             reserved.decrementAndGet();
             return true;
@@ -271,6 +312,7 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
             PendingRecord pending = stored.next();
             if (pending.isExpiredAt(now)) {
                 stored.remove();
+                byExpiry.remove(pending);
                 if (records.remove(pending.reference, pending)) {
                     reserved.decrementAndGet();
                 }
@@ -279,10 +321,11 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
     }
 
     private void purgeExpiredStoreWide(Instant now) {
-        for (PendingRecord pending : records.values()) {
-            if (pending.isExpiredAt(now)) {
-                remove(pending);
+        for (PendingRecord pending : byExpiry) {
+            if (!pending.isExpiredAt(now)) {
+                return;
             }
+            remove(pending);
         }
     }
 
@@ -300,19 +343,19 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
     }
 
     /**
-     * Hashes the UTF-16 code units of the binding value, high byte first. Unlike a charset encoder, this
+     * Hashes the UTF-16 code units of a binding value or a source key, high byte first. Unlike a charset encoder, this
      * keeps an unpaired surrogate as it is instead of replacing it, so two different values never share
      * a digest input.
      */
-    private static byte[] digest(String binding) {
+    private static byte[] digest(String value) {
         MessageDigest sha256;
         try {
             sha256 = MessageDigest.getInstance(DIGEST_ALGORITHM);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is not available", e);
         }
-        for (int i = 0; i < binding.length(); i++) {
-            char unit = binding.charAt(i);
+        for (int i = 0; i < value.length(); i++) {
+            char unit = value.charAt(i);
             sha256.update((byte) (unit >>> Byte.SIZE));
             sha256.update((byte) unit);
         }
@@ -350,6 +393,14 @@ public class InMemoryPendingAuthorizationStore implements PendingAuthorizationSt
             this.bindingDigest = bindingDigest;
             this.context = context;
             this.expiresAt = expiresAt;
+        }
+
+        private Instant expiresAt() {
+            return expiresAt;
+        }
+
+        private String reference() {
+            return reference;
         }
 
         private boolean isExpiredAt(Instant now) {

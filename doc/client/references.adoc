@@ -69,6 +69,10 @@ or commons bibliographies.
 | OAuth 2.0 Mutual-TLS Client Authentication and Certificate-Bound Access Tokens — February 2021
 | Retrieval & flow (client auth, sender-constraining)
 
+| https://www.rfc-editor.org/rfc/rfc8707[RFC 8707]
+| Resource Indicators for OAuth 2.0 (`resource`, `invalid_target`) — February 2020
+| Retrieval & flow, token (refresh)
+
 | https://www.rfc-editor.org/rfc/rfc9126[RFC 9126]
 | OAuth 2.0 Pushed Authorization Requests (PAR) — September 2021
 | Retrieval & flow

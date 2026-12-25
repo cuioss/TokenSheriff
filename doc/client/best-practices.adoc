@@ -141,6 +141,79 @@ record that boundary.
 | xref:requirements.adoc#CLIENT-24[CLIENT-24]
 |===
 
+== Using the published seams
+
+What an application, a gateway or a session layer owes when it calls the engine's seams itself. The
+session module `token-sheriff-session` and the BFF extension `token-sheriff-bff-quarkus` do all of this
+already; an application on top of the extension needs none of these rows. The requirements left out,
+`CLIENT-28` to `CLIENT-30`, ask nothing of an integrator.
+
+[cols="3,1,1", options="header"]
+|===
+| Practice (normative) | Source | Traces to
+
+| When you drive `RefreshFlow` yourself, *run `RefreshResultVerifier` on every result before you store
+  it*, and name the subject your session is bound to. Without the subject the check that the refreshed
+  token still belongs to the same user is skipped.
+| https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse[OIDC Core §12.2]
+| xref:requirements.adoc#CLIENT-26[CLIENT-26] / xref:threat-model.adoc#T-REFRESH-IDENTITY[T-REFRESH-IDENTITY]
+
+| *Load key pairs with `PemKeyPairLoader`*, from a file or from content, and narrow the `KeyPairPolicy`
+  to the key types you use. Branch on the refusal's `reason()`, not on its message.
+| https://www.rfc-editor.org/rfc/rfc7468[RFC 7468], https://www.rfc-editor.org/rfc/rfc5208[RFC 5208]
+| xref:requirements.adoc#CLIENT-27[CLIENT-27], xref:requirements.adoc#CLIENT-32[CLIENT-32] / xref:threat-model.adoc#T-CLIENT-CRED[T-CLIENT-CRED]
+
+| *Read a response with several `WWW-Authenticate` challenges through `WwwAuthenticateParser`*, with all
+  its field values, and treat a refused parse as no challenge at all. On the resource-server side build
+  the step-up challenge with `BearerChallenge.insufficientUserAuthentication()`.
+| https://www.rfc-editor.org/rfc/rfc9110#section-11.6.1[RFC 9110 §11.6.1], https://www.rfc-editor.org/rfc/rfc9470#section-3[RFC 9470 §3]
+| xref:requirements.adoc#CLIENT-31[CLIENT-31] / xref:threat-model.adoc#T-CHALLENGE-INJECTION[T-CHALLENGE-INJECTION]
+
+| *Publish a public key with `PublishableJwk`.* Pass a JWK assembled elsewhere through
+  `requireNoPrivateMembers` before you publish it.
+| https://www.rfc-editor.org/rfc/rfc7517#section-4[RFC 7517 §4], https://www.rfc-editor.org/rfc/rfc7518#section-6[RFC 7518 §6]
+| xref:requirements.adoc#CLIENT-33[CLIENT-33] / xref:threat-model.adoc#T-CLIENT-CRED[T-CLIENT-CRED]
+
+| *Bind a step-up to the session it elevates*: verify the result with the expected issuer and subject and
+  with the instant the step-up started. Set the challenge on the server; a maximum age taken from the
+  request lets the caller widen it.
+| https://www.rfc-editor.org/rfc/rfc9470[RFC 9470]
+| xref:requirements.adoc#CLIENT-34[CLIENT-34] / xref:threat-model.adoc#T-STEPUP[T-STEPUP]
+
+| *Hand a received logout token to `BackChannelLogoutHandler` unvalidated and once.* A validation
+  through the same validator before it uses up the token's `jti`, and the handler then refuses the token as
+  replayed. Bound the
+  size of the request body, and end what the returned selector names.
+| https://openid.net/specs/openid-connect-backchannel-1_0.html#Validation[OIDC Back-Channel Logout §2.6]
+| xref:requirements.adoc#CLIENT-35[CLIENT-35] / xref:threat-model.adoc#T-LOGOUT[T-LOGOUT]
+
+| *Name the resource a token is for* where the authorization server implements resource indicators, and
+  keep the resources of the authorization with the grant, so that a refresh asks for the same ones
+  (`TokenLifecycleManager` does so for a `StoredToken` that holds them). An authorization server that does
+  not implement them may ignore the parameter: check the `aud` of the token.
+| https://www.rfc-editor.org/rfc/rfc8707[RFC 8707]
+| xref:requirements.adoc#CLIENT-36[CLIENT-36] / xref:threat-model.adoc#T-PARAM-INTEGRITY[T-PARAM-INTEGRITY]
+
+| *Keep started logins in a `PendingAuthorizationStore`.* Bind each to a value in a cookie of the browser
+  that started it, `SameSite=Lax` for `response_mode=query` and `SameSite=None; Secure` for `form_post`.
+  Use the client's address as the source key, taken from a proxy you trust. Give the place back with
+  `release` when the start fails, and answer a saturated store with a refusal the user sees.
+| https://www.rfc-editor.org/rfc/rfc9700#section-4.7[RFC 9700 §4.7]
+| xref:requirements.adoc#CLIENT-37[CLIENT-37] / xref:threat-model.adoc#T-LOGIN-CSRF[T-LOGIN-CSRF], xref:threat-model.adoc#T-PENDING-EXHAUSTION[T-PENDING-EXHAUSTION]
+
+| *Follow `RefreshDisposition` when a refresh is refused or cannot be saved*: it says whether the session
+  is kept, which refresh token is revoked and what is logged. Do not end a session on every failure, and
+  do not keep one whose refresh token is burned.
+| https://www.rfc-editor.org/rfc/rfc9700#section-4.14[RFC 9700 §4.14]
+| xref:requirements.adoc#CLIENT-38[CLIENT-38] / xref:threat-model.adoc#T-REFRESH-REFUSAL[T-REFRESH-REFUSAL]
+
+| *Log out in this order*: remove the session, then hand its tokens to `LogoutStep`, then send the browser
+  to the redirect it returns. The step reports no revocation failure to the caller, so watch
+  `TokenSheriffClient-119`. The redirect carries the ID token in its `id_token_hint`: do not log it.
+| https://openid.net/specs/openid-connect-rpinitiated-1_0.html[OIDC RP-Initiated Logout], https://www.rfc-editor.org/rfc/rfc7009[RFC 7009]
+| xref:requirements.adoc#CLIENT-39[CLIENT-39] / xref:threat-model.adoc#T-LOGOUT[T-LOGOUT]
+|===
+
 == Transport (commons primitives — boundary note)
 
 [cols="3,1", options="header"]

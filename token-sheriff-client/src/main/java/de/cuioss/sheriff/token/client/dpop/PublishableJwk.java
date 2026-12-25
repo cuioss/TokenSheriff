@@ -15,12 +15,14 @@
  */
 package de.cuioss.sheriff.token.client.dpop;
 
+import de.cuioss.sheriff.token.validation.jwks.key.JwkKeyHandler;
 import de.cuioss.sheriff.token.validation.security.JwsAlgorithm;
 import de.cuioss.sheriff.token.validation.util.JsonStringEscaper;
 import de.cuioss.sheriff.token.validation.util.JwkThumbprintUtil;
 import org.jspecify.annotations.Nullable;
 
 import java.security.PublicKey;
+import java.security.interfaces.RSAKey;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,10 +47,12 @@ import java.util.Set;
  * String json = jwk.toJson();
  * }
  * <p>
- * A publishable JWK never carries private-key material. {@link #requireNoPrivateMembers(Map)} refuses
- * any JWK holding a private member ({@code d}, {@code p}, {@code q}, {@code dp}, {@code dq},
- * {@code qi}, {@code oth} or the symmetric {@code k}); {@link Builder#build()} applies it to every
- * JWK it assembles as defence in depth. Every refusal is an {@link IllegalArgumentException} with a
+ * A publishable JWK never carries private-key material: it is assembled from the public members of a public
+ * key and {@code use}, {@code alg} and {@code kid}, and from nothing else. For a JWK assembled elsewhere,
+ * {@link #requireNoPrivateMembers(Map)} refuses a private member ({@code d}, {@code p}, {@code q}, {@code dp},
+ * {@code dq}, {@code qi}, {@code oth} or the symmetric {@code k}). A key a validator of the library refuses is
+ * not published either: an RSA key must have at least {@value JwkKeyHandler#MIN_RSA_KEY_SIZE_BITS} bits. Every
+ * refusal is an {@link IllegalArgumentException} with a
  * fixed text that names no member value and no key material. Instances are immutable and safe for
  * concurrent use.
  *
@@ -64,6 +68,12 @@ public final class PublishableJwk {
 
     /** Refusal text for an {@code alg} that is unknown or does not fit the key type. */
     static final String ALG_NOT_ALLOWED = "JWK alg must be a supported algorithm for the key type";
+
+    /** Refusal text for {@code use} {@code enc} beside an {@code alg}, every one of which signs. */
+    static final String USE_CONTRADICTS_ALG = "JWK use enc contradicts a signature alg";
+
+    /** Refusal text for an RSA key below {@link JwkKeyHandler#MIN_RSA_KEY_SIZE_BITS}. */
+    static final String RSA_KEY_TOO_SHORT = "JWK RSA key must have at least 2048 bits";
 
     /** Refusal text for a {@code kid} that is blank or not printable US-ASCII. */
     static final String KID_INVALID = "JWK kid must be non-blank printable US-ASCII";
@@ -101,11 +111,17 @@ public final class PublishableJwk {
      * @param publicKey the public key; must not be {@code null}
      * @return a single-use builder
      * @throws IllegalArgumentException if the key is not an RSA, EC P-256 or OKP Ed25519 key, as
-     *         {@link JwkPublicMembers#of(PublicKey)} refuses it
+     *         {@link JwkPublicMembers#of(PublicKey)} refuses it, or an RSA key shorter than
+     *         {@value JwkKeyHandler#MIN_RSA_KEY_SIZE_BITS} bits
      */
     public static Builder builder(PublicKey publicKey) {
         Objects.requireNonNull(publicKey, "publicKey must not be null");
-        return new Builder(JwkPublicMembers.of(publicKey));
+        Map<String, Object> keyMembers = JwkPublicMembers.of(publicKey);
+        if (publicKey instanceof RSAKey rsaKey
+                && rsaKey.getModulus().bitLength() < JwkKeyHandler.MIN_RSA_KEY_SIZE_BITS) {
+            throw new IllegalArgumentException(RSA_KEY_TOO_SHORT);
+        }
+        return new Builder(keyMembers);
     }
 
     /**
@@ -241,11 +257,15 @@ public final class PublishableJwk {
          *
          * @return the publishable JWK
          * @throws IllegalStateException if this builder has already built
-         * @throws IllegalArgumentException if the assembled members carry a private-key member
+         * @throws IllegalArgumentException if {@code use} is {@code enc} and an {@code alg} is set: every
+         *         algorithm {@link #alg(String)} admits signs
          */
         public PublishableJwk build() {
             if (built) {
                 throw new IllegalStateException(BUILDER_ALREADY_USED);
+            }
+            if ("enc".equals(use) && alg != null) {
+                throw new IllegalArgumentException(USE_CONTRADICTS_ALG);
             }
             built = true;
             String kty = (String) keyMembers.get(KTY);
@@ -257,7 +277,6 @@ public final class PublishableJwk {
             for (String name : KEY_MEMBER_ORDER.get(kty)) {
                 assembled.put(name, (String) keyMembers.get(name));
             }
-            requireNoPrivateMembers(assembled);
             return new PublishableJwk(assembled);
         }
 

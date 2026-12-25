@@ -35,9 +35,9 @@ import static io.restassured.RestAssured.given;
  * import consequently ships {@code use.jwks.string=true} with <em>no</em> {@code jwks.string}: there is
  * no stale key that could keep the tests green if this registration silently failed.
  * <p>
- * A back-channel logout spec needs a client whose {@code backchannel.logout.url} points at the compose
- * service {@code backchannel-sink} under a run-unique {@code clientId}, so that runs sharing the stack keep
- * their logout tokens apart. {@link #createBackChannelLogoutClient} therefore creates such a client per
+ * A back-channel logout spec needs a client whose {@code backchannel.logout.url} points at the sink of the
+ * application under test with a run-unique {@code clientId}, so that runs sharing the stack keep their
+ * logout tokens apart. {@link #createBackChannelLogoutClient} therefore creates such a client per
  * run, and {@link #deleteClient} removes it again, so no ephemeral client outlives the run in the shared
  * realm.
  * <p>
@@ -69,7 +69,7 @@ public final class KeycloakAdminSupport {
     private static final String BACKCHANNEL_LOGOUT_URL = "backchannel.logout.url";
     private static final String BACKCHANNEL_LOGOUT_SESSION_REQUIRED = "backchannel.logout.session.required";
     private static final String CLIENTS_PATH = "/admin/realms/{realm}/clients";
-    private static final String CLIENT_PATH = "/admin/realms/{realm}/clients/{id}";
+    static final String CLIENT_PATH = "/admin/realms/{realm}/clients/{id}";
     private static final String USER_GROUP_PATH = "/admin/realms/{realm}/users/{id}/groups/{group}";
 
     /**
@@ -321,7 +321,7 @@ public final class KeycloakAdminSupport {
     /**
      * @return an access token for the bootstrap admin, obtained from the {@code master} realm
      */
-    private static String adminAccessToken() {
+    static String adminAccessToken() {
         return adminRequest()
                 .contentType(ContentType.URLENC)
                 .formParam("grant_type", "password")
@@ -340,7 +340,7 @@ public final class KeycloakAdminSupport {
      * @return the internal UUID Keycloak addresses the client by
      * @throws IllegalStateException if no client with that {@code clientId} exists in the realm
      */
-    private static String clientInternalId(String adminToken, String realm, String clientId) {
+    static String clientInternalId(String adminToken, String realm, String clientId) {
         List<String> ids = clientInternalIds(adminToken, realm, clientId);
         if (ids.isEmpty()) {
             throw new IllegalStateException(
@@ -370,7 +370,7 @@ public final class KeycloakAdminSupport {
      * @param internalId the client's internal UUID
      * @return a mutable copy of the client's representation
      */
-    private static Map<String, Object> clientRepresentation(String adminToken, String realm, String internalId) {
+    static Map<String, Object> clientRepresentation(String adminToken, String realm, String internalId) {
         return new HashMap<>(adminRequest()
                 .auth().oauth2(adminToken)
                 .when().get(CLIENT_PATH, realm, internalId)
@@ -392,7 +392,7 @@ public final class KeycloakAdminSupport {
      * @return a request specification addressing the Keycloak admin interface, overriding the global
      *         REST Assured host/port that points at the application container
      */
-    private static RequestSpecification adminRequest() {
+    static RequestSpecification adminRequest() {
         return given().relaxedHTTPSValidation().baseUri(baseUri()).port(EXTERNAL.getPort());
     }
 

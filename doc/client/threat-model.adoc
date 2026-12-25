@@ -278,10 +278,12 @@ The client engine:
   bound loses its own oldest pending login, never another source's. At the total bound a new start of a
   source below its own bound is refused visibly with `PendingAuthorizationStoreSaturatedException` and
   every started login is kept,
-  and the refusal is logged at `WARN` once per saturation episode. A short lifetime (5 minutes by
+  and the refusal is logged at `WARN` at most once a minute. A refused start scans no live record, and the
+  store keeps a digest of the source key, so neither costs more under a flood. A short lifetime (5 minutes by
   default, at most 15) limits how long a record holds a place, and expired records are purged before
   either bound applies. The per-source bound only helps when the application derives the source key
-  from something an attacker cannot vary at will.
+  from something an attacker cannot vary at will, and a client with 40 such sources, an IPv6 site for
+  example, fills the default store: rate-limit the login endpoint in front of the application.
 | xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q3; API Sheriff threat BFF&#8209;20, taken over as xref:../bff/threat-model.adoc#T-BFF-PENDING-FLOOD[T-BFF-PENDING-FLOOD]
 | xref:requirements.adoc#CLIENT-37[CLIENT-37]
 
@@ -295,6 +297,8 @@ The client engine:
   presents the same value, compared in constant time. A wrong or missing value is refused and does not
   consume the record. The cookie must reach the callback: `SameSite=Lax` suffices for
   `response_mode=query`, while `form_post`, the engine default, needs `SameSite=None; Secure`.
+  *Residual risk:* `take` consumes the record before the callback's `state` is checked, so a page of
+  another site that sends the browser to the callback can cancel a login in progress, not complete it.
 | https://www.rfc-editor.org/rfc/rfc9700#section-4.7[RFC 9700 §4.7], xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] Q8
 | xref:requirements.adoc#CLIENT-37[CLIENT-37]
 |===
@@ -356,7 +360,8 @@ cost: the engine does not guess how to read a response that does not follow its 
 | [[T-IDTOKEN-INTEGRITY]]T-IDTOKEN-INTEGRITY
 | *ID-token / userinfo integrity.* Identity is taken from an unvalidated ID token, or from a
   userinfo response whose `sub` does not match the ID token (identity confusion).
-| Validate the ID-token signature and claims (`iss`/`aud`/`azp`/`exp`/`nonce`/`at_hash`);
+| Validate the ID-token signature and claims (`iss`/`aud`/`azp`/`exp`/`nonce`/`at_hash`), `iss`, `aud`
+  and `azp` against the configured client also when the validator checks no audience;
   validate a signed userinfo response and bind its `sub` to the ID token's `sub`, rejecting
   mismatches. A `sub` that is not a JSON string is refused at validation (access and ID token)
   and in a plain-JSON userinfo response, so every `sub` binding compares JSON strings only and a
@@ -522,7 +527,7 @@ integration suite covers only threats reproducible against real providers:
 | T-REFRESH-IDENTITY | `TokenDispatcher` refresh mode returns an access token carrying a substituted `sub`; the refresh is refused and, since the dispatcher has already rotated, the session asserted quarantined. A matched positive control — a refresh whose `sub` matches — is asserted to be accepted and to rotate the bundle, so deleting the guard turns a test red rather than merely leaving one green. `RefreshResultVerifierAdversarialTest` drives the published verifier directly with substituted-subject, substituted-issuer, `alg=none`, expired, unsigned and wrong-audience refreshed ID tokens and a subject-less access token under a bound subject; each is refused and classified `REDEEMED`.
 | T-DISCOVERY-STALE | `CachingDiscoveryResolverAdversarialTest` serves another issuer, a cleartext endpoint inside an `https` document, an oversized body and a non-JSON media type on refresh; each is refused and the cached document keeps being served within grace. A stampede of concurrent callers after TTL expiry reaches the server once; the stale-policy tests assert fail-closed expiry and the minimum refresh interval.
 | T-SCOPE-DRIFT | `TokenDispatcher` refresh mode returns broadened, narrowed, equal and absent `scope` values; each is asserted to resolve to the matching `scopeDelta`, and the broadened case is asserted accepted-and-`WARN`-logged in the default posture and refused with `ClientProtocolException` under `strictScopeReconciliation`.
-| T-PENDING-EXHAUSTION | No dispatcher: the store makes no HTTP call. `InMemoryPendingAuthorizationStoreBoundsTest` fills one source to its bound and asserts its own oldest records are evicted while another source's are kept, fills the store to its total bound and asserts the next start is refused with every started login still takeable, and asserts the saturation `WARN` once per episode; `InMemoryPendingAuthorizationStoreConcurrencyTest` asserts concurrent starts never store more than the total bound.
+| T-PENDING-EXHAUSTION | No dispatcher: the store makes no HTTP call. `InMemoryPendingAuthorizationStoreBoundsTest` fills one source to its bound and asserts its own oldest records are evicted while another source's are kept, fills the store to its total bound and asserts the next start is refused with every started login still takeable, and `InMemoryPendingAuthorizationStoreFloodTest` asserts what a flood costs: the bounded rate of the saturation `WARN`, the place given back by a failed start and the bounded source key; `InMemoryPendingAuthorizationStoreConcurrencyTest` asserts concurrent starts never store more than the total bound.
 | T-LOGIN-CSRF | No dispatcher. `InMemoryPendingAuthorizationStoreTest` presents a wrong, blank and missing binding value and asserts each is refused while the record survives for the right value; `InMemoryPendingAuthorizationStoreConcurrencyTest` asserts a record goes to exactly one of many concurrent takers.
 | T-IDTOKEN-INTEGRITY / T-AUD-CONFUSION | `TokenDispatcher` / `UserInfoDispatcher` emit tampered claims and `sub` mismatches; validation pipeline rejects; userinfo `sub` binding enforced.
 | T-SSRF-ADVERTISED | The `de.cuioss.http.security` attack-database corpora are driven through the back-channel egress-path validation; traversal / injection / encoding-evasion advertised paths are refused before any fetch, and a non-TLS endpoint is refused per client. With a back-channel origin configured, a same-origin endpoint is asserted retargeted with path and query kept, a foreign-origin endpoint is asserted contacted unchanged, and a traversal path on a retargeted endpoint is still refused. `DiscoveryAdversarialTest` asserts that an `https` issuer's document advertising an `http://` endpoint is refused, one case per endpoint field, and that a discovery response with a `text/html`, `text/plain`, `application/jrd+json` or absent `Content-Type`, or with a second, conflicting `Content-Type` line in either order, is refused; all-`https` endpoints, `application/json; charset=UTF-8` and two `application/json` lines are the positive controls. A `302` from the discovery endpoint is refused as an unexpected status and its target is never contacted. `BackChannelEgressPolicyTest` maps the mock server onto a disallowed address for each endpoint kind (discovery, token, PAR, userinfo, revocation) and asserts it is never contacted, with the back-channel origin and the explicit opt-in cases. The header line-break attack class (CR, LF, CRLF, obs-fold, NUL) is driven through every response header the client reads for a security decision, and the token, PAR and userinfo `Content-Type` and quoted `expires_in` cases are refused.
@@ -551,6 +556,5 @@ integration suite covers only threats reproducible against real providers:
   xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033]
   assigns (question 10): the server-side session store, its bounds and its deadlines are in the
   xref:../session/threat-model.adoc[session threat model]; the cookie, backend-API CSRF and the
-  logout receivers belong to the BFF extension's threat model in `doc/bff/`, which is planned and
-  not written yet. Symmetric-key management for a sealed-cookie binding and request proxying stay
+  back-channel logout receiver are in the xref:../bff/threat-model.adoc[BFF threat model]. Symmetric-key management for a sealed-cookie binding and request proxying stay
   with the consumer application that implements them.

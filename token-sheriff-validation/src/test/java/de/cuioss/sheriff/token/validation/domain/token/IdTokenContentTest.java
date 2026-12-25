@@ -150,6 +150,16 @@ class IdTokenContentTest implements ShouldHandleObjectContracts<IdTokenContent> 
             assertTrue(groups.isEmpty(), "Groups should be empty when the claim is absent");
         }
 
+        @Test
+        @DisplayName("Return an empty set for an empty groups array")
+        void shouldReturnEmptyGroupsForEmptyArray() {
+            Map<String, ClaimValue> claims = new HashMap<>();
+            claims.put(ClaimName.GROUPS.getName(), ClaimValue.forList("[]", List.of()));
+            var idTokenContent = new IdTokenContent(claims, SAMPLE_TOKEN);
+
+            assertEquals(Set.of(), idTokenContent.getGroups(), "a user without a group is in none");
+        }
+
         @ParameterizedTest
         @TestTokenSource(value = TokenType.ID_TOKEN, count = 2)
         @DisplayName("Return a multi-element groups array in its original order")

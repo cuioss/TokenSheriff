@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
+import de.cuioss.sheriff.token.client.internal.FormEncoder;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
 import de.cuioss.sheriff.token.client.token.TokenResponse;
 import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
@@ -45,6 +46,7 @@ import org.junit.jupiter.api.Test;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -246,7 +248,7 @@ class ResourceIndicatorWireFormatTest {
     // --- existing overridable entry points ---
 
     @Test
-    @DisplayName("Without resources, client credentials and refresh call the four-argument requestToken")
+    @DisplayName("Without resources, every token request calls the four-argument requestToken")
     void tokenRequestsWithoutResourcesKeepExistingEntryPoint(URIBuilder uriBuilder) {
         moduleDispatcher.respondWith(accessTokenResponse());
         var configuration = config(List.of());
@@ -264,8 +266,11 @@ class ResourceIndicatorWireFormatTest {
                 .obtainToken(metadata(uriBuilder));
         new RefreshFlow(configuration, transport, accessBridge, auth(configuration))
                 .refresh(metadata(uriBuilder), Generators.letterStrings(20, 40).next());
+        var context = FlowContext.create(REDIRECT_URI);
+        new AuthorizationCodeFlow(configuration, transport, accessBridge, idBridge)
+                .exchange(metadata(uriBuilder), context, callbackFor(context), auth(configuration));
 
-        assertEquals(2, calls.get(), "an override of the four-argument requestToken must still govern both");
+        assertEquals(3, calls.get(), "an override of the four-argument requestToken must still govern all three");
     }
 
     // --- pushed authorization request ---
@@ -321,11 +326,13 @@ class ResourceIndicatorWireFormatTest {
         moduleDispatcher.respondWith(PAR_BODY);
         var configuration = config(List.of());
 
-        codeFlow(configuration).authorizePushed(metadata(uriBuilder), auth(configuration),
+        var redirect = codeFlow(configuration).authorizePushed(metadata(uriBuilder), auth(configuration),
                 AuthorizationRequestOptions.DEFAULTS);
 
-        assertEquals(List.of(), resourceValues(formPairs(server.takeRequest())),
-                "a client without resources must push no resource parameter");
+        assertEquals(FormEncoder.encode(new AuthorizationRequestBuilder().parameters(configuration,
+                        frontChannelMetadata(), redirect.context(), AuthorizationRequestOptions.DEFAULTS)),
+                server.takeRequest().getBody().utf8(),
+                "a client without resources must push the request parameters and nothing else, byte for byte");
     }
 
     // --- authorization-code token request ---
@@ -396,10 +403,17 @@ class ResourceIndicatorWireFormatTest {
         var metadata = metadata(uriBuilder);
         var redirect = flow.authorize(metadata);
 
-        flow.exchange(metadata, redirect.context(), callbackFor(redirect.context()), auth(configuration));
+        var callback = callbackFor(redirect.context());
 
-        assertEquals(List.of(), resourceValues(formPairs(server.takeRequest())),
-                "a client without resources must send no resource parameter on the code exchange");
+        flow.exchange(metadata, redirect.context(), callback, auth(configuration));
+
+        assertEquals(FormEncoder.encode(new HashMap<>(Map.of(
+                        "grant_type", "authorization_code",
+                        "code", callback.code(),
+                        "redirect_uri", REDIRECT_URI,
+                        "code_verifier", redirect.context().pkceChallenge().codeVerifier()))),
+                server.takeRequest().getBody().utf8(),
+                "a client without resources must send the RFC 6749 and PKCE parameters and nothing else");
     }
 
     // --- step-up ---

@@ -207,7 +207,7 @@ String rendered = ErrorTextSanitizer.escapePreservingUnicode(untrusted, 128, "..
 | Element
 | `SimpleClassName: message`, the class name alone when the message is `null`, the fully qualified
   name when the simple name is empty. The message passes through the Unicode-preserving form with 256
-  characters and `...[truncated]`.
+  characters and `...[truncated]`. A `getMessage()` that throws gives `[message unavailable]`.
 
 | Separator
 | `" <- "`, the cause on the right of its wrapper.
@@ -217,6 +217,10 @@ String rendered = ErrorTextSanitizer.escapePreservingUnicode(untrusted, 128, "..
 
 | Cycle
 | A cyclic chain stops, without the marker, at the first throwable already rendered.
+
+| Failing cause
+| A `getCause()` that throws ends the chain with `[cause unavailable]`, so rendering never hides the
+  failure that is being reported.
 |===
 
 == See also

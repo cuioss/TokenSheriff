@@ -291,15 +291,18 @@ public class TokenSheriffClientProducer {
 
     /**
      * Bridges retrieved ID tokens into the validation pipeline and binds them to the flow
-     * {@code nonce}, reusing the shared {@link TokenValidator}.
+     * {@code nonce}, reusing the shared {@link TokenValidator}. Only ID tokens of the configured client are
+     * accepted, whatever audience the validator expects of an access token.
      *
-     * @param tokenValidator the configured multi-issuer validator
+     * @param tokenValidator      the configured multi-issuer validator
+     * @param clientConfiguration the client the tokens are issued to
      * @return the ID-token validation bridge ({@code CLIENT-2} / {@code CLIENT-20})
      */
     @Produces
     @ApplicationScoped
-    public IdTokenValidationBridge idTokenValidationBridge(TokenValidator tokenValidator) {
-        return new IdTokenValidationBridge(tokenValidator);
+    public IdTokenValidationBridge idTokenValidationBridge(TokenValidator tokenValidator,
+            ClientConfiguration clientConfiguration) {
+        return new IdTokenValidationBridge(tokenValidator, clientConfiguration);
     }
 
     /**

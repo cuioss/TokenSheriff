@@ -25,7 +25,6 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
-import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
@@ -52,9 +51,6 @@ import java.util.TreeSet;
 @ApplicationScoped
 @RegisterForReflection
 public class BffApplicationResource {
-
-    /** The query parameter of {@link #sensitive}: the epoch second the action asks a new authentication after. */
-    static final String CONFIRMED_AFTER = "confirmed-after";
 
     private static final String SENSITIVE_PATH = "/bff-app/sensitive";
 
@@ -113,25 +109,25 @@ public class BffApplicationResource {
     }
 
     /**
-     * An action that must be confirmed by a new authentication: it is served only to a session whose
-     * authentication is not older than the instant the action names. The application decides that itself;
-     * the extension only names the address that starts the step-up.
+     * An action that must be confirmed by a recent authentication: it is served only to a session whose
+     * authentication is not older than ten seconds, a limit short enough for the integration tests. The
+     * application decides that itself, and reads nothing of the decision from the request; the extension
+     * only names the address that starts the step-up.
      *
-     * @param confirmedAfter the epoch second the session's authentication must not be older than
-     * @return {@code 200} for a session that was authenticated at or after that second; else {@code 403}
-     *         with the address that starts the step-up as the member {@code step_up}
+     * @return {@code 200} for a session that was authenticated recently enough; else {@code 403} with the
+     *         address that starts the step-up as the member {@code step_up}
      */
     // tag::step-up-requirement[]
     @GET
     @Path("/sensitive")
-    public Response sensitive(@QueryParam(CONFIRMED_AFTER) long confirmedAfter) {
+    public Response sensitive() {
+        // The application sets the limit, in seconds. Taken from the request, a caller could raise it.
+        int maxAge = 10;
         Instant authTime = identity.getAttribute(BffIdentityProvider.AUTH_TIME);
-        if (authTime != null && authTime.getEpochSecond() >= confirmedAfter) {
+        if (authTime != null && !authTime.isBefore(Instant.now().minusSeconds(maxAge))) {
             return Response.ok(Map.of("confirmed", true, "auth_time", authTime.toString())).build();
         }
-        // max_age=0 asks the identity provider for a new authentication, whatever the session holds.
-        String stepUp = stepUpRequirement.stepUpAddress(new StepUpChallenge(null, 0),
-                SENSITIVE_PATH + "?" + CONFIRMED_AFTER + "=" + confirmedAfter);
+        String stepUp = stepUpRequirement.stepUpAddress(new StepUpChallenge(null, maxAge), SENSITIVE_PATH);
         return Response.status(Response.Status.FORBIDDEN).entity(Map.of("step_up", stepUp)).build();
     }
 

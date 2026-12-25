@@ -27,3 +27,33 @@ resolve_compose_cmd() {
 docker_daemon_up() {
     docker info >/dev/null 2>&1
 }
+
+# Prints the module directories, one per line, of the worktrees other than `$1` whose containers of this
+# Compose project are running, or nothing when there are none.
+#
+# Rationale: Compose names the project after the module directory, which is the same in every checkout and
+# git worktree. The containers, the image tags and the host ports are therefore shared, and an `up` or
+# `down` of one worktree replaces or removes the containers of another. Compose labels each container with
+# the directory it was started from, and that names its owner.
+foreign_stack_owners() {
+    local own_dir="$1"
+    docker ps \
+        --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-$(basename "$own_dir")}" \
+        --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null \
+        | grep -v -x -F -e "$own_dir" -e "" \
+        | sort -u || true
+}
+
+# Says whose stack is running and how to end it. `$1` is the output of foreign_stack_owners, `$2` the
+# directory of the caller.
+print_foreign_stack() {
+    local owner
+    while IFS= read -r owner; do
+        echo "The running integration stack belongs to ${owner}"
+        echo "  Its owner ends it with: ${owner}/scripts/stop-integration-container.sh"
+        if [[ ! -d "$owner" ]]; then
+            echo "  That directory no longer exists. Once nobody uses the stack, remove it with:"
+            echo "  docker compose -p ${COMPOSE_PROJECT_NAME:-$(basename "$2")} down"
+        fi
+    done <<< "$1"
+}

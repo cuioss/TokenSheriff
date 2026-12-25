@@ -98,7 +98,7 @@ although every step succeeded, and the command after it is then not run: read th
   one: the one number `resolve` gives is below the duration of `verify -Ppre-commit` and ends it as `timeout`.
 - `running` or `queued` with a `job_id` is the normal answer for a build longer than 300 s, not a failure: the call is
   a bounded wait. Re-attach with `plan-marshall:build-server-client:build_server wait --job-id <id> --bound 540`, again
-  until the status is terminal. Never background a routed build and never start it a second time.
+  until `job_status` is terminal. Never background a routed build and never start it a second time.
 - A terminal `timeout` means the build ran past its bound. That happens for a command the project has not measured (the
   default is 300 s), for a measured one the plan has made longer, as a new module does, and for any command while other
   builds load the machine, as a second session does: the bound comes from a measured duration, which a loaded machine
@@ -113,8 +113,9 @@ although every step succeeded, and the command after it is then not run: read th
   the module itself pass without a match: read the test count at the end of the log, and a run that ran no test of the
   module tested nothing. The command is not measured, so the default bound of 300 s ends it as `timeout`. In-process,
   the Bash timeout of 600000 ends it first: give it `--timeout 540` there.
-- Read `status`, `errors` and `log_file` of every result. The answer of `build_server wait` holds no test count: it
-  is at the end of the log `log_file` names.
+- The state of a build is `job_status`; `status` is the state of the call: `build_server wait` has answered
+  `status: success` beside a `job_status` of `running` and of `failure`. Read `job_status`, `errors` and `log_file` of
+  every result. The answer of `build_server wait` holds no test count: it is at the end of the log `log_file` names.
 - The integration stack is one per machine (`AGENTS.md`, _One integration stack per machine_). Before a build with
   `-Pintegration-tests` or `-Pjfr`, and before a start of the stack by hand, look for a Maven process of another
   worktree with one of these profiles (`ps`) and for containers of the project (`docker ps`). When another session

@@ -33,7 +33,8 @@ interprets trust*:
   (xref:../adr/0031-Bearer_extraction_scope_challenge_sanitiser_escape_and_bounded_body_reads_are_public_commons_helpers.adoc[ADR-0031]).
 * *Error model* (`commons.error`) — the typed-exception hierarchy libraries throw, which the
   HTTP edges render as RFC 9457 problem+json; inbound IdP errors are normalized, not passed
-  through.
+  through. `ErrorTextSanitizer` is the one sanitiser of untrusted text, in four forms
+  (xref:architecture.adoc#error_text_forms[Architecture § The forms of the sanitiser]).
 * *Security events* (`commons.events`) — the `SecurityEventCounter` surface shared across
   capabilities.
 * *Metrics* (`commons.metrics`) — the `sheriff.token.*` metric identifiers, defined once.
@@ -70,7 +71,7 @@ xref:architecture.adoc[Architecture]).
 | The IdP endpoints, TLS / SSRF / resilience controls, caching, the bounded response-body handler, and the MockWebServer dispatcher artifact (`COMMONS-1`–`COMMONS-9`).
 
 | xref:specification/error-model.adoc[Spec — Error model]
-| Typed exceptions → RFC 9457 at every HTTP edge; inbound IdP error normalization; the printable-ASCII escape (`COMMONS-10`–`COMMONS-14`).
+| Typed exceptions → RFC 9457 at every HTTP edge; inbound IdP error normalization; the escapes of untrusted text (`COMMONS-10`–`COMMONS-14`).
 
 | xref:specification/observability.adoc[Spec — Observability]
 | The security-event surface and the metric identifiers (`COMMONS-15`–`COMMONS-17`).

@@ -122,8 +122,9 @@
                  Why the include entries are dotted FQCNs: jacoco matches an element=CLASS rule against
                  the DOTTED qualified class name, never the VM slash form, and a nested class is
                  Outer.Nested, never Outer$Nested. A misspelled or not-yet-existing
-                 entry is NOT an error: jacoco simply never evaluates a limit for it and reports "All
-                 coverage checks have been met" — a FALSE GREEN. No wildcards.
+                 entry is NOT an error to jacoco: it simply never evaluates a limit for it and reports "All
+                 coverage checks have been met". CoverageIncludeTest of token-sheriff-validation fails the
+                 build for an include that names no class. No wildcards.
 
                  Binding requirement — a green build is NOT evidence this rule fires. Every edit to this
                  include list MUST be discharged by a negative control: disable the tests covering the

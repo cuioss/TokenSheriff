@@ -61,6 +61,7 @@ class PemKeyPairLoaderContentTest {
     private static KeyPair otherEcP256;
     private static KeyPair ecP384;
     private static KeyPair ed25519;
+    private static KeyPair x25519;
 
     @TempDir
     Path tempDir;
@@ -72,6 +73,7 @@ class PemKeyPairLoaderContentTest {
         otherEcP256 = ecKeyPair("secp256r1");
         ecP384 = ecKeyPair("secp384r1");
         ed25519 = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        x25519 = KeyPairGenerator.getInstance("X25519").generateKeyPair();
     }
 
     /**
@@ -178,7 +180,9 @@ class PemKeyPairLoaderContentTest {
                             "-----BEGIN PUBLIC KEY-----" + LF + "!!!!" + LF + "-----END PUBLIC KEY-----" + LF,
                             defaults),
                     Arguments.of(Reason.MISSING_BLOCK, ecPublic, defaults),
-                    Arguments.of(Reason.KEY_TYPE_NOT_ALLOWED, ecPrivate + notAKey, defaults),
+                    Arguments.of(Reason.PUBLIC_KEY_NOT_DECODABLE, ecPrivate + notAKey, defaults),
+                    Arguments.of(Reason.KEY_TYPE_NOT_ALLOWED,
+                            ecPrivate + pem(PUBLIC_KEY, x25519.getPublic().getEncoded(), LF), defaults),
                     Arguments.of(Reason.RSA_MODULUS_TOO_SHORT, pemFile(rsa2048, LF), rsa3072),
                     Arguments.of(Reason.EC_KEY_NOT_P256, pemFile(ecP384, LF), defaults),
                     Arguments.of(Reason.KEY_PAIR_MISMATCH,
@@ -261,6 +265,7 @@ class PemKeyPairLoaderContentTest {
                     Map.entry(Reason.INVALID_BASE64, PemKeyPairLoader.INVALID_BASE64),
                     Map.entry(Reason.MISSING_BLOCK, PemKeyPairLoader.MISSING_BLOCK),
                     Map.entry(Reason.KEY_TYPE_NOT_ALLOWED, PemKeyPairLoader.KEY_TYPE_NOT_ALLOWED),
+                    Map.entry(Reason.PUBLIC_KEY_NOT_DECODABLE, PemKeyPairLoader.PUBLIC_KEY_NOT_DECODABLE),
                     Map.entry(Reason.RSA_MODULUS_TOO_SHORT, PemKeyPairLoader.RSA_MODULUS_TOO_SHORT),
                     Map.entry(Reason.EC_KEY_NOT_P256, PemKeyPairLoader.EC_KEY_NOT_P256),
                     Map.entry(Reason.KEY_PAIR_MISMATCH, PemKeyPairLoader.KEY_PAIR_MISMATCH)));
@@ -385,7 +390,7 @@ class PemKeyPairLoaderContentTest {
         }
 
         @Test
-        @DisplayName("Should name no key type for a public block that is no supported key")
+        @DisplayName("Should not report a corrupt public block as a key type the policy forbids")
         void shouldDetectNothingForUndecodableKey() {
             String content = pem(PRIVATE_KEY, ecP256.getPrivate().getEncoded(), LF)
                     + pem(PUBLIC_KEY, new byte[]{0x30, 0x03, 0x02, 0x01, 0x00}, LF);
@@ -396,9 +401,9 @@ class PemKeyPairLoaderContentTest {
                     () -> PemKeyPairLoader.loadContent(bytes, defaults));
 
             assertAll("no detected key type",
-                    () -> assertEquals(Reason.KEY_TYPE_NOT_ALLOWED, thrown.reason(), "reason"),
+                    () -> assertEquals(Reason.PUBLIC_KEY_NOT_DECODABLE, thrown.reason(), "reason"),
                     () -> assertTrue(thrown.detectedKeyType().isEmpty(),
-                            "a public block that decodes as no supported type names no key type"));
+                            "a public block that decodes as no key names no key type"));
         }
 
         @Test

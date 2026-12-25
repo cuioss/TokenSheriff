@@ -27,6 +27,14 @@ if ! docker_daemon_up; then
     exit 1
 fi
 
+# One integration stack per machine: starting this one would replace the containers of the other
+FOREIGN_OWNERS="$(foreign_stack_owners "$PROJECT_DIR")"
+if [[ -n "$FOREIGN_OWNERS" ]]; then
+    echo "Error: the integration stack of another worktree is running, and there is one per machine"
+    print_foreign_stack "$FOREIGN_OWNERS" "$PROJECT_DIR"
+    exit 1
+fi
+
 cd "${PROJECT_DIR}"
 
 # Tells whether a container of a compose service of this module is running.

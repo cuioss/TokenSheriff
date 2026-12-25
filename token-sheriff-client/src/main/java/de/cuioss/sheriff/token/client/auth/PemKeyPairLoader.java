@@ -37,8 +37,11 @@ import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * Loads a key pair from one bounded, strictly parsed PEM file.
@@ -147,8 +150,11 @@ public final class PemKeyPairLoader {
     /** Refusal text for a file lacking the private-key or the public-key block. */
     static final String MISSING_BLOCK = "PEM key file must contain one PRIVATE KEY and one PUBLIC KEY block";
 
-    /** Refusal text for a public key whose type the policy does not admit or that does not decode. */
+    /** Refusal text for a public key whose type the policy does not admit. */
     static final String KEY_TYPE_NOT_ALLOWED = "PEM public key is not of a key type the policy admits";
+
+    /** Refusal text for a public-key block that decodes as no public key. */
+    static final String PUBLIC_KEY_NOT_DECODABLE = "PEM public key block does not decode as a public key";
 
     /** Refusal text for an RSA key shorter than the policy minimum. */
     static final String RSA_MODULUS_TOO_SHORT = "PEM RSA key is shorter than the policy minimum";
@@ -158,6 +164,10 @@ public final class PemKeyPairLoader {
 
     /** Refusal text for halves that do not form one key pair. */
     static final String KEY_PAIR_MISMATCH = "PEM private and public keys do not form one key pair";
+
+    /** The key types of the JDK the loader never loads; the last two are known to a JDK of version 24 and later. */
+    private static final List<String> OTHER_KEY_FACTORIES =
+            List.of("RSASSA-PSS", "EdDSA", "XDH", "DSA", "DiffieHellman", "ML-DSA", "ML-KEM");
 
     private static final String PRIVATE_KEY_LABEL = "PRIVATE KEY";
     private static final String PUBLIC_KEY_LABEL = "PUBLIC KEY";
@@ -271,8 +281,20 @@ public final class PemKeyPairLoader {
                 return new KeyPair(publicKey, privateKey);
             }
         }
-        throw new PemKeyPairRefusedException(Reason.KEY_TYPE_NOT_ALLOWED,
-                detectRefusedKeyType(blocks.publicKey(), policy));
+        KeyType refused = detectRefusedKeyType(blocks.publicKey(), policy);
+        if (refused == null && !isPublicKeyOfAnyType(blocks.publicKey())) {
+            throw new PemKeyPairRefusedException(Reason.PUBLIC_KEY_NOT_DECODABLE);
+        }
+        throw new PemKeyPairRefusedException(Reason.KEY_TYPE_NOT_ALLOWED, refused);
+    }
+
+    /**
+     * Whether the block decodes as a public key of any type the JDK has a factory for, so that a key of a type
+     * the policy does not admit is told apart from a corrupt one. The decoded key is discarded.
+     */
+    private static boolean isPublicKeyOfAnyType(byte[] der) {
+        return Stream.concat(Arrays.stream(KeyType.values()).map(PemKeyPairLoader::factoryAlgorithm),
+                OTHER_KEY_FACTORIES.stream()).anyMatch(algorithm -> decodePublic(algorithm, der) != null);
     }
 
     /**
@@ -314,10 +336,14 @@ public final class PemKeyPairLoader {
     }
 
     private static @Nullable PublicKey decodePublic(KeyType keyType, byte[] der) {
+        return decodePublic(factoryAlgorithm(keyType), der);
+    }
+
+    private static @Nullable PublicKey decodePublic(String factoryAlgorithm, byte[] der) {
         try {
-            return KeyFactory.getInstance(factoryAlgorithm(keyType)).generatePublic(new X509EncodedKeySpec(der));
-        } catch (GeneralSecurityException e) {
-            // Not a public key of this type; the next admitted type is tried.
+            return KeyFactory.getInstance(factoryAlgorithm).generatePublic(new X509EncodedKeySpec(der));
+        } catch (GeneralSecurityException _) {
+            // Not a public key of this type, or a type this JDK does not know; the next one is tried.
             return null;
         }
     }

@@ -188,8 +188,8 @@ class PemKeyPairLoaderAdversarialTest {
 
     /**
      * Whether the JDK {@code KeyFactory} validates an EC point at decode time differs between JDK
-     * builds: when it does, the off-curve key fails to decode and is refused as a key the policy does
-     * not admit; when it does not, the decoded key reaches the on-curve check. Both refusals are
+     * builds: when it does, the off-curve key fails to decode and is refused as one that does not
+     * decode; when it does not, the decoded key reaches the on-curve check. Both refusals are
      * fixed texts the policy allows, so the test accepts either and pins everything else.
      */
     @Test
@@ -204,7 +204,7 @@ class PemKeyPairLoaderAdversarialTest {
 
         String message = thrown.getMessage();
         assertAll("off-curve EC public half",
-                () -> assertTrue(Set.of(PemKeyPairLoader.EC_KEY_NOT_P256, PemKeyPairLoader.KEY_TYPE_NOT_ALLOWED)
+                () -> assertTrue(Set.of(PemKeyPairLoader.EC_KEY_NOT_P256, PemKeyPairLoader.PUBLIC_KEY_NOT_DECODABLE)
                                 .contains(message),
                         "the refusal must be one of the two fixed texts the policy allows"),
                 () -> assertNull(thrown.getCause(), "the refusal must not attach a cause"),

@@ -15,6 +15,8 @@
  */
 package de.cuioss.sheriff.token.architecture;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -44,13 +46,31 @@ final class RequirementIdSources {
 
     static final String SAMPLE_DOCUMENT = "sample/requirements.adoc";
 
-    private static final String REQUIREMENTS_DOCUMENT_NAME = "requirements.adoc";
+    private static final String DOCUMENT_EXTENSION = ".adoc";
 
     /**
      * The abbreviated comma items after a range, as in an SVG label: a comma and a bare number, repeated.
-     * A word character right after the number ends the match, so {@code 14px} is no item.
+     * A word character right after the number ends the match, so {@code 14px} is no item. An item has at most two
+     * digits: three after a comma are how a text writes a thousand, and no catalog holds a hundred ids. One that
+     * does has to write its ids in full.
      */
-    private static final String COMMA_ITEMS = "(?:,\\d+(?:\\.\\d+)?(?!\\w))*";
+    private static final String COMMA_ITEMS = "(?:,\\d{1,2}(?:\\.\\d+)?(?!\\w))*";
+
+    /** What stands between the two numbers of a range: two periods or an en dash. */
+    private static final String RANGE = "(?:\\.\\.|\u2013)";
+
+    /** The markup that may close after an id: the text of a link, a code span, an inline tag, a parenthesis. */
+    private static final String CLOSING_MARKUP = "(?:\\[[^\\]]*])?[`*_})\\]\"']*";
+
+    /** The words and signs that join the items of a list, one or more of them. */
+    private static final String JOINERS = "(?:\\s*(?:[,;/&\u2013]|\\b(?:and|or|to|through)\\b))+\\s*";
+
+    /** The markup that may open in front of a shorthand. */
+    private static final String OPENING_MARKUP = "[`*_(\\[\"']*(?:\\{@\\w+\\s+)?";
+
+    /** What a line of a comment, a quote or a list starts with, in front of its text. */
+    private static final Pattern LINE_LEADER = Pattern.compile(
+            "^\\s*(?:(?:/\\*+|\\*+(?!/)|//+|<!--|>+|[-+.]+)(?=\\s|$)\\s*)*");
 
     private static final Pattern COMMA_ITEM = Pattern.compile(",(\\d+)(?:\\.(\\d+))?");
 
@@ -285,9 +305,9 @@ final class RequirementIdSources {
     }
 
     /**
-     * Reports every xref whose fragment is not an anchor of the document it links to. The linked
+     * Reports every link whose fragment is not an anchor of the document it links to. The linked
      * document's anchors are read the way the prefix's own document is read, with its former-identifiers
-     * section excluded, so the check holds whichever requirements document the xref names. The fragment
+     * section excluded, so the check holds whichever document the link names. The fragment
      * is compared by its exact spelling, as AsciiDoc links it: a fragment with a leading zero does not
      * resolve against the anchor without one, although both name the same numeric id.
      *
@@ -318,10 +338,11 @@ final class RequirementIdSources {
 
     /**
      * Reports the prefix-less shorthand - a separator and a number written without the prefix - that
-     * directly follows an id of the prefix in the same list, joined to it by a comma, a slash, an ampersand,
-     * {@code and} or {@code or}. In a chain of shorthands after one id only the first is named, which is
+     * directly follows an id of the prefix in the same list, joined to it by a comma, a semicolon, a slash, an
+     * ampersand, an en dash, {@code and}, {@code or}, {@code to} or {@code through}, or by several of them. The
+     * id and the shorthand may stand in markup, such as a code span or a link. In a chain of shorthands after one id only the first is named, which is
      * enough to fail the line. A shorthand wrapped onto the next line of the same paragraph is reported
-     * too. A shorthand names an id the other checks cannot see, so it is never valid.
+     * too, inside a comment as well. A shorthand names an id the other checks cannot see, so it is never valid.
      *
      * @param prefix the prefix to look for
      * @param source the repository-relative path of the scanned file
@@ -330,8 +351,9 @@ final class RequirementIdSources {
      * @return one {@code path:line -> text} entry per shorthand
      */
     static List<String> findShorthands(String prefix, String source, List<String> lines, boolean[] excluded) {
-        Pattern shorthand = Pattern.compile("\\b" + prefix + SEPARATOR + "\\d+(?:\\.\\d+)?(?:\\.\\.\\d+(?:\\.\\d+)?"
-                + COMMA_ITEMS + ")?\\s*(?:,|/|&|\\band\\b|\\bor\\b)\\s*(" + SEPARATOR + "\\d+(?:\\.\\d+)?)");
+        Pattern shorthand = Pattern.compile("\\b" + prefix + SEPARATOR + "\\d+(?:\\.\\d+)?(?:" + RANGE
+                + "\\d+(?:\\.\\d+)?" + COMMA_ITEMS + ")?" + CLOSING_MARKUP + JOINERS + OPENING_MARKUP
+                + "(" + SEPARATOR + "\\d+(?:\\.\\d+)?)");
         List<String> violations = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
             if (excluded[index]) {
@@ -356,16 +378,21 @@ final class RequirementIdSources {
     /**
      * Finds a shorthand split across a line break: an id and its joining word end the line at
      * {@code index}, and the separator-led number opens the next line of the same paragraph. A blank next
-     * line ends the paragraph, and an excluded next line belongs to the former-identifiers section.
+     * line ends the paragraph, also one that holds only the leader of a comment, and an excluded next line
+     * belongs to the former-identifiers section.
      */
     private static Optional<String> findWrappedShorthand(Pattern shorthand, List<String> lines, boolean[] excluded,
             int index) {
         int next = index + 1;
-        if (next >= lines.size() || excluded[next] || lines.get(next).isBlank()) {
+        if (next >= lines.size() || excluded[next]) {
+            return Optional.empty();
+        }
+        String continuation = LINE_LEADER.matcher(lines.get(next)).replaceFirst("").strip();
+        if (continuation.isEmpty()) {
             return Optional.empty();
         }
         String head = lines.get(index).stripTrailing();
-        Matcher matcher = shorthand.matcher(head + " " + lines.get(next).strip());
+        Matcher matcher = shorthand.matcher(head + " " + continuation);
         while (matcher.find()) {
             if (matcher.start() < head.length() && matcher.start(1) > head.length()) {
                 return Optional.of(matcher.group(1));
@@ -375,11 +402,20 @@ final class RequirementIdSources {
     }
 
     /**
-     * Collects the exact spellings of the anchors {@code [#PREFIX-N]} and {@code [#PREFIX-N.M]} outside
-     * the excluded lines, as an xref fragment must spell them to link.
+     * Matches an anchor of the prefix, {@code [#PREFIX-N]} or the block form with two brackets, each with an
+     * optional sub-number. Group 1 is the id as it is written, groups 2 and 3 are its numbers.
+     */
+    private static Pattern anchorOf(String prefix) {
+        String id = "(" + prefix + SEPARATOR + "(\\d+)(?:\\.(\\d+))?)";
+        return Pattern.compile("(?:\\[#|(?<!\\[)\\[\\[)" + id + "(?:,[^\\]]*)?]");
+    }
+
+    /**
+     * Collects the exact spellings of the anchors of the prefix outside the excluded lines, as the fragment of a
+     * link must spell them.
      */
     private static Set<String> anchorSpellings(String prefix, List<String> lines, boolean[] excluded) {
-        Pattern anchor = Pattern.compile("\\[#(" + prefix + SEPARATOR + "\\d+(?:\\.\\d+)?)]");
+        Pattern anchor = anchorOf(prefix);
         Set<String> spellings = new HashSet<>();
         for (int index = 0; index < lines.size(); index++) {
             if (!excluded[index]) {
@@ -430,7 +466,7 @@ final class RequirementIdSources {
      * @return the definitions in document order
      */
     static List<Definition> parseDefinitions(String prefix, String source, List<String> lines, boolean[] excluded) {
-        Pattern anchor = Pattern.compile("\\[#" + prefix + SEPARATOR + "(\\d+)(?:\\.(\\d+))?]");
+        Pattern anchor = anchorOf(prefix);
         List<Definition> definitions = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
             if (excluded[index]) {
@@ -438,7 +474,7 @@ final class RequirementIdSources {
             }
             Matcher matcher = anchor.matcher(lines.get(index));
             while (matcher.find()) {
-                definitions.add(new Definition(toId(matcher.group(1), matcher.group(2)), source,
+                definitions.add(new Definition(toId(matcher.group(2), matcher.group(3)), source,
                         source + ":" + (index + 1),
                         lines.get(index).strip()));
             }
@@ -448,7 +484,7 @@ final class RequirementIdSources {
 
     /**
      * Collects the id tokens of a prefix outside the excluded lines. A sub-id needs a digit after the
-     * dot, so a sentence-ending period is not a sub-id. A range - a first id, two periods and a last
+     * dot, so a sentence-ending period is not a sub-id. A range - a first id, two periods or an en dash and a last
      * number, optionally with its own sub-number - yields one reference per endpoint; when the first id
      * is a sub-id and the last number carries no sub-number, the last number is a sub-number under the
      * same parent. Abbreviated comma items written right after a range, as an SVG label writes
@@ -462,7 +498,7 @@ final class RequirementIdSources {
      */
     static List<Reference> parseReferences(String prefix, String source, List<String> lines, boolean[] excluded) {
         Pattern token = Pattern.compile("\\b" + prefix + SEPARATOR
-                + "(\\d+)(?:\\.(\\d+))?(?:\\.\\.(\\d+)(?:\\.(\\d+))?(" + COMMA_ITEMS + "))?");
+                + "(\\d+)(?:\\.(\\d+))?(?:" + RANGE + "(\\d+)(?:\\.(\\d+))?(" + COMMA_ITEMS + "))?");
         List<Reference> references = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
             if (excluded[index]) {
@@ -487,10 +523,10 @@ final class RequirementIdSources {
     }
 
     /**
-     * Collects the {@code xref:} macros whose fragment names an id of the prefix and whose target either
-     * names a requirements document or is omitted. An explicit target is resolved against the directory
-     * of the scanned file; an omitted target ({@code xref:#PREFIX-N[...]}) links within the scanned file
-     * itself, so it resolves to the source.
+     * Collects the links whose fragment names an id of the prefix: the {@code xref:} and {@code link:} macros,
+     * the reference in double angle brackets, and the Markdown link. An explicit target is resolved against the
+     * directory of the scanned file; an omitted target ({@code xref:#PREFIX-N[...]}) links within the scanned
+     * file itself, so it resolves to the source. A link to another site is not collected.
      *
      * @param prefix the prefix to look for
      * @param source the repository-relative path of the scanned file
@@ -499,24 +535,38 @@ final class RequirementIdSources {
      * @return the xrefs in document order
      */
     static List<XrefReference> parseXrefs(String prefix, String source, List<String> lines, boolean[] excluded) {
-        Pattern xref = Pattern.compile("xref:((?:[^\\[\\s#]*" + Pattern.quote(REQUIREMENTS_DOCUMENT_NAME) + ")?)#("
-                + prefix + SEPARATOR + "(\\d+)(?:\\.(\\d+))?)\\[");
+        String id = "(" + prefix + SEPARATOR + "(\\d+)(?:\\.(\\d+))?)";
+        List<Pattern> links = List.of(
+                Pattern.compile("(?:xref|link):([^\\[\\s#]*)#" + id + "\\["),
+                Pattern.compile("<<(?:([^>,\\s#]*)#)?" + id + "(?:,[^>]*)?>>"),
+                Pattern.compile("]\\(([^)\\s#]*)#" + id + "\\)"));
         Path directory = Optional.ofNullable(Path.of(source).getParent()).orElse(Path.of(""));
         List<XrefReference> xrefs = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
             if (excluded[index]) {
                 continue;
             }
-            Matcher matcher = xref.matcher(lines.get(index));
-            while (matcher.find()) {
-                String target = matcher.group(1).isEmpty()
-                        ? source
-                        : directory.resolve(matcher.group(1)).normalize().toString().replace('\\', '/');
-                xrefs.add(new XrefReference(target, toId(matcher.group(3), matcher.group(4)), matcher.group(2),
-                        source + ":" + (index + 1), lines.get(index).strip()));
+            String location = source + ":" + (index + 1);
+            String text = lines.get(index).strip();
+            for (Pattern link : links) {
+                link.matcher(text).results()
+                        .filter(match -> match.group(1) == null || !match.group(1).contains("://"))
+                        .map(match -> new XrefReference(linkTarget(source, directory, match.group(1)),
+                                toId(match.group(3), match.group(4)), match.group(2), location, text))
+                        .forEach(xrefs::add);
             }
         }
         return xrefs;
+    }
+
+    /** Resolves the document a link names; AsciiDoc allows its extension to be left out. */
+    private static String linkTarget(String source, Path directory, @Nullable String named) {
+        if (named == null || named.isEmpty()) {
+            return source;
+        }
+        Path target = directory.resolve(named).normalize();
+        String extension = target.getFileName().toString().contains(".") ? "" : DOCUMENT_EXTENSION;
+        return target.toString().replace('\\', '/') + extension;
     }
 
     /**

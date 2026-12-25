@@ -191,7 +191,8 @@ and `TestTokenSourceProvider` (`test.junit`).
 Fixtures that are not test classes: `BoundedBodyHandlerTestSupport` (`commons.transport`),
 `DiscoveryGenerationDispatcher` and `UnknownKidJwksDispatcher` (`validation.jwks.http`),
 `DpopProofValidatorSupport` (`validation.dpop`), `JwksLoaderKeyIdsContractSupport`
-(`validation.jwks`), `LogoutTokenValidatorSupport` (`validation.logout`) and `JsonTypedIdentifierClaimFixture` (`validation.pipeline.validator`).
+(`validation.jwks`), `LogoutTokenValidatorSupport` (`validation.logout`), `TemplateException`
+(`commons.error`), `RequirementIdSources` (`architecture`) and `JsonTypedIdentifierClaimFixture` (`validation.pipeline.validator`).
 
 [#client]
 == token-sheriff-client
@@ -207,7 +208,8 @@ Package prefix: `de.cuioss.sheriff.token.client`.
 |`auth`
 |`ClientAuthenticationSelectorTest`, `ClientSecretAuthTest`, `MtlsClientAuthTest`,
 `PemKeyPairLoaderAdversarialTest`, `PemKeyPairLoaderContentTest` (byte-content loading and typed
-refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthTest`,
+refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthKeyFitTest` (a key that does not
+fit the algorithm refused at construction, `CLIENT-4`), `PrivateKeyJwtAuthTest`,
 `WeakAuthRefusedTest`
 
 |`config`
@@ -221,6 +223,7 @@ refusal reasons, `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthTest`,
 |`CachingDiscoveryResolverAdversarialTest`, `CachingDiscoveryResolverFailureHandlingTest`,
 `CachingDiscoveryResolverHookFailureTest`, `CachingDiscoveryResolverRefreshPathTest`,
 `CachingDiscoveryResolverStalePolicyTest`, `CachingDiscoveryResolverTest`,
+`EndpointSchemeCoverageTest` (every endpoint of the metadata is checked for its scheme),
 `DiscoveryAdversarialTest`, `DiscoveryResolverSizeCapTest` (a second top-level class in
 `DiscoveryResolverTest.java`), `DiscoveryResolverTest`, `ProviderMetadataTest`
 
@@ -300,14 +303,17 @@ disposition table, `CLIENT-38`), `RevocationClientTest`, `StorageIsolationTest`,
 
 |`pending`
 |`InMemoryPendingAuthorizationStoreBoundsTest` (per-source eviction, refusal at the total bound,
-expiry purge, the once-per-episode saturation `WARN`; `CLIENT-37`, T-PENDING-EXHAUSTION),
+expiry purge; `CLIENT-37`, T-PENDING-EXHAUSTION),
 `InMemoryPendingAuthorizationStoreConcurrencyTest` (one winner per record, the total bound under
-concurrent starts, take against eviction; `CLIENT-37`), `InMemoryPendingAuthorizationStoreTest`
+concurrent starts, take against eviction; `CLIENT-37`), `InMemoryPendingAuthorizationStoreFloodTest`
+(the bounded rate of the saturation `WARN`, a slot given back, a long source key; `CLIENT-37`,
+T-PENDING-EXHAUSTION), `InMemoryPendingAuthorizationStoreTest`
 (reference, single-use browser-bound take, release, expiry; `CLIENT-37`, T-LOGIN-CSRF),
 `PendingAuthorizationLimitsTest` (defaults, floors and ceilings; `CLIENT-37`)
 
 |`token`
-|`IdTokenValidationBridgeTest`, `RefreshAdversarialTest`, `RefreshConcurrencyTest`,
+|`IdTokenValidationBridgeClientBindingTest` (an ID token of another issuer or client refused, `CLIENT-21`),
+`IdTokenValidationBridgeTest`, `RefreshAdversarialTest`, `RefreshConcurrencyTest`,
 `RefreshDispositionManagerTest` (the lifecycle manager carrying out the disposition table,
 including both write outcomes, `CLIENT-38`), `RefreshGrantContractTest` (a refresh naming the
 resources the session was authorized for, a newer grant left alone, the replaced grant handed back;
@@ -331,7 +337,7 @@ drive the retrieval path across several production packages.
 Fixtures that are not test classes: `NativeImageClassScanner` (root package),
 `CachingDiscoveryResolverSupport` (`discovery`), `DpopBoundAccessTokens`, `FailingAfterStatusHttpClient`,
 `TokenEndpointStubDispatcher` and `WiredFlowTestSupport` (`flow`), `HeaderLineBreakAttackDatabase`
-(`hardening`), `RawHttpServer` and `StubHttpClient` (`internal`) and `RefreshTestSupport` (`token`).
+(`hardening`), `RawHttpServer` and `StubHttpClient` (`internal`), and `RefreshDispositionTestSupport`, `RefreshTestSupport` and `ScriptedTokenStore` (`token`).
 `RawHttpServerTest` (`internal`) checks the `RawHttpServer` fixture, not production code.
 
 [#session]
@@ -542,7 +548,7 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 
 |`health`
 |`JwksEndpointHealthCheckExternalValidatorTest`, `JwksEndpointHealthCheckIssuerStatusFailureTest`,
-`JwksEndpointHealthCheckTest`, `TokenValidatorHealthCheckTest`
+`JwksEndpointHealthCheckLoadOrderTest`, `JwksEndpointHealthCheckTest`, `TokenValidatorHealthCheckTest`
 
 |`interceptor`
 |`BearerTokenInterceptorTest`
@@ -718,7 +724,7 @@ authentication handed back while the extension is off; `BFF-5`, `BFF-8`)
 
 |`config`
 |`BffConfigMapperTest` (defaults, mapped keys, and every refusal of the `sheriff.bff.*` check),
-`BffConfigMapperRequestSideTest` (the `openid` scope, the trusted origins, the token switch, and that no
+`BffConfigReferenceTest` (the configuration reference against the known keys), `BffConfigMapperRequestSideTest` (the `openid` scope, the trusted origins, the token switch, and that no
 key disables the check; `BFF-3`, `BFF-4`),
 `BffRuntimeConfigTest` (the key sets against the key constants the class declares, read from the class;
 the indexed spelling of a list key and of a single-valued key)
@@ -759,7 +765,9 @@ application: the endpoints under the configured root, the session-info endpoint 
 with the `401`, the `403` and `no-store` of the view unchanged), `BffExtensionOffBootTest` (the
 extension on the class path but not switched on), `BffHttpRootPathBootTest` (the endpoints and the
 `Strict` navigation page under `quarkus.http.root-path`), `BffConfigRefusalBootTest` (each
-configuration refusal fails the start), `BffPendingStoreReplacementBootTest` (an application's
+configuration refusal fails the start), `BffMinimalConfigurationBootTest` (an application starts with the
+minimal configuration the guide and the reference print), `BffMissingIssuerBootTest` (without the issuer entry it
+starts and accepts no token), `BffPendingStoreReplacementBootTest` (an application's
 `PendingAuthorizationStore` bean takes the place of the extension's reserve), `BffIdentityBootTest` (a
 started application whose paths Quarkus protects: the identity of a session, a `roles-allowed` policy
 decided by its groups, the challenge, the anti-CSRF check before the authentication; `BFF-4`, `BFF-5`),
@@ -778,7 +786,7 @@ a forwarding header follows what the server did with it; `BFF-8`)
 |===
 
 Fixtures that are not test classes: `BffBootSupport`, the application the boot tests share and the
-assertion on a refused start; `JaxRsChallengeContract` with `ProtectedResource`,
+assertion on a refused start; `PrintedConfiguration`, the printed minimal configuration and an application with it; `JaxRsChallengeContract` with `ProtectedResource`,
 `WholeApplicationProtectedContract` and `ForwardingHeaderContract`, the tests two boot classes each inherit.
 
 `token-sheriff-bff-quarkus-deployment/pom.xml` binds the `bff-processor-coverage-check` execution: a
@@ -796,7 +804,10 @@ These tests check the code base as a whole rather than one package.
 
 |Architecture and source-scan rules
 |token-sheriff-validation
-|`CommonsLayeringTest`, `DocumentedPackagePatternTest`, `DslJsonTruncatedEscapeGuardTest`,
+|`CommonsLayeringTest`, `CoverageIncludeTest` (every class a JaCoCo rule names exists, in every module),
+`DocumentedPackagePatternTest`, `DslJsonTruncatedEscapeGuardTest`, `QuotedRegionTest` (the BFF integrator's guide
+quotes the test application), `RequirementIdIntegrityTest`, `RequirementIdNotationTest` and
+`RequirementIdSourcesTest` (requirement ids are sequential, and every reference and link to one resolves),
 `SessionDependencyDirectionTest` (validation and commons never depend on the session module or the BFF
 extension),
 `UncheckedThrowBoundaryTest` (test package `architecture`)
@@ -956,11 +967,20 @@ token refused on a later refresh, the redirect answered with a `302` carrying th
 `RefreshErrorPathSpecIT`, `RefreshIdentityScopeSpecIT`, `RefreshLifecycleSpecIT`,
 `RefreshProductionPathSpecIT`, `RefreshSingleFlightSpecIT`, `RefreshSingleUseSpecIT`
 (`client`)
+
+|BFF extension
+|`BffLoginSpecIT`, `BffPendingLoginCapacitySpecIT`, `BffLogoutSpecIT`, `BffBackChannelLogoutSpecIT`,
+`BffCsrfSpecIT`, `BffSessionInfoSpecIT`, `BffTokenRefreshSpecIT`, `BffStepUpSpecIT` (a new authentication within the
+limit the application sets, which a request cannot lower) and `BffStepUpLevelSpecIT` (a stronger authentication
+context) (`bff`)
 |===
 
-Support classes that are not specifications: `BaseIntegrationTest`, `TestConstants`,
+`StackOwnershipTest` (`stack`) is a unit test of the start and stop scripts: they leave the stack of another
+worktree alone.
+
+Support classes that are not specifications: `BffBrowser` (`bff`), `BaseIntegrationTest`, `TestConstants`,
 `TestProviders` and `TestRealm` (root package), `BackChannelLogoutReceiver`, `FormPostSupport`,
-`KeycloakAdminSupport`, `KeycloakUrlSupport` and `RefreshEngineSupport` (`client`), and `DpopProofHelper`
+`KeycloakAdminSupport`, `KeycloakLevelOfAuthenticationFlow`, `KeycloakUrlSupport` and `RefreshEngineSupport` (`client`), and `DpopProofHelper`
 (`security`).
 
 Two further integration tests run inside the modules themselves: `WiredFlowNegativePathIT`

@@ -48,9 +48,9 @@ services:
       - KC_HTTP_ENABLED=false
       - KC_HTTPS_PORT=8443
       - KC_HOSTNAME=https://localhost:1443
-      # Back-channel logout to the application under test (BffBackChannelLogoutSpecIT): Keycloak posts the
-      # logout token to https://token-sheriff-integration-tests:8443/auth/backchannel-logout inside the
-      # compose network. The application serves the self-signed test certificate, which Keycloak trusts
+      # Back-channel logout to the application under test: Keycloak posts logout tokens to
+      # https://token-sheriff-integration-tests:8443 inside the compose network, to the extension's
+      # /auth/backchannel-logout and to the sink /logout-token-sink/<clientId> of the specs. The application serves the self-signed test certificate, which Keycloak trusts
       # through this file, and whose subject alternative names do not hold the compose service name, so
       # the host name is not verified. TEST CONFIG ONLY: it applies to Keycloak's outgoing calls only.
       - KC_TRUSTSTORE_PATHS=/opt/keycloak/certificates/localhost.crt
@@ -71,31 +71,6 @@ services:
       timeout: 3s
       retries: 12
       start_period: 30s
-
-  # Back-channel logout sink for BackChannelLogoutSpecIT (test scope only). Keycloak POSTs each logout
-  # token to http://backchannel-sink:8080/cgi-bin/logout?client=<clientId> inside the compose network;
-  # the test JVM reads the captured tokens back through the loopback-only port 1081. The sink is
-  # BusyBox httpd with one CGI script (src/main/docker/backchannel-sink/cgi-bin/logout), run from the
-  # Prometheus image above because that image already ships a BusyBox with httpd. Plain HTTP is the
-  # test-scope exception the module README states: the sink holds real logout tokens of test sessions,
-  # keeps them on tmpfs only and is published on 127.0.0.1 only.
-  backchannel-sink:
-    image: prom/prometheus:v3.6.0
-    entrypoint: ["/bin/busybox", "httpd", "-f", "-p", "8080", "-h", "/www"]
-    ports:
-      - "127.0.0.1:1081:8080"  # Read-back of captured logout tokens, loopback only
-    volumes:
-      - ./src/main/docker/backchannel-sink:/www:ro
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=1m
-    networks:
-      - jwt-integration
-    restart: unless-stopped
 
   token-sheriff-integration-tests:
     # Use separate Dockerfiles for different variants

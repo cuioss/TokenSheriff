@@ -112,7 +112,10 @@
                  element=CLASS over the classes that decide what a browser is answered: the endpoints,
                  the routes, the cookies, the return-address check, the configuration check and the
                  wiring. The include entries are dotted FQCNs (a nested class is Outer.Nested); a
-                 misspelled entry is NOT an error, jacoco never evaluates a limit for it. Every edit to
+                 misspelled entry is NOT an error to jacoco, which never evaluates a limit for it;
+                 CoverageIncludeTest of token-sheriff-validation fails the build for it. BffHttpSecurity and
+                 ImplicitBasicMechanism are not listed: they act in a booted application only, and the boot
+                 tests of the deployment module, whose coverage is not counted here, cover them. Every edit to
                  the list is discharged by a negative control as token-sheriff-session/pom.xml
                  describes: disable the tests of the listed class, run `clean verify`, see RED. -->
             <plugin>

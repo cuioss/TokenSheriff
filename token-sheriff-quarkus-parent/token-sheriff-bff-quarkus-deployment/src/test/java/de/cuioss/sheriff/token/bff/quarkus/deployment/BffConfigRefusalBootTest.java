@@ -77,6 +77,23 @@ class BffConfigRefusalBootTest {
     }
 
     @Nested
+    @DisplayName("The printed issuer entry without its audience decision")
+    class IssuerWithoutAudienceDecision {
+
+        @RegisterExtension
+        static final QuarkusExtensionTest unitTest = PrintedConfiguration
+                .application(key -> !key.endsWith(PrintedConfiguration.AUDIENCE_DECISION))
+                .assertException(thrown -> PrintedConfiguration.assertCause(thrown, IllegalArgumentException.class,
+                        "expectedAudience must be non-empty for issuer"));
+
+        @Test
+        @DisplayName("fails the start, with the message the guide names")
+        void shouldFailStart() {
+            shouldNotHaveStarted();
+        }
+    }
+
+    @Nested
     @DisplayName("A key whose feature is absent")
     class KeyOfAbsentFeature {
 
