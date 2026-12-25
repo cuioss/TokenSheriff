@@ -101,7 +101,7 @@ class QuotedRegionTest {
             "Region `first`:\n\n----\ncontent\n----\n\nRegion `second` has none.\n"
     })
     @DisplayName("Should report a named region without a listing of its own")
-    void shouldReportARegionWithoutAListing(String text, @TempDir Path folder) throws IOException {
+    void shouldReportARegionWithoutAListing(String text, @TempDir Path folder) throws Exception {
         Path guide = Files.writeString(folder.resolve("guide.adoc"), text);
         Map<String, String> quoted = new HashMap<>();
 

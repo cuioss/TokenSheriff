@@ -133,7 +133,8 @@ class InMemoryPendingAuthorizationStoreFloodTest {
     @Test
     @DisplayName("Should not warn again for a start that read the clock a minute before it was refused")
     void shouldNotWarnForADelayedStart() {
-        AtomicReference<Runnable> beforeTheAnswer = new AtomicReference<>(() -> { });
+        AtomicReference<Runnable> beforeTheAnswer = new AtomicReference<>(() -> {
+        });
         Clock delaying = new Clock() {
             @Override
             public ZoneId getZone() {
@@ -148,7 +149,8 @@ class InMemoryPendingAuthorizationStoreFloodTest {
             @Override
             public Instant instant() {
                 Instant read = clock.instant();
-                beforeTheAnswer.getAndSet(() -> { }).run();
+                beforeTheAnswer.getAndSet(() -> {
+                }).run();
                 return read;
             }
         };
