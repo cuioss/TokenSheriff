@@ -272,7 +272,7 @@ class TokenKindMatrixTest {
     enum Entry {
 
         CREATE_ACCESS_TOKEN("access token",
-                (validator, token) -> validator.createAccessToken(AccessTokenRequest.of(token))),
+            (validator, token) -> validator.createAccessToken(AccessTokenRequest.of(token))),
         CREATE_ID_TOKEN("ID token", (validator, token) -> validator.createIdToken(IdTokenRequest.of(token)));
 
         /** The kind of token the entry point expects, as a refusal of another kind names it. */
