@@ -28,8 +28,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static de.cuioss.test.juli.LogAsserts.assertLogMessagePresentContaining;
 import static org.junit.jupiter.api.Assertions.*;
@@ -161,6 +163,30 @@ class IssuerConfigResolverTest {
 
             assertEquals(2, result.size(), "Should find two issuers");
             assertTrue(result.stream().allMatch(IssuerConfig::isEnabled), "All should be enabled");
+        }
+    }
+
+    @Nested
+    @DisplayName("enabledIssuerNames Probe")
+    class EnabledIssuerNamesProbe {
+
+        @Test
+        @DisplayName("should name the enabled entries only, in the order they are discovered")
+        void shouldNameEnabledEntries() {
+            Map<String, String> properties = new LinkedHashMap<>();
+            properties.put(JwtPropertyKeys.ISSUERS.ENABLED.formatted(TEST_ISSUER), "true");
+            properties.put(JwtPropertyKeys.ISSUERS.ENABLED.formatted(ANOTHER_ISSUER), "false");
+            properties.put(JwtPropertyKeys.ISSUERS.ISSUER_IDENTIFIER.formatted("without-switch"), "https://example.com");
+
+            assertEquals(Set.of(TEST_ISSUER), IssuerConfigResolver.enabledIssuerNames(new TestConfig(properties)),
+                    "Only the entry with enabled=true is one the resolver builds");
+        }
+
+        @Test
+        @DisplayName("should name no entry for an empty namespace")
+        void shouldNameNoEntryWithoutIssuers() {
+            assertTrue(IssuerConfigResolver.enabledIssuerNames(new TestConfig(Map.of())).isEmpty(),
+                    "An empty namespace has no enabled entry");
         }
     }
 

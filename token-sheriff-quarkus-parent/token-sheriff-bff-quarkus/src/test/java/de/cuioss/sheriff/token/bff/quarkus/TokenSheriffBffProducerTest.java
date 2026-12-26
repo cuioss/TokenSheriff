@@ -29,6 +29,7 @@ import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.logout.LogoutStep.LogoutResult;
 import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
 import de.cuioss.sheriff.token.commons.error.TokenSheriffException;
+import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.sheriff.token.session.SessionCookieBinding.BoundSession;
 import de.cuioss.sheriff.token.session.SessionRecord;
 import de.cuioss.sheriff.token.session.SessionStepUp;
@@ -36,6 +37,9 @@ import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
+import de.cuioss.test.juli.LogAsserts;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.runtime.StartupEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -54,6 +58,7 @@ import java.security.spec.ECGenParameterSpec;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -73,8 +78,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * interface: the flow defaults of {@code BFF-3} — {@code response_mode=query}, PKCE {@code S256} and PAR — and
  * the opt-ins of ADR-0033 Q9, DPoP and {@code private_key_jwt}.
  */
+@EnableTestLogger
 @DisplayName("Produced beans over the client engine")
 class TokenSheriffBffProducerTest {
+
+    private static final String LOGIN_ENTRY = "main";
 
     private ProviderStub provider;
 
@@ -475,6 +483,59 @@ class TokenSheriffBffProducerTest {
                     () -> producer.validateConfigurationOnStartup(event));
 
             assertTrue(failure.getMessage().contains("sheriff.bff.sesion.lifetime"), failure.getMessage());
+        }
+
+        /** The issuer entry {@code main} of the login, with {@code audiences} expected of every token. */
+        private static Map<String, String> loginIssuerExpecting(String audiences) {
+            Map<String, String> properties = new HashMap<>();
+            properties.put(JwtPropertyKeys.ISSUERS.ENABLED.formatted(LOGIN_ENTRY), "true");
+            properties.put(JwtPropertyKeys.ISSUERS.ISSUER_IDENTIFIER.formatted(LOGIN_ENTRY), BffFixture.ISSUER);
+            properties.put(JwtPropertyKeys.ISSUERS.EXPECTED_AUDIENCE.formatted(LOGIN_ENTRY), audiences);
+            return properties;
+        }
+
+        @Test
+        @DisplayName("fails the start, and produces no settings, for the client id as an audience of access tokens")
+        void shouldFailStartForClientIdAsBearerAudience() {
+            TokenSheriffBffProducer producer = new TokenSheriffBffProducer(
+                    BffFixture.configOf(loginIssuerExpecting(BffFixture.CLIENT_ID + ",https://api")));
+            StartupEvent event = new StartupEvent();
+            String listKey = JwtPropertyKeys.ISSUERS.EXPECTED_AUDIENCE.formatted(LOGIN_ENTRY);
+
+            IllegalStateException atStart = assertThrows(IllegalStateException.class,
+                    () -> producer.validateConfigurationOnStartup(event));
+            IllegalStateException atRouteSetup = assertThrows(IllegalStateException.class, producer::bffSettings);
+
+            assertAll(
+                    () -> assertTrue(atStart.getMessage().contains(listKey), atStart.getMessage()),
+                    () -> assertTrue(atRouteSetup.getMessage().contains(listKey), atRouteSetup.getMessage()));
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "TokenSheriffBff-112");
+        }
+
+        @Test
+        @DisplayName("starts with the switch set, and warns of the entry that accepts the client id")
+        void shouldWarnOfAcceptedClientId() {
+            Map<String, String> properties = loginIssuerExpecting(BffFixture.CLIENT_ID + ",https://api");
+            String switchKey = JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED.formatted(LOGIN_ENTRY);
+            properties.put(switchKey, "true");
+            TokenSheriffBffProducer producer = new TokenSheriffBffProducer(BffFixture.configOf(properties));
+
+            assertDoesNotThrow(() -> producer.validateConfigurationOnStartup(new StartupEvent()));
+
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                    "TokenSheriffBff-112: Issuer entry '" + LOGIN_ENTRY
+                            + "' accepts the client id as an audience of access tokens ('" + switchKey + "' is true)");
+        }
+
+        @Test
+        @DisplayName("starts without a warning when the list names the API alone")
+        void shouldNotWarnForApiAlone() {
+            TokenSheriffBffProducer producer = new TokenSheriffBffProducer(
+                    BffFixture.configOf(loginIssuerExpecting("https://api")));
+
+            assertDoesNotThrow(() -> producer.validateConfigurationOnStartup(new StartupEvent()));
+
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "TokenSheriffBff-112");
         }
     }
 }

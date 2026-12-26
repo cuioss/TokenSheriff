@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.bff.quarkus;
 
+import de.cuioss.sheriff.token.bff.quarkus.BffLogMessages.WARN;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffConfigMapper;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings;
@@ -43,6 +44,7 @@ import de.cuioss.sheriff.token.client.pending.PendingAuthorizationStore;
 import de.cuioss.sheriff.token.client.quarkus.config.ClientConfigMapper;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
 import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
+import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.sheriff.token.session.ServerSessionBinding;
 import de.cuioss.sheriff.token.session.ServerSessionCookieBinding;
 import de.cuioss.sheriff.token.session.SessionEndedListener;
@@ -53,6 +55,7 @@ import de.cuioss.sheriff.token.session.SessionRefreshCoordinator;
 import de.cuioss.sheriff.token.session.SessionStepUp;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.logout.LogoutTokenValidator;
+import de.cuioss.tools.logging.CuiLogger;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -84,7 +87,11 @@ import java.util.function.Supplier;
  * <p>
  * <strong>The check.</strong> {@link #validateConfigurationOnStartup} runs {@link BffConfigMapper#validate}
  * on every start, whether the extension is switched on or not: an unknown key, a key whose feature is off
- * and a limit out of range fail the start instead of being ignored. It reads the configuration only.
+ * and a limit out of range fail the start instead of being ignored. It reads the configuration only. A
+ * switched-on extension also refuses the client id in the audience list of access tokens of the login's
+ * issuer, and warns where the integrator accepts it ({@code BFF-12});
+ * {@link de.cuioss.sheriff.token.bff.quarkus.config.LoginIssuerAudienceDefault} gives that issuer the client
+ * id as the audience of its ID tokens.
  * <p>
  * <strong>The beans.</strong> They are created only when {@code sheriff.bff.enabled} is {@code true}, when
  * {@link BffRouteRegistrar} asks for them while the HTTP server is set up; their constructors run the
@@ -133,6 +140,8 @@ public class TokenSheriffBffProducer {
     private static final String DPOP_ALGORITHM = P256_ALGORITHM;
     private static final String DPOP_CURVE = "secp256r1";
 
+    private static final CuiLogger LOGGER = new CuiLogger(TokenSheriffBffProducer.class);
+
     private final Config config;
 
     /**
@@ -143,13 +152,18 @@ public class TokenSheriffBffProducer {
     }
 
     /**
-     * Checks the {@code sheriff.bff.*} configuration when the application starts.
+     * Checks the {@code sheriff.bff.*} configuration when the application starts, and warns of every issuer
+     * entry of the login that accepts the client id as an audience of access tokens ({@code BFF-12}).
      *
      * @param event the startup event
      * @throws IllegalStateException as {@link BffConfigMapper#validate} documents
      */
     void validateConfigurationOnStartup(@Observes StartupEvent event) {
         BffConfigMapper.validate(config);
+        for (String entry : BffConfigMapper.entriesAcceptingClientIdOfBearerTokens(config)) {
+            LOGGER.warn(WARN.CLIENT_ID_ACCEPTED_AS_BEARER_AUDIENCE, entry,
+                    JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED.formatted(entry));
+        }
     }
 
     /**

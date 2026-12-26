@@ -193,6 +193,19 @@ public final class BffLogMessages {
                 .identifier(111)
                 .template("Step-up completed, but the tokens it replaced could not be revoked: %s")
                 .build();
+
+        /**
+         * Logged when the application starts, for an issuer entry of the login whose audience list of access
+         * tokens holds the client id and that accepts it ({@code BFF-12}); the arguments are the name of the
+         * entry and the key of the switch that accepts it.
+         */
+        public static final LogRecord CLIENT_ID_ACCEPTED_AS_BEARER_AUDIENCE = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(112)
+                .template("Issuer entry '%s' accepts the client id as an audience of access tokens ('%s' is true):"
+                        + " the ID token of a login passes the audience check of a bearer token. Require a scope"
+                        + " or a token type on every endpoint that takes a bearer token")
+                .build();
     }
 
     /**
