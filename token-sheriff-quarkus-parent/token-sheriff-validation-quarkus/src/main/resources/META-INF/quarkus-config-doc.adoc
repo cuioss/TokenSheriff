@@ -17,8 +17,11 @@ sheriff.token.issuers.keycloak.enabled=true
 sheriff.token.issuers.keycloak.issuer-identifier=https://keycloak.example.com/realms/master
 # OpenID Connect Discovery (recommended) — JWKS endpoint discovered; the explicit issuer-identifier is checked against the discovered issuer
 sheriff.token.issuers.keycloak.jwks.http.well-known-url=https://keycloak.example.com/realms/master/.well-known/openid-configuration
-sheriff.token.issuers.keycloak.expected-audience=your-client-id
+# The audience this API is known by at the identity provider, not the client id of a login
+sheriff.token.issuers.keycloak.expected-audience=https://api.example.com
 ----
+
+An application that validates ID tokens as well gives each kind of token an audience of its own, see xref:../../../../../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart].
 
 == Issuer Configuration
 
@@ -29,16 +32,22 @@ Properties under `sheriff.token.issuers.<name>.*` — one block per issuer.
 |Property |Type |Default |Description
 |`enabled` |boolean |`false` |Enable/disable this issuer. Must be explicitly set to `true` to activate the issuer.
 |`issuer-identifier` |String |— |Required for every enabled issuer (default and recommended form, also with `well-known-url`). Matched against the `iss` claim and checked against the discovery document's `issuer`.
-|`expected-audience` |String (csv) |— |Expected `aud` claim values
+|`expected-audience` |String (csv) |— |Expected `aud` claim values of every kind of token that has no list of its own. For a resource server this is the identifier of the API, not a client id
+|`expected-access-token-audience` |String (csv) |— |Expected `aud` claim values of access tokens. When set, access tokens are checked against it only, not against `expected-audience`
+|`expected-id-token-audience` |String (csv) |— |Expected `aud` claim values of ID tokens, the client id. When set, ID tokens are checked against it only, not against `expected-audience`
+|`shared-token-audience-allowed` |boolean |`false` |Accept an audience value that access tokens and ID tokens are both checked against. Without it such an issuer fails the start, once a list per kind is set. Logged at WARN (`TokenSheriff-174`) at start
+|`access-token-required-claims` |String (csv) |— (none) |Claims an access token must carry, such as `scope`. An access token without one is refused (`ACCESS_TOKEN_REQUIRED_CLAIM_MISSING`, WARN `TokenSheriff-175`). ID tokens are not compared with it
 |`expected-client-id` |String (csv) |— |Expected `azp` claim values. When set, a token without `azp` is refused, also when its `client_id` matches
 |`algorithm-preferences` |String (csv) |— |Allowed signature algorithms (default: all supported)
 |`claim-sub-optional` |boolean |`false` |Allow missing `sub` claim
 |`expected-token-type` |String |— (no type demanded) |Expected `typ` header value of access tokens; ID tokens of the issuer are not compared with it. Set to `at+jwt` for RFC 9068-compliant IdPs; `application/at+jwt` is accepted alike. Most IdPs (Keycloak, Zitadel, Dex) do *not* set `at+jwt` — verify before enabling. With or without it, a `typ` that names another kind of token is refused: `logout+jwt` and `dpop+jwt` for an access token, these two and `at+jwt` for an ID token.
-|`audience-validation-disabled` |boolean |`false` |Disable audience validation for this issuer
+|`audience-validation-disabled` |boolean |`false` |Let a kind of token have no expected audience; its `aud` is then not checked. A list that is set is applied all the same
 |`access-token-audience-optional` |boolean |`false` |Allow access tokens without an `aud` claim
 |`clock-skew-seconds` |int |`60` |Clock skew tolerance for `exp` / `nbf` validation
 |`max-token-age-seconds` |int |— (disabled) |Max token age based on `iat`; rejects when `now - iat > max-token-age-seconds + clock-skew-seconds`
 |===
+
+Every kind of token needs an expected audience: `expected-audience`, or the list of that kind. An issuer that sets `expected-access-token-audience` alone therefore fails the start: set `expected-id-token-audience` as well. A resource server that validates access tokens only names the audience of its API in `expected-audience` alone. With `audience-validation-disabled=true` the start passes and the audience of the kind without a list is not checked, which is logged at WARN (`TokenSheriff-176`). Which of the settings tells access tokens from ID tokens for a given identity provider is described in xref:../../../../../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart].
 
 NOTE: An issuer can be configured entirely through environment variables. Discovery is anchored on
 `SHERIFF_TOKEN_ISSUERS_<NAME>_ENABLED=true`; the issuer name is the lower-cased `<NAME>`, so

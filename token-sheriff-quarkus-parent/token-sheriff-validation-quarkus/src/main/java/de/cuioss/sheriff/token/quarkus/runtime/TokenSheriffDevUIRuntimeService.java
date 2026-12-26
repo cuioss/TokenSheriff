@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.quarkus.runtime;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.quarkus.observability.ObservedValidatorResolver;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
+import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.token.TokenContent;
@@ -165,8 +166,10 @@ public class TokenSheriffDevUIRuntimeService {
             Map<String, Object> issuerDetail = new HashMap<>();
             issuerDetail.put("issuerUri", identifier);
             issuerDetail.put("jwksUri", ic.getJwksLoader() != null ? "configured" : null);
-            issuerDetail.put("audience", ic.getExpectedAudience().isEmpty() ? null
-                    : String.join(", ", ic.getExpectedAudience()));
+            putJoined(issuerDetail, "audience", ic.getExpectedAudience());
+            // The audience each kind is checked against: its own list, else the general one
+            putJoined(issuerDetail, "accessTokenAudience", ic.getEffectiveAudience(TokenType.ACCESS_TOKEN));
+            putJoined(issuerDetail, "idTokenAudience", ic.getEffectiveAudience(TokenType.ID_TOKEN));
             issuerDetail.put("clockSkewSeconds", ic.getClockSkewSeconds());
             issuerDetail.put("expectedTokenType", ic.getExpectedTokenType());
             issuerDetail.put("claimSubOptional", ic.isClaimSubOptional());
@@ -176,6 +179,14 @@ public class TokenSheriffDevUIRuntimeService {
         configMap.put("issuers", issuersMap);
 
         return configMap;
+    }
+
+    /**
+     * Puts the values into the detail map as one comma-separated text, or {@code null} for an empty set,
+     * which the Dev UI shows as not configured.
+     */
+    private static void putJoined(Map<String, Object> detail, String key, Set<String> values) {
+        detail.put(key, values.isEmpty() ? null : String.join(", ", values));
     }
 
     /**

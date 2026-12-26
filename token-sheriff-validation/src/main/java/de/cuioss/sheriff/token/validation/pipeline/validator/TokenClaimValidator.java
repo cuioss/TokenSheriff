@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.validation.pipeline.validator;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
+import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.domain.context.ValidationContext;
 import de.cuioss.sheriff.token.validation.domain.token.TokenContent;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
@@ -36,9 +37,15 @@ import java.util.Set;
  *   <li>Expiration Time (exp)</li>
  *   <li>Issued At (iat)</li>
  *   <li>Not Before (nbf) - if present</li>
- *   <li>Audience (aud) - if expected audience is provided</li>
+ *   <li>Audience (aud) - against the audience expected of the kind of token, if one is provided</li>
  *   <li>Authorized Party (azp) - if expected client ID is provided</li>
+ *   <li>The claims the issuer requires of an access token - if any is configured</li>
  * </ul>
+ * <p>
+ * The kind of a token is read from {@link TokenContent#getTokenType()}: an access token is checked
+ * against {@code IssuerConfig#getEffectiveAudience(TokenType)} of an access token and an ID token
+ * against that of an ID token, so an issuer that separates the two refuses a token of one kind where
+ * the other is expected.
  * <p>
  * The validator logs appropriate warning messages for validation failures.
  * <p>
@@ -52,7 +59,8 @@ import java.util.Set;
  * <p>
  * This class uses composition to delegate specific validation responsibilities to specialized validators:
  * <ul>
- *   <li>{@link AudienceValidator} - for audience claim validation</li>
+ *   <li>{@link AudienceValidator} - for audience claim validation, one instance per kind of token</li>
+ *   <li>{@link AccessTokenRequiredClaimsValidator} - for the claims required of an access token</li>
  *   <li>{@link ExpirationValidator} - for expiration and not-before validation</li>
  *   <li>{@link MandatoryClaimsValidator} - for mandatory claims validation</li>
  *   <li>{@link AuthorizedPartyValidator} - for authorized party validation</li>
@@ -66,13 +74,16 @@ public class TokenClaimValidator {
 
     private static final CuiLogger LOGGER = new CuiLogger(TokenClaimValidator.class);
 
+    /** The audience expected of every kind of token that has no list of its own. */
     @Getter
     private final Set<String> expectedAudience;
 
     @Getter
     private final Set<String> expectedClientId;
 
-    private final AudienceValidator audienceValidator;
+    private final AudienceValidator accessTokenAudienceValidator;
+    private final AudienceValidator idTokenAudienceValidator;
+    private final AccessTokenRequiredClaimsValidator accessTokenRequiredClaimsValidator;
     private final ExpirationValidator expirationValidator;
     private final MandatoryClaimsValidator mandatoryClaimsValidator;
     private final AuthorizedPartyValidator authorizedPartyValidator;
@@ -87,14 +98,20 @@ public class TokenClaimValidator {
         this.expectedAudience = issuerConfig.getExpectedAudience();
         this.expectedClientId = issuerConfig.getExpectedClientId();
 
-        this.audienceValidator = new AudienceValidator(expectedAudience, securityEventCounter,
+        Set<String> accessTokenAudience = issuerConfig.getEffectiveAudience(TokenType.ACCESS_TOKEN);
+        Set<String> idTokenAudience = issuerConfig.getEffectiveAudience(TokenType.ID_TOKEN);
+        this.accessTokenAudienceValidator = new AudienceValidator(accessTokenAudience, securityEventCounter,
                 issuerConfig.isAccessTokenAudienceOptional(), issuerConfig.isAzpAudienceFallbackEnabled());
+        // An ID token must carry aud: neither relaxation of the access-token rule applies to it
+        this.idTokenAudienceValidator = new AudienceValidator(idTokenAudience, securityEventCounter, false, false);
+        this.accessTokenRequiredClaimsValidator = new AccessTokenRequiredClaimsValidator(
+                issuerConfig.getAccessTokenRequiredClaims(), securityEventCounter);
         this.expirationValidator = new ExpirationValidator(securityEventCounter);
         this.mandatoryClaimsValidator = new MandatoryClaimsValidator(issuerConfig, securityEventCounter);
         this.authorizedPartyValidator = new AuthorizedPartyValidator(expectedClientId, securityEventCounter,
                 issuerConfig.isClientIdFallbackEnabled());
 
-        if (MoreCollections.isEmpty(expectedAudience) && !issuerConfig.isAudienceValidationDisabled()) {
+        if ((accessTokenAudience.isEmpty() || idTokenAudience.isEmpty()) && !issuerConfig.isAudienceValidationDisabled()) {
             LOGGER.warn(JWTValidationLogMessages.WARN.MISSING_RECOMMENDED_ELEMENT, "expectedAudience");
             securityEventCounter.increment(SecurityEventCounter.EventType.MISSING_RECOMMENDED_ELEMENT);
         }
@@ -125,7 +142,8 @@ public class TokenClaimValidator {
         LOGGER.trace("Validating token: %s", token);
         mandatoryClaimsValidator.validateMandatoryClaims(token);
         expirationValidator.validateMandatoryClaimsNonBlank(token);
-        audienceValidator.validateAudience(token);
+        accessTokenRequiredClaimsValidator.validateRequiredClaims(token);
+        audienceValidatorFor(token).validateAudience(token);
         authorizedPartyValidator.validateAuthorizedParty(token);
         expirationValidator.validateNotBefore(token, context);
         expirationValidator.validateNotExpired(token, context);
@@ -133,6 +151,10 @@ public class TokenClaimValidator {
         expirationValidator.validateTokenAge(token, context);
         LOGGER.debug("Token is valid");
         return token;
+    }
+
+    private AudienceValidator audienceValidatorFor(TokenContent token) {
+        return TokenType.ID_TOKEN == token.getTokenType() ? idTokenAudienceValidator : accessTokenAudienceValidator;
     }
 
 }

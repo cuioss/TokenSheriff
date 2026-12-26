@@ -97,7 +97,8 @@ The [Quarkus Extension](token-sheriff-quarkus-parent/README.adoc) provides:
 sheriff.token.issuers.keycloak.enabled=true
 sheriff.token.issuers.keycloak.issuer-identifier=https://keycloak.example.com/realms/master
 sheriff.token.issuers.keycloak.jwks.http.well-known-url=https://keycloak.example.com/realms/master/.well-known/openid-configuration
-sheriff.token.issuers.keycloak.expected-audience=your-client-id
+# The audience this API is known by at the identity provider, not the client id of a login
+sheriff.token.issuers.keycloak.expected-audience=https://api.example.com
 ```
 
 ```java
@@ -149,7 +150,7 @@ TokenValidator validator = TokenValidator.builder()
         .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
             .wellKnownUrl("https://your-issuer.com/.well-known/openid-configuration")
             .build())
-        .expectedAudience("your-client-id") // Add expected audience
+        .expectedAudience("https://api.example.com") // The audience of this API, not the client id of a login
         .build())
     .build();
 

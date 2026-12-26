@@ -38,11 +38,16 @@ An explicit JSON `null` for a claim is read exactly as an omitted member, on acc
 * **exp** (expiration) - mandatory, with configurable clock skew
 * **iat** (issued at) - validated against `maxTokenAgeSeconds` when configured on the issuer (a token is rejected when `now - iat > maxTokenAgeSeconds + clockSkewSeconds`); when `maxTokenAgeSeconds` is unset it is extracted into token content without an age check
 * **nbf** (not before) - validated if present
-* **aud** (audience) - validated when `expectedAudience` is configured
-** An absent `aud` claim is the only case treated as missing. It follows the azp fallback (`IssuerConfig.azpAudienceFallbackEnabled`) and, for access tokens, `IssuerConfig.accessTokenAudienceOptional`; an ID token without `aud` and without a matching fallback is rejected as a missing claim.
+* **aud** (audience) - validated against the audience values the issuer expects of that kind of token (xref:requirements.adoc#VALIDATION-8.8[VALIDATION-8.8])
+** `expectedAccessTokenAudience` applies to access tokens and `expectedIdTokenAudience` to ID tokens. A kind without a list of its own is checked against `expectedAudience`. A kind without any expected audience, which needs `audienceValidationDisabled(true)`, is not checked.
+** A value that both kinds accept is refused when the `IssuerConfig` is built, unless `sharedTokenAudienceAllowed(true)` is set. `expectedAudience` alone applies to both kinds and is not refused; it does not tell an ID token from an access token.
+** An absent `aud` claim is the only case treated as missing. For an access token it follows the azp fallback (`IssuerConfig.azpAudienceFallbackEnabled`) and `IssuerConfig.accessTokenAudienceOptional`; an ID token without `aud` is always rejected as a missing claim.
 ** A present `aud` claim, including an empty JSON array, must contain at least one expected audience. Otherwise the token is rejected as an audience mismatch, for ID and access tokens alike.
 ** An empty `aud` array is never eligible for the azp fallback.
 ** `accessTokenAudienceOptional(true)` does not accept `aud: []`. The option covers an identity provider that omits `aud`, not one that sends an empty array.
+** The azp fallback applies to access tokens only and compares `azp` with the audience expected of access tokens.
+** A token passes when one of its `aud` values is expected of its kind, so a token that carries an audience of both kinds passes at both entry points.
+* **claims required of an access token** - when `accessTokenRequiredClaims` is configured, an access token that lacks one of the named claims is rejected as `ACCESS_TOKEN_REQUIRED_CLAIM_MISSING`, before its audience is checked (xref:requirements.adoc#VALIDATION-8.9[VALIDATION-8.9]). Presence is judged, not the value: an empty string or an empty array is present. ID tokens are not compared with the list.
 * **azp** (authorized party) - validated when `expectedClientId` is configured
 ** With the default mapper, a present `azp` must be a JSON string. An array, number, boolean or object is rejected when the token is built, before any validator runs, so a non-string `azp` never satisfies the authorized-party check or the audience fallback, even when its text form equals a configured client id or audience.
 ** With the default mapper, `client_id`, the RFC 9068 fallback for an absent `azp`, must be a JSON string when present. An array, number, boolean or object is rejected when the token is built, before any validator runs, including when a valid `azp` is present, so a non-string `client_id` never satisfies the authorized-party check, even when its text form equals a configured client id.
@@ -166,7 +171,7 @@ An admission - purge, look up, test capacity, insert - is one critical section u
 
 * **Always use `TokenValidator`** - never decode tokens without validation
 * **Do not treat `verifySignature` as authentication** - its result carries no claim verdict; see xref:#signature-only-verification[Signature-Only Verification]
-* **Configure audience validation** - set `expectedAudience` to your resource server identifier
+* **Configure audience validation** - set `expectedAudience` to your resource server identifier. Where the application also validates ID tokens, set `expectedAccessTokenAudience` to that identifier and `expectedIdTokenAudience` to the client id instead, so that a token of one kind is refused as the other; `expectedAudience` alone applies one list to both kinds (xref:../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart])
 * **Configure issuer validation** - only trust known identity providers
 * **Use short token lifetimes** - 5-15 minutes for access tokens
 

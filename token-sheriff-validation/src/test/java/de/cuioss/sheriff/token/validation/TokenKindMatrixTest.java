@@ -64,6 +64,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * {@code JWT} and an absent {@code typ} name no kind, and nothing else is compared. This is the limit of the token
  * substitution control that {@code doc/validation/threat-model.adoc} names in row S5 (finding SA-1 of the security
  * review). A change that tells these tokens apart changes the verdict of those cells.
+ * <p>
+ * Every issuer of this matrix expects one audience of both kinds. {@link TokenKindAudienceMatrixTest} states the
+ * same cells for an issuer that expects an audience per kind, and for one that requires a claim of an access
+ * token: there the cells of the known limit are refused.
  */
 @EnableGeneratorController
 @DisplayName("Token kinds against createAccessToken and createIdToken")

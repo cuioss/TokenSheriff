@@ -235,20 +235,81 @@ public final class JwtPropertyKeys {
         public static final String ISSUER_IDENTIFIER = BASE + "issuer-identifier";
 
         /**
-         * Set of expected audience values (comma-separated).
+         * Set of expected audience values (comma-separated) for every kind of token that has no list of
+         * its own.
          * Template: "sheriff.token.issuers.%s.expected-audience"
          * <p>
          * These values are matched against the "aud" claim in the token.
-         * If the token's audience claim matches any of these values, it is considered valid.
+         * If the token's audience claim matches any of these values, it is considered valid. An access
+         * token is matched against {@link #EXPECTED_ACCESS_TOKEN_AUDIENCE} and an ID token against
+         * {@link #EXPECTED_ID_TOKEN_AUDIENCE} instead when that property is set.
          * </p>
          *
-         * @see de.cuioss.sheriff.token.validation.IssuerConfig
+         * @see de.cuioss.sheriff.token.validation.IssuerConfig#getExpectedAudience()
          */
         public static final String EXPECTED_AUDIENCE = BASE + "expected-audience";
 
         /**
-         * Explicitly disable audience validation for this issuer.
+         * Set of expected audience values of an access token (comma-separated), VALIDATION-8.8.
+         * Template: "sheriff.token.issuers.%s.expected-access-token-audience"
+         * <p>
+         * When set, the "aud" claim of an access token is matched against these values only. Not set
+         * (default), access tokens are matched against {@link #EXPECTED_AUDIENCE}. A value that is also
+         * expected of an ID token fails at startup unless {@link #SHARED_TOKEN_AUDIENCE_ALLOWED} is set.
+         * </p>
+         *
+         * @see de.cuioss.sheriff.token.validation.IssuerConfig#getExpectedAccessTokenAudience()
+         */
+        public static final String EXPECTED_ACCESS_TOKEN_AUDIENCE = BASE + "expected-access-token-audience";
+
+        /**
+         * Set of expected audience values of an ID token (comma-separated), VALIDATION-8.8.
+         * Template: "sheriff.token.issuers.%s.expected-id-token-audience"
+         * <p>
+         * When set, the "aud" claim of an ID token is matched against these values only. Not set
+         * (default), ID tokens are matched against {@link #EXPECTED_AUDIENCE}. A value that is also
+         * expected of an access token fails at startup unless {@link #SHARED_TOKEN_AUDIENCE_ALLOWED} is set.
+         * </p>
+         *
+         * @see de.cuioss.sheriff.token.validation.IssuerConfig#getExpectedIdTokenAudience()
+         */
+        public static final String EXPECTED_ID_TOKEN_AUDIENCE = BASE + "expected-id-token-audience";
+
+        /**
+         * Whether one audience value may be expected of access tokens and of ID tokens alike, VALIDATION-8.8.
+         * Template: "sheriff.token.issuers.%s.shared-token-audience-allowed"
+         * <p>
+         * Default value is {@code false}: once {@link #EXPECTED_ACCESS_TOKEN_AUDIENCE} or
+         * {@link #EXPECTED_ID_TOKEN_AUDIENCE} is set, a value both kinds accept fails at startup. Set to
+         * {@code true} only when the audience of the API is the client id; the setting is logged at WARN
+         * at startup.
+         * </p>
+         *
+         * @see de.cuioss.sheriff.token.validation.IssuerConfig#isSharedTokenAudienceAllowed()
+         */
+        public static final String SHARED_TOKEN_AUDIENCE_ALLOWED = BASE + "shared-token-audience-allowed";
+
+        /**
+         * Names of the claims an access token must carry (comma-separated), for example {@code scope},
+         * VALIDATION-8.9.
+         * Template: "sheriff.token.issuers.%s.access-token-required-claims"
+         * <p>
+         * An access token that lacks one of them is refused. ID tokens are not checked. Not set
+         * (default), no claim is required, because no claim is common to the access tokens of all
+         * identity providers.
+         * </p>
+         *
+         * @see de.cuioss.sheriff.token.validation.IssuerConfig#getAccessTokenRequiredClaims()
+         */
+        public static final String ACCESS_TOKEN_REQUIRED_CLAIMS = BASE + "access-token-required-claims";
+
+        /**
+         * Accept this issuer without an expected audience.
          * Template: "sheriff.token.issuers.%s.audience-validation-disabled"
+         * <p>
+         * A kind of token for which no audience is configured is then not checked against one. An
+         * audience property that is set is applied all the same.
+         * </p>
          */
         public static final String AUDIENCE_VALIDATION_DISABLED = BASE + "audience-validation-disabled";
 
@@ -308,7 +369,8 @@ public final class JwtPropertyKeys {
          * Template: "sheriff.token.issuers.%s.access-token-audience-optional"
          * <p>
          * Default value is {@code false} (audience claim is required for access tokens
-         * when expected-audience is configured).
+         * when an audience is expected of them, by expected-access-token-audience or
+         * expected-audience).
          * </p>
          *
          * @see de.cuioss.sheriff.token.validation.IssuerConfig#isAccessTokenAudienceOptional()

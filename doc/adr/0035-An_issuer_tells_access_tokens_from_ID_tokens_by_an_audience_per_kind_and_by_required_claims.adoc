@@ -1,0 +1,160 @@
+= ADR-0035: An issuer tells access tokens from ID tokens by an audience per kind and by required claims
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: An issuer can expect one audience of access tokens and another of ID tokens, and can name claims an access token must carry. A value both kinds accept is refused when the configuration is built unless a switch allows it. Claims whose absence proves nothing (nonce, at_hash, c_hash) are not judged.
+// tags: token-substitution, audience, access-token, id-token, secure-by-default, configuration
+// affects: token-sheriff-validation, token-sheriff-validation-quarkus
+// supersedes:
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+== Context
+
+An identity provider signs its access tokens and its ID tokens with the same key and names itself in both as the
+issuer. A resource server that receives a token must still know which of the two it holds: an ID token says that a
+user logged in at a client, an access token says that a client may call an API. A resource server that accepts an ID
+token as an access token lets a party that holds no more than a login token call the API.
+https://datatracker.ietf.org/doc/html/rfc9068#section-5[RFC 9068 Section 5] names this confusion of the two kinds.
+
+The `typ` header is the first rule that tells the kinds apart
+(https://datatracker.ietf.org/doc/html/rfc8725#section-3.11[RFC 8725 Section 3.11]), and the library refuses a token
+whose `typ` names another kind (xref:../validation/requirements.adoc#VALIDATION-8.6[VALIDATION-8.6]). It reaches only
+as far as the provider types its tokens. Keycloak types both kinds `JWT`, other providers omit the header, and for
+such a provider the `typ` header says nothing.
+
+What is left is the content of the token. An issuer configuration with one list of expected audiences for every token
+does not use it: where the audience of the API is the client id, an ID token of that client passes the audience check
+of an access token, and the other checks as well.
+
+https://datatracker.ietf.org/doc/html/rfc8725#section-3.12[RFC 8725 Section 3.12] asks for validation rules that are
+mutually exclusive for different kinds of JWT and lists the means: explicit typing, different required claims or claim
+values, different keys, different audiences, different issuers. Keys and issuers are the provider's choice. Audiences
+and required claims are rules the resource server can apply.
+
+== Decision
+
+An issuer configuration can state two further rules, both optional.
+
+=== An audience per kind of token
+
+Beside the general list `expectedAudience`, an issuer has a list for access tokens and a list for ID tokens. A kind
+with a list of its own is checked against that list only; a kind without one is checked against the general list.
+
+The lists follow what the specifications say about the audience of each kind:
+
+[cols="1,2,3", options="header"]
+|===
+|Kind |Audience |Reference
+
+|Access token
+|The identifier of the resource server
+|https://datatracker.ietf.org/doc/html/rfc9068#section-4[RFC 9068 Section 4],
+https://datatracker.ietf.org/doc/html/rfc9700#section-2.3[RFC 9700 Section 2.3],
+https://datatracker.ietf.org/doc/html/rfc8707#section-2[RFC 8707 Section 2]
+
+|ID token
+|The client id of the client that started the login
+|https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0 Section 2],
+https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[Section 3.1.3.7]
+|===
+
+Two lists that share a value do not tell the kinds apart for that value. Such a configuration is refused when it is
+built, with a message that names the value and the two settings. The refusal covers the audience each kind is
+effectively checked against, so a list for one kind that shares a value with the general list the other kind falls
+back to is refused too. A deployment whose API audience is the client id sets `sharedTokenAudienceAllowed`; each build
+of such a configuration is logged at WARN.
+
+The general list alone stays a valid configuration. It applies to both kinds by definition, so there is nothing to
+compare, and an issuer that sets neither new list behaves as before.
+
+Every kind needs an expected audience. A configuration that sets the list of one kind and leaves the other kind
+without any is refused when it is built, unless audience validation is disabled for the issuer.
+
+=== Claims required of an access token
+
+An issuer can name claims an access token must carry. An access token that lacks one is refused, with a security event
+and a log record of its own. The rule judges presence, not the value, and applies to access tokens only.
+
+The list is empty by default. https://datatracker.ietf.org/doc/html/rfc9068#section-2.2[RFC 9068 Section 2.2] requires
+`client_id` in a JWT access token, but a provider that does not follow that profile need not issue the claim, and a
+default that refuses the tokens of such a provider would be switched off rather than configured. The operator names
+the claims the provider is known to issue; for Keycloak that is `scope`.
+
+=== What is not judged
+
+The absence of `nonce`, `at_hash` or `c_hash` is not a rule. An ID token carries `nonce` only when the authentication
+request sent one (https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0 Section 2]).
+`at_hash` is optional in the authorization code flow
+(https://openid.net/specs/openid-connect-core-1_0.html#CodeIDToken[Section 3.1.3.6]), and `c_hash` belongs to the
+hybrid flow (https://openid.net/specs/openid-connect-core-1_0.html#HybridIDToken[Section 3.3.2.11]). Their absence
+therefore does not prove that a token is an access token. No specification forbids them in an access token either,
+and a provider is free to add claims. A rule built on them refuses tokens for a reason no reference gives.
+
+== Consequences
+
+=== Positive
+
+* For a provider that types both kinds alike, an issuer with an audience per kind refuses an ID token as an access token and an access token as an ID token, as long as no token carries an audience of the other kind.
+* The rules are those of the specifications, each with its reference, so a refusal can be explained to the operator of the provider.
+* A configuration whose lists share a value, although it sets a list per kind, does not start.
+* An issuer that sets none of the new settings is unchanged.
+
+=== Negative
+
+* The default stays open: an issuer with the general list alone and no required claim accepts an ID token typed `JWT` as an access token when its other claims pass. Closing it needs a setting the library cannot guess, the audience of the API.
+* The audience check accepts a token when one of its `aud` values is expected. A token that carries an audience of both kinds passes at both entry points although the configured lists share no value: the build compares the lists, not the tokens. The identity provider has to keep the audience of the API out of ID tokens, and the list of access tokens must hold no id of a client that receives ID tokens.
+* `audienceValidationDisabled` with the list of one kind alone leaves the audience of the other kind unchecked. The build is logged at WARN and not refused, because the switch states that intent.
+* Required claims work in one direction only. They do not keep an access token from being accepted as an ID token.
+* Neither rule tells a logout token without a `typ` header from an ID token: both carry the client id as audience.
+* `sharedTokenAudienceAllowed` reopens the limit for the shared value. The WARN record at each build is the only trace.
+
+== Alternatives Considered
+
+=== Refuse an access token that carries `nonce`, `at_hash` or `c_hash`
+
+It needs no configuration and catches the ID tokens of most logins. It fails for an ID token that carries none of the
+three, which a login without `nonce` in a flow without the hashes produces, and it refuses a legitimate access token
+of a provider that adds one of the claims. It is a heuristic about what providers happen to issue, not a rule of a
+specification, and it fails silently in the case it is meant for.
+
+=== Require `client_id` and `scope` of every access token by default
+
+It is what RFC 9068 Section 2.2 prescribes for `client_id`. The providers in use do not follow the profile throughout:
+they type their access tokens `JWT` and name the client in `azp`. The default would refuse their tokens at the first
+request, and the reaction is to switch the check off for good.
+
+=== One list of audiences, and a rule that an ID token audience must equal the client id
+
+The library does not know the client id of a resource server, and `expectedClientId` is compared with `azp`, which
+can name the client in both kinds. The rule would need the same new setting under another name, without the symmetry of
+a list per kind.
+
+=== Separate issuer configurations for access tokens and ID tokens
+
+Two configurations with one issuer identifier would each load the same keys, and the validator selects a
+configuration by the issuer of the token, which is the same for both kinds. The kind would have to become part of the
+lookup key, a larger change with the same result.
+
+== References
+
+* https://datatracker.ietf.org/doc/html/rfc8725#section-3.11[RFC 8725 Section 3.11 - Use Explicit Typing]
+* https://datatracker.ietf.org/doc/html/rfc8725#section-3.12[RFC 8725 Section 3.12 - Use Mutually Exclusive Validation Rules for Different Kinds of JWTs]
+* https://datatracker.ietf.org/doc/html/rfc9068#section-2.2[RFC 9068 Section 2.2 - Data Structure], https://datatracker.ietf.org/doc/html/rfc9068#section-4[Section 4 - Validating JWT Access Tokens], https://datatracker.ietf.org/doc/html/rfc9068#section-5[Section 5 - Security Considerations]
+* https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0 Section 2 - ID Token], https://openid.net/specs/openid-connect-core-1_0.html#CodeIDToken[Section 3.1.3.6 - ID Token], https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[Section 3.1.3.7 - ID Token Validation], https://openid.net/specs/openid-connect-core-1_0.html#HybridIDToken[Section 3.3.2.11 - ID Token]
+* https://datatracker.ietf.org/doc/html/rfc9700#section-2.3[RFC 9700 Section 2.3 - Access Token Privilege Restriction]
+* https://datatracker.ietf.org/doc/html/rfc8707#section-2[RFC 8707 Section 2 - Resource Parameter]
+* https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x18-V9-Self-contained-Tokens.md[OWASP ASVS 5.0.0 V9.2] -- 9.2.2 (the token type fits its purpose), 9.2.3 (audience from an allowlist), 9.2.4 (an issuer that signs for several audiences with one key names the audience in each token; a requirement on the issuer, which the lists per kind rely on)
+* xref:../validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8] and xref:../validation/requirements.adoc#VALIDATION-8.9[VALIDATION-8.9] -- the requirements
+* xref:../validation/threat-model.adoc[Validation Threat Model] -- row S5, token substitution
+* xref:../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart] -- the settings and which of them fits a provider
+* `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java`
+* `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenClaimValidator.java`
+* `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/AccessTokenRequiredClaimsValidator.java`

@@ -55,7 +55,7 @@ import java.util.*;
  * // Create an issuer configuration with HTTP-based JWKS loading (well-known discovery)
  * IssuerConfig issuerConfig = IssuerConfig.builder()
  *     .issuerIdentifier("https://example.com")
- *     .expectedAudience("my-client")
+ *     .expectedAudience("https://api.example.com")
  *     .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
  *         .wellKnownUrl("https://example.com/.well-known/openid-configuration")
  *         .refreshIntervalSeconds(60)
@@ -71,6 +71,8 @@ import java.util.*;
  *   <li><a href="../../../../../../../../../doc/validation/requirements.adoc#VALIDATION-3">VALIDATION-3: Multi-Issuer Support</a></li>
  *   <li><a href="../../../../../../../../../doc/validation/requirements.adoc#VALIDATION-4">VALIDATION-4: Key Management</a></li>
  *   <li><a href="../../../../../../../../../doc/validation/requirements.adoc#VALIDATION-8.4">VALIDATION-8.4: Claims Validation</a></li>
+ *   <li><a href="../../../../../../../../../doc/validation/requirements.adoc#VALIDATION-8.8">VALIDATION-8.8: An Audience per Kind of Token</a></li>
+ *   <li><a href="../../../../../../../../../doc/validation/requirements.adoc#VALIDATION-8.9">VALIDATION-8.9: Claims Required of an Access Token</a></li>
  * </ul>
  * <p>
  * For more detailed specifications, see the
@@ -123,21 +125,105 @@ public class IssuerConfig implements LoadingStatusProvider {
     private final String issuerIdentifier;
 
     /**
-     * Set of expected audience values.
+     * Set of expected audience values for every kind of token that has no list of its own.
      * These values are matched against the "aud" claim in the token.
      * If the token's audience claim matches any of these values, it is considered valid.
      * <p>
-     * Either this must be non-empty or {@link #audienceValidationDisabled} must be set to
-     * {@code true}. An empty audience set with validation enabled will fail at build time.
+     * An access token is checked against {@link #expectedAccessTokenAudience} and an ID token against
+     * {@link #expectedIdTokenAudience} when that list is set, and against this set otherwise:
+     * {@link #getEffectiveAudience(TokenType)} gives the list that applies. With this set alone, one
+     * value is valid for both kinds, so the audience does not tell an ID token from an access token.
+     * </p>
+     * <p>
+     * Every kind needs an expected audience, from its own list or from this set: a kind without one
+     * fails at build time. With {@link #audienceValidationDisabled} set to {@code true} the build
+     * passes and the audience of that kind is not checked.
+     * </p>
      */
     @Getter
     private final Set<String> expectedAudience;
 
     /**
-     * Whether audience validation is explicitly disabled for this issuer.
+     * Set of expected audience values of an access token (VALIDATION-8.8).
      * <p>
-     * When {@code true}, audience validation is skipped regardless of {@link #expectedAudience}.
-     * When {@code false} (default), {@link #expectedAudience} must be non-empty.
+     * When non-empty, the "aud" claim of an access token is matched against these values only, and
+     * {@link #expectedAudience} no longer applies to access tokens. When empty (default), access tokens are
+     * matched against {@link #expectedAudience}. The audience of an access token names the resource
+     * server it is issued for, which is not the client that requested it.
+     * </p>
+     * <p>
+     * A value that is also expected of an ID token fails at build time unless
+     * {@link #sharedTokenAudienceAllowed} is {@code true}.
+     * </p>
+     *
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-4">RFC 9068 - 4. Validating JWT Access Tokens</a>
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc8725#section-3.12">RFC 8725 - 3.12. Use Mutually Exclusive Validation Rules for Different Kinds of JWTs</a>
+     */
+    @Getter
+    private final Set<String> expectedAccessTokenAudience;
+
+    /**
+     * Set of expected audience values of an ID token (VALIDATION-8.8).
+     * <p>
+     * When non-empty, the "aud" claim of an ID token is matched against these values only, and
+     * {@link #expectedAudience} no longer applies to ID tokens. When empty (default), ID tokens are
+     * matched against {@link #expectedAudience}. The audience of an ID token contains the client id of
+     * the relying party.
+     * </p>
+     * <p>
+     * A value that is also expected of an access token fails at build time unless
+     * {@link #sharedTokenAudienceAllowed} is {@code true}.
+     * </p>
+     *
+     * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#IDToken">OpenID Connect Core - 2. ID Token</a>
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc8725#section-3.12">RFC 8725 - 3.12. Use Mutually Exclusive Validation Rules for Different Kinds of JWTs</a>
+     */
+    @Getter
+    private final Set<String> expectedIdTokenAudience;
+
+    /**
+     * Whether one audience value may be expected of access tokens and of ID tokens alike (VALIDATION-8.8).
+     * <p>
+     * Default is {@code false}: once {@link #expectedAccessTokenAudience} or
+     * {@link #expectedIdTokenAudience} is set, a value that both kinds accept fails at build time,
+     * because a token of one kind would pass the audience check of the other. Set to {@code true} only
+     * for an application whose API audience is its client id; the setting is logged at WARN when the
+     * configuration is built. An issuer that sets {@link #expectedAudience} alone is not refused and
+     * needs no switch.
+     * </p>
+     */
+    @Getter
+    private final boolean sharedTokenAudienceAllowed;
+
+    /**
+     * Names of the claims an access token must carry (VALIDATION-8.9).
+     * <p>
+     * An access token that lacks one of them is refused as
+     * {@link SecurityEventCounter.EventType#ACCESS_TOKEN_REQUIRED_CLAIM_MISSING}. The setting applies to
+     * access tokens only, so a claim that the ID tokens of the issuer do not carry, such as
+     * {@code scope}, tells the two kinds apart. Only the presence of the claim is checked, not its
+     * value: an empty string or array is present, JSON {@code null} is absent.
+     * </p>
+     * <p>
+     * Default is empty (no claim is required): no claim is common to the access tokens of all identity
+     * providers. RFC 9068 requires {@code client_id}; Keycloak 26.8, as the integration tests of this
+     * project run it, puts {@code scope} and no {@code client_id} into the access token of a user
+     * login, and no {@code scope} into its ID token.
+     * </p>
+     *
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc8725#section-3.12">RFC 8725 - 3.12. Use Mutually Exclusive Validation Rules for Different Kinds of JWTs</a>
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-2.2">RFC 9068 - 2.2. Data Structure</a>
+     */
+    @Getter
+    private final Set<String> accessTokenRequiredClaims;
+
+    /**
+     * Whether an issuer without an expected audience is accepted.
+     * <p>
+     * When {@code false} (default), every kind of token needs an expected audience
+     * ({@link #getEffectiveAudience(TokenType)}), and a configuration without one fails at build time.
+     * When {@code true}, a kind without an expected audience is not checked against one. A list that
+     * is set is applied all the same.
      * <p>
      * Default value is {@code false} (audience validation is required).
      */
@@ -185,24 +271,26 @@ public class IssuerConfig implements LoadingStatusProvider {
      * </p>
      * <p>
      * When set to {@code true}, access tokens without an "aud" claim will pass audience
-     * validation even when {@link #expectedAudience} is configured. ID tokens always
+     * validation even when an audience is expected of access tokens
+     * ({@link #getEffectiveAudience(TokenType)}). ID tokens always
      * require the "aud" claim regardless of this setting.
      * </p>
      * <p>
-     * <strong>Warning:</strong> Setting this to {@code true} means that when
-     * {@code expectedAudience} is configured, an access token that simply omits the
-     * "aud" claim will bypass audience validation entirely — a confused deputy risk.
-     * RFC 9068 Section 4 requires "aud" for JWT access tokens. Use this option only
+     * <strong>Warning:</strong> Setting this to {@code true} means that an access token
+     * that simply omits the "aud" claim will bypass audience validation entirely — a
+     * confused deputy risk. RFC 9068 Section 2.2 requires "aud" for JWT access tokens, and
+     * Section 4 requires the resource server to check it. Use this option only
      * when your IdP is known to omit the "aud" claim in access tokens and you cannot
      * configure it to include it.
      * </p>
      * <p>
      * Default value is {@code false} (audience claim is required for access tokens
-     * when {@code expectedAudience} is configured).
+     * when an audience is expected of them).
      * </p>
      *
      * @see de.cuioss.sheriff.token.validation.domain.claim.ClaimName#AUDIENCE
-     * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-4">RFC 9068 - 4. JWT Access Token Claims</a>
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-2.2">RFC 9068 - 2.2. Data Structure</a>
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-4">RFC 9068 - 4. Validating JWT Access Tokens</a>
      */
     @Getter
     private final boolean accessTokenAudienceOptional;
@@ -210,11 +298,12 @@ public class IssuerConfig implements LoadingStatusProvider {
     /**
      * Whether the azp→audience fallback is enabled for this issuer.
      * <p>
-     * The fallback accepts a token that omits the audience ("aud") claim when its authorized-party
-     * ("azp") claim matches an expected audience — conflating client identity (azp) with intended
+     * The fallback accepts an access token that omits the audience ("aud") claim when its authorized-party
+     * ("azp") claim matches an audience expected of access tokens — conflating client identity (azp) with intended
      * recipient (aud). Default is {@code false} (fallback disabled): a genuine audience claim is
      * required and an azp match is never accepted as a substitute. Set to {@code true} only if an
-     * issuer is known to omit {@code aud} and cannot be reconfigured.
+     * issuer is known to omit {@code aud} and cannot be reconfigured. An ID token must carry
+     * {@code aud} whatever this flag says.
      * </p>
      */
     @Getter
@@ -386,6 +475,25 @@ public class IssuerConfig implements LoadingStatusProvider {
     }
 
     /**
+     * Gives the audience values a token of the given kind is checked against (VALIDATION-8.8).
+     *
+     * @param tokenType the kind of token
+     * @return {@link #getExpectedAccessTokenAudience()} for an access token and
+     *         {@link #getExpectedIdTokenAudience()} for an ID token when that list is set, otherwise
+     *         {@link #getExpectedAudience()}, which also applies to every other kind; never
+     *         {@code null}. For an access token and an ID token of an enabled issuer it is empty only
+     *         when {@link #isAudienceValidationDisabled()} is {@code true}
+     */
+    public Set<String> getEffectiveAudience(TokenType tokenType) {
+        Set<String> ownList = switch (tokenType) {
+            case ACCESS_TOKEN -> expectedAccessTokenAudience;
+            case ID_TOKEN -> expectedIdTokenAudience;
+            case REFRESH_TOKEN -> Set.of();
+        };
+        return ownList.isEmpty() ? expectedAudience : ownList;
+    }
+
+    /**
      * Checks the health status of this issuer configuration.
      * <p>
      * This method provides a unified view of both configuration state (enabled) and runtime state (healthy).
@@ -444,9 +552,19 @@ public class IssuerConfig implements LoadingStatusProvider {
      */
     @SuppressWarnings("JavadocLinkAsPlainText")
     public static class IssuerConfigBuilder {
+        private static final String EXPECTED_AUDIENCE = "expectedAudience";
+        private static final String EXPECTED_ACCESS_TOKEN_AUDIENCE = "expectedAccessTokenAudience";
+        private static final String EXPECTED_ID_TOKEN_AUDIENCE = "expectedIdTokenAudience";
+        private static final String ACCESS_TOKENS = "access tokens";
+        private static final String ID_TOKENS = "ID tokens";
+
         private boolean enabled = true;
         private @Nullable String issuerIdentifier;
         private @Nullable Set<String> expectedAudience;
+        private @Nullable Set<String> expectedAccessTokenAudience;
+        private @Nullable Set<String> expectedIdTokenAudience;
+        private boolean sharedTokenAudienceAllowed = false;
+        private @Nullable Set<String> accessTokenRequiredClaims;
         private boolean audienceValidationDisabled = false;
         private @Nullable Set<String> expectedClientId;
         private boolean claimSubOptional = false;
@@ -519,6 +637,11 @@ public class IssuerConfig implements LoadingStatusProvider {
          * Multiple audience values can be added by calling this method multiple times.
          * </p>
          * <p>
+         * The values apply to every kind of token that has no list of its own: an access token is
+         * matched against {@link #expectedAccessTokenAudience(String)} and an ID token against
+         * {@link #expectedIdTokenAudience(String)} instead once that list is set.
+         * </p>
+         * <p>
          * Examples:
          * <ul>
          *   <li>{@code "my-client-app"} - Client application identifier</li>
@@ -542,7 +665,9 @@ public class IssuerConfig implements LoadingStatusProvider {
          * Sets the complete set of expected audience values for token validation.
          * <p>
          * This replaces any previously configured audience values. The token's "aud" claim
-         * must match at least one of these values for the token to be considered valid.
+         * must match at least one of these values for the token to be considered valid. The values
+         * apply to every kind of token that has no list of its own
+         * ({@link #expectedAccessTokenAudience(Set)}, {@link #expectedIdTokenAudience(Set)}).
          * </p>
          *
          * @param expectedAudience the set of audience values that tokens must match
@@ -555,13 +680,144 @@ public class IssuerConfig implements LoadingStatusProvider {
         }
 
         /**
-         * Explicitly disables audience validation for this issuer.
+         * Adds a single expected audience value of an access token (VALIDATION-8.8).
          * <p>
-         * When set to {@code true}, no audience validation is performed regardless of
-         * {@link #expectedAudience}. Use this only when the issuer does not include the
-         * "aud" claim in tokens and audience validation is not required.
+         * Once a value is set, the "aud" claim of an access token is matched against these values only
+         * and no longer against {@link #expectedAudience(String)}. Name the resource server the access
+         * tokens are issued for, such as {@code "https://api.example.com"}, not the client id. Multiple
+         * values can be added by calling this method multiple times.
+         * </p>
          *
-         * @param audienceValidationDisabled {@code true} to disable audience validation
+         * @param expectedAccessTokenAudience the audience value an access token must match, not blank
+         * @return this builder instance for method chaining
+         * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-4">RFC 9068 - 4. Validating JWT Access Tokens</a>
+         */
+        public IssuerConfigBuilder expectedAccessTokenAudience(String expectedAccessTokenAudience) {
+            if (this.expectedAccessTokenAudience == null) {
+                this.expectedAccessTokenAudience = new LinkedHashSet<>();
+            }
+            this.expectedAccessTokenAudience.add(expectedAccessTokenAudience);
+            return this;
+        }
+
+        /**
+         * Sets the complete set of expected audience values of an access token (VALIDATION-8.8).
+         * <p>
+         * This replaces any previously configured value. An empty set leaves access tokens to
+         * {@link #expectedAudience(Set)}.
+         * </p>
+         *
+         * @param expectedAccessTokenAudience the audience values an access token must match one of,
+         *                                    none of them blank
+         * @return this builder instance for method chaining
+         * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-4">RFC 9068 - 4. Validating JWT Access Tokens</a>
+         */
+        public IssuerConfigBuilder expectedAccessTokenAudience(Set<String> expectedAccessTokenAudience) {
+            this.expectedAccessTokenAudience = expectedAccessTokenAudience;
+            return this;
+        }
+
+        /**
+         * Adds a single expected audience value of an ID token (VALIDATION-8.8).
+         * <p>
+         * Once a value is set, the "aud" claim of an ID token is matched against these values only and
+         * no longer against {@link #expectedAudience(String)}. Name the client id of the relying party.
+         * Multiple values can be added by calling this method multiple times.
+         * </p>
+         *
+         * @param expectedIdTokenAudience the audience value an ID token must match, not blank
+         * @return this builder instance for method chaining
+         * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#IDToken">OpenID Connect Core - 2. ID Token</a>
+         */
+        public IssuerConfigBuilder expectedIdTokenAudience(String expectedIdTokenAudience) {
+            if (this.expectedIdTokenAudience == null) {
+                this.expectedIdTokenAudience = new LinkedHashSet<>();
+            }
+            this.expectedIdTokenAudience.add(expectedIdTokenAudience);
+            return this;
+        }
+
+        /**
+         * Sets the complete set of expected audience values of an ID token (VALIDATION-8.8).
+         * <p>
+         * This replaces any previously configured value. An empty set leaves ID tokens to
+         * {@link #expectedAudience(Set)}.
+         * </p>
+         *
+         * @param expectedIdTokenAudience the audience values an ID token must match one of, none of them
+         *                                blank
+         * @return this builder instance for method chaining
+         * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#IDToken">OpenID Connect Core - 2. ID Token</a>
+         */
+        public IssuerConfigBuilder expectedIdTokenAudience(Set<String> expectedIdTokenAudience) {
+            this.expectedIdTokenAudience = expectedIdTokenAudience;
+            return this;
+        }
+
+        /**
+         * Sets whether one audience value may be expected of access tokens and of ID tokens alike
+         * (VALIDATION-8.8).
+         * <p>
+         * When {@code false} (the default), {@link #build()} refuses a configuration that sets
+         * {@link #expectedAccessTokenAudience(String)} or {@link #expectedIdTokenAudience(String)} and
+         * in which one value is expected of both kinds. Set to {@code true} only when the audience of
+         * the API is the client id; {@link #build()} then logs the shared values at WARN.
+         * </p>
+         *
+         * @param sharedTokenAudienceAllowed {@code true} to accept an audience value for both kinds,
+         *                                   {@code false} to refuse such a configuration
+         * @return this builder instance for method chaining
+         */
+        public IssuerConfigBuilder sharedTokenAudienceAllowed(boolean sharedTokenAudienceAllowed) {
+            this.sharedTokenAudienceAllowed = sharedTokenAudienceAllowed;
+            return this;
+        }
+
+        /**
+         * Adds the name of a claim an access token must carry (VALIDATION-8.9).
+         * <p>
+         * An access token without the claim is refused. ID tokens are not checked, so a claim the
+         * identity provider puts into access tokens only, such as {@code "scope"} or
+         * {@code "client_id"}, refuses an ID token that is presented as an access token. Multiple names
+         * can be added by calling this method multiple times. By default no claim is required.
+         * </p>
+         *
+         * @param claimName the name of the claim, not blank
+         * @return this builder instance for method chaining
+         * @see <a href="https://datatracker.ietf.org/doc/html/rfc8725#section-3.12">RFC 8725 - 3.12. Use Mutually Exclusive Validation Rules for Different Kinds of JWTs</a>
+         */
+        public IssuerConfigBuilder accessTokenRequiredClaim(String claimName) {
+            if (this.accessTokenRequiredClaims == null) {
+                this.accessTokenRequiredClaims = new LinkedHashSet<>();
+            }
+            this.accessTokenRequiredClaims.add(claimName);
+            return this;
+        }
+
+        /**
+         * Sets the complete set of names of the claims an access token must carry (VALIDATION-8.9).
+         * <p>
+         * This replaces any previously configured name. An empty set requires no claim.
+         * </p>
+         *
+         * @param accessTokenRequiredClaims the names of the claims, none of them blank
+         * @return this builder instance for method chaining
+         * @see <a href="https://datatracker.ietf.org/doc/html/rfc8725#section-3.12">RFC 8725 - 3.12. Use Mutually Exclusive Validation Rules for Different Kinds of JWTs</a>
+         */
+        public IssuerConfigBuilder accessTokenRequiredClaims(Set<String> accessTokenRequiredClaims) {
+            this.accessTokenRequiredClaims = accessTokenRequiredClaims;
+            return this;
+        }
+
+        /**
+         * Accepts an issuer without an expected audience.
+         * <p>
+         * When set to {@code true}, a kind of token for which no audience is configured is not checked
+         * against one. A list that is set, {@link #expectedAudience} or one per kind, is applied all
+         * the same. Use this only when the issuer does not include the "aud" claim in tokens and
+         * audience validation is not required.
+         *
+         * @param audienceValidationDisabled {@code true} to accept an issuer without an expected audience
          * @return this builder instance for method chaining
          */
         public IssuerConfigBuilder audienceValidationDisabled(boolean audienceValidationDisabled) {
@@ -646,7 +902,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * Sets whether the audience claim is optional for access tokens from this issuer.
          *
          * @param accessTokenAudienceOptional {@code true} to allow access tokens without audience claim,
-         *                                     {@code false} to require it when expectedAudience is configured
+         *                                     {@code false} to require it when an audience is expected
+         *                                     of access tokens
          * @return this builder instance for method chaining
          * @see de.cuioss.sheriff.token.validation.domain.claim.ClaimName#AUDIENCE
          */
@@ -660,7 +917,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * <p>
          * When {@code false} (the default), a token that omits the audience ("aud") claim is never
          * accepted on the strength of a matching authorized-party ("azp") claim. Set to {@code true}
-         * only if an issuer is known to omit {@code aud} and cannot be reconfigured.
+         * only if an issuer is known to omit {@code aud} and cannot be reconfigured. The fallback
+         * applies to access tokens only.
          * </p>
          *
          * @param azpAudienceFallbackEnabled {@code true} to allow azp to substitute for a missing audience,
@@ -1028,6 +1286,14 @@ public class IssuerConfig implements LoadingStatusProvider {
          *       identical to the issuer identifier; an absent one is propagated from the issuer identifier</li>
          *   <li><strong>Pre-built Well-Known Loader:</strong> A {@link JwksLoader} of type {@link JwksType#WELL_KNOWN}
          *       supplied via {@link #jwksLoader(JwksLoader)} must report the same issuer identifier</li>
+         *   <li><strong>Audience per Kind:</strong> Access tokens and ID tokens each need an expected audience,
+         *       from the list of the kind or from {@link #expectedAudience(String)}, unless
+         *       {@link #audienceValidationDisabled(boolean)} is set</li>
+         *   <li><strong>Shared Audience:</strong> Once a list per kind is set, a value expected of both kinds is
+         *       refused unless {@link #sharedTokenAudienceAllowed(boolean)} is set</li>
+         *   <li><strong>Blank Audience:</strong> A blank value in the list of a kind is refused, and so is one in
+         *       {@link #expectedAudience(String)} once a list per kind is set</li>
+         *   <li><strong>Required Claims:</strong> A name in {@link #accessTokenRequiredClaims(Set)} must not be blank</li>
          *   <li><strong>Algorithm Preferences:</strong> Initialized with secure defaults if not explicitly set</li>
          *   <li><strong>Claim Mappers:</strong> Initialized as empty map if not explicitly set</li>
          * </ul>
@@ -1049,14 +1315,8 @@ public class IssuerConfig implements LoadingStatusProvider {
                 String configuredIssuer = validateConfiguration();
                 createJwksLoaderIfNeeded(configuredIssuer);
 
-                // Validate audience configuration: either set expectedAudience or explicitly disable
-                if (!audienceValidationDisabled
-                        && (expectedAudience == null || expectedAudience.isEmpty())) {
-                    throw new IllegalArgumentException(
-                            "expectedAudience must be non-empty for issuer '%s'. "
-                                    .formatted(issuerIdentifier != null ? issuerIdentifier : "unknown")
-                                    + "Either configure expected audience values or set audienceValidationDisabled(true).");
-                }
+                validateAudienceConfiguration(configuredIssuer);
+                validateAccessTokenRequiredClaims(configuredIssuer);
             }
 
             // Warn about RFC compliance when subject claim is made optional
@@ -1066,12 +1326,139 @@ public class IssuerConfig implements LoadingStatusProvider {
 
             return new IssuerConfig(enabled, issuerIdentifier,
                     expectedAudience != null ? expectedAudience : Set.of(),
+                    new TokenKindSettings(orEmpty(expectedAccessTokenAudience), orEmpty(expectedIdTokenAudience),
+                            sharedTokenAudienceAllowed, orEmpty(accessTokenRequiredClaims)),
                     audienceValidationDisabled,
                     expectedClientId != null ? expectedClientId : Set.of(),
                     claimSubOptional, accessTokenAudienceOptional,
                     azpAudienceFallbackEnabled, clientIdFallbackEnabled, expectedTokenType,
                     dpopConfig, clockSkewSeconds, maxTokenAgeSeconds, algorithmPreferences,
                     claimMappers != null ? claimMappers : Map.of(), jwksLoader);
+        }
+
+        private static Set<String> orEmpty(@Nullable Set<String> values) {
+            return values != null ? values : Set.of();
+        }
+
+        /**
+         * Validates the audience settings of an enabled issuer: every kind of token needs an expected
+         * audience, and once a list per kind is set no value may be expected of both kinds.
+         *
+         * @param configuredIssuer the identifier of this issuer configuration
+         * @throws IllegalArgumentException if a list holds a blank value, if a kind has no
+         *                                  expected audience while audience validation is not
+         *                                  disabled, or if a value is expected of both kinds while
+         *                                  {@code sharedTokenAudienceAllowed} is not set
+         */
+        private void validateAudienceConfiguration(String configuredIssuer) {
+            Set<String> general = orEmpty(expectedAudience);
+            Set<String> ofAccessTokens = orEmpty(expectedAccessTokenAudience);
+            Set<String> ofIdTokens = orEmpty(expectedIdTokenAudience);
+            boolean accessTokensFallBack = ofAccessTokens.isEmpty();
+            boolean idTokensFallBack = ofIdTokens.isEmpty();
+            boolean listPerKind = !accessTokensFallBack || !idTokensFallBack;
+            requireNoBlankValue(configuredIssuer, EXPECTED_ACCESS_TOKEN_AUDIENCE, ofAccessTokens);
+            requireNoBlankValue(configuredIssuer, EXPECTED_ID_TOKEN_AUDIENCE, ofIdTokens);
+            if (listPerKind) {
+                // expectedAudience alone stays as it was; beside a list per kind a blank value would count as
+                // the audience of the kind that falls back to it
+                requireNoBlankValue(configuredIssuer, EXPECTED_AUDIENCE, general);
+            }
+
+            if (general.isEmpty() && audienceValidationDisabled) {
+                warnOfKindWithoutAudience(configuredIssuer, ofAccessTokens, ofIdTokens);
+            } else if (general.isEmpty()) {
+                requireListOfEveryKind(configuredIssuer, ofAccessTokens, ofIdTokens);
+            }
+
+            String settingOfAccessTokens = accessTokensFallBack ? EXPECTED_AUDIENCE : EXPECTED_ACCESS_TOKEN_AUDIENCE;
+            String settingOfIdTokens = idTokensFallBack ? EXPECTED_AUDIENCE : EXPECTED_ID_TOKEN_AUDIENCE;
+            SortedSet<String> shared = new TreeSet<>(accessTokensFallBack ? general : ofAccessTokens);
+            shared.retainAll(idTokensFallBack ? general : ofIdTokens);
+            if (sharedTokenAudienceAllowed) {
+                LOGGER.warn(JWTValidationLogMessages.WARN.SHARED_TOKEN_AUDIENCE_ALLOWED, configuredIssuer, shared);
+                return;
+            }
+            // expectedAudience alone applies to both kinds by definition and is not refused
+            if (listPerKind && !shared.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "The audience %s of issuer '%s' is expected of access tokens (%s) and of ID tokens (%s) alike, so a token of one kind passes the audience check of the other. Give each kind an audience of its own, or set sharedTokenAudienceAllowed(true) if the audience of the API is the client id."
+                                .formatted(shared, configuredIssuer, settingOfAccessTokens, settingOfIdTokens));
+            }
+        }
+
+        /**
+         * A blank value matches no token, so a list that holds one only looks as if it were set.
+         *
+         * @throws IllegalArgumentException if the list holds a blank value
+         */
+        private static void requireNoBlankValue(String configuredIssuer, String setting, Set<String> values) {
+            if (values.stream().anyMatch(String::isBlank)) {
+                throw new IllegalArgumentException(
+                        "%s of issuer '%s' holds a blank value. Name each audience a token may carry, or leave the list out."
+                                .formatted(setting, configuredIssuer));
+            }
+        }
+
+        /**
+         * With {@code audienceValidationDisabled} and the list of one kind alone, the audience of the
+         * other kind is not checked, which the list does not show: the log names it.
+         */
+        private static void warnOfKindWithoutAudience(String configuredIssuer, Set<String> ofAccessTokens,
+                Set<String> ofIdTokens) {
+            if (ofAccessTokens.isEmpty() == ofIdTokens.isEmpty()) {
+                return;
+            }
+            if (ofAccessTokens.isEmpty()) {
+                LOGGER.warn(JWTValidationLogMessages.WARN.AUDIENCE_OF_KIND_NOT_CHECKED, configuredIssuer,
+                        ACCESS_TOKENS, EXPECTED_ID_TOKEN_AUDIENCE);
+            } else {
+                LOGGER.warn(JWTValidationLogMessages.WARN.AUDIENCE_OF_KIND_NOT_CHECKED, configuredIssuer,
+                        ID_TOKENS, EXPECTED_ACCESS_TOKEN_AUDIENCE);
+            }
+        }
+
+        /**
+         * Without {@code expectedAudience}, each kind needs a list of its own.
+         *
+         * @throws IllegalArgumentException if a kind has none
+         */
+        private static void requireListOfEveryKind(String configuredIssuer, Set<String> ofAccessTokens,
+                Set<String> ofIdTokens) {
+            if (ofAccessTokens.isEmpty() && ofIdTokens.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "expectedAudience must be non-empty for issuer '%s'. ".formatted(configuredIssuer)
+                                + "Either configure expected audience values or set audienceValidationDisabled(true).");
+            }
+            if (ofAccessTokens.isEmpty()) {
+                throw kindWithoutAudience(configuredIssuer, ACCESS_TOKENS, EXPECTED_ACCESS_TOKEN_AUDIENCE,
+                        EXPECTED_ID_TOKEN_AUDIENCE);
+            }
+            if (ofIdTokens.isEmpty()) {
+                throw kindWithoutAudience(configuredIssuer, ID_TOKENS, EXPECTED_ID_TOKEN_AUDIENCE,
+                        EXPECTED_ACCESS_TOKEN_AUDIENCE);
+            }
+        }
+
+        private static IllegalArgumentException kindWithoutAudience(String configuredIssuer, String kind,
+                String ownSetting, String otherSetting) {
+            return new IllegalArgumentException(
+                    "No audience is expected of the %s of issuer '%s': %s is set, so set %s as well. An issuer that validates one kind of token only names its audience in expectedAudience alone."
+                            .formatted(kind, configuredIssuer, otherSetting, ownSetting));
+        }
+
+        /**
+         * @param configuredIssuer the identifier of this issuer configuration
+         * @throws IllegalArgumentException if a name of a required claim is blank
+         */
+        private void validateAccessTokenRequiredClaims(String configuredIssuer) {
+            for (String claimName : orEmpty(accessTokenRequiredClaims)) {
+                if (claimName.isBlank()) {
+                    throw new IllegalArgumentException(
+                            "accessTokenRequiredClaims of issuer '%s' holds a blank claim name. Name each claim an access token must carry, such as scope or client_id."
+                                    .formatted(configuredIssuer));
+                }
+            }
         }
 
         /**
@@ -1171,6 +1558,7 @@ public class IssuerConfig implements LoadingStatusProvider {
      */
     @SuppressWarnings("java:S107") // ok for private constructor
     private IssuerConfig(boolean enabled, @Nullable String issuerIdentifier, Set<String> expectedAudience,
+            TokenKindSettings tokenKindSettings,
             boolean audienceValidationDisabled, Set<String> expectedClientId,
             boolean claimSubOptional, boolean accessTokenAudienceOptional,
             boolean azpAudienceFallbackEnabled, boolean clientIdFallbackEnabled, @Nullable String expectedTokenType,
@@ -1180,6 +1568,10 @@ public class IssuerConfig implements LoadingStatusProvider {
         this.enabled = enabled;
         this.issuerIdentifier = issuerIdentifier;
         this.expectedAudience = Set.copyOf(Objects.requireNonNull(expectedAudience, "expectedAudience must not be null (use Set.of() for empty)"));
+        this.expectedAccessTokenAudience = Set.copyOf(tokenKindSettings.expectedAccessTokenAudience());
+        this.expectedIdTokenAudience = Set.copyOf(tokenKindSettings.expectedIdTokenAudience());
+        this.sharedTokenAudienceAllowed = tokenKindSettings.sharedTokenAudienceAllowed();
+        this.accessTokenRequiredClaims = Set.copyOf(tokenKindSettings.accessTokenRequiredClaims());
         this.audienceValidationDisabled = audienceValidationDisabled;
         this.expectedClientId = Set.copyOf(Objects.requireNonNull(expectedClientId, "expectedClientId must not be null (use Set.of() for empty)"));
         this.claimSubOptional = claimSubOptional;
@@ -1193,6 +1585,18 @@ public class IssuerConfig implements LoadingStatusProvider {
         this.algorithmPreferences = Objects.requireNonNull(algorithmPreferences, "algorithmPreferences must not be null");
         this.claimMappers = Map.copyOf(Objects.requireNonNull(claimMappers, "claimMappers must not be null (use Map.of() for empty)"));
         this.jwksLoader = jwksLoader;
+    }
+
+    /**
+     * The settings that tell the kinds of token apart, as the builder hands them to the constructor.
+     *
+     * @param expectedAccessTokenAudience the audience values of an access token, empty for none of its own
+     * @param expectedIdTokenAudience     the audience values of an ID token, empty for none of its own
+     * @param sharedTokenAudienceAllowed  whether one value may be expected of both kinds
+     * @param accessTokenRequiredClaims   the names of the claims an access token must carry
+     */
+    private record TokenKindSettings(Set<String> expectedAccessTokenAudience, Set<String> expectedIdTokenAudience,
+    boolean sharedTokenAudienceAllowed, Set<String> accessTokenRequiredClaims) {
     }
 
 }
