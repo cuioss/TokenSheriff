@@ -236,12 +236,13 @@ concern a gateway only stay in API Sheriff.
 | *The ID token of a login is sent as a bearer token.* A party that holds the ID token of a login, which travels in
   the logout address and says no more than who logged in, sends it to an endpoint of the application that takes bearer
   tokens. The identity provider signs both kinds of token with one key, and Keycloak types both `JWT`.
-| The issuer of the login expects the client id of ID tokens only. An audience list for access tokens that holds the
-  client id fails the start, unless `shared-token-audience-allowed=true` accepts it, which every start logs; see the
-  residual risks.
+| Once the issuer entry of the login names an audience for access tokens, it expects the client id of ID tokens only.
+  A list for access tokens that holds the client id fails the start, unless `shared-token-audience-allowed=true`
+  accepts it, which every start logs; see the residual risks.
 | xref:requirements.adoc#BFF-12[BFF-12], xref:../validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8]
 | `LoginIssuerAudienceDefaultTest`, `LoginIssuerAudienceTest`, `BffTokenKindBootTest`,
-  `BffClientIdAudienceBootTest`, `BffTokenKindSpecIT`
+  `BffClientIdAudienceBootTest`, `BffClientIdAudienceAcceptedBootTest`, `TokenSheriffBffProducerAudienceTest`,
+  `BffTokenKindSpecIT`
 
 | [[T-BFF-MISCONFIG]]T-BFF-MISCONFIG
 | *A misconfiguration weakens the edge silently.* A mistyped key leaves a limit at a value nobody chose,
@@ -255,13 +256,13 @@ concern a gateway only stay in API Sheriff.
 == Residual risks
 
 * *The logout address carries the ID token through the browser.* OpenID Connect RP-Initiated Logout has the relying
-  party send the ID token as `id_token_hint`, and the address is one the browser visits. The token therefore reaches
-  the front end's script, and can stay in the browser's history and in the access log of the identity provider. It
-  opens nothing at the application, which by default accepts no ID token as a credential
-  (xref:#T-BFF-ID-TOKEN[T-BFF-ID-TOKEN]); it discloses its claims, and at
-  the identity provider it can serve as the hint of a further logout. The answer that carries it is `no-store`, and no
-  record of the extension holds it. A deployment that must not disclose it configures no post-logout redirect URI:
-  the logout then answers `204`, and the session at the identity provider stays.
+  party send the ID token as `id_token_hint`, and the address is one the browser visits. The token therefore reaches the
+  front end's script, and can stay in the browser's history and in the access log of the identity provider. It opens
+  nothing at the application, which accepts no ID token as a credential once its issuer entry names the audience of its
+  API (xref:#T-BFF-ID-TOKEN[T-BFF-ID-TOKEN]); it discloses its claims, and at the identity provider it can serve as the
+  hint of a further logout. The answer that carries it is `no-store`, and no record of the extension holds it. A
+  deployment that must not disclose it configures no post-logout redirect URI: the logout then answers `204`, and the
+  session at the identity provider stays.
 * *The audience does not always tell an ID token from an access token.* It does not when
   `shared-token-audience-allowed=true` accepts the client id as an audience of access tokens, when
   `audience-validation-disabled=true` is set in an application that takes bearer tokens as well, which the extension

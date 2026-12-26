@@ -97,8 +97,8 @@ public class LoginIssuerAudienceDefault implements ConfigSourceInterceptor {
     }
 
     /**
-     * @return the client id, if {@code entry} is the entry of the login and names an audience for access
-     *         tokens; {@code null} otherwise
+     * @return the client id, if {@code entry} is the entry of the login, names an audience for access tokens
+     *         and has no list for ID tokens in {@code expected-audience}; {@code null} otherwise
      */
     private static @Nullable String clientIdOfLogin(ConfigSourceInterceptorContext context, String entry) {
         if (!isEnabled(context)) {

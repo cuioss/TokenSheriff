@@ -96,7 +96,7 @@ class LoginIssuerAudienceTest {
     class Refused {
 
         @Test
-        @DisplayName("for expected-audience=my-client,https://api, naming the setting and the two ways out")
+        @DisplayName("for expected-audience=my-client,https://api, naming the setting and the ways out")
         void shouldRefuseClientIdBesideApi() {
             String message = refusal(config(Map.of(EXPECTED_AUDIENCE, CLIENT_ID + "," + API)));
 
@@ -112,8 +112,9 @@ class LoginIssuerAudienceTest {
         void shouldNameSettingOfLoginOnlyApplication() {
             String message = refusal(config(Map.of(EXPECTED_AUDIENCE, CLIENT_ID)));
 
-            assertTrue(message.contains("An application that takes no bearer tokens needs no list: set '"
-                    + JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED.formatted(ENTRY) + "=true'"), message);
+            assertTrue(message.contains("An application that takes no bearer tokens sets '"
+                    + JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED.formatted(ENTRY)
+                    + "=true' in place of the list; one that takes them must not"), message);
         }
 
         @Test

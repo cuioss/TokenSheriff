@@ -172,15 +172,16 @@ tokens of a login, and it accepts the tokens of a configured issuer only:
   (https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0 Section 2]), so an application
   that lists the client id accepts the ID token of a login as a bearer token. The start fails when the list for access
   tokens holds it (see xref:#_when_the_start_fails[When the start fails]). The extension knows this one client only, so
-  keep the ids of other clients of the issuer out of the list as well. Where the audience of your API *is* the
-  client id, `shared-token-audience-allowed=true` accepts it, and every start logs `TokenSheriffBff-112`.
+  keep the ids of other clients of the issuer out of the list as well. It reads the issuer entries of the configuration:
+  a `TokenValidator` bean of your own is not checked. Where the audience of your API *is* the client id,
+  `shared-token-audience-allowed=true` accepts it, and every start logs `TokenSheriffBff-112`.
 * *Require a scope for what the caller may do*, for example `@BearerAuth(requiredScopes = "orders")` on the method or
   its class. The audience already keeps the ID token of a login out. It does not with
   `shared-token-audience-allowed=true`, with the audience check switched off, or when the identity provider puts the
   audience of the API into ID tokens: then require a scope on every endpoint that takes a bearer token, or set one
   rule for the whole issuer: `access-token-required-claims=scope` where only access tokens carry the claim, as in
-  Keycloak, or `expected-token-type=at+jwt` where the identity provider types its access tokens so. A required role or group does
-  not help, because an ID token can carry it too.
+  Keycloak, or `expected-token-type=at+jwt` where the identity provider types its access tokens so. A required role
+  or group does not help, because an ID token can carry it too.
   xref:../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart]
   says which setting fits which identity provider.
 * *Check the audience yourself where the list names several and an endpoint takes only one of them.* `@BearerAuth` does
@@ -803,8 +804,12 @@ xref:#_minimal_working_configuration[Minimal working configuration] says which.
 (`expected-audience` or `expected-access-token-audience`). The access tokens of the login then have to name the audience
 of the API, or every login is refused. When the client id is the audience of your API, accept it with
 `sheriff.token.issuers.<name>.shared-token-audience-allowed=true`. An application that takes no bearer tokens replaces
-the list by `sheriff.token.issuers.<name>.audience-validation-disabled=true`. See
-xref:#_minimal_working_configuration[Minimal working configuration].
+the list by `sheriff.token.issuers.<name>.audience-validation-disabled=true`; one that takes them must not, because no
+audience is checked then. See xref:#_minimal_working_configuration[Minimal working configuration].
+
+|`The audience […] of issuer '…' is expected of access tokens (…) and of ID tokens (…) alike …`
+|`expected-access-token-audience` and `expected-audience` or `expected-id-token-audience` share a value. Keep the
+audience of your API in the list for access tokens only.
 
 |`No issuer configurations found in properties` or `No enabled issuer configurations found`
 |There is no issuer entry, or none with `enabled=true`. This one does *not* stop the start, since an application may

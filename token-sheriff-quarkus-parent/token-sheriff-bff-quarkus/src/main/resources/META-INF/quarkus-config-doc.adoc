@@ -56,7 +56,7 @@ fails. `expected-client-id` refuses a token without `azp`: leave it out when the
 tokens. The audience of the ID token is checked against `sheriff.client.client-id` in any case.
 
 An application that also accepts bearer tokens sets `expected-audience` to the audience of its API alone. The extension
-changes one default for it, and refuses one configuration. Both concern the enabled entries whose `issuer-identifier` is
+changes one default for it, and refuses one configuration. Both concern the entries whose `issuer-identifier` is
 `sheriff.client.issuer`:
 
 [cols="2,3", options="header"]

@@ -34,7 +34,7 @@ Properties under `sheriff.token.issuers.<name>.*` — one block per issuer.
 |`issuer-identifier` |String |— |Required for every enabled issuer (default and recommended form, also with `well-known-url`). Matched against the `iss` claim and checked against the discovery document's `issuer`.
 |`expected-audience` |String (csv) |— |Expected `aud` claim values of every kind of token that has no list of its own. For a resource server this is the identifier of the API, not a client id
 |`expected-access-token-audience` |String (csv) |— |Expected `aud` claim values of access tokens. When set, access tokens are checked against it only, not against `expected-audience`
-|`expected-id-token-audience` |String (csv) |— |Expected `aud` claim values of ID tokens, the client id. When set, ID tokens are checked against it only, not against `expected-audience`
+|`expected-id-token-audience` |String (csv) |— |Expected `aud` claim values of ID tokens, the client id. When set, ID tokens are checked against it only, not against `expected-audience`. The BFF extension sets it for the issuer of its login
 |`shared-token-audience-allowed` |boolean |`false` |Accept an audience value that access tokens and ID tokens are both checked against. Without it such an issuer fails the start, once a list per kind is set. Logged at WARN (`TokenSheriff-174`) at start
 |`access-token-required-claims` |String (csv) |— (none) |Claims an access token must carry, such as `scope`. An access token without one is refused (`ACCESS_TOKEN_REQUIRED_CLAIM_MISSING`, WARN `TokenSheriff-175`). ID tokens are not compared with it
 |`expected-client-id` |String (csv) |— |Expected `azp` claim values. When set, a token without `azp` is refused, also when its `client_id` matches

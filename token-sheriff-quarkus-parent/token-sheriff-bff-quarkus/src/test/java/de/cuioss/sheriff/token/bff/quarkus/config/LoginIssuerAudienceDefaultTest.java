@@ -38,6 +38,8 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The ID-token audience the extension gives the issuer entry of the login ({@code BFF-12}): the client id, where
@@ -165,6 +167,19 @@ class LoginIssuerAudienceDefaultTest {
                     () -> assertEquals(Set.of(CLIENT_ID, "mobile-client"),
                             issuer.getEffectiveAudience(TokenType.ID_TOKEN)),
                     () -> assertEquals(Set.of(API), issuer.getEffectiveAudience(TokenType.ACCESS_TOKEN)));
+        }
+
+        @Test
+        @DisplayName("also when that list and the list of access tokens share a value, which fails the start")
+        void shouldLeaveSharedValueToValidation() {
+            Config config = config(Map.of(EXPECTED_AUDIENCE, CLIENT_ID + "," + API, ACCESS_TOKEN_AUDIENCE, API,
+                    JwtPropertyKeys.ISSUERS.JWKS_CONTENT.formatted(ENTRY), "{\"keys\":[]}"));
+            IssuerConfigResolver resolver = new IssuerConfigResolver(config, RetryConfig.defaults(), null, null);
+
+            IllegalArgumentException refusal = assertThrows(IllegalArgumentException.class,
+                    resolver::resolveIssuerConfigs);
+
+            assertTrue(refusal.getMessage().contains("The audience [" + API + "] of issuer"), refusal.getMessage());
         }
 
         @Test

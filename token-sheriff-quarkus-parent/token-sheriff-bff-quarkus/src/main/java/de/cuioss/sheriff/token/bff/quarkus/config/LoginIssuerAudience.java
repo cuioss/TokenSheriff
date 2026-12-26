@@ -36,8 +36,8 @@ import java.util.Optional;
  * {@code audience-validation-disabled} says: that key lets an entry go without a list, and a list that is set
  * is checked all the same.
  * <p>
- * The entries read are the enabled ones whose {@code issuer-identifier} is {@code sheriff.client.issuer}, the
- * same entries {@link LoginIssuerAudienceDefault} answers for.
+ * The entries read are the enabled ones whose {@code issuer-identifier} is {@code sheriff.client.issuer}.
+ * {@link LoginIssuerAudienceDefault} gives the same entries their ID-token audience.
  *
  * @since 1.0
  */
@@ -52,7 +52,7 @@ class LoginIssuerAudience {
      * @return the names of the entries whose list holds the client id and that accept it with
      *         {@code shared-token-audience-allowed=true}; empty when no list holds it
      * @throws IllegalStateException if a list holds the client id and the entry does not accept it; the
-     *                               message names the key of the list and the two ways out
+     *                               message names the key of the list and the ways out
      */
     static List<String> entriesAcceptingClientId(Config config, ClientConfiguration client) {
         Optional<String> issuer = Optional.of(client.getIssuer());
@@ -95,7 +95,9 @@ class LoginIssuerAudience {
                 + " every endpoint that takes a bearer token would accept it. Remove the client id from the list:"
                 + " the BFF extension checks the ID token of a login against the client by itself, and the list"
                 + " names the audience of your API alone. If the audience of your API is the client id, accept it"
-                + " with '" + switchKey + "=true'. An application that takes no bearer tokens needs no list: set '"
-                + JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED.formatted(entry) + "=true' in its place.");
+                + " with '" + switchKey + "=true'. An application that takes no bearer tokens sets '"
+                + JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED.formatted(entry) + "=true' in place of the list;"
+                + " one that takes them must not, because the ID token of a login then passes without an audience"
+                + " check.");
     }
 }

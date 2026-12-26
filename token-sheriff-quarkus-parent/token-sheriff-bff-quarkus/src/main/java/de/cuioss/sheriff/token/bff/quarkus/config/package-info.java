@@ -26,7 +26,10 @@
  * that is set while the extension is switched off fails the start, like every other key whose feature is
  * absent.
  * <p>
- * All keys are prefixed with {@code sheriff.bff}.
+ * All keys are prefixed with {@code sheriff.bff}. Two classes concern the issuer entry of the login, which the
+ * validation extension reads ({@code BFF-12}):
+ * {@link de.cuioss.sheriff.token.bff.quarkus.config.LoginIssuerAudienceDefault} gives it its ID-token
+ * audience, and {@code LoginIssuerAudience} refuses the client id as an audience of access tokens.
  *
  * @since 1.0
  */

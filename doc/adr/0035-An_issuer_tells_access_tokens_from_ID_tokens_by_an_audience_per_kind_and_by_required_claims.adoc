@@ -74,8 +74,8 @@ of such a configuration is logged at WARN.
 
 The general list alone stays a valid configuration. It applies to both kinds by definition, so there is nothing to
 compare, and an issuer that sets neither new list behaves as before. The BFF extension knows the client id, so for the
-issuer of its login it sets the list for ID tokens itself and refuses the client id in the audiences of access tokens
-(xref:../bff/requirements.adoc#BFF-12[BFF-12]).
+issuer of its login it sets the list for ID tokens and refuses the client id in the audiences of access tokens, unless
+the integrator decides otherwise (xref:../bff/requirements.adoc#BFF-12[BFF-12]).
 
 Every kind needs an expected audience. A configuration that sets the list of one kind and leaves the other kind
 without any is refused when it is built, unless audience validation is disabled for the issuer.
