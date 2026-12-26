@@ -164,9 +164,9 @@ although every step succeeded, and the command after it is then not run: read th
   test doubles, can lie in another package, and tests green in their own package have failed there, which cost three
   more runs. When a green log shows no count, read it in `<module>/target/surefire-reports/`.
 - The exit code of a build call is no result. A call whose output goes through a filter (`| grep …`) ends with the
-  exit code of the filter, and the note of the harness on a background command then reads "exit code 0" for a build that
-  was killed or that Maven ended with `BUILD FAILURE`: both were seen in one run. The result is `status`, or `job_status`
-  for a routed build, and the lines `BUILD SUCCESS` and `Tests run:` at the end of the log.
+  exit code of the filter, and the note of the harness on a background command then reads "exit code 0" for a build
+  that was killed or that Maven ended with `BUILD FAILURE`: both were seen in one run. The result is `status`, or
+  `job_status` for a routed build, and the lines `BUILD SUCCESS` and `Tests run:` at the end of the log.
 - Read `job_status`, `errors` and `log_file` of every result. The answer of `build_server wait` holds no test count: it is
   at the end of the log `log_file` names. There, `status: success` says only that the wait worked: the result of the
   build is `job_status`. Wait for a build by its job id and take the log from its own answer, not the newest log of the
