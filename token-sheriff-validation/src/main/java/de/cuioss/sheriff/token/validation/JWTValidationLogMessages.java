@@ -557,6 +557,38 @@ public final class JWTValidationLogMessages {
                 .template("Unknown-kid JWKS refresh for issuer %s discarded, the installed keys stay in place: %s")
                 .build();
 
+        /**
+         * An issuer configuration accepts one audience value for access tokens and for ID tokens alike,
+         * by its {@code sharedTokenAudienceAllowed} switch. Logged once when the configuration is built,
+         * with the values both kinds accept.
+         */
+        public static final LogRecord SHARED_TOKEN_AUDIENCE_ALLOWED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(174)
+                .template("IssuerConfig for issuer '%s' has sharedTokenAudienceAllowed=true: an audience value expected of access tokens and of ID tokens alike is accepted, so the audience does not tell the two kinds apart. Shared values: %s")
+                .build();
+
+        /**
+         * An access token lacks a claim the issuer's {@code accessTokenRequiredClaims} names. The
+         * token is refused.
+         */
+        public static final LogRecord ACCESS_TOKEN_REQUIRED_CLAIM_MISSING = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(175)
+                .template("Access token is missing the claim(s) %s required by accessTokenRequiredClaims")
+                .build();
+
+        /**
+         * An issuer configuration sets {@code audienceValidationDisabled} and expects an audience of
+         * one kind of token only, so the audience of the other kind is not checked. Logged once when
+         * the configuration is built.
+         */
+        public static final LogRecord AUDIENCE_OF_KIND_NOT_CHECKED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(176)
+                .template("IssuerConfig for issuer '%s' has audienceValidationDisabled=true and expects no audience of %s: their audience is not checked, although %s is set for the other kind")
+                .build();
+
     }
 
 }

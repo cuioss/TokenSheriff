@@ -69,8 +69,13 @@ renderer), `InboundErrorNormalizerTest`
 `IssuerConfigCachePerformanceTest`, `IssuerConfigCacheRecoveryTest`,
 `IssuerConfigCacheSynchronizationTest`, `IssuerConfigCacheTest`,
 `IssuerConfigClaimSubOptionalTest`, `IssuerConfigDiscoveryIssuerTest`, `IssuerConfigTest`,
+`IssuerConfigTokenKindTest` (the audience per kind and the required claims at build time, `VALIDATION-8.8` and
+`VALIDATION-8.9`),
 `JWTValidationLogMessagesIdentifierTest`, `OAuth2JWTBestPracticesComplianceTest`, `OpenIDConnectComplianceTest`,
-`RFC7519JWTComplianceTest`, `TokenKindHeaderLayerTest`, `TokenKindMatrixTest` (every kind of token against
+`RFC7519JWTComplianceTest`, `TokenKindAudienceMatrixTest` (every kind of token against both entry points for an
+issuer with an audience per kind and for one with a required claim, `VALIDATION-8.8` and `VALIDATION-8.9`),
+`TokenKindAudienceRulesTest` (the audience rules per kind and the required claims through `TokenValidator`),
+`TokenKindHeaderLayerTest`, `TokenKindMatrixTest` (every kind of token against
 `createAccessToken` and `createIdToken`, `VALIDATION-8.6`), `TokenKindSpellingTest`, `TokenTypeTest`,
 `TokenValidatorConcurrencyTest`,
 `TokenValidatorIssuerStatusTest`, `TokenValidatorJweTest`, `TokenValidatorMetricsTest`,
@@ -154,7 +159,8 @@ renderer), `InboundErrorNormalizerTest`
 `TokenBuilderExplicitNullTest`, `TokenBuilderTest`
 
 |`validation.pipeline.validator`
-|`AudienceValidatorTest`, `AuthorizedPartyValidatorTest`, `ExpirationValidatorTest`,
+|`AccessTokenRequiredClaimsValidatorTest` (`VALIDATION-8.9`), `AudienceValidatorTest`,
+`AuthorizedPartyValidatorTest`, `ExpirationValidatorTest`,
 `MandatoryClaimsValidatorTest`, `TokenClaimValidatorEdgeCaseTest`, `TokenClaimValidatorTest`,
 `TokenHeaderValidatorTest`, `TokenHeaderValidatorTokenKindTest`, `TokenSignatureValidatorAlgorithmTest`,
 `TokenSignatureValidatorES256FormatTest`, `TokenSignatureValidatorEdgeCasesTest`,
@@ -543,6 +549,7 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 `IssuerConfigResolverJwksLoaderOptInTest`,
 `IssuerConfigResolverJwksLoaderOrphanedTest`, `IssuerConfigResolverMaxStalenessTest`,
 `IssuerConfigResolverOrphanedDpopTest`, `IssuerConfigResolverTest`,
+`IssuerConfigResolverTokenKindTest` (the properties of `VALIDATION-8.8` and `VALIDATION-8.9`),
 `JwtPropertyKeysDerivationGuardTest`, `JwtPropertyKeysTest`, `ParserConfigResolverTest`,
 `RetryStrategyConfigResolverTest`
 
@@ -621,6 +628,7 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 `JwksParserConfigBootTest` (boots `ParserConfig` of token-sheriff-validation, `commons.transport` row:
 a Quarkus boot test must live in the deployment module while the code it boots is in
 token-sheriff-validation), `TokenSheriffDevUIIntegrationTest`,
+`SharedTokenAudienceStartupTest` (an audience value expected of both kinds fails the start, `VALIDATION-8.8`),
 `TokenSheriffIntegrationTest`, `TokenSheriffProcessorBuildStepTest`, `TokenSheriffProcessorTest`,
 `TokenValidatorEagerStartupTest`; the extension as a whole is booted by
 `TokenSheriffExtensionTest` (test package `quarkus.test`)
@@ -915,7 +923,8 @@ application and identity provider. Package prefix: `de.cuioss.sheriff.token.inte
 |`BearerAuthSpecIT` (`bearer`)
 
 |Token validation, discovery retry and unknown-`kid` refresh
-|`TokenValidationSpecIT`, `UnknownKidRefreshSpecIT`, `WellKnownRetryConfigSpecIT` (`token`)
+|`TokenKindAudienceSpecIT` (an issuer with an audience per kind of token against Keycloak, `VALIDATION-8.8`),
+`TokenValidationSpecIT`, `UnknownKidRefreshSpecIT`, `WellKnownRetryConfigSpecIT` (`token`)
 
 |DPoP and JWE on the validation side
 |`DpopSpecIT`, `JweDecryptionSpecIT` (`security`)

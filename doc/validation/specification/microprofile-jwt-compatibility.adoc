@@ -179,7 +179,7 @@ The following capabilities have no equivalent in MP-JWT 2.1:
 
 |`mp.jwt.verify.audiences`
 |`sheriff.token.issuers.<name>.expected-audience`
-|Per-issuer in Token-Sheriff
+|Per-issuer in Token-Sheriff. A list per kind of token is available as well: `expected-access-token-audience` and `expected-id-token-audience` (see xref:../requirements.adoc#VALIDATION-8.8[VALIDATION-8.8])
 
 |`mp.jwt.verify.publickey.location`
 |`sheriff.token.issuers.<name>.jwks.http.well-known-url`

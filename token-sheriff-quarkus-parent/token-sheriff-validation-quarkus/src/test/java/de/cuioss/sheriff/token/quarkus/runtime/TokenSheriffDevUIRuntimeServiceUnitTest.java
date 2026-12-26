@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.dpop.DpopConfig;
+import de.cuioss.sheriff.token.validation.test.InMemoryJWKSFactory;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.ClaimControlParameter;
 import org.junit.jupiter.api.BeforeEach;
@@ -161,6 +162,33 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
         assertNull(disabledDetail.get("jwksUri"), "disabled issuer has no JWKS source");
         assertNull(disabledDetail.get("audience"), "disabled issuer has no audience");
         assertEquals(true, disabledDetail.get("dpopEnabled"));
+        assertEquals(enabledDetail.get("audience"), enabledDetail.get("accessTokenAudience"),
+                "an access token falls back to the general audience");
+        assertEquals(enabledDetail.get("audience"), enabledDetail.get("idTokenAudience"),
+                "an ID token falls back to the general audience");
+    }
+
+    @Test
+    @DisplayName("getConfiguration exposes the audience per kind of token")
+    void configurationExposesAudiencePerKind() {
+        IssuerConfig perKind = IssuerConfig.builder()
+                .issuerIdentifier("https://per-kind-issuer.example.com")
+                .jwksContent(InMemoryJWKSFactory.createDefaultJwks())
+                .expectedAccessTokenAudience("https://api.per-kind.example.com")
+                .expectedIdTokenAudience("per-kind-client")
+                .build();
+        var perKindService = new TokenSheriffDevUIRuntimeService(new ObservedValidatorResolver(
+                ObservedValidatorResolver.Outcome.PROPERTY_CONFIGURED, tokenValidator,
+                List.of(perKind), ParserConfig.builder().build()));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> issuers = (Map<String, Object>) perKindService.getConfiguration().get("issuers");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> detail = (Map<String, Object>) issuers.get(perKind.getIssuerIdentifier());
+
+        assertEquals("https://api.per-kind.example.com", detail.get("accessTokenAudience"));
+        assertEquals("per-kind-client", detail.get("idTokenAudience"));
+        assertNull(detail.get("audience"), "expectedAudience is not set");
     }
 
     @Test

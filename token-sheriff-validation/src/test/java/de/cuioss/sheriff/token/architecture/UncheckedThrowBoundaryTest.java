@@ -153,8 +153,18 @@ class UncheckedThrowBoundaryTest {
                     CONSTRUCTION_TIME),
             Map.entry("de.cuioss.sheriff.token.commons.transport.WellKnownConfig$WellKnownConfigBuilder#build",
                     CONSTRUCTION_TIME),
-            Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#build",
-                    CONSTRUCTION_TIME),
+            Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder"
+                    + "#validateAudienceConfiguration",
+                    CONSTRUCTION_TIME + " (called only from IssuerConfigBuilder.build)"),
+            Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#requireNoBlankValue",
+                    CONSTRUCTION_TIME + " (called only from IssuerConfigBuilder.validateAudienceConfiguration)"),
+            Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#requireListOfEveryKind",
+                    CONSTRUCTION_TIME + " (called only from IssuerConfigBuilder.validateAudienceConfiguration)"),
+            Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#kindWithoutAudience",
+                    CONSTRUCTION_TIME + " (called only from IssuerConfigBuilder.requireListOfEveryKind)"),
+            Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder"
+                    + "#validateAccessTokenRequiredClaims",
+                    CONSTRUCTION_TIME + " (called only from IssuerConfigBuilder.build)"),
             Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#validateConfiguration",
                     CONSTRUCTION_TIME),
             Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#propagateIssuerIdentifier",
@@ -345,8 +355,8 @@ class UncheckedThrowBoundaryTest {
                         + " getConstructorCallsFromSelf no longer reports these calls — not that the tree"
                         + " is clean.");
         assertTrue(sitesByCodeUnit.containsKey(
-                        "de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#build"),
-                "the detector did not find the known unchecked throws in IssuerConfigBuilder.build()."
+                        "de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#validateConfiguration"),
+                "the detector did not find the known unchecked throws in IssuerConfigBuilder.validateConfiguration()."
                         + " That is this test's positive control: if the detector cannot see a site it is"
                         + " pointed straight at, its silence about the request path proves nothing.");
     }

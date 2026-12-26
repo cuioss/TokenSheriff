@@ -294,6 +294,7 @@ xref:#_single_public_authority[]):
 | `integration` | `https://localhost:1443/realms/integration` | `https://keycloak:8443` (direct JWKS URL)
 | `client-engine` | `https://localhost:1443/realms/client-engine` | — (used by the test JVM only)
 | `single-use-refresh` | `https://localhost:1443/realms/single-use-refresh` | — (used by the test JVM only)
+| `token-kinds` | `https://localhost:1443/realms/token-kinds` | `https://keycloak:8443` (direct JWKS URL)
 |===
 
 ==== Benchmark Realm (Direct JWKS)
@@ -358,7 +359,18 @@ Both settings are realm-scoped in Keycloak, which is why this is a realm of its 
 client in `client-engine`: enabling them there would change the posture every other client-engine spec
 relies on — notably `RefreshErrorPathSpecIT`, which records the opposite, permissive property.
 
-All four realms are automatically imported into Keycloak during container startup via the `docker-compose.yml` configuration.
+==== Token-Kinds Realm (An Audience per Kind of Token)
+
+* **Realm**: `token-kinds`
+* **Client**: `token-kind-client` / `token-kind-secret` (confidential client)
+* **User**: `integration-user` / `integration-password`
+* **Configuration**: the audience mapper `api-audience` adds `https://api.token-kinds.example` to the access token only; the ID token carries the client id
+* **Purpose**: Serves `TokenKindAudienceSpecIT`. The application issuer `token-kinds` sets `expected-access-token-audience` and `expected-id-token-audience`, so the ID token of a login is refused as a bearer token and the access token is refused as an ID token
+
+It is a realm of its own because the other issuers of the application run with `audience-validation-disabled=true`,
+and their specs rely on that.
+
+All five realms are automatically imported into Keycloak during container startup via the `docker-compose.yml` configuration.
 
 [#_single_public_authority]
 === One Public Keycloak Authority

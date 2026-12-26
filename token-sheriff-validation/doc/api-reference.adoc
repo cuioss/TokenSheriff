@@ -127,6 +127,13 @@ public class IssuerConfig implements LoadingStatusProvider {
         public IssuerConfigBuilder jwksLoader(JwksLoader loader);
         public IssuerConfigBuilder expectedAudience(String audience);
         public IssuerConfigBuilder expectedAudience(Set<String> audience);
+        public IssuerConfigBuilder expectedAccessTokenAudience(String audience);
+        public IssuerConfigBuilder expectedAccessTokenAudience(Set<String> audience);
+        public IssuerConfigBuilder expectedIdTokenAudience(String audience);
+        public IssuerConfigBuilder expectedIdTokenAudience(Set<String> audience);
+        public IssuerConfigBuilder sharedTokenAudienceAllowed(boolean allowed);
+        public IssuerConfigBuilder accessTokenRequiredClaim(String claimName);
+        public IssuerConfigBuilder accessTokenRequiredClaims(Set<String> claimNames);
         public IssuerConfigBuilder expectedClientId(String clientId);
         public IssuerConfigBuilder expectedClientId(Set<String> clientId);
         public IssuerConfigBuilder claimSubOptional(boolean optional);

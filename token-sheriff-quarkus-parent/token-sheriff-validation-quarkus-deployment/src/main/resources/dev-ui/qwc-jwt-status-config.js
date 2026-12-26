@@ -454,6 +454,20 @@ export class QwcJwtStatusConfig extends LitElement {
                           </div>
 
                           <div class="detail-item">
+                            <div class="detail-label">Access Token Audience</div>
+                            <div class="detail-value ${this._formatValue(configIssuer.accessTokenAudience).className}">
+                              ${this._formatValue(configIssuer.accessTokenAudience).text}
+                            </div>
+                          </div>
+
+                          <div class="detail-item">
+                            <div class="detail-label">ID Token Audience</div>
+                            <div class="detail-value ${this._formatValue(configIssuer.idTokenAudience).className}">
+                              ${this._formatValue(configIssuer.idTokenAudience).text}
+                            </div>
+                          </div>
+
+                          <div class="detail-item">
                             <div class="detail-label">Public Key Location</div>
                             <div class="detail-value ${this._formatValue(configIssuer.publicKeyLocation).className}">
                               ${this._formatValue(configIssuer.publicKeyLocation).text}
