@@ -102,6 +102,12 @@ public class TestRealm {
     private static final String SINGLE_USE_CLIENT_ID = "single-use-client";
     private static final String SINGLE_USE_CLIENT_SECRET = "single-use-secret";
 
+    // Token-kinds realm constants — a realm of its own because its client maps an API audience into
+    // the access token, so that access tokens and ID tokens carry different audiences.
+    private static final String TOKEN_KINDS_REALM_ID = "token-kinds";
+    private static final String TOKEN_KINDS_CLIENT_ID = "token-kind-client";
+    private static final String TOKEN_KINDS_CLIENT_SECRET = "token-kind-secret";
+
     // Benchmark realm constants
     private static final String BENCHMARK_REALM_ID = "benchmark";
     private static final String BENCHMARK_CLIENT_ID = "benchmark-client";
@@ -341,6 +347,22 @@ public class TestRealm {
                 SINGLE_USE_REALM_ID, SINGLE_USE_CLIENT_ID, SINGLE_USE_CLIENT_SECRET,
                 INTEGRATION_USERNAME, INTEGRATION_PASSWORD,
                 KEYCLOAK_BASE_URL, TOKEN_ENDPOINT_TEMPLATE.formatted(SINGLE_USE_REALM_ID),
+                "Keycloak", KEYCLOAK_CAPABILITIES);
+    }
+
+    /**
+     * Realm whose access tokens and ID tokens carry different audiences: the client
+     * {@code token-kind-client} maps {@code https://api.token-kinds.example} into the access token,
+     * and the ID token carries the client id, as OpenID Connect Core requires.
+     * <p>
+     * The application validates its tokens through the issuer {@code token-kinds}, which expects one
+     * audience of access tokens and another of ID tokens.
+     */
+    public static TestRealm createTokenKindsRealm() {
+        return new TestRealm(
+                TOKEN_KINDS_REALM_ID, TOKEN_KINDS_CLIENT_ID, TOKEN_KINDS_CLIENT_SECRET,
+                INTEGRATION_USERNAME, INTEGRATION_PASSWORD,
+                KEYCLOAK_BASE_URL, TOKEN_ENDPOINT_TEMPLATE.formatted(TOKEN_KINDS_REALM_ID),
                 "Keycloak", KEYCLOAK_CAPABILITIES);
     }
 
