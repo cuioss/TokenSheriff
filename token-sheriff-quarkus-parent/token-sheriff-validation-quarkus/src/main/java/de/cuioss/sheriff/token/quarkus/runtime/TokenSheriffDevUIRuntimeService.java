@@ -165,8 +165,9 @@ public class TokenSheriffDevUIRuntimeService {
             Map<String, Object> issuerDetail = new HashMap<>();
             issuerDetail.put("issuerUri", identifier);
             issuerDetail.put("jwksUri", ic.getJwksLoader() != null ? "configured" : null);
-            issuerDetail.put("audience", ic.getExpectedAudience().isEmpty() ? null
-                    : String.join(", ", ic.getExpectedAudience()));
+            putJoined(issuerDetail, "audience", ic.getExpectedAudience());
+            putJoined(issuerDetail, "accessTokenAudience", ic.getExpectedAccessTokenAudience());
+            putJoined(issuerDetail, "idTokenAudience", ic.getExpectedIdTokenAudience());
             issuerDetail.put("clockSkewSeconds", ic.getClockSkewSeconds());
             issuerDetail.put("expectedTokenType", ic.getExpectedTokenType());
             issuerDetail.put("claimSubOptional", ic.isClaimSubOptional());
@@ -176,6 +177,14 @@ public class TokenSheriffDevUIRuntimeService {
         configMap.put("issuers", issuersMap);
 
         return configMap;
+    }
+
+    /**
+     * Puts the values into the detail map as one comma-separated text, or {@code null} for an empty set,
+     * which the Dev UI shows as not configured.
+     */
+    private static void putJoined(Map<String, Object> detail, String key, Set<String> values) {
+        detail.put(key, values.isEmpty() ? null : String.join(", ", values));
     }
 
     /**
