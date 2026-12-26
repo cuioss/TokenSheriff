@@ -65,13 +65,15 @@ changes one default for it, and refuses one configuration. Both concern the entr
 
 |`expected-id-token-audience`
 |Defaults to `sheriff.client.client-id` when the entry names an audience for access tokens. A value of your own wins, and
-so does an `expected-audience` that names the client id beside an `expected-access-token-audience`.
+so does an `expected-audience` that names the client id beside an `expected-access-token-audience`. The value holds for
+every ID token of the issuer: an application that validates ID tokens of other clients itself names all their client ids
+here.
 
 |`expected-access-token-audience`, else `expected-audience`
 |Must not hold `sheriff.client.client-id`, or the start fails: the ID token of a login would pass as a bearer token.
 
 |`shared-token-audience-allowed`
-|With `true` the client id is accepted there, and every start logs `TokenSheriffBff-112`.
+|With `true` the client id is accepted there. Every start with a list that holds it then logs `TokenSheriffBff-112`.
 |===
 
 What the identity provider has to issue, and when an endpoint still has to require a scope, is in the

@@ -165,9 +165,10 @@ tokens of a login, and it accepts the tokens of a configured issuer only:
   token that was issued for another API, and the ID token of a login as well. Set
   `expected-audience=https://api.example.com` in place of `audience-validation-disabled=true`, and leave the client id
   out. The extension expects the client id in the ID token of a login by itself: it sets `expected-id-token-audience`
-  of the entry whose `issuer-identifier` is `sheriff.client.issuer`, unless you set it. The login checks its access
-  token too, so have the identity provider put the audience of the API into the access tokens of this client, in
-  Keycloak with an audience mapper that is switched on for access tokens only. Without it every login is refused.
+  of the entry whose `issuer-identifier` is `sheriff.client.issuer`, unless you set it. Set it, with all client ids, when
+  your application validates ID tokens of other clients of this issuer itself. The login checks its access token too, so
+  have the identity provider put the audience of the API into the access tokens of this client, in Keycloak with an
+  audience mapper that is switched on for access tokens only. Without it every login is refused.
 * *No client id is an audience of your API.* An ID token names the client as its audience
   (https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0 Section 2]), so an application
   that lists the client id accepts the ID token of a login as a bearer token. The start fails when the list for access
