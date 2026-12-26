@@ -12,11 +12,13 @@ How the keys are used is shown in the
 xref:../../../../../../doc/bff/integrator-guide.adoc[BFF Integrator's Guide].
 
 The extension reads its keys through MicroProfile Config, as the client extension does, and checks them
-when the application starts. Three mistakes fail the start, each naming the key:
+when the application starts. Four mistakes fail the start, each naming the key:
 
 * a key under `sheriff.bff.` that this reference does not list;
 * a key of a feature that is not switched on, and any key while `sheriff.bff.enabled` is not `true`;
-* a value outside its range or of the wrong type.
+* a value outside its range or of the wrong type;
+* the client id of `sheriff.client.client-id` in the audiences the issuer of the login expects of access tokens
+  (xref:#_minimal_configuration[below]).
 
 A duration is an ISO-8601 value such as `PT5M`. A list is comma-separated, or written element by element
 with an index (`sheriff.bff.csrf.trusted-origins[0]`).
@@ -52,10 +54,26 @@ which checks the tokens of a login. Without an enabled issuer the application st
 enabled issuer needs an audience decision, `expected-audience` or `audience-validation-disabled=true`, or the start
 fails. `expected-client-id` refuses a token without `azp`: leave it out when the identity provider sends none in its ID
 tokens. The audience of the ID token is checked against `sheriff.client.client-id` in any case.
-An application that also accepts bearer tokens sets `expected-audience` to the client id and the audience of its API,
-because the setting applies to the ID token as well. A token for the client alone, the ID token of a login included,
-then passes the check of a bearer token too. So each endpoint that takes bearer tokens has to require a scope, and to
-check the audience itself where a token has to name the API: see the
+
+An application that also accepts bearer tokens sets `expected-audience` to the audience of its API alone. The extension
+changes one default for it, and refuses one configuration. Both concern the enabled entries whose `issuer-identifier` is
+`sheriff.client.issuer`:
+
+[cols="2,3", options="header"]
+|===
+|Property of `sheriff.token.issuers.<name>.` |With this extension
+
+|`expected-id-token-audience`
+|Defaults to `sheriff.client.client-id` when the entry names an audience for access tokens. A value of your own wins.
+
+|`expected-access-token-audience`, else `expected-audience`
+|Must not hold `sheriff.client.client-id`, or the start fails: the ID token of a login would pass as a bearer token.
+
+|`shared-token-audience-allowed`
+|With `true` the client id is accepted there, and every start logs `TokenSheriffBff-112`.
+|===
+
+What the identity provider has to issue, and when an endpoint still has to require a scope, is in the
 xref:../../../../../../doc/bff/integrator-guide.adoc#_minimal_working_configuration[guide].
 
 == Extension and Endpoints

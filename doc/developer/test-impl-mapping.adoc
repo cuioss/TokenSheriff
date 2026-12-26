@@ -739,7 +739,10 @@ authentication handed back while the extension is off; `BFF-5`, `BFF-8`)
 `BffConfigReferenceTest` (the configuration reference against the known keys), `BffConfigMapperRequestSideTest` (the `openid` scope, the trusted origins, the token switch, and that no
 key disables the check; `BFF-3`, `BFF-4`),
 `BffRuntimeConfigTest` (the key sets against the key constants the class declares, read from the class;
-the indexed spelling of a list key and of a single-valued key)
+the indexed spelling of a list key and of a single-valued key),
+`LoginIssuerAudienceDefaultTest` (the client id as the ID-token audience of the login's issuer, when it applies and
+when a value of the integrator wins; `BFF-12`), `LoginIssuerAudienceTest` (the client id refused as an audience of
+access tokens, and accepted with the switch; `BFF-12`)
 |===
 
 Fixtures that are not test classes: `BffFixture`, the endpoints over the real session and pending-login
@@ -794,7 +797,10 @@ above the endpoint's own limit is refused; `BFF-7`), `BffRestEasyClassicChalleng
 while the extension is off; `BFF-8`), `BffHookReplacementBootTest` (an application's `ReturnAddressPolicy` and
 `StepUpRequirement` take the place of the extension's; `BFF-6`), `BffPrivateKeyJwtRefreshBootTest` (a refresh
 with `private_key_jwt`; `BFF-10`), `BffTrustedProxyBootTest` and `BffUntrustedProxyBootTest` (the warning about
-a forwarding header follows what the server did with it; `BFF-8`)
+a forwarding header follows what the server did with it; `BFF-8`), `BffTokenKindBootTest` (a login with the audience of
+the API alone, its ID token refused and its access token accepted as a bearer token; `BFF-12`),
+`BffClientIdAudienceBootTest` and `BffClientIdAudienceAcceptedBootTest` (the client id in the audiences of access
+tokens fails the start, and with the switch starts with a warning; `BFF-12`)
 |===
 
 Fixtures that are not test classes: `BffBootSupport`, the application the boot tests share and the
@@ -983,7 +989,8 @@ token refused on a later refresh, the redirect answered with a `302` carrying th
 
 |BFF extension
 |`BffLoginSpecIT`, `BffPendingLoginCapacitySpecIT`, `BffLogoutSpecIT`, `BffBackChannelLogoutSpecIT`,
-`BffCsrfSpecIT`, `BffSessionInfoSpecIT`, `BffTokenRefreshSpecIT`, `BffStepUpSpecIT` (a new authentication within the
+`BffCsrfSpecIT`, `BffSessionInfoSpecIT`, `BffTokenRefreshSpecIT`, `BffTokenKindSpecIT` (the ID token of a login refused
+as a bearer token, its access token accepted; `BFF-12`), `BffStepUpSpecIT` (a new authentication within the
 limit the application sets, which a request cannot lower) and `BffStepUpLevelSpecIT` (a stronger authentication
 context) (`bff`)
 |===
