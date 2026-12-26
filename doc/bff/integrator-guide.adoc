@@ -808,8 +808,8 @@ the list by `sheriff.token.issuers.<name>.audience-validation-disabled=true`; on
 audience is checked then. See xref:#_minimal_working_configuration[Minimal working configuration].
 
 |`The audience […] of issuer '…' is expected of access tokens (…) and of ID tokens (…) alike …`
-|`expected-access-token-audience` and `expected-audience` or `expected-id-token-audience` share a value. Keep the
-audience of your API in the list for access tokens only.
+|The list for access tokens and the list for ID tokens share a value; `expected-audience` stands for a list that is not
+set. Keep the audience of your API in the list for access tokens only.
 
 |`No issuer configurations found in properties` or `No enabled issuer configurations found`
 |There is no issuer entry, or none with `enabled=true`. This one does *not* stop the start, since an application may

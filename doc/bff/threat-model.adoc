@@ -259,10 +259,10 @@ concern a gateway only stay in API Sheriff.
   party send the ID token as `id_token_hint`, and the address is one the browser visits. The token therefore reaches the
   front end's script, and can stay in the browser's history and in the access log of the identity provider. It opens
   nothing at the application, which accepts no ID token as a credential once its issuer entry names the audience of its
-  API (xref:#T-BFF-ID-TOKEN[T-BFF-ID-TOKEN]); it discloses its claims, and at the identity provider it can serve as the
-  hint of a further logout. The answer that carries it is `no-store`, and no record of the extension holds it. A
-  deployment that must not disclose it configures no post-logout redirect URI: the logout then answers `204`, and the
-  session at the identity provider stays.
+  API (xref:#T-BFF-ID-TOKEN[T-BFF-ID-TOKEN]), apart from the cases the next risk names; it discloses its claims, and at
+  the identity provider it can serve as the hint of a further logout. The answer that carries it is `no-store`, and no
+  record of the extension holds it. A deployment that must not disclose it configures no post-logout redirect URI: the
+  logout then answers `204`, and the session at the identity provider stays.
 * *The audience does not always tell an ID token from an access token.* It does not when
   `shared-token-audience-allowed=true` accepts the client id as an audience of access tokens, when
   `audience-validation-disabled=true` is set in an application that takes bearer tokens as well, which the extension
