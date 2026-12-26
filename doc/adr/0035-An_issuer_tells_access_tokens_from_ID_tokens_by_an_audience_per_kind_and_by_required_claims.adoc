@@ -83,9 +83,9 @@ without any is refused when it is built, unless audience validation is disabled 
 An issuer can name claims an access token must carry. An access token that lacks one is refused, with a security event
 and a log record of its own. The rule judges presence, not the value, and applies to access tokens only: it refuses
 an ID token as an access token, and does not keep an access token from passing as an ID token. A claim is present when
-the validated token carries it, so a payload member its claim mapper reads no value from is absent. The rule is the
-first claim check of an access token, so the refusal names the required claim also where the token would be refused
-for another missing claim.
+the validated token carries it, so a payload member its claim mapper yields no value for is absent. The rule is the
+first check of the claim validator, before the claims every token must carry, so the refusal names the required claim
+also where the token lacks one of those. The presence of `iss` and the JSON type of a claim are judged earlier.
 
 The list is empty by default. https://datatracker.ietf.org/doc/html/rfc9068#section-2.2[RFC 9068 Section 2.2] requires
 `client_id` in a JWT access token, but a provider that does not follow that profile need not issue the claim, and a

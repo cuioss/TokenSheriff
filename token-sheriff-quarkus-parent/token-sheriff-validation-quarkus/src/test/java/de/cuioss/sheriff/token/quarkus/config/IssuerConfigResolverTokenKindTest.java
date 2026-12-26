@@ -25,7 +25,7 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -121,14 +121,23 @@ class IssuerConfigResolverTokenKindTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"expected-access-token-audience", "expected-id-token-audience",
-            "access-token-required-claims"})
+    @CsvSource(delimiter = '|', textBlock = """
+            expected-access-token-audience | ', ,'
+            expected-access-token-audience | ','
+            expected-access-token-audience | '  '
+            expected-id-token-audience     | ', ,'
+            expected-id-token-audience     | ','
+            expected-id-token-audience     | '  '
+            access-token-required-claims   | ', ,'
+            access-token-required-claims   | ','
+            access-token-required-claims   | '  '
+            """)
     @DisplayName("A list property that is set and names no value fails the resolution, with the property named")
-    void shouldRefuseListPropertyWithoutValue(String property) {
+    void shouldRefuseListPropertyWithoutValue(String property, String value) {
         String key = "sheriff.token.issuers.%s.%s".formatted(ISSUER_NAME, property);
         Map<String, String> properties = issuerProperties();
         properties.put(JwtPropertyKeys.ISSUERS.EXPECTED_AUDIENCE.formatted(ISSUER_NAME), API_AUDIENCE);
-        properties.put(key, ", ,");
+        properties.put(key, value);
 
         var refused = assertThrows(IllegalStateException.class, () -> resolve(properties));
 

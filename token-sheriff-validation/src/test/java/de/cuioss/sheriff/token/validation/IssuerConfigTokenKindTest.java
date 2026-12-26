@@ -28,6 +28,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.HashSet;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -164,6 +165,34 @@ class IssuerConfigTokenKindTest {
                     () -> assertEquals(Set.of(clientId, secondClient), config.getExpectedIdTokenAudience()),
                     () -> assertEquals(Set.of("scope", "client_id"), config.getAccessTokenRequiredClaims()),
                     () -> assertEquals(Set.of(clientId, secondClient), config.getExpectedClientId()));
+        }
+    }
+
+    @Nested
+    @DisplayName("A set given to the builder is copied")
+    class SetIsCopied {
+
+        @Test
+        @DisplayName("A value added through the builder does not reach the caller's set")
+        void shouldLeaveCallersSetUnchanged() {
+            Set<String> callersSet = new HashSet<>(Set.of(apiAudience));
+
+            builder().expectedAccessTokenAudience(callersSet).expectedAccessTokenAudience(apiAudience + "/v2")
+                    .expectedIdTokenAudience(clientId).build();
+
+            assertEquals(Set.of(apiAudience), callersSet);
+        }
+
+        @Test
+        @DisplayName("A value added to the caller's set after the call does not reach the configuration")
+        void shouldIgnoreLaterChangeOfCallersSet() {
+            Set<String> callersSet = new HashSet<>(Set.of("scope"));
+            IssuerConfig.IssuerConfigBuilder configured = builder().expectedAudience(generalAudience)
+                    .accessTokenRequiredClaims(callersSet);
+
+            callersSet.add("client_id");
+
+            assertEquals(Set.of("scope"), configured.build().getAccessTokenRequiredClaims());
         }
     }
 

@@ -140,8 +140,8 @@ public class TokenClaimValidator {
      */
     public TokenContent validate(TokenContent token, ValidationContext context) {
         LOGGER.trace("Validating token: %s", token);
-        // First, so that a claim the issuer requires of an access token is reported as such, also when it is
-        // one of the claims every token must carry
+        // Before the mandatory claims, so that a claim the issuer requires of an access token is reported as
+        // such, also when it is one of the claims every token must carry
         accessTokenRequiredClaimsValidator.validateRequiredClaims(token);
         mandatoryClaimsValidator.validateMandatoryClaims(token);
         expirationValidator.validateMandatoryClaimsNonBlank(token);

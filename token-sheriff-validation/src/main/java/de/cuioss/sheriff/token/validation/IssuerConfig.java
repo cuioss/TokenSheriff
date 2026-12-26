@@ -201,13 +201,17 @@ public class IssuerConfig implements LoadingStatusProvider {
      * An access token that lacks one of them is refused as
      * {@link SecurityEventCounter.EventType#ACCESS_TOKEN_REQUIRED_CLAIM_MISSING}. The setting applies to
      * access tokens only, so a claim that the ID tokens of the issuer do not carry, such as
-     * {@code scope}, tells the two kinds apart. Only the presence of the claim is checked, not its
-     * value: an empty string or array is present, JSON {@code null} is absent.
+     * {@code scope}, refuses an ID token as an access token; it does not keep an access token from
+     * passing as an ID token. Only the presence of the claim is checked, not its value: an empty
+     * string or array is present, JSON {@code null} is absent.
      * </p>
      * <p>
      * A claim is present when the validated token carries it, which is the payload member as its claim
      * mapper reads it: a mapper that reads no value from the member, as the Keycloak groups mapper does
-     * from an empty string, leaves the claim absent. The check runs before every other claim check.
+     * from a member that is not an array, leaves the claim absent. The check is the first one of the
+     * claim validator, before the claims every token must carry, so a missing {@code sub} that the
+     * list names is reported as a missing required claim. The presence of {@code iss} and the JSON
+     * type of a claim are judged earlier and reported as {@code MISSING_CLAIM}.
      * </p>
      * <p>
      * Default is empty (no claim is required): no claim is common to the access tokens of all identity
@@ -674,6 +678,9 @@ public class IssuerConfig implements LoadingStatusProvider {
          * apply to every kind of token that has no list of its own
          * ({@link #expectedAccessTokenAudience(Set)}, {@link #expectedIdTokenAudience(Set)}).
          * </p>
+         * <p>
+         * The set is copied: a later change to it has no effect on the configuration.
+         * </p>
          *
          * @param expectedAudience the set of audience values that tokens must match
          * @return this builder instance for method chaining
@@ -712,6 +719,9 @@ public class IssuerConfig implements LoadingStatusProvider {
          * This replaces any previously configured value. An empty set leaves access tokens to
          * {@link #expectedAudience(Set)}.
          * </p>
+         * <p>
+         * The set is copied: a later change to it has no effect on the configuration.
+         * </p>
          *
          * @param expectedAccessTokenAudience the audience values an access token must match one of,
          *                                    none of them blank
@@ -749,6 +759,9 @@ public class IssuerConfig implements LoadingStatusProvider {
          * <p>
          * This replaces any previously configured value. An empty set leaves ID tokens to
          * {@link #expectedAudience(Set)}.
+         * </p>
+         * <p>
+         * The set is copied: a later change to it has no effect on the configuration.
          * </p>
          *
          * @param expectedIdTokenAudience the audience values an ID token must match one of, none of them
@@ -806,6 +819,9 @@ public class IssuerConfig implements LoadingStatusProvider {
          * Sets the complete set of names of the claims an access token must carry (VALIDATION-8.9).
          * <p>
          * This replaces any previously configured name. An empty set requires no claim.
+         * </p>
+         * <p>
+         * The set is copied: a later change to it has no effect on the configuration.
          * </p>
          *
          * @param accessTokenRequiredClaims the names of the claims, none of them blank
@@ -869,6 +885,9 @@ public class IssuerConfig implements LoadingStatusProvider {
          * This replaces any previously configured client ID values. The token's "azp"
          * claim must match at least one of these values for the token to be considered valid. "client_id" stands in
          * for a missing "azp" only when {@link #clientIdFallbackEnabled(boolean)} is switched on.
+         * </p>
+         * <p>
+         * The set is copied: a later change to it has no effect on the configuration.
          * </p>
          *
          * @param expectedClientId the set of client ID values that tokens must match

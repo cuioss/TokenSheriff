@@ -313,7 +313,8 @@ public class IssuerConfigResolver {
 
     /**
      * Reads a list property that switches a check on. A property that is set and names no value, such as
-     * {@code ", ,"}, would leave the check off without a trace, so it fails the start.
+     * {@code ", ,"}, would leave the check off without a trace, so it fails the start. An empty value does
+     * not reach this method: MicroProfile Config reads it as not set.
      *
      * @param keyTemplate the issuer property template
      * @param issuerName  the issuer name

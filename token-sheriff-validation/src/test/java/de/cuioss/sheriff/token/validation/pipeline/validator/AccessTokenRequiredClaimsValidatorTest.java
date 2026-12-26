@@ -142,9 +142,17 @@ class AccessTokenRequiredClaimsValidatorTest {
                 .audienceValidationDisabled(true)
                 .claimMapper(GROUPS, new KeycloakDefaultGroupsMapper())
                 .build(), counter);
-        AccessTokenContent token = withGroupsMapper.createAccessToken(decoded(",\"groups\":\"\"")).orElseThrow();
+        AccessTokenContent unreadable = withGroupsMapper.createAccessToken(decoded(",\"groups\":\"\"")).orElseThrow();
+        AccessTokenContent readable = withGroupsMapper.createAccessToken(decoded(",\"groups\":[\"staff\"]"))
+                .orElseThrow();
+        AccessTokenContent withoutMapper = accessToken(",\"groups\":\"\"");
+        AccessTokenRequiredClaimsValidator validator = requiring(GROUPS);
 
-        assertRefused(requiring(GROUPS), token, "[groups]");
+        assertDoesNotThrow(() -> validator.validateRequiredClaims(readable),
+                "The member the mapper reads a value from is a claim of the token");
+        assertDoesNotThrow(() -> validator.validateRequiredClaims(withoutMapper),
+                "Without that mapper the empty string is present");
+        assertRefused(validator, unreadable, "[groups]");
     }
 
     @Test
