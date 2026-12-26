@@ -326,6 +326,10 @@ stays covered by the retry probe (xref:#_retry_probe[]), the `%multi-idp` Dex is
 * **User**: `integration-user` / `integration-password`
 * **Configuration**: Uses direct JWKS URL
 * **Purpose**: Tests explicit JWKS endpoint configuration
+* **Audiences**: the mapper `api-audience` of the scope `read` adds `https://api.integration.example`,
+  the audience the application expects, to every access token. The mapper `login-client-in-id-token` adds
+  `bff-client` to the ID tokens of `integration-client` and `jwe-client`, which the application validates
+  at `/jwt/validate/id-token`
 * **BFF client**: `bff-client` / `bff-secret` with the user `bff-user` / `bff-password` and the groups
   `bff-readers` and `bff-auditors`: the client the application itself logs users in with, through
   `token-sheriff-bff-quarkus` (see xref:#_bff_extension_specs[BFF extension specs])
@@ -334,6 +338,7 @@ stays covered by the retry probe (xref:#_retry_probe[]), the `%multi-idp` Dex is
 ----
 sheriff.token.issuers.integration.issuer-identifier=https://localhost:1443/realms/integration
 sheriff.token.issuers.integration.jwks.http.url=https://keycloak:8443/realms/integration/protocol/openid-connect/certs
+sheriff.token.issuers.integration.expected-audience=https://api.integration.example
 ----
 
 ==== Client-Engine Realm (Discovery-Resolved Endpoints)
@@ -367,8 +372,9 @@ relies on — notably `RefreshErrorPathSpecIT`, which records the opposite, perm
 * **Configuration**: the audience mapper `api-audience` adds `https://api.token-kinds.example` to the access token only; the ID token carries the client id
 * **Purpose**: Serves `TokenKindAudienceSpecIT`. The application issuer `token-kinds` sets `expected-access-token-audience` and `expected-id-token-audience`, so the ID token of a login is refused as a bearer token and the access token is refused as an ID token
 
-It is a realm of its own because the other issuers of the application run with `audience-validation-disabled=true`,
-and their specs rely on that.
+It is a realm of its own because it sets both lists explicitly. The issuer `integration` sets
+`expected-audience` alone and takes its ID-token audience from the BFF extension, and the issuer `keycloak`
+runs with `audience-validation-disabled=true`.
 
 All five realms are automatically imported into Keycloak during container startup via the `docker-compose.yml` configuration.
 
@@ -434,7 +440,8 @@ receives the logout tokens, at an endpoint of its own (`LogoutTokenSinkEndpoint`
 The `Bff*SpecIT` classes (package `integration.bff`) drive the BFF extension of the test application
 the way a browser does: login with a return address, callback and cookie flags, the identity a
 protected resource sees, logout, back-channel logout, the anti-CSRF check, the bounds of the
-pending-login store, the session-info view, a step-up into the same session and a token refresh.
+pending-login store, the session-info view, a step-up into the same session, a token refresh and the
+refusal of the ID token of a login as a bearer token.
 The xref:../../doc/bff/integrator-guide.adoc[BFF Integrator's Guide] quotes the application they run
 against.
 
@@ -456,9 +463,9 @@ against.
   source addresses. Its bounds are the smallest the store takes: a hundred started logins in total,
   two per source, each kept for one minute. The spec fills the store and then waits until the started
   logins have expired, so it takes about a minute.
-* **Probe.** `/bff-test/session` and `/bff-test/ended` (`BffTestProbeResource`) show what no endpoint
-  of the extension discloses: the reference and the idle deadline of a session, and how many sessions
-  ended by which cause. The probe reads the session cookie from a header of its own, so reading it is
+* **Probe.** `/bff-test/session`, `/bff-test/tokens` and `/bff-test/ended` (`BffTestProbeResource`) show
+  what no endpoint of the extension discloses: the reference and the idle deadline of a session, the
+  tokens it holds, and how many sessions ended by which cause. The probe reads the session cookie from a header of its own, so reading it is
   no use of the session.
 * **A step-up asks again.** In `BffStepUpSpecIT` Keycloak holds a session for the browser, and the spec
   fails when Keycloak answers from it instead of asking for the credentials.

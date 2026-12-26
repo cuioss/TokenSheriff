@@ -49,6 +49,19 @@
       "directAccessGrantsEnabled": true,
       "defaultClientScopes": ["openid", "profile", "email", "roles", "web-origins", "read"],
       "optionalClientScopes": ["address", "phone", "offline_access", "microprofile-jwt"],
+      "protocolMappers": [
+        {
+          "name": "login-client-in-id-token",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "bff-client",
+            "id.token.claim": "true",
+            "access.token.claim": "false"
+          }
+        }
+      ],
       "attributes": {
         "post.logout.redirect.uris": "*",
         "oauth2.device.authorization.grant.enabled": "false",
@@ -70,6 +83,19 @@
       "directAccessGrantsEnabled": true,
       "defaultClientScopes": ["openid", "profile", "email", "roles", "web-origins", "read"],
       "optionalClientScopes": ["address", "phone", "offline_access", "microprofile-jwt"],
+      "protocolMappers": [
+        {
+          "name": "login-client-in-id-token",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "bff-client",
+            "id.token.claim": "true",
+            "access.token.claim": "false"
+          }
+        }
+      ],
       "attributes": {
         "post.logout.redirect.uris": "*",
         "oauth2.device.authorization.grant.enabled": "false",
@@ -395,6 +421,17 @@
           "consentRequired": false,
           "config": {
             "included.client.audience": "integration-client",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "https://api.integration.example",
             "id.token.claim": "false",
             "access.token.claim": "true"
           }
