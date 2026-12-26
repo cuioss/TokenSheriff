@@ -57,6 +57,9 @@
   },
   "jest": {
     "testEnvironment": "jest-environment-jsdom",
+    "testEnvironmentOptions": {
+      "url": "http://localhost:8080/q/dev-ui"
+    },
     "testMatch": [
       "**/src/test/js/**/*.test.js"
     ],
