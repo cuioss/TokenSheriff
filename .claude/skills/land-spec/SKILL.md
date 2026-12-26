@@ -139,6 +139,10 @@ although every step succeeded, and the command after it is then not run: read th
   message (`ListAgents`, `SendMessage`), wait for its answer, and write to it when you are done. Never stop a build you
   did not start. The queue of the build server is no such order: it counts jobs and not memory, and started a native
   image beside other builds, which the kernel then killed.
+  - A `"verify -Ppre-commit"` is a heavy build too, and so is the full build of another repository. Do not offer a
+    session to build beside yours, and do not start beside its build: one such `verify` ran beside the full build of
+    another session, with the swap full, and the kernel killed it after 11 minutes with no test failed, which cost the
+    whole build once more.
 - On a loaded machine, start `"verify -Ppre-commit"` with `--timeout 1800` at once, in-process as a background command
   of Bash (below): when an earlier build of this session was `queued`, when `uptime` shows a load above the number of
   cores (`getconf _NPROCESSORS_ONLN`), or when you know that other builds run. The learned bound comes from a quieter
@@ -159,6 +163,10 @@ although every step succeeded, and the command after it is then not run: read th
   package, not only the package you work on: tests that check the whole module, as of assertion messages, builders or
   test doubles, can lie in another package, and tests green in their own package have failed there, which cost three
   more runs. When a green log shows no count, read it in `<module>/target/surefire-reports/`.
+- The exit code of a build call is no result. A call whose output goes through a filter (`| grep …`) ends with the
+  exit code of the filter, and the note of the harness on a background command then reads "exit code 0" for a build
+  that was killed or that Maven ended with `BUILD FAILURE`: both were seen in one run. The result is `status`, or
+  `job_status` for a routed build, and the lines `BUILD SUCCESS` and `Tests run:` at the end of the log.
 - Read `job_status`, `errors` and `log_file` of every result. The answer of `build_server wait` holds no test count: it is
   at the end of the log `log_file` names. There, `status: success` says only that the wait worked: the result of the
   build is `job_status`. Wait for a build by its job id and take the log from its own answer, not the newest log of the
@@ -166,12 +174,20 @@ although every step succeeded, and the command after it is then not run: read th
 - Indent a wrapped line of Java as the gate does, 8 columns from the start of its statement and no deeper. The two lines
   it moved in one run stood deeper: the `:` of a wrapped conditional, and a chained call inside an argument. Each cost a
   commit of its own and a gate run whose result belonged to the commit before.
+- Write static imports as the gate leaves them in the module you work in (`AGENTS.md`, _Code Standards_): in
+  `token-sheriff-validation`, three or more of members of one type are one star import
+  (`import static …Assertions.*;`). The explicit imports of four new test classes were rewritten in one run, which cost
+  a commit and a build of the module.
 - The integration stack is one per machine (`AGENTS.md`, _One integration stack per machine_). Before a build with
   `-Pintegration-tests` or `-Pjfr`, and before a start of the stack by hand, look for a Maven process of another
   worktree with one of these profiles (`ps`) and for containers of the project (`docker ps`). When another session
   builds there, write to it (`SendMessage`) and take turns: say when you start, how long you need the stack and when
   it is free again. A pause of some seconds between two of your builds reads as "free" to a session that only watches
   the processes. Stop a build of your own before its `clean` removes a stack another session is running.
+- Start the integration-test command with the memory limits of `AGENTS.md`, _One integration stack per machine_, in
+  the environment of the call: `QUARKUS_NATIVE_NATIVE_IMAGE_XMX=4g MAVEN_OPTS=-Xmx1g python3 .plan/execute-script.py …`.
+  Without them the kernel killed the native-image build of one run (exit code 137, no test failed), alone on the
+  machine: 12 minutes lost, and the whole command once more.
 
 ## Rules
 
@@ -248,6 +264,10 @@ although every step succeeded, and the command after it is then not run: read th
    a call ends early. It reports and does not edit. Fix what holds.
    - Run this review before the first full build of gate 1, on a commit whose module tests are green: its findings
      change the head, and a build made before them is spent.
+   - A further review the spec asks for before the merge, as one by a security expert, runs here too, by an agent of its
+     own. When its findings change code, the same agent reads the changed lines once more before the pull request
+     opens: the fixes are new code that no such review has seen. One run made that second reading at the final head
+     only; its three notes on wording cost a commit and a further round of all gates, about 50 minutes.
    - When the change adds a rule that refuses something (lint, an architecture test, a validation), ask the agent also
      for inputs that mean the same and pass: another case or unit, an escape, a computed value. Each is planted in a
      test, and seen to pass the rule before the fix.

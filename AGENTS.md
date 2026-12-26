@@ -125,6 +125,19 @@ of memory: on a machine with 16 GB, a second Maven build of any kind at the same
 one of the two killed by the kernel (`dmesg` names the process). A killed integration build has left
 its nested native build running as a container; the session that started it removes it.
 
+**Memory limits for the native build.** On a machine with 16 GB, set two limits in the environment of
+the integration-test command:
+
+```bash
+QUARKUS_NATIVE_NATIVE_IMAGE_XMX=4g MAVEN_OPTS=-Xmx1g \
+  ./mvnw clean verify -Pintegration-tests -pl token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests -am
+```
+
+`QUARKUS_NATIVE_NATIVE_IMAGE_XMX` bounds the heap of the native-image build, and `MAVEN_OPTS` that of
+Maven, which the integration module starts a second time inside the first. Without the limits the kernel
+has killed the native-image build (exit code 137) with no other build running; with them the command has
+passed. They are environment variables only: no project file holds them, and CI does not need them.
+
 **How the container user writes its log.** The application containers run as a user that is not the
 user of the build (`nonroot` in the distroless image, uid 1001 in the JFR image).
 `start-integration-container.sh` therefore creates the files they write before it starts them, empty and
@@ -167,6 +180,12 @@ that module's WRK parser unit tests.
 - **Encoding**: UTF-8
 - **Java features**: Use the modern Java features the configured release level allows (records, sealed classes, pattern matching, text blocks)
 - **Lombok**: Use `@Builder`, `@Value`, `@NonNull`, `@ToString`, `@EqualsAndHashCode` appropriately
+- **Static imports**: In `token-sheriff-validation`, write three or more static imports of members of
+  one type as one star import (`import static org.junit.jupiter.api.Assertions.*;`). The `pre-commit`
+  profile rewrote explicit ones to that form there, in test classes, so they cost a commit of the
+  rewritten files. `token-sheriff-client` and `token-sheriff-session` hold no file with three explicit
+  ones either. The modules below `token-sheriff-quarkus-parent` do, and the profile leaves them as they
+  are.
 - **Preferred overloads**: Before adding an overload that production code will prefer over an
   existing public method, ask two questions. Is the existing method overridable — is it public or
   protected on a non-final class? And does anything actually override it? Include test doubles in
@@ -234,7 +253,8 @@ Mandatory for 3+ similar test variants. Common annotations:
 # Run the tests of one module
 ./mvnw clean verify -pl <module-path> -am
 
-# Run integration tests
+# Run integration tests (on a machine with 16 GB: with the memory limits of
+# "One integration stack per machine" in the environment)
 ./mvnw clean verify -Pintegration-tests -pl token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests -am
 
 # Run micro-benchmarks
