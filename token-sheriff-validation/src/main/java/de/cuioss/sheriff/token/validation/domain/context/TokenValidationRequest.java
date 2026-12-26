@@ -22,11 +22,13 @@ import java.util.Map;
  * Sealed interface representing a token validation request carrying the token string
  * plus HTTP request context (headers) through the validation pipeline.
  * <p>
- * This parameter object enables future features that require HTTP context during
- * token validation, such as:
+ * This parameter object carries what validation needs beyond the token string:
  * <ul>
- *   <li>RFC 9068 {@code typ} header validation (per-issuer configuration)</li>
- *   <li>RFC 9449 DPoP sender-constrained token validation (requires the {@code DPoP} HTTP header)</li>
+ *   <li>The kind of token the caller expects, which is the permit type. The header check refuses a
+ *       {@code typ} header that names another kind and applies the issuer's expected token type
+ *       (RFC 9068) to an {@link AccessTokenRequest} only</li>
+ *   <li>The HTTP headers, for RFC 9449 DPoP sender-constrained token validation (the {@code DPoP}
+ *       HTTP header)</li>
  * </ul>
  * <p>
  * Each permit type corresponds to a specific token pipeline, providing type safety

@@ -70,7 +70,9 @@ renderer), `InboundErrorNormalizerTest`
 `IssuerConfigCacheSynchronizationTest`, `IssuerConfigCacheTest`,
 `IssuerConfigClaimSubOptionalTest`, `IssuerConfigDiscoveryIssuerTest`, `IssuerConfigTest`,
 `JWTValidationLogMessagesIdentifierTest`, `OAuth2JWTBestPracticesComplianceTest`, `OpenIDConnectComplianceTest`,
-`RFC7519JWTComplianceTest`, `TokenTypeTest`, `TokenValidatorConcurrencyTest`,
+`RFC7519JWTComplianceTest`, `TokenKindHeaderLayerTest`, `TokenKindMatrixTest` (every kind of token against
+`createAccessToken` and `createIdToken`, `VALIDATION-8.6`), `TokenKindSpellingTest`, `TokenTypeTest`,
+`TokenValidatorConcurrencyTest`,
 `TokenValidatorIssuerStatusTest`, `TokenValidatorJweTest`, `TokenValidatorMetricsTest`,
 `TokenValidatorMetricsVerificationTest`, `TokenValidatorPerformanceIntegrationTest`,
 `TokenValidatorSecurityEventTest`, `TokenValidatorTest`,
@@ -154,7 +156,7 @@ renderer), `InboundErrorNormalizerTest`
 |`validation.pipeline.validator`
 |`AudienceValidatorTest`, `AuthorizedPartyValidatorTest`, `ExpirationValidatorTest`,
 `MandatoryClaimsValidatorTest`, `TokenClaimValidatorEdgeCaseTest`, `TokenClaimValidatorTest`,
-`TokenHeaderValidatorTest`, `TokenSignatureValidatorAlgorithmTest`,
+`TokenHeaderValidatorTest`, `TokenHeaderValidatorTokenKindTest`, `TokenSignatureValidatorAlgorithmTest`,
 `TokenSignatureValidatorES256FormatTest`, `TokenSignatureValidatorEdgeCasesTest`,
 `TokenSignatureValidatorTest`, `TokenStringValidatorTest`, `TokenValidationRuleTest`
 
@@ -192,7 +194,7 @@ Fixtures that are not test classes: `BoundedBodyHandlerTestSupport` (`commons.tr
 `DiscoveryGenerationDispatcher` and `UnknownKidJwksDispatcher` (`validation.jwks.http`),
 `DpopProofValidatorSupport` (`validation.dpop`), `JwksLoaderKeyIdsContractSupport`
 (`validation.jwks`), `LogoutTokenValidatorSupport` (`validation.logout`), `TemplateException`
-(`commons.error`), `RequirementIdSources` (`architecture`) and `JsonTypedIdentifierClaimFixture` (`validation.pipeline.validator`).
+(`commons.error`), `RequirementIdSources` (`architecture`), `TokenKindFixture` (`validation`) and `JsonTypedIdentifierClaimFixture` (`validation.pipeline.validator`).
 
 [#client]
 == token-sheriff-client

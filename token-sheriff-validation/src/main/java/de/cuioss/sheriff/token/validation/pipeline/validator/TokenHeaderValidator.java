@@ -19,11 +19,19 @@ import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
+import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
+import de.cuioss.sheriff.token.validation.domain.context.IdTokenRequest;
+import de.cuioss.sheriff.token.validation.domain.context.RefreshTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.context.TokenValidationRequest;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.json.JwtHeader;
 import de.cuioss.sheriff.token.validation.pipeline.DecodedJwt;
 import de.cuioss.tools.logging.CuiLogger;
+import org.jspecify.annotations.Nullable;
+
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * Validator for JWT Token headers.
@@ -33,7 +41,9 @@ import de.cuioss.tools.logging.CuiLogger;
  *   <li>Algorithm (alg) - against configured SignatureAlgorithmPreferences</li>
  *   <li>Issuer (iss) - against configured expected issuer</li>
  *   <li>Absence of embedded JWK - to prevent CVE-2018-0114 attacks</li>
- *   <li>Token type (typ) - optional per-issuer validation per RFC 9068</li>
+ *   <li>Token type (typ) - {@code logout+jwt} and {@code dpop+jwt}, and for a token that is not an access
+ *       token also {@code at+jwt}, are always refused as the type of another kind of token; an access token
+ *       is also held to the issuer's expected token type, when one is configured (RFC 9068)</li>
  * </ul>
  * <p>
  * The validator logs appropriate warning messages for validation failures.
@@ -52,11 +62,29 @@ public class TokenHeaderValidator {
     /** Upper bound for the length of a token-header value rendered into a log line. */
     private static final int MAX_LOGGED_VALUE_LENGTH = 64;
 
+    /** The type of a logout token (OpenID Connect Back-Channel Logout 1.0, section 2.4), in its short form. */
+    private static final String LOGOUT_TOKEN_TYPE = "logout+jwt";
+
+    /** The type of a DPoP proof (RFC 9449, section 4.2), in its short form. */
+    private static final String DPOP_PROOF_TYPE = "dpop+jwt";
+
+    /** The type of a JWT access token (RFC 9068, section 2.1), in its short form. */
+    private static final String ACCESS_TOKEN_TYPE = "at+jwt";
+
+    /** The prefix a media type may omit in the {@code typ} header (RFC 7515, section 4.1.9). */
+    private static final String MEDIA_TYPE_PREFIX = "application/";
+
+    /** What the refusal names as the type of a token that has no {@code typ} header. */
+    private static final String MISSING_TYPE = "(missing)";
+
     private final IssuerConfig issuerConfig;
+
+    /** The issuer's expected token type in its short form, {@code null} when none is configured. */
+    private final @Nullable String expectedAccessTokenType;
+
     /**
      * The counter for security events.
      */
-   
     private final SecurityEventCounter securityEventCounter;
 
     /**
@@ -68,6 +96,10 @@ public class TokenHeaderValidator {
     public TokenHeaderValidator(IssuerConfig issuerConfig, SecurityEventCounter securityEventCounter) {
         this.issuerConfig = issuerConfig;
         this.securityEventCounter = securityEventCounter;
+        String configuredType = issuerConfig.getExpectedTokenType();
+        this.expectedAccessTokenType = configuredType == null || configuredType.isBlank()
+                ? null
+                : shortForm(configuredType.strip());
     }
 
 
@@ -79,10 +111,16 @@ public class TokenHeaderValidator {
      *   <li>Algorithm (alg) claim presence and support</li>
      *   <li>Key ID (kid) claim presence for signature validation</li>
      *   <li>Absence of embedded JWK to prevent CVE-2018-0114 attacks</li>
+     *   <li>Token type (typ) against the kind of token the request asks for</li>
      * </ul>
      * <p>
-     * The request parameter provides access to HTTP headers, enabling future features such as
-     * RFC 9068 {@code typ} header validation and RFC 9449 DPoP support.
+     * The kind of the request decides the token type check. A {@code typ} that names another kind of token is
+     * refused, whether or not the issuer configures an expected token type: {@code logout+jwt} and
+     * {@code dpop+jwt} for an {@link AccessTokenRequest}, these two and {@code at+jwt} for any other request. The
+     * issuer's expected token type applies to an {@link AccessTokenRequest} only. Both comparisons ignore case
+     * and the prefix {@code application/}; the refusal of another kind also ignores surrounding blanks and a
+     * media type parameter. An absent {@code typ} and any other value pass the first check. Of an encrypted
+     * token the parser hands over the header of the signed token inside, so that header is the one judged.
      * <p>
      * Note: Issuer validation is now performed at the TokenValidator level during
      * issuer configuration resolution, not here.
@@ -99,7 +137,7 @@ public class TokenHeaderValidator {
         validateKeyId(decodedJwt);
         // Issuer validation removed - now handled in TokenValidator.resolveIssuerConfig()
         validateNoEmbeddedJwk(decodedJwt);
-        validateTokenType(decodedJwt);
+        validateTokenType(decodedJwt, request);
 
         LOGGER.debug("Token header is valid");
     }
@@ -108,9 +146,10 @@ public class TokenHeaderValidator {
      * Validates a decoded JWT Token's header for signature-only verification.
      * <p>
      * Applies the same algorithm, key ID and embedded-JWK checks as
-     * {@link #validate(DecodedJwt, TokenValidationRequest)} but skips the per-issuer
-     * {@code expectedTokenType} check: one issuer signs several token types with the same keys, and the
-     * signature-only entry returns the {@code typ} header verbatim for the caller to judge.
+     * {@link #validate(DecodedJwt, TokenValidationRequest)} but skips the token type check, both the refusal
+     * of a type that names another kind and the per-issuer {@code expectedTokenType}: one issuer signs several
+     * token types with the same keys, and the signature-only entry returns the {@code typ} header verbatim for
+     * the caller to judge.
      *
      * @param decodedJwt the decoded JWT Token to validate
      * @throws TokenValidationException if the algorithm is missing or unsupported, the key ID is
@@ -219,38 +258,106 @@ public class TokenHeaderValidator {
     }
 
     /**
-     * Validates the token's "typ" header against the expected token type configured in the issuer.
+     * Validates the token's "typ" header against the kind of token the request asks for.
      * <p>
-     * This validation is optional and only performed when {@code expectedTokenType} is configured
-     * in the {@link IssuerConfig}. When not configured, this method is a no-op.
-     * </p>
-     * <p>
-     * The comparison is case-insensitive per RFC convention.
+     * A type that names another kind of token is refused for every request. The expected token type of the
+     * issuer is compared for an access token only, so that an issuer that expects {@code at+jwt} still
+     * validates its ID tokens.
      * </p>
      *
      * @param decodedJwt the decoded JWT Token
-     * @throws TokenValidationException if the token type does not match the expected type
-     * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068">RFC 9068</a>
+     * @param request    the request, whose type says which kind of token is expected
+     * @throws TokenValidationException if the type names another kind of token, or if it is not the type
+     *                                  expected of an access token
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-4">RFC 9068, section 4</a>
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc8725#section-3.11">RFC 8725, section 3.11</a>
      */
-    private void validateTokenType(DecodedJwt decodedJwt) {
-        var expectedType = issuerConfig.getExpectedTokenType();
-        if (expectedType == null || expectedType.isBlank()) {
-            return; // No token type validation configured
-        }
+    private void validateTokenType(DecodedJwt decodedJwt, TokenValidationRequest request) {
+        ExpectedKind kind = switch (request) {
+            case AccessTokenRequest _ -> ExpectedKind.ACCESS_TOKEN;
+            case IdTokenRequest _ -> ExpectedKind.ID_TOKEN;
+            // The refresh-token pipeline does not check headers. A request that reaches this validator all
+            // the same is held to the longer list.
+            case RefreshTokenRequest _ -> ExpectedKind.REFRESH_TOKEN;
+        };
+        Optional<String> typ = decodedJwt.header().getTyp();
 
-        var actualType = decodedJwt.header().getTyp();
-        if (actualType.isEmpty() || !expectedType.equalsIgnoreCase(actualType.get())) {
-            String actual = actualType.orElse("(missing)");
-            // The typ comes from the untrusted token header: escaped and bounded before it is logged (CWE-117)
-            LOGGER.warn(JWTValidationLogMessages.WARN.TOKEN_TYPE_MISMATCH,
-                    ErrorTextSanitizer.sanitize(actual, '?', MAX_LOGGED_VALUE_LENGTH, "..."), expectedType);
-            securityEventCounter.increment(SecurityEventCounter.EventType.TOKEN_TYPE_MISMATCH);
-            throw new TokenValidationException(
-                    SecurityEventCounter.EventType.TOKEN_TYPE_MISMATCH,
-                    "Token type '%s' does not match expected type '%s'".formatted(actual, expectedType)
-            );
+        if (typ.map(TokenHeaderValidator::mediaType).filter(kind.foreignTypes::contains).isPresent()) {
+            throw tokenTypeMismatch(decodedJwt, kind.label);
         }
-        LOGGER.debug("Token type is valid: %s", actualType.get());
+        String expectedType = expectedAccessTokenType;
+        if (kind == ExpectedKind.ACCESS_TOKEN && expectedType != null
+                && typ.map(TokenHeaderValidator::shortForm).filter(expectedType::equals).isEmpty()) {
+            throw tokenTypeMismatch(decodedJwt, expectedType);
+        }
+        LOGGER.debug("Token type is acceptable for: %s", kind.label);
+    }
+
+    /**
+     * Logs and counts a token type mismatch.
+     *
+     * @param decodedJwt the decoded JWT Token whose type was refused
+     * @param expected   what was expected: the configured token type in its short form, or the kind of
+     *                   token
+     * @return the exception to throw
+     */
+    private TokenValidationException tokenTypeMismatch(DecodedJwt decodedJwt, String expected) {
+        // The typ comes from the untrusted token header: unsafe characters replaced and the text bounded
+        // before it is logged (CWE-117)
+        String sanitizedType = ErrorTextSanitizer.sanitize(decodedJwt.header().getTyp().orElse(MISSING_TYPE),
+                '?', MAX_LOGGED_VALUE_LENGTH, "...");
+        LOGGER.warn(JWTValidationLogMessages.WARN.TOKEN_TYPE_MISMATCH, sanitizedType, expected);
+        securityEventCounter.increment(SecurityEventCounter.EventType.TOKEN_TYPE_MISMATCH);
+        return new TokenValidationException(
+                SecurityEventCounter.EventType.TOKEN_TYPE_MISMATCH,
+                "Token type '%s' does not match expected type '%s'".formatted(sanitizedType, expected)
+        );
+    }
+
+    /**
+     * Brings a token type into the form the expected token type is compared in: in lower case and without
+     * the prefix {@code application/}, which RFC 7515, section 4.1.9, allows a sender to omit. RFC 9068,
+     * section 4, names these two forms of {@code at+jwt} and no other, so nothing else is dropped.
+     *
+     * @param type the header value or the configured type
+     * @return the short form, for example {@code at+jwt} for {@code Application/AT+JWT}
+     */
+    static String shortForm(String type) {
+        String lowerCase = type.toLowerCase(Locale.ROOT);
+        return lowerCase.startsWith(MEDIA_TYPE_PREFIX) ? lowerCase.substring(MEDIA_TYPE_PREFIX.length()) : lowerCase;
+    }
+
+    /**
+     * Brings a {@code typ} header value into the form the types of other kinds of token are looked up in: the
+     * {@link #shortForm(String) short form} of the media type, without a parameter and without blanks around
+     * it. A value is taken for another kind rather too often than too seldom, because a token that is
+     * refused wrongly is noticed and one that is accepted wrongly is not.
+     *
+     * @param typ the header value
+     * @return the media type, for example {@code logout+jwt} for {@code application/logout+jwt; v=1}
+     */
+    static String mediaType(String typ) {
+        int parameterStart = typ.indexOf(';');
+        String withoutParameter = parameterStart < 0 ? typ : typ.substring(0, parameterStart);
+        return shortForm(withoutParameter.strip()).strip();
+    }
+
+    /**
+     * The kind of token a request asks for, with the token types that name another kind.
+     */
+    private enum ExpectedKind {
+
+        ACCESS_TOKEN("access token", Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE)),
+        ID_TOKEN("ID token", Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE, ACCESS_TOKEN_TYPE)),
+        REFRESH_TOKEN("refresh token", Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE, ACCESS_TOKEN_TYPE));
+
+        private final String label;
+        private final Set<String> foreignTypes;
+
+        ExpectedKind(String label, Set<String> foreignTypes) {
+            this.label = label;
+            this.foreignTypes = foreignTypes;
+        }
     }
 
 }

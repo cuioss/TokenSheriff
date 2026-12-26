@@ -39,7 +39,7 @@ keep their behaviour.
 
 * `verifySignature(String)` returns `SignatureVerifiedToken`, a final type outside both sealed token
   hierarchies, so a token with unvalidated claims cannot reach code that accepts `TokenContent` or
-  `MinimalTokenContent`. It skips the issuer's `expectedTokenType` and returns `typ` verbatim, and it
+  `MinimalTokenContent`. It skips the token type check, the issuer's `expectedTokenType` included, and returns `typ` verbatim, and it
   counts one new `SIGNATURE_ONLY_VERIFIED` event.
 * `getRawClaims(TokenContent)` re-decodes with the validator's own parser into a deep-immutable native
   map; claims are not stored on validated or cached tokens.

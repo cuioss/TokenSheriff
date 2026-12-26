@@ -33,7 +33,7 @@ Properties under `sheriff.token.issuers.<name>.*` — one block per issuer.
 |`expected-client-id` |String (csv) |— |Expected `azp` claim values. When set, a token without `azp` is refused, also when its `client_id` matches
 |`algorithm-preferences` |String (csv) |— |Allowed signature algorithms (default: all supported)
 |`claim-sub-optional` |boolean |`false` |Allow missing `sub` claim
-|`expected-token-type` |String |— (disabled) |Expected `typ` header value. Set to `at+jwt` for RFC 9068-compliant IdPs. Most IdPs (Keycloak, Zitadel, Dex) do *not* set `at+jwt` — verify before enabling.
+|`expected-token-type` |String |— (no type demanded) |Expected `typ` header value of access tokens; ID tokens of the issuer are not compared with it. Set to `at+jwt` for RFC 9068-compliant IdPs; `application/at+jwt` is accepted alike. Most IdPs (Keycloak, Zitadel, Dex) do *not* set `at+jwt` — verify before enabling. With or without it, a `typ` that names another kind of token is refused: `logout+jwt` and `dpop+jwt` for an access token, these two and `at+jwt` for an ID token.
 |`audience-validation-disabled` |boolean |`false` |Disable audience validation for this issuer
 |`access-token-audience-optional` |boolean |`false` |Allow access tokens without an `aud` claim
 |`clock-skew-seconds` |int |`60` |Clock skew tolerance for `exp` / `nbf` validation

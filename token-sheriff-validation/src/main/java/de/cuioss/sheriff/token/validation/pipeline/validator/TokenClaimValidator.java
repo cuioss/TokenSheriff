@@ -104,7 +104,7 @@ public class TokenClaimValidator {
         }
 
         if (issuerConfig.getExpectedTokenType() == null) {
-            LOGGER.debug("No expectedTokenType configured — typ header validation disabled (optional, set expected-token-type for RFC 9068 IdPs)");
+            LOGGER.debug("No expectedTokenType configured — no particular typ header is demanded of an access token (optional, set expected-token-type for RFC 9068 IdPs); a typ that names another kind of token is refused all the same");
         }
     }
 
