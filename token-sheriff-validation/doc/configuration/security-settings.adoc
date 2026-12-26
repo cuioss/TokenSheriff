@@ -164,7 +164,7 @@ A token passes the audience check when one of its `aud` values is in the list of
 
 `build()` compares the configured lists, not the tokens, so it cannot refuse such a deployment. Refusing an ID token for a further audience the client does not trust, which https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[OpenID Connect Core 1.0 Section 3.1.3.7] asks of the client, is not part of this check.
 
-`build()` refuses a configuration in three cases:
+`build()` refuses these configurations:
 
 [cols="3,4", options="header"]
 |===
@@ -176,13 +176,16 @@ A token passes the audience check when one of its `aud` values is in the list of
 |One kind has a list, the other kind has neither a list nor `expectedAudience`, and `audienceValidationDisabled` is not set
 |`No audience is expected of the ID tokens of issuer '...': expectedAccessTokenAudience is set, so set expectedIdTokenAudience as well. An issuer that validates one kind of token only names its audience in expectedAudience alone.`
 
-|The list of a kind holds a blank value
-|`expectedAccessTokenAudience of issuer '...' holds a blank value. Name each audience a token of that kind may carry, or leave the list out.`
+|The list of a kind holds a blank value, or `expectedAudience` holds one beside a list per kind
+|`expectedAccessTokenAudience of issuer '...' holds a blank value. Name each audience a token may carry, or leave the list out.`
+
+|No audience is expected at all and `audienceValidationDisabled` is not set (unchanged)
+|`expectedAudience must be non-empty for issuer '...'. Either configure expected audience values or set audienceValidationDisabled(true).`
 |===
 
 `expectedAudience` alone is not refused: it applies to both kinds by definition.
 
-`audienceValidationDisabled(true)` lets a kind have no expected audience, and the audience of that kind is then not checked at all. It is not a way to complete a list per kind: with the list of one kind alone, a token of the other kind passes with any audience. Each build of such a configuration is logged at WARN (`TokenSheriff-176`) with the kind that is left unchecked.
+`audienceValidationDisabled(true)` lets a kind have no expected audience, and the value of `aud` is then not compared for that kind; an ID token must still carry the claim. It is not a way to complete a list per kind: with the list of one kind alone, a token of the other kind passes with any audience. Each build of such a configuration is logged at WARN (`TokenSheriff-176`) with the kind that is left unchecked.
 
 `sharedTokenAudienceAllowed(true)` accepts a value that both kinds expect, for a deployment whose API audience is the client id. The audience then does not tell the two kinds apart for that value. Each build of such a configuration is logged at WARN (`TokenSheriff-174`) with the shared values. The switch covers every value, also one that is added later, so remove it when no value is shared: the record then shows an empty list.
 
@@ -201,8 +204,8 @@ The other audience rules apply to the kind they name, with the list of that kind
 |Does not apply
 
 |`audienceValidationDisabled(true)`
-|Not checked when no audience is expected of access tokens
-|Not checked when no audience is expected of ID tokens
+|`aud` is not compared when no audience is expected of access tokens
+|`aud` is not compared when no audience is expected of ID tokens; the claim must still be present
 |===
 
 [#claims-required-of-an-access-token]

@@ -226,8 +226,21 @@ class IssuerConfigTokenKindTest {
 
             var refused = assertThrows(IllegalArgumentException.class, withBlank::build);
 
-            assertEquals("expectedAccessTokenAudience of issuer '%s' holds a blank value. Name each audience a token of that kind may carry, or leave the list out."
+            assertEquals("expectedAccessTokenAudience of issuer '%s' holds a blank value. Name each audience a token may carry, or leave the list out."
                     .formatted(issuer), refused.getMessage());
+        }
+
+        @Test
+        @DisplayName("A blank value in expectedAudience is refused once a list per kind is set, and stays as it was without one")
+        void shouldRefuseBlankGeneralAudienceBesideListPerKind() {
+            var withBlank = builder().expectedAudience(" ").expectedAccessTokenAudience(apiAudience);
+
+            var refused = assertThrows(IllegalArgumentException.class, withBlank::build);
+
+            assertEquals("expectedAudience of issuer '%s' holds a blank value. Name each audience a token may carry, or leave the list out."
+                    .formatted(issuer), refused.getMessage());
+            assertEquals(Set.of(" "), builder().expectedAudience(" ").build().getExpectedAudience(),
+                    "expectedAudience alone is not judged");
         }
 
         @ParameterizedTest
@@ -238,7 +251,7 @@ class IssuerConfigTokenKindTest {
 
             var refused = assertThrows(IllegalArgumentException.class, withBlank::build);
 
-            assertEquals("expectedIdTokenAudience of issuer '%s' holds a blank value. Name each audience a token of that kind may carry, or leave the list out."
+            assertEquals("expectedIdTokenAudience of issuer '%s' holds a blank value. Name each audience a token may carry, or leave the list out."
                     .formatted(issuer), refused.getMessage());
         }
 

@@ -472,7 +472,7 @@ The two kinds have different audiences by purpose. The audience of an access tok
 
 * `expected-access-token-audience` and `expected-id-token-audience` are optional lists beside `expected-audience`. A kind with a list of its own is checked against that list only. A kind without one is checked against `expected-audience`
 * Every kind needs an expected audience. An issuer that sets the list of one kind, and neither the list of the other kind nor `expected-audience`, is refused when the configuration is built. With `audience-validation-disabled=true` such an issuer is built, the audience of the kind without a list is not checked, and the build is logged at WARN (`TokenSheriff-176`)
-* A blank value in the list of a kind is refused when the configuration is built
+* A blank value in the list of a kind is refused when the configuration is built, and so is one in `expected-audience` beside a list per kind
 * A value that both kinds accept is refused when the configuration is built, with a message that names the value and the two settings. `shared-token-audience-allowed=true` (default `false`) accepts it; each build of such a configuration is logged at WARN (`TokenSheriff-174`)
 * `expected-audience` alone applies to both kinds by definition and is not refused. Such an issuer does not tell the kinds apart by audience
 * A token passes when one of its `aud` values is in the list of its kind. The lists tell the kinds apart only as long as no token carries an audience of the other kind; the configuration cannot show that, and refusing an ID token for a further audience (https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[OpenID Connect Core 1.0 Section 3.1.3.7]) is not part of this requirement

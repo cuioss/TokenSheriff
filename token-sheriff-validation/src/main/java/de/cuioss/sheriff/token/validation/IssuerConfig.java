@@ -298,11 +298,12 @@ public class IssuerConfig implements LoadingStatusProvider {
     /**
      * Whether the azp→audience fallback is enabled for this issuer.
      * <p>
-     * The fallback accepts a token that omits the audience ("aud") claim when its authorized-party
-     * ("azp") claim matches an expected audience — conflating client identity (azp) with intended
+     * The fallback accepts an access token that omits the audience ("aud") claim when its authorized-party
+     * ("azp") claim matches an audience expected of access tokens — conflating client identity (azp) with intended
      * recipient (aud). Default is {@code false} (fallback disabled): a genuine audience claim is
      * required and an azp match is never accepted as a substitute. Set to {@code true} only if an
-     * issuer is known to omit {@code aud} and cannot be reconfigured.
+     * issuer is known to omit {@code aud} and cannot be reconfigured. An ID token must carry
+     * {@code aud} whatever this flag says.
      * </p>
      */
     @Getter
@@ -687,7 +688,7 @@ public class IssuerConfig implements LoadingStatusProvider {
          * values can be added by calling this method multiple times.
          * </p>
          *
-         * @param expectedAccessTokenAudience the audience value an access token must match
+         * @param expectedAccessTokenAudience the audience value an access token must match, not blank
          * @return this builder instance for method chaining
          * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-4">RFC 9068 - 4. Validating JWT Access Tokens</a>
          */
@@ -706,7 +707,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * {@link #expectedAudience(Set)}.
          * </p>
          *
-         * @param expectedAccessTokenAudience the audience values an access token must match one of
+         * @param expectedAccessTokenAudience the audience values an access token must match one of,
+         *                                    none of them blank
          * @return this builder instance for method chaining
          * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-4">RFC 9068 - 4. Validating JWT Access Tokens</a>
          */
@@ -723,7 +725,7 @@ public class IssuerConfig implements LoadingStatusProvider {
          * Multiple values can be added by calling this method multiple times.
          * </p>
          *
-         * @param expectedIdTokenAudience the audience value an ID token must match
+         * @param expectedIdTokenAudience the audience value an ID token must match, not blank
          * @return this builder instance for method chaining
          * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#IDToken">OpenID Connect Core - 2. ID Token</a>
          */
@@ -742,7 +744,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * {@link #expectedAudience(Set)}.
          * </p>
          *
-         * @param expectedIdTokenAudience the audience values an ID token must match one of
+         * @param expectedIdTokenAudience the audience values an ID token must match one of, none of them
+         *                                blank
          * @return this builder instance for method chaining
          * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#IDToken">OpenID Connect Core - 2. ID Token</a>
          */
@@ -914,7 +917,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * <p>
          * When {@code false} (the default), a token that omits the audience ("aud") claim is never
          * accepted on the strength of a matching authorized-party ("azp") claim. Set to {@code true}
-         * only if an issuer is known to omit {@code aud} and cannot be reconfigured.
+         * only if an issuer is known to omit {@code aud} and cannot be reconfigured. The fallback
+         * applies to access tokens only.
          * </p>
          *
          * @param azpAudienceFallbackEnabled {@code true} to allow azp to substitute for a missing audience,
@@ -1287,6 +1291,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          *       {@link #audienceValidationDisabled(boolean)} is set</li>
          *   <li><strong>Shared Audience:</strong> Once a list per kind is set, a value expected of both kinds is
          *       refused unless {@link #sharedTokenAudienceAllowed(boolean)} is set</li>
+         *   <li><strong>Blank Audience:</strong> A blank value in the list of a kind is refused, and so is one in
+         *       {@link #expectedAudience(String)} once a list per kind is set</li>
          *   <li><strong>Required Claims:</strong> A name in {@link #accessTokenRequiredClaims(Set)} must not be blank</li>
          *   <li><strong>Algorithm Preferences:</strong> Initialized with secure defaults if not explicitly set</li>
          *   <li><strong>Claim Mappers:</strong> Initialized as empty map if not explicitly set</li>
@@ -1339,7 +1345,7 @@ public class IssuerConfig implements LoadingStatusProvider {
          * audience, and once a list per kind is set no value may be expected of both kinds.
          *
          * @param configuredIssuer the identifier of this issuer configuration
-         * @throws IllegalArgumentException if a list of one kind holds a blank value, if a kind has no
+         * @throws IllegalArgumentException if a list holds a blank value, if a kind has no
          *                                  expected audience while audience validation is not
          *                                  disabled, or if a value is expected of both kinds while
          *                                  {@code sharedTokenAudienceAllowed} is not set
@@ -1348,8 +1354,16 @@ public class IssuerConfig implements LoadingStatusProvider {
             Set<String> general = orEmpty(expectedAudience);
             Set<String> ofAccessTokens = orEmpty(expectedAccessTokenAudience);
             Set<String> ofIdTokens = orEmpty(expectedIdTokenAudience);
+            boolean accessTokensFallBack = ofAccessTokens.isEmpty();
+            boolean idTokensFallBack = ofIdTokens.isEmpty();
+            boolean listPerKind = !accessTokensFallBack || !idTokensFallBack;
             requireNoBlankValue(configuredIssuer, EXPECTED_ACCESS_TOKEN_AUDIENCE, ofAccessTokens);
             requireNoBlankValue(configuredIssuer, EXPECTED_ID_TOKEN_AUDIENCE, ofIdTokens);
+            if (listPerKind) {
+                // expectedAudience alone stays as it was; beside a list per kind a blank value would count as
+                // the audience of the kind that falls back to it
+                requireNoBlankValue(configuredIssuer, EXPECTED_AUDIENCE, general);
+            }
 
             if (general.isEmpty() && audienceValidationDisabled) {
                 warnOfKindWithoutAudience(configuredIssuer, ofAccessTokens, ofIdTokens);
@@ -1357,8 +1371,8 @@ public class IssuerConfig implements LoadingStatusProvider {
                 requireListOfEveryKind(configuredIssuer, ofAccessTokens, ofIdTokens);
             }
 
-            boolean accessTokensFallBack = ofAccessTokens.isEmpty();
-            boolean idTokensFallBack = ofIdTokens.isEmpty();
+            String settingOfAccessTokens = accessTokensFallBack ? EXPECTED_AUDIENCE : EXPECTED_ACCESS_TOKEN_AUDIENCE;
+            String settingOfIdTokens = idTokensFallBack ? EXPECTED_AUDIENCE : EXPECTED_ID_TOKEN_AUDIENCE;
             SortedSet<String> shared = new TreeSet<>(accessTokensFallBack ? general : ofAccessTokens);
             shared.retainAll(idTokensFallBack ? general : ofIdTokens);
             if (sharedTokenAudienceAllowed) {
@@ -1366,25 +1380,22 @@ public class IssuerConfig implements LoadingStatusProvider {
                 return;
             }
             // expectedAudience alone applies to both kinds by definition and is not refused
-            boolean listPerKind = !accessTokensFallBack || !idTokensFallBack;
             if (listPerKind && !shared.isEmpty()) {
                 throw new IllegalArgumentException(
                         "The audience %s of issuer '%s' is expected of access tokens (%s) and of ID tokens (%s) alike, so a token of one kind passes the audience check of the other. Give each kind an audience of its own, or set sharedTokenAudienceAllowed(true) if the audience of the API is the client id."
-                                .formatted(shared, configuredIssuer,
-                                        accessTokensFallBack ? EXPECTED_AUDIENCE : EXPECTED_ACCESS_TOKEN_AUDIENCE,
-                                        idTokensFallBack ? EXPECTED_AUDIENCE : EXPECTED_ID_TOKEN_AUDIENCE));
+                                .formatted(shared, configuredIssuer, settingOfAccessTokens, settingOfIdTokens));
             }
         }
 
         /**
          * A blank value matches no token, so a list that holds one only looks as if it were set.
          *
-         * @throws IllegalArgumentException if the list of a kind holds a blank value
+         * @throws IllegalArgumentException if the list holds a blank value
          */
         private static void requireNoBlankValue(String configuredIssuer, String setting, Set<String> values) {
             if (values.stream().anyMatch(String::isBlank)) {
                 throw new IllegalArgumentException(
-                        "%s of issuer '%s' holds a blank value. Name each audience a token of that kind may carry, or leave the list out."
+                        "%s of issuer '%s' holds a blank value. Name each audience a token may carry, or leave the list out."
                                 .formatted(setting, configuredIssuer));
             }
         }
