@@ -57,12 +57,22 @@ claims did not hold.
 ## Queue annotations
 
 - **PLAN-21** has shipped (2026-12-25) as three pull requests: #1045 (`9bcc10a4`), #1053 (`b3d51a25`) and #1055 (`0ce73653`); see
-  `landings/PLAN-21.md`. It was the last plan. Nothing is staged or running.
+  `landings/PLAN-21.md`.
+- **PLAN-22** (WS-09) has shipped (2026-12-26) as #1069 (`8e004760`); see `landings/PLAN-22.md`. It is the first part of SA-1, the
+  `typ` header.
+- **PLAN-23** (WS-10) has shipped (2026-12-26) as #1073 (`dec3cdcd`); see `landings/PLAN-23.md`. It is the second part of SA-1 in
+  the validation module and its Quarkus extension: an audience per kind of token, a shared value refused by default, claims
+  required of an access token.
+- **PLAN-24** (WS-10) has shipped (2026-12-26) as #1074 (`cadeaa9f`); see `landings/PLAN-24.md`. The BFF extension applies the
+  audience per kind to the issuer of its login by itself.
+- **PLAN-25** (WS-11) is staged and emitted (2026-12-26): the last plan of this epic. The epic closes after its landing.
+- **Operator's rule (2026-12-26): plans of the epic `quality-report-2026-12` start only after this epic is closed.** So no plan of
+  that epic runs beside PLAN-23 or PLAN-24. That epic was told through its inbox.
 - **Release 0.9.11 is not tagged** (latest tag 0.9.10, checked 2026-12-24). The operator cuts it after this epic is archived. A release cut from `main` now contains Parts A, B and C,
   with the audit and the fixes of PLAN-21 since `0ce73653`. Cutting it is the operator's
   act; afterwards write the hand-off note to API Sheriff's epic `api-sheriff-tokensheriff-dedup`, naming which gateway copy each
   shipped plan retires.
-- Everything has shipped: PLAN-01 to PLAN-21 (`landings/`). The notes on their order, their overlaps and the
+- Shipped: PLAN-01 to PLAN-24 (`landings/`). The notes on their order, their overlaps and the
   0.9.11 set are in `history.md:582-637`.
 
 ## Decisions
@@ -437,6 +447,49 @@ claims did not hold.
     (`2026-12-20-22-001`, `-006`, `-007`) were removed and the decision log carries the correction.
   - **For the operator, still open:** the squash commit again carries GitHub's default queue message (the open repository
     default-message decision above), and 0.9.11 is still untagged.
+- 2026-12-25 — **SA-1 staged in part, on the operator's word ("stage it as proposed").** PLAN-22 in the new WS-09 carries what the
+  `typ` header can settle: the default refusal of a foreign `typ`, the scope of `expected-token-type`, the tests for all pairs and the
+  documents. Accepted limit: no refusal by claims and no audience setting for the bearer path, because both need a survey of
+  providers; they stay in Open Defects. Four deliverables, lane `runbook`, effort high. Emitted the same day, not confirmed as
+  launched. The ledger was landed before as #1066 (`04ecda64`).
+- 2026-12-26 — **PLAN-22 landed (#1069, `8e004760`; `landings/PLAN-22.md`); inbox drained (1 landing, 1 notice).** No blocker and no
+  major. The lane answered CodeRabbit's request for an explicit acceptance (with `expected-token-type` set, `createIdToken` no longer
+  compares the type) with the spec; that is deliverable 2 as the operator approved it, and the acceptance is recorded in the landing.
+  The notice of the epic `quality-report-2026-12` (the report left `main` with #1068, `185da3d8`) is settled: the lane left the report
+  alone. Not verified by the orchestrator: the Sonar count (undecidable, head branch deleted), the runs of `8e004760` on `main`, the
+  two security reviews of the lane. Sourcery did not review.
+- 2026-12-26 — **Second part of SA-1 staged, on the operator's word ("stage it accordingly").** The design follows the references the
+  operator asked for and not the quality report: RFC 8725 3.11 and 3.12, RFC 9068, OpenID Connect Core, RFC 9700, OWASP ASVS 5.0
+  V9.2.2 to V9.2.4 ask for explicit typing, an audience per recipient and rules per kind that exclude each other; none names
+  `nonce`, `at_hash` or `c_hash` as a discriminator, so that refusal is dropped. The operator's three conditions are in both specs:
+  secure by default and configurable where sensible; documents thorough, brief and precise, with links to the references; the
+  configuration surface named for the hand-over to API Sheriff. **Split in two (scope guard):** PLAN-23, five deliverables, the
+  validation module; PLAN-24, four, the BFF default. One plan would have had nine, and PLAN-24 touches BFF main code, which needs
+  the operator's release. **One default is not strict:** the list of claims an access token must carry is empty by default, because
+  no claim is common to the access tokens of all providers; the spec makes the document say so. Not emitted: the operator asked to
+  stage.
+- 2026-12-26 — **PLAN-23 emitted on the operator's "yes"; PLAN-24 held.** Then the operator's rule: "we will only start quality
+  epic plans if this epic is closed". The staged plans of `quality-report-2026-12` therefore do not run beside this epic's plans;
+  the note in both specs about merging `main` stays as a safeguard. Filed to that epic's inbox (sender `client-framework-aspects`).
+- 2026-12-26 — **PLAN-23 landed as #1073 (`dec3cdcd`), analyzed in `landings/PLAN-23.md`.** No blocker, no major. The lane counts
+  4 of 5 deliverables for one sentence in `doc/bff/` that the spec itself put out of reach; PLAN-24 carries it. The hand-over
+  entry for API Sheriff, Audit Notary and NiFi is rewritten from the landing's "Configuration surface". PLAN-24 is not emitted:
+  the operator has not released main code of the BFF extension.
+- 2026-12-26 — **PLAN-24 emitted and started on the operator's word ("24 is running"), landed as #1074 (`cadeaa9f`), analyzed in
+  `landings/PLAN-24.md`.** No blocker, no major, one medium left (an unchecked audience beside bearer endpoints). Hand-over rewritten.
+  From now on hand-off commands carry no `effort` (operator).
+- 2026-12-26 — **Java 27 dropped (operator: "ignore adoptium. drop it").** The watch is retired without a test; `java-versions` stays
+  `'["25"]'`, so no CI job covers the Java 27 behaviour. It no longer holds the close of the epic. The comment in
+  `.github/project.yml:10-11` still asks to put it back.
+- 2026-12-26 — **handle-open, threshold 90 (knob).** Decided by the orchestrator: **SA-1 retired** (confidence 95), on a read of the
+  refusal and the default at `cadeaa9f` (`LoginIssuerAudience`, `LoginIssuerAudienceDefault`) and of the guide, which no longer advises
+  the client id as an audience; its rest is one entry in Open Defects. The five other watches keep their decision of 2026-12-24.
+  Put to the operator, one per turn: the publication of the ledger, then the rest of SA-1.
+- 2026-12-26 — **PLAN-25 staged on the operator's word ("stage a final plan for the leftovers"), new workstream WS-11.** Five
+  deliverables. Design decision of the orchestrator, for the operator to overrule: the medium is a refusal at start, not a warning,
+  because the operator asked for security by default; it is lifted by a required scope, by a setting that tells the kinds apart, or by
+  the existing `shared-token-audience-allowed`. Older minors with an owner in the epic `quality-report-2026-12` stay there.
+- 2026-12-26 — **Ledger landed on the operator's word**, the unpushed commits of both epics put together into one.
 
 ## Consumer hand-off notes
 
@@ -551,7 +604,7 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
   - ⚠ **An application with an unfit signing key no longer starts:** `PrivateKeyJwtAuth` refuses at construction a key that does not fit
     the algorithm, RSA below 2048 bits and an RSASSA-PSS key restricted to other parameters. `PublishableJwk` refuses `use=enc` with a
     signature `alg` and RSA below 2048 bits.
-  - ⚠ **Bearer tokens beside logins (SA-1, open):** an application that also accepts bearer tokens lists the client id and the API
+  - ⚠ **Bearer tokens beside logins (SA-1, second part open; see the PLAN-22 note):** an application that also accepts bearer tokens lists the client id and the API
     audience in `expected-audience` and requires a scope on every such endpoint, because the ID token of a login passes the audience check
     too. `expected-client-id` refuses a token without `azp`.
   - An ID token whose `iss`, `aud` or `azp` does not match the client is refused by the extension;
@@ -569,14 +622,87 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
     WARN `TokenSheriffBff-111`), and the replaced refresh token only when the provider session differs. A login that replaces a session
     revokes nothing (`ServerSessionBinding.bindReplacing`).
 
+- **API Sheriff, Audit Notary and the NiFi extensions, what PLAN-22 changed (#1069; `landings/PLAN-22.md`; once a release carries it):**
+  - **Newly refused, with or without a setting** (event `TOKEN_TYPE_MISMATCH`, record `TokenSheriff-143`): `createAccessToken` refuses
+    a token whose header `typ` is `logout+jwt` or `dpop+jwt`; `createIdToken` refuses these two and `at+jwt`. Any case, with or without
+    `application/`, with a media type parameter or blanks. Of a JWE the inner header is judged.
+  - **`expected-token-type` applies to access tokens only** and accepts `application/at+jwt`. A consumer that relied on the setting to
+    narrow `createIdToken` loses that. A configured value of `logout+jwt` or `dpop+jwt` refuses every access token; it is not checked
+    at start.
+  - **Unchanged:** a token typed `JWT`, without `typ` or with another value; `validateWithoutTokenType`; no new setting, API or record.
+    Keycloak 26 tokens are not affected. Refresh tokens are not affected: their pipeline does not run the header check (the lane's
+    message lists them; `landings/PLAN-22.md` L2-1).
+  - ⚠ **SA-1 is still open in its main case:** an ID token typed `JWT` passes as an access token. The advice of the PLAN-21 note
+    stands: require a scope on every bearer endpoint. Where the provider types access tokens `at+jwt`, set
+    `expected-token-type=at+jwt`; that now closes it and no longer breaks the login.
+
+- **API Sheriff (and Audit Notary, NiFi), what PLAN-23 changed (#1073, `dec3cdcd`; `landings/PLAN-23.md`):**
+  - **Four new settings per issuer**, `sheriff.token.issuers.<name>.*` and the `IssuerConfig` builder. An issuer that sets none of
+    them validates as before.
+
+    | Property | Builder method | Type, default | What is refused | Log record |
+    |---|---|---|---|---|
+    | `expected-access-token-audience` | `expectedAccessTokenAudience(String)` / `(Set<String>)` | list (csv); empty: access tokens are checked against `expected-audience` | an access token with none of the values in `aud` (`AUDIENCE_MISMATCH`) or without `aud` (`ACCESS_TOKEN_AUDIENCE_MISSING`, unless `access-token-audience-optional` or the `azp` fallback). At build: a blank value; ID tokens left without any expected audience | existing audience records; `TokenSheriff-176` (WARN) |
+    | `expected-id-token-audience` | `expectedIdTokenAudience(String)` / `(Set<String>)` | list (csv); empty: ID tokens are checked against `expected-audience` | an ID token with none of the values (`AUDIENCE_MISMATCH`) or without `aud` (`MISSING_CLAIM`). At build: a blank value; access tokens left without any expected audience | existing audience records; `TokenSheriff-176` (WARN) |
+    | `shared-token-audience-allowed` | `sharedTokenAudienceAllowed(boolean)` | boolean, `false` | at build (Quarkus: at start), once a list per kind is set: a value expected of access tokens and of ID tokens alike (`IllegalArgumentException` naming the value and both settings) | `TokenSheriff-174` (WARN) at each build with `true` |
+    | `access-token-required-claims` | `accessTokenRequiredClaim(String)` / `accessTokenRequiredClaims(Set<String>)` | list (csv), empty | an access token that lacks one of the claims (`ACCESS_TOKEN_REQUIRED_CLAIM_MISSING`). At build: a blank name | `TokenSheriff-175` (WARN) |
+
+    Read access: `getExpectedAccessTokenAudience()`, `getExpectedIdTokenAudience()`, `isSharedTokenAudienceAllowed()`,
+    `getAccessTokenRequiredClaims()`, `getEffectiveAudience(TokenType)`. New event type `ACCESS_TOKEN_REQUIRED_CLAIM_MISSING`
+    (category `SEMANTIC_ISSUES`): a consumer that maps event types to metrics or responses has one more.
+  - **What a consumer's configuration surface has to offer.** API Sheriff, Audit Notary and NiFi map their own configuration to
+    `IssuerConfig`. A gateway route or processor that validates access tokens only needs no new setting: `expected-audience` with the
+    identifier of the API alone already refuses an ID token, whose `aud` is the client id. The two lists are needed where one issuer
+    serves logins and bearer tokens; offer them, the switch and the required claims there. API Sheriff's own BFF needs the same
+    decision as PLAN-24: the client id is not an audience of bearer tokens.
+  - **A start can fail where it did not**, only with a new setting: a shared value without the switch; a list of one kind without
+    `expected-audience` or the list of the other kind (unless `audience-validation-disabled=true`, then WARN 176 and that kind is not
+    checked); a blank value; in Quarkus a list property that is set and names no value, such as `, ,` (`IllegalStateException`).
+  - **One change without a new setting:** the `Set` methods of the builder copy their argument, `expectedAudience` and
+    `expectedClientId` included. A consumer that changes its set after handing it over no longer changes the configuration.
+  - **Limits to tell integrators.** A token passes with one matching `aud` value, and the build compares the lists, not the tokens:
+    keep the API audience out of ID tokens and the client id out of the access-token list. The required claims judge presence, not
+    value, apply to `createAccessToken` only, and run first: a missing `sub` that the list names is reported as the required claim.
+    ⚠ `expected-audience=client-id,api` alone is still accepted without a message; with it an ID token passes as a bearer token.
+  - **Keycloak 26.8** (read from tokens): both kinds typed `JWT`; the access token carries `scope` and no `client_id`, the ID token
+    no `scope`. So `access-token-required-claims=scope` fits Keycloak; an audience per kind needs a mapper that puts the API audience
+    into the access token only.
+  - **References** are in ADR-0035 (`doc/adr/0035-…`) and VALIDATION-8.8 and 8.9 (`doc/validation/requirements.adoc`).
+- **API Sheriff (and Audit Notary), what PLAN-24 changed (#1074, `cadeaa9f`; `landings/PLAN-24.md`).** It concerns an application
+  with the Quarkus BFF extension (`sheriff.bff.enabled=true`) and the enabled issuer entries whose `issuer-identifier` is
+  `sheriff.client.issuer`. No consumer uses that extension today (POMs read on 2026-12-26: API Sheriff `7698c2c2`, Audit Notary
+  `078e53d`; both at 0.9.10; NiFi not read).
+
+  | Property | Default | What changes |
+  |---|---|---|
+  | `expected-id-token-audience` | now `sheriff.client.client-id`, when the entry names an audience for access tokens | a value of the integrator wins, and so does an `expected-audience` that names the client id beside an `expected-access-token-audience` |
+  | `expected-access-token-audience`, else `expected-audience` | unchanged | **the start fails** when the list holds the client id (`IllegalStateException` naming the key and the ways out) |
+  | `shared-token-audience-allowed` | `false`, unchanged | `true` accepts the client id; every start with such a list logs `TokenSheriffBff-112` (WARN) |
+
+  - **What an integrator does:** take the client id out of the list; have the identity provider put the audience of the API into the
+    access tokens of the login's client (the login checks its access token too, so without it every login is refused); with
+    `expected-access-token-audience` set, take the audience of the API out of an `expected-audience` that also names the client id;
+    name all client ids in `expected-id-token-audience` when the application validates ID tokens of other clients of that issuer.
+    An application that only logs users in, with `audience-validation-disabled=true` and no list, changes nothing.
+  - **API Sheriff's own BFF does not use the extension, so it gets none of this by itself.** Where a route accepts bearer tokens of the
+    issuer that also logs users in, its configuration has to do the same: ID tokens against the client id, bearer tokens against the API,
+    the client id refused in the list of bearer tokens unless the shared switch is set. `LoginIssuerAudience` and
+    `LoginIssuerAudienceDefault` show the rule; `IssuerConfigResolver.enabledIssuerNames(Config)` is new and public.
+  - ⚠ **Not covered:** an entry with `audience-validation-disabled=true` in an application that also takes bearer tokens, and a
+    `TokenValidator` bean of the application's own.
+  - The advice of the PLAN-21 and PLAN-22 notes to list the client id beside the API and to require a scope because of it is
+    **replaced** by this entry.
+
 ## Open Defects
 
-- **SA-1: the bearer path does not tell an ID token from an access token** (major; predates PLAN-21, which declared it as residue;
-  `landings/PLAN-21.md` L3-1, re-read at `0ce73653`). With login and bearer tokens sharing `expected-audience`, the ID token of a login is
-  accepted as a bearer token on any endpoint without a required scope. Only the guide's advice mitigates it
-  (`doc/bff/integrator-guide.adoc:162-173`). The fix changes a default of `token-sheriff-validation` and needs a plan of its own, with an
-  audience setting for the bearer path. Not staged: that is the operator's word. A release cut now ships with it.
-  [keep: open_item — reported to the operator 2026-12-25, awaiting the word to stage or accept]
+- **Rest of SA-1 and the last unowned leftovers: carried by PLAN-25** (staged 2026-12-26). The medium: an application with the BFF
+  extension, `audience-validation-disabled=true` and bearer endpoints takes the ID token of a login as a bearer token, and nothing
+  warns (`landings/PLAN-24.md` L3-1). With it: settings of `IssuerConfig` that can never work, logout tokens without `typ`, the Dev UI,
+  EC keys named `ECDSA`. Not a defect: the literal comparison of `typ` in the logout and DPoP validators (PLAN-22 m1); both demand one
+  type and fail closed.
+  [keep: open_item — carried by PLAN-25]
+
+> ↪ Archived to history.md § "SA-1 (Open Defect, retired 2026-12-26 by PLAN-24)" — fixed by PLAN-22 (#1069), PLAN-23 (#1073) and PLAN-24 (#1074)
 
 > ↪ Archived to history.md § "Open Defects" — every finding this repository owns is carried by PLAN-21, or is settled; the table names both
 
@@ -599,21 +725,9 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
 
 ## Watches
 
-- **TASK FOR SATURDAY 2026-12-26: test Java 27 and put it back into the build matrix** (operator, 2026-12-24). #1046 takes `"27"` out of
-  `java-versions` in `.github/project.yml`, because the CI step "Set up JDK 27" fails: `api.adoptium.net` is offline while Adoptium
-  investigates a security incident (read 2026-12-24; run 51644405040). Not a fault of this repository's code.
-  1. Read what Adoptium says about the incident. Go on only when it is reported closed, not merely when the download answers again. If it
-     names JDK builds that must not be used, tell the operator before anything else.
-  2. Open a pull request that restores `'["25","27"]'` and removes the comment above it. Its job `build / build (27)` is the test.
-  3. Green: merge through the queue and retire this entry. Red: if the download still fails, set a new date here; if the build
-     fails, report it to the operator as a defect of its own.
-  Until then no CI job covers the Java 27 behaviour (body timeout, `ProtocolException` form). The epic is not archived with this task open.
-  [keep: open_item — due 2026-12-26]
-- **Retired 2026-12-25 (PLAN-21, #1055): the integration-test stack is one per machine.** The start script now refuses over a stack of
-  another worktree (`scripts/lib-docker-compose.sh`, `foreign_stack_owners`). Left: the check sees running containers only, and the image
-  tag stays shared (`landings/PLAN-21.md`, minors).
-- **Retired 2026-12-25 (PLAN-21, #1045): the missing security audit.** The audit ran first and its report is in the archived inbox message
-  `rb-21-open-findings-001.md`: 0 blockers, 1 new major, fixed. Three further audits covered the changed lines.
+> ↪ Archived to history.md § "Java 27 in the build matrix (Watch, dropped 2026-12-26)" — dropped by the operator; the matrix stays at Java 25
+> ↪ Archived to history.md § "Integration-test stack is one per machine (Watch, retired 2026-12-25 by PLAN-21)" — retired by PLAN-21 (#1055): the start script refuses over a foreign stack
+> ↪ Archived to history.md § "Missing security audit (Watch, retired 2026-12-25 by PLAN-21)" — retired by PLAN-21 (#1045): the audit ran and its findings are fixed
 - **ADR-0031 deployment scope check on interface default methods** (2026-11-24, from PLAN-15's finding `-001`): the
   check evaluates a default method's scopes on their own, so a merged set (class-level `@BearerAuth` plus the
   inherited default method) over the 64-scope limit fails at request time with a 500 instead of at deployment.

@@ -1,0 +1,1123 @@
+= Quality Report: Documentation Review
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+Review date: 2026-12-24. Reviewed revision: `ea244474` (branch `main`).
+Verdict of the independent re-check for each finding: xref:adversarial-verification.adoc[Adversarial Verification]. Overview and scales: xref:README.adoc[README].
+
+== Documentation: hub, validation, commons, Quarkus, log messages, ADRs
+
+=== Assessment: Documentation: hub, validation, commons, Quarkus, log messages, ADRs
+
+The reference parts of this documentation are accurate. A script compared `doc/LogMessages.adoc` with all `*LogMessages` classes in both directions: identifier, level section and text match for every record it covers. All configuration keys of `JwtPropertyKeys` are documented and no documented key is missing in the code. No document links to a missing file, and the gaps in the ADR numbering are explained in `doc/README.adoc`. The parser limits, the mandatory audience check, the discovery cache and the health `loadState` values are documented as the code behaves.
+
+The weak part is the text a new user copies. Most samples of the core library fail at `build()`, two "should reject" test samples accept the token, and the published Prometheus alert for a high error rate can never fire. The second weak part is the set of absolute claims in the security documents. The threat model says there is no public way to decode a token without verification, that all validation failures are logged, and that every category marked 100% is backed by an attack test through the real validator. None of the three holds.
+
+The slice itself has no fail-open runtime path to judge. The samples that lack the audience fail closed, because the builder refuses them.
+
+=== Coverage: Documentation: hub, validation, commons, Quarkus, log messages, ADRs
+
+Read completely: `README.md`, `AGENTS.md`, `CLAUDE.md`, `doc/README.adoc`, `doc/LogMessages.adoc`, all of `doc/validation`, all of `doc/commons`, every existing ADR from 0001 to 0032, `token-sheriff-validation/README.adoc` and its `doc` directory, `token-sheriff-quarkus-parent/README.adoc` and the AsciiDoc files of its `doc` directory, the READMEs of the validation extension, its deployment module and the integration-test module, `quarkus-config-doc.adoc` and `jwt-validation-metrics.md`.
+
+Read in part: of the 14 validation diagrams only the text labels were read, the graphics were not rendered. Of `jwt-metrics-grafana-dashboard.json` only the queries were read. The code was read where a document makes a claim about it, not as a code review.
+
+Scripts run: comparison of log records with the catalogue, link and anchor checker for AsciiDoc and Markdown, checker for documentation links in Javadoc, comparison of configuration keys, search for `IssuerConfig` samples without an audience, and a search for class and test names that do not exist in the code.
+
+Probes run against the compiled classes: the samples of the core README, the usage guide and the testing guide; the Prometheus names of the two counters; a custom rule that rejects a token; the refresh-token entry with a forged signature.
+
+Not done: no document was rendered, because no Asciidoctor is available on the machine. No Quarkus application was started. Performance figures were compared between documents only, not measured. Defaults in the configuration reference were compared for the parser, JWKS, DPoP, cache and issuer settings; the access-log and retry defaults were not all compared.
+
+[#DV-1]
+=== DV-1: Most quick-start samples fail because they set no expected audience
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |documentation
+|Confidence |high (probe)
+|Location |`token-sheriff-validation/README.adoc:26-34`, `token-sheriff-validation/doc/usage-guide.adoc:12-18`, `token-sheriff-validation/doc/usage-guide.adoc:51-67`, `token-sheriff-validation/doc/usage-guide.adoc:104-110`, `token-sheriff-validation/doc/developing.adoc:75-82`, `token-sheriff-validation/doc/configuration/multi-issuer-setup.adoc:47-65`, `token-sheriff-validation/doc/configuration/multi-issuer-setup.adoc:70-100`, `token-sheriff-validation/doc/configuration/roles-groups-mapping.adoc:63-113`, `token-sheriff-quarkus-parent/doc/integration/quarkus-integration.adoc:44-48`, `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/README.adoc:120-153`
+|Status |new
+|Found again by |xref:code-review-validation.adoc#VS-24[VS-24]
+|===
+
+`IssuerConfig.build()` throws `IllegalArgumentException` when neither `expectedAudience` nor `audienceValidationDisabled(true)` is set (`token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java`, `build()`). Ten sample blocks in five core documents set neither. A probe ran the "Basic Usage" sample of the module README and the multi-issuer sample of the usage guide: both stop with "expectedAudience must be non-empty".
+
+The two YAML samples of the Quarkus documents have the same gap, so the application does not start. The properties sample in `quarkus-integration.adoc` also has no `enabled=true`, so that issuer is ignored: the application starts without any active issuer, and the first use of the validator fails. The earlier review reported the missing `enabled=true` as finding D-1, and the disposition marks it as fixed, integration documents included. In this file it is still missing.
+
+A new user copies the first sample, gets an exception, and the quickest way out is `audienceValidationDisabled(true)`. That switches off the check that stops a token issued for another service. The samples in the root `README.md` and in `openid-discovery.adoc` are correct.
+
+*Recommendation:* Add `expectedAudience` to every sample and `enabled=true` plus `expected-audience` to every Quarkus sample. Move the core samples into a compiled test and include them by tag, so the build notices the next break.
+
+[#DV-2]
+=== DV-2: Two "should reject" samples of the testing guide accept the token
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/doc/configuration/testing-configuration.adoc:116-139`, `token-sheriff-quarkus-parent/doc/configuration/testing-configuration.adoc:188-205`
+|Status |new
+|Found again by |xref:code-review-quarkus.adoc#QK-19[QK-19]
+|===
+
+`shouldRejectInvalidSignature` creates two `TestTokenHolder` instances and says the second one has "DIFFERENT key material". Both instances use the same shared test key. The probe shows that the token is accepted.
+
+`shouldRejectUnknownIssuer` changes the `iss` claim of the holder and then asks the same holder for the `IssuerConfig`. The holder builds that configuration from the changed claim, so issuer and configuration match again. The probe shows that the token is accepted here too.
+
+Both tests fail as printed. A reader who wants to show that an application rejects a wrong signature or a foreign issuer gets a template that tests neither. The likely repair is to weaken the assertion.
+
+*Recommendation:* For the signature case, sign with a second key or damage the signature part of the raw token. For the issuer case, take the `IssuerConfig` before the claim is changed. Assert the event type (`SIGNATURE_VALIDATION_FAILED`, `NO_ISSUER_CONFIG`), not only the exception class. Compile the samples as tests.
+
+[#DV-3]
+=== DV-3: The security documents deny a public decode without verification, but two public ways exist
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |false security
+|Confidence |high (probe)
+|Location |`doc/validation/threat-model.adoc:276`, `doc/validation/security-reference.adoc:141`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/TokenValidator.java:507`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/NonValidatingJwtParser.java`
+|Status |new
+|Found again by |xref:code-review-validation.adoc#VC-18[VC-18]
+|===
+
+Threat E4 ("Bypass of token validation") is marked as mitigated by "No public decode-without-verify API". The security reference repeats the sentence for "Signature Not Verified". The code has two such ways:
+
+* `NonValidatingJwtParser` is a public class with a public builder and public `decode` and `decodeOpaqueToken` methods. Its Javadoc calls it internal, but the artifact has no `module-info.java` that would hide it.
+* `TokenValidator.createRefreshToken` is part of the documented API. For any token in JWT form it returns an `UnvalidatedRefreshToken` whose `getClaims()` holds the decoded claims.
+
+The probe replaced the signature of an access token with a constant and passed it to `createRefreshToken`. All claims came back, `iss`, `sub` and `roles` included, no warning was logged, and the counter `REFRESH_TOKEN_CREATED` rose. That counter is exported as a success metric. The type name and its Javadoc do warn that the content is not validated, so this is a wrong claim in the documents, not a hidden defect of the method.
+
+An auditor who relies on E4 does not search the application code for these two calls.
+
+`doc/validation/architecture.adoc:138` says openly that the claims of a refresh token are read without a signature check, so the documents also contradict each other.
+
+*Recommendation:* Rewrite both passages: name the two entries, say what a caller must not do with their claims, and point to `verifySignature` for the supported case. Say in the metrics document that `REFRESH_TOKEN_CREATED` does not mean a verified token. PLAN-21 item 6 (i) already asks for a published replacement for the use of `NonValidatingJwtParser` in the session module; the wording of E4 belongs to the same change.
+
+[#DV-4]
+=== DV-4: The threat model reports 100% test coverage against its own rule
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |false security
+|Confidence |high (trace)
+|Location |`doc/validation/threat-model.adoc:397-428`, `doc/validation/threat-model.adoc:48`, `doc/validation/threat-model.adoc:50-53`, `doc/validation/threat-model.adoc:126`, `doc/validation/threat-model.adoc:136`, `doc/validation/threat-model.adoc:141`, `doc/validation/threat-model.adoc:192`, `doc/validation/threat-model.adoc:231`, `doc/validation/threat-model.adoc:241`
+|Status |new
+|===
+
+The coverage summary counts 44 of 46 threats as test covered and six of eight categories as 100%. The "Wired-test rule" below it allows that only for a threat with a negative test that goes through the real `TokenValidator` and asserts the rejection event. It adds that a threat marked without such a test must be treated as uncovered.
+
+Many rows do not meet the rule:
+
+* S2 and one Information Disclosure row name "Integration tests verify HTTPS", D4 names "Concurrency tests", D6 names "Performance benchmarks", R1 and R3 name "Logging verified in validator tests", R4 names "Token content tests". No class is named, and a benchmark is not a negative test.
+* E3, E4, E5, E8, E9, S3 and S4 name unit tests of one component. `TokenClaimValidatorTest`, `TokenSignatureValidatorTest`, `TokenSignatureValidatorAlgorithmTest`, `IssuerConfigCacheTest` and `AccessTokenContentTest` do not create a `TokenValidator`. For E5 a wired test exists in `WiredNegativePathAttackTest`, but the row does not name it.
+* I1, I2 and I4 name only "Logging tests" or "Error handling tests". S1, T1, T3, T5, E1, E2, D2, D3, R2, DP3, DP4 and DP5 also name tests of one component only.
+* S3 is titled "Expired/revoked token reuse" and counts as mitigated. The same section says that the library has no revocation check.
+
+A reader takes "Denial of Service 6 of 6 covered" as evidence, although two of the six rows name no test class.
+
+*Recommendation:* Name one test class and method per row and count only rows that meet the rule. Split S3 into expiry (covered) and revocation (not mitigated). Until then, replace the percentages with the list of wired tests. For D4, `TokenValidatorConcurrencyTest` and `IssuerConfigCacheConcurrencyTest` exist and can be named.
+
+[#DV-6]
+=== DV-6: The documented success metric does not exist, so the error-rate alert never fires
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |correctness
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/doc/integration/metrics-integration.adoc:77`, `token-sheriff-quarkus-parent/doc/integration/metrics-integration.adoc:80`, `token-sheriff-quarkus-parent/doc/integration/metrics-integration.adoc:95-101`, `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/token/TokenValidationSpecIT.java:218-243`
+|Status |new
+|Found again by |xref:code-review-quarkus.adoc#QK-20[QK-20]
+|===
+
+The document queries `sheriff_token_validation_success_total`. The counter is registered with the base unit "operations", and the Prometheus registry puts the unit into the name. A probe with the registry version of the project prints `sheriff_token_validation_success_operations_total`. The benchmarking documents and `MetricsOrchestrator` use that correct name.
+
+Effects:
+
+* The two success queries return nothing.
+* The alert `JwtHighErrorRate` adds the missing metric to the error rate. In PromQL a sum with an empty side is empty, so the alert never fires, not even when every token is rejected. With the right name it would still not work, because errors and successes have different labels and the expression has no `sum()`.
+* `TokenValidationSpecIT` looks for the same wrong name and runs its success assertions only inside `if (hasSuccessMetrics)`. The condition is always false. The other branch only checks that some metric exists, so the test passes without checking the success counter.
+
+*Recommendation:* Correct the name in the document. Write the alert as a quotient of two `sum(rate(...))` expressions. In the integration test, assert that the success metric is present and drop the `if`.
+
+[#DV-7]
+=== DV-7: Rejections of `@BearerAuth` are not `application/problem+json`, although the requirement says so
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |consistency
+|Confidence |high (trace)
+|Location |`doc/commons/requirements.adoc:241-249`, `doc/commons/specification/error-model.adoc:20-60`, `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/producer/BearerTokenResponseFactory.java`, `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/error/ProblemDetailExceptionMapper.java`
+|Status |new
+|===
+
+COMMONS-11 says that every HTTP edge MUST answer with `application/problem+json`, "validation rejection responses included". The error-model specification repeats it. The main protection path of the extension does not do this. `BearerTokenResponseFactory` answers every rejection with `application/json` and an entity of the form `valid` and `message`. For a missing scope, role or group the message is "Bearer token validation failed or token not present", although the token is valid.
+
+In the validation extension only `ProblemDetailExceptionMapper` writes problem documents, and it is reached only when an exception leaves the application code. Its mapping also differs from the specification table: every transport failure is 502, 503 is never used, there is no 400 for malformed input, and the mapper also answers 500, which the table does not have.
+
+A client written against the specification looks for `type` and `status` in the body and finds neither. The security properties hold: the body leaks nothing, and the `WWW-Authenticate` header is correct.
+
+*Recommendation:* Decide which side is right. Either render problem documents in `BearerTokenResponseFactory`, or limit COMMONS-11 to exceptions that reach a mapper and document the body of `@BearerAuth` rejections. Correct the status table in both cases, and use a message that fits a missing privilege.
+
+[#DV-10]
+=== DV-10: Native-image samples override themselves and set impossible memory limits
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/doc/configuration/native-image-configuration.adoc:95-96`, `token-sheriff-quarkus-parent/doc/configuration/native-image-configuration.adoc:144-145`, `token-sheriff-quarkus-parent/doc/configuration/native-image-configuration.adoc:155-158`
+|Status |new
+|===
+
+* The memory sample sets `quarkus.native.additional-build-args` twice. The note in line 71 of the same file says that only the last line takes effect, so the heap settings are lost. They are also options of the build process, but the section is called "Runtime Configuration".
+* `quarkus.native.container-runtime-options` applies to the container that runs the build. The microservice sample limits it to 64 MB and gives the build a heap of 4 GB. The production sample gives a heap of 8 GB in a container of 4 GB. The first build cannot work. The second one is killed as soon as it needs more than 4 GB.
+
+*Recommendation:* Merge the two lines, separate build memory from the memory of the running application, and give the build container more memory than the build heap.
+
+[#DV-11]
+=== DV-11: The decryption specification shows a key endpoint and a rotation manager that do not exist
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`doc/validation/specification/token-decryption.adoc:94`, `doc/resources/diagrams/jwe-responsibility-split.svg`
+|Status |new
+|===
+
+The diagram of the responsibility split and its alternative text say that the Quarkus runtime owns "JWKS Endpoint (enc): publish RS public key" and a "Key Rotation Manager: grace period, rebuild config on change". The package `de.cuioss.sheriff.token.quarkus.jwe` holds two classes, `DecryptionKeyLoader` and `JweDecryptionConfigResolver`. A search of the production code of all extensions finds no endpoint that publishes an encryption key, and no code in that package that reloads or rotates a key.
+
+An operator who plans key rotation with this diagram expects that a changed key file is picked up and that the identity provider can fetch the public key. Neither happens, and tokens encrypted with a new key are rejected until a restart with new configuration.
+
+*Recommendation:* Remove both boxes and the words in the alternative text. Say that the application publishes its public encryption key itself and that a new decryption key needs a restart.
+
+[#DV-13]
+=== DV-13: The documented `classpath:` prefix for JWKS files is not supported
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/doc/configuration/testing-configuration.adoc:24`, `token-sheriff-quarkus-parent/doc/configuration/testing-configuration.adoc:216`, `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/README.adoc:152`, `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/README.adoc:494`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java:923`
+|Status |new
+|===
+
+Four documentation samples and the Javadoc of `jwksFilePath` use values such as `classpath:test-jwks.json`. `JWKSKeyLoader` reads the value as a file-system path. The probe fails with "Cannot read JWKS file: classpath:test-jwks.json". The sample in the extension README also points to a `.pem` file, which is not a JWKS document.
+
+*Recommendation:* Use file-system paths in the samples and the Javadoc, or support the prefix and test it.
+
+[#DV-14]
+=== DV-14: `expected-client-id` is documented to match `client_id`, which it does not do
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc:33`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java:149`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java:552`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java:580`
+|Status |new
+|===
+
+The reference describes the value as "Expected `azp` / `client_id` claim values", and three Javadoc passages say the same. By default only `azp` counts. A `client_id` claim is used only with `clientIdFallbackEnabled(true)`, which is off, and the Quarkus extension has no property for it. An operator whose identity provider sends only `client_id` follows the reference and gets every token rejected, with no setting to change it. The behaviour is safe; the text is wrong.
+
+*Recommendation:* Write "`azp`" in all four places and mention the fallback switch in the Javadoc. State in the reference that the extension does not offer the fallback, or add the property.
+
+[#DV-15]
+=== DV-15: The samples for nested roles map nothing, and the `wids` sample rejects tokens
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-validation/doc/configuration/multi-issuer-setup.adoc:71-76`, `token-sheriff-validation/doc/configuration/multi-issuer-setup.adoc:97`, `token-sheriff-validation/doc/configuration/roles-groups-mapping.adoc:84-105`
+|Status |new
+|Found again by |xref:code-review-validation.adoc#VS-27[VS-27]
+|===
+
+Three samples promise to extract roles from `realm_access/roles`. Their body calls `JsonCollectionMapper` with the plain claim name `roles`, which a Keycloak token does not carry at that level. The nested step exists only as a comment. The result is an empty role list and refused requests, with no hint at the mapper.
+
+The Entra ID sample maps `wids` with `StringSplitterMapper`. In Entra tokens `wids` is a JSON array. The mapper throws `IllegalArgumentException` for a value that is not a string, so every token with that claim is rejected.
+
+*Recommendation:* Show a complete mapper that reads the nested map, or use the shipped Keycloak mapper. Use `JsonCollectionMapper` for `wids`.
+
+[#DV-16]
+=== DV-16: The multi-provider sample drops an issuer with a broken configuration and continues
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-validation/doc/configuration/openid-discovery.adoc:335-349`
+|Status |new
+|===
+
+The helper of the sample catches every `Exception` around `IssuerConfig.build()` and logs a warning. The checks in that builder exist to stop an application with a wrong security configuration. With this helper a missing audience or a wrong URL leaves the issuer out, the application starts, and all users of that provider are refused. ADR-0026 decided the opposite for the extension: refuse to start.
+
+*Recommendation:* Remove the `try` and `catch` from the sample. The builder does not need the network, so an exception there is always a configuration error.
+
+[#DV-18]
+=== DV-18: The Grafana dashboard uses performance metrics that are not exported
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/doc/jwt-metrics-grafana-dashboard.json:745`, `token-sheriff-quarkus-parent/doc/jwt-metrics-grafana-dashboard.json:814`, `token-sheriff-quarkus-parent/doc/jwt-metrics-grafana-dashboard.json:908-930`, `token-sheriff-quarkus-parent/doc/jwt-metrics-grafana-dashboard.json:1027`, `doc/validation/architecture.adoc:248`
+|Status |new
+|===
+
+Six dashboard queries use series of `sheriff_token_validation_duration_seconds`, five of them with a `step` label. No code registers such a metric; the dashboard is the only file that names it. The extension exports two counters and one timer, `sheriff.token.bearer.token.validation`, which the dashboard does not use. The panels stay empty.
+
+The architecture document says that the pipeline measurements of `TokenValidatorMonitor` are exposed in Quarkus as the two counters. The counters come from `SecurityEventCounter` through `JwtMetricsCollector`. No production class of the extensions uses `TokenValidatorMonitor`.
+
+xref:code-review-quarkus.adoc#QK-21[QK-21] reports the dashboard part from the side of the extension.
+
+*Recommendation:* Point the panels to the existing timer and remove the step panels, or export the monitor. Correct the sentence in the architecture document.
+
+[#DV-19]
+=== DV-19: The metrics document inside the extension jar is outdated and not linked
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |duplication
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/jwt-validation-metrics.md`
+|Status |new
+|===
+
+This file repeats `metrics-integration.adoc` and has drifted. The query in line 46 puts `by (category)` behind `rate(...)`, which PromQL refuses. The path in line 56 does not exist, and the one in line 57 is right only below `token-sheriff-quarkus-parent`. The list in lines 61 to 64 promises "JWKS cache size", and the extension has no such metric. About 145 lines are an old dashboard in JSON. No document links to the file, and it is shipped in the runtime jar.
+
+xref:code-review-quarkus.adoc#QK-21[QK-21] names this file as well.
+
+*Recommendation:* Delete the file, or reduce it to a link to `metrics-integration.adoc`.
+
+[#DV-20]
+=== DV-20: The list of security events in the metrics document misses seven events
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/doc/integration/metrics-integration.adoc:33-38`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/events/SecurityEventCounter.java:66-130`, `token-sheriff-quarkus-parent/README.adoc:226`
+|Status |new
+|===
+
+"Supported Event Types" reads as a full list. Missing are `JSON_STRUCTURE_BOUNDS_EXCEEDED`, `DUPLICATE_JWKS_KID`, `TOKEN_AGE_EXCEEDED`, `ACCESS_TOKEN_AUDIENCE_MISSING`, `DPOP_HTU_MISMATCH`, `DPOP_HTM_MISMATCH` and `CUSTOM_RULE_REJECTED`. Several of them point to an attack, for example a DPoP proof replayed against another address. An operator who builds alerts from the list does not watch them. The page also omits the timer, and the parent README lists only the error counter.
+
+xref:code-review-quarkus.adoc#QK-21[QK-21] lists the same seven events.
+
+*Recommendation:* Complete the list and add a test that compares it with the enum, like the guard for the log catalogue.
+
+[#DV-21]
+=== DV-21: The documented log levels do not match the code
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (trace)
+|Location |`doc/validation/requirements.adoc:349-357`, `doc/LogMessages.adoc:137`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenSignatureValidator.java:191`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenSignatureValidator.java:206`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenSignatureValidator.java:216`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenSignatureValidator.java:225`
+|Status |new
+|===
+
+VALIDATION-7.1 asks for ERROR on token validation errors and INFO on successful validations. The code logs failures at WARN and successes at DEBUG. That is a sensible choice, because an attacker could otherwise fill the ERROR log, but the requirement says something else.
+
+`TokenSheriff-200` ("Failed to validate validation signature") is listed under "ERROR Level (200-206)". All four call sites log it with `LOGGER.warn`. An operator who alerts on ERROR entries with this identifier never sees a forged signature.
+
+*Recommendation:* Change the requirement to the levels in use. Move `TokenSheriff-200` into the WARN range or note its real level in the catalogue, and correct the doubled word in its text.
+
+[#DV-22]
+=== DV-22: Small gaps and one wrong statement in the log catalogue
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`doc/LogMessages.adoc:22`, `doc/LogMessages.adoc:38`, `doc/LogMessages.adoc:53`, `doc/LogMessages.adoc:61`, `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/src/main/java/de/cuioss/sheriff/token/quarkus/deployment/TokenSheriffProcessor.java:117-121`, `token-sheriff-quarkus-parent/token-sheriff-client-quarkus-deployment/src/main/java/de/cuioss/sheriff/token/client/quarkus/deployment/TokenSheriffClientProcessor.java:78-82`
+|Status |new
+|===
+
+* The build-time records `TokenSheriff_Q_D-1` and `TokenSheriffClient_Q_D-1` are logged at INFO and are missing, and so are their prefixes. The same record of the BFF extension is listed. `AGENTS.md` requires every record to be listed.
+* The row of `TokenSheriff-103` says that a header that is the JSON literal `null` "is rejected without this message". The parser does log it. `token-decryption.adoc` describes the behaviour correctly.
+* Identifiers 5, 6 and 121 are unused and not mentioned, while the heading of the WARN table names 156 as the retired one.
+
+*Recommendation:* Add the two records, correct the row and name all retired identifiers.
+
+[#DV-23]
+=== DV-23: The ArchUnit rule for the commons layer is weaker than the architecture document says
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`doc/commons/architecture.adoc:111-118`, `doc/commons/specification/transport.adoc:404-405`, `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/architecture/CommonsLayeringTest.java:39-49`
+|Status |new
+|===
+
+The document says that ArchUnit enforces that commons "may depend only on the JDK, `cui-http`, `cui-tooling`". The test has two rules: commons must not depend on validation, and the commons packages have no cycles among each other. No rule limits other libraries. The commons code already uses DSL-JSON and JSpecify, so the sentence is also wrong as a description. The third bullet, no cycles across the boundary of commons and validation, follows from the first rule only.
+
+*Recommendation:* Name the real dependencies and add a rule with exactly that list, or describe the two rules that exist.
+
+[#DV-24]
+=== DV-24: The commons documents place the JWKS fetch in a package that does not hold it
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`doc/commons/threat-model.adoc:33`, `doc/commons/architecture.adoc:34-44`
+|Status |new
+|===
+
+The threat model puts the "validation-side `wellknown` and `jwks.http` transport code" in scope. There is no `wellknown` package; the discovery classes are in `commons.transport`. The architecture says that `commons.transport` holds JWKS access and JWKS caching. The class that fetches, refreshes and caches keys is `HttpJwksLoader` in `de.cuioss.sheriff.token.validation.jwks.http`; commons holds its configuration and the egress policy. A reviewer who reads only `commons.transport` for the listed controls misses the refresh and key-rotation code.
+
+*Recommendation:* Name the packages and classes as they are, and say which controls are applied in which of them.
+
+[#DV-25]
+=== DV-25: Two Quarkus documents describe a reflection registration that has moved into the core library
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/doc/integration/quarkus-integration.adoc:19-25`, `token-sheriff-quarkus-parent/doc/performance/native-optimization-guide.adoc:47`
+|Status |new
+|===
+
+Both documents say that the deployment module registers the validation types for reflection; `quarkus-integration.adoc` says the same of `HttpJwksLoader` and run-time initialization. The README of the deployment module and `native-image-configuration.adoc` say the opposite: this metadata is shipped in the jar of the core library, and the processor registers only its own types. The second version is the current one. A developer who adds a type to the core library and follows the first version edits the wrong module, and the error shows up only in a native build.
+
+*Recommendation:* Replace both passages with a link to `native-image-configuration.adoc`.
+
+[#DV-26]
+=== DV-26: The multi-provider test document contradicts itself about Zitadel
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (trace)
+|Location |`doc/validation/specification/multi-idp-testing.adoc:145-167`, `doc/validation/specification/multi-idp-testing.adoc:215-285`, `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/TestRealm.java:130-131`, `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/TestProviders.java:126-141`
+|Status |new
+|===
+
+The matrix says that ID-token and refresh-token validation are tested with Zitadel. Later sections say that its client-credentials grant returns no ID token, that these tests are skipped, and that offline access is not exercised. One section says that Zitadel "participates in roles-only and groups-only bearer tests"; the matrix and the capability table say it does not. The code settles it: `ZITADEL_CAPABILITIES` holds only `JWT_ACCESS_TOKENS`. The Javadoc of `rolesProviders()` and `groupsProviders()` and of `BearerAuthSpecIT` also claims that Zitadel takes part, and `groupsProviders()` claims it for Dex too.
+
+The document is used as evidence for support of several providers, and it overstates that evidence. Role and group checks have run against Keycloak only.
+
+*Recommendation:* Derive the matrix from the capability sets in `TestRealm`, and correct the section and the three Javadoc passages.
+
+[#DV-27]
+=== DV-27: The Keycloak FAQ shows a response and error texts the library does not send
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`doc/validation/faq/keycloak.adoc:179`, `doc/validation/faq/keycloak.adoc:189`, `doc/validation/faq/keycloak.adoc:210-225`
+|Status |new
+|===
+
+The FAQ is a troubleshooting page, so its texts are search terms. The real header of a missing group starts with `Bearer realm="protected-resource"` and has an `error_description`; the page shows it without both and does not mention the status 403. "Invalid issuer" and "Token expired" are not messages of the library; the log has, for example, "No configuration found for issuer" (`TokenSheriff` WARN record). "Bearer token missing or invalid" exists only as a DEBUG message (`BearerTokenProducer.java:229`), so an operator does not see it with the default level. The page also refers to "Token-Sheriff v1.0+", and no such release exists.
+
+*Recommendation:* Copy the header and the messages from the code and add the log identifiers. Remove the version.
+
+[#DV-28]
+=== DV-28: RFC 7519 is cited as requiring `sub`, which it does not do
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (trace)
+|Location |`doc/validation/faq/keycloak.adoc:26`, `doc/validation/faq/keycloak.adoc:45`, `doc/validation/security-reference.adoc:37`, `doc/LogMessages.adoc:88`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java:166-167`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java:602-603`, `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/JWTValidationLogMessages.java:325`
+|Status |new
+|===
+
+The documents, the Javadoc and the text of `TokenSheriff-131` say that RFC 7519 requires `sub` for access and ID tokens. RFC 7519 section 4.1.2 says "Use of this claim is OPTIONAL", and the RFC knows no access or ID tokens. The sources that require the claim are OpenID Connect Core section 2 for ID tokens and RFC 9068 section 2.2 for access tokens in JWT form. The behaviour of the library is right; the reason given to an operator is not.
+
+*Recommendation:* Cite the two correct sources in all places, the log text included.
+
+[#DV-30]
+=== DV-30: Setup instructions name an endpoint and a dependency that do not exist
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/README.adoc:584-587`, `token-sheriff-quarkus-parent/doc/development/quarkus-test-setup.adoc:17-21`
+|Status |new
+|===
+
+* "Manual Testing" fetches a token from `/validate/test-token`. The path appears nowhere else in the module, so the command yields no token and the next command tests nothing. The address of the second command, `/validate`, does not exist either. The endpoint is `POST /jwt/validate`.
+* The test setup names the artifact `quarkus-junit5-internal`. The deployment modules use `quarkus-junit-internal`, the name in Quarkus 4. The documented dependency does not match the build.
+
+*Recommendation:* Show how to get a token from the Keycloak container, and correct the artifact.
+
+[#DV-32]
+=== DV-32: `AGENTS.md` states rules and lists that the tree does not follow
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (trace)
+|Location |`AGENTS.md:401-409`, `AGENTS.md:522`
+|Status |new
+|===
+
+* "Every package must have package-info.java": 13 production packages have none. In the core module these are `dpop`, `exception`, `jwe` and `util`; in the validation extension `health`, `jwe`, `logging`, `metrics`, `observability`, `producer`, `runtime`, `servlet` and `validation`. Test and benchmark modules are not counted. In a package without the file, no package-level `@NullMarked` applies either.
+* The section on suppressed recipe findings divides the existing sites into two groups by the place of the marker and calls the second group "the other catch-position instances". `CachingDiscoveryResolver`, `LogoutStep`, `SessionRefreshCoordinator`, `ServerSessionBinding` and `SessionGate` have such markers and are in neither group.
+
+*Recommendation:* Add the missing files, or limit the rule. Replace the list of sites by a rule and one example, because the list is outdated after each new site.
+
+[#DV-33]
+=== DV-33: The documentation hub calls the BFF extension unfinished and finished
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (trace)
+|Location |`doc/README.adoc:35`, `doc/README.adoc:87-88`, `doc/README.adoc:141`
+|Status |tracked: PLAN-21 item 9 (h)
+|===
+
+The entry for ADR-0033 says that the BFF extension is under construction and not ready for use. The sections "Client" and "BFF" of the same page say that it is built and that all its requirements are implemented. Open PR #1045 does not touch this file.
+
+*Recommendation:* As planned: remove the old sentence.
+
+[#DV-34]
+=== DV-34: Outdated open points in the threat model and the CVE register
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`doc/validation/threat-model.adoc:198`, `doc/validation/threat-model.adoc:308`, `doc/validation/cve-lessons-register.adoc:288`, `doc/validation/cve-lessons-register.adoc:336-344`
+|Status |new
+|===
+
+* "Mandatory audience validation for client applications" is an open recommendation, but `IssuerConfig.build()` enforces it, as the CVE register explains.
+* "Constant-time comparison for security-critical comparisons" is open. The one secret-dependent comparison found in the validation module, the tag check in `JweDecryptor.java:540`, already uses `MessageDigest.isEqual`.
+* The CVE register announces "the two remaining residuals" and lists one.
+
+*Recommendation:* Remove the two closed points. Add the second residual or correct the number.
+
+[#DV-35]
+=== DV-35: The health-check example differs from the real answer
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/doc/integration/health-checks.adoc:18-32`
+|Status |new
+|===
+
+The example shows `"jwksType": "HTTP"`. `JwksType.toString()` returns `http`. The example also lacks the `loading` key, which is always sent and which the second example on the page has. The field `issuer.N.url` holds the issuer identifier, not the address of the JWKS endpoint, and the page says this only indirectly, in the section about `disclose-issuer`, while it calls the field "the URL" in lines 192-194. A monitoring rule written from the example does not match.
+
+*Recommendation:* Copy a real response and explain `url` and `loading`. The third example on the page (lines 88-106) is already right.
+
+[#DV-36]
+=== DV-36: The performance requirements contradict each other and the measured values
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |consistency
+|Confidence |high (trace)
+|Location |`doc/validation/requirements.adoc:678-775`, `doc/validation/requirements.adoc:444-458`
+|Status |new
+|===
+
+* VALIDATION-12.5 requires a throughput of 20,000 to 22,000 operations per second. The measured 22.7 to 24.3 thousand lie outside this range, and VALIDATION-12.3 reports 25,178. As written, a faster library fails the requirement.
+* VALIDATION-12.1 allows an average latency of 0.7 ms and a 99th percentile of 0.2 ms. An average three times above the 99th percentile shows that the two numbers measure different things. The text does not explain it.
+* The list of DPoP checks in VALIDATION-8.7 does not name the comparison of `htm` and `htu`, which the code performs when the request data is present.
+
+*Recommendation:* State a lower bound instead of a range, say how each latency is measured, and add `htm` and `htu`.
+
+[#DV-37]
+=== DV-37: Diagram labels and image sizes have drifted
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |documentation
+|Confidence |high (trace)
+|Location |`doc/resources/diagrams/multi-issuer-resolution.svg:55`, `doc/resources/diagrams/module-architecture.svg`, `token-sheriff-quarkus-parent/README.adoc:286`, `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/README.adoc:104`, `token-sheriff-quarkus-parent/doc/performance/native-optimization-guide.adoc:235`
+|Status |new
+|===
+
+* The issuer-resolution diagram calls `validateAccessToken(token)` on `TokenValidator`. The method is `createAccessToken`.
+* The module diagram ends at `token-sheriff-client-quarkus` and does not show the session module and the BFF extension.
+* The size of the profiling image is 96 MB in two documents and about 187 MB in the third.
+
+*Recommendation:* Correct the label, add the two modules, and keep the image size in one document.
+[#DV-5]
+=== DV-5: A rejection by a custom validation rule is neither logged nor counted
+
+_Merged into xref:code-review-validation.adoc#VS-15[VS-15]: the same defect, found independently in this slice._ Threats R1 and R3 of the validation threat model say that all validation events and failures are logged. A probe with a rule that throws `CUSTOM_RULE_REJECTED` left all counters empty and logged nothing at INFO or above. In Quarkus the bearer-token producer still logs a general message, but the counter stays at zero there too. The documents recommend custom rules for revocation lists and subject block lists, so a blocked subject leaves no trace in the library log or in the error metric.
+
+[#DV-8]
+=== DV-8: The commons threat model names attack modes of test servers that do not exist
+
+_Merged into xref:code-review-validation.adoc#VS-28[VS-28]: the same defect, found independently in this slice._ The threat model bases the coverage of T-SSRF, T-DISCOVERY and T-DOS on these modes. A separate search for `redirect`, `Location` and the redirect status codes in the validation tests found only `EndSessionDispatcher`.
+
+[#DV-9]
+=== DV-9: The "Complete Production Configuration" puts private keys into the native executable
+
+_Merged into xref:code-review-quarkus.adoc#QK-22[QK-22]: the same defect, found independently in this slice._ The setting copies matching class-path resources into the binary. The samples do not say that it has no effect for mounted files, so a reader will place the keys where the patterns find them.
+
+[#DV-12]
+=== DV-12: A second JWKS source is silently ignored, although the sources are called mutually exclusive
+
+_Merged into xref:code-review-quarkus.adoc#QK-10[QK-10]: the same defect, found independently in this slice._ `IssuerConfig.build()` has the same silent order for `httpJwksLoaderConfig`, `jwksFilePath` and `jwksContent`. The integration document says that a property that is set but cannot take effect fails the start, as ADR-0026 decided.
+
+[#DV-17]
+=== DV-17: Links to all requirements with a dotted number lead nowhere
+
+_Merged into xref:#DC-7[DC-7]: the same defect, found independently in this slice._ The anchor becomes the id of the parent requirement with a role, so it also repeats the parent's anchor. Further 67 links in Javadoc have the same target form. Two more Javadoc links point to `doc/validation/architecture.adoc#_jwksloader`, an anchor that does not exist (`HttpJwksLoaderConfig.java:51` and `validation/jwks/http/package-info.java:94`).
+
+[#DV-29]
+=== DV-29: The Dev UI shows fixed texts as "resolved runtime configuration"
+
+_Merged into xref:code-review-quarkus.adoc#QK-17[QK-17]: the same defect, found independently in this slice._ `sizeLimit` of the JWKS loader shows `maxTokenSize` (8 KB), but the limit for the response is `maxHttpResponseSize` (256 KB). `lastRefresh` is always "N/A". The page appends "seconds" to the fixed timeout text.
+
+[#DV-31]
+=== DV-31: The "complete" API reference leaves out most security switches
+
+_Merged into xref:code-review-validation.adoc#VS-25[VS-25]: the same defect, found independently in this slice._ The module README calls the page "Complete API documentation". It also leaves out `maxNestingDepth`, `maxArraySize` and `JweDecryptionConfig`, and `security-settings.adoc` does not have them either. A security reviewer finds no list of the settings that relax a check.
+
+== Documentation: client, session, BFF, developer mapping
+
+=== Assessment: documentation of client, session, BFF, developer mapping
+
+The documents of this slice are detailed, and most of what they say holds in the code.
+Class names, configuration keys, defaults, limits, cookie attributes, the order of the steps in the diagrams and the disposition tables of refresh and logout were compared with the code and agree.
+The threat models have mitigation, requirement and test for each threat, and long lists of residual risks that are mostly honest.
+The weak spots are of four kinds.
+The integrator's guide is not yet safe to copy: its step-up sample lets the caller choose the freshness threshold, and its minimal configuration lacks the issuer entry. Both are known from PLAN-21.
+A valid key of the BFF extension stops the start when it is given only as an environment variable, and the Javadoc says the opposite. This is new.
+The test strategy and the client threat model name adversarial and multi-provider tests that do not exist.
+The documents that describe planned work were not all updated when the work was done.
+
+=== Coverage: documentation of client, session, BFF, developer mapping
+
+Read completely: `+doc/client/**+`, `+doc/session/**+`, `+doc/bff/**+`, `doc/developer/test-impl-mapping.adoc`, ADR-0033, ADR-0034, the READMEs and `doc/README.adoc` files of `token-sheriff-client` and `token-sheriff-session`, the README of `token-sheriff-client-quarkus`, the `quarkus-config-doc.adoc` files of the client and the BFF extension.
+The seven diagrams `+bff-*+` and `+client-*+` were read as extracted text and compared with the code. They were not looked at as pictures.
+
+Code read for the comparison: the BFF extension, the client extension and the session module almost completely, and most of the client engine.
+Of the engine these were read in part or not at all: `RefreshScheduler`, `InsufficientScopeChallengeParser`, `WwwAuthenticateParser`, `PemKeyPairLoader`, `PublishableJwk`.
+
+Checks and probes:
+
+* A link checker over 1,095 links in 27 documents, and a rendering of the documents with Asciidoctor that checks 1,433 rendered links against the rendered ids.
+* A check that each class and member in backticks exists, that each class of the test mapping exists in the module and package its row names, and that each test source is named in the mapping.
+* `EnvKeyProbe` and `EnvKeyProbe2`: the configuration check of the BFF extension with SmallRye Config 4.2.2 and real environment variables.
+* `PathProbe` and `NormProbe`: Quarkus 4.0.2.1 normalises `;matrix`, percent-encoded letters, double slashes and a trailing slash before it matches a permission, so the exact-path sample of the guide protects the path.
+* `ReadmeCompile`: all Java samples of the client README, the session README and `step-up-and-logout.adoc` compile, and the three client configurations build.
+
+The Java samples of the integrator's guide are quotes of tagged regions. The regions `read-identity` and `step-up-requirement` and the two properties regions were compared with their source and are equal. The other four hook samples were read but not compared character by character.
+
+Not done: no Quarkus application was started, no integration test was run, no identity provider was contacted. External links were not checked.
+
+[#DC-1]
+=== DC-1: A valid BFF key given only as an environment variable stops the application
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |correctness / javadoc / test gap
+|Confidence |high (probe)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/config/BffConfigMapper.java:72-75, 187-201`; `config/BffRuntimeConfig.java:170`; `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc:14-20`
+|Status |new
+|===
+
+`refuseUnknownKeys` walks over `config.getPropertyNames()` and refuses each name below `sheriff.bff.` that is not in `KNOWN_KEYS`.
+SmallRye Config lists an environment variable under a name in which every underscore became a dot.
+`SHERIFF_BFF_SESSION_COOKIE_SAME_SITE` is listed as `sheriff.bff.session.cookie.same.site`, which is no known key.
+
+The probe set this variable and nothing else for the key. A direct read of `sheriff.bff.session-cookie.same-site` returned `strict`, so the value is valid and arrives.
+`BffConfigMapper` then failed with `Unknown Token-Sheriff BFF property [sheriff.bff.session.cookie.same.site]`.
+25 of the 30 known keys hold a dash and are affected. Only `enabled`, `par`, `session.lifetime`, `dpop.enabled` and `csrf.token.enabled` can be given by environment alone.
+When the same key also stands in a properties file, SmallRye maps the variable to that name, the start passes and the value of the environment wins.
+
+The Javadoc of the class says the opposite in both halves: a known key in the upper-case spelling "is read", and "an unknown one in that spelling is not seen". A known one is refused, and an unknown one is seen and refused.
+
+Failure scenario: an operator hardens a container with `SHERIFF_BFF_SESSION_COOKIE_SAME_SITE=strict` or sets a shorter `SHERIFF_BFF_SESSION_IDLE_TIMEOUT`. The application does not start and names a key the operator never wrote. The operator removes the setting, and the weaker default stays. The start fails closed, but the failure pushes the operator away from the stricter setting.
+Environment variables are the usual way to configure a container, and the client extension accepts them.
+Neither the configuration reference nor the integrator's guide says anything about them.
+No test uses such a variable: a search for `SHERIFF_BFF` in all test sources finds nothing. Pull request #1045 changes the class but not this method.
+
+*Recommendation:* Compare a listed name also with the environment spelling of each known key, and refuse only what matches none. Test it with an environment source: a known key with a dash, a list key with an index, and an unknown key. Correct the Javadoc, and document the use of environment variables in the configuration reference.
+
+[#DC-2]
+=== DC-2: The step-up sample of the guide lets the caller choose the freshness threshold
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |false security / documentation
+|Confidence |high (trace)
+|Location |`doc/bff/integrator-guide.adoc:393-410, 424-426`; `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/main/java/de/cuioss/sheriff/token/integration/bff/BffApplicationResource.java:127-134`
+|Status |tracked: PLAN-21 item 9 (g)
+|===
+
+The sample compares the session's `auth_time` with the query parameter `confirmed-after`.
+A request without the parameter gets the value 0, and every session passes.
+A request with an old value passes as well.
+
+Failure scenario: an integrator copies the sample to protect a payment. An attacker with a stolen session, or a script in the page, calls the address without the parameter. The operation runs without a new authentication, although the code looks like a step-up check.
+The rule below the sample ("Check again after the return") points to this method as the correct check, so a reader has no reason to doubt it.
+The sample is also a `GET`, while the guide forbids state changes in a `GET` a few lines earlier.
+
+*Recommendation:* Take the threshold from the server: a fixed maximum age, or the time at which the server stored the pending action. Show the sample as a `POST`. Say in one sentence that nothing the request carries may lower the requirement. Add a test that a request cannot lower it.
+
+[#DC-3]
+=== DC-3: The minimal configurations leave out the issuer entry the login needs
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |completeness / documentation
+|Confidence |high (trace)
+|Location |`doc/bff/integrator-guide.adoc:128-165`; `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc:25-40`; `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc:12-20`
+|Status |tracked: PLAN-21 item 9 (g); the sample of the client reference is not named there
+|===
+
+The guide says in prose that an issuer entry under `sheriff.token.issuers.*` is needed, but the section "Minimal working configuration" and the BFF reference print none.
+The regions come from the test application. Its issuer entry (`application.properties:51-73` of the integration tests) stands outside the quoted regions and holds the settings that matter: the JWKS address, `expected-client-id` and `audience-validation-disabled=true`.
+
+Without an enabled issuer `IssuerConfigResolver` throws "No issuer configurations found" when the validator is built.
+With an entry that names neither an expected audience nor `audience-validation-disabled`, `IssuerConfig` refuses to be built (`IssuerConfig.java:1024-1030`).
+The table of start failures names neither message. The first case does not show at the start: the initializer skips a namespace without an enabled issuer (`TokenValidatorStartupInitializer.java:89-93`), and the BFF beans hold a lazy proxy of the validator. It shows at the first login (trace).
+
+Failure scenario: a new integrator copies the configuration and gets an application that logs nobody in. The quickest way out is the test application's `audience-validation-disabled=true`, copied without a word on what it switches off.
+
+*Recommendation:* Print the issuer entry in all three samples, with the audience decision explained: what `aud` an access token of the provider carries, and when disabling the check is acceptable. Let the BFF extension refuse the start when no issuer is enabled and no other validator is supplied, and then add both messages to the table of start failures.
+
+[#DC-4]
+=== DC-4: The guide's recipe without the extension is incomplete, and the token in the logout address is not mentioned
+
+[cols="1,4"]
+|===
+|Severity |*major*
+|Category |completeness / false security
+|Confidence |high (trace)
+|Location |`doc/bff/integrator-guide.adoc:28, 317-328, 660-683`; `doc/resources/diagrams/bff-components.svg:35, 38`; `doc/bff/threat-model.adoc`
+|Status |tracked: PLAN-21 item 9 (g)
+|===
+
+The recipe for an application without Quarkus names no token refresh. An integrator who follows it keeps the groups of the login for the whole life of the session, because groups change only with a refresh.
+It also leaves out that `recordAccess` returns headers to send, that the client engine already has a pending-login store, the back-channel logout and the session-info view.
+
+The components diagram says that the browser "never sees a token" and "holds two cookies only".
+The answer of the logout hands the browser the end-session address, and that address carries `id_token_hint`, which is the ID token. The logout diagram shows this correctly.
+A reader who relies on the sentence does not expect personal data of the ID token in the browser history, in a proxy log or in the log of the front end.
+
+*Recommendation:* Complete the recipe. Change the sentence in the diagram to what holds: no access token and no refresh token reaches the browser, and the ID token does once, at the logout. Add this to the residual risks of `doc/bff/threat-model.adoc`.
+
+[#DC-5]
+=== DC-5: The test strategy and the client threat model name tests that do not exist
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation / test gap
+|Confidence |high (trace)
+|Location |`doc/client/threat-model.adoc:508, 512, 522`; `doc/client/specification/test-strategy.adoc:69, 211-213, 237-240, 337, 342, 346-348, 435, 460-463, 505`; `doc/resources/diagrams/client-test-layers.svg`
+|Status |new
+|===
+
+Both documents describe the tests as existing. These parts do not hold:
+
+* The claims that `TokenDispatcher` rejects a code without the matching `code_verifier`, and that it asserts the configured client authentication method. The dispatcher never reads the request. It answers by a configured strategy: default, OAuth error, server error, malformed body, oversized body.
+* The claim that `TokenDispatcher` and `UserInfoDispatcher` emit tampered claims through `JwtTokenTamperingUtil`. In the client module only `RefreshResultVerifierAdversarialTest` and `IdTokenValidationBridgeTest` use that utility. No dispatcher does.
+* "Mix-up, using two real providers" and "Cross-provider `iss` check (KC vs Dex)". `MixUpSpecIT` uses two realms of one Keycloak.
+* "Parameterized across Keycloak / Dex / Zitadel" and "the full `+*IT+` suite across providers". Only `BearerAuthSpecIT` and `TokenValidationSpecIT` use `TestProviders`. No integration test of the client runs against Dex or Zitadel.
+* For the step-up: "retry with `acr_values` / `max_age`, verify `acr` / `auth_time`" against Keycloak, and the case where the result does not satisfy the requirement. `StepUpSpecIT` and `PushedStepUpSpecIT` build the challenge themselves and stop at the authorization code. No integration test calls `verifyResult`. Only `BffStepUpSpecIT` checks a newer `auth_time`, through the extension.
+
+Related real tests exist: `AuthorizationCodeFlowTest` checks that a verifier is in the body and that a wrong nonce is refused, and `PkceDowngradeTest` and `CodeInjectionTest` cover their threats.
+
+Failure scenario: a reviewer or an auditor takes the table as proof that a wrong verifier, a wrong client authentication method and a second real provider are covered. A regression there, for example a verifier with a wrong value, passes the unit tests and shows only when an integration test logs in against Keycloak.
+
+*Recommendation:* State for each row what the named test does. Then decide which missing tests are worth writing. A dispatcher that compares `code_verifier` with the challenge of the request and checks the client authentication would make two of the claims true at low cost.
+
+[#DC-6]
+=== DC-6: The mix-up defence is described differently from the code, and its limit is not stated
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security / completeness
+|Confidence |high (trace)
+|Location |`doc/client/requirements.adoc:166-174`; `doc/client/threat-model.adoc:92-98`; `doc/client/specification/retrieval-flow.adoc:207-209`; `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java:388-393`; `flow/IssValidator.java:59-72`
+|Status |new
+|===
+
+CLIENT-8 is written for "more than one authorization server", and the specification says that `iss` is checked "when more than one AS is configured".
+The engine knows one authorization server per configuration and cannot tell that an application uses several.
+SB-1 rates the missing defence; this finding rates the description.
+What the engine does is different: it checks `iss` whenever the parameter is present, and it requires the parameter only when the provider's metadata advertises `authorization_response_iss_parameter_supported`.
+An absent `iss` from a provider that does not advertise it is accepted without a log record.
+The alternative of CLIENT-8, a distinct redirect URI per authorization server, is neither checked nor named as the integrator's duty.
+
+Failure scenario: an application uses two providers with one shared redirect URI, and one of them does not support RFC 9207. A mix-up attack then meets no defence of the engine, while the requirement reads as if the engine always had one.
+
+*Recommendation:* Describe the real rule in all three places. State the residual risk, and make the distinct redirect URI an explicit duty of an integrator with several providers, also in `doc/client/best-practices.adoc`.
+
+[#DC-7]
+=== DC-7: Links to requirements with a dot in the id are dead when rendered
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |documentation / test quality
+|Confidence |high (probe)
+|Location |`doc/client/requirements.adoc:282, 973, 982, 988`; `doc/client/specification/step-up-and-logout.adoc:321, 359, 372`; cause in `doc/validation/requirements.adoc`, for example lines 584 and 609; `RequirementIdSources.java:382`
+|Status |new
+|Found again by |xref:#DV-17[DV-17]
+|===
+
+In Asciidoctor the short form with a `#` before VALIDATION-10.4 means the id `VALIDATION-10` with the role `4`, because a dot starts a role.
+The rendered page has no anchor `VALIDATION-10.4`.
+All eight links of this slice to such an id lead nowhere, and 42 links in the whole documentation use such ids. `doc/validation/requirements.adoc` declares 49 anchors this way.
+The guard test for requirement ids stays green, because it compares the text of the sources and not the rendered ids.
+
+Four more links are dead when rendered, because they point to a directory and Asciidoctor turns them into an anchor of the same page: `token-sheriff-client/README.adoc:269` and `:270`, `token-sheriff-client/doc/README.adoc:13`, `token-sheriff-session/doc/README.adoc:13`.
+
+*Recommendation:* Declare these ids in double square brackets or with the attribute `id`, and let the guard refuse the short form for an id with a dot. Use `link:` for the directories, or point to their README.
+
+[#DC-8]
+=== DC-8: The test mapping leaves out 18 test sources, all BFF integration tests among them
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (probe)
+|Location |`doc/developer/test-impl-mapping.adoc:855-933, 939-957`
+|Status |new; `SessionGateRaceTest` is addressed by open PR #1045
+|===
+
+The document calls a test class that is not listed "a defect in this document". These are not listed:
+
+* integration tests: `BffLoginSpecIT`, `BffLogoutSpecIT`, `BffBackChannelLogoutSpecIT`, `BffCsrfSpecIT`, `BffSessionInfoSpecIT`, `BffStepUpSpecIT`, `BffTokenRefreshSpecIT`, `BffPendingLoginCapacitySpecIT` and their helper `BffBrowser`;
+* BFF module: `BffConfigReferenceTest`, `SessionGateRaceTest`;
+* client module: `EndpointSchemeCoverageTest`, `RefreshDispositionTestSupport`, `ScriptedTokenStore`;
+* validation extension: `JwksEndpointHealthCheckLoadOrderTest`;
+* guards: `RequirementIdIntegrityTest`, `RequirementIdSources`, `RequirementIdSourcesTest`.
+
+In the other direction the document is correct: each class it names exists in the module and package its row states.
+
+Failure scenario: a reader who looks for the end-to-end test of a BFF requirement finds none and takes it as untested.
+
+*Recommendation:* Add the rows. The check by hand has missed classes of four modules, so replace it with a guard test that compares the document with the test sources.
+
+[#DC-9]
+=== DC-9: The session-info view loses the user's claims when the ID token expires, and the guide does not say so
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness / edge case
+|Confidence |high (trace)
+|Location |`doc/bff/integrator-guide.adoc:367-385`; `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionInfoView.java:67-70, 245-257`
+|Status |new
+|===
+
+The guide says that `GET /auth/session` "tells the front end whether it is logged in and who the user is", and that a front end may poll it.
+The view validates the ID token on each call. Once the token has expired, `claims` is empty and the status is still `200`.
+A poll never refreshes the tokens. A user who reads a page for longer than the lifetime of the ID token gets a view without `sub`, although the session is live.
+With DPoP-bound tokens, or with a provider that issues no refresh token, the claims never come back.
+The Javadoc of `SessionInfoView` says this, the guide and the BFF configuration reference do not.
+
+Failure scenario: a front end polls the view and reads `claims.sub`. After the lifetime of the ID token it finds nothing, and it shows the user as logged out or fails.
+
+*Recommendation:* Say in the guide that `200` is the sign of a live session, that `claims` can be empty, and that the claims come back only with a refresh that brings a new ID token, which a request to a path of the application starts and a poll does not.
+
+[#DC-10]
+=== DC-10: The guide leaves out two limits that only other documents state
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness / false security
+|Confidence |high (trace)
+|Location |`doc/bff/integrator-guide.adoc:285-289, 340-365`; `doc/session/requirements.adoc:209`; `doc/bff/threat-model.adoc:239-241, 260-262`
+|Status |new
+|===
+
+* *No refresh token.* The guide says that groups change with the refresh and names DPoP-bound tokens as the one exception. A session without a refresh token is `NOT_REFRESHABLE` as well. A provider that issues none, or only on a certain scope, gives sessions that keep the groups of the login until their deadline, one hour after the login by default and longer where an operator raises `sheriff.bff.session.lifetime`. A group the provider withdrew keeps working for that time. The residual risk in the BFF threat model names DPoP only, too.
+* *WebSocket.* The handshake is a `GET` and passes the anti-CSRF check without a look at its `Origin`. The threat model says so. The section of the guide about CSRF says that every request with an unsafe method is checked and that a `GET` must change no state, and a reader does not think of a WebSocket there.
+
+*Recommendation:* Add both to the guide, and the first one to the residual risks. Name the check an integrator has to do: that the provider issues a refresh token, and that a WebSocket endpoint compares the `Origin` itself.
+
+[#DC-11]
+=== DC-11: "Protected at rest" is required of the engine, but nothing provides it or hands the duty on
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |false security / ambiguity
+|Confidence |high (trace)
+|Location |`doc/client/requirements.adoc:132, 564-566`; `doc/client/specification/token-handling.adoc:76, 103`; `doc/client/specification/retrieval-flow.adoc:397`; `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenStore.java`
+|Status |new
+|===
+
+CLIENT-22 says that the engine MUST "protect tokens at rest", and the specifications state as a fact that storage is "protected at rest" and that client credentials "are protected at rest".
+The engine ships one store, `InMemoryTokenStore`. It keeps the tokens as plain strings in memory, and the client secret is a plain string of the configuration.
+That is reasonable for memory. But the Javadoc of `TokenStore` proposes Redis or a database for a shared store and asks for thread safety and atomic operations only. It does not say that a persistent store must encrypt.
+A search for "at rest" in the main sources of client and session finds nothing.
+
+Failure scenario: an integrator writes a `TokenStore` on Redis, meets the whole contract of the interface, and keeps refresh tokens there in plain text. The requirement is marked as complete.
+
+*Recommendation:* Say in CLIENT-22 what the engine does and what an implementer of `TokenStore` has to do. Put the duty to encrypt into the Javadoc of `TokenStore`.
+
+[#DC-12]
+=== DC-12: The threat model says the pending action of a step-up never travels through the browser
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (trace)
+|Location |`doc/session/threat-model.adoc:360-368` against `:555-560`; `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/StepUpAddresses.java:72`; `BffEndpoints.java:332`
+|Status |new
+|===
+
+`T-STEPUP-ACTION` states: "The pending action never travels through the browser: it is stored server-side with the transaction".
+In the BFF extension the action comes from the browser. The step-up address carries it in the query parameter `return`, the browser requests that address, and the endpoint reads the action from there.
+The residual risks of the same document say it correctly: "the pending action it stores comes from the request".
+Only the way back, from the start of the transaction to its completion, avoids the browser.
+
+Failure scenario: an integrator relies on the sentence and puts something confidential into the action, or takes it as unchanged since the server created it.
+
+*Recommendation:* Limit the sentence to the time between start and completion. Say that the extension takes the action from the request, that the return-address policy checks it, and that it may show up in the browser history and in access logs.
+
+[#DC-13]
+=== DC-13: The status table of BFF-7 is incomplete, and not every answer carries the referrer policy
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness / consistency
+|Confidence |high (trace)
+|Location |`doc/bff/requirements.adoc:117, 222-237`; `doc/bff/threat-model.adoc:129`; `BffEndpoints.java:87, 330, 348, 412-418, 503`; `BffProblem.java`
+|Status |new
+|===
+
+The table leaves out cases that front ends have to handle:
+
+* `403` is also the answer to a step-up start that is not a same-origin navigation, and to a step-up of a session that another issuer authenticated (`step-up-not-possible`).
+* `500` is also the answer to a logout that could not clear the session (`logout-failed`). The table says "a failure no rule answers", but this one has a rule and its own problem type.
+
+BFF-3, the threat model and the Javadoc of `BffEndpoints` say that every answer of the extension carries `Referrer-Policy: no-referrer`.
+The session-info answer does not: `sessionInfo` copies the headers of the session module's outcome, which are the cache header and the content type.
+This is harmless today, because the address of that endpoint holds no code. The sentence is still a stated guarantee that does not hold.
+
+*Recommendation:* Add the cases to the table. Add the header to the session-info answer and test it for every endpoint, or narrow the sentence to the answers of the flow endpoints.
+
+[#DC-14]
+=== DC-14: The client configuration reference offers authentication methods the extension cannot produce
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc:28-31`; `TokenSheriffClientProducer.java:321-337`; `config/ClientConfigMapper.java:88-123`
+|Status |new
+|===
+
+The reference describes `sheriff.client.auth-method` as a value of `token_endpoint_auth_methods_supported` and says that an unrecognised value fails. The row of the secret speaks of "the key-based methods".
+`private_key_jwt` and `tls_client_auth` are recognised, pass the mapping and then fail with an `IllegalStateException` at the first use, for example at the first token request; start and injection pass, because all beans are resolved lazily (`TokenSheriffClientProducer.java:58`, `:321-337`). The Javadoc of the producer says so. The reference and the README of the module do not.
+
+The reference also does not say what cannot be configured: the connect timeout and the read timeout (5 and 10 seconds in `ClientConfiguration`), and the `SSLContext` per client. The client README shows the context as the way to trust a private certificate authority, and names a Quarkus key for several of its other options.
+
+*Recommendation:* List the two values that work, and say that `private_key_jwt` is available through the BFF extension or an application's own producer. Name the options that only the Java API has.
+
+[#DC-15]
+=== DC-15: "The identity provider is not contacted at the start" does not hold
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |correctness
+|Confidence |high (trace)
+|Location |`doc/bff/integrator-guide.adoc:657-658`; `TokenValidatorStartupInitializer.java:89-96`; `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfigCache.java:112-122`
+|Status |new
+|===
+
+The BFF extension needs an enabled issuer entry. With one, the validation extension builds the `TokenValidator` at the start, and its constructor starts loading the key set of each issuer in the background.
+The provider is therefore contacted at the start, once per issuer. A failure does not stop the start, but it is logged, and the readiness check of the validation extension reports the key set.
+What the sentence means is that the discovery of the client runs at the first login only.
+
+Failure scenario: an operator sees a warning about the key set at the start, reads this sentence and looks for the cause in the wrong place.
+
+*Recommendation:* Say that the discovery document is read at the first login, and that the key set is loaded in the background at the start.
+
+[#DC-16]
+=== DC-16: Documents still describe finished parts as planned
+
+[cols="1,4"]
+|===
+|Severity |*minor*
+|Category |consistency
+|Confidence |high (trace)
+|Location |`doc/client/architecture.adoc:152-153`; `doc/client/threat-model.adoc:549-551`; `doc/session/threat-model.adoc:29-30`; `doc/session/architecture.adoc:26`
+|Status |the first location is new; the other three are tracked: PLAN-21 item 9 (h)
+|===
+
+* `doc/client/architecture.adoc` says that "the identity and session view is not built yet". It is `SessionInfoView`, SESSION-10 describes it as implemented, and the BFF extension serves it.
+* The client threat model says that the BFF threat model in `doc/bff/` "is planned and not written yet". It exists.
+* The session documents speak of the BFF extension as a "later" consumer.
+
+A reader of the client threat model does not look for the cookie and CSRF threats, because the text says that nothing is written.
+
+*Recommendation:* Update the four places. Add the client architecture to the list in PLAN-21.
+
+[#DC-19]
+=== DC-19: The guide does not mention `quarkus.http.root-path`
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`doc/bff/integrator-guide.adoc:60-75, 627`; `doc/bff/requirements.adoc:96-97`
+|Status |new; PR #1045 names the key for the default return address, not for the redirect URI
+|===
+
+BFF-1 says that every address of the extension carries the root path of the application. The guide gives the redirect URI as `<origin>/auth/callback`, and it never names the root path.
+With `quarkus.http.root-path=/app` the correct value is `<origin>/app/auth/callback`. The same holds for the back-channel logout address, the permission paths and the addresses the front end calls.
+An integrator who copies the pattern registers a redirect URI that ends in `404` after the user has logged in.
+
+*Recommendation:* Add one paragraph on the root path to the registration section, and correct the table entry.
+
+[#DC-20]
+=== DC-20: BFF-6 does not say that spaces and non-ASCII characters are refused in a return address
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`doc/bff/requirements.adoc`, BFF-6; `ReturnAddresses.java:48-49, 60-75`
+|Status |new
+|===
+
+The requirement lists what the default policy refuses: more than 512 characters, `//` at the start, a backslash, a control character, a scheme.
+The code accepts printable ASCII only. An address with a space or an umlaut that is not percent-encoded becomes `/`, and the user lands on the start page.
+The code is stricter than the text, which is the safe direction.
+
+*Recommendation:* Write "only printable ASCII characters without a space" in the requirement and in `T-BFF-OPEN-REDIRECT`.
+
+[#DC-21]
+=== DC-21: ADR-0034 does not name the memory cost of the store without a total bound
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`doc/adr/0034-A_bounded_store_of_security_state_never_evicts_another_owners_live_entry.adoc:40-75`
+|Status |new
+|===
+
+The table is correct for all five stores.
+It says that `DpopReplayProtection` "grows beyond its soft limit". The ADR rejects "no bound" as an option, and this store has none for live entries: whoever can produce valid DPoP proofs with accepted tokens lets it grow for the length of the replay window.
+The choice is defensible, because dropping an entry would allow a replay. The consequences do not name it.
+
+*Recommendation:* Add the cost to the consequences, and say what an operator watches.
+
+[#DC-22]
+=== DC-22: Leftovers of planning, very long table cells and one table kept twice
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |documentation / duplication
+|Confidence |high (trace)
+|Location |`doc/client/architecture.adoc:329`; `doc/client/references.adoc:158`; `doc/client/specification/test-strategy.adoc`, traceability matrix; `doc/client/specification/token-handling.adoc:77, 251-265`; `doc/client/requirements.adoc:1151-1165`
+|Status |new; the order of the matrix is tracked: PLAN-21 item 9 (d)
+|===
+
+* "Future work beyond Plans 01-06" refers to plans a reader of the documentation cannot see.
+* The last column of the traceability matrix holds the number of an increment, and no document says what the increments are.
+* One table cell in `token-handling.adoc` has more than 1,000 words. It holds the most important rules about refresh and cannot be read as a table.
+* The table of refresh dispositions is kept by hand in two documents. Both copies are equal today, except for one column width.
+* The layer diagram of the client tests shows requirement groups that end before the newer requirements.
+
+*Recommendation:* Remove the plan numbers, explain or drop the column, turn the long cell into a section, and keep the disposition table in one place with a link from the other.
+
+[#DC-23]
+=== DC-23: A line that starts with "4." renders as a list item
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |documentation
+|Confidence |high (probe)
+|Location |`doc/session/threat-model.adoc:557-558`
+|Status |new
+|===
+
+The sentence "... out of their bound of 4. The module checks no `Origin` header" is wrapped so that a line starts with `4.`.
+Asciidoctor reports "list item index: expected 1, got 4" and renders the rest of the residual risk as a numbered list inside the bullet.
+The cut goes through the statement that the consumer has to do the cross-site check.
+
+*Recommendation:* Wrap the line elsewhere, or write "four".
+
+[#DC-24]
+=== DC-24: Small gaps in the module READMEs and one guide sample
+
+[cols="1,4"]
+|===
+|Severity |*info*
+|Category |completeness
+|Confidence |high (trace)
+|Location |`token-sheriff-client/README.adoc:14-24, 60-75`; `token-sheriff-client/doc/README.adoc`; `doc/bff/integrator-guide.adoc:546-557`
+|Status |new
+|===
+
+* The Maven coordinates of the client README have no version and no hint to the BOM. The session README shows how to import it.
+* The quick start of the client README announces "drive the flow you need" and shows only configurations. No sample starts a login or handles a callback.
+* Its feature list leaves out `LogoutStep`, `BackChannelLogoutHandler` and `RefreshDisposition`.
+* The module documentation of the client does not link the entry page `doc/client/README.adoc`.
+* The listener sample of the guide ends without the closing brace of the class.
+
+*Recommendation:* Fix these together with the next change of the files. A short login sample with `AuthorizationCodeFlow` helps a new integrator most.
+[#DC-17]
+=== DC-17: The 401 of an annotated endpoint has no problem body, although BFF-5 is marked complete
+
+_Merged into xref:code-review-session-bff.adoc#BF-3[BF-3]: the same defect, found independently in this slice._ Seen from the documents: BFF-5 is marked complete although this answer does not follow it.
+
+[#DC-18]
+=== DC-18: Two BFF rules are stated as MUST but do not hold yet
+
+_Merged into xref:code-review-session-bff.adoc#BF-13[BF-13], xref:code-review-session-bff.adoc#BF-14[BF-14], xref:code-review-session-bff.adoc#BF-22[BF-22]: the same defect, found independently in this slice._ Seen from the documents: the first two rules are written as MUST (`BFF-2` for BF-13, `BFF-1` for BF-14) and do not hold at the reviewed revision. For BF-22 `doc/bff/` has no rule yet; PR #1045 adds one.

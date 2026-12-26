@@ -1329,3 +1329,41 @@ checked (PLAN-16 claim verdict).
 - **Native build on a real consumer** (carried over from `api-sheriff-seams`): the client jar's
   `reflect-config.json` has not yet been proven in a consumer's native image. Re-check when Audit
   Notary deletes `TokenClientNativeRegistration`.
+
+## Integration-test stack is one per machine (Watch, retired 2026-12-25 by PLAN-21)
+
+- **Retired 2026-12-25 (PLAN-21, #1055): the integration-test stack is one per machine.** The start script now refuses over a stack of
+  another worktree (`scripts/lib-docker-compose.sh`, `foreign_stack_owners`). Left: the check sees running containers only, and the image
+  tag stays shared (`landings/PLAN-21.md`, minors).
+
+## Missing security audit (Watch, retired 2026-12-25 by PLAN-21)
+
+- **Retired 2026-12-25 (PLAN-21, #1045): the missing security audit.** The audit ran first and its report is in the archived inbox message
+  `rb-21-open-findings-001.md`: 0 blockers, 1 new major, fixed. Three further audits covered the changed lines.
+
+## SA-1 (Open Defect, retired 2026-12-26 by PLAN-24)
+
+- **SA-1: the bearer path does not tell an ID token from an access token** (major; predates PLAN-21, which declared it as residue;
+  `landings/PLAN-21.md` L3-1, re-read at `0ce73653`). With login and bearer tokens sharing `expected-audience`, the ID token of a login is
+  accepted as a bearer token on any endpoint without a required scope. Only the guide's advice mitigates it
+  (`doc/bff/integrator-guide.adoc:162-173`). The fix changes a default of `token-sheriff-validation` and needs a plan of its own, with an
+  audience setting for the bearer path. **First part shipped as PLAN-22 (#1069, `8e004760`):** a `typ` that names another kind is
+  refused by default, and `expected-token-type` applies to access tokens only (VC-17 fixed). **Second part, validation module, shipped as PLAN-23 (#1073, `dec3cdcd`):** an audience per kind
+  of token, a value valid for both kinds refused by default once a list per kind is set, and an optional list of claims an access
+  token must carry. **Still open:** the BFF extension does not apply it by itself, and `expected-audience=client-id,api` alone, which
+  `doc/bff/integrator-guide.adoc:163-166` advises, is accepted as before (`landings/PLAN-23.md` L3-1). PLAN-24 is staged for it and
+  waits for the operator's release of BFF main code. `landings/PLAN-22.md` m1, m2 and m4 stay minors and are in neither plan.
+  [keep: open_item — carried by PLAN-23 and PLAN-24, open until both have landed]
+
+## Java 27 in the build matrix (Watch, dropped 2026-12-26)
+
+- **TASK FOR SATURDAY 2026-12-26: test Java 27 and put it back into the build matrix** (operator, 2026-12-24). #1046 takes `"27"` out of
+  `java-versions` in `.github/project.yml`, because the CI step "Set up JDK 27" fails: `api.adoptium.net` is offline while Adoptium
+  investigates a security incident (read 2026-12-24; run 51644405040). Not a fault of this repository's code.
+  1. Read what Adoptium says about the incident. Go on only when it is reported closed, not merely when the download answers again. If it
+     names JDK builds that must not be used, tell the operator before anything else.
+  2. Open a pull request that restores `'["25","27"]'` and removes the comment above it. Its job `build / build (27)` is the test.
+  3. Green: merge through the queue and retire this entry. Red: if the download still fails, set a new date here; if the build
+     fails, report it to the operator as a defect of its own.
+  Until then no CI job covers the Java 27 behaviour (body timeout, `ProtocolException` form). The epic is not archived with this task open.
+  [keep: open_item — due 2026-12-26]

@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-24",
+  "slug": "bff-token-kind-default",
+  "workstream": "WS-10",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "24-bff-token-kind-default",
+  "pr": "1074",
+  "landing": "landings/PLAN-24.md",
+  "seq": 24
+}
