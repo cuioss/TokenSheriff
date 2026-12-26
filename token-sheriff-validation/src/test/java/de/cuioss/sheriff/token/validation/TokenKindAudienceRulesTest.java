@@ -279,6 +279,18 @@ class TokenKindAudienceRulesTest {
         }
 
         @Test
+        @DisplayName("is reported as such also when it is a claim every token must carry")
+        void shouldReportRequiredClaimBeforeMandatoryClaim() {
+            TokenValidator validator = validator(issuer().expectedAudience(GENERAL_AUDIENCE)
+                    .accessTokenRequiredClaim(ClaimName.SUBJECT.getName()));
+            Map<String, Object> withoutSubject = claimsWithAudience(GENERAL_AUDIENCE);
+            withoutSubject.remove(ClaimName.SUBJECT.getName());
+
+            assertRefused(EventType.ACCESS_TOKEN_REQUIRED_CLAIM_MISSING, validator,
+                    () -> asAccessToken(validator, withoutSubject));
+        }
+
+        @Test
         @DisplayName("names every missing claim, in order")
         void shouldNameEveryMissingClaim() {
             TokenValidator validator = validator(issuer().expectedAudience(GENERAL_AUDIENCE)

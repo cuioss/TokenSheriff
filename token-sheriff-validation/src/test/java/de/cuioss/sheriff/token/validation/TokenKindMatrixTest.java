@@ -66,8 +66,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * review). A change that tells these tokens apart changes the verdict of those cells.
  * <p>
  * Every issuer of this matrix expects one audience of both kinds. {@link TokenKindAudienceMatrixTest} states the
- * same cells for an issuer that expects an audience per kind, and for one that requires a claim of an access
- * token: there the cells of the known limit are refused.
+ * same cells for an issuer that expects an audience per kind, where the cells of the known limit are refused, and
+ * for one that requires a claim of an access token, where they are refused at {@code createAccessToken} only: an
+ * access token still passes as an ID token there.
  */
 @EnableGeneratorController
 @DisplayName("Token kinds against createAccessToken and createIdToken")

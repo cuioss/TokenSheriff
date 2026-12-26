@@ -68,7 +68,7 @@ _See Requirements xref:requirements.adoc#VALIDATION-8.1[VALIDATION-8.1] and xref
 * Revocation checks for tokens revoked before they expire (a deny list of revoked token identifiers); the library has none built in. A custom `TokenValidationRule` is the extension point for an access-token check, because rules run in the access-token pipeline only; an application that needs ID-token revocation must check it separately
 * Rate limiting for token validation attempts
 * JWK thumbprint validation for JWKS endpoints
-* Configuring an audience per kind of token, or claims required of an access token, for every issuer whose `typ` header names no kind (the limit of S5): the library cannot guess the audience of the API, so the default leaves the kinds unseparated
+* Configuring an audience per kind of token for every issuer whose `typ` header names no kind (the limit of S5), with an identity provider that puts no audience of the other kind into a token: the library cannot guess the audience of the API, so the default leaves the kinds unseparated. Claims required of an access token close one direction only, an ID token as an access token; an application that validates ID tokens as well needs the audience per kind
 * Telling a logout token without a `typ` header from an ID token in `createIdToken` (the limit of S5), by the `events` claim only a logout token carries
 * Keeping the audience of the API out of ID tokens, and the id of a client that receives ID tokens out of `expected-access-token-audience`: a token with an audience of both kinds passes at both entry points (the limit of S5)
 

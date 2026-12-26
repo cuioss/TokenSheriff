@@ -141,6 +141,33 @@ class IssuerConfigTokenKindTest {
     }
 
     @Nested
+    @DisplayName("A list that was set as a whole takes further values")
+    class SetThenAdd {
+
+        @Test
+        @DisplayName("An immutable set given to the builder is copied, so a single value can follow")
+        void shouldAddToListSetAsImmutableSet() {
+            String secondApi = apiAudience + "/v2";
+            String secondClient = clientId + "-2";
+
+            IssuerConfig config = builder()
+                    .expectedAudience(Set.of(generalAudience)).expectedAudience(generalAudience + "-2")
+                    .expectedAccessTokenAudience(Set.of(apiAudience)).expectedAccessTokenAudience(secondApi)
+                    .expectedIdTokenAudience(Set.of(clientId)).expectedIdTokenAudience(secondClient)
+                    .accessTokenRequiredClaims(Set.of("scope")).accessTokenRequiredClaim("client_id")
+                    .expectedClientId(Set.of(clientId)).expectedClientId(secondClient)
+                    .build();
+
+            assertAll(
+                    () -> assertEquals(Set.of(generalAudience, generalAudience + "-2"), config.getExpectedAudience()),
+                    () -> assertEquals(Set.of(apiAudience, secondApi), config.getExpectedAccessTokenAudience()),
+                    () -> assertEquals(Set.of(clientId, secondClient), config.getExpectedIdTokenAudience()),
+                    () -> assertEquals(Set.of("scope", "client_id"), config.getAccessTokenRequiredClaims()),
+                    () -> assertEquals(Set.of(clientId, secondClient), config.getExpectedClientId()));
+        }
+    }
+
+    @Nested
     @DisplayName("Every kind needs an expected audience")
     class AudienceOfEveryKind {
 

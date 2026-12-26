@@ -47,6 +47,8 @@ Properties under `sheriff.token.issuers.<name>.*` — one block per issuer.
 |`max-token-age-seconds` |int |— (disabled) |Max token age based on `iat`; rejects when `now - iat > max-token-age-seconds + clock-skew-seconds`
 |===
 
+A list of `expected-access-token-audience`, `expected-id-token-audience` or `access-token-required-claims` that is set and names no value, such as `, ,`, fails the start with `Property '...' is set and names no value. Name at least one value, or remove the property.`: leave the property out to leave the check off.
+
 Every kind of token needs an expected audience: `expected-audience`, or the list of that kind. An issuer that sets `expected-access-token-audience` alone therefore fails the start: set `expected-id-token-audience` as well. A resource server that validates access tokens only names the audience of its API in `expected-audience` alone. With `audience-validation-disabled=true` the start passes and the audience of the kind without a list is not checked, which is logged at WARN (`TokenSheriff-176`). Which of the settings tells access tokens from ID tokens for a given identity provider is described in xref:../../../../../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart].
 
 NOTE: An issuer can be configured entirely through environment variables. Discovery is anchored on

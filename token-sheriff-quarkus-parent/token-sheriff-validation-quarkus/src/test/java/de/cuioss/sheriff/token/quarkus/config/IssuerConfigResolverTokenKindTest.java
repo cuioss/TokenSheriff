@@ -24,6 +24,8 @@ import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -116,6 +118,22 @@ class IssuerConfigResolverTokenKindTest {
         IssuerConfig config = resolve(properties);
 
         assertEquals(Set.of("scope", "client_id"), config.getAccessTokenRequiredClaims());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"expected-access-token-audience", "expected-id-token-audience",
+            "access-token-required-claims"})
+    @DisplayName("A list property that is set and names no value fails the resolution, with the property named")
+    void shouldRefuseListPropertyWithoutValue(String property) {
+        String key = "sheriff.token.issuers.%s.%s".formatted(ISSUER_NAME, property);
+        Map<String, String> properties = issuerProperties();
+        properties.put(JwtPropertyKeys.ISSUERS.EXPECTED_AUDIENCE.formatted(ISSUER_NAME), API_AUDIENCE);
+        properties.put(key, ", ,");
+
+        var refused = assertThrows(IllegalStateException.class, () -> resolve(properties));
+
+        assertEquals("Property '%s' is set and names no value. Name at least one value, or remove the property."
+                .formatted(key), refused.getMessage());
     }
 
     @Test

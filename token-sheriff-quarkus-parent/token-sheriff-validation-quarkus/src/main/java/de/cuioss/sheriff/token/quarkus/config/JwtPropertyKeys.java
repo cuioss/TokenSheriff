@@ -256,6 +256,7 @@ public final class JwtPropertyKeys {
          * When set, the "aud" claim of an access token is matched against these values only. Not set
          * (default), access tokens are matched against {@link #EXPECTED_AUDIENCE}. A value that is also
          * expected of an ID token fails at startup unless {@link #SHARED_TOKEN_AUDIENCE_ALLOWED} is set.
+         * A value that names no audience, such as {@code ", ,"}, fails at startup as well.
          * </p>
          *
          * @see de.cuioss.sheriff.token.validation.IssuerConfig#getExpectedAccessTokenAudience()
@@ -269,6 +270,7 @@ public final class JwtPropertyKeys {
          * When set, the "aud" claim of an ID token is matched against these values only. Not set
          * (default), ID tokens are matched against {@link #EXPECTED_AUDIENCE}. A value that is also
          * expected of an access token fails at startup unless {@link #SHARED_TOKEN_AUDIENCE_ALLOWED} is set.
+         * A value that names no audience, such as {@code ", ,"}, fails at startup as well.
          * </p>
          *
          * @see de.cuioss.sheriff.token.validation.IssuerConfig#getExpectedIdTokenAudience()
@@ -297,6 +299,7 @@ public final class JwtPropertyKeys {
          * An access token that lacks one of them is refused. ID tokens are not checked. Not set
          * (default), no claim is required, because no claim is common to the access tokens of all
          * identity providers.
+         * A value that names no claim, such as {@code ", ,"}, fails at startup.
          * </p>
          *
          * @see de.cuioss.sheriff.token.validation.IssuerConfig#getAccessTokenRequiredClaims()

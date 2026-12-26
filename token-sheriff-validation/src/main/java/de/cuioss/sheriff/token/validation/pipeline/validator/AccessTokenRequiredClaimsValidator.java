@@ -33,8 +33,10 @@ import java.util.TreeSet;
  * <p>
  * The rule applies to access tokens only: a claim the issuer puts into access tokens and not into ID
  * tokens, such as {@code scope}, then refuses an ID token that is presented as an access token. Only
- * the presence of the claim is checked. A token of another kind passes unchecked, and so does every
- * token when no claim is required.
+ * the presence of the claim is checked, among the claims of the token as its claim mappers read them:
+ * a payload member a mapper reads no value from is absent. A token of another kind passes unchecked,
+ * and so does every token when no claim is required, so the rule does not keep an access token from
+ * passing as an ID token.
  *
  * @apiNote This class is internal to Token-Sheriff and not part of the public API.
  * @since 1.0

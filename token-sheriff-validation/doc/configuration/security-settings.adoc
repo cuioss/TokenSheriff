@@ -126,7 +126,7 @@ Decode an access token and an ID token of one login and compare the `typ` header
 |An ID token as an access token
 
 |Access tokens without `aud`
-|`accessTokenAudienceOptional(true)`, and `accessTokenRequiredClaims` with a claim only the access token carries. With `expectedAccessTokenAudience` and `expectedIdTokenAudience` as well, an ID token is also refused for its audience, which it always carries
+|`accessTokenAudienceOptional(true)`, and `accessTokenRequiredClaims` with a claim only the access token carries. With `expectedAccessTokenAudience` and `expectedIdTokenAudience` as well, an ID token is also refused for its audience, as long as it carries no value of the list of access tokens
 |An ID token as an access token
 |===
 
@@ -230,7 +230,13 @@ In Quarkus:
 sheriff.token.issuers.myissuer.access-token-required-claims=scope
 ----
 
-The check judges whether the claim is present, not its value, and applies to access tokens only. An empty string or an empty array is present; a claim with the value JSON `null` counts as absent.
+The check judges whether the claim is present, not its value. A claim is present when the validated token carries it: an empty string or an empty array is present; a claim with the value JSON `null` counts as absent, and so does a member its claim mapper reads no value from, as `KeycloakDefaultGroupsMapper` reads none from a `groups` member that is not an array.
+
+The check applies to access tokens only, so it closes one direction: an ID token is refused as an access token, and an access token is not kept from passing as an ID token. An application that validates ID tokens as well needs an audience per kind for that direction.
+
+The check is the first claim check of an access token. A required claim that every token must carry as well, such as `sub`, is therefore reported as `ACCESS_TOKEN_REQUIRED_CLAIM_MISSING`, not as `MISSING_CLAIM`.
+
+In Quarkus, a list property that is set and names no value, such as `, ,`, fails the start with a message that names the property. This holds for `access-token-required-claims`, `expected-access-token-audience` and `expected-id-token-audience`: a list that was meant to switch a check on does not leave it off unnoticed.
 
 The list is empty by default. https://datatracker.ietf.org/doc/html/rfc9068#section-2.2[RFC 9068 Section 2.2] requires `client_id` in a JWT access token, but an identity provider that does not follow that profile need not issue it. Keycloak 26.8, as the integration tests of this project run it, issues the access token of a user login with `scope` and without `client_id`, and names the client in `azp`; the ID token of that login carries no `scope`. Tokens of another grant, as of a service account, and a provider with a mapper that puts a claim into both kinds can differ, so read a token of each kind first. Name the claims your identity provider issues in every access token and in no ID token.
 
@@ -267,7 +273,7 @@ The comparison ignores case, surrounding blanks and a media type parameter. The 
 
 The event is counted for a token that reaches the type check. A DPoP proof as a client makes it carries its key as a `jwk` object in the header and is refused earlier, with the security event `FAILED_TO_DECODE_JWT`.
 
-Not refused by default are an absent `typ` and every other value, such as `JWT` or a provider's own value. The `typ` header therefore does not tell an ID token typed `JWT` from an access token typed `JWT`: such an ID token is still accepted as an access token when its audience and its other claims pass, and such an access token as an ID token. An audience per kind of token and the claims required of an access token tell them apart (xref:#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart]). A logout token without `typ` is accepted in the same way. `TokenValidator.verifySignature(String)` checks no token type at all and returns the `typ` for the caller to judge.
+Not refused by default are an absent `typ` and every other value, such as `JWT` or a provider's own value. The `typ` header therefore does not tell an ID token typed `JWT` from an access token typed `JWT`: such an ID token is still accepted as an access token when its audience and its other claims pass, and such an access token as an ID token. An audience per kind of token tells them apart in both directions, as long as no token carries an audience of the other kind; the claims required of an access token refuse the ID token as an access token, and not the access token as an ID token (xref:#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart]). A logout token without `typ` is accepted in the same way. `TokenValidator.verifySignature(String)` checks no token type at all and returns the `typ` for the caller to judge.
 
 === Why No Type Is Demanded by Default
 

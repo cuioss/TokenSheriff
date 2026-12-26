@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter.EventType;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
+import de.cuioss.sheriff.token.validation.domain.claim.mapper.KeycloakDefaultGroupsMapper;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
@@ -43,8 +44,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * {@link AccessTokenRequiredClaimsValidator} on tokens built from the JSON text of a payload, so that the form of a
- * claim in the payload is the form under test: a member that is absent, one that is JSON {@code null}, and one with
- * an empty value.
+ * claim in the payload is the form under test: a member that is absent, one that is JSON {@code null}, one with
+ * an empty value, and one its claim mapper reads no value from.
  * <p>
  * Verifies requirement VALIDATION-8.9 (claims required of an access token). The rule is one of the mutually
  * exclusive validation rules of
@@ -56,6 +57,7 @@ class AccessTokenRequiredClaimsValidatorTest {
 
     private static final String ISSUER = "https://required-claims.example.com";
     private static final String REQUIRED_CLAIM_RECORD = "TokenSheriff-175";
+    private static final String GROUPS = "groups";
 
     private SecurityEventCounter counter;
     private TokenBuilder tokenBuilder;
@@ -129,6 +131,20 @@ class AccessTokenRequiredClaimsValidatorTest {
     void shouldRefuseNullClaim() {
         assertRefused(requiring("scope", "tenant"), accessToken(",\"scope\":null,\"tenant\":null"),
                 "[scope, tenant]");
+    }
+
+    @Test
+    @DisplayName("A member its claim mapper reads no value from is not a claim of the token and counts as absent")
+    void shouldRefuseMemberTheMapperDrops() {
+        TokenBuilder withGroupsMapper = new TokenBuilder(IssuerConfig.builder()
+                .issuerIdentifier(ISSUER)
+                .jwksContent("{\"keys\":[]}")
+                .audienceValidationDisabled(true)
+                .claimMapper(GROUPS, new KeycloakDefaultGroupsMapper())
+                .build(), counter);
+        AccessTokenContent token = withGroupsMapper.createAccessToken(decoded(",\"groups\":\"\"")).orElseThrow();
+
+        assertRefused(requiring(GROUPS), token, "[groups]");
     }
 
     @Test

@@ -260,13 +260,14 @@ public class IssuerConfigResolver {
             LOGGER.debug("Set expected audiences for %s: %s", issuerName, audiences);
         }
 
-        List<String> accessTokenAudiences = readCsv(JwtPropertyKeys.ISSUERS.EXPECTED_ACCESS_TOKEN_AUDIENCE, issuerName);
+        List<String> accessTokenAudiences = readCsvWithValues(JwtPropertyKeys.ISSUERS.EXPECTED_ACCESS_TOKEN_AUDIENCE,
+                issuerName);
         if (!accessTokenAudiences.isEmpty()) {
             accessTokenAudiences.forEach(builder::expectedAccessTokenAudience);
             LOGGER.debug("Set expected access token audiences for %s: %s", issuerName, accessTokenAudiences);
         }
 
-        List<String> idTokenAudiences = readCsv(JwtPropertyKeys.ISSUERS.EXPECTED_ID_TOKEN_AUDIENCE, issuerName);
+        List<String> idTokenAudiences = readCsvWithValues(JwtPropertyKeys.ISSUERS.EXPECTED_ID_TOKEN_AUDIENCE, issuerName);
         if (!idTokenAudiences.isEmpty()) {
             idTokenAudiences.forEach(builder::expectedIdTokenAudience);
             LOGGER.debug("Set expected ID token audiences for %s: %s", issuerName, idTokenAudiences);
@@ -292,7 +293,7 @@ public class IssuerConfigResolver {
      * Configures the claims an access token must carry from properties.
      */
     private void configureAccessTokenRequiredClaims(IssuerConfig.IssuerConfigBuilder builder, String issuerName) {
-        List<String> requiredClaims = readCsv(JwtPropertyKeys.ISSUERS.ACCESS_TOKEN_REQUIRED_CLAIMS, issuerName);
+        List<String> requiredClaims = readCsvWithValues(JwtPropertyKeys.ISSUERS.ACCESS_TOKEN_REQUIRED_CLAIMS, issuerName);
         if (!requiredClaims.isEmpty()) {
             requiredClaims.forEach(builder::accessTokenRequiredClaim);
             LOGGER.debug("Set access token required claims for %s: %s", issuerName, requiredClaims);
@@ -308,6 +309,30 @@ public class IssuerConfigResolver {
         return config.getOptionalValue(keyTemplate.formatted(issuerName), String.class)
                 .map(ConfigValueParser::splitCsv)
                 .orElseGet(List::of);
+    }
+
+    /**
+     * Reads a list property that switches a check on. A property that is set and names no value, such as
+     * {@code ", ,"}, would leave the check off without a trace, so it fails the start.
+     *
+     * @param keyTemplate the issuer property template
+     * @param issuerName  the issuer name
+     * @return the comma-separated values of the property, empty when it is not set
+     * @throws IllegalStateException if the property is set and names no value
+     */
+    private List<String> readCsvWithValues(String keyTemplate, String issuerName) {
+        String key = keyTemplate.formatted(issuerName);
+        Optional<String> configured = config.getOptionalValue(key, String.class);
+        if (configured.isEmpty()) {
+            return List.of();
+        }
+        List<String> values = ConfigValueParser.splitCsv(configured.get());
+        if (values.isEmpty()) {
+            throw new IllegalStateException(
+                    "Property '%s' is set and names no value. Name at least one value, or remove the property."
+                            .formatted(key));
+        }
+        return values;
     }
 
     /**

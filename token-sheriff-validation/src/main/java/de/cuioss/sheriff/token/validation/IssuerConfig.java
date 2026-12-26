@@ -205,6 +205,11 @@ public class IssuerConfig implements LoadingStatusProvider {
      * value: an empty string or array is present, JSON {@code null} is absent.
      * </p>
      * <p>
+     * A claim is present when the validated token carries it, which is the payload member as its claim
+     * mapper reads it: a mapper that reads no value from the member, as the Keycloak groups mapper does
+     * from an empty string, leaves the claim absent. The check runs before every other claim check.
+     * </p>
+     * <p>
      * Default is empty (no claim is required): no claim is common to the access tokens of all identity
      * providers. RFC 9068 requires {@code client_id}; Keycloak 26.8, as the integration tests of this
      * project run it, puts {@code scope} and no {@code client_id} into the access token of a user
@@ -675,7 +680,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.3">RFC 7519 - "aud" (Audience) Claim</a>
          */
         public IssuerConfigBuilder expectedAudience(Set<String> expectedAudience) {
-            this.expectedAudience = expectedAudience;
+            // A copy: the caller's set may be immutable, and a later call of the single-value method adds to it
+            this.expectedAudience = new LinkedHashSet<>(orEmpty(expectedAudience));
             return this;
         }
 
@@ -713,7 +719,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068#section-4">RFC 9068 - 4. Validating JWT Access Tokens</a>
          */
         public IssuerConfigBuilder expectedAccessTokenAudience(Set<String> expectedAccessTokenAudience) {
-            this.expectedAccessTokenAudience = expectedAccessTokenAudience;
+            // A copy: the caller's set may be immutable, and a later call of the single-value method adds to it
+            this.expectedAccessTokenAudience = new LinkedHashSet<>(orEmpty(expectedAccessTokenAudience));
             return this;
         }
 
@@ -750,7 +757,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#IDToken">OpenID Connect Core - 2. ID Token</a>
          */
         public IssuerConfigBuilder expectedIdTokenAudience(Set<String> expectedIdTokenAudience) {
-            this.expectedIdTokenAudience = expectedIdTokenAudience;
+            // A copy: the caller's set may be immutable, and a later call of the single-value method adds to it
+            this.expectedIdTokenAudience = new LinkedHashSet<>(orEmpty(expectedIdTokenAudience));
             return this;
         }
 
@@ -805,7 +813,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * @see <a href="https://datatracker.ietf.org/doc/html/rfc8725#section-3.12">RFC 8725 - 3.12. Use Mutually Exclusive Validation Rules for Different Kinds of JWTs</a>
          */
         public IssuerConfigBuilder accessTokenRequiredClaims(Set<String> accessTokenRequiredClaims) {
-            this.accessTokenRequiredClaims = accessTokenRequiredClaims;
+            // A copy: the caller's set may be immutable, and a later call of the single-value method adds to it
+            this.accessTokenRequiredClaims = new LinkedHashSet<>(orEmpty(accessTokenRequiredClaims));
             return this;
         }
 
@@ -868,7 +877,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#IDToken">OpenID Connect Core - ID Token</a>
          */
         public IssuerConfigBuilder expectedClientId(Set<String> expectedClientId) {
-            this.expectedClientId = expectedClientId;
+            // A copy: the caller's set may be immutable, and a later call of the single-value method adds to it
+            this.expectedClientId = new LinkedHashSet<>(orEmpty(expectedClientId));
             return this;
         }
 
