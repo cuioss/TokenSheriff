@@ -455,9 +455,7 @@ export class QwcJwtStatusConfig extends LitElement {
 
                           <div class="detail-item">
                             <div class="detail-label">Access Token Audience</div>
-                            <div
-                              class="detail-value ${this._formatValue(configIssuer.accessTokenAudience).className}"
-                            >
+                            <div class="detail-value ${this._formatValue(configIssuer.accessTokenAudience).className}">
                               ${this._formatValue(configIssuer.accessTokenAudience).text}
                             </div>
                           </div>
