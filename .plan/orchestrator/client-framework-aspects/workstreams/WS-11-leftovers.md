@@ -20,7 +20,7 @@ epic can close and 0.9.11 can be cut. It closes when PLAN-25 has landed.
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-25-token-kind-leftovers | staged | five deliverables, no new property |
+| PLAN-25-token-kind-leftovers | running | five deliverables, no new property |
 
 ## Sequencing and Surface Notes
 
