@@ -264,18 +264,25 @@ public class IssuerConfig implements LoadingStatusProvider {
      * it, so an application that validates both kinds of token can set it.
      * </p>
      * <p>
+     * The value names the type of an access token. {@code logout+jwt} and {@code dpop+jwt} name
+     * another kind of token and are refused before this value is compared, so an issuer that
+     * configures one of them refuses every access token.
+     * </p>
+     * <p>
      * When {@code null} (default), no particular type is demanded of an access token.
      * </p>
      * <p>
      * With or without this setting, a "typ" that names another kind of token is refused:
      * {@code logout+jwt} and {@code dpop+jwt} for an access token, these two and {@code at+jwt} for
-     * an ID token. An absent "typ" and any other value, such as {@code JWT}, are not refused, so
-     * the header does not tell an ID token typed {@code JWT} from an access token.
+     * an ID token. This rule refuses neither an absent "typ" nor any other value, such as
+     * {@code JWT}, so without the setting the header does not tell an ID token typed {@code JWT}
+     * from an access token.
      * </p>
      * <p>
      * <strong>Security recommendation:</strong> Set this to {@code "at+jwt"} if your identity
-     * provider issues RFC 9068-compliant tokens. This prevents token type confusion attacks
-     * (e.g., using an ID token as an access token). Most IdPs (Keycloak, Zitadel, Dex,
+     * provider issues RFC 9068-compliant tokens. This prevents token type confusion attacks on
+     * the access-token path (e.g., using an ID token as an access token). It does not constrain
+     * what is accepted as an ID token. Most IdPs (Keycloak, Zitadel, Dex,
      * Azure AD B2C) do not set {@code typ: at+jwt} by default — verify your IdP's behavior
      * before enabling.
      * </p>

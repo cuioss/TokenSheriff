@@ -94,7 +94,7 @@ A `typ` that names another kind of token is refused with the security event `TOK
 |ID token (`createIdToken`) |`logout+jwt`, `dpop+jwt`, `at+jwt`
 |===
 
-The comparison ignores case, surrounding blanks and a media type parameter. The long form of a media type counts as its short form: `application/logout+jwt` is refused like `logout+jwt`.
+The comparison ignores case, surrounding blanks and a media type parameter. The long form of a media type counts as its short form: `application/logout+jwt` is refused like `logout+jwt`. Of an encrypted token (JWE), the `typ` of the signed token inside is judged; the header of the encryption layer is not read for it.
 
 Not refused by default are an absent `typ` and every other value, such as `JWT` or a provider's own value. The `typ` header therefore does not tell an ID token typed `JWT` from an access token typed `JWT`: such an ID token is still accepted as an access token when its audience and its other claims pass, and such an access token as an ID token. A logout token without `typ` is accepted in the same way. `TokenValidator.verifySignature(String)` checks no token type at all and returns the `typ` for the caller to judge.
 
@@ -103,7 +103,7 @@ Not refused by default are an absent `typ` and every other value, such as `JWT` 
 By default no particular `typ` is demanded of an access token. This is a deliberate design decision:
 
 * RFC 9068 Section 2.1 requires `typ: at+jwt` for JWT access tokens
-* Demanding this type prevents **token type confusion attacks** (e.g., substituting an ID token for an access token)
+* Demanding this type prevents **token type confusion attacks** on the access-token path (e.g., substituting an ID token for an access token)
 * However, most major IdPs do **not** set `typ: at+jwt`:
 ** **Keycloak** sets `typ: JWT`
 ** **Zitadel** sets `typ: JWT` or omits it
@@ -132,7 +132,11 @@ Quarkus configuration:
 sheriff.token.issuers.myissuer.expected-token-type=at+jwt
 ----
 
-The setting applies to access tokens only. The ID tokens of the same issuer, typed `JWT` or without `typ`, still validate through `createIdToken`, so an application that also has a login can use it. An access token typed `application/at+jwt` is accepted where `at+jwt` is expected (RFC 9068 Section 4), and the value may be configured in either form. An access token with a missing or different `typ` is refused.
+The setting applies to access tokens only. The ID tokens of the same issuer, typed `JWT` or without `typ`, still validate through `createIdToken`, so an application that also has a login can use it. It does not constrain what `createIdToken` accepts: an access token typed `JWT` and a logout token without `typ` pass there with or without the setting, when their claims pass.
+
+An access token typed `application/at+jwt` is accepted where `at+jwt` is expected (RFC 9068 Section 4), and the value may be configured in either form, in any case. Nothing else is ignored in this comparison: an access token with a missing or different `typ`, also one with a media type parameter, is refused.
+
+The value names the type of an access token. `logout+jwt` and `dpop+jwt` name another kind of token and are refused before the value is compared, so an issuer that configures one of them refuses every access token.
 
 === Recommendation
 

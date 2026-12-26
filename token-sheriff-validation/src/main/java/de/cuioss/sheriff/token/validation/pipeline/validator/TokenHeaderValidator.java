@@ -41,8 +41,9 @@ import java.util.Set;
  *   <li>Algorithm (alg) - against configured SignatureAlgorithmPreferences</li>
  *   <li>Issuer (iss) - against configured expected issuer</li>
  *   <li>Absence of embedded JWK - to prevent CVE-2018-0114 attacks</li>
- *   <li>Token type (typ) - a type that names another kind of token is always refused; an access token is
- *       also held to the issuer's expected token type, when one is configured (RFC 9068)</li>
+ *   <li>Token type (typ) - {@code logout+jwt} and {@code dpop+jwt}, and for a token that is not an access
+ *       token also {@code at+jwt}, are always refused as the type of another kind of token; an access token
+ *       is also held to the issuer's expected token type, when one is configured (RFC 9068)</li>
  * </ul>
  * <p>
  * The validator logs appropriate warning messages for validation failures.
@@ -78,12 +79,12 @@ public class TokenHeaderValidator {
 
     private final IssuerConfig issuerConfig;
 
-    /** The issuer's expected token type in its normalized form, {@code null} when none is configured. */
+    /** The issuer's expected token type in its short form, {@code null} when none is configured. */
     private final @Nullable String expectedAccessTokenType;
+
     /**
      * The counter for security events.
      */
-   
     private final SecurityEventCounter securityEventCounter;
 
     /**
@@ -98,7 +99,7 @@ public class TokenHeaderValidator {
         String configuredType = issuerConfig.getExpectedTokenType();
         this.expectedAccessTokenType = configuredType == null || configuredType.isBlank()
                 ? null
-                : normalizeType(configuredType);
+                : shortForm(configuredType.strip());
     }
 
 
@@ -116,9 +117,10 @@ public class TokenHeaderValidator {
      * The kind of the request decides the token type check. A {@code typ} that names another kind of token is
      * refused, whether or not the issuer configures an expected token type: {@code logout+jwt} and
      * {@code dpop+jwt} for an {@link AccessTokenRequest}, these two and {@code at+jwt} for any other request. The
-     * issuer's expected token type applies to an {@link AccessTokenRequest} only. The comparison ignores case,
-     * surrounding blanks, a media type parameter and the prefix {@code application/}. An absent {@code typ} and
-     * any other value pass the first check.
+     * issuer's expected token type applies to an {@link AccessTokenRequest} only. Both comparisons ignore case
+     * and the prefix {@code application/}; the refusal of another kind also ignores surrounding blanks and a
+     * media type parameter. An absent {@code typ} and any other value pass the first check. Of an encrypted
+     * token the parser hands over the header of the signed token inside, so that header is the one judged.
      * <p>
      * Note: Issuer validation is now performed at the TokenValidator level during
      * issuer configuration resolution, not here.
@@ -278,14 +280,15 @@ public class TokenHeaderValidator {
             // the same is held to the longer list.
             case RefreshTokenRequest _ -> ExpectedKind.REFRESH_TOKEN;
         };
-        Optional<String> type = decodedJwt.header().getTyp().map(TokenHeaderValidator::normalizeType);
+        Optional<String> typ = decodedJwt.header().getTyp();
 
-        if (type.filter(kind.foreignTypes::contains).isPresent()) {
+        if (typ.map(TokenHeaderValidator::mediaType).filter(kind.foreignTypes::contains).isPresent()) {
             throw tokenTypeMismatch(decodedJwt, kind.label);
         }
-        if (kind == ExpectedKind.ACCESS_TOKEN && expectedAccessTokenType != null
-                && type.filter(expectedAccessTokenType::equals).isEmpty()) {
-            throw tokenTypeMismatch(decodedJwt, expectedAccessTokenType);
+        String expectedType = expectedAccessTokenType;
+        if (kind == ExpectedKind.ACCESS_TOKEN && expectedType != null
+                && typ.map(TokenHeaderValidator::shortForm).filter(expectedType::equals).isEmpty()) {
+            throw tokenTypeMismatch(decodedJwt, expectedType);
         }
         LOGGER.debug("Token type is acceptable for: %s", kind.label);
     }
@@ -294,7 +297,7 @@ public class TokenHeaderValidator {
      * Logs and counts a token type mismatch.
      *
      * @param decodedJwt the decoded JWT Token whose type was refused
-     * @param expected   what was expected: the configured token type in its normalized form, or the kind of
+     * @param expected   what was expected: the configured token type in its short form, or the kind of
      *                   token
      * @return the exception to throw
      */
@@ -311,18 +314,31 @@ public class TokenHeaderValidator {
     }
 
     /**
-     * Brings a {@code typ} header value, or a configured token type, into the form the types are compared in:
-     * without a media type parameter and surrounding blanks, in lower case and without the prefix
-     * {@code application/}, which RFC 7515, section 4.1.9, allows a sender to omit.
+     * Brings a token type into the form the expected token type is compared in: in lower case and without
+     * the prefix {@code application/}, which RFC 7515, section 4.1.9, allows a sender to omit. RFC 9068,
+     * section 4, names these two forms of {@code at+jwt} and no other, so nothing else is dropped.
      *
      * @param type the header value or the configured type
-     * @return the normalized type, for example {@code at+jwt} for {@code Application/AT+JWT}
+     * @return the short form, for example {@code at+jwt} for {@code Application/AT+JWT}
      */
-    static String normalizeType(String type) {
-        int parameterStart = type.indexOf(';');
-        String mediaType = (parameterStart < 0 ? type : type.substring(0, parameterStart))
-                .strip().toLowerCase(Locale.ROOT);
-        return mediaType.startsWith(MEDIA_TYPE_PREFIX) ? mediaType.substring(MEDIA_TYPE_PREFIX.length()) : mediaType;
+    static String shortForm(String type) {
+        String lowerCase = type.toLowerCase(Locale.ROOT);
+        return lowerCase.startsWith(MEDIA_TYPE_PREFIX) ? lowerCase.substring(MEDIA_TYPE_PREFIX.length()) : lowerCase;
+    }
+
+    /**
+     * Brings a {@code typ} header value into the form the types of other kinds of token are looked up in: the
+     * {@link #shortForm(String) short form} of the media type, without a parameter and without blanks around
+     * it. A value is taken for another kind rather too often than too seldom, because a token that is
+     * refused wrongly is noticed and one that is accepted wrongly is not.
+     *
+     * @param typ the header value
+     * @return the media type, for example {@code logout+jwt} for {@code application/logout+jwt; v=1}
+     */
+    static String mediaType(String typ) {
+        int parameterStart = typ.indexOf(';');
+        String withoutParameter = parameterStart < 0 ? typ : typ.substring(0, parameterStart);
+        return shortForm(withoutParameter.strip()).strip();
     }
 
     /**

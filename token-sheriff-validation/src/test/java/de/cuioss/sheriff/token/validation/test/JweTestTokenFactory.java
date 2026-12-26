@@ -89,6 +89,16 @@ public class JweTestTokenFactory {
      */
     public static String encryptAsJwe(String plaintext, PublicKey encryptionKey,
             String alg, String enc, String kid) {
+        return encryptAsJwe(plaintext, encryptionKey, alg, enc, kid, null);
+    }
+
+    /**
+     * Encrypts a plaintext (inner JWS) as a JWE compact serialization whose protected header names a type.
+     *
+     * @param typ the {@code typ} of the JWE protected header (may be null)
+     */
+    public static String encryptAsJwe(String plaintext, PublicKey encryptionKey,
+            String alg, String enc, String kid, String typ) {
         try {
             // Build JWE protected header
             Map<String, String> headerMap = new LinkedHashMap<>();
@@ -96,6 +106,9 @@ public class JweTestTokenFactory {
             headerMap.put("enc", enc);
             if (kid != null) {
                 headerMap.put("kid", kid);
+            }
+            if (typ != null) {
+                headerMap.put("typ", typ);
             }
             String headerJson = buildJson(headerMap);
             String encodedHeader = base64Url(headerJson.getBytes(StandardCharsets.UTF_8));

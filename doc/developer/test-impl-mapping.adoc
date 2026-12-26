@@ -70,8 +70,9 @@ renderer), `InboundErrorNormalizerTest`
 `IssuerConfigCacheSynchronizationTest`, `IssuerConfigCacheTest`,
 `IssuerConfigClaimSubOptionalTest`, `IssuerConfigDiscoveryIssuerTest`, `IssuerConfigTest`,
 `JWTValidationLogMessagesIdentifierTest`, `OAuth2JWTBestPracticesComplianceTest`, `OpenIDConnectComplianceTest`,
-`RFC7519JWTComplianceTest`, `TokenKindMatrixTest` (every kind of token against `createAccessToken` and
-`createIdToken`, `VALIDATION-8.6`), `TokenTypeTest`, `TokenValidatorConcurrencyTest`,
+`RFC7519JWTComplianceTest`, `TokenKindHeaderLayerTest`, `TokenKindMatrixTest` (every kind of token against
+`createAccessToken` and `createIdToken`, `VALIDATION-8.6`), `TokenKindSpellingTest`, `TokenTypeTest`,
+`TokenValidatorConcurrencyTest`,
 `TokenValidatorIssuerStatusTest`, `TokenValidatorJweTest`, `TokenValidatorMetricsTest`,
 `TokenValidatorMetricsVerificationTest`, `TokenValidatorPerformanceIntegrationTest`,
 `TokenValidatorSecurityEventTest`, `TokenValidatorTest`,

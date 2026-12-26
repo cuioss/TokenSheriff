@@ -429,7 +429,7 @@ class TokenHeaderValidatorTest {
         @Test
         @DisplayName("Should accept token when no expected token type is configured")
         void shouldAcceptTokenWhenNoExpectedTokenTypeConfigured() {
-            // Given a validator with token type validation disabled
+            // Given a validator without an expected token type
             var issuerConfig = IssuerConfig.builder()
                     .issuerIdentifier("test-issuer")
                     .jwksContent(InMemoryJWKSFactory.createDefaultJwks())
@@ -448,7 +448,7 @@ class TokenHeaderValidatorTest {
                     new String[]{"header", "payload", "signature"}, "header.payload.signature"
             );
 
-            // When validating, it should pass (no token type check)
+            // When validating, it should pass (JWT names no other kind of token)
             assertDoesNotThrow(() -> validator.validate(decodedJwt, AccessTokenRequest.of("test")));
         }
 

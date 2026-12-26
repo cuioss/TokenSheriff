@@ -15,25 +15,19 @@
  */
 package de.cuioss.sheriff.token.validation;
 
-import de.cuioss.sheriff.token.commons.events.SecurityEventCounter.EventType;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.context.IdTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.token.TokenContent;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
-import de.cuioss.sheriff.token.validation.test.InMemoryKeyMaterialHandler;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
-import io.jsonwebtoken.Jwts;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.Instant;
@@ -42,10 +36,15 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import static de.cuioss.sheriff.token.validation.TokenKindFixture.AUDIENCE;
+import static de.cuioss.sheriff.token.validation.TokenKindFixture.ISSUER;
+import static de.cuioss.sheriff.token.validation.TokenKindFixture.assertSubject;
+import static de.cuioss.sheriff.token.validation.TokenKindFixture.assertTypeMismatch;
+import static de.cuioss.sheriff.token.validation.TokenKindFixture.issuerConfig;
+import static de.cuioss.sheriff.token.validation.TokenKindFixture.signed;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Entry.CREATE_ACCESS_TOKEN;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Entry.CREATE_ID_TOKEN;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Kind.ACCESS_TOKEN_AT_JWT;
@@ -58,10 +57,10 @@ import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Setting.EXP
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Setting.NOT_SET;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Verdict.ACCEPTED;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Verdict.ACCEPTED_KNOWN_LIMIT;
-import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Verdict.REFUSED;
+import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Verdict.REFUSED_NOT_EXPECTED_TYPE;
+import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Verdict.REFUSED_OTHER_KIND;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Hands each kind of token to {@link TokenValidator#createAccessToken(AccessTokenRequest)} and to
@@ -69,7 +68,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * verdict of every cell.
  * <p>
  * A {@code typ} header that names another kind is refused as {@link EventType#TOKEN_TYPE_MISMATCH}, whether or not
- * an expected token type is configured. The expected token type applies to access tokens only.
+ * an expected token type is configured. The expected token type applies to access tokens only. The spellings of
+ * a {@code typ} are stated by {@link TokenKindSpellingTest}, and the header that is judged by
+ * {@link TokenKindHeaderLayerTest}.
  * <p>
  * The cells marked {@link Verdict#ACCEPTED_KNOWN_LIMIT} accept a token of the other kind: a {@code typ} of
  * {@code JWT} and an absent {@code typ} name no kind, and nothing else is compared. This is the limit of the token
@@ -80,34 +81,31 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @DisplayName("Token kinds against createAccessToken and createIdToken")
 class TokenKindMatrixTest {
 
-    private static final String ISSUER = "https://token-kind.example.com";
-    private static final String AUDIENCE = "token-kind-audience";
-
     private static final List<Cell> CELLS = List.of(
             new Cell(ACCESS_TOKEN_AT_JWT, NOT_SET, CREATE_ACCESS_TOKEN, ACCEPTED),
-            new Cell(ACCESS_TOKEN_AT_JWT, NOT_SET, CREATE_ID_TOKEN, REFUSED),
+            new Cell(ACCESS_TOKEN_AT_JWT, NOT_SET, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
             new Cell(ACCESS_TOKEN_JWT, NOT_SET, CREATE_ACCESS_TOKEN, ACCEPTED),
             new Cell(ACCESS_TOKEN_JWT, NOT_SET, CREATE_ID_TOKEN, ACCEPTED_KNOWN_LIMIT),
             new Cell(ID_TOKEN_JWT, NOT_SET, CREATE_ACCESS_TOKEN, ACCEPTED_KNOWN_LIMIT),
             new Cell(ID_TOKEN_JWT, NOT_SET, CREATE_ID_TOKEN, ACCEPTED),
             new Cell(WITHOUT_TYP, NOT_SET, CREATE_ACCESS_TOKEN, ACCEPTED_KNOWN_LIMIT),
             new Cell(WITHOUT_TYP, NOT_SET, CREATE_ID_TOKEN, ACCEPTED_KNOWN_LIMIT),
-            new Cell(LOGOUT_TOKEN, NOT_SET, CREATE_ACCESS_TOKEN, REFUSED),
-            new Cell(LOGOUT_TOKEN, NOT_SET, CREATE_ID_TOKEN, REFUSED),
-            new Cell(DPOP_PROOF, NOT_SET, CREATE_ACCESS_TOKEN, REFUSED),
-            new Cell(DPOP_PROOF, NOT_SET, CREATE_ID_TOKEN, REFUSED),
+            new Cell(LOGOUT_TOKEN, NOT_SET, CREATE_ACCESS_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(LOGOUT_TOKEN, NOT_SET, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(DPOP_PROOF, NOT_SET, CREATE_ACCESS_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(DPOP_PROOF, NOT_SET, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
             new Cell(ACCESS_TOKEN_AT_JWT, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, ACCEPTED),
-            new Cell(ACCESS_TOKEN_AT_JWT, EXPECTS_AT_JWT, CREATE_ID_TOKEN, REFUSED),
-            new Cell(ACCESS_TOKEN_JWT, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED),
+            new Cell(ACCESS_TOKEN_AT_JWT, EXPECTS_AT_JWT, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(ACCESS_TOKEN_JWT, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED_NOT_EXPECTED_TYPE),
             new Cell(ACCESS_TOKEN_JWT, EXPECTS_AT_JWT, CREATE_ID_TOKEN, ACCEPTED_KNOWN_LIMIT),
-            new Cell(ID_TOKEN_JWT, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED),
+            new Cell(ID_TOKEN_JWT, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED_NOT_EXPECTED_TYPE),
             new Cell(ID_TOKEN_JWT, EXPECTS_AT_JWT, CREATE_ID_TOKEN, ACCEPTED),
-            new Cell(WITHOUT_TYP, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED),
+            new Cell(WITHOUT_TYP, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED_NOT_EXPECTED_TYPE),
             new Cell(WITHOUT_TYP, EXPECTS_AT_JWT, CREATE_ID_TOKEN, ACCEPTED_KNOWN_LIMIT),
-            new Cell(LOGOUT_TOKEN, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED),
-            new Cell(LOGOUT_TOKEN, EXPECTS_AT_JWT, CREATE_ID_TOKEN, REFUSED),
-            new Cell(DPOP_PROOF, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED),
-            new Cell(DPOP_PROOF, EXPECTS_AT_JWT, CREATE_ID_TOKEN, REFUSED));
+            new Cell(LOGOUT_TOKEN, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(LOGOUT_TOKEN, EXPECTS_AT_JWT, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(DPOP_PROOF, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(DPOP_PROOF, EXPECTS_AT_JWT, CREATE_ID_TOKEN, REFUSED_OTHER_KIND));
 
     private final List<TokenValidator> validators = new ArrayList<>();
 
@@ -145,7 +143,7 @@ class TokenKindMatrixTest {
 
         TokenContent content = assertDoesNotThrow(() -> cell.entry().call(validator, token), cell.verdict().reason);
 
-        assertEquals(Optional.of(subject), content.getSubject(), "The returned token should carry the subject");
+        assertSubject(subject, content);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -155,7 +153,24 @@ class TokenKindMatrixTest {
         TokenValidator validator = validator(cell.setting().expectedTokenType);
         String token = signed(cell.kind().claims(Generators.letterStrings(8, 16).next()), cell.kind().typ);
 
-        assertTypeMismatch(validator, cell.entry(), token);
+        assertTypeMismatch(validator, () -> cell.entry().call(validator, token));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("refusedCells")
+    @DisplayName("Refused cells name the rule that refused: the kind that was expected, or the expected token type")
+    void shouldNameRuleThatRefusedCell(Cell cell) {
+        TokenValidator validator = validator(cell.setting().expectedTokenType);
+        String token = signed(cell.kind().claims(Generators.letterStrings(8, 16).next()), cell.kind().typ);
+        String expected = cell.verdict() == REFUSED_OTHER_KIND
+                ? cell.entry().expectedKind
+                : cell.setting().expectedTokenType;
+
+        TokenValidationException refused = assertTypeMismatch(validator, () -> cell.entry().call(validator, token));
+
+        assertEquals("Token type '%s' does not match expected type '%s'"
+                .formatted(cell.kind().typ == null ? "(missing)" : cell.kind().typ, expected),
+                refused.getMessage(), "The message should name the rule that refused");
     }
 
     @ParameterizedTest(name = "claims of {0} without typ through {1}")
@@ -169,130 +184,15 @@ class TokenKindMatrixTest {
         TokenContent content = assertDoesNotThrow(() -> entry.call(validator, token),
                 "control: without typ the claims of this kind are accepted");
 
-        assertEquals(Optional.of(subject), content.getSubject(), "The returned token should carry the subject");
-    }
-
-    @Nested
-    @DisplayName("Spelling of the typ header")
-    class Spelling {
-
-        @ParameterizedTest(name = "typ \"{1}\" through {0}")
-        @CsvSource(delimiter = '|', ignoreLeadingAndTrailingWhitespace = false, textBlock = """
-                CREATE_ACCESS_TOKEN|application/logout+jwt
-                CREATE_ACCESS_TOKEN|Logout+JWT
-                CREATE_ACCESS_TOKEN|Application/Logout+Jwt
-                CREATE_ACCESS_TOKEN|application/dpop+jwt
-                CREATE_ACCESS_TOKEN|DPoP+JWT
-                CREATE_ACCESS_TOKEN|Application/DPoP+Jwt
-                CREATE_ACCESS_TOKEN| logout+jwt\s
-                CREATE_ACCESS_TOKEN|dpop+jwt;v=1
-                CREATE_ACCESS_TOKEN|application/logout+jwt ; v=1
-                CREATE_ID_TOKEN|application/logout+jwt
-                CREATE_ID_TOKEN|Logout+JWT
-                CREATE_ID_TOKEN|Application/Logout+Jwt
-                CREATE_ID_TOKEN|application/dpop+jwt
-                CREATE_ID_TOKEN|DPoP+JWT
-                CREATE_ID_TOKEN|Application/DPoP+Jwt
-                CREATE_ID_TOKEN|application/at+jwt
-                CREATE_ID_TOKEN|AT+JWT
-                CREATE_ID_TOKEN|Application/At+Jwt
-                CREATE_ID_TOKEN| at+jwt\s
-                CREATE_ID_TOKEN|logout+jwt;v=1
-                CREATE_ID_TOKEN|application/at+jwt ; v=1
-                """)
-        @DisplayName("The long form, another case, blanks and a parameter name the same foreign kind (RFC 7515 section 4.1.9)")
-        void shouldRefuseForeignKindInEverySpelling(Entry entry, String typ) {
-            TokenValidator validator = validator(null);
-            String token = signed(ACCESS_TOKEN_JWT.claims(Generators.letterStrings(8, 16).next()), typ);
-
-            assertTypeMismatch(validator, entry, token);
-        }
-
-        @ParameterizedTest(name = "typ \"{1}\" through {0}")
-        @CsvSource(delimiter = '|', textBlock = """
-                CREATE_ACCESS_TOKEN|jwt
-                CREATE_ACCESS_TOKEN|application/jwt
-                CREATE_ACCESS_TOKEN|application/at+jwt
-                CREATE_ACCESS_TOKEN|text/logout+jwt
-                CREATE_ACCESS_TOKEN|logout
-                CREATE_ACCESS_TOKEN|logout+jwt+x
-                CREATE_ACCESS_TOKEN|application/application/dpop+jwt
-                CREATE_ID_TOKEN|jwt
-                CREATE_ID_TOKEN|application/jwt
-                CREATE_ID_TOKEN|text/at+jwt
-                CREATE_ID_TOKEN|at
-                CREATE_ID_TOKEN|xat+jwt
-                CREATE_ID_TOKEN|application/application/logout+jwt
-                """)
-        @DisplayName("A typ that names none of the foreign kinds is accepted")
-        void shouldAcceptOtherTyp(Entry entry, String typ) {
-            TokenValidator validator = validator(null);
-            String subject = Generators.letterStrings(8, 16).next();
-            String token = signed(ACCESS_TOKEN_JWT.claims(subject), typ);
-
-            TokenContent content = assertDoesNotThrow(() -> entry.call(validator, token),
-                    "only a typ that names another kind is refused; any other value passes");
-
-            assertEquals(Optional.of(subject), content.getSubject(), "The returned token should carry the subject");
-        }
-
-        @ParameterizedTest(name = "a provider's own typ through {0}")
-        @EnumSource(Entry.class)
-        @DisplayName("A provider's own typ is accepted")
-        void shouldAcceptProviderTyp(Entry entry) {
-            TokenValidator validator = validator(null);
-            String subject = Generators.letterStrings(8, 16).next();
-            String token = signed(ACCESS_TOKEN_JWT.claims(subject), "x-" + Generators.letterStrings(4, 12).next());
-
-            TokenContent content = assertDoesNotThrow(() -> entry.call(validator, token),
-                    "a provider's own typ names none of the foreign kinds");
-
-            assertEquals(Optional.of(subject), content.getSubject(), "The returned token should carry the subject");
-        }
-
-        @ParameterizedTest(name = "expected \"{0}\" accepts typ \"{1}\"")
-        @CsvSource(delimiter = '|', textBlock = """
-                at+jwt|application/at+jwt
-                at+jwt|Application/AT+JWT
-                application/at+jwt|at+jwt
-                application/at+jwt|application/at+jwt
-                AT+JWT|at+jwt
-                Application/At+Jwt|AT+JWT
-                """)
-        @DisplayName("An access token matches the expected type in the short and the long form (RFC 9068 section 4)")
-        void shouldAcceptExpectedTypeInEitherForm(String expectedTokenType, String typ) {
-            TokenValidator validator = validator(expectedTokenType);
-            String subject = Generators.letterStrings(8, 16).next();
-            String token = signed(ACCESS_TOKEN_AT_JWT.claims(subject), typ);
-
-            TokenContent content = assertDoesNotThrow(() -> CREATE_ACCESS_TOKEN.call(validator, token),
-                    "at+jwt and application/at+jwt are the same media type");
-
-            assertEquals(Optional.of(subject), content.getSubject(), "The returned token should carry the subject");
-        }
-
-        @ParameterizedTest(name = "expected \"{0}\" refuses typ \"{1}\"")
-        @CsvSource(delimiter = '|', textBlock = """
-                application/at+jwt|JWT
-                application/at+jwt|application/jwt
-                at+jwt|text/at+jwt
-                at+jwt|application/application/at+jwt
-                """)
-        @DisplayName("An access token of another type is refused, also when the expected type is given in the long form")
-        void shouldRefuseOtherTypeThanExpected(String expectedTokenType, String typ) {
-            TokenValidator validator = validator(expectedTokenType);
-            String token = signed(ACCESS_TOKEN_AT_JWT.claims(Generators.letterStrings(8, 16).next()), typ);
-
-            assertTypeMismatch(validator, CREATE_ACCESS_TOKEN, token);
-        }
+        assertSubject(subject, content);
     }
 
     static Stream<Cell> acceptedCells() {
-        return CELLS.stream().filter(cell -> cell.verdict() != REFUSED);
+        return CELLS.stream().filter(cell -> !cell.verdict().refused);
     }
 
     static Stream<Cell> refusedCells() {
-        return CELLS.stream().filter(cell -> cell.verdict() == REFUSED);
+        return CELLS.stream().filter(cell -> cell.verdict().refused);
     }
 
     static Stream<Arguments> kindsAndEntries() {
@@ -300,37 +200,10 @@ class TokenKindMatrixTest {
                 .map(entry -> Arguments.of(kind, entry)));
     }
 
-    private static void assertTypeMismatch(TokenValidator validator, Entry entry, String token) {
-        TokenValidationException refused = assertThrows(TokenValidationException.class,
-                () -> entry.call(validator, token), "A typ that names another kind should be refused");
-
-        assertEquals(EventType.TOKEN_TYPE_MISMATCH, refused.getEventType(), "The refusal should name the token type");
-        assertEquals(1, validator.getSecurityEventCounter().getCount(EventType.TOKEN_TYPE_MISMATCH),
-                "The refusal should be counted once");
-    }
-
     private TokenValidator validator(@Nullable String expectedTokenType) {
-        var issuerConfig = IssuerConfig.builder()
-                .issuerIdentifier(ISSUER)
-                .expectedAudience(AUDIENCE)
-                .jwksContent(InMemoryKeyMaterialHandler.createDefaultJwks());
-        if (expectedTokenType != null) {
-            issuerConfig.expectedTokenType(expectedTokenType);
-        }
-        TokenValidator validator = TokenValidator.builder().issuerConfig(issuerConfig.build()).build();
+        TokenValidator validator = TokenValidator.builder().issuerConfig(issuerConfig(expectedTokenType)).build();
         validators.add(validator);
         return validator;
-    }
-
-    private static String signed(Map<String, Object> claims, @Nullable String typ) {
-        var header = Jwts.builder().header().keyId(InMemoryKeyMaterialHandler.DEFAULT_KEY_ID);
-        if (typ != null) {
-            header.type(typ);
-        }
-        return header.and()
-                .claims(claims)
-                .signWith(InMemoryKeyMaterialHandler.getDefaultPrivateKey(), Jwts.SIG.RS256)
-                .compact();
     }
 
     /**
@@ -351,7 +224,7 @@ class TokenKindMatrixTest {
          */
         DPOP_PROOF("dpop+jwt");
 
-        private final @Nullable String typ;
+        final @Nullable String typ;
 
         Kind(@Nullable String typ) {
             this.typ = typ;
@@ -400,7 +273,7 @@ class TokenKindMatrixTest {
         NOT_SET(null),
         EXPECTS_AT_JWT("at+jwt");
 
-        private final @Nullable String expectedTokenType;
+        final @Nullable String expectedTokenType;
 
         Setting(@Nullable String expectedTokenType) {
             this.expectedTokenType = expectedTokenType;
@@ -410,33 +283,45 @@ class TokenKindMatrixTest {
     /** The entry point a token is handed to. */
     enum Entry {
 
-        CREATE_ACCESS_TOKEN {
+        CREATE_ACCESS_TOKEN("access token") {
             @Override
             TokenContent call(TokenValidator validator, String token) {
                 return validator.createAccessToken(AccessTokenRequest.of(token));
             }
         },
-        CREATE_ID_TOKEN {
+        CREATE_ID_TOKEN("ID token") {
             @Override
             TokenContent call(TokenValidator validator, String token) {
                 return validator.createIdToken(IdTokenRequest.of(token));
             }
         };
 
+        /** The kind of token the entry point expects, as a refusal of another kind names it. */
+        final String expectedKind;
+
+        Entry(String expectedKind) {
+            this.expectedKind = expectedKind;
+        }
+
         abstract TokenContent call(TokenValidator validator, String token);
     }
 
-    /** The verdict of a cell, with the reason an acceptance is the contract. */
+    /** The verdict of a cell, with the reason it is the contract. */
     enum Verdict {
 
-        ACCEPTED("the token is of the kind the entry point expects, and its typ fits the configuration"),
-        ACCEPTED_KNOWN_LIMIT("known limit of the token substitution control (SA-1): a typ of JWT or no typ"
-                + " names no kind, so a token of the other kind passes"),
-        REFUSED("the typ names another kind, or it is not the type expected of an access token");
+        ACCEPTED(false, "the token is of the kind the entry point expects, and its typ fits the configuration"),
+        ACCEPTED_KNOWN_LIMIT(false, "known limit of the token substitution control (SA-1): a typ of JWT or no"
+                + " typ names no kind, so a token of the other kind passes"),
+        /** Refused by the rule that holds with or without a setting. */
+        REFUSED_OTHER_KIND(true, "the typ names another kind of token than the entry point expects"),
+        /** Refused by the issuer's expected token type, which applies to access tokens only. */
+        REFUSED_NOT_EXPECTED_TYPE(true, "the typ is not the type the issuer expects of an access token");
 
+        private final boolean refused;
         private final String reason;
 
-        Verdict(String reason) {
+        Verdict(boolean refused, String reason) {
+            this.refused = refused;
             this.reason = reason;
         }
     }

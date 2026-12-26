@@ -33,8 +33,9 @@ import java.util.Set;
  * {@code TokenValidator#verifySignature(String)}, which establishes only that the token was signed by
  * a key of an enabled issuer whose JWKS loader is healthy, and that its header passes the algorithm,
  * key ID and embedded-JWK checks. No claim verdict is reached: the token may be expired, issued for a
- * different audience, lack a subject or authorized party, or be of any token type. The issuer's
- * configured expected token type is not checked either; the {@code typ} header is returned verbatim
+ * different audience, lack a subject or authorized party, or be of any token type. The token type
+ * is not checked either, neither for a {@code typ} that names another kind of token nor against the
+ * issuer's configured expected token type; the {@code typ} header is returned verbatim
  * through {@link #getTypHeader()} for the caller to judge. A caller that needs a verdict must check
  * every claim it relies on itself, or use {@code createAccessToken} / {@code createIdToken} instead.
  * <p>
@@ -153,7 +154,8 @@ public final class SignatureVerifiedToken {
     /**
      * Returns the protected-header {@code typ} value exactly as the token carries it.
      * <p>
-     * The value is neither normalized nor compared with the issuer's expected token type.
+     * The value is neither normalized nor judged: it is not compared with the types of other kinds of
+     * token, nor with the issuer's expected token type.
      *
      * @return the {@code typ} header value, or empty when the header carries none
      */

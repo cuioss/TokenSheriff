@@ -330,7 +330,8 @@ public final class JwtPropertyKeys {
          * </p>
          * <p>
          * <strong>Security recommendation:</strong> Set to {@code "at+jwt"} if your IdP issues
-         * RFC 9068-compliant tokens to prevent token type confusion attacks.
+         * RFC 9068-compliant tokens to prevent token type confusion attacks on the access-token path.
+         * The setting does not constrain what is accepted as an ID token.
          * </p>
          *
          * @see <a href="https://datatracker.ietf.org/doc/html/rfc9068">RFC 9068</a>

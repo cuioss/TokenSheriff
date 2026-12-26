@@ -22,7 +22,7 @@ image::../resources/diagrams/validation-pipeline.svg["The ordered validation pip
 
 0. **TokenStringValidator** - Pre-pipeline validation (null/blank checks, size limits)
 1. **NonValidatingJwtParser** - Decodes token structure without cryptographic validation
-2. **TokenHeaderValidator** - Validates algorithm, key ID, embedded JWK protection and the token type: a `typ` that names another kind of token is refused, and an access token is also held to the optional expected token type per RFC 9068
+2. **TokenHeaderValidator** - Validates algorithm, key ID, embedded JWK protection and the token type: a `typ` of `logout+jwt` or `dpop+jwt`, and for an ID token of `at+jwt`, is refused as the type of another kind of token, and an access token is also held to the optional expected token type per RFC 9068 (xref:requirements.adoc#VALIDATION-8.6[VALIDATION-8.6])
 3. **TokenSignatureValidator** - Verifies cryptographic signature using JWKS
 4. **TokenBuilder** - Creates typed token content objects
 5. **TokenClaimValidator** - Validates claims (expiration, audience, issuer, etc.)

@@ -63,6 +63,9 @@ class TokenHeaderValidatorTokenKindTest {
     private static final AccessTokenRequest ACCESS_TOKEN_REQUEST = AccessTokenRequest.of("test");
     private static final IdTokenRequest ID_TOKEN_REQUEST = IdTokenRequest.of("test");
     private static final RefreshTokenRequest REFRESH_TOKEN_REQUEST = RefreshTokenRequest.of("test");
+    private static final String AT_JWT = "at+jwt";
+    private static final String LOGOUT_JWT = "logout+jwt";
+    private static final String NOT_COUNTED = "No refusal should be counted";
 
     private final SecurityEventCounter securityEventCounter = new SecurityEventCounter();
 
@@ -131,20 +134,19 @@ class TokenHeaderValidatorTokenKindTest {
         @Test
         @DisplayName("is refused before the expected token type is compared, also when that type is the foreign one")
         void shouldRefuseForeignTypeTheIssuerExpects() {
-            assertRefused(validator("logout+jwt"), typed("logout+jwt"), ACCESS_TOKEN_REQUEST,
+            assertRefused(validator(LOGOUT_JWT), typed(LOGOUT_JWT), ACCESS_TOKEN_REQUEST,
                     "Token type 'logout+jwt' does not match expected type 'access token'");
         }
 
         @Test
         @DisplayName("is not judged by the signature-only header check")
         void shouldLeaveTypeToCallerOfSignatureOnlyCheck() {
-            TokenHeaderValidator validator = validator("at+jwt");
-            DecodedJwt logoutToken = typed("logout+jwt");
+            TokenHeaderValidator validator = validator(AT_JWT);
+            DecodedJwt logoutToken = typed(LOGOUT_JWT);
 
             assertDoesNotThrow(() -> validator.validateWithoutTokenType(logoutToken),
                     "the signature-only entry returns the typ for the caller to judge");
-            assertEquals(0, securityEventCounter.getCount(EventType.TOKEN_TYPE_MISMATCH),
-                    "No refusal should be counted");
+            assertEquals(0, securityEventCounter.getCount(EventType.TOKEN_TYPE_MISMATCH), NOT_COUNTED);
         }
     }
 
@@ -153,8 +155,8 @@ class TokenHeaderValidatorTokenKindTest {
     class ExpectedType {
 
         @ParameterizedTest(name = "typ \"{0}\"")
-        @ValueSource(strings = {"JWT", "application/jwt", "at+jwt2"})
-        @DisplayName("refuses an access token of another type and names the expected type in its short form")
+        @ValueSource(strings = {"JWT", "application/jwt", "at+jwt2", "at+jwt;v=1", "application/at+jwt;v=1"})
+        @DisplayName("refuses an access token of another type, one with a parameter included, and names the expected type in its short form")
         void shouldRefuseOtherTypeOfAccessToken(String typ) {
             assertRefused(validator("Application/AT+JWT"), typed(typ), ACCESS_TOKEN_REQUEST,
                     "Token type '%s' does not match expected type 'at+jwt'".formatted(typ));
@@ -163,14 +165,14 @@ class TokenHeaderValidatorTokenKindTest {
         @Test
         @DisplayName("refuses an access token without typ")
         void shouldRefuseAccessTokenWithoutType() {
-            assertRefused(validator("at+jwt"), typed(null), ACCESS_TOKEN_REQUEST,
+            assertRefused(validator(AT_JWT), typed(null), ACCESS_TOKEN_REQUEST,
                     "Token type '(missing)' does not match expected type 'at+jwt'");
         }
 
         @Test
         @DisplayName("refuses an access token with a blank typ as one without typ")
         void shouldRefuseAccessTokenWithBlankType() {
-            assertRefused(validator("at+jwt"), typed(" "), ACCESS_TOKEN_REQUEST,
+            assertRefused(validator(AT_JWT), typed(" "), ACCESS_TOKEN_REQUEST,
                     "Token type '(missing)' does not match expected type 'at+jwt'");
         }
 
@@ -178,14 +180,13 @@ class TokenHeaderValidatorTokenKindTest {
         @MethodSource("de.cuioss.sheriff.token.validation.pipeline.validator.TokenHeaderValidatorTokenKindTest#otherRequests")
         @DisplayName("is not applied to a token that is not an access token")
         void shouldNotApplyExpectedTypeToOtherKinds(TokenValidationRequest request) {
-            TokenHeaderValidator validator = validator("at+jwt");
+            TokenHeaderValidator validator = validator(AT_JWT);
 
             assertDoesNotThrow(() -> validator.validate(typed("JWT"), request),
                     "an issuer that expects at+jwt still issues ID tokens typed JWT");
             assertDoesNotThrow(() -> validator.validate(typed(null), request),
                     "an issuer that expects at+jwt still issues ID tokens without typ");
-            assertEquals(0, securityEventCounter.getCount(EventType.TOKEN_TYPE_MISMATCH),
-                    "No refusal should be counted");
+            assertEquals(0, securityEventCounter.getCount(EventType.TOKEN_TYPE_MISMATCH), NOT_COUNTED);
         }
 
         @Test
@@ -195,8 +196,7 @@ class TokenHeaderValidatorTokenKindTest {
 
             assertDoesNotThrow(() -> validator.validate(typed("JWT"), ACCESS_TOKEN_REQUEST),
                     "a blank expected token type configures no comparison");
-            assertEquals(0, securityEventCounter.getCount(EventType.TOKEN_TYPE_MISMATCH),
-                    "No refusal should be counted");
+            assertEquals(0, securityEventCounter.getCount(EventType.TOKEN_TYPE_MISMATCH), NOT_COUNTED);
         }
     }
 
@@ -245,8 +245,8 @@ class TokenHeaderValidatorTokenKindTest {
     }
 
     @Nested
-    @DisplayName("Normalized form of a token type")
-    class NormalizedType {
+    @DisplayName("Forms a token type is compared in")
+    class ComparedForm {
 
         @ParameterizedTest(name = "\"{0}\" is \"{1}\"")
         @CsvSource(delimiter = '|', ignoreLeadingAndTrailingWhitespace = false, textBlock = """
@@ -254,18 +254,36 @@ class TokenHeaderValidatorTokenKindTest {
                 AT+JWT|at+jwt
                 application/at+jwt|at+jwt
                 Application/Logout+JWT|logout+jwt
+                JWT|jwt
+                text/at+jwt|text/at+jwt
+                application/application/at+jwt|application/at+jwt
+                at+jwt;v=1|at+jwt;v=1
+                 at+jwt|\sat+jwt
+                application/ at+jwt|\sat+jwt
+                application/|''
+                """)
+        @DisplayName("The short form drops case and one prefix application/, and nothing else (RFC 9068 section 4)")
+        void shouldBringTypeIntoShortForm(String type, String expected) {
+            assertEquals(expected, TokenHeaderValidator.shortForm(type), "The type should be in its short form");
+        }
+
+        @ParameterizedTest(name = "\"{0}\" is \"{1}\"")
+        @CsvSource(delimiter = '|', ignoreLeadingAndTrailingWhitespace = false, textBlock = """
+                logout+jwt|logout+jwt
+                Application/Logout+JWT|logout+jwt
                  dpop+jwt\s|dpop+jwt
                 dpop+jwt;v=1|dpop+jwt
                 application/dpop+jwt ; v=1|dpop+jwt
+                application/ logout+jwt|logout+jwt
                 JWT|jwt
                 text/at+jwt|text/at+jwt
                 application/application/at+jwt|application/at+jwt
                 application/|''
                 ;v=1|''
                 """)
-        @DisplayName("drops case, blanks, a parameter and one prefix application/ (RFC 7515 section 4.1.9)")
-        void shouldNormalizeType(String type, String expected) {
-            assertEquals(expected, TokenHeaderValidator.normalizeType(type), "The type should be normalized");
+        @DisplayName("The media type also drops blanks and a parameter")
+        void shouldReadMediaType(String typ, String expected) {
+            assertEquals(expected, TokenHeaderValidator.mediaType(typ), "The media type should be read");
         }
     }
 }

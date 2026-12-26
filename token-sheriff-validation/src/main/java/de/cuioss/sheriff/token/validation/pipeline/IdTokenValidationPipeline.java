@@ -52,7 +52,7 @@ import java.util.function.BiConsumer;
  * </ol>
  * <p>
  * {@link #verifySignature(String)} runs steps 1 to 6 for a signature-only verification: the header
- * check skips the issuer's expected token type, claims are mapped without building an
+ * check skips the token type check, claims are mapped without building an
  * {@code IdTokenContent}, and step 7 does not run.
  * <p>
  * <strong>Note:</strong> TokenStringValidator has already validated that the token
