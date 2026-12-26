@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-23",
+  "slug": "token-kind-audience",
+  "workstream": "WS-10",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "23-token-kind-audience",
+  "pr": "1073",
+  "landing": "landings/PLAN-23.md",
+  "seq": 23
+}

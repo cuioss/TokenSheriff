@@ -1,0 +1,17 @@
+{
+  "kind": "orchestrator",
+  "title": "Quality report of December 2026: remediation of the findings",
+  "phase": "orchestrating",
+  "workstreams": [
+    "WS-01",
+    "WS-02",
+    "WS-03",
+    "WS-04",
+    "WS-05"
+  ],
+  "metadata": {
+    "parallelization_scope": "2",
+    "plan_profile": "default"
+  },
+  "created": "2026-12-25T23:00:15Z"
+}

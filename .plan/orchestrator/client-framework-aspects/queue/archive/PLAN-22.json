@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-22",
+  "slug": "token-kind-refusal",
+  "workstream": "WS-09",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "22-token-kind-refusal",
+  "pr": "1069",
+  "landing": "landings/PLAN-22.md",
+  "seq": 22
+}
