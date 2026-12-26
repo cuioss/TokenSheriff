@@ -1596,7 +1596,7 @@ public class IssuerConfig implements LoadingStatusProvider {
      * @param accessTokenRequiredClaims   the names of the claims an access token must carry
      */
     private record TokenKindSettings(Set<String> expectedAccessTokenAudience, Set<String> expectedIdTokenAudience,
-            boolean sharedTokenAudienceAllowed, Set<String> accessTokenRequiredClaims) {
+    boolean sharedTokenAudienceAllowed, Set<String> accessTokenRequiredClaims) {
     }
 
 }
