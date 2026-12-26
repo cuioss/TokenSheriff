@@ -136,7 +136,7 @@ sheriff.token.issuers.myissuer.expected-token-type=at+jwt
 
 The setting applies to access tokens only. The ID tokens of the same issuer, typed `JWT` or without `typ`, still validate through `createIdToken`, so an application that also has a login can use it. It does not constrain what `createIdToken` accepts: an access token typed `JWT` and a logout token without `typ` pass there with or without the setting, when their claims pass.
 
-An access token typed `application/at+jwt` is accepted where `at+jwt` is expected (RFC 9068 Section 4), and the value may be configured in either form, in any case. Nothing else is ignored in this comparison: an access token with a missing or different `typ`, also one with a media type parameter, is refused.
+An access token typed `application/at+jwt` is accepted where `at+jwt` is expected (RFC 9068 Section 4), and the value may be configured in either form, in any case. Nothing else in the `typ` of the token is ignored in this comparison: an access token with a missing or different `typ`, also one with a media type parameter, is refused. The configured value is compared as it is written, apart from blanks around it: a value with a media type parameter, such as `at+jwt;v=1`, does not match a token typed `at+jwt`.
 
 The value names the type of an access token. `logout+jwt` and `dpop+jwt` name another kind of token and are refused before the value is compared, so an issuer that configures one of them refuses every access token.
 

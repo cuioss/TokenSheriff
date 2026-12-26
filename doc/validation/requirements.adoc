@@ -442,7 +442,7 @@ The library must refuse a token whose JWT `typ` header parameter names another k
 * Both comparisons are case-insensitive and treat the long form of a media type as its short form, in the token and in the configured value: `application/at+jwt` as `at+jwt` (https://datatracker.ietf.org/doc/html/rfc9068#section-4[RFC 9068 Section 4]), `application/logout+jwt` as `logout+jwt`
 * The refusal of another kind also ignores surrounding blanks and a media type parameter, so that `logout+jwt;v=1` is refused. The comparison with `expected-token-type` does not: there such a value is a mismatch
 * Of an encrypted token (JWE), the `typ` of the signed token inside is the one that is judged
-* A rejection counts the security event `TOKEN_TYPE_MISMATCH`. The check is one step of the pipeline: a token that an earlier step refuses is counted there. A DPoP proof as a client makes it (https://datatracker.ietf.org/doc/html/rfc9449#section-4.2[RFC 9449 Section 4.2]) carries its key as a `jwk` object in the header and is refused as `FAILED_TO_DECODE_JWT` before its `typ` is read
+* A rejection counts the security event `TOKEN_TYPE_MISMATCH`. The check is one step of the pipeline: a token that an earlier step refuses is counted there. A DPoP proof as a client makes it (https://datatracker.ietf.org/doc/html/rfc9449#section-4.2[RFC 9449 Section 4.2]) carries its key as a `jwk` object in the header and is refused as `FAILED_TO_DECODE_JWT` before its `typ` is judged
 * Validation occurs in the `TokenHeaderValidator` as part of the header validation pipeline step. The signature-only entry (xref:#VALIDATION-10.1[VALIDATION-10.1]) does not apply it
 
 _See specification: xref:architecture.adoc#token-validation-pipeline[Token Validation Pipeline]_

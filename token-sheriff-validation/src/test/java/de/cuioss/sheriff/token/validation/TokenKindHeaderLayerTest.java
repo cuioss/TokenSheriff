@@ -200,7 +200,7 @@ class TokenKindHeaderLayerTest {
 
         @ParameterizedTest(name = "a DPoP proof of a client through {0}")
         @EnumSource(Entry.class)
-        @DisplayName("A DPoP proof as a client makes it is refused before its typ is read (RFC 9449 section 4.2)")
+        @DisplayName("A DPoP proof as a client makes it is refused before its typ is judged (RFC 9449 section 4.2)")
         void shouldRefuseClientMadeProofBeforeTypeCheck(Entry entry) {
             TokenValidator validator = plainValidator();
             KeyPair clientKeys = JweTestTokenFactory.generateRsaKeyPair();

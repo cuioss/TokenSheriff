@@ -208,7 +208,7 @@ class TokenKindMatrixTest {
         LOGOUT_TOKEN("logout+jwt"),
         /**
          * A token of the issuer that names the type of a DPoP proof. A proof a client made is signed with the
-         * client's key and has no issuer, so it is refused before the type is read.
+         * client's key and has no issuer, so it is refused before the type is judged.
          */
         DPOP_PROOF("dpop+jwt");
 

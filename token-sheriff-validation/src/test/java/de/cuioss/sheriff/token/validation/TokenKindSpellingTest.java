@@ -166,6 +166,7 @@ class TokenKindSpellingTest {
             at+jwt|application/at+jwt; v=1
             at+jwt| at+jwt\s
             at+jwt|application/ at+jwt
+            at+jwt;v=1|at+jwt
             """)
     @DisplayName("An access token of another type is refused; a parameter or a blank makes it another type (RFC 9068 section 4)")
     void shouldRefuseOtherTypeThanExpected(String expectedTokenType, String typ) {
