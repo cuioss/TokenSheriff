@@ -35,15 +35,9 @@ import java.security.KeyPair;
 import java.util.ArrayList;
 import java.util.List;
 
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.assertSubject;
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.assertTypeMismatch;
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.issuerConfig;
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.signed;
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.signedWithHeader;
+import static de.cuioss.sheriff.token.validation.TokenKindFixture.*;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Kind.ACCESS_TOKEN_JWT;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * States which header the token type check judges, and what it makes of a {@code typ} member that is not one

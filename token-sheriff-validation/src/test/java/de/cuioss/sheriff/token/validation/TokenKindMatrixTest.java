@@ -37,28 +37,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.stream.Stream;
 
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.AUDIENCE;
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.ISSUER;
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.assertSubject;
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.assertTypeMismatch;
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.issuerConfig;
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.signed;
+import static de.cuioss.sheriff.token.validation.TokenKindFixture.*;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Entry.CREATE_ACCESS_TOKEN;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Entry.CREATE_ID_TOKEN;
-import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Kind.ACCESS_TOKEN_AT_JWT;
-import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Kind.ACCESS_TOKEN_JWT;
-import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Kind.DPOP_PROOF;
-import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Kind.ID_TOKEN_JWT;
-import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Kind.LOGOUT_TOKEN;
-import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Kind.WITHOUT_TYP;
+import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Kind.*;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Setting.EXPECTS_AT_JWT;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Setting.NOT_SET;
-import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Verdict.ACCEPTED;
-import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Verdict.ACCEPTED_KNOWN_LIMIT;
-import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Verdict.REFUSED_NOT_EXPECTED_TYPE;
-import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Verdict.REFUSED_OTHER_KIND;
+import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Verdict.*;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -283,27 +271,22 @@ class TokenKindMatrixTest {
     /** The entry point a token is handed to. */
     enum Entry {
 
-        CREATE_ACCESS_TOKEN("access token") {
-            @Override
-            TokenContent call(TokenValidator validator, String token) {
-                return validator.createAccessToken(AccessTokenRequest.of(token));
-            }
-        },
-        CREATE_ID_TOKEN("ID token") {
-            @Override
-            TokenContent call(TokenValidator validator, String token) {
-                return validator.createIdToken(IdTokenRequest.of(token));
-            }
-        };
+        CREATE_ACCESS_TOKEN("access token",
+                (validator, token) -> validator.createAccessToken(AccessTokenRequest.of(token))),
+        CREATE_ID_TOKEN("ID token", (validator, token) -> validator.createIdToken(IdTokenRequest.of(token)));
 
         /** The kind of token the entry point expects, as a refusal of another kind names it. */
         final String expectedKind;
+        private final BiFunction<TokenValidator, String, TokenContent> entryPoint;
 
-        Entry(String expectedKind) {
+        Entry(String expectedKind, BiFunction<TokenValidator, String, TokenContent> entryPoint) {
             this.expectedKind = expectedKind;
+            this.entryPoint = entryPoint;
         }
 
-        abstract TokenContent call(TokenValidator validator, String token);
+        TokenContent call(TokenValidator validator, String token) {
+            return entryPoint.apply(validator, token);
+        }
     }
 
     /** The verdict of a cell, with the reason it is the contract. */

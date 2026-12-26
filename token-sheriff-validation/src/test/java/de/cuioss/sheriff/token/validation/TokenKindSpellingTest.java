@@ -29,10 +29,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import java.util.ArrayList;
 import java.util.List;
 
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.assertSubject;
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.assertTypeMismatch;
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.issuerConfig;
-import static de.cuioss.sheriff.token.validation.TokenKindFixture.signed;
+import static de.cuioss.sheriff.token.validation.TokenKindFixture.*;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Entry.CREATE_ACCESS_TOKEN;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Kind.ACCESS_TOKEN_AT_JWT;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Kind.ACCESS_TOKEN_JWT;
