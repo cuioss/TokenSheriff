@@ -176,8 +176,8 @@ although every step succeeded, and the command after it is then not run: read th
   commit of its own and a gate run whose result belonged to the commit before.
 - Write static imports as the gate leaves them in the module you work in (`AGENTS.md`, _Code Standards_): in
   `token-sheriff-validation`, three or more of members of one type are one star import
-  (`import static …Assertions.*;`). The explicit imports of four new test classes were rewritten in one run, which cost
-  a commit and a build of the module.
+  (`import static org.junit.jupiter.api.Assertions.*;`). The explicit imports of four new test classes were rewritten
+  in one run, which cost a commit and a build of the module.
 - The integration stack is one per machine (`AGENTS.md`, _One integration stack per machine_). Before a build with
   `-Pintegration-tests` or `-Pjfr`, and before a start of the stack by hand, look for a Maven process of another
   worktree with one of these profiles (`ps`) and for containers of the project (`docker ps`). When another session
