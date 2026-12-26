@@ -40,7 +40,8 @@ import java.util.List;
 import java.util.Map;
 
 import static de.cuioss.sheriff.token.validation.TokenKindFixture.*;
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * The audience rules of an issuer that expects one audience of access tokens and another of ID tokens, each
@@ -264,9 +265,10 @@ class TokenKindAudienceRulesTest {
         void shouldRefuseAccessTokenWithoutClaim() {
             TokenValidator validator = validator(issuer().expectedAudience(GENERAL_AUDIENCE)
                     .accessTokenRequiredClaim(SCOPE));
+            Map<String, Object> withoutScope = claimsWithAudience(GENERAL_AUDIENCE);
 
             TokenValidationException refused = assertThrows(TokenValidationException.class,
-                    () -> asAccessToken(validator, claimsWithAudience(GENERAL_AUDIENCE)));
+                    () -> asAccessToken(validator, withoutScope));
 
             assertEquals(EventType.ACCESS_TOKEN_REQUIRED_CLAIM_MISSING, refused.getEventType());
             assertEquals("Access token is missing the claim(s) [scope] that the issuer configuration requires of an access token (accessTokenRequiredClaims).",

@@ -119,18 +119,18 @@ Decode an access token and an ID token of one login and compare the `typ` header
 
 |Access tokens with the identifier of the API as `aud`, ID tokens with the client id (https://datatracker.ietf.org/doc/html/rfc9068#section-4[RFC 9068 Section 4], https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0 Section 2])
 |`expectedAccessTokenAudience` with the identifier of the API, `expectedIdTokenAudience` with the client id
-|Both directions
+|Both directions, as long as no token carries an audience of the other kind (xref:#an-audience-per-kind-of-token[below])
 
 |Access tokens and ID tokens with the same `aud`, the client id, and a claim only the access token carries, such as `scope`
 |`accessTokenRequiredClaims` with that claim. With a list per kind as well, the shared value needs `sharedTokenAudienceAllowed(true)`
 |An ID token as an access token
 
 |Access tokens without `aud`
-|`accessTokenAudienceOptional(true)`, and `accessTokenRequiredClaims` with a claim only the access token carries
+|`accessTokenAudienceOptional(true)`, and `accessTokenRequiredClaims` with a claim only the access token carries. With `expectedAccessTokenAudience` and `expectedIdTokenAudience` as well, an ID token is also refused for its audience, which it always carries
 |An ID token as an access token
 |===
 
-The controls combine. Keycloak 26 types both kinds `JWT`, so the `typ` header does not help there. Its access tokens carry `scope` and its ID tokens do not, so `accessTokenRequiredClaims` with `scope` applies. Where the client has an audience mapper that puts the identifier of the API into the access token, an audience per kind applies as well.
+The controls combine. Keycloak 26 types both kinds `JWT`, so the `typ` header does not help there. The access token of a user login carries `scope` and the ID token of that login does not, as the integration tests of this project run Keycloak 26.8, so `accessTokenRequiredClaims` with `scope` applies. Where the client has an audience mapper that puts the identifier of the API into the access token, an audience per kind applies as well.
 
 [#an-audience-per-kind-of-token]
 === An Audience per Kind of Token
@@ -155,9 +155,16 @@ sheriff.token.issuers.myissuer.expected-access-token-audience=https://api.exampl
 sheriff.token.issuers.myissuer.expected-id-token-audience=my-client
 ----
 
-The audience of an access token names the resource server (https://datatracker.ietf.org/doc/html/rfc9700#section-2.3[RFC 9700 Section 2.3], https://datatracker.ietf.org/doc/html/rfc8707#section-2[RFC 8707 Section 2]). The audience of an ID token contains the client id (https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[OpenID Connect Core 1.0 Section 3.1.3.7]). A resource server that validates no ID tokens sets `expectedAccessTokenAudience` and, since every kind needs an expected audience, either `expectedIdTokenAudience` or `audienceValidationDisabled(true)`.
+The audience of an access token names the resource server (https://datatracker.ietf.org/doc/html/rfc9700#section-2.3[RFC 9700 Section 2.3], https://datatracker.ietf.org/doc/html/rfc8707#section-2[RFC 8707 Section 2]). The audience of an ID token contains the client id (https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[OpenID Connect Core 1.0 Section 3.1.3.7]). A resource server that validates no ID tokens needs no list per kind: it names the identifier of the API in `expectedAudience` alone, which already refuses an ID token whose `aud` is the client id.
 
-`build()` refuses a configuration in two cases:
+A token passes the audience check when one of its `aud` values is in the list of its kind. The lists therefore tell the kinds apart only as long as no token carries an audience of the other kind:
+
+* The identity provider must not put a value of the list of access tokens into ID tokens, for example through an audience mapper that applies to both kinds.
+* The list of access tokens must not hold the id of a client that receives ID tokens: every ID token of that client carries it.
+
+`build()` compares the configured lists, not the tokens, so it cannot refuse such a deployment. Refusing an ID token for a further audience the client does not trust, which https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[OpenID Connect Core 1.0 Section 3.1.3.7] asks of the client, is not part of this check.
+
+`build()` refuses a configuration in three cases:
 
 [cols="3,4", options="header"]
 |===
@@ -167,12 +174,17 @@ The audience of an access token names the resource server (https://datatracker.i
 |`The audience [my-client] of issuer '...' is expected of access tokens (expectedAccessTokenAudience) and of ID tokens (expectedIdTokenAudience) alike, so a token of one kind passes the audience check of the other. ...`
 
 |One kind has a list, the other kind has neither a list nor `expectedAudience`, and `audienceValidationDisabled` is not set
-|`No audience is expected of the ID tokens of issuer '...': expectedAccessTokenAudience is set, so set expectedIdTokenAudience or expectedAudience as well, or set audienceValidationDisabled(true).`
+|`No audience is expected of the ID tokens of issuer '...': expectedAccessTokenAudience is set, so set expectedIdTokenAudience as well. An issuer that validates one kind of token only names its audience in expectedAudience alone.`
+
+|The list of a kind holds a blank value
+|`expectedAccessTokenAudience of issuer '...' holds a blank value. Name each audience a token of that kind may carry, or leave the list out.`
 |===
 
 `expectedAudience` alone is not refused: it applies to both kinds by definition.
 
-`sharedTokenAudienceAllowed(true)` accepts a value that both kinds expect, for a deployment whose API audience is the client id. The audience then does not tell the two kinds apart for that value. Each build of such a configuration is logged at WARN (`TokenSheriff-174`) with the shared values.
+`audienceValidationDisabled(true)` lets a kind have no expected audience, and the audience of that kind is then not checked at all. It is not a way to complete a list per kind: with the list of one kind alone, a token of the other kind passes with any audience. Each build of such a configuration is logged at WARN (`TokenSheriff-176`) with the kind that is left unchecked.
+
+`sharedTokenAudienceAllowed(true)` accepts a value that both kinds expect, for a deployment whose API audience is the client id. The audience then does not tell the two kinds apart for that value. Each build of such a configuration is logged at WARN (`TokenSheriff-174`) with the shared values. The switch covers every value, also one that is added later, so remove it when no value is shared: the record then shows an empty list.
 
 The other audience rules apply to the kind they name, with the list of that kind:
 
@@ -182,11 +194,11 @@ The other audience rules apply to the kind they name, with the list of that kind
 
 |`aud` is absent
 |Refused as `ACCESS_TOKEN_AUDIENCE_MISSING`, unless `accessTokenAudienceOptional(true)` or the `azp` fallback applies
-|Refused as `MISSING_CLAIM`, unless the `azp` fallback applies
+|Refused as `MISSING_CLAIM`: an ID token must carry `aud`, and neither `accessTokenAudienceOptional` nor the `azp` fallback applies to it
 
 |`azpAudienceFallbackEnabled(true)`
 |An absent `aud` passes when `azp` is in the list of access tokens
-|An absent `aud` passes when `azp` is in the list of ID tokens
+|Does not apply
 
 |`audienceValidationDisabled(true)`
 |Not checked when no audience is expected of access tokens
@@ -215,9 +227,9 @@ In Quarkus:
 sheriff.token.issuers.myissuer.access-token-required-claims=scope
 ----
 
-The check judges whether the claim is present, not its value, and applies to access tokens only. A claim with the value JSON `null` counts as absent.
+The check judges whether the claim is present, not its value, and applies to access tokens only. An empty string or an empty array is present; a claim with the value JSON `null` counts as absent.
 
-The list is empty by default. https://datatracker.ietf.org/doc/html/rfc9068#section-2.2[RFC 9068 Section 2.2] requires `client_id` in a JWT access token, but an identity provider that does not follow that profile need not issue it. Keycloak 26.8, as the integration tests of this project run it, issues access tokens with `scope` and without `client_id`, and names the client in `azp`. Name the claims your identity provider issues in every access token and in no ID token.
+The list is empty by default. https://datatracker.ietf.org/doc/html/rfc9068#section-2.2[RFC 9068 Section 2.2] requires `client_id` in a JWT access token, but an identity provider that does not follow that profile need not issue it. Keycloak 26.8, as the integration tests of this project run it, issues the access token of a user login with `scope` and without `client_id`, and names the client in `azp`; the ID token of that login carries no `scope`. Tokens of another grant, as of a service account, and a provider with a mapper that puts a claim into both kinds can differ, so read a token of each kind first. Name the claims your identity provider issues in every access token and in no ID token.
 
 The absence of `nonce`, `at_hash` or `c_hash` is not judged, and neither is the `typ` claim Keycloak puts into the payload. An ID token carries `nonce` only when the authentication request sent one, and the two hashes only in some flows, so their absence does not show that a token is an access token (xref:../../../doc/adr/0035-An_issuer_tells_access_tokens_from_ID_tokens_by_an_audience_per_kind_and_by_required_claims.adoc[ADR-0035]).
 

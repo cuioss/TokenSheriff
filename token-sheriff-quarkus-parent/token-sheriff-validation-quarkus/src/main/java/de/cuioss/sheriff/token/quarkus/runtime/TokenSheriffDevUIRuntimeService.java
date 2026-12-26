@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.quarkus.runtime;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.quarkus.observability.ObservedValidatorResolver;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
+import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.token.TokenContent;
@@ -166,8 +167,9 @@ public class TokenSheriffDevUIRuntimeService {
             issuerDetail.put("issuerUri", identifier);
             issuerDetail.put("jwksUri", ic.getJwksLoader() != null ? "configured" : null);
             putJoined(issuerDetail, "audience", ic.getExpectedAudience());
-            putJoined(issuerDetail, "accessTokenAudience", ic.getExpectedAccessTokenAudience());
-            putJoined(issuerDetail, "idTokenAudience", ic.getExpectedIdTokenAudience());
+            // The audience each kind is checked against: its own list, else the general one
+            putJoined(issuerDetail, "accessTokenAudience", ic.getEffectiveAudience(TokenType.ACCESS_TOKEN));
+            putJoined(issuerDetail, "idTokenAudience", ic.getEffectiveAudience(TokenType.ID_TOKEN));
             issuerDetail.put("clockSkewSeconds", ic.getClockSkewSeconds());
             issuerDetail.put("expectedTokenType", ic.getExpectedTokenType());
             issuerDetail.put("claimSubOptional", ic.isClaimSubOptional());

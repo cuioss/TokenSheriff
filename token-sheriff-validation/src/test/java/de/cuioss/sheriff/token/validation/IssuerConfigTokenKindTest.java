@@ -48,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class IssuerConfigTokenKindTest {
 
     private static final String SHARED_AUDIENCE_SWITCH_RECORD = "TokenSheriff-174";
+    private static final String KIND_NOT_CHECKED_RECORD = "TokenSheriff-176";
 
     private final String issuer = "https://" + Generators.letterStrings(6, 12).next() + ".example.com";
     private final String apiAudience = "https://api." + Generators.letterStrings(6, 12).next() + ".example.com";
@@ -150,7 +151,7 @@ class IssuerConfigTokenKindTest {
 
             var refused = assertThrows(IllegalArgumentException.class, incomplete::build);
 
-            assertEquals("No audience is expected of the ID tokens of issuer '%s': expectedAccessTokenAudience is set, so set expectedIdTokenAudience or expectedAudience as well, or set audienceValidationDisabled(true)."
+            assertEquals("No audience is expected of the ID tokens of issuer '%s': expectedAccessTokenAudience is set, so set expectedIdTokenAudience as well. An issuer that validates one kind of token only names its audience in expectedAudience alone."
                     .formatted(issuer), refused.getMessage());
         }
 
@@ -161,7 +162,7 @@ class IssuerConfigTokenKindTest {
 
             var refused = assertThrows(IllegalArgumentException.class, incomplete::build);
 
-            assertEquals("No audience is expected of the access tokens of issuer '%s': expectedIdTokenAudience is set, so set expectedAccessTokenAudience or expectedAudience as well, or set audienceValidationDisabled(true)."
+            assertEquals("No audience is expected of the access tokens of issuer '%s': expectedIdTokenAudience is set, so set expectedAccessTokenAudience as well. An issuer that validates one kind of token only names its audience in expectedAudience alone."
                     .formatted(issuer), refused.getMessage());
         }
 
@@ -175,8 +176,8 @@ class IssuerConfigTokenKindTest {
         }
 
         @Test
-        @DisplayName("With audience validation disabled, a kind without an audience is accepted")
-        void shouldBuildOneListWhenAudienceValidationDisabled() {
+        @DisplayName("With audience validation disabled, ID tokens without an audience are accepted and the log names them")
+        void shouldBuildAccessListWhenAudienceValidationDisabled() {
             IssuerConfig config = builder().expectedAccessTokenAudience(apiAudience)
                     .audienceValidationDisabled(true).build();
 
@@ -184,6 +185,61 @@ class IssuerConfigTokenKindTest {
                     () -> assertEquals(Set.of(apiAudience), config.getEffectiveAudience(TokenType.ACCESS_TOKEN)),
                     () -> assertEquals(Set.of(), config.getEffectiveAudience(TokenType.ID_TOKEN),
                             "ID tokens should have no expected audience"));
+            LogAsserts.assertSingleLogMessagePresent(TestLogLevel.WARN,
+                    KIND_NOT_CHECKED_RECORD + ": IssuerConfig for issuer '%s' has audienceValidationDisabled=true and expects no audience of ID tokens: their audience is not checked, although expectedAccessTokenAudience is set for the other kind"
+                            .formatted(issuer));
+        }
+
+        @Test
+        @DisplayName("With audience validation disabled, access tokens without an audience are accepted and the log names them")
+        void shouldBuildIdListWhenAudienceValidationDisabled() {
+            IssuerConfig config = builder().expectedIdTokenAudience(clientId)
+                    .audienceValidationDisabled(true).build();
+
+            assertAll(
+                    () -> assertEquals(Set.of(), config.getEffectiveAudience(TokenType.ACCESS_TOKEN),
+                            "Access tokens should have no expected audience"),
+                    () -> assertEquals(Set.of(clientId), config.getEffectiveAudience(TokenType.ID_TOKEN)));
+            LogAsserts.assertSingleLogMessagePresent(TestLogLevel.WARN,
+                    KIND_NOT_CHECKED_RECORD + ": IssuerConfig for issuer '%s' has audienceValidationDisabled=true and expects no audience of access tokens: their audience is not checked, although expectedIdTokenAudience is set for the other kind"
+                            .formatted(issuer));
+        }
+
+        @Test
+        @DisplayName("With audience validation disabled, an issuer whose kinds are treated alike logs no such record")
+        void shouldNotLogWhenBothKindsAreTreatedAlike() {
+            builder().audienceValidationDisabled(true).build();
+            builder().expectedAudience(generalAudience).expectedAccessTokenAudience(apiAudience)
+                    .audienceValidationDisabled(true).build();
+            builder().expectedAccessTokenAudience(apiAudience).expectedIdTokenAudience(clientId)
+                    .audienceValidationDisabled(true).build();
+
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, KIND_NOT_CHECKED_RECORD);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"", " ", "\t"})
+        @DisplayName("A blank value in the list of access tokens is refused")
+        void shouldRefuseBlankAccessTokenAudience(String blank) {
+            var withBlank = builder().expectedAccessTokenAudience(apiAudience).expectedAccessTokenAudience(blank)
+                    .expectedIdTokenAudience(clientId);
+
+            var refused = assertThrows(IllegalArgumentException.class, withBlank::build);
+
+            assertEquals("expectedAccessTokenAudience of issuer '%s' holds a blank value. Name each audience a token of that kind may carry, or leave the list out."
+                    .formatted(issuer), refused.getMessage());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"", " ", "\t"})
+        @DisplayName("A blank value in the list of ID tokens is refused, also with audience validation disabled")
+        void shouldRefuseBlankIdTokenAudience(String blank) {
+            var withBlank = builder().expectedIdTokenAudience(blank).audienceValidationDisabled(true);
+
+            var refused = assertThrows(IllegalArgumentException.class, withBlank::build);
+
+            assertEquals("expectedIdTokenAudience of issuer '%s' holds a blank value. Name each audience a token of that kind may carry, or leave the list out."
+                    .formatted(issuer), refused.getMessage());
         }
 
         @Test
@@ -235,6 +291,19 @@ class IssuerConfigTokenKindTest {
 
             assertTrue(refused.getMessage().startsWith(
                     "The audience [%s] of issuer '%s' is expected of access tokens (expectedAudience) and of ID tokens (expectedIdTokenAudience) alike"
+                            .formatted(clientId, issuer)), refused.getMessage());
+        }
+
+        @Test
+        @DisplayName("Disabled audience validation does not accept a shared value: only the switch does")
+        void shouldRefuseSharedValueWhenAudienceValidationDisabled() {
+            var shared = builder().expectedAccessTokenAudience(clientId).expectedIdTokenAudience(clientId)
+                    .audienceValidationDisabled(true);
+
+            var refused = assertThrows(IllegalArgumentException.class, shared::build);
+
+            assertTrue(refused.getMessage().startsWith(
+                    "The audience [%s] of issuer '%s' is expected of access tokens (expectedAccessTokenAudience) and of ID tokens (expectedIdTokenAudience) alike"
                             .formatted(clientId, issuer)), refused.getMessage());
         }
 

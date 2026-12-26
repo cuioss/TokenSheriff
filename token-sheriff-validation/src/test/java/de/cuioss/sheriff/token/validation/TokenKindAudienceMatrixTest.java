@@ -147,9 +147,10 @@ class TokenKindAudienceMatrixTest {
         String token = signed(cell.kind().claims(Generators.letterStrings(8, 16).next(), cell.setting()),
                 cell.kind().typ);
         EventType expectedEvent = cell.verdict().event;
+        Entry entry = cell.entry();
 
         TokenValidationException refused = assertThrows(TokenValidationException.class,
-                () -> cell.entry().call(validator, token), cell.verdict().reason);
+                () -> entry.call(validator, token), cell.verdict().reason);
 
         assertEquals(expectedEvent, refused.getEventType(), "The refusal should name the rule that refused");
         assertEquals(1, validator.getSecurityEventCounter().getCount(expectedEvent),
@@ -269,9 +270,9 @@ class TokenKindAudienceMatrixTest {
         ACCEPTED_KNOWN_LIMIT(null, "known limit of the token substitution control (SA-1): the typ names no kind"
                 + " and nothing the issuer configured tells the kinds apart at this entry point"),
         REFUSED_AUDIENCE(EventType.AUDIENCE_MISMATCH,
-            "the audience of the token is the one the issuer expects of the other kind"),
+                "the audience of the token is the one the issuer expects of the other kind"),
         REFUSED_REQUIRED_CLAIM(EventType.ACCESS_TOKEN_REQUIRED_CLAIM_MISSING,
-            "the token lacks the claim the issuer requires of an access token");
+                "the token lacks the claim the issuer requires of an access token");
 
         private final @Nullable EventType event;
         private final String reason;

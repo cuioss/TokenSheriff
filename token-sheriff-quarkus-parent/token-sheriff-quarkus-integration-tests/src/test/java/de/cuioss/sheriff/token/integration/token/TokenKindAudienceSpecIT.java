@@ -41,7 +41,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * the ID token carries the client id, as
  * <a href="https://openid.net/specs/openid-connect-core-1_0.html#IDToken">OpenID Connect Core, section 2</a>
  * requires. The application issuer {@code token-kinds} sets {@code expected-access-token-audience} and
- * {@code expected-id-token-audience} accordingly.
+ * {@code expected-id-token-audience} accordingly. The first test also holds what the documents state
+ * of Keycloak: the access token of a user login carries {@code scope} and no {@code client_id}, and
+ * the ID token carries no {@code scope}.
  * <p>
  * Verifies requirement VALIDATION-8.8 (an audience per kind of token).
  */
@@ -74,8 +76,8 @@ class TokenKindAudienceSpecIT extends BaseIntegrationTest {
     }
 
     @Test
-    @DisplayName("Keycloak types both tokens JWT and gives each kind an audience of its own")
-    void shouldReceiveTokensThatDifferInAudienceOnly() {
+    @DisplayName("Keycloak types both tokens JWT, gives each kind an audience of its own and puts scope into the access token only")
+    void shouldReceiveTokensAsTheDocumentsStateThem() {
         assertNotNull(login.idToken(), "the login must return an ID token");
 
         assertAll(
@@ -85,7 +87,12 @@ class TokenKindAudienceSpecIT extends BaseIntegrationTest {
                 () -> assertEquals(API_AUDIENCE, claims(login.accessToken()).getString("aud"),
                         "the access token carries the audience of the API"),
                 () -> assertEquals(CLIENT_ID, claims(login.idToken()).getString("aud"),
-                        "the ID token carries the client id"));
+                        "the ID token carries the client id"),
+                () -> assertNotNull(claims(login.accessToken()).get("scope"),
+                        "the access token of a user login carries scope"),
+                () -> assertNull(claims(login.accessToken()).get("client_id"),
+                        "the access token of a user login carries no client_id"),
+                () -> assertNull(claims(login.idToken()).get("scope"), "the ID token carries no scope"));
     }
 
     @Test
@@ -111,7 +118,8 @@ class TokenKindAudienceSpecIT extends BaseIntegrationTest {
                 .post(JWT_VALIDATE_PATH)
                 .then()
                 .statusCode(401)
-                .body("valid", equalTo(false));
+                .body("valid", equalTo(false))
+                .body("message", containsString(AUDIENCE_MISMATCH));
     }
 
     @Test

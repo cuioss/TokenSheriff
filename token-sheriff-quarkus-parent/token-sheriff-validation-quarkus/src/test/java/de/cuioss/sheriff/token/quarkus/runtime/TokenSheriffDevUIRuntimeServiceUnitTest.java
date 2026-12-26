@@ -162,8 +162,10 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
         assertNull(disabledDetail.get("jwksUri"), "disabled issuer has no JWKS source");
         assertNull(disabledDetail.get("audience"), "disabled issuer has no audience");
         assertEquals(true, disabledDetail.get("dpopEnabled"));
-        assertNull(enabledDetail.get("accessTokenAudience"), "no audience of access tokens is set");
-        assertNull(enabledDetail.get("idTokenAudience"), "no audience of ID tokens is set");
+        assertEquals(enabledDetail.get("audience"), enabledDetail.get("accessTokenAudience"),
+                "an access token falls back to the general audience");
+        assertEquals(enabledDetail.get("audience"), enabledDetail.get("idTokenAudience"),
+                "an ID token falls back to the general audience");
     }
 
     @Test

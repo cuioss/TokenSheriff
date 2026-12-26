@@ -578,6 +578,17 @@ public final class JWTValidationLogMessages {
                 .template("Access token is missing the claim(s) %s required by accessTokenRequiredClaims")
                 .build();
 
+        /**
+         * An issuer configuration sets {@code audienceValidationDisabled} and expects an audience of
+         * one kind of token only, so the audience of the other kind is not checked. Logged once when
+         * the configuration is built.
+         */
+        public static final LogRecord AUDIENCE_OF_KIND_NOT_CHECKED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(176)
+                .template("IssuerConfig for issuer '%s' has audienceValidationDisabled=true and expects no audience of %s: their audience is not checked, although %s is set for the other kind")
+                .build();
+
     }
 
 }

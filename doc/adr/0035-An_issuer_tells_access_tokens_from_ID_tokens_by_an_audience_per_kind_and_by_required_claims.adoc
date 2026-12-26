@@ -102,14 +102,16 @@ and a provider is free to add claims. A rule built on them refuses tokens for a 
 
 === Positive
 
-* For a provider that types both kinds alike, an issuer with an audience per kind refuses an ID token as an access token and an access token as an ID token.
+* For a provider that types both kinds alike, an issuer with an audience per kind refuses an ID token as an access token and an access token as an ID token, as long as no token carries an audience of the other kind.
 * The rules are those of the specifications, each with its reference, so a refusal can be explained to the operator of the provider.
-* A configuration that cannot tell the kinds apart by audience, although it sets a list per kind, does not start.
+* A configuration whose lists share a value, although it sets a list per kind, does not start.
 * An issuer that sets none of the new settings is unchanged.
 
 === Negative
 
 * The default stays open: an issuer with the general list alone and no required claim accepts an ID token typed `JWT` as an access token when its other claims pass. Closing it needs a setting the library cannot guess, the audience of the API.
+* The audience check accepts a token when one of its `aud` values is expected. A token that carries an audience of both kinds passes at both entry points although the configured lists share no value: the build compares the lists, not the tokens. The identity provider has to keep the audience of the API out of ID tokens, and the list of access tokens must hold no id of a client that receives ID tokens.
+* `audienceValidationDisabled` with the list of one kind alone leaves the audience of the other kind unchecked. The build is logged at WARN and not refused, because the switch states that intent.
 * Required claims work in one direction only. They do not keep an access token from being accepted as an ID token.
 * Neither rule tells a logout token without a `typ` header from an ID token: both carry the client id as audience.
 * `sharedTokenAudienceAllowed` reopens the limit for the shared value. The WARN record at each build is the only trace.
@@ -149,7 +151,7 @@ lookup key, a larger change with the same result.
 * https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0 Section 2 - ID Token], https://openid.net/specs/openid-connect-core-1_0.html#CodeIDToken[Section 3.1.3.6 - ID Token], https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[Section 3.1.3.7 - ID Token Validation], https://openid.net/specs/openid-connect-core-1_0.html#HybridIDToken[Section 3.3.2.11 - ID Token]
 * https://datatracker.ietf.org/doc/html/rfc9700#section-2.3[RFC 9700 Section 2.3 - Access Token Privilege Restriction]
 * https://datatracker.ietf.org/doc/html/rfc8707#section-2[RFC 8707 Section 2 - Resource Parameter]
-* https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x18-V9-Self-contained-Tokens.md[OWASP ASVS 5.0.0 V9.2] -- 9.2.2 (the token type fits its purpose), 9.2.3 (audience from an allowlist), 9.2.4 (an audience of its own where the key is shared)
+* https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x18-V9-Self-contained-Tokens.md[OWASP ASVS 5.0.0 V9.2] -- 9.2.2 (the token type fits its purpose), 9.2.3 (audience from an allowlist), 9.2.4 (an issuer that signs for several audiences with one key names the audience in each token; a requirement on the issuer, which the lists per kind rely on)
 * xref:../validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8] and xref:../validation/requirements.adoc#VALIDATION-8.9[VALIDATION-8.9] -- the requirements
 * xref:../validation/threat-model.adoc[Validation Threat Model] -- row S5, token substitution
 * xref:../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart] -- the settings and which of them fits a provider

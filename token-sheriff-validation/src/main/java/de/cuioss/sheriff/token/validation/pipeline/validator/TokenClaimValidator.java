@@ -102,8 +102,8 @@ public class TokenClaimValidator {
         Set<String> idTokenAudience = issuerConfig.getEffectiveAudience(TokenType.ID_TOKEN);
         this.accessTokenAudienceValidator = new AudienceValidator(accessTokenAudience, securityEventCounter,
                 issuerConfig.isAccessTokenAudienceOptional(), issuerConfig.isAzpAudienceFallbackEnabled());
-        this.idTokenAudienceValidator = new AudienceValidator(idTokenAudience, securityEventCounter,
-                issuerConfig.isAccessTokenAudienceOptional(), issuerConfig.isAzpAudienceFallbackEnabled());
+        // An ID token must carry aud: neither relaxation of the access-token rule applies to it
+        this.idTokenAudienceValidator = new AudienceValidator(idTokenAudience, securityEventCounter, false, false);
         this.accessTokenRequiredClaimsValidator = new AccessTokenRequiredClaimsValidator(
                 issuerConfig.getAccessTokenRequiredClaims(), securityEventCounter);
         this.expirationValidator = new ExpirationValidator(securityEventCounter);

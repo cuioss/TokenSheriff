@@ -156,6 +156,8 @@ class UncheckedThrowBoundaryTest {
             Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder"
                     + "#validateAudienceConfiguration",
                     CONSTRUCTION_TIME + " (called only from IssuerConfigBuilder.build)"),
+            Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#requireNoBlankValue",
+                    CONSTRUCTION_TIME + " (called only from IssuerConfigBuilder.validateAudienceConfiguration)"),
             Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#requireListOfEveryKind",
                     CONSTRUCTION_TIME + " (called only from IssuerConfigBuilder.validateAudienceConfiguration)"),
             Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#kindWithoutAudience",
