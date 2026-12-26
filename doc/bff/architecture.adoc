@@ -90,6 +90,10 @@ so its rules are tested without a server.
 | The configuration keys, their check at start and the immutable settings
 (xref:requirements.adoc#BFF-8[BFF-8]).
 
+| `config.LoginIssuerAudienceDefault`, `config.LoginIssuerAudience`
+| The audiences of the login's issuer entry: the client id for ID tokens, and not for access tokens unless the integrator
+accepts it (xref:requirements.adoc#BFF-12[BFF-12]).
+
 | `TokenSheriffBffProducer`
 | Produces every bean. The defaults of the hooks are reserves: a bean of the application replaces them.
 |===

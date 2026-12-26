@@ -269,10 +269,10 @@ public final class JwtPropertyKeys {
          * Template: "sheriff.token.issuers.%s.expected-id-token-audience"
          * <p>
          * When set, the "aud" claim of an ID token is matched against these values only. Not set
-         * (default), ID tokens are matched against {@link #EXPECTED_AUDIENCE}. A value that is also
-         * expected of an access token fails at startup unless {@link #SHARED_TOKEN_AUDIENCE_ALLOWED} is set.
-         * A value that names no audience, such as {@code ", ,"}, fails at startup as well; an empty
-         * value counts as not set.
+         * (default), ID tokens are matched against {@link #EXPECTED_AUDIENCE}; the BFF extension sets it to
+         * the client id for the issuer of its login. A value that is also expected of an access token fails
+         * at startup unless {@link #SHARED_TOKEN_AUDIENCE_ALLOWED} is set. A value that names no
+         * audience, such as {@code ", ,"}, fails at startup as well; an empty value counts as not set.
          * </p>
          *
          * @see de.cuioss.sheriff.token.validation.IssuerConfig#getExpectedIdTokenAudience()

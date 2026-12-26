@@ -65,7 +65,10 @@ import java.util.regex.Pattern;
  *   <li>a value that does not parse, and a limit outside the range its owner allows;</li>
  *   <li>a client the endpoints cannot run a login with: not configured, without a redirect URI, without
  *       the {@code openid} scope — no ID token would come back, so every login would fail — or with a client
- *       authentication the extension cannot present.</li>
+ *       authentication the extension cannot present;</li>
+ *   <li>the client id in the audience list of access tokens of the login's issuer entry, unless that entry
+ *       sets {@code shared-token-audience-allowed=true}: the ID token of a login would pass as a bearer
+ *       token ({@code BFF-12}).</li>
  * </ul>
  * An application that has the extension on its class path and sets no {@code sheriff.bff.*} key passes.
  * <p>
@@ -161,6 +164,8 @@ public class BffConfigMapper {
      */
     public static BffSettings map(Config config) {
         ClientConfiguration client = requireClient(config);
+        // Called for its refusal; the entries it names are for the warning at start.
+        LoginIssuerAudience.entriesAcceptingClientId(config, client);
         boolean stepUp = flag(config, BffRuntimeConfig.STEP_UP_ENABLED);
         boolean backChannel = flag(config, BffRuntimeConfig.BACK_CHANNEL_LOGOUT_ENABLED);
         boolean privateKeyJwt = client.getAuthMethod() == ClientAuthMethod.PRIVATE_KEY_JWT;
@@ -182,6 +187,23 @@ public class BffConfigMapper {
                         privateKeyJwt ? privateKeyJwt(config) : null),
                 new Logout(postLogoutRedirectUri(config, client), backChannel ? backChannel(config) : null),
                 sessionInfoClaims(config), csrf(config, client));
+    }
+
+    /**
+     * Names the issuer entries of the login that accept the client id as an audience of access tokens
+     * ({@code BFF-12}); the extension warns of each when the application starts.
+     *
+     * @param config the application's configuration
+     * @return the names of the entries of {@code sheriff.token.issuers} whose audience list of access tokens
+     *         holds the client id and that set {@code shared-token-audience-allowed=true}; empty when the
+     *         extension is not switched on
+     * @throws IllegalStateException as {@link #validate} documents
+     */
+    public static List<String> entriesAcceptingClientIdOfBearerTokens(Config config) {
+        if (!isEnabled(config)) {
+            return List.of();
+        }
+        return LoginIssuerAudience.entriesAcceptingClientId(config, requireClient(config));
     }
 
     private static void refuseUnknownKeys(Config config) {

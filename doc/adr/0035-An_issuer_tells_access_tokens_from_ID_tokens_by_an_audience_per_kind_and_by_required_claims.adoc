@@ -8,7 +8,7 @@
 // adr-metadata
 // summary: An issuer can expect one audience of access tokens and another of ID tokens, and can name claims an access token must carry. A value both kinds accept is refused when the configuration is built unless a switch allows it. Claims whose absence proves nothing (nonce, at_hash, c_hash) are not judged.
 // tags: token-substitution, audience, access-token, id-token, secure-by-default, configuration
-// affects: token-sheriff-validation, token-sheriff-validation-quarkus
+// affects: token-sheriff-validation, token-sheriff-validation-quarkus, token-sheriff-bff-quarkus
 // supersedes:
 // end-adr-metadata
 
@@ -73,7 +73,9 @@ back to is refused too. A deployment whose API audience is the client id sets `s
 of such a configuration is logged at WARN.
 
 The general list alone stays a valid configuration. It applies to both kinds by definition, so there is nothing to
-compare, and an issuer that sets neither new list behaves as before.
+compare, and an issuer that sets neither new list behaves as before. The BFF extension knows the client id, so for the
+issuer of its login it sets the list for ID tokens and refuses the client id in the audiences of access tokens, unless
+the integrator decides otherwise (xref:../bff/requirements.adoc#BFF-12[BFF-12]).
 
 Every kind needs an expected audience. A configuration that sets the list of one kind and leaves the other kind
 without any is refused when it is built, unless audience validation is disabled for the issuer.

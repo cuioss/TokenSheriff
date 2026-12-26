@@ -22,7 +22,7 @@ the client engine's (xref:../client/requirements.adoc[Client Requirements]).
 Requirement IDs use the `BFF-N` scheme and run sequentially in document order. Each requirement names
 the ADR-0033 question it implements.
 
-BFF-1 to BFF-11 are implemented and tested; no requirement of this document is open
+BFF-1 to BFF-12 are implemented and tested; no requirement of this document is open
 (xref:../developer/test-impl-mapping.adoc#bff-quarkus[test mapping]).
 
 [cols="1,3,1", options="header"]
@@ -40,6 +40,7 @@ BFF-1 to BFF-11 are implemented and tested; no requirement of this document is o
 | xref:#BFF-9[BFF-9] | `BffEndpoints.sessionInfo` over the session module's `SessionInfoView` | complete
 | xref:#BFF-10[BFF-10] | `SessionGate`, `SessionRefresher`, `SessionSideTable` | complete
 | xref:#BFF-11[BFF-11] | `BffEndpoints`, `ClientEngine.revokeReplaced` | complete
+| xref:#BFF-12[BFF-12] | `config.LoginIssuerAudienceDefault`, `config.LoginIssuerAudience`, `TokenSheriffBffProducer` | complete
 |===
 
 [cols="1,3", options="header"]
@@ -347,3 +348,25 @@ the provider may end that refresh token with the earlier access token. The revoc
 before the answer is sent, so an unresponsive revocation endpoint delays the return from a step-up by at most
 the deadline of one exchange per token (xref:../commons/requirements.adoc#COMMONS-4[COMMONS-4]). The previous cookie
 is retired by then: a request made with it meanwhile is answered as one of an ended session.
+
+[#BFF-12]
+=== BFF-12: The ID token of a login is no bearer token
+
+An ID token names the client as its audience
+(https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0 Section 2]), an access token the
+resource server (https://datatracker.ietf.org/doc/html/rfc9068#section-4[RFC 9068 Section 4]). An application that logs
+users in and takes bearer tokens validates both through one issuer entry, and MUST NOT accept the one for the other
+(https://datatracker.ietf.org/doc/html/rfc8725#section-3.12[RFC 8725 Section 3.12]). The rules below concern each
+enabled issuer entry whose identifier is `sheriff.client.issuer`, on top of
+xref:../validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8]; what they leave open is a
+xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk].
+
+* When the entry names an audience for access tokens and none for ID tokens, the extension MUST expect
+  `sheriff.client.client-id` as the audience of ID tokens. An audience the integrator set for ID tokens MUST
+  win; `expected-audience` is one when it names the client id and the entry has a list of its own for access tokens.
+* The application MUST NOT start when the audiences the entry expects of access tokens hold the client id. The message
+  names the setting and the ways out: remove the client id, accept it with `shared-token-audience-allowed=true`, or, for
+  an application that takes no bearer tokens, set `audience-validation-disabled=true` in place of the list.
+* A start with a client id accepted this way MUST be logged at `WARN` (`TokenSheriffBff-112`).
+* An entry that names no audience, as that of an application that only logs users in
+  (`audience-validation-disabled=true`), is left as it is.

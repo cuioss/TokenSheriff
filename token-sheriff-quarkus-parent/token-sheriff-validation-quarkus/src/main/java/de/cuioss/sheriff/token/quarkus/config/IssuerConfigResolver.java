@@ -147,6 +147,28 @@ public class IssuerConfigResolver {
     }
 
     /**
+     * Gives the names of the enabled entries of the {@code sheriff.token.issuers.*} namespace: the entries
+     * {@link #resolveIssuerConfigs()} builds an {@link IssuerConfig} for.
+     * <p>
+     * Like {@link #hasEnabledIssuers(Config)} this reads only MicroProfile {@link Config}, so an extension
+     * that checks the settings of an entry before the validator is built sees the same entries as the
+     * validator, an entry that is configured through environment variables alone included.
+     * </p>
+     *
+     * @param config the configuration instance to probe
+     * @return the names of the enabled entries, in the order they are discovered; never {@code null}
+     */
+    public static Set<String> enabledIssuerNames(Config config) {
+        Set<String> enabled = new LinkedHashSet<>();
+        for (String issuerName : discoverIssuerNames(config)) {
+            if (isIssuerEnabled(config, issuerName)) {
+                enabled.add(issuerName);
+            }
+        }
+        return enabled;
+    }
+
+    /**
      * Discovers all configured issuer names by scanning properties.
      * <p>
      * The result is the union of the dotted discovery
@@ -154,8 +176,9 @@ public class IssuerConfigResolver {
      * ({@code SHERIFF_TOKEN_ISSUERS_<NAME>_ENABLED} or {@code SHERIFF_TOKEN_ISSUERS_<NAME>_DPOP_ENABLED}),
      * so an issuer configured only through environment variables is found as well. Dotted
      * names come first, in encounter order; an environment-only name is reconstructed in
-     * lower case and is not reported again when it matches a dotted name. Both
-     * {@link #resolveIssuerConfigs()} and {@link #hasEnabledIssuers(Config)} use this union.
+     * lower case and is not reported again when it matches a dotted name.
+     * {@link #resolveIssuerConfigs()}, {@link #hasEnabledIssuers(Config)} and
+     * {@link #enabledIssuerNames(Config)} use this union.
      * </p>
      *
      * @param config the configuration instance to scan

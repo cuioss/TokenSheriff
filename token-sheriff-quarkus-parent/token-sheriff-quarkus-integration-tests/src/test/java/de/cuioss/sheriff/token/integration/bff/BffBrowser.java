@@ -287,6 +287,20 @@ final class BffBrowser {
     }
 
     /**
+     * Asks the probe of the test application for the tokens a session holds. The request carries no
+     * {@code Cookie} header, so it is no access to the session.
+     *
+     * @param sessionCookie the session cookie as {@code name=value}
+     * @return the probe's answer with the members {@code access_token} and {@code id_token}, for a session
+     *         that must be live
+     */
+    static JsonPath tokensOf(String sessionCookie) {
+        Response answer = given().header(PROBE_HEADER, sessionCookie).get("/bff-test/tokens");
+        assertEquals(200, answer.statusCode(), "the session must be live and hold tokens");
+        return answer.jsonPath();
+    }
+
+    /**
      * @param cause the name of a {@code SessionEndCause}
      * @return how many sessions ended for that cause since the application started
      */

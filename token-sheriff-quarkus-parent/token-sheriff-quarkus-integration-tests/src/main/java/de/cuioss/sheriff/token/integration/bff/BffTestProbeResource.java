@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.integration.bff;
 
+import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.session.ResolvedSession;
 import de.cuioss.sheriff.token.session.ServerSessionCookieBinding;
 import de.cuioss.sheriff.token.session.SessionRecord;
@@ -34,8 +35,8 @@ import java.util.Optional;
 
 /**
  * Probe for the BFF integration tests: shows what the session store holds for a session, which no endpoint
- * of the extension discloses — its reference and its idle deadline above all. TEST CONFIGURATION ONLY; an
- * application offers nothing like it.
+ * of the extension discloses — its reference, its idle deadline and its tokens above all. TEST CONFIGURATION
+ * ONLY; an application offers nothing like it.
  * <p>
  * The session is named in the header {@value #COOKIE_HEADER} and not in a {@code Cookie} header: a request
  * that carries the session cookie is an access to the session and moves its idle deadline, and the probe
@@ -86,6 +87,29 @@ public class BffTestProbeResource {
         view.put("sid", String.valueOf(sessionRecord.sid()));
         view.put("acr", String.valueOf(sessionRecord.acr()));
         view.put("auth_time", String.valueOf(sessionRecord.authTime()));
+        return Response.ok(view).build();
+    }
+
+    /**
+     * The tokens a session holds, as the identity provider issued them at the login or at the last refresh.
+     * {@code BffTokenKindSpecIT} sends each of them as a bearer token. An application never hands them out:
+     * keeping them from the browser is what the extension is for.
+     *
+     * @param sessionCookie the session cookie as {@code name=value}
+     * @return the access token and the ID token of the session; {@code 404} when the cookie names no live
+     *         session
+     */
+    @GET
+    @Path("/tokens")
+    public Response tokens(@HeaderParam(COOKIE_HEADER) @Nullable String sessionCookie) {
+        Optional<StoredToken> held = sessions.resolve(sessionCookie).flatMap(sessions::tokens);
+        if (held.isEmpty()) {
+            return Response.status(Response.Status.NOT_FOUND).entity(Map.of("live", false)).build();
+        }
+        StoredToken tokens = held.get();
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("access_token", tokens.accessToken());
+        view.put("id_token", tokens.idToken());
         return Response.ok(view).build();
     }
 
