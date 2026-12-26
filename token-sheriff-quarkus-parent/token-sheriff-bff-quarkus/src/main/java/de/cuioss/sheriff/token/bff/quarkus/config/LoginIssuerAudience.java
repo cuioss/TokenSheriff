@@ -74,7 +74,7 @@ class LoginIssuerAudience {
         }
         String switchKey = JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED.formatted(entry);
         if (!config.getOptionalValue(switchKey, Boolean.class).orElse(Boolean.FALSE)) {
-            throw refusal(listKey, switchKey);
+            throw refusal(entry, listKey, switchKey);
         }
         return true;
     }
@@ -89,12 +89,13 @@ class LoginIssuerAudience {
         return config.getOptionalValue(listKey, String.class).map(ConfigValueParser::splitCsv).orElseGet(List::of);
     }
 
-    private static IllegalStateException refusal(String listKey, String switchKey) {
+    private static IllegalStateException refusal(String entry, String listKey, String switchKey) {
         return new IllegalStateException("'" + listKey + "' holds the client id of '" + ClientRuntimeConfig.CLIENT_ID
                 + "' as an audience of access tokens. The ID token of a login names the client as its audience, so"
                 + " every endpoint that takes a bearer token would accept it. Remove the client id from the list:"
                 + " the BFF extension checks the ID token of a login against the client by itself, and the list"
                 + " names the audience of your API alone. If the audience of your API is the client id, accept it"
-                + " with '" + switchKey + "=true'.");
+                + " with '" + switchKey + "=true'. An application that takes no bearer tokens needs no list: set '"
+                + JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED.formatted(entry) + "=true' in its place.");
     }
 }

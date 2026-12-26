@@ -546,6 +546,7 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 |`AccessLogFilterConfigResolverTest`, `AccessLogFilterConfigTest`,
 `AccessTokenCacheConfigResolverTest`, `ConfigValueParserTest`,
 `IssuerConfigResolverDpopTransportAndLoggingTest`, `IssuerConfigResolverEgressHostTest`,
+`IssuerConfigResolverEnabledNamesTest` (the entries another extension checks; `BFF-12`),
 `IssuerConfigResolverJwksLoaderOptInTest`,
 `IssuerConfigResolverJwksLoaderOrphanedTest`, `IssuerConfigResolverMaxStalenessTest`,
 `IssuerConfigResolverOrphanedDpopTest`, `IssuerConfigResolverTest`,
@@ -707,6 +708,7 @@ over the session-info view only), `BffMessagesTest` (`BffRequest`, `BffResponse`
 HTTP server, `BffRouteRegistrar`), `TokenSheriffBffProducerTest` (the flow defaults through the real
 engine against `ProviderStub`, the opt-ins, the wiring, the check at start),
 `TokenSheriffBffProducerKeyTest` (the `private_key_jwt` key against its algorithm, at start),
+`TokenSheriffBffProducerAudienceTest` (the client id as an audience of bearer tokens: the refusal and the warning at start; `BFF-12`),
 `BffEndpointsProviderRefusalTest` (a code or a client authentication the token endpoint refuses, for a
 login and a step-up, with the exceptions the engine throws; `BFF-7`), `BffRoutesLoginTest` (a `Strict`
 login that replaces the held session, a login start that ends none, the warning about a forwarding

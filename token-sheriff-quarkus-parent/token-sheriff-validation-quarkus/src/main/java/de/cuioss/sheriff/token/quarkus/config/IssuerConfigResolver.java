@@ -176,8 +176,9 @@ public class IssuerConfigResolver {
      * ({@code SHERIFF_TOKEN_ISSUERS_<NAME>_ENABLED} or {@code SHERIFF_TOKEN_ISSUERS_<NAME>_DPOP_ENABLED}),
      * so an issuer configured only through environment variables is found as well. Dotted
      * names come first, in encounter order; an environment-only name is reconstructed in
-     * lower case and is not reported again when it matches a dotted name. Both
-     * {@link #resolveIssuerConfigs()} and {@link #hasEnabledIssuers(Config)} use this union.
+     * lower case and is not reported again when it matches a dotted name.
+     * {@link #resolveIssuerConfigs()}, {@link #hasEnabledIssuers(Config)} and
+     * {@link #enabledIssuerNames(Config)} use this union.
      * </p>
      *
      * @param config the configuration instance to scan

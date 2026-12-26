@@ -204,7 +204,8 @@ public final class BffLogMessages {
                 .identifier(112)
                 .template("Issuer entry '%s' accepts the client id as an audience of access tokens ('%s' is true):"
                         + " the ID token of a login passes the audience check of a bearer token. Require a scope"
-                        + " or a token type on every endpoint that takes a bearer token")
+                        + " on every endpoint that takes a bearer token, or set 'access-token-required-claims' or"
+                        + " 'expected-token-type' of the entry")
                 .build();
     }
 

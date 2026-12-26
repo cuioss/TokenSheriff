@@ -361,7 +361,8 @@ enabled issuer entry whose identifier is `sheriff.client.issuer`, on top of
 xref:../validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8].
 
 * When the entry names an audience for access tokens and none for ID tokens, the extension MUST expect
-  `sheriff.client.client-id` as the audience of ID tokens. An audience the integrator set for ID tokens MUST win.
+  `sheriff.client.client-id` as the audience of ID tokens. An audience the integrator set for ID tokens MUST win; `expected-audience` is one
+  when it names the client id and the entry has a list of its own for access tokens.
 * The application MUST NOT start when the audiences the entry expects of access tokens hold the client id. The message
   names the setting and the two ways out: remove the client id, or accept it with `shared-token-audience-allowed=true`.
 * A start with a client id accepted this way MUST be logged at `WARN` (`TokenSheriffBff-112`).

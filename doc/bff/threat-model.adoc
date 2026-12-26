@@ -265,8 +265,10 @@ concern a gateway only stay in API Sheriff.
 * *The audience does not always tell an ID token from an access token.* It does not when
   `shared-token-audience-allowed=true` accepts the client id as an audience of access tokens, when
   `audience-validation-disabled=true` is set in an application that takes bearer tokens as well, which the extension
-  cannot see, and when the identity provider puts the audience of the API into ID tokens. Every endpoint that takes a
-  bearer token then has to require a scope, or the issuer an access-token type.
+  does not see, when the list holds the id of another client of the issuer, and when the identity provider puts the
+  audience of the API into ID tokens. Every endpoint that takes a bearer token then has to require a scope, or the
+  issuer entry a claim or a type of its access tokens. A `TokenValidator` bean of the application is not checked at
+  all: the extension reads the issuer entries of the configuration.
 * *A browser that sends neither header is refused.* The check passes a request that names a trusted
   origin or is marked same-origin. A client that sends neither on an unsafe request — a browser from
   before `Sec-Fetch-Site` that also omits `Origin`, or a script outside a browser that sends the session

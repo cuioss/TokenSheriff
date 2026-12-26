@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.quarkus.config.IssuerConfigResolver;
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.TokenType;
+import io.smallrye.config.EnvConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import org.eclipse.microprofile.config.Config;
 import org.junit.jupiter.api.DisplayName;
@@ -58,7 +59,7 @@ class LoginIssuerAudienceDefaultTest {
             .formatted(ENTRY);
 
     /** A switched-on extension whose login issuer has the entry {@code main}, plus {@code more}; an empty value removes a key. */
-    private static Config config(Map<String, String> more) {
+    private static SmallRyeConfigBuilder builder(Map<String, String> more) {
         Map<String, String> properties = new HashMap<>();
         properties.put(BffRuntimeConfig.ENABLED, "true");
         properties.put(ClientRuntimeConfig.ISSUER, ISSUER);
@@ -69,7 +70,11 @@ class LoginIssuerAudienceDefaultTest {
         properties.values().removeIf(String::isEmpty);
         // As an application has it: the interceptor is found through its service file.
         return new SmallRyeConfigBuilder().addDefaultInterceptors().addDiscoveredInterceptors()
-                .withDefaultValues(properties).build();
+                .withDefaultValues(properties);
+    }
+
+    private static Config config(Map<String, String> more) {
+        return builder(more).build();
     }
 
     private static Optional<String> idTokenAudience(Config config) {
@@ -93,6 +98,26 @@ class LoginIssuerAudienceDefaultTest {
         void shouldCompareResolvedValues() {
             Config config = config(Map.of(EXPECTED_AUDIENCE, API,
                     ISSUER_IDENTIFIER, "${" + ClientRuntimeConfig.ISSUER + "}"));
+
+            assertEquals(Optional.of(CLIENT_ID), idTokenAudience(config));
+        }
+
+        @Test
+        @DisplayName("when environment variables alone give the entry")
+        void shouldGiveClientIdToEntryFromEnvironment() {
+            Config config = builder(Map.of(ISSUER_IDENTIFIER, ""))
+                    .withSources(new EnvConfigSource(Map.of(
+                            "SHERIFF_TOKEN_ISSUERS_MAIN_ISSUER_IDENTIFIER", ISSUER,
+                            "SHERIFF_TOKEN_ISSUERS_MAIN_EXPECTED_AUDIENCE", API), 300))
+                    .build();
+
+            assertEquals(Optional.of(CLIENT_ID), idTokenAudience(config));
+        }
+
+        @Test
+        @DisplayName("when expected-audience does not name the client beside a list of access tokens")
+        void shouldGiveClientIdWhereGeneralListLacksIt() {
+            Config config = config(Map.of(EXPECTED_AUDIENCE, API, ACCESS_TOKEN_AUDIENCE, API));
 
             assertEquals(Optional.of(CLIENT_ID), idTokenAudience(config));
         }
@@ -124,6 +149,22 @@ class LoginIssuerAudienceDefaultTest {
             Config config = config(Map.of(EXPECTED_AUDIENCE, API, ID_TOKEN_AUDIENCE, "another-client"));
 
             assertEquals(Optional.of("another-client"), idTokenAudience(config));
+        }
+
+        @Test
+        @DisplayName("when expected-audience names the client beside a list of access tokens, and so is the list of ID tokens")
+        void shouldKeepGeneralListOfIdTokens() {
+            Config config = config(Map.of(EXPECTED_AUDIENCE, CLIENT_ID + ",mobile-client", ACCESS_TOKEN_AUDIENCE, API,
+                    JwtPropertyKeys.ISSUERS.JWKS_CONTENT.formatted(ENTRY), "{\"keys\":[]}"));
+
+            IssuerConfig issuer = new IssuerConfigResolver(config, RetryConfig.defaults(), null, null)
+                    .resolveIssuerConfigs().getFirst();
+
+            assertAll(
+                    () -> assertEquals(Optional.empty(), idTokenAudience(config)),
+                    () -> assertEquals(Set.of(CLIENT_ID, "mobile-client"),
+                            issuer.getEffectiveAudience(TokenType.ID_TOKEN)),
+                    () -> assertEquals(Set.of(API), issuer.getEffectiveAudience(TokenType.ACCESS_TOKEN)));
         }
 
         @Test

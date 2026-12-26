@@ -25,6 +25,7 @@ import io.smallrye.config.Converters;
 import org.jspecify.annotations.Nullable;
 
 import java.io.Serial;
+import java.util.List;
 
 /**
  * Gives the issuer entry of the login its ID-token audience ({@code BFF-12}): the client id.
@@ -44,7 +45,10 @@ import java.io.Serial;
  *   <li>the entry is that of the login: its {@code issuer-identifier} is {@code sheriff.client.issuer};</li>
  *   <li>the entry names an audience for access tokens, {@code expected-audience} or
  *       {@code expected-access-token-audience}. An entry without one is that of an application that only logs
- *       users in or has not decided on the audience yet, and stays as it is.</li>
+ *       users in or has not decided on the audience yet, and stays as it is;</li>
+ *   <li>{@code expected-audience} is not the integrator's list for ID tokens already. It is when
+ *       {@code expected-access-token-audience} takes its place for access tokens and it names the client id;
+ *       the client id alone would then drop the other values of that list.</li>
  * </ul>
  * The other keys are read through the whole configuration, so an expression in one of them is resolved
  * before the values are compared.
@@ -106,15 +110,19 @@ public class LoginIssuerAudienceDefault implements ConfigSourceInterceptor {
                 || !issuer.equals(value(context, JwtPropertyKeys.ISSUERS.ISSUER_IDENTIFIER.formatted(entry)))) {
             return null;
         }
-        boolean audienceOfAccessTokens = namesValue(context, JwtPropertyKeys.ISSUERS.EXPECTED_AUDIENCE.formatted(entry))
-                || namesValue(context, JwtPropertyKeys.ISSUERS.EXPECTED_ACCESS_TOKEN_AUDIENCE.formatted(entry));
-        return audienceOfAccessTokens ? clientId : null;
+        List<String> general = list(context, JwtPropertyKeys.ISSUERS.EXPECTED_AUDIENCE.formatted(entry));
+        List<String> ofAccessTokens = list(context,
+                JwtPropertyKeys.ISSUERS.EXPECTED_ACCESS_TOKEN_AUDIENCE.formatted(entry));
+        if (ofAccessTokens.isEmpty()) {
+            return general.isEmpty() ? null : clientId;
+        }
+        return general.contains(clientId) ? null : clientId;
     }
 
-    /** Whether a list key names at least one value, as the validation extension reads it. */
-    private static boolean namesValue(ConfigSourceInterceptorContext context, String key) {
+    /** The values of a list key, as the validation extension reads them. */
+    private static List<String> list(ConfigSourceInterceptorContext context, String key) {
         String list = value(context, key);
-        return list != null && !ConfigValueParser.splitCsv(list).isEmpty();
+        return list == null ? List.of() : ConfigValueParser.splitCsv(list);
     }
 
     private static boolean isEnabled(ConfigSourceInterceptorContext context) {

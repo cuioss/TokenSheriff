@@ -64,7 +64,8 @@ changes one default for it, and refuses one configuration. Both concern the enab
 |Property of `sheriff.token.issuers.<name>.` |With this extension
 
 |`expected-id-token-audience`
-|Defaults to `sheriff.client.client-id` when the entry names an audience for access tokens. A value of your own wins.
+|Defaults to `sheriff.client.client-id` when the entry names an audience for access tokens. A value of your own wins, and
+so does an `expected-audience` that names the client id beside an `expected-access-token-audience`.
 
 |`expected-access-token-audience`, else `expected-audience`
 |Must not hold `sheriff.client.client-id`, or the start fails: the ID token of a login would pass as a bearer token.

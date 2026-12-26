@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.bff.quarkus.config;
 
 import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
+import io.smallrye.config.EnvConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import org.eclipse.microprofile.config.Config;
 import org.junit.jupiter.api.DisplayName;
@@ -56,7 +57,7 @@ class LoginIssuerAudienceTest {
             .formatted(ENTRY);
 
     /** A switched-on extension whose login issuer has the entry {@code main}, plus {@code more}; an empty value removes a key. */
-    private static Config config(Map<String, String> more) {
+    private static SmallRyeConfigBuilder builder(Map<String, String> more) {
         Map<String, String> properties = new HashMap<>();
         properties.put(BffRuntimeConfig.ENABLED, "true");
         properties.put(ClientRuntimeConfig.ISSUER, ISSUER);
@@ -69,7 +70,21 @@ class LoginIssuerAudienceTest {
         properties.putAll(more);
         properties.values().removeIf(String::isEmpty);
         return new SmallRyeConfigBuilder().addDefaultInterceptors().addDiscoveredInterceptors()
-                .withDefaultValues(properties).build();
+                .withDefaultValues(properties);
+    }
+
+    private static Config config(Map<String, String> more) {
+        return builder(more).build();
+    }
+
+    /** The entry {@code main} given by environment variables alone, with {@code audiences} expected of every token. */
+    private static Config configWithEntryFromEnvironment(String audiences) {
+        Map<String, String> environment = Map.of(
+                "SHERIFF_TOKEN_ISSUERS_MAIN_ENABLED", "true",
+                "SHERIFF_TOKEN_ISSUERS_MAIN_ISSUER_IDENTIFIER", ISSUER,
+                "SHERIFF_TOKEN_ISSUERS_MAIN_EXPECTED_AUDIENCE", audiences);
+        Map<String, String> noDottedEntry = Map.of(ENABLED, "", ISSUER_IDENTIFIER, "");
+        return builder(noDottedEntry).withSources(new EnvConfigSource(environment, 300)).build();
     }
 
     private static String refusal(Config config) {
@@ -90,6 +105,29 @@ class LoginIssuerAudienceTest {
                     () -> assertTrue(message.contains("'" + ClientRuntimeConfig.CLIENT_ID + "'"), message),
                     () -> assertTrue(message.contains("Remove the client id from the list"), message),
                     () -> assertTrue(message.contains("'" + SHARED_ALLOWED + "=true'"), message));
+        }
+
+        @Test
+        @DisplayName("and tells an application that takes no bearer tokens which setting takes the place of the list")
+        void shouldNameSettingOfLoginOnlyApplication() {
+            String message = refusal(config(Map.of(EXPECTED_AUDIENCE, CLIENT_ID)));
+
+            assertTrue(message.contains("An application that takes no bearer tokens needs no list: set '"
+                    + JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED.formatted(ENTRY) + "=true'"), message);
+        }
+
+        @Test
+        @DisplayName("when the list names the client id by an expression")
+        void shouldRefuseExpression() {
+            Config config = config(Map.of(EXPECTED_AUDIENCE, "${" + ClientRuntimeConfig.CLIENT_ID + "}," + API));
+
+            assertTrue(refusal(config).contains(EXPECTED_AUDIENCE));
+        }
+
+        @Test
+        @DisplayName("when environment variables alone give the entry")
+        void shouldRefuseEntryFromEnvironment() {
+            assertTrue(refusal(configWithEntryFromEnvironment(CLIENT_ID + "," + API)).contains(EXPECTED_AUDIENCE));
         }
 
         @ParameterizedTest

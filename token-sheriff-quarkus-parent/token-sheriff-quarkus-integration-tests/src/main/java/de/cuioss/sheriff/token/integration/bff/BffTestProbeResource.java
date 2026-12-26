@@ -109,7 +109,7 @@ public class BffTestProbeResource {
         StoredToken tokens = held.get();
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("access_token", tokens.accessToken());
-        view.put("id_token", String.valueOf(tokens.idToken()));
+        view.put("id_token", tokens.idToken());
         return Response.ok(view).build();
     }
 

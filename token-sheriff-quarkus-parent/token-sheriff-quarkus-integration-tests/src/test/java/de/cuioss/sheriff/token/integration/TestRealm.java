@@ -102,8 +102,8 @@ public class TestRealm {
     private static final String SINGLE_USE_CLIENT_ID = "single-use-client";
     private static final String SINGLE_USE_CLIENT_SECRET = "single-use-secret";
 
-    // Token-kinds realm constants — a realm of its own because its client maps an API audience into
-    // the access token, so that access tokens and ID tokens carry different audiences.
+    // Token-kinds realm constants — a realm of its own because its issuer entry sets an audience list for
+    // each kind of token. Its client maps an API audience into the access token only.
     private static final String TOKEN_KINDS_REALM_ID = "token-kinds";
     private static final String TOKEN_KINDS_CLIENT_ID = "token-kind-client";
     private static final String TOKEN_KINDS_CLIENT_SECRET = "token-kind-secret";

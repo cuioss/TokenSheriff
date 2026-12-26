@@ -164,6 +164,7 @@ public class BffConfigMapper {
      */
     public static BffSettings map(Config config) {
         ClientConfiguration client = requireClient(config);
+        // Called for its refusal; the entries it names are for the warning at start.
         LoginIssuerAudience.entriesAcceptingClientId(config, client);
         boolean stepUp = flag(config, BffRuntimeConfig.STEP_UP_ENABLED);
         boolean backChannel = flag(config, BffRuntimeConfig.BACK_CHANNEL_LOGOUT_ENABLED);
