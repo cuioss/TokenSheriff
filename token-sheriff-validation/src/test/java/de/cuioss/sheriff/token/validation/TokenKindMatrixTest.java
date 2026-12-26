@@ -117,7 +117,7 @@ class TokenKindMatrixTest {
                 .map(cell -> List.<Object>of(cell.kind(), cell.setting(), cell.entry()))
                 .toList();
 
-        assertEquals(24, stated.size(), "6 kinds, 2 settings and 2 entry points make 24 cells");
+        assertEquals(expected.size(), stated.size(), "No combination should be stated twice");
         assertEquals(expected, Set.copyOf(stated), "Every combination should have one verdict");
     }
 

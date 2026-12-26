@@ -26,6 +26,7 @@ import org.junit.jupiter.api.function.Executable;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.PrivateKey;
 import java.security.Signature;
 import java.util.Base64;
 import java.util.Map;
@@ -83,11 +84,23 @@ class TokenKindFixture {
      * @return the token, signed by the issuer over that header
      */
     static String signedWithHeader(String headerJson, Map<String, Object> claims) {
+        return signedWithHeader(headerJson, claims, InMemoryKeyMaterialHandler.getDefaultPrivateKey());
+    }
+
+    /**
+     * Signs a token whose header is the given JSON text with a key of the caller, as a client signs a DPoP proof.
+     *
+     * @param headerJson the header as it is to stand in the token
+     * @param claims     the claims of the token
+     * @param signingKey the RSA key to sign with
+     * @return the token, signed with that key over that header
+     */
+    static String signedWithHeader(String headerJson, Map<String, Object> claims, PrivateKey signingKey) {
         String payload = signed(claims, null).split("\\.")[1];
         String signingInput = base64Url(headerJson.getBytes(StandardCharsets.UTF_8)) + "." + payload;
         try {
             Signature signer = Signature.getInstance("SHA256withRSA");
-            signer.initSign(InMemoryKeyMaterialHandler.getDefaultPrivateKey());
+            signer.initSign(signingKey);
             signer.update(signingInput.getBytes(StandardCharsets.US_ASCII));
             return signingInput + "." + base64Url(signer.sign());
         } catch (GeneralSecurityException e) {
@@ -116,7 +129,7 @@ class TokenKindFixture {
         assertEquals(Optional.of(subject), content.getSubject(), "The returned token should carry the subject");
     }
 
-    private static String base64Url(byte[] data) {
+    static String base64Url(byte[] data) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(data);
     }
 }

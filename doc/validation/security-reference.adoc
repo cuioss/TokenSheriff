@@ -154,7 +154,7 @@ An admission - purge, look up, test capacity, insert - is one critical section u
 |===
 |Attack |Description |Mitigation |Test Class
 |Client Confusion |Token from client A used at client B |`aud` + `azp` validation; mandatory when configured |`ClientConfusionAttackTest`
-|Token Kind Substitution |A logout token, a DPoP proof or an access token presented as another kind of token |A `typ` that names another kind is refused as `TOKEN_TYPE_MISMATCH` (xref:requirements.adoc#VALIDATION-8.6[VALIDATION-8.6]); an ID token typed `JWT` or without `typ` is not told from an access token, see row S5 of the xref:threat-model.adoc[Threat Model] |`TokenKindMatrixTest`
+|Token Kind Substitution |A logout token, a DPoP proof or an access token presented as another kind of token |A `typ` of `logout+jwt` or `dpop+jwt`, and for an ID token of `at+jwt`, is refused as `TOKEN_TYPE_MISMATCH` when the token reaches the type check (xref:requirements.adoc#VALIDATION-8.6[VALIDATION-8.6]); a DPoP proof as a client makes it is refused earlier, as `FAILED_TO_DECODE_JWT`, for the `jwk` object in its header; an ID token typed `JWT` or without `typ` is not told from an access token, see row S5 of the xref:threat-model.adoc[Threat Model] |`TokenKindMatrixTest`, `TokenKindHeaderLayerTest`
 |Scope Upgrade |Extra scopes in token exchange |Scope accessible via `AccessTokenContent` for application-level validation |—
 |Mutable Claims |Using `email` as identity |`sub` claim mandatory and validated by default (opt-out per issuer via `claimSubOptional`) |`TokenClaimValidatorTest`
 |CSRF / Redirect Attacks |OAuth flow attacks |Out of scope (authorization server responsibility) |—

@@ -194,7 +194,7 @@ Fixtures that are not test classes: `BoundedBodyHandlerTestSupport` (`commons.tr
 `DiscoveryGenerationDispatcher` and `UnknownKidJwksDispatcher` (`validation.jwks.http`),
 `DpopProofValidatorSupport` (`validation.dpop`), `JwksLoaderKeyIdsContractSupport`
 (`validation.jwks`), `LogoutTokenValidatorSupport` (`validation.logout`), `TemplateException`
-(`commons.error`), `RequirementIdSources` (`architecture`) and `JsonTypedIdentifierClaimFixture` (`validation.pipeline.validator`).
+(`commons.error`), `RequirementIdSources` (`architecture`), `TokenKindFixture` (`validation`) and `JsonTypedIdentifierClaimFixture` (`validation.pipeline.validator`).
 
 [#client]
 == token-sheriff-client

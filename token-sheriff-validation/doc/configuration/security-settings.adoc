@@ -96,6 +96,8 @@ A `typ` that names another kind of token is refused with the security event `TOK
 
 The comparison ignores case, surrounding blanks and a media type parameter. The long form of a media type counts as its short form: `application/logout+jwt` is refused like `logout+jwt`. Of an encrypted token (JWE), the `typ` of the signed token inside is judged; the header of the encryption layer is not read for it.
 
+The event is counted for a token that reaches the type check. A DPoP proof as a client makes it carries its key as a `jwk` object in the header and is refused earlier, with the security event `FAILED_TO_DECODE_JWT`.
+
 Not refused by default are an absent `typ` and every other value, such as `JWT` or a provider's own value. The `typ` header therefore does not tell an ID token typed `JWT` from an access token typed `JWT`: such an ID token is still accepted as an access token when its audience and its other claims pass, and such an access token as an ID token. A logout token without `typ` is accepted in the same way. `TokenValidator.verifySignature(String)` checks no token type at all and returns the `typ` for the caller to judge.
 
 === Why No Type Is Demanded by Default

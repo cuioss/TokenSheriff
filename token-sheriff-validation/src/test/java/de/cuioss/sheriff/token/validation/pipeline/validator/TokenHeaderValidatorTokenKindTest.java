@@ -204,7 +204,7 @@ class TokenHeaderValidatorTokenKindTest {
     class RemoteTypeText {
 
         @Test
-        @DisplayName("A forged parameter of a foreign typ is logged escaped")
+        @DisplayName("A forged parameter of a foreign typ is logged with its line break replaced")
         void shouldLogForgedTypeEscaped() {
             TokenHeaderValidator validator = validator(null);
             DecodedJwt decodedJwt = typed("logout+jwt;\r\nWARN forged");
@@ -217,9 +217,9 @@ class TokenHeaderValidatorTokenKindTest {
             assertEquals(1, records.size(), "One refusal should be logged");
             String message = records.getFirst().getMessage();
             assertFalse(message.contains("\r") || message.contains("\n"), "no line break: " + message);
-            assertTrue(message.contains("logout+jwt;??WARN forged"), "the diagnostic must stay, escaped: " + message);
+            assertTrue(message.contains("logout+jwt;??WARN forged"), "the diagnostic must stay, sanitized: " + message);
             assertEquals("Token type 'logout+jwt;??WARN forged' does not match expected type 'access token'",
-                    refused.getMessage(), "The exception should carry the escaped type");
+                    refused.getMessage(), "The exception should carry the sanitized type");
         }
 
         @Test

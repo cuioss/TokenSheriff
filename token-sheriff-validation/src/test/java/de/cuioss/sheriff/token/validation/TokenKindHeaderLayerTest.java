@@ -31,18 +31,23 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.math.BigInteger;
 import java.security.KeyPair;
+import java.security.interfaces.RSAPublicKey;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static de.cuioss.sheriff.token.validation.TokenKindFixture.*;
 import static de.cuioss.sheriff.token.validation.TokenKindMatrixTest.Kind.ACCESS_TOKEN_JWT;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * States which header the token type check judges, and what it makes of a {@code typ} member that is not one
- * string: the header of the signed token, also when that token arrives encrypted, with its {@code typ} as the
- * JSON parser hands it over.
+ * States which header the token type check judges, what it makes of a {@code typ} member that is not one string,
+ * and which token does not reach it: the header of the signed token is judged, also when that token arrives
+ * encrypted, with its {@code typ} as the JSON parser hands it over.
  */
 @EnableGeneratorController
 @DisplayName("The typ header that is judged by createAccessToken and createIdToken")
@@ -53,6 +58,8 @@ class TokenKindHeaderLayerTest {
     private static final String OUTER_HEADER_REASON = "whoever holds the public encryption key writes the header of"
             + " the encryption layer; the issuer signs the token inside, whose typ is the one judged (RFC 8725"
             + " section 3.11)";
+    private static final String PROOF_HEADER = "{\"typ\":\"dpop+jwt\",\"alg\":\"RS256\","
+            + "\"jwk\":{\"kty\":\"RSA\",\"n\":\"%s\",\"e\":\"%s\"}}";
     private static final String NULL_TYP_REASON = "a typ of null names no kind, like an absent one: the known limit"
             + " of row S5 of doc/validation/threat-model.adoc";
 
@@ -181,15 +188,50 @@ class TokenKindHeaderLayerTest {
             assertTypeMismatch(validator, () -> entry.call(validator, token));
         }
 
-        private TokenValidator plainValidator() {
-            TokenValidator validator = TokenValidator.builder().issuerConfig(issuerConfig(null)).build();
-            validators.add(validator);
-            return validator;
-        }
-
         private static String header(String typMember) {
             return "{\"alg\":\"RS256\",\"kid\":\"%s\",%s}"
                     .formatted(InMemoryKeyMaterialHandler.DEFAULT_KEY_ID, typMember);
         }
+    }
+
+    @Nested
+    @DisplayName("A token that does not reach the type check")
+    class RefusedEarlier {
+
+        @ParameterizedTest(name = "a DPoP proof of a client through {0}")
+        @EnumSource(Entry.class)
+        @DisplayName("A DPoP proof as a client makes it is refused before its typ is read (RFC 9449 section 4.2)")
+        void shouldRefuseClientMadeProofBeforeTypeCheck(Entry entry) {
+            TokenValidator validator = plainValidator();
+            KeyPair clientKeys = JweTestTokenFactory.generateRsaKeyPair();
+            RSAPublicKey proofKey = (RSAPublicKey) clientKeys.getPublic();
+            String proofHeader = PROOF_HEADER.formatted(unsigned(proofKey.getModulus()),
+                    unsigned(proofKey.getPublicExponent()));
+            Map<String, Object> proofClaims = Map.of(
+                    "jti", Generators.letterStrings(8, 16).next(),
+                    "htm", "GET",
+                    "htu", "https://api.example.com/resource",
+                    "iat", Instant.now().getEpochSecond());
+            String proof = signedWithHeader(proofHeader, proofClaims, clientKeys.getPrivate());
+
+            TokenValidationException refused = assertThrows(TokenValidationException.class,
+                    () -> entry.call(validator, proof), "A DPoP proof is no token of the issuer");
+
+            assertEquals(EventType.FAILED_TO_DECODE_JWT, refused.getEventType(),
+                    "The jwk object of the proof header should refuse it at decoding");
+            assertEquals(0, validator.getSecurityEventCounter().getCount(EventType.TOKEN_TYPE_MISMATCH),
+                    "The type check should not be reached");
+        }
+
+        private static String unsigned(BigInteger value) {
+            byte[] bytes = value.toByteArray();
+            return base64Url(bytes[0] == 0 ? Arrays.copyOfRange(bytes, 1, bytes.length) : bytes);
+        }
+    }
+
+    private TokenValidator plainValidator() {
+        TokenValidator validator = TokenValidator.builder().issuerConfig(issuerConfig(null)).build();
+        validators.add(validator);
+        return validator;
     }
 }

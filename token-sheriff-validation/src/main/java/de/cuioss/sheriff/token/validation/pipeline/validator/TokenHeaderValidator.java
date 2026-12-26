@@ -302,7 +302,8 @@ public class TokenHeaderValidator {
      * @return the exception to throw
      */
     private TokenValidationException tokenTypeMismatch(DecodedJwt decodedJwt, String expected) {
-        // The typ comes from the untrusted token header: escaped and bounded before it is logged (CWE-117)
+        // The typ comes from the untrusted token header: unsafe characters replaced and the text bounded
+        // before it is logged (CWE-117)
         String sanitizedType = ErrorTextSanitizer.sanitize(decodedJwt.header().getTyp().orElse(MISSING_TYPE),
                 '?', MAX_LOGGED_VALUE_LENGTH, "...");
         LOGGER.warn(JWTValidationLogMessages.WARN.TOKEN_TYPE_MISMATCH, sanitizedType, expected);
