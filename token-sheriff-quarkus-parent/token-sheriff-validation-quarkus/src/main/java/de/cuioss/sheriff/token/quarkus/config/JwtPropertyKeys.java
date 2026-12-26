@@ -250,7 +250,7 @@ public final class JwtPropertyKeys {
         public static final String EXPECTED_AUDIENCE = BASE + "expected-audience";
 
         /**
-         * Set of expected audience values of an access token (comma-separated).
+         * Set of expected audience values of an access token (comma-separated), VALIDATION-8.8.
          * Template: "sheriff.token.issuers.%s.expected-access-token-audience"
          * <p>
          * When set, the "aud" claim of an access token is matched against these values only. Not set
@@ -263,7 +263,7 @@ public final class JwtPropertyKeys {
         public static final String EXPECTED_ACCESS_TOKEN_AUDIENCE = BASE + "expected-access-token-audience";
 
         /**
-         * Set of expected audience values of an ID token (comma-separated).
+         * Set of expected audience values of an ID token (comma-separated), VALIDATION-8.8.
          * Template: "sheriff.token.issuers.%s.expected-id-token-audience"
          * <p>
          * When set, the "aud" claim of an ID token is matched against these values only. Not set
@@ -276,7 +276,7 @@ public final class JwtPropertyKeys {
         public static final String EXPECTED_ID_TOKEN_AUDIENCE = BASE + "expected-id-token-audience";
 
         /**
-         * Whether one audience value may be expected of access tokens and of ID tokens alike.
+         * Whether one audience value may be expected of access tokens and of ID tokens alike, VALIDATION-8.8.
          * Template: "sheriff.token.issuers.%s.shared-token-audience-allowed"
          * <p>
          * Default value is {@code false}: once {@link #EXPECTED_ACCESS_TOKEN_AUDIENCE} or
@@ -290,7 +290,8 @@ public final class JwtPropertyKeys {
         public static final String SHARED_TOKEN_AUDIENCE_ALLOWED = BASE + "shared-token-audience-allowed";
 
         /**
-         * Names of the claims an access token must carry (comma-separated), for example {@code scope}.
+         * Names of the claims an access token must carry (comma-separated), for example {@code scope},
+         * VALIDATION-8.9.
          * Template: "sheriff.token.issuers.%s.access-token-required-claims"
          * <p>
          * An access token that lacks one of them is refused. ID tokens are not checked. Not set
