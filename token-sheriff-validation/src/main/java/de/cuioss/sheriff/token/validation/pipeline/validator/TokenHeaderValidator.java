@@ -383,12 +383,17 @@ public class TokenHeaderValidator {
      * @return its label, for example {@code access token}
      */
     static String labelOf(TokenType kind) {
-        return ExpectedKind.valueOf(kind.name()).label;
+        ExpectedKind expected = switch (kind) {
+            case ACCESS_TOKEN -> ExpectedKind.ACCESS_TOKEN;
+            case ID_TOKEN -> ExpectedKind.ID_TOKEN;
+            case REFRESH_TOKEN -> ExpectedKind.REFRESH_TOKEN;
+        };
+        return expected.label;
     }
 
     /**
-     * The kind of token a request asks for, with the token types that name another kind. The constants carry
-     * the names of {@link TokenType}, which {@link #labelOf(TokenType)} relies on.
+     * The kind of token a request asks for, with the token types that name another kind. {@link #labelOf(TokenType)}
+     * names the constant of each {@link TokenType}.
      */
     private enum ExpectedKind {
 

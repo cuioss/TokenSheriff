@@ -81,7 +81,7 @@ method or class or an injected `@BearerToken` requires no scope, or a `JsonWebTo
 is injected: an audience for access tokens, a required claim other
 than `iss`, `sub`, `aud`, `exp` and `iat`, or a token type other than `JWT` (`application/jwt` is the same type). The
 message names the entry and one such place. An application without such a place starts with none of them, as one that only logs users in does. An injected
-`JsonWebToken` or `Principal` is no such place in a class with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method; where the
+`JsonWebToken` or `Principal` is no such place in a bean class, no interceptor and no decorator, with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method, nor a method with `@NoClassInterceptors`; where the
 message names one, inject `@BearerToken(requiredScopes = ...)` instead.
 
 |`shared-token-audience-allowed`

@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.quarkus.deployment;
 
 import de.cuioss.sheriff.token.quarkus.annotation.BearerAuth;
+import io.quarkus.arc.NoClassInterceptors;
 import io.quarkus.builder.BuildChainBuilder;
 import io.quarkus.deployment.builditem.RunTimeConfigurationDefaultBuildItem;
 import io.quarkus.test.QuarkusExtensionTest;
@@ -29,6 +30,7 @@ import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
+import jakarta.inject.Singleton;
 import jakarta.interceptor.AroundInvoke;
 import jakarta.interceptor.Interceptor;
 import jakarta.interceptor.InvocationContext;
@@ -70,7 +72,8 @@ class BearerEndpointsInjectedTokenBootTest {
                     ScopedMethodsHolder.class, ScopedMethodsWithCallbackHolder.class, PartlyScopedHolder.class,
                     PrincipalHolder.class, ApplicationPrincipalProducer.class, InstanceHolder.class,
                     ScopedClassWithObserverHolder.class, BaseHolder.class, ScopedSubclassHolder.class,
-                    TokenReadingInterceptor.class))
+                    TokenReadingInterceptor.class, UnguardedMethodHolder.class, ImplicitProducerHolder.class,
+                    ScopedMethodsBase.class, InheritingHolder.class))
             .withConfigurationResource("application-integration.properties")
             .addBuildChainCustomizer(handingOverThePlaces());
 
@@ -94,12 +97,14 @@ class BearerEndpointsInjectedTokenBootTest {
         assertEquals(List.of(
                         injectedJsonWebToken("field " + BaseHolder.class.getName() + "#token"),
                         injectedJsonWebToken("field " + FieldHolder.class.getName() + "#token"),
-                        injectedJsonWebToken("field " + InstanceHolder.class.getName() + "#token"),
+                        injectedJsonWebToken("field " + ImplicitProducerHolder.class.getName() + "#token"),
+                injectedJsonWebToken("field " + InstanceHolder.class.getName() + "#token"),
                         injectedJsonWebToken("field " + PartlyScopedHolder.class.getName() + "#token"),
                         injectedJsonWebToken("field " + ProviderHolder.class.getName() + "#token"),
                         injectedJsonWebToken("field " + ScopedClassWithObserverHolder.class.getName() + "#token"),
                         injectedJsonWebToken("field " + ScopedMethodsWithCallbackHolder.class.getName() + "#token"),
                         injectedJsonWebToken("field " + TokenReadingInterceptor.class.getName() + "#token"),
+                injectedJsonWebToken("field " + UnguardedMethodHolder.class.getName() + "#token"),
                         injectedJsonWebToken("parameter 0 of method " + ConstructorHolder.class.getName() + "#<init>"),
                         injectedJsonWebToken("parameter 0 of method " + ProducerParameterHolder.class.getName() + "#produce")),
                 List.of(places.split(Pattern.quote(SEPARATOR))));
@@ -192,6 +197,55 @@ class BearerEndpointsInjectedTokenBootTest {
         Object around(InvocationContext context) throws Exception {
             return context.proceed();
         }
+    }
+
+    /** The interceptor of the class does not run for a method that declares {@code @NoClassInterceptors}. */
+    @ApplicationScoped
+    @BearerAuth(requiredScopes = "read")
+    public static class UnguardedMethodHolder {
+
+        @Inject
+        JsonWebToken token;
+
+        @NoClassInterceptors
+        public String issuer() {
+            return token.getIssuer();
+        }
+    }
+
+    /** ArC takes the private method with a scope and a result for a producer, and no private method is intercepted. */
+    @ApplicationScoped
+    @BearerAuth(requiredScopes = "read")
+    public static class ImplicitProducerHolder {
+
+        @Inject
+        JsonWebToken token;
+
+        @Singleton
+        private Long made() {
+            return (long) token.getClaimNames().size();
+        }
+
+        public String subject() {
+            return token.getSubject();
+        }
+    }
+
+    /** No bean of its own: the bean class below inherits the field and the one method, which requires a scope. */
+    public abstract static class ScopedMethodsBase {
+
+        @Inject
+        JsonWebToken token;
+
+        @BearerAuth(requiredScopes = "read")
+        public String subject() {
+            return token.getSubject();
+        }
+    }
+
+    /** Not listed: every method the interceptor runs for is inherited and requires a scope. */
+    @RequestScoped
+    public static class InheritingHolder extends ScopedMethodsBase {
     }
 
     /** A producer method may run outside a call the interceptor of the class guards. */

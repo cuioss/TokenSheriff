@@ -64,12 +64,12 @@ class BearerAuthInterceptionReachBootTest {
         INTERCEPTED.clear();
     }
 
-    /** The interceptor of the extension finds no request to read a token from, after the recording one ran. */
     /** What the recording interceptor ran for, as a value of its own: the gate takes a constant for the expected one. */
     private static List<String> intercepted() {
         return List.copyOf(INTERCEPTED);
     }
 
+    /** The interceptor of the extension finds no request to read a token from, after the recording one ran. */
     private static void callRefused(Executable call) {
         assertThrows(ContextNotActiveException.class, call);
     }
@@ -130,12 +130,13 @@ class BearerAuthInterceptionReachBootTest {
     public static class RecordingInterceptor {
 
         @AroundInvoke
-        Object record(InvocationContext context) throws Exception {
+        Object recordCall(InvocationContext context) throws Exception {
             INTERCEPTED.add(context.getMethod().getName());
             return context.proceed();
         }
     }
 
+    // A singleton has no client proxy: the test calls the instance the interceptor is bound to
     @Singleton
     @Unremovable
     @BearerAuth
@@ -153,6 +154,7 @@ class BearerAuthInterceptionReachBootTest {
         }
     }
 
+    // A singleton has no client proxy: the test calls the instance the interceptor is bound to
     @Singleton
     @Unremovable
     @BearerAuth
@@ -176,11 +178,13 @@ class BearerAuthInterceptionReachBootTest {
         }
     }
 
+    // A singleton has no client proxy: the test calls the instance the interceptor is bound to
     @Singleton
     @Unremovable
     public static class DefaultMethodBean implements WithDefault {
     }
 
+    // A singleton has no client proxy: the test calls the instance the interceptor is bound to
     @Singleton
     @Unremovable
     @BearerAuth

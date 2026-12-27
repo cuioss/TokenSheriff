@@ -837,7 +837,9 @@ does not)
 
 Fixtures that are not test classes: `BffBootSupport`, the application the boot tests share and the
 assertion on a refused start; `UnscopedBearerBean` and `ScopedBearerBean`, a bean that takes a bearer token without
-and with a required scope; `PrintedConfiguration`, the printed minimal configuration and an application with it; `JaxRsChallengeContract` with `ProtectedResource`,
+and with a required scope; `InjectedJsonWebTokenBean` and `InjectedPrincipalBean`, a bean that injects the type of the
+bearer token without a scope, `ScopedInjectedTokenBean`, one that requires a scope at every method, and
+`InjectedPrincipalResource`, a resource that answers with the injected `Principal` and the `SecurityIdentity`; `PrintedConfiguration`, the printed minimal configuration and an application with it; `JaxRsChallengeContract` with `ProtectedResource`,
 `WholeApplicationProtectedContract` and `ForwardingHeaderContract`, the tests two boot classes each inherit.
 
 `token-sheriff-bff-quarkus-deployment/pom.xml` binds the `bff-processor-coverage-check` execution: a

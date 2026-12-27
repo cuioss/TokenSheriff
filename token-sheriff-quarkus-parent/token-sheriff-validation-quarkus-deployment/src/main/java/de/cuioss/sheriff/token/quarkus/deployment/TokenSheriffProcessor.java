@@ -174,6 +174,19 @@ public class TokenSheriffProcessor {
     private static final List<DotName> LIFECYCLE_CALLBACKS = List.of(
             DotName.createSimple(PostConstruct.class.getName()), DotName.createSimple(PreDestroy.class.getName()));
 
+    /** Takes the interceptors of the class from a method: {@code io.quarkus.arc.NoClassInterceptors}. */
+    private static final DotName NO_CLASS_INTERCEPTORS = DotName.createSimple("io.quarkus.arc.NoClassInterceptors");
+
+    /** What makes an annotation one that ArC takes a method with a result for a producer by. */
+    private static final List<DotName> BEAN_DECLARING = List.of(DotName.createSimple("jakarta.inject.Qualifier"),
+            DotName.createSimple("jakarta.inject.Scope"), DotName.createSimple("jakarta.enterprise.context.NormalScope"),
+            DotName.createSimple("jakarta.enterprise.inject.Stereotype"));
+
+    /** Packages whose annotations declare no bean, for an annotation type that is in no index. */
+    private static final List<String> PLAIN_ANNOTATION_PACKAGES = List.of("java.", "jakarta.ws.rs.",
+            "jakarta.annotation.", "jakarta.transaction.", "jakarta.validation.", "jakarta.interceptor.",
+            "org.eclipse.microprofile.", "io.quarkus.", "io.smallrye.", "org.jspecify.");
+
     private static final String BEARER_AUTH_ON = "@BearerAuth on ";
 
     private static final String PACKAGE_INFO = ".package-info";
@@ -569,7 +582,8 @@ public class TokenSheriffProcessor {
      *       intercepted with a required scope, by a class-level {@code @BearerAuth} with scopes or by one at
      *       each method: the interceptor refuses a token without the scope before a method reads the injected
      *       one. A class that declares or inherits a life-cycle callback, a producer, an observer or a disposer
-     *       method is listed all the same: no interceptor guards a callback
+     *       method, a method with {@code @NoClassInterceptors} or one ArC may take for a producer without
+     *       {@code @Produces} is listed all the same: no interceptor guards a callback
      *       ({@code BearerAuthInterceptionReachBootTest}), and the other three can run outside a call the
      *       interceptor guards, a private one always. So is an interceptor or a decorator, which runs for
      *       methods without a scope too.</li>
@@ -651,20 +665,33 @@ public class TokenSheriffProcessor {
         if (!classLevelScopes(beanClass).isEmpty()) {
             return true;
         }
-        return beanClass.methods().stream().anyMatch(TokenSheriffProcessor::isIntercepted)
-                && placeWithoutScope(index, beanClass).isEmpty();
+        return inheritsInterceptedMethod(index, beanClass) && placeWithoutScope(index, beanClass).isEmpty();
+    }
+
+    /** A class without a method the interceptor runs for has none that requires a scope either. */
+    private static boolean inheritsInterceptedMethod(IndexView index, ClassInfo beanClass) {
+        ClassInfo current = beanClass;
+        while (current != null) {
+            if (current.methods().stream().anyMatch(TokenSheriffProcessor::isIntercepted)) {
+                return true;
+            }
+            current = current.superName() == null ? null : index.getClassByName(current.superName());
+        }
+        return false;
     }
 
     /**
      * Whether the class declares or inherits a method that can read an injected token outside a call the
-     * interceptor guards: a callback of the life cycle, and a producer, an observer or a disposer method. A
-     * superclass that is in no index counts as declaring one, because its methods cannot be read.
+     * interceptor guards: a callback of the life cycle, a producer, an observer or a disposer method, a
+     * method ArC may take for a producer without {@code @Produces}, and one that declares
+     * {@code @NoClassInterceptors}. A superclass that is in no index counts as declaring one, because its
+     * methods cannot be read.
      */
     private static boolean inheritsUnguardedMethod(IndexView index, ClassInfo beanClass) {
         DotName className = beanClass.name();
         while (className != null && !OBJECT.equals(className)) {
             ClassInfo current = index.getClassByName(className);
-            if (current == null || current.methods().stream().anyMatch(TokenSheriffProcessor::isUnguarded)) {
+            if (current == null || current.methods().stream().anyMatch(method -> isUnguarded(index, method))) {
                 return true;
             }
             className = current.superName();
@@ -672,8 +699,33 @@ public class TokenSheriffProcessor {
         return false;
     }
 
-    private static boolean isUnguarded(MethodInfo method) {
-        return isLifecycleCallback(method) || CONTAINER_CALLED.stream().anyMatch(method::hasAnnotation);
+    private static boolean isUnguarded(IndexView index, MethodInfo method) {
+        return isLifecycleCallback(method) || CONTAINER_CALLED.stream().anyMatch(method::hasAnnotation)
+                || method.hasDeclaredAnnotation(NO_CLASS_INTERCEPTORS) || mayBeImplicitProducer(index, method);
+    }
+
+    /**
+     * ArC makes a producer of a method with a result that carries a scope, a qualifier or a stereotype and no
+     * {@code @Produces}. An annotation type that is in no index counts as one of them, unless its package is
+     * known to declare none.
+     */
+    private static boolean mayBeImplicitProducer(IndexView index, MethodInfo method) {
+        return method.returnType().kind() != Type.Kind.VOID && method.declaredAnnotations().stream()
+                .map(AnnotationInstance::name).anyMatch(annotation -> declaresBean(index, annotation));
+    }
+
+    private static boolean declaresBean(IndexView index, DotName annotation) {
+        if (BEARER_AUTH.equals(annotation)) {
+            return false;
+        }
+        if (BuiltinScope.from(annotation) != null) {
+            return true;
+        }
+        ClassInfo annotationType = index.getClassByName(annotation);
+        if (annotationType == null) {
+            return PLAIN_ANNOTATION_PACKAGES.stream().noneMatch(annotation.toString()::startsWith);
+        }
+        return BEAN_DECLARING.stream().anyMatch(annotationType::hasDeclaredAnnotation);
     }
 
     private static boolean isLifecycleCallback(MethodInfo method) {

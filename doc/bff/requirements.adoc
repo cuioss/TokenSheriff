@@ -380,8 +380,9 @@ xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk].
   `shared-token-audience-allowed=true`.
 * An injection point that receives the `JsonWebToken` or the `Principal` of the validation extension MUST count as
   such a place, injected directly or through `Provider` or `Instance`: the extension validates that token without a
-  required scope. It does not count in a class with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method, the methods it inherits included; nor where an
-  application producer supplies the type. An interceptor and a decorator are no such class. For such a place the message names two more ways out: inject
+  required scope. It does not count in a bean class, no interceptor and no decorator, with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method, nor a method with `@NoClassInterceptors`, the methods it inherits included; nor where an
+  application producer supplies the type. A method with a result and a scope, a qualifier or a stereotype
+  counts as a producer method here, as ArC takes it for one. For such a place the message names two more ways out: inject
   `@BearerToken(requiredScopes = ...)`, and, for a `Principal` in an application that only logs users in, the
   `SecurityIdentity` of Quarkus.
 * A place that needs no scope MUST NOT be listed: the default method of an interface whose `@BearerAuth` requires no
