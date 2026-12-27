@@ -15,8 +15,8 @@ slug: client-framework-aspects
 > `python3 .plan/execute-script.py plan-marshall:plan-orchestrator:orchestrator regenerate-view --slug client-framework-aspects`
 > on the merged tree, and `git add` the result.
 
-> **Condensed 2026-12-27** (before: 2026-12-07, 2026-12-24). The full narrative up to that date is kept verbatim in `history.md`
-> (generation 3). Each digest below cites the range it stands for as `history.md:START-END`.
+> **Condensed 2026-12-27** (twice; before: 2026-12-07, 2026-12-24). The full narrative up to that date is kept verbatim in `history.md`
+> (generation 4). Each digest below cites the range it stands for as `history.md:START-END`.
 
 ## Vision
 
@@ -55,13 +55,13 @@ claims did not hold.
 
 ## Queue annotations
 
-- **PLAN-26** (WS-12) is running (operator, 2026-12-27): the final follow-up. The epic closes after its landing. Its deliverable 5 is
-  withdrawn by a message to its mailbox (Decisions, #1083); the spec file still shows it.
-- PLAN-01 to PLAN-25 have shipped (`landings/`). PLAN-25 landed on 2026-12-27 as #1078 (`a6d4fa90`); see `landings/PLAN-25.md`. The notes on PLAN-21 to PLAN-25: `history.md:1428-1448`.
-- **Operator's rule (2026-12-26): plans of the epic `quality-report-2026-12` start only after this epic is closed.** That epic was told
-  through its inbox.
-- **Release 0.9.11 is not tagged** (latest tag 0.9.10). The operator cuts it after this epic is archived. Afterwards write the hand-off
-  note to API Sheriff's epic `api-sheriff-tokensheriff-dedup`, naming which gateway copy each shipped plan retires.
+- **All 26 plans have shipped** (`landings/`). The queue is empty, nothing is staged and no Open Defect is left. PLAN-26, the last one, landed on
+  2026-12-27 as #1087 (`2a1c4868`); see `landings/PLAN-26.md`. The former notes: `history.md:2247-2256`.
+- **The epic is ready to close; the close waits for the operator's word.** Then, in this order:
+  1. close and archive the epic, send `handoff/quality-report-2026-12.md` to that epic's inbox, land the ledger;
+  2. the operator cuts 0.9.11, after the watch on `cui-http` 3.4 is settled;
+  3. send `handoff/api-sheriff.md`, `handoff/audit-notary.md` and `handoff/nifi-extensions.md` with the release number.
+- **Operator's rule (2026-12-26): plans of the epic `quality-report-2026-12` start only after this epic is closed.**
 
 ## Decisions
 
@@ -508,32 +508,26 @@ claims did not hold.
     nifi-extensions pins 3.2 itself, and the module uses nothing that is new in 3.3 (read, not run).
   - The merge queue compiles the module at 25, because it passes the flag. Of the pull request checks only the Sonar job compiles at 21.
     No CI job runs the tests on Java 21; the session did once, locally (its statement).
+- 2026-12-27 — **PLAN-26 landed as #1087 (`2a1c4868`), analyzed in `landings/PLAN-26.md`.** No blocker, no major, no medium. The operator withdrew
+  its deliverable 5 (Java level in the documents), had the compiler setting of the validation module added, and chose `@Typed` for the ambiguous
+  `Principal`. The merge queue now compiles that module at release 21 in spite of its flag (read in the log of run 52166123843).
+- 2026-12-27 — **cleanup, condense, handle-open (operator; threshold 90, knob).** Generation 4 of `history.md`; the marker of generation 3 was lifted
+  for it. Decided by the orchestrator:
+  - **Retired:** the injected `JsonWebToken` and `Principal` (confidence 96), on a read of `findInjectedTokensWithoutScope`, the refusal and the
+    boot tests named in #1087.
+  - **Passed on to the epic `quality-report-2026-12`** (confidence 93): the three minors of PLAN-26 and the `claimMappers` message.
+  - **The four old watches stay armed and go into the freeze as leads** (confidence 92). Each has a home that outlives this epic: ADR-0031, ADR-0033
+    (question 12), plan-marshall's `later-improvements.adoc`, and for the native client Audit Notary's ADR-0002 and the note in `handoff/`.
+  - **Left for the operator:** the close itself. No other question is open.
+- 2026-12-27 — **The hand-off is written per consumer in `handoff/`** (drafts, not sent), checked against `origin/main` of the consumers. Audit
+  Notary's `doc/tokensheriff.md` is gone (its ADR-0004 took the place); API Sheriff has deleted two of the classes named below.
 
 ## Consumer hand-off notes
 
-Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each note goes to the consumer's own repository once the named release exists.
+Carried over unchanged from `history.md:974-1076`. Nothing here is staged. **The text for each consumer is in `handoff/`,
+with superseded advice left out;** this section keeps the details and the sources.
 
-- **Delivered to Audit Notary (2026-11-23):** `Audit-Notary/doc/tokensheriff.md` collects every finding
-  below, the planned modules, the ADR state and the local-MCP-gateway gap analysis, and states the
-  directive "for further changes, assume this epic is implemented".
-  - Written at the operator's explicit request. This is a deliberate exception to the orchestrator's
-    write boundary: one documentation file, with no git operation in that repository. Committing it is
-    the operator's.
-  - Keep the file in step: when a plan here changes a requirement id, a default or the module layout,
-    note that Audit Notary's copy is stale.
-  - ⚠ **Known staleness (PLAN-13 landed 2026-11-24 for COMMONS and VALIDATION; PLAN-14 landed 2026-12-07 for CLIENT, PR #975):**
-    that file's ids (CLIENT-26, -27, -29, VALIDATION-13.4/13.5) and its `doc/` paths are stale: old CLIENT-26, -27 and -29
-    are now CLIENT-30, -18 and -19. CLIENT ran 1..30 then; since 2026-12-10 CLIENT-31..36 are taken and the next free id is CLIENT-37. Update it from the
-    "Former identifiers" tables. API Sheriff's references to Token Sheriff ids translate the same way.
-
-- **Audit Notary, deletable against 0.9.10: done by Audit Notary #22 (`40444c6`, 2026-11-23), kept as a record:**
-  - `security/QueryResponseModeRequestBuilder` (84 lines) and its test → `ResponseMode.QUERY`
-    (CLIENT-18).
-  - `security/TokenClientNativeRegistration` (64 lines) → the client jar's own `reflect-config.json`
-    (CLIENT-30). Prove it with one native build first; `NativeRegistrationTest` also covers JGit enums,
-    so keep that part.
-  - The hand-made metadata cache in `LoginService.metadata()` → `CachingDiscoveryResolver` (CLIENT-19;
-    opt-in through the discovery-cache config).
+- **Audit Notary, settled:** the copy of these notes in its repository and what it could delete against 0.9.10 (#22): `history.md:2707-2727`.
 - **Audit Notary, not a deletion:** a refused request renews the session (`RequestGate.api` → `use()`
   before CSRF and 401), which contradicts SESSION-2. Its fix comes with the adoption of Part C, or
   earlier in its own repository.
@@ -622,9 +616,7 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
   - ⚠ **An application with an unfit signing key no longer starts:** `PrivateKeyJwtAuth` refuses at construction a key that does not fit
     the algorithm, RSA below 2048 bits and an RSASSA-PSS key restricted to other parameters. `PublishableJwk` refuses `use=enc` with a
     signature `alg` and RSA below 2048 bits.
-  - ⚠ **Bearer tokens beside logins (SA-1, second part open; see the PLAN-22 note):** an application that also accepts bearer tokens lists the client id and the API
-    audience in `expected-audience` and requires a scope on every such endpoint, because the ID token of a login passes the audience check
-    too. `expected-client-id` refuses a token without `azp`.
+  - Bearer tokens beside logins: replaced by the PLAN-24 entry (`history.md:2816-2818`). `expected-client-id` refuses a token without `azp`.
   - An ID token whose `iss`, `aud` or `azp` does not match the client is refused by the extension;
     `TokenSheriffClientProducer.idTokenValidationBridge` takes a second argument. A library user without the extension gets this only
     with the two-argument constructor of `IdTokenValidationBridge`.
@@ -650,9 +642,7 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
   - **Unchanged:** a token typed `JWT`, without `typ` or with another value; `validateWithoutTokenType`; no new setting, API or record.
     Keycloak 26 tokens are not affected. Refresh tokens are not affected: their pipeline does not run the header check (the lane's
     message lists them; `landings/PLAN-22.md` L2-1).
-  - ⚠ **SA-1 is still open in its main case:** an ID token typed `JWT` passes as an access token. The advice of the PLAN-21 note
-    stands: require a scope on every bearer endpoint. Where the provider types access tokens `at+jwt`, set
-    `expected-token-type=at+jwt`; that now closes it and no longer breaks the login.
+  - SA-1 in its main case: closed by PLAN-23 to PLAN-26 (`history.md:2844-2847`).
 
 - **API Sheriff (and Audit Notary, NiFi), what PLAN-23 changed (#1073, `dec3cdcd`; `landings/PLAN-23.md`):**
   - **Four new settings per issuer**, `sheriff.token.issuers.<name>.*` and the `IssuerConfig` builder. An issuer that sets none of
@@ -713,7 +703,7 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
 - **API Sheriff, Audit Notary and the NiFi extensions, what PLAN-25 changed (#1078, `a6d4fa90`; `landings/PLAN-25.md`).** No new property and
   no new event type.
   - **Java level:** `token-sheriff-validation` is Java 21 bytecode (#1083), every other module Java 25. NiFi can take this release with a
-    `cui-http` built for Java 21: 3.2, which it pins today, or 3.4 once released; never 3.3. API Sheriff
+    `cui-http` built for Java 21: 3.4, which it sets since its #759; never 3.3. API Sheriff
     and Audit Notary build with Java 25 (read on 2026-12-27: `b5c3e08c`, `f780bfa`).
   - **What fails when an issuer is built** (enabled issuers; in Quarkus at start; `IllegalArgumentException` naming the issuer and the
     setting):
@@ -732,30 +722,37 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
   - **BFF extension only (no consumer uses it today): the start fails** (`IllegalStateException`) when the issuer entry of the login names no
     audience for access tokens, no claim or type that separates the kinds, and a `@BearerAuth` or `@BearerToken` requires no scope.
     `shared-token-audience-allowed=true` accepts it, and every start then logs `TokenSheriffBff-113` (WARN). `iss`, `sub`, `aud`, `exp` and
-    `iat` as required claims and `JWT` as type do not count. ⚠ An injected `JsonWebToken` or `Principal`, a lookup with a
-    `BearerToken` literal and a direct call of `BearerTokenProducer` or a `TokenValidator` are not seen.
+    `iat` as required claims and `JWT` as type do not count. An injected `JsonWebToken` or `Principal` counts too since
+    PLAN-26. ⚠ A lookup, a `@Context` parameter and a direct call of `BearerTokenProducer` or a `TokenValidator` are not seen.
   - **API Sheriff's own BFF** gets none of the BFF rule by itself. The same rule for its routes: a route that takes bearer tokens of the issuer
     that also logs users in needs an API audience, a required scope, or a claim or type only access tokens carry.
   - `PrivateKeyJwtAuth` accepts an EC key its provider names `ECDSA` (Bouncy Castle). The Dev UI shows per issuer the shared switch, the
     required claims and whether an audience is required.
+- **API Sheriff, Audit Notary and the NiFi extensions, what PLAN-26 changed (#1087, `2a1c4868`; `landings/PLAN-26.md`).** No new property, event type or
+  log record.
+  - **Fails when an issuer is built:** an `expected-token-type` with whitespace or an unprinted character within the value; a `null` element in a list of
+    a disabled issuer (before, a bare `NullPointerException`).
+  - **BFF extension only: fails at start** where the login's issuer entry separates the kinds by nothing: an injected `JsonWebToken` or `Principal` of the bearer
+    token, unless every method of the bean class requires a scope. Ways out: `@BearerToken(requiredScopes = …)`, or Quarkus' `SecurityIdentity` for the
+    logged-in user.
+  - **No longer fails:** an interface default method whose bean classes all require a scope at class level; a `@BearerToken` on a parameter the container does not
+    fill; a lifecycle callback under a class-level `@BearerAuth`.
+  - **Builds now:** an application that injects `java.security.Principal` beside the validation extension (ambiguous before). ⚠ It is the bearer token's.
+
 
 ## Open Defects
 
-- **An injected `JsonWebToken` or `Principal` takes the ID token of a login, without a message** (medium; `landings/PLAN-25.md` L3-1). Only in an
-  application with the BFF extension, `audience-validation-disabled=true`, no audience list and no separating claim or type. Documented
-  as a limit in BFF-12, the integrator guide, the threat model and the configuration reference. No consumer uses the extension today.
-  Carried by PLAN-26, 1; the minors L3-2 to L3-4 of PLAN-25 by PLAN-26, 2 and 3.
-  [keep: open_item — carried by PLAN-26]
+None.
 
 > ↪ Archived to history.md § "Java 25 bytecode and NiFi (Open Defect, accepted 2026-12-27 by the operator)" — solved on the same day by #1083
 
-Closed, with their accounts: the rest of SA-1, by PLAN-25 (`history.md:2069-2075`); SA-1 itself, by PLAN-22 to PLAN-24, and every finding PLAN-21
-carried (`history.md:2076-2096`).
+Closed, with their accounts: the injected `JsonWebToken` and `Principal`, by PLAN-26 (`history.md:2935-2945`); the rest of SA-1, by PLAN-25
+(`history.md:2069-2075`); SA-1 itself, by PLAN-22 to PLAN-24, and every finding PLAN-21 carried (`history.md:2076-2096`).
 
 ## Watches
 
-- **cui-http 3.4** (from #1083, 2026-12-27): before 0.9.11 is cut, is 3.4 released and managed by the BOM? Without it an application on Java 21
-  that does not pin `cui-http` itself gets 3.3 and fails to start. Check the class version of the 0.9.11 artifact (65) at the same time.
+- **cui-http 3.4, for the release of 0.9.11:** 3.4 is on Maven Central and is Java 21 bytecode, and the parent 2.3.1 manages it (read on 2026-12-27). #1088 brings
+  that parent here. Cut 0.9.11 after #1088 is merged, and check the class version of the released validation artifact (65). The snapshots since #1083 have it.
   [keep: open_item — an armed watch with its own trigger]
 - **ADR-0031 deployment scope check on interface default methods** (2026-11-24, from PLAN-15's finding `-001`): the
   check evaluates a default method's scopes on their own, so a merged set (class-level `@BearerAuth` plus the

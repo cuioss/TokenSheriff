@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-26",
+  "slug": "final-follow-up",
+  "workstream": "WS-12",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "26-final-follow-up",
+  "pr": "1087",
+  "landing": "landings/PLAN-26.md",
+  "seq": 26
+}
