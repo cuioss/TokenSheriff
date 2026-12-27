@@ -66,6 +66,7 @@
     "moduleNameMapper": {
       "^lit$": "<rootDir>/src/test/js/mocks/lit.js",
       "^devui$": "<rootDir>/src/test/js/mocks/devui.js",
+      "^jsonrpc$": "<rootDir>/src/test/js/mocks/jsonrpc.js",
       "^lit/directives/unsafe-html.js$": "<rootDir>/src/test/js/mocks/lit-directives.js"
     },
     "transform": {
