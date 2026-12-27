@@ -21,11 +21,11 @@ import io.quarkus.arc.Unremovable;
 import io.quarkus.test.QuarkusExtensionTest;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Priority;
+import jakarta.enterprise.context.ContextNotActiveException;
 import jakarta.inject.Singleton;
 import jakarta.interceptor.AroundInvoke;
 import jakarta.interceptor.Interceptor;
 import jakarta.interceptor.InvocationContext;
-import jakarta.ws.rs.WebApplicationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -45,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * ({@link TokenSheriffProcessor#findBearerEndpointsWithoutScope}) follows what is shown here.
  * <p>
  * A second interceptor of the same binding runs first and records the method; the interceptor of the
- * extension then refuses the call, since the test sends no request.
+ * extension then fails, since the test sends no request.
  */
 @Tag("quarkus-boot")
 @DisplayName("The methods a class-level @BearerAuth is intercepted at")
@@ -64,9 +64,9 @@ class BearerAuthInterceptionReachBootTest {
         INTERCEPTED.clear();
     }
 
-    /** The interceptor of the extension refuses a call without a request, after the recording one ran. */
+    /** The interceptor of the extension finds no request to read a token from, after the recording one ran. */
     private static void callRefused(Executable call) {
-        assertThrows(WebApplicationException.class, call);
+        assertThrows(ContextNotActiveException.class, call);
     }
 
     @Test

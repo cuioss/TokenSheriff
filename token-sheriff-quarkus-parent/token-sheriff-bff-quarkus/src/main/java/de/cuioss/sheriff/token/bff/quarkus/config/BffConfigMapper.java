@@ -51,6 +51,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Checks the {@code sheriff.bff.*} keys and maps them to {@link BffSettings} ({@code BFF-8}).

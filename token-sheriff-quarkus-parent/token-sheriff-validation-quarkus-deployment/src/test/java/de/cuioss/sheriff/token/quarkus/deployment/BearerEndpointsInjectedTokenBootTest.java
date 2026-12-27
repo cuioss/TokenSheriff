@@ -82,7 +82,7 @@ class BearerEndpointsInjectedTokenBootTest {
     @Test
     @DisplayName("lists the JsonWebToken of the extension where no scope guards it, and no Principal of the application")
     void shouldListInjectedTokensWithoutScope() {
-        String places = ConfigProvider.getConfig().getValue(KEY, String.class);
+        String places = ConfigProvider.getConfig().getOptionalValue(KEY, String.class).orElse("");
 
         assertEquals(List.of(
                 injectedJsonWebToken("field " + FieldHolder.class.getName() + "#token"),
