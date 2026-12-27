@@ -219,7 +219,8 @@ class IssuerConfigUnworkableSettingsTest {
 
             assertAll(
                     () -> assertFalse(config.isEnabled(), "No identifier, no key source and a blank claim name"),
-                    () -> assertNull(config.getIssuerIdentifier()),
+                    () -> assertThrows(IllegalStateException.class, config::getIssuerIdentifier,
+                            "the configuration was built without an identifier"),
                     () -> assertEquals(Set.of(audience), config.getExpectedAccessTokenAudience()));
         }
 
