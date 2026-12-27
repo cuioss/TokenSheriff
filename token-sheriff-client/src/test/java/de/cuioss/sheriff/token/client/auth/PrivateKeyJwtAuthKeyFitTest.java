@@ -23,9 +23,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.Serial;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
+import java.security.Signature;
 import java.security.interfaces.ECKey;
 import java.security.interfaces.ECPrivateKey;
 import java.security.spec.ECGenParameterSpec;
@@ -33,6 +36,7 @@ import java.security.spec.ECParameterSpec;
 import java.security.spec.MGF1ParameterSpec;
 import java.security.spec.PSSParameterSpec;
 import java.security.spec.RSAKeyGenParameterSpec;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -172,6 +176,24 @@ class PrivateKeyJwtAuthKeyFitTest {
                 () -> assertEquals("the algorithm ES256 needs an EC key", otherFamily.getMessage()),
                 () -> assertThrows(IllegalArgumentException.class, () -> auth(onP256, "RS256"),
                         "a key named ECDSA is no RSA key"));
+    }
+
+    @Test
+    @DisplayName("Should sign with an EC key its provider names ECDSA, which the JDK refuses under that name")
+    void shouldSignWithAnEcKeyItsProviderNamesEcdsa() throws GeneralSecurityException {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        KeyPair pair = generator.generateKeyPair();
+        Map<String, String> form = new HashMap<>();
+
+        auth(new RenamedEcKey("ECDSA", (ECPrivateKey) pair.getPrivate()), "ES256").decorate(form, new HashMap<>());
+
+        String[] assertion = form.get("client_assertion").split("\\.");
+        Signature verifier = Signature.getInstance("SHA256withECDSAinP1363Format");
+        verifier.initVerify(pair.getPublic());
+        verifier.update((assertion[0] + "." + assertion[1]).getBytes(StandardCharsets.US_ASCII));
+        assertTrue(verifier.verify(Base64.getUrlDecoder().decode(assertion[2])),
+                "the assertion is signed with the key, in the R||S format of RFC 7518 section 3.4");
     }
 
     @Test

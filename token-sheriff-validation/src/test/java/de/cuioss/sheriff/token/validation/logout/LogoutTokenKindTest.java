@@ -34,6 +34,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -163,16 +166,23 @@ class LogoutTokenKindTest {
                 Arguments.of(entry, Map.of("reason", "x")),
                 Arguments.of(entry, "not-an-object"),
                 Arguments.of(entry, 1),
-                Arguments.of(entry, List.of())));
+                Arguments.of(entry, List.of()),
+                Arguments.of(entry, null)));
     }
 
     @ParameterizedTest(name = "member value {1} through {0}")
     @MethodSource("logoutMemberValues")
     @DisplayName("The logout member is refused whatever its value, also one the logout token validator refuses")
-    void shouldRefuseLogoutMemberOfAnyValue(Entry entry, Object memberValue) {
+    void shouldRefuseLogoutMemberOfAnyValue(Entry entry, @Nullable Object memberValue) {
+        Map<String, Object> events = new HashMap<>();
+        events.put(LogoutTokenValidator.BACKCHANNEL_LOGOUT_EVENT, memberValue);
+        events.put(OTHER_EVENT, Map.of());
         Map<String, Object> claims = validClaims();
-        claims.put("events", Map.of(LogoutTokenValidator.BACKCHANNEL_LOGOUT_EVENT, memberValue, OTHER_EVENT, Map.of()));
+        claims.put("events", events);
         String token = signed(claims, null);
+        String payload = new String(Base64.getUrlDecoder().decode(token.split("\\.")[1]), StandardCharsets.UTF_8);
+        assertTrue(payload.contains('"' + LogoutTokenValidator.BACKCHANNEL_LOGOUT_EVENT + "\":"),
+                "the signed payload must carry the member, also with the value null: " + payload);
 
         TokenValidationException refused = assertThrows(TokenValidationException.class,
                 () -> entry.call(tokenValidator, token), "A token that carries the member should be refused");

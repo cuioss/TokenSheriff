@@ -26,8 +26,8 @@ import java.util.List;
  * The annotations are read at build time and the settings of an issuer at run time, so neither side can
  * judge alone whether the ID token of a login passes as a bearer token. The deployment processor registers
  * the bean with the places it found as the parameter {@link #ENDPOINTS}, which ArC writes into the
- * application; this creator turns the parameter into the bean. It reads no configuration and refuses
- * nothing.
+ * application; this creator turns the parameter into the bean. It reads no configuration. A bean without the
+ * parameter is not created: no places would read as "every place requires a scope" and pass the check at start.
  *
  * @since 1.0
  */
@@ -38,8 +38,11 @@ public class BearerEndpointsWithoutScopeCreator implements BeanCreator<BearerEnd
 
     @Override
     public BearerEndpointsWithoutScope create(SyntheticCreationalContext<BearerEndpointsWithoutScope> context) {
-        return context.getParams().get(ENDPOINTS) instanceof String[] endpoints
-                ? new BearerEndpointsWithoutScope(List.of(endpoints))
-                : BearerEndpointsWithoutScope.none();
+        if (context.getParams().get(ENDPOINTS) instanceof String[] endpoints) {
+            return new BearerEndpointsWithoutScope(List.of(endpoints));
+        }
+        throw new IllegalStateException("The bean of the bearer endpoints without a required scope was registered"
+                + " without its parameter '" + ENDPOINTS + "', which the build always writes. The application"
+                + " cannot check whether the ID token of a login passes as a bearer token.");
     }
 }

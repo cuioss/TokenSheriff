@@ -35,6 +35,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.Serial;
+import java.io.Serializable;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -79,7 +82,37 @@ class BearerEndpointsWithoutScopeBuildStepTest {
                                 + ", as at method inherited")),
                 Arguments.of("class-level annotation, the superclass is not in the index",
                         List.of(UnscopedClassInheriting.class),
-                        List.of("@BearerAuth on class " + UnscopedClassInheriting.class.getName())),
+                        List.of("@BearerAuth on class " + UnscopedClassInheriting.class.getName()
+                                + ", whose supertype " + PlainBase.class.getName() + " is not in the index")),
+                Arguments.of("class-level annotation, the default method of an interface adds no scope",
+                        List.of(UnscopedClassWithDefaultMethod.class, PlainDefaultMethod.class),
+                        List.of("@BearerAuth on class " + UnscopedClassWithDefaultMethod.class.getName()
+                                + ", as at method inheritedDefault")),
+                Arguments.of("class-level annotation, the default method comes from an interface of the interface",
+                        List.of(UnscopedClassWithExtendedInterface.class, ExtendingInterface.class,
+                                PlainDefaultMethod.class),
+                        List.of("@BearerAuth on class " + UnscopedClassWithExtendedInterface.class.getName()
+                                + ", as at method inheritedDefault")),
+                Arguments.of("class-level annotation, the interface of a superclass has the default method",
+                        List.of(UnscopedClassBelowDefaultMethod.class, ScopedBaseWithDefaultMethod.class,
+                                PlainDefaultMethod.class),
+                        List.of("@BearerAuth on class " + UnscopedClassBelowDefaultMethod.class.getName()
+                                + ", as at method inheritedDefault")),
+                Arguments.of("class-level annotation, the interface is not in the index",
+                        List.of(UnscopedClassWithDefaultMethod.class),
+                        List.of("@BearerAuth on class " + UnscopedClassWithDefaultMethod.class.getName()
+                                + ", whose supertype " + PlainDefaultMethod.class.getName()
+                                + " is not in the index")),
+                Arguments.of("class-level annotation, a second interface declares the default method again"
+                        + " without the scope of the first",
+                        List.of(UnscopedClassWithTwoDefaults.class, ScopedDefaultMethod.class,
+                                RedeclaringDefaultMethod.class),
+                        List.of("@BearerAuth on class " + UnscopedClassWithTwoDefaults.class.getName()
+                                + ", as at method scopedDefault")),
+                Arguments.of("class-level annotation, an interface of the platform has a default method",
+                        List.of(UnscopedIterable.class),
+                        List.of("@BearerAuth on class " + UnscopedIterable.class.getName()
+                                + ", as at method forEach")),
                 Arguments.of("method inherited by a bean class without class-level scopes",
                         List.of(AbstractUnscopedBase.class, PlainBean.class),
                         List.of(method(AbstractUnscopedBase.class, "endpoint") + " in bean class "
@@ -122,6 +155,15 @@ class BearerEndpointsWithoutScopeBuildStepTest {
                         List.of(UnscopedClassWithScopedMethods.class)),
                 Arguments.of("class-level annotation without scopes on a class without a method to intercept",
                         List.of(UnscopedClassWithoutBusinessMethod.class)),
+                Arguments.of("class-level annotation without scopes, the class adds a scope to the default method",
+                        List.of(UnscopedClassOverridingDefaultMethod.class, PlainDefaultMethod.class)),
+                Arguments.of("class-level annotation without scopes, a superclass adds a scope to the default method",
+                        List.of(UnscopedClassBelowOverride.class, UnscopedClassOverridingDefaultMethod.class,
+                                PlainDefaultMethod.class)),
+                Arguments.of("class-level annotation without scopes, an interface of the platform without a"
+                        + " default method", List.of(UnscopedSerializable.class)),
+                Arguments.of("class-level annotation without scopes, the interface has no default method",
+                        List.of(UnscopedClassWithAbstractInterface.class, AbstractMethodOnly.class)),
                 Arguments.of("class-level annotation on an abstract class, which is no bean class",
                         List.of(AbstractUnscopedClass.class)),
                 Arguments.of("class-level annotation on a vetoed class", List.of(VetoedUnscopedClass.class)),
@@ -249,6 +291,121 @@ class BearerEndpointsWithoutScopeBuildStepTest {
 
     @BearerAuth
     static class UnscopedClassInheriting extends PlainBase {
+    }
+
+    interface PlainDefaultMethod {
+
+        default String inheritedDefault() {
+            return "default";
+        }
+    }
+
+    @BearerAuth
+    static class UnscopedClassWithDefaultMethod implements PlainDefaultMethod {
+
+        @BearerAuth(requiredScopes = "read")
+        public String read() {
+            return "with default method";
+        }
+    }
+
+    interface ExtendingInterface extends PlainDefaultMethod {
+    }
+
+    @BearerAuth
+    static class UnscopedClassWithExtendedInterface implements ExtendingInterface {
+
+        @BearerAuth(requiredScopes = "read")
+        public String read() {
+            return "with extended interface";
+        }
+    }
+
+    static class ScopedBaseWithDefaultMethod implements PlainDefaultMethod {
+
+        @BearerAuth(requiredScopes = "read")
+        public String read() {
+            return "base";
+        }
+    }
+
+    @BearerAuth
+    static class UnscopedClassBelowDefaultMethod extends ScopedBaseWithDefaultMethod {
+    }
+
+    @BearerAuth
+    static class UnscopedClassOverridingDefaultMethod implements PlainDefaultMethod {
+
+        @Override
+        @BearerAuth(requiredScopes = "read")
+        public String inheritedDefault() {
+            return "overridden";
+        }
+    }
+
+    /** Names the interface again, as a class may: the override of its superclass still runs. */
+    @BearerAuth
+    static class UnscopedClassBelowOverride extends UnscopedClassOverridingDefaultMethod
+            implements PlainDefaultMethod {
+    }
+
+    interface ScopedDefaultMethod {
+
+        @BearerAuth(requiredScopes = "read")
+        default String scopedDefault() {
+            return "scoped";
+        }
+    }
+
+    interface RedeclaringDefaultMethod extends ScopedDefaultMethod {
+
+        @Override
+        default String scopedDefault() {
+            return "declared again, without a scope";
+        }
+    }
+
+    /** Names the first interface before the second, whose method is the one that runs. */
+    @BearerAuth
+    static class UnscopedClassWithTwoDefaults implements ScopedDefaultMethod, RedeclaringDefaultMethod {
+    }
+
+    /** {@code Iterable} is in no index and brings the default methods {@code forEach} and {@code spliterator}. */
+    @BearerAuth
+    static class UnscopedIterable implements Iterable<String> {
+
+        @Override
+        @BearerAuth(requiredScopes = "read")
+        public Iterator<String> iterator() {
+            return List.of("element").iterator();
+        }
+    }
+
+    @BearerAuth
+    static class UnscopedSerializable implements Serializable {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        @BearerAuth(requiredScopes = "read")
+        public String read() {
+            return "serializable";
+        }
+    }
+
+    interface AbstractMethodOnly {
+
+        String read();
+    }
+
+    @BearerAuth
+    static class UnscopedClassWithAbstractInterface implements AbstractMethodOnly {
+
+        @Override
+        @BearerAuth(requiredScopes = "read")
+        public String read() {
+            return "implemented";
+        }
     }
 
     @BearerAuth

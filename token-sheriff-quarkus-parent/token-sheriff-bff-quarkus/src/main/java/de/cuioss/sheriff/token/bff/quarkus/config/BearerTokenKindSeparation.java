@@ -25,6 +25,7 @@ import org.eclipse.microprofile.config.Config;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Refuses an application whose bearer endpoints cannot tell an access token from the ID token of a login
@@ -37,7 +38,8 @@ import java.util.Optional;
  *       the issuer entry, which names the API and not the client ({@link LoginIssuerAudience} keeps the client
  *       id out of it);</li>
  *   <li>a scope the endpoint requires, which an ID token does not carry;</li>
- *   <li>{@code access-token-required-claims} of the entry;</li>
+ *   <li>{@code access-token-required-claims} of the entry, when it names a claim other than the five every ID
+ *       token carries;</li>
  *   <li>{@code expected-token-type} of the entry, when it names more than the general type {@code JWT}, which
  *       an identity provider gives its ID tokens as well.</li>
  * </ul>
@@ -55,6 +57,12 @@ class BearerTokenKindSeparation {
 
     /** The type RFC 7519, section 5.1, gives every JWT: it names no kind. */
     private static final String GENERAL_TYPE = "jwt";
+
+    /**
+     * The claims OpenID Connect Core 1.0, section 2, requires of every ID token: requiring one of them of an
+     * access token refuses no ID token. Any other claim is taken at its word.
+     */
+    private static final Set<String> CLAIMS_OF_EVERY_ID_TOKEN = Set.of("iss", "sub", "aud", "exp", "iat");
 
     /**
      * Reads the settings that separate the kinds of every issuer entry of the login.
@@ -84,13 +92,22 @@ class BearerTokenKindSeparation {
     private static boolean separatesKinds(Config config, String entry) {
         return namesValue(config, JwtPropertyKeys.ISSUERS.EXPECTED_ACCESS_TOKEN_AUDIENCE.formatted(entry))
                 || namesValue(config, JwtPropertyKeys.ISSUERS.EXPECTED_AUDIENCE.formatted(entry))
-                || namesValue(config, JwtPropertyKeys.ISSUERS.ACCESS_TOKEN_REQUIRED_CLAIMS.formatted(entry))
+                || requiresClaimOfAccessTokens(config, entry)
                 || expectsTypeOfAccessTokens(config, entry);
     }
 
     private static boolean namesValue(Config config, String listKey) {
-        return !config.getOptionalValue(listKey, String.class).map(ConfigValueParser::splitCsv).orElseGet(List::of)
-                .isEmpty();
+        return !values(config, listKey).isEmpty();
+    }
+
+    private static List<String> values(Config config, String listKey) {
+        return config.getOptionalValue(listKey, String.class).map(ConfigValueParser::splitCsv).orElseGet(List::of);
+    }
+
+    /** A list that names only claims every ID token carries separates nothing. */
+    private static boolean requiresClaimOfAccessTokens(Config config, String entry) {
+        return values(config, JwtPropertyKeys.ISSUERS.ACCESS_TOKEN_REQUIRED_CLAIMS.formatted(entry)).stream()
+                .anyMatch(claim -> !CLAIMS_OF_EVERY_ID_TOKEN.contains(claim));
     }
 
     /** A blank type is no setting, and {@code JWT}, with or without {@code application/}, names no kind. */
@@ -115,17 +132,17 @@ class BearerTokenKindSeparation {
 
     private static IllegalStateException refusal(String entry, String switchKey, List<String> endpoints) {
         String audienceKey = JwtPropertyKeys.ISSUERS.EXPECTED_AUDIENCE.formatted(entry);
+        String claimsKey = JwtPropertyKeys.ISSUERS.ACCESS_TOKEN_REQUIRED_CLAIMS.formatted(entry);
+        String typeKey = JwtPropertyKeys.ISSUERS.EXPECTED_TOKEN_TYPE.formatted(entry);
         return new IllegalStateException("Issuer entry '" + entry + "' of the login cannot tell an access token from"
                 + " the ID token of a login, which the same issuer signs: '" + audienceKey + "' names no audience"
-                + " of access tokens, neither '" + JwtPropertyKeys.ISSUERS.ACCESS_TOKEN_REQUIRED_CLAIMS.formatted(entry)
-                + "' nor '" + JwtPropertyKeys.ISSUERS.EXPECTED_TOKEN_TYPE.formatted(entry) + "' is set, and "
-                + describe(endpoints) + " The ID token of a login would pass there as a bearer token. Name the"
-                + " audience of your API in '" + audienceKey + "'; or require a scope at every place that takes a"
-                + " bearer token; or set '" + JwtPropertyKeys.ISSUERS.ACCESS_TOKEN_REQUIRED_CLAIMS.formatted(entry)
-                + "' to a claim only an access token carries, or '"
-                + JwtPropertyKeys.ISSUERS.EXPECTED_TOKEN_TYPE.formatted(entry) + "' to the type of the access tokens"
-                + " of the issuer, such as at+jwt (JWT names no kind). If the ID token of a login is to pass as a"
-                + " bearer token, accept it with '" + switchKey + "=true'.");
+                + " of access tokens, '" + claimsKey + "' no claim beyond those every ID token carries, '" + typeKey
+                + "' no type of access tokens, and " + describe(endpoints) + " The ID token of a login would pass"
+                + " there as a bearer token. Name the audience of your API in '" + audienceKey + "'; or require a"
+                + " scope at every place that takes a bearer token; or set '" + claimsKey + "' to a claim only an"
+                + " access token carries, or '" + typeKey + "' to the type of the access tokens of the issuer,"
+                + " such as at+jwt (JWT names no kind). If the ID token of a login is to pass as a bearer token,"
+                + " accept it with '" + switchKey + "=true'.");
     }
 
     /**

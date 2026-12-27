@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
 
 import static de.cuioss.sheriff.token.bff.quarkus.deployment.BffBootSupport.ID_TOKEN_ACCEPTED_WARNING;
 import static de.cuioss.sheriff.token.bff.quarkus.deployment.BffBootSupport.LOGIN_ENTRY;
@@ -44,7 +46,8 @@ class BffBearerKindSeparationAcceptedBootTest {
             .loginEntryWithoutSeparation(UnscopedBearerBean.class)
             .overrideConfigKey(JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED.formatted(LOGIN_ENTRY), "true")
             .setLogRecordPredicate(logged -> String.valueOf(logged.getMessage()).contains(ID_TOKEN_ACCEPTED_WARNING))
-            .assertLogRecords(records -> assertEquals(1, records.size(), ID_TOKEN_ACCEPTED_WARNING));
+            .assertLogRecords(records -> assertEquals(List.of(Level.WARNING),
+                    records.stream().map(LogRecord::getLevel).toList(), ID_TOKEN_ACCEPTED_WARNING));
 
     @Inject
     List<IssuerConfig> issuers;

@@ -76,9 +76,10 @@ here.
 
 |`expected-access-token-audience`, `expected-audience`, `access-token-required-claims`, `expected-token-type`
 |One of them must separate an access token from the ID token of a login, or the start fails, when a `@BearerAuth`
-method or class or an injected `@BearerToken` requires no scope: an audience for access tokens, a required claim, or a
-token type other than `JWT`. The message names the entry and one such place. An application without such a place
-starts with none of them, as one that only logs users in does.
+method or class or an injected `@BearerToken` requires no scope: an audience for access tokens, a required claim other
+than `iss`, `sub`, `aud`, `exp` and `iat`, or a token type other than `JWT`. The message names the entry and one such
+place. An application without such a place starts with none of them, as one that only logs users in does. An injected
+`JsonWebToken` or `Principal` is no such place for this check, although it takes a bearer token without a scope.
 
 |`shared-token-audience-allowed`
 |With `true` the client id is accepted there, and so is an entry that separates the kinds by nothing. Every start

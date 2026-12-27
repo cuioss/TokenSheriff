@@ -270,11 +270,14 @@ concern a gateway only stay in API Sheriff.
   that separates the kinds, when the list holds the id of another client of the issuer, and when the identity provider
   puts the audience of the API into ID tokens. Every endpoint that takes a bearer token then has to require a scope, or
   the issuer entry a claim or a type of its access tokens. An entry with `audience-validation-disabled=true` and
-  neither of these fails the start only for a `@BearerAuth` or `@BearerToken` without a scope: the extension does not
-  see a bearer token the application validates itself, with `BearerTokenProducer` or a `TokenValidator`, and it takes
+  neither of these fails the start only for a `@BearerAuth` or `@BearerToken` without a scope. The extension does not
+  see a bearer token taken without these annotations: through an injected `JsonWebToken` or `Principal`, which the
+  validation extension validates without a required scope, through a lookup with a `BearerToken` literal, or through
+  `BearerTokenProducer` or a `TokenValidator` the application calls. It takes a required scope,
   `access-token-required-claims` and `expected-token-type` at their word, whether or not an ID token of the identity
-  provider carries that claim or type. A `TokenValidator` bean of the application is not checked at all: the extension
-  reads the issuer entries of the configuration.
+  provider carries that scope, claim or type; only the claims every ID token carries (`iss`, `sub`, `aud`, `exp`,
+  `iat`) and the type `JWT` count as no rule. A `TokenValidator` bean of the application is not checked at all: the
+  extension reads the issuer entries of the configuration.
 * *A browser that sends neither header is refused.* The check passes a request that names a trusted
   origin or is marked same-origin. A client that sends neither on an unsafe request — a browser from
   before `Sec-Fetch-Site` that also omits `Origin`, or a script outside a browser that sends the session

@@ -210,9 +210,9 @@ public class BffConfigMapper {
      * Names the issuer entries of the login whose bearer endpoints take the ID token of a login as well
      * ({@code BFF-12}); the extension warns of each when the application starts.
      * <p>
-     * Such an entry names no audience of access tokens, sets neither {@code access-token-required-claims} nor
-     * an {@code expected-token-type} other than {@code JWT}, and the application has a place that takes a
-     * bearer token without a required scope.
+     * Such an entry names no audience of access tokens, no {@code access-token-required-claims} beyond the
+     * claims every ID token carries and no {@code expected-token-type} other than {@code JWT}, and the
+     * application has a place that takes a bearer token without a required scope.
      *
      * @param config    the application's configuration
      * @param endpoints the places that take a bearer token without a required scope, as the build found them

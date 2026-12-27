@@ -23,12 +23,15 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.AlgorithmParameters;
 import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
 import java.security.PrivateKey;
 import java.security.Signature;
 import java.security.interfaces.ECKey;
+import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.RSAKey;
 import java.security.spec.ECGenParameterSpec;
 import java.security.spec.ECParameterSpec;
+import java.security.spec.ECPrivateKeySpec;
 import java.security.spec.PSSParameterSpec;
 import java.time.Instant;
 import java.util.Arrays;
@@ -116,11 +119,12 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
             String algorithm) {
         this.clientId = Objects.requireNonNull(clientId, "clientId must not be null");
         this.audience = Objects.requireNonNull(audience, "audience must not be null");
-        this.privateKey = Objects.requireNonNull(privateKey, "privateKey must not be null");
+        Objects.requireNonNull(privateKey, "privateKey must not be null");
         this.keyId = Objects.requireNonNull(keyId, "keyId must not be null");
         Objects.requireNonNull(algorithm, "algorithm must not be null");
         this.algorithm = requireSupportedAlgorithm(algorithm);
         requireFittingKey(this.algorithm, privateKey);
+        this.privateKey = signingKeyOf(this.algorithm, privateKey);
         this.jcaAlgorithm = jcaSignatureAlgorithmOf(this.algorithm);
     }
 
@@ -258,6 +262,29 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
                 && Optional.ofNullable(ecKey.getParams()).map(parameters -> !curve.isCurveOf(parameters)).orElse(false);
         if (otherCurve) {
             throw unfitKey(algorithm, "an EC key on curve " + curve.joseName());
+        }
+    }
+
+    /**
+     * The key the assertion is signed with. The JDK signs in the {@code R||S} format JOSE needs and refuses an
+     * EC key that is not named {@code EC}; a provider that names its keys {@code ECDSA}, as Bouncy Castle does,
+     * need not offer that format. A key named {@code ECDSA} that gives out its value is therefore handed to
+     * the JDK as an EC key of the same value and curve. One that keeps its value to its provider, as a key of
+     * a hardware module does, stays as it is: its provider has to sign in that format.
+     */
+    private static PrivateKey signingKeyOf(JwsAlgorithm algorithm, PrivateKey key) {
+        if (!KEY_ALGORITHM_ECDSA.equals(key.getAlgorithm()) || !(key instanceof ECPrivateKey ecKey)) {
+            return key;
+        }
+        Optional<ECPrivateKeySpec> value = Optional.ofNullable(ecKey.getParams())
+                .flatMap(curve -> Optional.ofNullable(ecKey.getS()).map(s -> new ECPrivateKeySpec(s, curve)));
+        if (value.isEmpty()) {
+            return key;
+        }
+        try {
+            return KeyFactory.getInstance(KEY_TYPE_EC).generatePrivate(value.get());
+        } catch (GeneralSecurityException _) {
+            throw unfitKey(algorithm, "an EC key the JDK can sign with");
         }
     }
 

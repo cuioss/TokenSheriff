@@ -105,7 +105,7 @@ An identity provider signs its access tokens and its ID tokens with the same key
 
 None of the three is set by default. An issuer with `expectedAudience` alone accepts an ID token typed `JWT` as an access token when its audience and its other claims pass, and such an access token as an ID token.
 
-The other kinds of token an issuer signs need none of the three. A logout token, a DPoP proof, a security event token and a signed introspection response are refused at both entry points without a setting: by their `typ`, and a logout token also without one, by its `events` claim (xref:#token-type-validation-rfc-9068[Token Type Validation]).
+The other kinds of token need none of the three. A token typed as a logout token, a DPoP proof, a security event token or a signed introspection response is refused at both entry points without a setting, and a logout token also without that type, by its `events` claim (xref:#token-type-validation-rfc-9068[Token Type Validation]). A security event token or an introspection response without its type is judged by its claims, like any token.
 
 === Which Control Fits the Identity Provider
 
@@ -252,7 +252,7 @@ The absence of `nonce`, `at_hash` or `c_hash` is not judged, and neither is the 
 * https://datatracker.ietf.org/doc/html/rfc9068#section-2.2[RFC 9068 Section 2.2 - Data Structure], https://datatracker.ietf.org/doc/html/rfc9068#section-4[Section 4 - Validating JWT Access Tokens] and https://datatracker.ietf.org/doc/html/rfc9068#section-5[Section 5 - Security Considerations]
 * https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0 Section 2 - ID Token] and https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[Section 3.1.3.7 - ID Token Validation]
 * https://datatracker.ietf.org/doc/html/rfc9700#section-2.3[RFC 9700 Section 2.3 - Access Token Privilege Restriction]
-* https://openid.net/specs/openid-connect-backchannel-1_0.html#LogoutToken[OpenID Connect Back-Channel Logout 1.0 Section 2.4 - Logout Token], https://datatracker.ietf.org/doc/html/rfc8417#section-2.3[RFC 8417 Section 2.3 - Explicit Typing of SETs] and https://datatracker.ietf.org/doc/html/rfc9701#section-5[RFC 9701 Section 5 - Requesting a JWT Response]
+* https://openid.net/specs/openid-connect-backchannel-1_0.html#LogoutToken[OpenID Connect Back-Channel Logout 1.0 Section 2.4 - Logout Token], https://datatracker.ietf.org/doc/html/rfc8417#section-2.3[RFC 8417 Section 2.3 - Explicit Typing of SETs] and https://datatracker.ietf.org/doc/html/rfc9701#section-5[RFC 9701 Section 5 - JWT Response]
 * https://datatracker.ietf.org/doc/html/rfc8707#section-2[RFC 8707 Section 2 - Resource Parameter]
 * https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x18-V9-Self-contained-Tokens.md[OWASP ASVS 5.0.0 V9.2 - Token content]
 * xref:../../../doc/validation/requirements.adoc#VALIDATION-8.6[VALIDATION-8.6], xref:../../../doc/validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8] and xref:../../../doc/validation/requirements.adoc#VALIDATION-8.9[VALIDATION-8.9]
@@ -320,7 +320,7 @@ sheriff.token.issuers.myissuer.expected-token-type=at+jwt
 
 The setting applies to access tokens only. The ID tokens of the same issuer, typed `JWT` or without `typ`, still validate through `createIdToken`, so an application that also has a login can use it. It does not constrain what `createIdToken` accepts: an access token typed `JWT` passes there with or without the setting, when its claims pass.
 
-An access token typed `application/at+jwt` is accepted where `at+jwt` is expected (RFC 9068 Section 4), and the value may be configured in either form, in any case. Nothing else in the `typ` of the token is ignored in this comparison: an access token with a missing or different `typ`, also one with a media type parameter, is refused. The configured value is compared as it is written, apart from blanks around it: a value with a media type parameter, such as `at+jwt;v=1`, does not match a token typed `at+jwt`.
+An access token typed `application/at+jwt` is accepted where `at+jwt` is expected (RFC 9068 Section 4), and the value may be configured in either form, in any case. Nothing else in the `typ` of the token is ignored in this comparison: an access token with a missing or different `typ`, also one with a media type parameter, is refused. The configured value is compared as it is written, apart from blanks around it, which is why a value with a media type parameter is refused when the issuer is built (below).
 
 The value names the type of an access token. `logout+jwt`, `dpop+jwt`, `secevent+jwt` and `token-introspection+jwt` name another kind of token and are refused before the value is compared, so an issuer that expected one of them would accept no access token. The configuration of an enabled issuer with such a value is therefore refused when it is built, in any case and with or without `application/`, and so is a value with a media type parameter, such as `at+jwt;v=1`: an `IllegalArgumentException` names the issuer and the setting.
 

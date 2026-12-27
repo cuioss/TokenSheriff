@@ -86,8 +86,10 @@ class TokenSheriffBffProducerAudienceTest {
         assertDoesNotThrow(() -> producer.validateConfigurationOnStartup(new StartupEvent(), TWO_ENDPOINTS));
 
         LogAsserts.assertSingleLogMessagePresent(TestLogLevel.WARN, UNSEPARATED_LOG_ID + ": Issuer entry '"
-                + LOGIN_ENTRY + "' names no audience of access tokens, no 'access-token-required-claims' and no"
-                + " 'expected-token-type', and accepts that ('" + switchKey + "' is true): the ID token of a login"
+                + LOGIN_ENTRY + "' separates an access token from the ID token of a login by nothing (no audience"
+                + " of access tokens, no required claim beyond those every ID token carries, no type of access"
+                + " tokens), and accepts"
+                + " that ('" + switchKey + "' is true): the ID token of a login"
                 + " passes as a bearer token at 2 place(s) that require no scope, such as " + ENDPOINT
                 + ". Name the audience of the API, or require a scope at each of these places");
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, LOG_ID);
@@ -121,9 +123,10 @@ class TokenSheriffBffProducerAudienceTest {
                 BffFixture.configOf(loginIssuerExpecting(BffFixture.CLIENT_ID + ",https://api")));
         StartupEvent event = new StartupEvent();
         String listKey = JwtPropertyKeys.ISSUERS.EXPECTED_AUDIENCE.formatted(LOGIN_ENTRY);
+        BearerEndpointsWithoutScope noEndpoints = BearerEndpointsWithoutScope.none();
 
         IllegalStateException atStart = assertThrows(IllegalStateException.class,
-                () -> producer.validateConfigurationOnStartup(event, BearerEndpointsWithoutScope.none()));
+                () -> producer.validateConfigurationOnStartup(event, noEndpoints));
         IllegalStateException atRouteSetup = assertThrows(IllegalStateException.class, producer::bffSettings);
 
         assertAll(

@@ -24,7 +24,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Proxy;
@@ -32,6 +34,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -135,6 +138,14 @@ class BearerTokenKindSeparationTest {
         }
 
         @ParameterizedTest
+        @ValueSource(strings = {"sub", "iss", "aud", "exp", "iat", "sub,iss", " sub , aud ,exp,iat,iss"})
+        @DisplayName("for required claims every ID token carries (OpenID Connect Core 1.0, section 2)")
+        void shouldRefuseRequiredClaimsOfEveryIdToken(String claims) {
+            assertTrue(refusal(config(Map.of(REQUIRED_CLAIMS, claims)), ONE_ENDPOINT)
+                    .contains("a claim only an access token carries"));
+        }
+
+        @ParameterizedTest
         @CsvSource({"false", "FALSE", "''"})
         @DisplayName("when the switch is not true")
         void shouldRefuseSwitchThatIsNotTrue(String value) {
@@ -193,6 +204,8 @@ class BearerTokenKindSeparationTest {
                 "expected-access-token-audience, https://api",
                 "access-token-required-claims, scope",
                 "access-token-required-claims, 'scope,client_id'",
+                "access-token-required-claims, 'sub,scope'",
+                "access-token-required-claims, Sub",
                 "expected-token-type, at+jwt",
                 "expected-token-type, application/at+jwt",
                 "expected-token-type, x-provider+jwt"})
@@ -243,9 +256,28 @@ class BearerTokenKindSeparationTest {
         BearerEndpointsWithoutScopeCreator creator = new BearerEndpointsWithoutScopeCreator();
         Map<String, Object> written = Map.of(BearerEndpointsWithoutScopeCreator.ENDPOINTS, new String[]{ENDPOINT});
 
-        assertAll(
-                () -> assertEquals(List.of(ENDPOINT), creator.create(contextWith(written)).endpoints()),
-                () -> assertEquals(List.of(), creator.create(contextWith(Map.of())).endpoints()));
+        assertEquals(List.of(ENDPOINT), creator.create(contextWith(written)).endpoints());
+    }
+
+    static Stream<Arguments> parametersTheBuildNeverWrites() {
+        return Stream.of(
+                Arguments.of("no parameter", Map.of()),
+                Arguments.of("a parameter of another type",
+                        Map.of(BearerEndpointsWithoutScopeCreator.ENDPOINTS, List.of(ENDPOINT))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("parametersTheBuildNeverWrites")
+    @DisplayName("The bean is not created without the parameter: no endpoints would pass the check at start")
+    void shouldRefuseToCreateBeanWithoutParameter(String name, Map<String, Object> written) {
+        BearerEndpointsWithoutScopeCreator creator = new BearerEndpointsWithoutScopeCreator();
+        SyntheticCreationalContext<BearerEndpointsWithoutScope> context = contextWith(written);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> creator.create(context),
+                name);
+
+        assertTrue(refused.getMessage().contains(BearerEndpointsWithoutScopeCreator.ENDPOINTS),
+                refused.getMessage());
     }
 
     @Test

@@ -471,9 +471,10 @@ class TokenSheriffBffProducerTest {
             TokenSheriffBffProducer producer = new TokenSheriffBffProducer(
                     BffFixture.configOf(Map.of("sheriff.bff.sesion.lifetime", "PT1H")));
             StartupEvent event = new StartupEvent();
+            BearerEndpointsWithoutScope noEndpoints = BearerEndpointsWithoutScope.none();
 
             IllegalStateException failure = assertThrows(IllegalStateException.class,
-                    () -> producer.validateConfigurationOnStartup(event, BearerEndpointsWithoutScope.none()));
+                    () -> producer.validateConfigurationOnStartup(event, noEndpoints));
 
             assertTrue(failure.getMessage().contains("sheriff.bff.sesion.lifetime"), failure.getMessage());
         }
