@@ -68,7 +68,7 @@ describe('QwcJwtStatusConfig issuer settings that decide on the kind of a token'
     it('shows the labels of the three settings', () => {
       expect(markup).toContain('Shared Token Audience');
       expect(markup).toContain('Access Token Required Claims');
-      expect(markup).toContain('Audience Validation');
+      expect(markup).toContain('Expected Audience');
     });
 
     it('shows that the kinds of token share no audience', () => {
@@ -85,10 +85,10 @@ describe('QwcJwtStatusConfig issuer settings that decide on the kind of a token'
       });
     });
 
-    it('shows that the audience is validated', () => {
-      expect(detailOf(markup, 'issuer-audience-validation')).toEqual({
+    it('shows that every kind of token needs an expected audience', () => {
+      expect(detailOf(markup, 'issuer-audience-required')).toEqual({
         className: 'detail-value',
-        text: 'enabled',
+        text: 'required',
       });
     });
   });
@@ -118,11 +118,12 @@ describe('QwcJwtStatusConfig issuer settings that decide on the kind of a token'
       });
     });
 
-    it('marks a disabled audience validation as a switched-off check', () => {
-      expect(detailOf(markup, 'issuer-audience-validation')).toEqual({
+    it('marks an audience that may be left out as a switched-off check, and does not call a set list disabled', () => {
+      expect(detailOf(markup, 'issuer-audience-required')).toEqual({
         className: 'detail-value check-off',
-        text: 'disabled',
+        text: 'not required',
       });
+      expect(markup).not.toContain('disabled');
     });
   });
 
@@ -134,7 +135,7 @@ describe('QwcJwtStatusConfig issuer settings that decide on the kind of a token'
         className: 'detail-value null',
         text: 'not set',
       });
-      expect(detailOf(markup, 'issuer-audience-validation')).toEqual({
+      expect(detailOf(markup, 'issuer-audience-required')).toEqual({
         className: 'detail-value null',
         text: 'not set',
       });

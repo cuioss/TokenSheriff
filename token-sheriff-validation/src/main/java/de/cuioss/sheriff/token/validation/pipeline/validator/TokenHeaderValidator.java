@@ -32,6 +32,8 @@ import org.jspecify.annotations.Nullable;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Validator for JWT Token headers.
@@ -77,6 +79,15 @@ public class TokenHeaderValidator {
 
     /** The type of a JWT access token (RFC 9068, section 2.1), in its short form. */
     private static final String ACCESS_TOKEN_TYPE = "at+jwt";
+
+    /** The types of a token of no kind a request asks for: refused whatever kind is asked for. */
+    private static final Set<String> TYPES_OF_NO_REQUESTED_KIND = Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE,
+            SECURITY_EVENT_TOKEN_TYPE, INTROSPECTION_RESPONSE_TYPE);
+
+    /** The same types and that of an access token: refused where another kind than an access token is asked for. */
+    private static final Set<String> TYPES_OF_NO_REQUESTED_KIND_AND_ACCESS_TOKENS = Stream
+            .concat(TYPES_OF_NO_REQUESTED_KIND.stream(), Stream.of(ACCESS_TOKEN_TYPE))
+            .collect(Collectors.toUnmodifiableSet());
 
     /** The prefix a media type may omit in the {@code typ} header (RFC 7515, section 4.1.9). */
     private static final String MEDIA_TYPE_PREFIX = "application/";
@@ -368,12 +379,9 @@ public class TokenHeaderValidator {
      */
     private enum ExpectedKind {
 
-        ACCESS_TOKEN("access token", Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE, SECURITY_EVENT_TOKEN_TYPE,
-            INTROSPECTION_RESPONSE_TYPE)),
-        ID_TOKEN("ID token", Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE, SECURITY_EVENT_TOKEN_TYPE,
-                INTROSPECTION_RESPONSE_TYPE, ACCESS_TOKEN_TYPE)),
-        REFRESH_TOKEN("refresh token", Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE, SECURITY_EVENT_TOKEN_TYPE,
-                INTROSPECTION_RESPONSE_TYPE, ACCESS_TOKEN_TYPE));
+        ACCESS_TOKEN("access token", TYPES_OF_NO_REQUESTED_KIND),
+        ID_TOKEN("ID token", TYPES_OF_NO_REQUESTED_KIND_AND_ACCESS_TOKENS),
+        REFRESH_TOKEN("refresh token", TYPES_OF_NO_REQUESTED_KIND_AND_ACCESS_TOKENS);
 
         private final String label;
         private final Set<String> foreignTypes;

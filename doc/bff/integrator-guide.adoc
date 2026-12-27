@@ -823,8 +823,11 @@ token. Name the audience of your API in `sheriff.token.issuers.<name>.expected-a
 place that takes a bearer token; or set `sheriff.token.issuers.<name>.access-token-required-claims` to a claim only
 access tokens carry, such as `scope` in Keycloak (`iss`, `sub`, `aud`, `exp` and `iat` do not count, every ID token
 carries them), or `sheriff.token.issuers.<name>.expected-token-type` to the type of
-the access tokens, such as `at+jwt` (`JWT` does not count, an ID token carries it too). To accept it, set
-`sheriff.token.issuers.<name>.shared-token-audience-allowed=true`.
+the access tokens, such as `at+jwt` (`JWT` and `application/jwt` do not count, an ID token carries that type too). To accept it, set
+`sheriff.token.issuers.<name>.shared-token-audience-allowed=true`. When the message names the default method of an
+interface, the scope belongs on that method: the check reads a `@BearerAuth` an interface method declares on its own,
+without the class-level `@BearerAuth` of the bean class that implements the interface, so a scope there does not end
+the refusal.
 
 |`The audience […] of issuer '…' is expected of access tokens (…) and of ID tokens (…) alike …`
 |The list for access tokens and the list for ID tokens share a value; `expected-audience` stands for a list that is not

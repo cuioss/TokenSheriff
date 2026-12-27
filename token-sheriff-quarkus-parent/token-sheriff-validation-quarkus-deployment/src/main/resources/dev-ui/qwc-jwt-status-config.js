@@ -447,10 +447,10 @@ export class QwcJwtStatusConfig extends LitElement {
                       'not allowed'
                     );
                     const requiredClaims = this._formatValue(configIssuer.accessTokenRequiredClaims);
-                    const audienceValidation = this._formatSwitch(
+                    const audienceRequired = this._formatSwitch(
                       configIssuer.audienceValidationDisabled,
-                      'disabled',
-                      'enabled'
+                      'not required',
+                      'required'
                     );
                     return html`
                       <div class="issuer-card" data-testid="status-config-issuer-card">
@@ -525,12 +525,12 @@ export class QwcJwtStatusConfig extends LitElement {
                           </div>
 
                           <div class="detail-item">
-                            <div class="detail-label">Audience Validation</div>
+                            <div class="detail-label">Expected Audience</div>
                             <div
-                              class="detail-value ${audienceValidation.className}"
-                              data-testid="issuer-audience-validation"
+                              class="detail-value ${audienceRequired.className}"
+                              data-testid="issuer-audience-required"
                             >
-                              ${audienceValidation.text}
+                              ${audienceRequired.text}
                             </div>
                           </div>
 

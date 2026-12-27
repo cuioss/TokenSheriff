@@ -19,6 +19,8 @@ import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.quarkus.config.ConfigValueParser;
 import de.cuioss.sheriff.token.quarkus.config.IssuerConfigResolver;
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
+import de.cuioss.sheriff.token.validation.TokenType;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import lombok.experimental.UtilityClass;
 import org.eclipse.microprofile.config.Config;
 
@@ -26,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Refuses an application whose bearer endpoints cannot tell an access token from the ID token of a login
@@ -59,10 +62,13 @@ class BearerTokenKindSeparation {
     private static final String GENERAL_TYPE = "jwt";
 
     /**
-     * The claims OpenID Connect Core 1.0, section 2, requires of every ID token: requiring one of them of an
-     * access token refuses no ID token. Any other claim is taken at its word.
+     * The claims OpenID Connect Core 1.0, section 2, requires of every ID token, as the validation requires
+     * them of one: requiring one of them of an access token refuses no ID token. Any other claim is taken at
+     * its word.
      */
-    private static final Set<String> CLAIMS_OF_EVERY_ID_TOKEN = Set.of("iss", "sub", "aud", "exp", "iat");
+    private static final Set<String> CLAIMS_OF_EVERY_ID_TOKEN = TokenType.ID_TOKEN.getMandatoryClaims().stream()
+            .map(ClaimName::getName)
+            .collect(Collectors.toUnmodifiableSet());
 
     /**
      * Reads the settings that separate the kinds of every issuer entry of the login.

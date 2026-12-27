@@ -373,7 +373,7 @@ xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk].
   neither `expected-access-token-audience` nor `expected-audience`; its `access-token-required-claims` names no claim
   beyond `iss`, `sub`, `aud`, `exp` and `iat`, which every ID token carries
   (https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0 Section 2]); it sets no
-  `expected-token-type` other than `JWT`, which an ID token carries as well; and a `@BearerAuth` method or class
+  `expected-token-type` other than `JWT` or `application/jwt`, which an ID token carries as well; and a `@BearerAuth` method or class
   requires no scope, the scopes of the method and of its bean class taken together as the interceptor merges them, or a
   `@BearerToken` injection point requires none. The message names the entry, one such place and the ways out: name the
   audience of the API, require a scope at every such place, set one of the two settings, or accept it with
