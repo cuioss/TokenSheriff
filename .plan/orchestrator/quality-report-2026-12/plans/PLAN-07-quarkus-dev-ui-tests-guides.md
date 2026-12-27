@@ -399,118 +399,197 @@ the pull request names every finding id.
   it.
 - Part I: Stop and remove only containers, volumes and processes that the run itself started.
 
+## Re-Grounding Notes
+
+The claims of this spec were read again at `a0e00357` (2026-12-27), after the 22 commits that landed since it was
+written at `04ecda64`. The verdict under each claim says what was found. The notes below correct the deliverables;
+where a note and a deliverable differ, the note counts.
+
+- No deliverable is done on `main` as a whole; three are partly done.
+- Deliverable 2 is partly done by #1078 (`a6d4fa90`): the `jsonrpc` mapping and `src/test/js/mocks/jsonrpc.js` exist,
+  and `qwc-jwt-status-config-issuers.test.js` imports the real status component. Left: the two tests of copies,
+  `simple-component.test.js`, and coverage from the production files. Its Done-when sentence "no Jest test imports a
+  `dev-ui` file" held at `04ecda64` only.
+- Deliverable 1: #1078 added `accessTokenAudience`, `idTokenAudience`, `sharedTokenAudienceAllowed`,
+  `accessTokenRequiredClaims` and `audienceValidationDisabled` to payload and page; they have a source and stay. The
+  page also reads `status.securityEvents`, which `getValidationStatus` never sends; add it to the fields that are not
+  sent.
+- Deliverable 8: #1073 added four issuer keys (`expected-access-token-audience`, `expected-id-token-audience`,
+  `shared-token-audience-allowed`, `access-token-required-claims`), with tests in `IssuerConfigResolverTokenKindTest`.
+  The table over `JwtPropertyKeys.ISSUERS` needs rows for them.
+- Refuted, deliverable 17: `SecurityEventCounter` has 42 values (37 failures, 5 successes), and since #1073 the event
+  list of `metrics-integration.adoc` names all of them with the right category. Left: the timer in the guide,
+  `QP/README.adoc` (lines 237 to 245: one counter and wrong category names), and the guard test. The guard test passes
+  on the guide as it is, so show that it works by removing one event locally; "fails at `04ecda64`" holds for that
+  commit only.
+- Refuted, deliverable 21 and the objective of part F: not every issuer disables the audience check any more. Only
+  `keycloak`, `dex` and `zitadel` do; `integration` requires `https://api.integration.example` (#1074) and
+  `token-kinds` an audience per kind (#1073). A wrong audience is already refused with 401 (`TokenKindAudienceSpecIT`,
+  `BffTokenKindSpecIT`). Left: a changed payload, a foreign issuer and a passed expiry.
+- Deliverable 23 is partly done by #1073: `quarkus-config-doc.adoc` (line 52) now says that every kind of token needs
+  an expected audience. The README, PEM and `enabled=true` examples remain.
+- Refuted, deliverable 26: the parent is `cui-quarkus-parent` 2.3.1 (after #1077, #1082, #1088). It still sets
+  `version.quarkus` 4.0.2.1, so the deliverable is unchanged.
+- Deliverable 6: a test in dev mode with a JSON-RPC call may need `quarkus-devui` as a test dependency of the
+  deployment module. A new dependency needs the operator's word first.
+- Deliverable 29: the descriptor built into the local `target` directory already shows `preview` and the project
+  version, so that half of the Done-when may hold already. The tracked JSON, `package.json`, `package-lock.json` and
+  `npm install` remain.
+
 ## Claim Labels
 
 - OBSERVED: the page reads `overallStatus`, `issues` and the listed fields — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/src/main/resources/dev-ui/qwc-jwt-status-config.js`
   (lines 439-660)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: qwc-jwt-status-config.js reads overallStatus 720-724, issues 738-743, publicKeyLocation 539, algorithmPreference 548, require*Time 617-630, cacheTtlSeconds, cacheSize, backgroundRefresh 661-670
 - OBSERVED: the service sends `healthStatus` and constant timeout and log level texts — read at
   `TokenSheriffDevUIRuntimeService.java` (lines 124-254) under
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/runtime/`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffDevUIRuntimeService.java:267 puts healthStatus UP/DOWN from the resolver outcome; logLevel constant INFO line 129; timeout texts constant lines 156-157
 - OBSERVED: coverage is collected from `src/test/js` — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/package.json` § `jest` (lines 80-85)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DEP/package.json:84-89 collectCoverageFrom lists src/test/js/**/*.js (without tests, mocks, setup); lines 90-93 also ignore src/test in coverage
 - OBSERVED: two tests branch on `valid` — read at `TokenSheriffDevUIRuntimeServiceTest.java` (lines 108-134, 212-245) under
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/runtime/`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffDevUIRuntimeServiceTest.java:122 'if (valid)' and :234 'if (isValid)' branch on the verdict; the file is unchanged, only the UnitTest sibling changed
 - HYPOTHESIS: the loader states the health answer needs are reachable from the service without a change outside `runtime/` —
   confirm/refute at `TokenSheriffDevUIRuntimeService` § `getJwksStatus` (verify-at-outline)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: getJwksStatus (service lines 96-117) already reads ic.getLoaderStatus() over resolver.observedIssuerConfigs(); IssuerConfig.java:537 is public
 - Verify-first clause (part A): settle the payload fields against the service before editing the page; a field that has a source stays.
 - OBSERVED: the health-indicator browser test is nested in a condition — read at
   `token-sheriff-quarkus-parent/e-2-e-playwright/tests/01-verify-status-config.spec.js` (line 259)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: 01-verify-status-config.spec.js:255 and :259 nest the health assertion in two isVisible conditions; line 261 accepts Healthy or Issues
 - OBSERVED: the scans filter on impact `critical` — read at
   `token-sheriff-quarkus-parent/e-2-e-playwright/tests/accessibility-wcag-compliance.spec.js` (lines 41, 54, 73)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: accessibility-wcag-compliance.spec.js:41-44, 54-57, 73-76 filter impact === critical before expecting an empty list
 - OBSERVED: both Dev UI build steps run in development mode only — read at `TokenSheriffProcessor.java` (lines 641, 665) under
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/src/main/java/de/cuioss/sheriff/token/quarkus/deployment/`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffProcessor.java:1183 createJwtDevUICard and :1207 createJwtDevUIJsonRPCService are both @BuildStep(onlyIf = IsDevelopment.class)
 - HYPOTHESIS: `QuarkusDevModeTest` runs in the deployment module without a new dependency — confirm/refute at its `pom.xml`
   § `dependencies` (verify-at-outline)
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DEP/pom.xml:81-85 has quarkus-junit-internal (holds QuarkusDevModeTest) but no quarkus-devui; IT/pom.xml:99-107 had to add it for Dev UI. Needs a test run
 - HYPOTHESIS: the stricter scans report violations, how many is unknown — confirm/refute by running the `e2e-tests` profile
   (verify-at-outline)
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: fixtures/test-fixtures.js:71 runs axe with wcag2aa, wcag21aa, best-practice; what a stricter filter reports needs an e2e-tests run
 - Verify-first clause (part B): run the browser tests at the base first. Violations in Dev UI elements outside the extension are scoped out
   and named.
 - OBSERVED: the producer passes the mapper registry and adds the rules — read at `TokenValidatorProducer.java` (lines 132,
   157-160) under
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/producer/`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenValidatorProducer.java:132 hands claimMapperRegistry to IssuerConfigResolver; :158-159 adds validationRuleRegistry.getValidationRules()
 - OBSERVED: the resolver forwards audience-optional, expected type, grace period, retired count — read at
   `IssuerConfigResolver.java` (lines 328, 343, 791, 800) under
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/config/`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigResolver.java:415-425 audience-optional, :430-440 expected type, :878-885 grace period, :887-895 retired key sets
 - OBSERVED: the test configuration returns empty on `IllegalArgumentException` — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/test/TestConfig.java`
   (lines 62-72)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: test/TestConfig.java:67-71 getOptionalValue catches IllegalArgumentException and returns Optional.empty()
 - OBSERVED: Failsafe is only under `pluginManagement` and the runtime module does not declare it — read at
   `token-sheriff-quarkus-parent/pom.xml` (lines 144-238)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-sheriff-quarkus-parent/pom.xml:206 failsafe sits inside pluginManagement (144-238); the runtime module pom names no failsafe plugin
 - HYPOTHESIS: the removals the report made still go unnoticed (mutation runs not repeated) — confirm/refute by removing each line
   in a scratch copy (verify-at-outline)
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No test sets expected-token-type, audience-optional, grace period or retired sets on the resolver; IssuerConfigResolverTest:314 only asserts a loader for timeouts. Mutation not run
 - HYPOTHESIS: a real Keycloak token has a claim a test rule can refuse without hitting other specs — confirm/refute at the realm
   files and `TestRealm` (verify-at-outline)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Realm files give optional scopes phone and address that no spec requests (git-visible IT sources), so a rule refusing that scope value hits only its own token
 - Verify-first clause (part C): check that each named test still has the weakness. Without a safe mark, report it instead of adding a rule
   that affects other specs.
 - OBSERVED: the responsiveness spec asserts neither success nor status — read at `HealthCheckResponsivenessIT.java` under
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/health/`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HealthCheckResponsivenessIT.java:125-141 checks only times; :62-72 records timeout as 5 s and error as 0; second test :101 accepts DOWN as well as UP
 - OBSERVED: the cache test waits without `until` and configures 1 second — read at `JwksEndpointHealthCheckTest.java` (lines
   286-314) under
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/health/`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwksEndpointHealthCheckTest.java:296 passes cache value 1, :303 await().atLeast(10 ms) has no until, so nothing waits
 - OBSERVED: the cache expires by `System.currentTimeMillis()` — read at `JwksEndpointHealthCheck.java` (lines 187-190) under
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/health/`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwksEndpointHealthCheck.java:187-190 CachedResponse.isExpired compares System.currentTimeMillis() with expiryTime
 - OBSERVED: the first guide example shows `HTTP` and no `loading` — read at
   `token-sheriff-quarkus-parent/doc/integration/health-checks.adoc` (lines 18-32)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/integration/health-checks.adoc:27 shows jwksType HTTP; the example (lines 18-32) has loadState but no loading key
 - Verify-first clause (part D): check that both tests still have the weakness; a test that already fails as described is left alone.
 - OBSERVED: queries and alert use the name without `operations` — read at
   `token-sheriff-quarkus-parent/doc/integration/metrics-integration.adoc` (lines 77, 80, 96)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: metrics-integration.adoc:77, :80 and :96 use sheriff_token_validation_success_total; #1073 changed only the event list
 - OBSERVED: the success counter has base unit `operations` — read at `JwtMetricsCollector.java` (lines 131-169) under
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/metrics/`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwtMetricsCollector.java:143-147 builds the success counter with baseUnit operations
 - OBSERVED: the event enum has 41 values, 36 failures and 5 successes — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/events/SecurityEventCounter.java` (lines 68-130)
 - HYPOTHESIS: the Prometheus names (report probe, not repeated) and that the timer exports no histogram buckets — confirm/refute
   at `/q/metrics` of the integration-test application (verify-at-outline)
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Benchmark sources expect sheriff_token_validation_success_operations_total; timer buckets and the full name list need /q/metrics of a running application
 - Verify-first clause (part E): read `/q/metrics` before writing any query; use what is exported and say where this spec differs.
 - OBSERVED: the offline-access method is a `void` `@TestFactory` — read at `TokenValidationSpecIT.java` (lines 125-146) under
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/token/`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenValidationSpecIT.java:125-146 validateRefreshTokenWithOfflineAccess is a @TestFactory returning void
 - OBSERVED: the four issuers disable audience validation — read at
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/main/resources/application.properties` (lines 42, 70,
   86, 101)
 - OBSERVED: the Zitadel capability set holds JWT access tokens only — read at `TestRealm.java` (lines 123-131) under
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TestRealm.java:136-137 ZITADEL_CAPABILITIES = EnumSet.of(JWT_ACCESS_TOKENS)
 - HYPOTHESIS: the refused tokens of the API and bearer specs are all unparsable strings — confirm/refute at
   `api/ApiValidationSpecIT` and `bearer/BearerAuthSpecIT` (verify-at-outline)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Tokens refused as invalid in ApiValidationSpecIT and BearerAuthSpecIT are empty or unparsable; genuine ones are refused only for a missing right (BearerAuthSpecIT:259, 382, 396, 459)
 - HYPOTHESIS: a test realm issues an audience one issuer can require without breaking other specs — confirm/refute at the realm
   files under `IT/src/main/docker/keycloak/` (verify-at-outline)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Already in place: application.properties:75 requires https://api.integration.example for integration, mapped by the read scope of integration-realm.json (#1074)
 - Verify-first clause (part F): run the suite at the base first. If the audience or the discovery severity breaks unrelated specs, narrow
   it and say so.
 - OBSERVED: two README examples set no audience decision, one names a PEM file, line 276 says Quarkus 3.x — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/README.adoc` (lines 117-153, 276)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RT/README.adoc:119-131 and :137-153 set no audience decision, :152 file-path names a .pem, :276 says Requires Quarkus 3.x
 - OBSERVED: the parent is `cui-quarkus-parent` 2.2.0 — read at `pom.xml` § `parent` (line 7)
 - HYPOTHESIS: that parent sets Quarkus 4.0.2.1 (read in the local Maven repository, outside this repository) — confirm/refute with
   the effective POM (verify-at-outline)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Local Maven repository: cui-quarkus-parent-2.3.1.pom:53 sets version.quarkus 4.0.2.1; no pom of this repository that was searched overrides it
 - OBSERVED: key patterns, a repeated property and the heap values above — read at
   `token-sheriff-quarkus-parent/doc/configuration/native-image-configuration.adoc` (lines 21, 56, 95-96, 144-146, 155-158)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: native-image-configuration.adoc:21, 56, 146 include key patterns; :95-96 repeat additional-build-args; :144-145 8g heap in 4g, :156-158 4g in 64m
 - Verify-first clause (part G): recheck every listed sentence; #1054 and #1055 already changed some of these files. Drop what is fixed.
 - OBSERVED: the two dependencies are declared — read at `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/pom.xml`
   (lines 67-74)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RT/pom.xml:69 quarkus-config-yaml and :73 quarkus-hibernate-validator; DEP/pom.xml:68 and :72 the deployment artifacts
 - OBSERVED: the descriptors say `stable` (line 16) and `preview` (line 12) — read at `quarkus-extension.json` and `.yaml` under
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Source META-INF/quarkus-extension.json:16 says stable (versions 1.0.0-SNAPSHOT at :21 and :26), quarkus-extension.yaml:12 says preview
 - HYPOTHESIS: nothing relies on Bean Validation or YAML through the runtime module — confirm/refute by building the dependent
   modules without them (verify-at-outline)
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No jakarta.validation use in tracked Java beyond a package prefix at TokenSheriffProcessor.java:191; DEP test resources hold an application.yaml. Needs a build
 - HYPOTHESIS: the build generates the JSON descriptor from the YAML file once the tracked JSON is gone — confirm/refute at the
   `extension-descriptor` goal of the runtime POM (verify-at-outline)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: client-quarkus tracks only the YAML and its built target/classes holds a JSON made from it; RT/pom.xml:134-147 runs the same extension-descriptor goal
 - Verify-first clause (part H): check what the dependent modules use before removing anything.
 - OBSERVED: the script prunes all Docker data and discards the output — read at
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/scripts/benchmark-with-monitoring.sh` (line 369)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: scripts/benchmark-with-monitoring.sh:369 runs docker system prune -f --volumes with output to /dev/null
 - OBSERVED: the verify script runs the certificate generation — read at
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/scripts/verify-environment.sh` (lines 29-33)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: scripts/verify-environment.sh:29-33 changes to the certificates directory and runs ./generate-certificates.sh
 - OBSERVED: the generation deletes certificate and key, lists `zitadel` and sets mode 600 — read at
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/main/docker/certificates/generate-certificates.sh`
   (lines 18, 28, 55)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: generate-certificates.sh:18 removes crt and key, :28 SAN includes dns:zitadel, :55 chmod 600 on localhost.key
 - OBSERVED: the build script skips the build when any `*-runner` exists — read at
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/scripts/build-native-if-needed.sh` (lines 9-12)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: scripts/build-native-if-needed.sh:10-12 builds only when find returns no *-runner; else branch at :50-51 reuses it
 - OBSERVED: no published port of the two compose files names a host address — read at
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/docker-compose.yml` (lines 9, 33-34, 89, 149, 216, 288)
   and `token-sheriff-quarkus-parent/e-2-e-playwright/docker-compose.yml` (lines 25-26)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IT docker-compose.yml:9, 33-34, 89, 149, 216, 288 and e-2-e-playwright/docker-compose.yml:25-26 publish without a host address
 - OBSERVED: the four images carry no digest and Dependabot allows only Keycloak for compose — read at
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/docker-compose.yml` (lines 6, 210, 235, 259) and
   `.github/dependabot.yml` (lines 46-64)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: docker-compose.yml:6, 210, 235, 259 are tag only (Keycloak has a digest); .github/dependabot.yml:56-57 allows only Keycloak
 - HYPOTHESIS: no build, workflow or document refers to the monitoring script by name — confirm/refute with a content search over
   the repository (verify-at-outline)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Content search for the script name and for system prune finds only the script; IT README.adoc:206 mentions benchmark monitoring without naming it
 - HYPOTHESIS: no test or benchmark reaches a published port from another host or from a container through the host —
   confirm/refute by running the integration, browser and benchmark set-ups (verify-at-outline)
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No extra_hosts, host-gateway or network_mode in the compose files; host.docker.internal serves the reverse direction only. The claim asks for runs of the three set-ups
 - Verify-first clause (part I): search every caller of the three scripts before changing their behaviour. If a container needs a port on a
   non-loopback address, keep that one and say why.
 
@@ -586,6 +665,7 @@ the pull request names every finding id.
 - OBSERVED: `token-sheriff-quarkus-parent/e-2-e-playwright/docker-compose.yml`
 - HYPOTHESIS: `token-sheriff-quarkus-parent/doc/integration/https-integration-testing.adoc` (names the certificate script)
 - OBSERVED: `.github/dependabot.yml`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/package-lock.json` (deliverable 29: repeats the version `1.0.0-SNAPSHOT`, lines 3 and 9)
 
 ## Dependencies and Sequencing
 
@@ -633,7 +713,7 @@ the pull request names every finding id.
 ## Hand-Off Command
 
 ```text
-/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-07-quarkus-dev-ui-tests-guides.md effort=high
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-07-quarkus-dev-ui-tests-guides.md
 ```
 
 ## Write-Boundary

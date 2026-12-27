@@ -323,44 +323,106 @@ the pull request names every finding id.
 - Parts B and F: A test class that is new or grows stays at or below 500 lines where possible.
 - Part C: The client refresh path has its own coverage gates; keep them green.
 
+## Re-Grounding Notes
+
+The claims of this spec were read again at `a0e00357` (2026-12-27), after the 22 commits that landed since it was
+written at `04ecda64`. The verdict under each claim says what was found. The notes below correct the deliverables;
+where a note and a deliverable differ, the note counts.
+
+- No deliverable is done on `main`. Since `04ecda64` the client module changed only in `PrivateKeyJwtAuth`, its
+  key-fit test and the flood test of #1086.
+- Refuted, deliverable 1: only the test fixtures of the client use a second issuer (`AuthorizationCodeFlowTest`, lines
+  83 to 100). The fixtures of the session module and of the BFF extension already use one (`CookieSeamFixture` line
+  53, `BffFixture` line 81, `SessionRefreshDispositionTest` line 448); confirm it with their builds. The two test
+  directories stay in Expected Surface for deliverable 8 (session, `SessionStepUpGuardsTest`) and deliverable 18 (BFF
+  tests).
+- Refuted, deliverable 12: the BFF extension needs no properties of its own for the two limits. `BffConfigMapper`
+  (line 309) builds its client with `ClientConfigMapper.map` over `sheriff.client.*`, so a property added to
+  `ClientConfigMapper` reaches a BFF application. Nothing is handed to PLAN-10 for it; say so in the landing message.
+- Deliverable 8 changes `SessionStepUpGuardsTest` (no `openid` scope, a real `StepUpHandler` at line 272).
+- Deliverable 18: the secret rule fires inside `ClientConfigMapper.map` (called at `BffConfigMapper` line 309) before
+  the check of the BFF extension itself (lines 335 to 338), which then cannot be reached. `BffConfigMapperTest` (lines
+  473 to 475) expects the property name in the message. This plan changes no main code of the BFF extension: keep the
+  property name in the message a BFF application gets, or change the expectation of that test, and name the
+  unreachable check in the landing message so that PLAN-10 removes it. The rule also changes
+  `TokenSheriffClientProducerTest.shouldApplyDefaults` (lines 117 to 131: a secret-based method with no secret) and
+  makes `requireSecret` of the producer unreachable.
+- Deliverable 19: the five-argument `verify` passes the challenge emptied by `max_age=0` through the public
+  four-argument `verify` (`StepUpResultVerifier` line 278), not only through the two-argument one, and `SessionStepUp`
+  (line 297) uses that path. A refusal on entry of every public form would break it. Refuse the empty challenge where
+  a caller hands it in, and let the internal hand-over of the forms with a step-up start pass.
+- Deliverable 14: code of `token-sheriff-validation` stays Java 21 (#1083): no unnamed variable `_`, no newer API.
+
 ## Claim Labels
 
 - OBSERVED: `exchange` calls the callback handler before the `iss` check and compares no token issuer — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java` § `exchange` (lines 435-492)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AuthorizationCodeFlow.java:435-492: callbackHandler.handle (442) runs before issValidator.validate (449); no token issuer compare (476, 485)
 - OBSERVED: only the two-argument bridge compares the ID token with the client — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/IdTokenValidationBridge.java` § `requireIssuedTo` (line 101)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IdTokenValidationBridge.java:93-117: requireIssuedTo runs only when client != null; the one-argument constructor sets null (71-74)
 - OBSERVED: refresh and client credentials compare no issuer of the access token — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFlow.java` § `redeem` (line 394) and `ClientCredentialsFlow.java` § `obtainToken` (line 125)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshFlow.java:394 and ClientCredentialsFlow.java:147 only validate; no compare with the configured issuer (RefreshResultVerifier.java:152 compares access with ID token iss)
 - OBSERVED: `FlowContext` has no issuer field and three public `create` methods — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/FlowContext.java` § `create` (lines 90-121)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: FlowContext.java:63-70 has no issuer field; public create methods at lines 90, 101, 114
 - OBSERVED: step-up mints its context with `FlowContext.create` — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpHandler.java` (line 222)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StepUpHandler.java:222 calls FlowContext.create
 - OBSERVED: an absent `iss` passes without a record unless the metadata announces it, and a present one is escaped before the log — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/IssValidator.java` § `validate` (lines 59-79)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssValidator.java:59-79: absent iss returns silently unless required (65-70); mismatched value is sanitised before the log (75)
 - OBSERVED: the metadata flag for `iss` is bound to its JSON name — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/ProviderMetadata.java` (lines 110-111)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ProviderMetadata.java:110 binds authorization_response_iss_parameter_supported with @JsonAttribute
 - OBSERVED: discovery strips a trailing slash on both sides — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/DiscoveryResolver.java` § `validateIssuer` (line 245)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DiscoveryResolver.java:245 strips the trailing slash on both sides
 - OBSERVED: the callback handler checks `state` and throws for `error` — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackHandler.java` § `handle` (lines 64-90)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CallbackHandler.java:64-90: state check 78-81, error refusal 82-86
 - HYPOTHESIS: no other code compares the document issuer with the configured one for these operations — confirm/refute with a content search for `getIssuer()` at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/` (verify-at-outline)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: getIssuer() search: only DiscoveryResolver.java:244-245 compares the document issuer; CachingDiscoveryResolver and AuthorizationRequestBuilder only log it
 - HYPOTHESIS: many tests of the client, the session module and the BFF extension use a second issuer and need a fixture change — confirm/refute at `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlowTest.java` § `config` and with their builds (verify-at-outline)
 - HYPOTHESIS: the probe results of the report for SB-1, SB-3, CF-8 and CF-15 hold; the probes were not repeated — confirm/refute with the tests written first (verify-at-outline)
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Probes need tests run; reading agrees: FlowContext holds no issuer and no operation compares the handed document's issuer with the configuration
 - Verify-first clause (part A): write the failing test of deliverables 1 to 3 first and run it at the base; if one already passes, drop that part and say so.
 - OBSERVED: the PKCE and code-injection tests assert difference and alphabet, no length — read at `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/PkceChallengeTest.java` (lines 57-82) and `CodeInjectionTest.java` (lines 58-69)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: PkceChallengeTest.java:57-82 asserts alphabet and difference, CodeInjectionTest.java:58-69 difference only; no length assertion
 - OBSERVED: the duplicate cases use plain names only — read at `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/CallbackParametersTest.java` (lines 72-100)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CallbackParametersTest.java:90-100 duplicates plain state and code; no encoded name in the client tests
 - OBSERVED: the comment on the missing `SSLContext` seam stands — read at `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/WiredFlowHttpsTest.java` (lines 64-65)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WiredFlowHttpsTest.java:64-65 still says there is no client-side SSLContext injection seam
 - OBSERVED: `awaitParked` accepts any waiting thread and `awaitJoined` checks the frame — read at `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/discovery/CachingDiscoveryResolverSupport.java` (lines 90-126)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CachingDiscoveryResolverSupport.java:91-99 awaitParked accepts any WAITING thread; awaitJoined (105-126) checks the join frame
 - OBSERVED: the three support methods have no caller outside their definition — read at `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/WiredFlowTestSupport.java` (lines 170-197) by search
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WiredFlowTestSupport.java:170, 190, 197 (dpopAuthorizationCodeFlow, refreshFlow, stepUpHandler) have no caller
 - HYPOTHESIS: the report's counts of 31 private `config()` methods and 13 key pair places still hold, and three test classes write the default URL; not recounted — confirm/refute with a content search at `token-sheriff-client/src/test/java/` (verify-at-outline)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Search counts 31 no-arg private config() and 13 RSA key pair sites; default URL written in three classes (FlowOptions:175, BuilderParameters:164, BuilderTest:394)
 - HYPOTHESIS: the mutants of TF-4 and TF-8 leave the suite green; they were not rerun — confirm/refute by applying each locally and never committing it (verify-at-outline)
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Mutation run needed; by reading the client tests assert no length and send no encoded name
 - Verify-first clause (part B): for each new assertion, show once that it fails with the defect it names; drop an assertion that cannot.
 - OBSERVED: the request builder checks no `openid` scope — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationRequestBuilder.java` § `assemble` (lines 270-294)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AuthorizationRequestBuilder.java:270-294 assemble has no openid check
 - OBSERVED: a missing token endpoint and a missing ID token are `IllegalStateException` — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java` § `exchange` (lines 451, 478), `ClientCredentialsFlow.java` (line 127), `RefreshFlow.java` (line 361)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IllegalStateException at AuthorizationCodeFlow.java:451-452 and 478-479, ClientCredentialsFlow.java:127-128, RefreshFlow.java:360-361
 - OBSERVED: both redirect records keep the generated `toString()` — read at `AuthorizationCodeFlow.java` § `AuthorizationRedirect` (line 501) and `StepUpHandler.java` § `StepUpRequest` (line 279)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AuthorizationRedirect (AuthorizationCodeFlow.java:501) and StepUpRequest (StepUpHandler.java:279) override no toString
 - OBSERVED: the refused address and the `state` mismatch log at DEBUG — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java` § `applyHostEgressPolicy` (lines 368-376) and `flow/CallbackHandler.java` (lines 78-81)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BackChannelHttp.java:373 and CallbackHandler.java:78-81 log at DEBUG
 - OBSERVED: the nonce and `at_hash` refusals throw without a record — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/IdTokenValidationBridge.java` (lines 138-139, 184)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IdTokenValidationBridge.java:138-139 and 184 throw without a log record
 - OBSERVED: the pending-login store writes its saturation warning at most once a minute — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/pending/InMemoryPendingAuthorizationStore.java` § `refuse` (lines 266-278)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: InMemoryPendingAuthorizationStore.java:266-279 refuse; WARN_INTERVAL is one minute (line 98)
 - OBSERVED: the highest used WARN number of the client is 120 — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/ClientLogMessages.java` § `WARN`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientLogMessages.java:312 has identifier 120, the highest WARN; doc/LogMessages.adoc:221 says 100-120
 - OBSERVED: the BFF catches `TokenSheriffException` and `IllegalStateException` together on the callback — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpoints.java` (line 475)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffEndpoints.java:475 catches TokenSheriffException, IllegalStateException and IllegalArgumentException together
 - HYPOTHESIS: tests and examples start logins without `openid` — confirm/refute with the build of the client, session, Quarkus and integration-test modules (verify-at-outline)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SessionStepUpGuardsTest.java:57-63 sets no scope and line 272 starts a real step-up request; client, BFF and IT login starts seen use openid
 - Verify-first clause (part C): write the failing test of each deliverable first; if one already passes, drop that part and say so.
 - OBSERVED: the token and PAR clients take their size bound from a default `ParserConfig` — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java` § constructor (lines 120-124) and `ParClient.java` § constructor (lines 75-83)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenEndpointClient.java:120 and ParClient.java:75-83 build a default ParserConfig
 - OBSERVED: the defaults are 8 KiB per payload and 4 KiB per string — read at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/ParserConfig.java` (lines 92, 103, 252)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ParserConfig.java:92 payload 8 KiB, line 103 string 4 KiB, line 252 limitStringBuffer
 - OBSERVED: the token, PAR and userinfo parse paths put the sanitised parser message into the exception and attach the cause — read at `TokenEndpointClient.java` § `parse` (lines 655-660), `ParClient.java` § `parse` (lines 201-210), `token/UserInfoClient.java` (lines 276-278)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenEndpointClient.java:655-661, ParClient.java:201-210, UserInfoClient.java:276-278 quote the sanitised message and attach the cause
 - OBSERVED: only an unchecked parser failure is wrapped in a fixed text — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/OAuthErrorReader.java` § `deserialize` (lines 283-297)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: OAuthErrorReader.java:283-297 wraps only a RuntimeException in the fixed text
 - OBSERVED: the discovery parse has a size bound and no depth bound — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/DiscoveryResolver.java` § `parse` (lines 207-237)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DiscoveryResolver.java:207-237 checks size (212) and no nesting depth
 - OBSERVED: discovery refuses a missing or different issuer and a missing token endpoint — read at the same file § `validateIssuer` (lines 239-253) and § `validateTokenEndpoint` (lines 306-311)
 - OBSERVED: the depth scan of the token parser is a private method — read at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/NonValidatingJwtParser.java` § `enforceStructuralBounds` (lines 688-754)
 - OBSERVED: the nonce retry does not look at status or error code beyond two exclusions — read at `TokenEndpointClient.java` § `requestToken` (lines 278-293)
@@ -497,7 +559,7 @@ the pull request names every finding id.
 ## Hand-Off Command
 
 ```text
-/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-01-client-login-flow.md effort=high
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-01-client-login-flow.md
 ```
 
 ## Write-Boundary

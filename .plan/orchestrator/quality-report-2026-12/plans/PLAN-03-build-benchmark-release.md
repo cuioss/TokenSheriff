@@ -422,6 +422,35 @@ the pull request names every finding id.
 - Part H: The shared workflows live in `cuioss-organization` and are not changed from here. Repository settings are the
   operator's.
 
+## Re-Grounding Notes
+
+The claims of this spec were read again at `a0e00357` (2026-12-27), after the 22 commits that landed since it was
+written at `04ecda64`. The verdict under each claim says what was found. The notes below correct the deliverables;
+where a note and a deliverable differ, the note counts.
+
+- No deliverable is done on `main`.
+- Refuted, deliverable 10, mostly done by #1085 (`d88fdc63`): the benchmark job has `contents: read` and no App token;
+  a separate job `deploy` takes the artifact and creates a token that may only write the contents of
+  `cuioss.github.io`. Left of deliverable 10: the trigger is still a closed pull request (`benchmark.yml` lines 4 to
+  6), not a push to `main`, and its Done-when.
+- Deliverable 9 is not done: `continue-on-error` (`benchmark.yml` line 74), `github.ref` in the concurrency group
+  (line 17) and the single `git push` (line 201) remain. #1085 added a guard against older results for a re-run only,
+  and the push now sits in the job `deploy`.
+- Refuted, deliverable 23: `doc/validation/requirements.adoc` has 51 dotted ids in the short form, not 49; #1073 added
+  VALIDATION-8.8 and 8.9. Declare all dotted ids that exist when the work starts. The directory links are five, not
+  four (client README lines 269 and 270, client doc README line 13, session doc README line 13, README of the Quarkus
+  parent line 318).
+- Refuted, deliverable 30: `maven.yml` passes five secrets (lines 23 to 28), not six, for every trigger. Six is the
+  number `release.yml` passes (lines 21 to 26).
+- Deliverable 17: `HistoricalDataManager` (lines 75 to 77) cuts `local-run` to `local-ru`, and the dash then makes the
+  commit read back as `ru`.
+- Deliverable 6: `ReportDataGenerator` (lines 157 and 158) says that the trend analysis reads the archived numbers;
+  `TrendDataProcessor` (lines 265 to 271) does not.
+- Deliverables 21, 23 and 25 add or change tests in `token-sheriff-validation`, which is Java 21 again (#1083): no
+  unnamed variable `_`, no newer API there.
+- Part F: the note about PLAN-22 of `client-framework-aspects` is history; the `typ` check landed with #1069 and its
+  follow-ups up to #1087.
+
 ## Claim Labels
 
 - OBSERVED: the converter matches `Requests/sec`, latency and percentiles only; no pattern for failure lines — read at
@@ -670,6 +699,10 @@ the pull request names every finding id.
 - OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus-deployment/pom.xml`
 - OBSERVED: `README.md`
 - HYPOTHESIS: `SECURITY.md` (new file in the root)
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus-deployment/src/main/java/de/cuioss/sheriff/token/client/quarkus/deployment/package-info.java` (deliverable 31: line 20 says "wired-but-empty skeleton (Plan 05)")
+- HYPOTHESIS: `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/commons/` (deliverable 25: the converters to fuzz are in `commons/transport`)
+- HYPOTHESIS: `.github/workflows/integration-tests.yml` (deliverable 30: passes the App secrets, lines 47 to 49; changes only if the operator agrees)
+- HYPOTHESIS: `.github/workflows/e2e-tests.yml` (deliverable 30: passes the App secrets, lines 40 to 42; changes only if the operator agrees)
 
 ## Dependencies and Sequencing
 
@@ -703,7 +736,7 @@ the pull request names every finding id.
 ## Hand-Off Command
 
 ```text
-/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-03-build-benchmark-release.md effort=high
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-03-build-benchmark-release.md
 ```
 
 ## Write-Boundary

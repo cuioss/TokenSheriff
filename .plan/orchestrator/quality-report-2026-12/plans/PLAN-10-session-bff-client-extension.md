@@ -787,7 +787,7 @@ the pull request names every finding id.
 ## Hand-Off Command
 
 ```text
-/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-10-session-bff-client-extension.md effort=high
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-10-session-bff-client-extension.md
 ```
 
 ## Write-Boundary

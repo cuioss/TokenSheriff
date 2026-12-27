@@ -55,12 +55,9 @@ claims did not hold.
 
 ## Queue annotations
 
-- **All 26 plans have shipped** (`landings/`). The queue is empty; the one Open Defect is a stale sentence. PLAN-26, the last one, landed on
+- **All 26 plans have shipped** (`landings/`). The queue is empty; no Open Defect is left. PLAN-26, the last one, landed on
   2026-12-27 as #1087 (`2a1c4868`); see `landings/PLAN-26.md`. The former notes: `history.md:2247-2256`.
-- **The epic is ready to close; the close waits for the operator's word.** Then, in this order:
-  1. append `handoff/closing-record.md` to `history.md`, close and archive the epic, send `handoff/quality-report-2026-12.md` to that epic's inbox, land the ledger;
-  2. the operator cuts 0.9.11 (`cui-http` 3.4 is in, #1088); check the class version of the released validation artifact (65);
-  3. send `handoff/api-sheriff.md`, `handoff/audit-notary.md` and `handoff/nifi-extensions.md` with the release number.
+- **The epic closes on the operator's word of 2026-12-27.** What follows it is in the closing record at the end of `history.md`.
 - **Operator's rule (2026-12-26): plans of the epic `quality-report-2026-12` start only after this epic is closed.**
 
 ## Decisions
@@ -526,6 +523,9 @@ claims did not hold.
   old watches stay armed (92 to 96). **Left for the operator (confidence 70):** whether the stale README sentence is corrected before 0.9.11.
   The refused `;` in a provider's URL path is accepted (93): it fails closed, and the hand-off notes have it.
 - 2026-12-27 — **The close is prepared:** `handoff/closing-record.md`. The Vision's first criterion, "released", is open at the close by the operator's order of 2026-12-26.
+- 2026-12-27 — **The operator orders the close ("yes. But ensure first, there are no open issues").** Checked: queue, inbox, 200 review threads of the epic's pull requests (0 unresolved),
+  runs on `main`, alerts, Sonar, issues. The README sentence and four version names were corrected by the orchestrator itself in #1091 (`11b6a0e1`), documents and comments only.
+- 2026-12-27 — **Every other open item moves to `quality-report-2026-12` (operator):** ten items, in `handoff/quality-report-2026-12.md`.
 
 ## Consumer hand-off notes
 
@@ -747,15 +747,11 @@ with superseded advice left out;** this section keeps the details and the source
 
 ## Open Defects
 
-- **The README of the validation module says it does not run on Java 21** (minor; `token-sheriff-validation/README.adoc:45-47`: "Until the build manages `cui-http` 3.4 or later …").
-  False since #1088. It ships with 0.9.11 unless it is corrected first. Four further places name `cui-http` 3.2: `doc/commons/specification/transport.adoc:249`,
-  `doc/validation/threat-model.adoc:232`, `ClientConfiguration.java:198`, `BackChannelHttp.java:140`. Left for the operator: before the release, or with
-  PLAN-04 of `quality-report-2026-12`, which reads that README.
-  [keep: open_item — the operator chooses when]
+None.
 
 > ↪ Archived to history.md § "Java 25 bytecode and NiFi (Open Defect, accepted 2026-12-27 by the operator)" — solved on the same day by #1083
 
-Closed, with their accounts: the injected `JsonWebToken` and `Principal`, by PLAN-26 (`history.md:2935-2945`); the rest of SA-1, by PLAN-25
+Closed, with their accounts: the README of the validation module, by #1091 (`11b6a0e1`); the injected `JsonWebToken` and `Principal`, by PLAN-26 (`history.md:2935-2945`); the rest of SA-1, by PLAN-25
 (`history.md:2069-2075`); SA-1 itself, by PLAN-22 to PLAN-24, and every finding PLAN-21 carried (`history.md:2076-2096`).
 
 ## Watches

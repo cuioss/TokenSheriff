@@ -3051,3 +3051,89 @@ Settled by #1088 (`069aa14c`, merged on 2026-12-27), verified on the same day:
   appears.
   [keep: open_item — parked items with their own revisit trigger]
   [decided: handle-open 2026-12-24, confidence 95: stays parked; see Decisions 2026-12-24 (handle-open)]
+
+## Epic closed on 2026-12-28
+
+**Pursued:** the Vision in `epic.md`: Token Sheriff supplies the session layer and the backend-for-frontend, so that no consumer builds a protocol or session rule itself.
+
+The state before the close, as `resume-summary` rendered it:
+
+~~~markdown
+**Resume anchor**: CLOSING on the operator's word of 2026-12-27. All 26 plans have shipped, the queue is empty, no Open Defect is left; ten other open items go to quality-report-2026-12. AFTER THE CLOSE: the operator cuts 0.9.11 (latest tag 0.9.10); check the class version of the released validation artifact (65); then send the three consumer notes in handoff/ with the release number.
+**Phase**: orchestrating
+**Plan profile**: default
+**Inbox (derived)**: 0 queued, 169 archived
+**Archived**: 26 rows in queue/archive/, 26 files in plans/archive/ and 12 charters in workstreams/archive/
+**Queue** (staged, in order):
+- (empty)
+
+| # | Plan | Workstream | Status | Surface (expected) | Lane |
+|---|------|------------|--------|--------------------|------|
+| — | (empty) | — | — | — | — |
+~~~
+
+### Outcome: 26 plans shipped, none closed unshipped, none parked
+
+| Part | Plans | Pull requests |
+|---|---|---|
+| Decision (ADR-0033), documents and requirement ids | 01, 12, 13, 14, 15 | #983, #952, #956, #975, #954 |
+| A: engine seams (CLIENT-34 to CLIENT-39) | 02, 03, 04, 11 | #986, #995, #997, #987 |
+| Seams for API Sheriff | 16, 17, 18, 19 | #977, #978, #980, #982 |
+| B: `token-sheriff-session` (SESSION-1 to SESSION-10) | 05, 06, 07, 20 | #998, #1009, #1022, #1030 |
+| C: `token-sheriff-bff-quarkus` (BFF-1 to BFF-12) | 08, 09, 10 | #1033, #1040, #1042 |
+| Open findings | 21 | #1045, #1053, #1055 |
+| ID token taken as access token (SA-1) and leftovers | 22, 23, 24, 25, 26 | #1069, #1073, #1074, #1078, #1087 |
+
+Per plan, from `queue/archive/`:
+
+| Plan | Slug | Status | PR | Analysis |
+|---|---|---|---|---|
+| PLAN-01 | adr-session-and-bff-modules | shipped | 983 | `landings/PLAN-01.md` |
+| PLAN-02 | step-up-binding-and-backchannel-selector | shipped | 986 | `landings/PLAN-02.md` |
+| PLAN-03 | pending-authorization-store | shipped | 995 | `landings/PLAN-03.md` |
+| PLAN-04 | refresh-disposition-and-logout-step | shipped | 997 | `landings/PLAN-04.md` |
+| PLAN-05 | session-module-core | shipped | 998 | `landings/PLAN-05.md` |
+| PLAN-06 | session-lifecycle-and-termination | shipped | 1009 | `landings/PLAN-06.md` |
+| PLAN-07 | session-step-up-and-binding-seam | shipped | #1022 | `landings/PLAN-07.md` |
+| PLAN-08 | bff-extension-core | shipped | 1033 | `landings/PLAN-08.md` |
+| PLAN-09 | bff-csrf-identity-and-hooks | shipped | 1040 | `landings/PLAN-09.md` |
+| PLAN-10 | bff-integration-native-and-docs | shipped | #1042 | `landings/PLAN-10.md` |
+| PLAN-11 | resource-indicators | shipped | 987 | `landings/PLAN-11.md` |
+| PLAN-12 | documentation-review-consolidation-and-adrs | shipped | 952 | `landings/PLAN-12.md` |
+| PLAN-13 | renumber-commons-and-validation-requirements | shipped | 956 | `landings/PLAN-13.md` |
+| PLAN-14 | renumber-client-requirements | shipped | 975 | `landings/PLAN-14.md` |
+| PLAN-15 | plan-12-residual-fixes | shipped | 954 | `landings/PLAN-15.md` |
+| PLAN-16 | module-residuals | shipped | 977 | `landings/PLAN-16.md` |
+| PLAN-17 | jwks-rotation-publish-rule-and-readiness | shipped | 978 | `landings/PLAN-17.md` |
+| PLAN-18 | challenge-parser-and-key-material-seams | shipped | #980 | `landings/PLAN-18.md` |
+| PLAN-19 | sanitiser-hardening-and-json-escaping | shipped | 982 | `landings/PLAN-19.md` |
+| PLAN-20 | session-and-script-cleanup | shipped | #1030 | `landings/PLAN-20.md` |
+| PLAN-21 | open-findings | shipped | 1045,1053,1055 | `landings/PLAN-21.md` |
+| PLAN-22 | token-kind-refusal | shipped | 1069 | `landings/PLAN-22.md` |
+| PLAN-23 | token-kind-audience | shipped | 1073 | `landings/PLAN-23.md` |
+| PLAN-24 | bff-token-kind-default | shipped | 1074 | `landings/PLAN-24.md` |
+| PLAN-25 | token-kind-leftovers | shipped | 1078 | `landings/PLAN-25.md` |
+| PLAN-26 | final-follow-up | shipped | 1087 | `landings/PLAN-26.md` |
+
+### The three criteria of "Done"
+
+1. **Released: open.** All parts are in `main`, not in a release. By the operator's order of 2026-12-26, 0.9.11 is cut after this epic is archived.
+2. **A hand-off note per consumer: met** as drafts in `handoff/`; they go out with the release number.
+3. **The client documents name the BFF layer as ADR-0033 decides: met** (searched on 2026-12-27).
+
+### Decision record
+
+`## Decisions` in `epic.md`, complete since the start of the epic; earlier wordings in the generations 1 to 4 in this file. ADR-0033 and ADR-0035 hold what lasts.
+
+### Carried forward as leads
+
+- **Until the release:** send the three consumer notes; check that the released validation artifact is class version 65.
+- **To `quality-report-2026-12`:** ten open items (operator, 2026-12-27), sent to its inbox; the text is in `handoff/quality-report-2026-12.md`.
+- **ADR-0031:** a merged scope set over 64 on an interface default method fails at the request, not at the deployment. Accepted by the operator.
+- **Web adapter of plan-marshall-mcp (L-2):** a possible third consumer of the BFF layer. Trigger: L-2 leaves "later".
+- **Native public client for Audit Notary's MCP gateway:** parked until its spike.
+- **Splitting the repository (ADR-0033, question 12):** check the triggers at every release and at 1.0.
+
+### Why it closes now
+
+Every staged plan has shipped, the queue and the inbox are empty, and no finding of this epic of severity medium or higher is open. What the last check found besides went to `quality-report-2026-12`. The operator starts the plans of `quality-report-2026-12` only after this close.

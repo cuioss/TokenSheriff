@@ -198,45 +198,96 @@ the pull request names every finding id.
   fix that is needed to keep the build green is named in the pull request.
 - Part D: A test class that is new or grows stays at or below 500 lines where possible.
 
+## Re-Grounding Notes
+
+The claims of this spec were read again at `a0e00357` (2026-12-27), after the 22 commits that landed since it was
+written at `04ecda64`. The verdict under each claim says what was found. The notes below correct the deliverables;
+where a note and a deliverable differ, the note counts.
+
+- No deliverable is done on `main`. Since `04ecda64` the client changed only in `PrivateKeyJwtAuth`, its key-fit test
+  and the flood test of #1086 (a log level); of the client documents only one paragraph of `requirements.adoc`.
+- Refuted, deliverables 6, 7 and 9: tests do read these documents. `RequirementIdIntegrityTest` (line 78) and
+  `DocumentedPackagePatternTest` in `token-sheriff-validation` read every `.adoc`, `.md`, `.java` and `.svg` file for
+  requirement ids, ranges, links into `requirements.adoc` and package patterns. Run the tests of that module after
+  editing a document, the diagram or the client Javadoc, not only the client build.
+- Refuted, deliverable 9: the labels are in more files than Expected Surface listed. `CallbackHandler` carries `C-7`
+  and `EndpointQuery` carries `C-4`; no document defines these labels, so they belong to the labels to remove.
+  `TokenLifecycleManager` (line 1683) uses the wording that the deliverable corrects in `StoredToken`. The three files
+  are now in Expected Surface.
+- Deliverable 1: leg (a) of `RefreshPathCoverageGuardTest` resolves includes against top-level types only (lines 92 to
+  96 and 127 to 129). An include for `RefreshDisposition.WriteOutcome` fails it until the guard accepts nested types.
+- Deliverable 3: the constructor bound to a family is package-private in the `lifecycle` package, so the case with
+  many sessions cannot live in `RefreshConcurrencyTest` (package `token`). Put it in a test of the `lifecycle`
+  package.
+- Deliverable 7: the copy of the disposition table in `doc/client/requirements.adoc` (lines 1219 to 1235) is the text
+  of CLIENT-38 ("MUST hold exactly these rows"). Keep that copy and replace the one in `token-handling.adoc` (from
+  line 244) by a link, so that no rule changes.
+- Claim on RFC 9700 (deliverable 9): the repository cites section 4.14 in `requirements.adoc` (line 612) and 4.14.2 in
+  ADR-0010 and `TokenLifecycleManager`, while `RefreshTokenFamily` (line 61) says 4.13. Check the section in the RFC
+  itself before changing it.
+
 ## Claim Labels
 
 - OBSERVED: the gate names fifteen classes and not these four — read at `token-sheriff-client/pom.xml` (lines 354-389)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-sheriff-client/pom.xml:364-378 lists 15 includes; TokenLifecycleManager, StoredToken, RevocationClient and RefreshDisposition.WriteOutcome are not among them
 - OBSERVED: the guard judges top-level classes and the first word of a name per guarded package — read at
   `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/boundary/RefreshPathCoverageGuardTest.java` (lines 88-183)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshPathCoverageGuardTest.java:154-174,300-305: top-level types only; first camel word, matched against all guarded packages (packages and words are pooled)
 - OBSERVED: the seven comparisons are exact — read at, under `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/`,
   `flow/CallbackHandler.java` (96), `token/IdTokenValidationBridge.java` (256), `token/SubBindingValidator.java` (65),
   `lifecycle/StoredToken.java` (222), `flow/RefreshResultVerifier.java` (169), `flow/StepUpResultVerifier.java` (438) and
   `flow/TokenEndpointClient.java` (391)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Exact at CallbackHandler:96, IdTokenValidationBridge:256, SubBindingValidator:65, StoredToken:222, RefreshResultVerifier:169, StepUpResultVerifier:438, TokenEndpointClient:391
 - OBSERVED: the redirect test expects any `RuntimeException` — read at
   `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/logout/PostLogoutRedirectAttackDatabaseTest.java` (73-81)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: PostLogoutRedirectAttackDatabaseTest.java:79 is assertThrows(RuntimeException.class, () -> validator.validate(attackPayload))
 - HYPOTHESIS: the four classes meet the gate's floors without new tests — confirm/refute at `token-sheriff-client/pom.xml`
   with the coverage run (verify-at-outline)
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: pom.xml:380-390 sets BRANCH 0.80 and INSTRUCTION 0.90; whether the four classes meet them needs a coverage run
 - HYPOTHESIS: the gaps of TL-6, TL-7, TL-8, TL-11 and TL-14 are as the report's mutants showed — confirm by the same mutant
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs mutants. Static: RefreshTestSupport.java:147 records the token only; RefreshLifecycleSpecIT.java:152-163 asserts no failure count; no client test changed for these gaps
 - HYPOTHESIS: the manager has a way to set a small family bound in a test — confirm/refute at
   `TokenLifecycleManagerFamilyEvictionTest` (verify-at-outline)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Package-private constructor with maxTrackedFamilies at TokenLifecycleManager.java:349; TokenLifecycleManagerFamilyEvictionTest.java:47 passes SMALL_CAP
 - Verify-first clause (part A): the earlier plans change classes named here; re-read each target before writing its test.
 - OBSERVED: the threat model says `TokenDispatcher` asserts the client authentication method and two dispatchers emit tampered claims — read at `doc/client/threat-model.adoc` (lines 522, 532)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/client/threat-model.adoc:522 says TokenDispatcher asserts the client-auth method; :532 says TokenDispatcher and UserInfoDispatcher emit tampered claims
 - OBSERVED: only two integration test classes use `TestProviders`, both outside the client, and none calls `verifyResult` — read by search under `token-sheriff-quarkus-parent/` for `*IT.java`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Only BearerAuthSpecIT (bearer) and TokenValidationSpecIT (token) among *IT.java name TestProviders; no *IT.java calls verifyResult
 - OBSERVED: the part numbers stand — read at `doc/client/architecture.adoc` (line 330) and `doc/client/references.adoc` (line 162)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: 'future work beyond Plans 01-06' at doc/client/architecture.adoc:330 and doc/client/references.adoc:162
 - OBSERVED: the diagram groups end at `CLIENT-20..25` beside `CLIENT-28` — read at `doc/resources/diagrams/client-test-layers.svg`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: client-test-layers.svg:65-74 shows CLIENT-28, CLIENT-1..11,14, CLIENT-12..13 and CLIENT-20..25; requirements.adoc defines ids up to CLIENT-39
 - OBSERVED: the refresh sentences of CF-20 stand — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFailureClassification.java` (lines 27-68), `RedeemedRefreshFailure.java` (lines 36-48), `RefreshRedemption.java` (lines 33-44), `RefreshFlow.java` (lines 89, 373, 429), `RedeemedResponseException.java` (lines 28-29)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshFailureClassification:29-37,61; RedeemedRefreshFailure:44; RefreshRedemption:34; RefreshFlow:89,373-375,429 (says four, lists five); RedeemedResponseException:29
 - HYPOTHESIS: the line numbers above and the rows of the two documents have moved by the time the earlier plans have landed — confirm/refute by symbol and row id at the start (verify-at-outline)
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The earlier plans have not landed; test-strategy.adoc, threat-model.adoc and the refresh classes are unchanged since 04ecda64, so nothing has moved yet
 - HYPOTHESIS: no test or script reads the text of these documents — confirm/refute with a content search for the file names (verify-at-outline)
+  - verdict: contradicted | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes: run the validation module tests after document edits. Read: RequirementIdIntegrityTest.java:78 scans .adoc, .md, .java, .svg
 - Verify-first clause (part B): for each corrected test claim, open the named test and read what it asserts before writing the row.
 - OBSERVED: the `CLIENT-5` citations for reuse — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java` (lines 173, 638)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CLIENT-5 cited for reuse at TokenLifecycleManager.java:173 and :638; also RefreshAdversarialTest.java:52
 - OBSERVED: the `jti` promise — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/dpop/DpopProofGenerator.java` (lines 73-76)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofGenerator.java:73-76 promises it never emits two proofs with one jti; MAX_TRACKED_JTIS = 10_000 at :96 bounds the memory
 - OBSERVED: the labels are in the main files listed under Expected Surface — read across
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/`
+  - verdict: contradicted | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped: both files and TokenLifecycleManager added to Expected Surface, labels C-7 and C-4 named in Re-Grounding Notes. Read: CallbackHandler.java:35, EndpointQuery.java:20
 - HYPOTHESIS: section 4.14.2 is the right one for reuse detection — confirm/refute at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/RefreshTokenFamily.java` (line 61) (verify-at-outline)
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshTokenFamily.java:61 says 4.13; repo cites 4.14 (requirements.adoc:612) and 4.14.2 (ADR-0010:35, TokenLifecycleManager:1446); the RFC text itself is external
 - Verify-first clause (part C): search again at the start; the earlier plans move lines and may add or remove labels.
 - OBSERVED: no client credentials test compares the `scope` value or passes a constraint — read at `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/ClientCredentialsFlowTest.java` and `ResourceIndicatorWireFormatTest.java` (lines 529-541), and a search for `new ClientCredentialsFlow(`
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientCredentialsFlowTest.java:92 passes no constraint; ResourceIndicatorWireFormatTest.java:265-538 builds it without one and compares only the parameter names at :538
 - OBSERVED: the hardening and challenge sweep files have not changed since the reviewed revision — read with `git diff --stat ea244474 04ecda64` over those files
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git diff --stat ea244474 a0e00357 over hardening/ and the three flow sweep test files prints nothing
 - OBSERVED: the server error and invalid JSON cases of discovery assert the type only — read at `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/discovery/DiscoveryAdversarialTest.java` (lines 87-103)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DiscoveryAdversarialTest.java:87-103: shouldRejectServerError and shouldRejectInvalidJson assert TransportException only
 - HYPOTHESIS: the mutants of the report leave the suite green and its TF-13 and TF-14 cases read as it says; they were not rerun — confirm/refute by applying each mutant locally and never committing it (verify-at-outline)
+  - verdict: unverifiable | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs local mutants; reading shows FetchPathAttackDatabaseTest.java:95 and RetrievalParsingAttackDatabaseTest.java:116 assert the exception type only
 - HYPOTHESIS: no JSON attack set exists for the userinfo answer — confirm/refute with a content search at `token-sheriff-client/src/test/java/` (verify-at-outline)
+  - verdict: corroborated | checked_at: a0e00357 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RetrievalParsingAttackDatabaseTest.java:66-85 serves raw corpora, not JSON; UserInfoClientTest uses no attack corpus on the body; TokenResponseAdversarialTest covers the token endpoint only
 - Verify-first clause (part D): for each new assertion, show once that it fails with the defect it names; drop an assertion that cannot.
 
 ## Expected Surface
@@ -319,6 +370,8 @@ the pull request names every finding id.
 - OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/config/ClientConfigurationTest.java`
 - OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/config/EndpointSchemePolicyTest.java`
 - OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/hardening/`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackHandler.java` (deliverable 9: label `C-7`, line 35)
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/EndpointQuery.java` (deliverable 9: label `C-4`, line 20)
 
 ## Dependencies and Sequencing
 
@@ -351,7 +404,7 @@ the pull request names every finding id.
 ## Hand-Off Command
 
 ```text
-/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-09-client-tests-documents-javadoc.md effort=high
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-09-client-tests-documents-javadoc.md
 ```
 
 ## Write-Boundary
