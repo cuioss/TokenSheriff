@@ -22,7 +22,7 @@ image::../resources/diagrams/validation-pipeline.svg["The ordered validation pip
 
 0. **TokenStringValidator** - Pre-pipeline validation (null/blank checks, size limits)
 1. **NonValidatingJwtParser** - Decodes token structure without cryptographic validation
-2. **TokenHeaderValidator** - Validates algorithm, key ID, embedded JWK protection and the token type: a `typ` of `logout+jwt` or `dpop+jwt`, and for an ID token of `at+jwt`, is refused as the type of another kind of token, and an access token is also held to the optional expected token type per RFC 9068 (xref:requirements.adoc#VALIDATION-8.6[VALIDATION-8.6])
+2. **TokenHeaderValidator** - Validates algorithm, key ID, embedded JWK protection and the token type: a `typ` of `logout+jwt`, `dpop+jwt`, `secevent+jwt` or `token-introspection+jwt`, and for an ID token of `at+jwt`, is refused as the type of another kind of token, and an access token is also held to the optional expected token type per RFC 9068 (xref:requirements.adoc#VALIDATION-8.6[VALIDATION-8.6]). A logout token without such a `typ` is refused after the signature check, by its `events` claim (`LogoutEventValidator`)
 3. **TokenSignatureValidator** - Verifies cryptographic signature using JWKS
 4. **TokenBuilder** - Creates typed token content objects
 5. **TokenClaimValidator** - Validates claims (expiration, issuer, etc.), the claims an issuer requires of an access token (xref:requirements.adoc#VALIDATION-8.9[VALIDATION-8.9]) and the audience, against the audience values the issuer expects of that kind of token (xref:requirements.adoc#VALIDATION-8.8[VALIDATION-8.8])

@@ -41,9 +41,10 @@ import java.util.Set;
  *   <li>Algorithm (alg) - against configured SignatureAlgorithmPreferences</li>
  *   <li>Issuer (iss) - against configured expected issuer</li>
  *   <li>Absence of embedded JWK - to prevent CVE-2018-0114 attacks</li>
- *   <li>Token type (typ) - {@code logout+jwt} and {@code dpop+jwt}, and for a token that is not an access
- *       token also {@code at+jwt}, are always refused as the type of another kind of token; an access token
- *       is also held to the issuer's expected token type, when one is configured (RFC 9068)</li>
+ *   <li>Token type (typ) - {@code logout+jwt}, {@code dpop+jwt}, {@code secevent+jwt} and
+ *       {@code token-introspection+jwt}, and for a token that is not an access token also {@code at+jwt},
+ *       are always refused as the type of another kind of token; an access token is also held to the
+ *       issuer's expected token type, when one is configured (RFC 9068)</li>
  * </ul>
  * <p>
  * The validator logs appropriate warning messages for validation failures.
@@ -67,6 +68,12 @@ public class TokenHeaderValidator {
 
     /** The type of a DPoP proof (RFC 9449, section 4.2), in its short form. */
     private static final String DPOP_PROOF_TYPE = "dpop+jwt";
+
+    /** The type of a security event token (RFC 8417, section 2.3), in its short form. */
+    private static final String SECURITY_EVENT_TOKEN_TYPE = "secevent+jwt";
+
+    /** The type of a token introspection response as a JWT (RFC 9701, section 5), in its short form. */
+    private static final String INTROSPECTION_RESPONSE_TYPE = "token-introspection+jwt";
 
     /** The type of a JWT access token (RFC 9068, section 2.1), in its short form. */
     private static final String ACCESS_TOKEN_TYPE = "at+jwt";
@@ -115,8 +122,9 @@ public class TokenHeaderValidator {
      * </ul>
      * <p>
      * The kind of the request decides the token type check. A {@code typ} that names another kind of token is
-     * refused, whether or not the issuer configures an expected token type: {@code logout+jwt} and
-     * {@code dpop+jwt} for an {@link AccessTokenRequest}, these two and {@code at+jwt} for any other request. The
+     * refused, whether or not the issuer configures an expected token type: {@code logout+jwt},
+     * {@code dpop+jwt}, {@code secevent+jwt} and {@code token-introspection+jwt} for an
+     * {@link AccessTokenRequest}, these four and {@code at+jwt} for any other request. The
      * issuer's expected token type applies to an {@link AccessTokenRequest} only. Both comparisons ignore case
      * and the prefix {@code application/}; the refusal of another kind also ignores surrounding blanks and a
      * media type parameter. An absent {@code typ} and any other value pass the first check. Of an encrypted
@@ -343,13 +351,29 @@ public class TokenHeaderValidator {
     }
 
     /**
+     * Says whether a token type is one this validator refuses for every access token, as the type of another
+     * kind of token. An issuer that expected such a type of its access tokens would accept none: the type is
+     * refused before it is compared with the expected one.
+     *
+     * @param type a token type, as a {@code typ} header or the issuer's expected token type names it
+     * @return whether an access token of that type is refused, in any spelling {@link #mediaType(String)}
+     *         reads as that type
+     */
+    public static boolean isRefusedOfAccessTokens(String type) {
+        return ExpectedKind.ACCESS_TOKEN.foreignTypes.contains(mediaType(type));
+    }
+
+    /**
      * The kind of token a request asks for, with the token types that name another kind.
      */
     private enum ExpectedKind {
 
-        ACCESS_TOKEN("access token", Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE)),
-        ID_TOKEN("ID token", Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE, ACCESS_TOKEN_TYPE)),
-        REFRESH_TOKEN("refresh token", Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE, ACCESS_TOKEN_TYPE));
+        ACCESS_TOKEN("access token", Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE, SECURITY_EVENT_TOKEN_TYPE,
+                INTROSPECTION_RESPONSE_TYPE)),
+        ID_TOKEN("ID token", Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE, SECURITY_EVENT_TOKEN_TYPE,
+                INTROSPECTION_RESPONSE_TYPE, ACCESS_TOKEN_TYPE)),
+        REFRESH_TOKEN("refresh token", Set.of(LOGOUT_TOKEN_TYPE, DPOP_PROOF_TYPE, SECURITY_EVENT_TOKEN_TYPE,
+                INTROSPECTION_RESPONSE_TYPE, ACCESS_TOKEN_TYPE));
 
         private final String label;
         private final Set<String> foreignTypes;

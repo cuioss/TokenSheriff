@@ -104,7 +104,7 @@ class TokenHeaderValidatorTokenKindTest {
     class ForeignType {
 
         @ParameterizedTest(name = "typ \"{0}\"")
-        @ValueSource(strings = {"logout+jwt", "dpop+jwt"})
+        @ValueSource(strings = {"logout+jwt", "dpop+jwt", "secevent+jwt", "token-introspection+jwt"})
         @DisplayName("is refused for an access token request and names the expected kind")
         void shouldRefuseForeignTypeOfAccessToken(String typ) {
             assertRefused(validator(null), typed(typ), ACCESS_TOKEN_REQUEST,
@@ -112,7 +112,7 @@ class TokenHeaderValidatorTokenKindTest {
         }
 
         @ParameterizedTest(name = "typ \"{0}\"")
-        @ValueSource(strings = {"logout+jwt", "dpop+jwt", "at+jwt"})
+        @ValueSource(strings = {"logout+jwt", "dpop+jwt", "secevent+jwt", "token-introspection+jwt", "at+jwt"})
         @DisplayName("is refused for an ID token request and names the expected kind")
         void shouldRefuseForeignTypeOfIdToken(String typ) {
             assertRefused(validator(null), typed(typ), ID_TOKEN_REQUEST,
@@ -120,7 +120,7 @@ class TokenHeaderValidatorTokenKindTest {
         }
 
         @ParameterizedTest(name = "typ \"{0}\"")
-        @ValueSource(strings = {"logout+jwt", "dpop+jwt", "at+jwt"})
+        @ValueSource(strings = {"logout+jwt", "dpop+jwt", "secevent+jwt", "token-introspection+jwt", "at+jwt"})
         @DisplayName("is refused for a refresh token request and names the expected kind")
         void shouldRefuseForeignTypeOfRefreshToken(String typ) {
             assertRefused(validator(null), typed(typ), REFRESH_TOKEN_REQUEST,
@@ -128,9 +128,9 @@ class TokenHeaderValidatorTokenKindTest {
         }
 
         @Test
-        @DisplayName("is refused before the expected token type is compared, also when that type is the foreign one")
-        void shouldRefuseForeignTypeTheIssuerExpects() {
-            assertRefused(validator(LOGOUT_JWT), typed(LOGOUT_JWT), ACCESS_TOKEN_REQUEST,
+        @DisplayName("is refused before the expected token type is compared: the refusal names the kind, not that type")
+        void shouldRefuseForeignTypeBeforeExpectedType() {
+            assertRefused(validator(AT_JWT), typed(LOGOUT_JWT), ACCESS_TOKEN_REQUEST,
                     "Token type 'logout+jwt' does not match expected type 'access token'");
         }
 

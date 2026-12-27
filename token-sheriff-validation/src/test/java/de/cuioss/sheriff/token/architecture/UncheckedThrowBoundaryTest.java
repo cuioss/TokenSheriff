@@ -171,6 +171,11 @@ class UncheckedThrowBoundaryTest {
                     CONSTRUCTION_TIME + " (called only from IssuerConfigBuilder.build)"),
             Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#validatePreBuiltLoader",
                     CONSTRUCTION_TIME + " (called only from IssuerConfigBuilder.build)"),
+            Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder#requireNoNullElement",
+                    CONSTRUCTION_TIME + " (called only from IssuerConfigBuilder.build)"),
+            Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder"
+                    + "#validateExpectedTokenType",
+                    CONSTRUCTION_TIME + " (called only from IssuerConfigBuilder.build)"),
             Map.entry("de.cuioss.sheriff.token.validation.TokenValidator#<init>", CONSTRUCTION_TIME
                     + " (the @Builder constructor's issuer-configuration argument checks)"),
             Map.entry("de.cuioss.sheriff.token.validation.TokenValidator$TokenValidatorBuilder#issuerConfigs",

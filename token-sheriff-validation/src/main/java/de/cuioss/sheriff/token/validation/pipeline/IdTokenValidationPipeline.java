@@ -19,12 +19,14 @@ import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.IssuerConfigCache;
 import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
+import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.context.IdTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.context.ValidationContext;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import de.cuioss.sheriff.token.validation.domain.token.SignatureVerifiedToken;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
+import de.cuioss.sheriff.token.validation.pipeline.validator.LogoutEventValidator;
 import de.cuioss.sheriff.token.validation.pipeline.validator.TokenClaimValidator;
 import de.cuioss.sheriff.token.validation.pipeline.validator.TokenHeaderValidator;
 import de.cuioss.sheriff.token.validation.pipeline.validator.TokenSignatureValidator;
@@ -51,9 +53,12 @@ import java.util.function.BiConsumer;
  *   <li>Validate token claims (expiration, audience, etc.)</li>
  * </ol>
  * <p>
+ * After step 5 a token whose {@code events} claim names the event of a logout token is refused
+ * ({@link LogoutEventValidator}): a logout token is no ID token, with or without a {@code typ} header.
+ * <p>
  * {@link #verifySignature(String)} runs steps 1 to 6 for a signature-only verification: the header
- * check skips the token type check, claims are mapped without building an
- * {@code IdTokenContent}, and step 7 does not run.
+ * check skips the token type check, the event of a logout token is not looked for, claims are mapped
+ * without building an {@code IdTokenContent}, and step 7 does not run.
  * <p>
  * <strong>Note:</strong> TokenStringValidator has already validated that the token
  * is non-null, non-blank, and within size limits before this pipeline is called.
@@ -81,6 +86,7 @@ public class IdTokenValidationPipeline {
     private final Map<String, TokenClaimValidator> claimValidators;
     private final Map<String, TokenHeaderValidator> headerValidators;
     private final SecurityEventCounter securityEventCounter;
+    private final LogoutEventValidator logoutEventValidator;
 
     /**
      * Creates a new IdTokenValidationPipeline.
@@ -107,6 +113,7 @@ public class IdTokenValidationPipeline {
         this.claimValidators = claimValidators;
         this.headerValidators = headerValidators;
         this.securityEventCounter = securityEventCounter;
+        this.logoutEventValidator = new LogoutEventValidator(securityEventCounter);
     }
 
     /**
@@ -130,6 +137,9 @@ public class IdTokenValidationPipeline {
                 (headerValidator, decodedJwt) -> headerValidator.validate(decodedJwt, request));
         DecodedJwt decodedJwt = verified.decodedJwt();
         IssuerConfig issuerConfig = verified.issuerConfig();
+
+        // 5.5 A verified token that carries the event of a logout token is no ID token
+        logoutEventValidator.validateNoLogoutEvent(decodedJwt, TokenType.ID_TOKEN);
 
         // 6. Build token
         TokenBuilder tokenBuilder = ValidatorLookup.getOrThrow(tokenBuilders, issuerConfig.getIssuerIdentifier(), "token builder");
@@ -160,8 +170,9 @@ public class IdTokenValidationPipeline {
      * Verifies the signature of a token and maps its claims, without reaching any claim verdict.
      * <p>
      * Runs steps 1 to 6 of {@link #validate(IdTokenRequest)} — parse (including JWE decryption),
-     * issuer extraction, issuer resolution, header, signature and claim mapping — with two
-     * differences: the header check skips the token type check, and claims are
+     * issuer extraction, issuer resolution, header, signature and claim mapping — with three
+     * differences: the header check skips the token type check, the event of a logout token is not
+     * looked for, since this entry is the one a logout token is validated through, and claims are
      * mapped without building an {@link IdTokenContent}. Step 7, claim validation, does not run, so
      * an expired token, a token for another audience or a token without {@code sub} is returned as
      * long as its signature is valid. No security event is counted for the success; a refusal

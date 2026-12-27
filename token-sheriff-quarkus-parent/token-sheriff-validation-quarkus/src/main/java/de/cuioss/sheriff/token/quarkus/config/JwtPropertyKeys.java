@@ -393,8 +393,10 @@ public final class JwtPropertyKeys {
          * </p>
          * <p>
          * With or without this setting, a "typ" that names another kind of token is rejected:
-         * {@code logout+jwt} and {@code dpop+jwt} for an access token, these two and {@code at+jwt} for
-         * an ID token.
+         * {@code logout+jwt}, {@code dpop+jwt}, {@code secevent+jwt} and {@code token-introspection+jwt}
+         * for an access token, these four and {@code at+jwt} for an ID token. A value that names one of
+         * these other kinds, or that holds a media type parameter, fails the start of an enabled issuer:
+         * no access token would pass it.
          * </p>
          * <p>
          * <strong>Security recommendation:</strong> Set to {@code "at+jwt"} if your IdP issues

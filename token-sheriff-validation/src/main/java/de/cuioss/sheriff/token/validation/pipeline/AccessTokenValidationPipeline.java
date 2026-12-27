@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.IssuerConfigCache;
 import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
+import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.cache.AccessTokenCache;
 import de.cuioss.sheriff.token.validation.cache.AccessTokenCacheConfig;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
@@ -30,6 +31,7 @@ import de.cuioss.sheriff.token.validation.metrics.MeasurementType;
 import de.cuioss.sheriff.token.validation.metrics.MetricsTicker;
 import de.cuioss.sheriff.token.validation.metrics.MetricsTickerFactory;
 import de.cuioss.sheriff.token.validation.metrics.TokenValidatorMonitor;
+import de.cuioss.sheriff.token.validation.pipeline.validator.LogoutEventValidator;
 import de.cuioss.sheriff.token.validation.pipeline.validator.TokenClaimValidator;
 import de.cuioss.sheriff.token.validation.pipeline.validator.TokenHeaderValidator;
 import de.cuioss.sheriff.token.validation.pipeline.validator.TokenSignatureValidator;
@@ -58,6 +60,7 @@ import java.util.Optional;
  *   <li>If cache miss, resolve issuer configuration (metrics: ISSUER_CONFIG_RESOLUTION)</li>
  *   <li>If cache miss, validate JWT header (metrics: HEADER_VALIDATION)</li>
  *   <li>If cache miss, validate JWT signature (metrics: SIGNATURE_VALIDATION) ← Most expensive</li>
+ *   <li>If cache miss, refuse a logout token by the event its {@code events} claim names</li>
  *   <li>If cache miss, build typed AccessTokenContent object (metrics: TOKEN_BUILDING)</li>
  *   <li>If cache miss, validate token claims (metrics: CLAIMS_VALIDATION)</li>
  *   <li>If cache miss, store in cache (metrics: CACHE_STORE)</li>
@@ -96,6 +99,7 @@ public class AccessTokenValidationPipeline {
     private final List<TokenValidationRule> customValidationRules;
     private final AccessTokenCache cache;
     private final SecurityEventCounter securityEventCounter;
+    private final LogoutEventValidator logoutEventValidator;
     private final TokenValidatorMonitor performanceMonitor;
     // System-default zone: exactly what the zone-less OffsetDateTime.now() resolves to
     private final Clock clock = Clock.systemDefaultZone();
@@ -137,6 +141,7 @@ public class AccessTokenValidationPipeline {
         this.customValidationRules = List.copyOf(customValidationRules);
         this.cache = new AccessTokenCache(cacheConfig, securityEventCounter);
         this.securityEventCounter = securityEventCounter;
+        this.logoutEventValidator = new LogoutEventValidator(securityEventCounter);
         this.performanceMonitor = performanceMonitor;
     }
 
@@ -246,6 +251,9 @@ public class AccessTokenValidationPipeline {
         } finally {
             signatureTicker.stopAndRecord();
         }
+
+        // 6.5 A verified token that carries the event of a logout token is no access token
+        logoutEventValidator.validateNoLogoutEvent(decodedJwt, TokenType.ACCESS_TOKEN);
 
         // 7. Build token (with TOKEN_BUILDING metrics)
         MetricsTicker buildingTicker = MetricsTickerFactory.createStartedTicker(MeasurementType.TOKEN_BUILDING, performanceMonitor);

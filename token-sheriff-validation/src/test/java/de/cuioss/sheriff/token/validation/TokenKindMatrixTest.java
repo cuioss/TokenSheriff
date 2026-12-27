@@ -28,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.Instant;
@@ -58,7 +59,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * A {@code typ} header that names another kind is refused as {@link EventType#TOKEN_TYPE_MISMATCH}, whether or not
  * an expected token type is configured. The expected token type applies to access tokens only. The spellings of
  * a {@code typ} are stated by {@link TokenKindSpellingTest}, and the header that is judged by
- * {@link TokenKindHeaderLayerTest}.
+ * {@link TokenKindHeaderLayerTest}. A logout token is refused without a {@code typ} as well, by the member of its
+ * {@code events} claim that OpenID Connect Back-Channel Logout 1.0, section 2.4, requires of it.
  * <p>
  * The cells marked {@link Verdict#ACCEPTED_KNOWN_LIMIT} accept a token of the other kind: a {@code typ} of
  * {@code JWT} and an absent {@code typ} name no kind, and nothing else is compared. This is the limit of the token
@@ -87,6 +89,10 @@ class TokenKindMatrixTest {
             new Cell(LOGOUT_TOKEN, NOT_SET, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
             new Cell(DPOP_PROOF, NOT_SET, CREATE_ACCESS_TOKEN, REFUSED_OTHER_KIND),
             new Cell(DPOP_PROOF, NOT_SET, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(SECURITY_EVENT_TOKEN, NOT_SET, CREATE_ACCESS_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(SECURITY_EVENT_TOKEN, NOT_SET, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(INTROSPECTION_RESPONSE, NOT_SET, CREATE_ACCESS_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(INTROSPECTION_RESPONSE, NOT_SET, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
             new Cell(ACCESS_TOKEN_AT_JWT, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, ACCEPTED),
             new Cell(ACCESS_TOKEN_AT_JWT, EXPECTS_AT_JWT, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
             new Cell(ACCESS_TOKEN_JWT, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED_NOT_EXPECTED_TYPE),
@@ -98,7 +104,11 @@ class TokenKindMatrixTest {
             new Cell(LOGOUT_TOKEN, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED_OTHER_KIND),
             new Cell(LOGOUT_TOKEN, EXPECTS_AT_JWT, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
             new Cell(DPOP_PROOF, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED_OTHER_KIND),
-            new Cell(DPOP_PROOF, EXPECTS_AT_JWT, CREATE_ID_TOKEN, REFUSED_OTHER_KIND));
+            new Cell(DPOP_PROOF, EXPECTS_AT_JWT, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(SECURITY_EVENT_TOKEN, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(SECURITY_EVENT_TOKEN, EXPECTS_AT_JWT, CREATE_ID_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(INTROSPECTION_RESPONSE, EXPECTS_AT_JWT, CREATE_ACCESS_TOKEN, REFUSED_OTHER_KIND),
+            new Cell(INTROSPECTION_RESPONSE, EXPECTS_AT_JWT, CREATE_ID_TOKEN, REFUSED_OTHER_KIND));
 
     private final List<TokenValidator> validators = new ArrayList<>();
 
@@ -168,7 +178,7 @@ class TokenKindMatrixTest {
 
     @ParameterizedTest(name = "claims of {0} without typ through {1}")
     @MethodSource("kindsAndEntries")
-    @DisplayName("The claims of every kind pass both entry points, so a refusal comes from the typ")
+    @DisplayName("The claims of every kind but the logout token pass both entry points, so a refusal comes from the typ")
     void shouldAcceptClaimsOfEveryKindWithoutTyp(Kind kind, Entry entry) {
         TokenValidator validator = validator(null);
         String subject = Generators.letterStrings(8, 16).next();
@@ -180,6 +190,19 @@ class TokenKindMatrixTest {
         assertSubject(subject, content);
     }
 
+    @ParameterizedTest(name = "claims of a logout token without typ through {0}")
+    @EnumSource(Entry.class)
+    @DisplayName("The claims of a logout token are refused without a typ too: its events claim names the kind")
+    void shouldRefuseClaimsOfLogoutTokenWithoutTyp(Entry entry) {
+        TokenValidator validator = validator(null);
+        String token = signed(LOGOUT_TOKEN.claims(Generators.letterStrings(8, 16).next()), null);
+
+        TokenValidationException refused = assertTypeMismatch(validator, () -> entry.call(validator, token));
+
+        assertEquals("Token type 'logout token (events claim)' does not match expected type '%s'"
+                .formatted(entry.expectedKind), refused.getMessage(), "The message should name the events claim");
+    }
+
     static Stream<Cell> acceptedCells() {
         return CELLS.stream().filter(cell -> !cell.verdict().refused);
     }
@@ -189,7 +212,7 @@ class TokenKindMatrixTest {
     }
 
     static Stream<Arguments> kindsAndEntries() {
-        return Stream.of(Kind.values()).flatMap(kind -> Stream.of(Entry.values())
+        return Stream.of(Kind.values()).filter(kind -> kind != LOGOUT_TOKEN).flatMap(kind -> Stream.of(Entry.values())
                 .map(entry -> Arguments.of(kind, entry)));
     }
 
@@ -201,8 +224,8 @@ class TokenKindMatrixTest {
 
     /**
      * The kinds of token of the matrix, each with the {@code typ} header and the claims it carries. Every kind is
-     * signed by the issuer and passes the claim checks of both entry points, so the cells differ in the {@code typ}
-     * alone.
+     * signed by the issuer and, but for the logout token, passes the claim checks of both entry points, so the
+     * cells differ in the {@code typ} alone.
      */
     enum Kind {
 
@@ -215,7 +238,14 @@ class TokenKindMatrixTest {
          * A token of the issuer that names the type of a DPoP proof. A proof a client made is signed with the
          * client's key and has no issuer, so it is refused before the type is judged.
          */
-        DPOP_PROOF("dpop+jwt");
+        DPOP_PROOF("dpop+jwt"),
+        /**
+         * A security event token (RFC 8417, section 2.3) that is no logout token: its {@code events} claim names
+         * another event.
+         */
+        SECURITY_EVENT_TOKEN("secevent+jwt"),
+        /** The response of a token introspection as a JWT (RFC 9701, section 5). */
+        INTROSPECTION_RESPONSE("token-introspection+jwt");
 
         final @Nullable String typ;
 
@@ -252,6 +282,13 @@ class TokenKindMatrixTest {
                     claims.put("htm", "GET");
                     claims.put("htu", "https://api.example.com/resource");
                 }
+                case SECURITY_EVENT_TOKEN -> {
+                    claims.put("jti", Generators.letterStrings(8, 16).next());
+                    claims.put("events", Map.of("https://schemas.openid.net/secevent/risc/event-type/account-disabled",
+                            Map.of("reason", "hijacking")));
+                }
+                case INTROSPECTION_RESPONSE -> claims.put("token_introspection",
+                        Map.of("active", true, "scope", "openid profile"));
                 case WITHOUT_TYP -> {
                     // the registered claims alone: nothing tells which kind this token is
                 }

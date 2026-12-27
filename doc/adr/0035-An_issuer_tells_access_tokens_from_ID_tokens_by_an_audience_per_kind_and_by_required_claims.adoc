@@ -119,7 +119,7 @@ and a provider is free to add claims. A rule built on them refuses tokens for a 
 * The audience check accepts a token when one of its `aud` values is expected. A token that carries an audience of both kinds passes at both entry points although the configured lists share no value: the build compares the lists, not the tokens. The identity provider has to keep the audience of the API out of ID tokens, and the list of access tokens must hold no id of a client that receives ID tokens.
 * `audienceValidationDisabled` with the list of one kind alone leaves the audience of the other kind unchecked. The build is logged at WARN and not refused, because the switch states that intent.
 * Required claims work in one direction only. They do not keep an access token from being accepted as an ID token.
-* Neither rule tells a logout token without a `typ` header from an ID token: both carry the client id as audience.
+* Neither rule tells a logout token without a `typ` header from an ID token: both carry the client id as audience. Since then both entry points refuse a logout token by its `events` claim (xref:../validation/requirements.adoc#VALIDATION-8.6[VALIDATION-8.6]).
 * `sharedTokenAudienceAllowed` reopens the limit for the shared value. The WARN record at each build is the only trace.
 
 == Alternatives Considered

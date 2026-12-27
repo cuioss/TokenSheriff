@@ -449,6 +449,11 @@ public class TokenValidator implements Closeable {
 
     /**
      * Creates an access token from the given request.
+     * <p>
+     * A token of another kind is refused as
+     * {@link SecurityEventCounter.EventType#TOKEN_TYPE_MISMATCH}: one whose {@code typ} header names
+     * another kind, and a logout token, which the member of its {@code events} claim names also when it
+     * carries no {@code typ} (OpenID Connect Back-Channel Logout 1.0, section 2.4).
      *
      * @param request the access token validation request containing the token string and HTTP headers
      * @return The parsed access token
@@ -477,6 +482,11 @@ public class TokenValidator implements Closeable {
 
     /**
      * Creates an ID token from the given request.
+     * <p>
+     * A token of another kind is refused as
+     * {@link SecurityEventCounter.EventType#TOKEN_TYPE_MISMATCH}: one whose {@code typ} header names
+     * another kind, and a logout token, which the member of its {@code events} claim names also when it
+     * carries no {@code typ} (OpenID Connect Back-Channel Logout 1.0, section 2.4).
      *
      * @param request the ID token validation request containing the token string and HTTP headers
      * @return The parsed ID token
@@ -528,6 +538,8 @@ public class TokenValidator implements Closeable {
      * No claim is validated: an expired token, a token issued for another audience or a token without
      * {@code sub} or {@code azp} is returned as long as its signature is valid. The issuer's expected
      * token type is not checked; the {@code typ} header is returned verbatim for the caller to judge.
+     * The kind of the token is not judged either: a logout token is returned, since this entry is the
+     * one {@link de.cuioss.sheriff.token.validation.logout.LogoutTokenValidator} validates it through.
      * A JWE is decrypted when JWE decryption is configured.
      * <p>
      * The access-token cache is neither read nor written, and no performance measurement is recorded.

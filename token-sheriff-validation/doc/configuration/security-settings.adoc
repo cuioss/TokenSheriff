@@ -105,6 +105,8 @@ An identity provider signs its access tokens and its ID tokens with the same key
 
 None of the three is set by default. An issuer with `expectedAudience` alone accepts an ID token typed `JWT` as an access token when its audience and its other claims pass, and such an access token as an ID token.
 
+The other kinds of token an issuer signs need none of the three. A logout token, a DPoP proof, a security event token and a signed introspection response are refused at both entry points without a setting: by their `typ`, and a logout token also without one, by its `events` claim (xref:#token-type-validation-rfc-9068[Token Type Validation]).
+
 === Which Control Fits the Identity Provider
 
 Decode an access token and an ID token of one login and compare the `typ` header, the `aud` claim and the claims only the access token carries.
@@ -238,6 +240,8 @@ The check is the first one of the claim validator, before the claims every token
 
 In Quarkus, a list property that is set and names no value, such as `, ,`, fails the start with a message that names the property. This holds for `access-token-required-claims`, `expected-access-token-audience` and `expected-id-token-audience`. An empty value, as in `access-token-required-claims=`, counts as not set, as for every property of MicroProfile Config, and leaves the check off.
 
+In the builder, a `null` element in `expectedAudience`, in the list of a kind, in `expectedClientId` or in `accessTokenRequiredClaims` fails the build of an enabled issuer with an `IllegalArgumentException` that names the issuer and the setting.
+
 The list is empty by default. https://datatracker.ietf.org/doc/html/rfc9068#section-2.2[RFC 9068 Section 2.2] requires `client_id` in a JWT access token, but an identity provider that does not follow that profile need not issue it. Keycloak 26.8, as the integration tests of this project run it, issues the access token of a user login with `scope` and without `client_id`, and names the client in `azp`; the ID token of that login carries no `scope`. Tokens of another grant, as of a service account, and a provider with a mapper that puts a claim into both kinds can differ, so read a token of each kind first. Name the claims your identity provider issues in every access token and in no ID token.
 
 The absence of `nonce`, `at_hash` or `c_hash` is not judged, and neither is the `typ` claim Keycloak puts into the payload. An ID token carries `nonce` only when the authentication request sent one, and the two hashes only in some flows, so their absence does not show that a token is an access token (xref:../../../doc/adr/0035-An_issuer_tells_access_tokens_from_ID_tokens_by_an_audience_per_kind_and_by_required_claims.adoc[ADR-0035]).
@@ -248,6 +252,7 @@ The absence of `nonce`, `at_hash` or `c_hash` is not judged, and neither is the 
 * https://datatracker.ietf.org/doc/html/rfc9068#section-2.2[RFC 9068 Section 2.2 - Data Structure], https://datatracker.ietf.org/doc/html/rfc9068#section-4[Section 4 - Validating JWT Access Tokens] and https://datatracker.ietf.org/doc/html/rfc9068#section-5[Section 5 - Security Considerations]
 * https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0 Section 2 - ID Token] and https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[Section 3.1.3.7 - ID Token Validation]
 * https://datatracker.ietf.org/doc/html/rfc9700#section-2.3[RFC 9700 Section 2.3 - Access Token Privilege Restriction]
+* https://openid.net/specs/openid-connect-backchannel-1_0.html#LogoutToken[OpenID Connect Back-Channel Logout 1.0 Section 2.4 - Logout Token], https://datatracker.ietf.org/doc/html/rfc8417#section-2.3[RFC 8417 Section 2.3 - Explicit Typing of SETs] and https://datatracker.ietf.org/doc/html/rfc9701#section-5[RFC 9701 Section 5 - Requesting a JWT Response]
 * https://datatracker.ietf.org/doc/html/rfc8707#section-2[RFC 8707 Section 2 - Resource Parameter]
 * https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x18-V9-Self-contained-Tokens.md[OWASP ASVS 5.0.0 V9.2 - Token content]
 * xref:../../../doc/validation/requirements.adoc#VALIDATION-8.6[VALIDATION-8.6], xref:../../../doc/validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8] and xref:../../../doc/validation/requirements.adoc#VALIDATION-8.9[VALIDATION-8.9]
@@ -265,15 +270,19 @@ A `typ` that names another kind of token is refused with the security event `TOK
 [cols="2,3", options="header"]
 |===
 |Validated as |Refused `typ`
-|Access token (`createAccessToken`) |`logout+jwt`, `dpop+jwt`
-|ID token (`createIdToken`) |`logout+jwt`, `dpop+jwt`, `at+jwt`
+|Access token (`createAccessToken`) |`logout+jwt`, `dpop+jwt`, `secevent+jwt`, `token-introspection+jwt`
+|ID token (`createIdToken`) |`logout+jwt`, `dpop+jwt`, `secevent+jwt`, `token-introspection+jwt`, `at+jwt`
 |===
+
+`secevent+jwt` is the type of a security event token (https://datatracker.ietf.org/doc/html/rfc8417#section-2.3[RFC 8417 Section 2.3]) and `token-introspection+jwt` that of a signed introspection response (https://datatracker.ietf.org/doc/html/rfc9701#section-5[RFC 9701 Section 5]).
 
 The comparison ignores case, surrounding blanks and a media type parameter. The long form of a media type counts as its short form: `application/logout+jwt` is refused like `logout+jwt`. Of an encrypted token (JWE), the `typ` of the signed token inside is judged; the header of the encryption layer is not read for it.
 
 The event is counted for a token that reaches the type check. A DPoP proof as a client makes it carries its key as a `jwk` object in the header and is refused earlier, with the security event `FAILED_TO_DECODE_JWT`.
 
-Not refused by default are an absent `typ` and every other value, such as `JWT` or a provider's own value. The `typ` header therefore does not tell an ID token typed `JWT` from an access token typed `JWT`: such an ID token is still accepted as an access token when its audience and its other claims pass, and such an access token as an ID token. An audience per kind of token tells them apart in both directions, as long as no token carries an audience of the other kind; the claims required of an access token refuse the ID token as an access token, and not the access token as an ID token (xref:#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart]). A logout token without `typ` is accepted in the same way. `TokenValidator.verifySignature(String)` checks no token type at all and returns the `typ` for the caller to judge.
+A logout token is refused at both entry points whatever its `typ` says, because that header is only recommended for it (https://openid.net/specs/openid-connect-backchannel-1_0.html#LogoutToken[OpenID Connect Back-Channel Logout 1.0 Section 2.4]): a token whose `events` claim holds the member `http://schemas.openid.net/event/backchannel-logout` is refused with the same security event, after its signature is verified. `LogoutTokenValidator` verifies the signature alone and still accepts it.
+
+Not refused by default are an absent `typ` and every other value, such as `JWT` or a provider's own value. The `typ` header therefore does not tell an ID token typed `JWT` from an access token typed `JWT`: such an ID token is still accepted as an access token when its audience and its other claims pass, and such an access token as an ID token. An audience per kind of token tells them apart in both directions, as long as no token carries an audience of the other kind; the claims required of an access token refuse the ID token as an access token, and not the access token as an ID token (xref:#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart]). `TokenValidator.verifySignature(String)` checks no token type at all and returns the `typ` for the caller to judge.
 
 === Why No Type Is Demanded by Default
 
@@ -309,11 +318,11 @@ Quarkus configuration:
 sheriff.token.issuers.myissuer.expected-token-type=at+jwt
 ----
 
-The setting applies to access tokens only. The ID tokens of the same issuer, typed `JWT` or without `typ`, still validate through `createIdToken`, so an application that also has a login can use it. It does not constrain what `createIdToken` accepts: an access token typed `JWT` and a logout token without `typ` pass there with or without the setting, when their claims pass.
+The setting applies to access tokens only. The ID tokens of the same issuer, typed `JWT` or without `typ`, still validate through `createIdToken`, so an application that also has a login can use it. It does not constrain what `createIdToken` accepts: an access token typed `JWT` passes there with or without the setting, when its claims pass.
 
 An access token typed `application/at+jwt` is accepted where `at+jwt` is expected (RFC 9068 Section 4), and the value may be configured in either form, in any case. Nothing else in the `typ` of the token is ignored in this comparison: an access token with a missing or different `typ`, also one with a media type parameter, is refused. The configured value is compared as it is written, apart from blanks around it: a value with a media type parameter, such as `at+jwt;v=1`, does not match a token typed `at+jwt`.
 
-The value names the type of an access token. `logout+jwt` and `dpop+jwt` name another kind of token and are refused before the value is compared, so an issuer that configures one of them refuses every access token.
+The value names the type of an access token. `logout+jwt`, `dpop+jwt`, `secevent+jwt` and `token-introspection+jwt` name another kind of token and are refused before the value is compared, so an issuer that expected one of them would accept no access token. The configuration of an enabled issuer with such a value is therefore refused when it is built, in any case and with or without `application/`, and so is a value with a media type parameter, such as `at+jwt;v=1`: an `IllegalArgumentException` names the issuer and the setting.
 
 === Recommendation
 
