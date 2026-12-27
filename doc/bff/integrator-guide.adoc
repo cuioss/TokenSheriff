@@ -184,13 +184,15 @@ tokens of a login, and it accepts the tokens of a configured issuer only:
   Keycloak, or `expected-token-type=at+jwt` where the identity provider types its access tokens so. A required role
   or group does not help, because an ID token can carry it too.
   Where the entry names no audience for access tokens at all, the extension insists on one of these: the start fails
-  while a `@BearerAuth` or an injected `@BearerToken` requires no scope and the entry sets no such rule for the whole
-  issuer (see xref:#_when_the_start_fails[When the start fails]). `shared-token-audience-allowed=true` accepts that the ID token
-  of a login passes there, and every start logs `TokenSheriffBff-113`. The extension reads these two annotations only.
-  An injected `JsonWebToken` or `Principal` takes the bearer token without a required scope too and is not seen, and
-  neither is a token your code validates itself, with `BearerTokenProducer` or a `TokenValidator`: where you use one of
-  them, set a rule for the whole issuer. A required scope helps as long as the identity provider puts no `scope` claim
-  into its ID tokens.
+  while a `@BearerAuth` or an injected `@BearerToken` requires no scope, or a `JsonWebToken` or `Principal` of the
+  bearer token is injected, and the entry sets no such rule for the whole issuer (see
+  xref:#_when_the_start_fails[When the start fails]). `shared-token-audience-allowed=true` accepts that the ID token
+  of a login passes there, and every start logs `TokenSheriffBff-113`. An injected `JsonWebToken` or `Principal`
+  takes the bearer token without a required scope: inject `@BearerToken(requiredScopes = ...)` instead, or inject
+  it only into a class whose `@BearerAuth` methods all require a scope. The extension does not see a token your
+  code looks up with a `BearerToken` literal or validates itself, with `BearerTokenProducer` or a `TokenValidator`:
+  where you use one of them, set a rule for the whole issuer. A required scope helps as long as the identity provider
+  puts no `scope` claim into its ID tokens.
   xref:../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart]
   says which setting fits which identity provider.
 * *Check the audience yourself where the list names several and an endpoint takes only one of them.* `@BearerAuth` does
@@ -371,6 +373,11 @@ the permission no longer protects it.
 
 A REST endpoint can be protected by an annotation (`@Authenticated`, `@RolesAllowed`) instead of a permission. The
 answer without a session is the same, on RESTEasy Classic and on Quarkus REST.
+
+Read the logged-in user from the `SecurityIdentity`, not from an injected `java.security.Principal` or
+`JsonWebToken`: these two are the ones of the bearer token of the request, which a request of a session does not
+carry. The start counts each of them as a place that takes a bearer token without a required scope
+(xref:#_when_the_start_fails[When the start fails]).
 
 The identity of a request is the `SecurityIdentity` of Quarkus. The principal is the subject (`sub`),
 the roles are the groups of the session, and the attributes hold `iss`, `sub`, `sid`, `acr`, `amr`,
@@ -818,16 +825,18 @@ audience is checked then. See xref:#_minimal_working_configuration[Minimal worki
 
 |`Issuer entry '<name>' of the login cannot tell an access token from the ID token of a login …`
 |The entry names no audience for access tokens, which `audience-validation-disabled=true` allows, and the message
-names a `@BearerAuth` or `@BearerToken` that requires no scope: the ID token of a login would pass there as a bearer
-token. Name the audience of your API in `sheriff.token.issuers.<name>.expected-audience`; or require a scope at every
+names a `@BearerAuth` or `@BearerToken` that requires no scope, or an injected `JsonWebToken` or `Principal`: the ID
+token of a login would pass there as a bearer token. Name the audience of your API in
+`sheriff.token.issuers.<name>.expected-audience`; or require a scope at every
 place that takes a bearer token; or set `sheriff.token.issuers.<name>.access-token-required-claims` to a claim only
 access tokens carry, such as `scope` in Keycloak (`iss`, `sub`, `aud`, `exp` and `iat` do not count, every ID token
 carries them), or `sheriff.token.issuers.<name>.expected-token-type` to the type of
 the access tokens, such as `at+jwt` (`JWT` and `application/jwt` do not count, an ID token carries that type too). To accept it, set
-`sheriff.token.issuers.<name>.shared-token-audience-allowed=true`. When the message names the default method of an
-interface, the scope belongs on that method: the check reads a `@BearerAuth` an interface method declares on its own,
-without the class-level `@BearerAuth` of the bean class that implements the interface, so a scope there does not end
-the refusal.
+`sheriff.token.issuers.<name>.shared-token-audience-allowed=true`. Where the message names an injected
+`JsonWebToken` or `Principal`, inject `@BearerToken(requiredScopes = ...)` instead, which requires a scope, or
+require a scope at every `@BearerAuth` method of the class that injects it. An application that only logs users in
+needs neither type: it reads the user from the `SecurityIdentity` of Quarkus, and an injected `Principal` is not the
+logged-in user.
 
 |`The audience […] of issuer '…' is expected of access tokens (…) and of ID tokens (…) alike …`
 |The list for access tokens and the list for ID tokens share a value; `expected-audience` stands for a list that is not

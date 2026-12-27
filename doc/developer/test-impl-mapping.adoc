@@ -70,8 +70,9 @@ renderer), `InboundErrorNormalizerTest`
 `IssuerConfigCacheSynchronizationTest`, `IssuerConfigCacheTest`,
 `IssuerConfigClaimSubOptionalTest`, `IssuerConfigDiscoveryIssuerTest`, `IssuerConfigTest`,
 `IssuerConfigTokenKindTest` (the audience per kind and the required claims at build time, `VALIDATION-8.8` and
-`VALIDATION-8.9`), `IssuerConfigUnworkableSettingsTest` (an expected token type no access token can pass and a `null`
-element in a list, refused at build time by name, `VALIDATION-8.6` and `VALIDATION-8.8`),
+`VALIDATION-8.9`), `IssuerConfigUnworkableSettingsTest` (an expected token type no access token can pass, whitespace within it
+included, and a `null` element in a list, of a disabled issuer too, refused at build time by name, `VALIDATION-8.6`
+and `VALIDATION-8.8`),
 `JWTValidationLogMessagesIdentifierTest`, `OAuth2JWTBestPracticesComplianceTest`, `OpenIDConnectComplianceTest`,
 `RFC7519JWTComplianceTest`, `TokenKindAudienceMatrixTest` (every kind of token against both entry points for an
 issuer with an audience per kind and for one with a required claim, `VALIDATION-8.8` and `VALIDATION-8.9`),
@@ -623,7 +624,10 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 
 |`deployment`
 |`BearerEndpointsWithoutScopeBuildStepTest` (the places that take a bearer token without a required scope, as the
-build hands them to an extension that asks; `BFF-12`),
+build hands them to an extension that asks; `BFF-12`), `BearerEndpointsInjectedTokenBootTest` (an injected
+`JsonWebToken` or `Principal` among them, directly, through `Provider` and in a constructor; `BFF-12`),
+`BearerAuthInterceptionReachBootTest` (which methods the `@BearerAuth` interceptor runs for: not a lifecycle
+callback, but an inherited default method; `BFF-12`),
 `BearerScopeValidationBootTest`, `BearerScopeValidationBuildStepTest`,
 `BearerScopeValidationCombinedIndexBuildStepTest`,
 `BearerScopeValidationDefaultMethodBuildStepTest`,
@@ -712,7 +716,8 @@ Package prefix: `de.cuioss.sheriff.token.bff.quarkus`.
 `BffEndpointsCallbackTest` (the `302`, the navigation page of the `Strict` opt-in, a callback without
 the pending-login cookie), `BffEndpointsLogoutTest` (`POST` only, the back-channel logout),
 `BffEndpointsStepUpTest` (start, return, the cross-site start), `BffEndpointsSessionInfoTest` (the edge
-over the session-info view only), `BffMessagesTest` (`BffRequest`, `BffResponse` with its central
+over the session-info view only), `BffRequestProofTest` (the text of `BffRequest.Proof` holds no header value; `BFF-4`),
+`BffMessagesTest` (`BffRequest`, `BffResponse` with its central
 `no-store`, `BffProblem`, `JsonWriter`), `BffEndpointPartsTest` (`ReturnAddresses`,
 `PendingLoginCookie`, `SourceKeys`, `LoginRecords`), `BffRoutesTest` (the routes over a real Vert.x
 HTTP server, `BffRouteRegistrar`), `TokenSheriffBffProducerTest` (the flow defaults through the real
@@ -821,7 +826,12 @@ the login separates the kinds of token by nothing; `BFF-12`), and the same entry
 `BffBearerKindSeparationAcceptedBootTest` (with the switch, and a warning), `BffBearerKindSeparationScopeBootTest`
 (a scope required at every place), `BffBearerKindSeparationRequiredClaimsBootTest` (with
 `access-token-required-claims`) and `BffBearerKindSeparationLoginOnlyBootTest` (without a place that takes a bearer
-token)
+token, and with neither a `JsonWebToken` nor a `Principal` injected),
+`BffInjectedJsonWebTokenBootTest` and `BffInjectedPrincipalBootTest` (an injected `JsonWebToken` or `Principal` of
+the bearer token fails the start with the same entry; `BFF-12`), `BffInjectedTokenAcceptedBootTest` (with the switch,
+and a warning), `BffInjectedTokenScopeBootTest` (a scope required at every method of the injecting class) and
+`BffInjectedPrincipalOfSessionBootTest` (the `SecurityIdentity` names the user of a session, an injected `Principal`
+does not)
 |===
 
 Fixtures that are not test classes: `BffBootSupport`, the application the boot tests share and the

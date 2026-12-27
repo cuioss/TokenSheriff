@@ -141,7 +141,7 @@ public class TokenSheriffBffProcessor {
 
     /**
      * Hands the places that take a bearer token without a required scope to the started application
-     * ({@code BFF-12}). The validation extension reads them from the annotations at build time; whether the
+     * ({@code BFF-12}). The validation extension reads them from the annotations and the injection points at build time; whether the
      * ID token of a login passes there depends on the settings of the login's issuer, which are run-time
      * configuration. So the build registers the {@link BearerEndpointsWithoutScope} bean with the places as
      * its parameter, which {@link BearerEndpointsWithoutScopeCreator} turns into the bean, and

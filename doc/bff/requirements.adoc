@@ -378,12 +378,22 @@ xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk].
   `@BearerToken` injection point requires none. The message names the entry, one such place and the ways out: name the
   audience of the API, require a scope at every such place, set one of the two settings, or accept it with
   `shared-token-audience-allowed=true`.
-* The check reads these two annotations and nothing else. A bearer token taken without them is not seen: through an
-  injected `JsonWebToken` or `Principal`, which the validation extension validates without a required scope, through a
+* An injection point that receives the `JsonWebToken` or the `Principal` of the validation extension MUST count as
+  such a place, injected directly or through `Provider` or `Instance`: the extension validates that token without a
+  required scope. It does not count in a bean class whose `@BearerAuth` methods all require a scope, when the class
+  has such a method or a `@BearerAuth` of its own with a scope, and no lifecycle callback; nor where an
+  application producer supplies the type. For such a place the message names two more ways out: inject
+  `@BearerToken(requiredScopes = ...)`, and, for a `Principal` in an application that only logs users in, the
+  `SecurityIdentity` of Quarkus.
+* A place that needs no scope MUST NOT be listed: the default method of an interface whose `@BearerAuth` requires no
+  scope, when every bean class that runs it requires one at class level; a `@BearerToken` on a parameter the container
+  does not supply; and a lifecycle callback (`@PostConstruct`, `@PreDestroy`) under a class-level `@BearerAuth`, which
+  the interceptor does not run for.
+* The check reads these places and nothing else. A bearer token taken another way is not seen: through a
   lookup with a `BearerToken` literal, or through `BearerTokenProducer` or a `TokenValidator` the application calls
   (a xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk]).
 * A start accepted this way MUST be logged at `WARN` (`TokenSheriffBff-113`), once for each such entry.
-* The places are read from the annotations when the application is built, and the settings when it starts. The build
+* The places are read from the annotations and the injection points when the application is built, and the settings when it starts. The build
   hands the places to the start as the bean `BearerEndpointsWithoutScope`: the validation extension produces them as a
   build item, and this extension registers the bean with them.
 * An entry that names no audience, as that of an application that only logs users in
