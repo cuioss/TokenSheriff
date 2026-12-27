@@ -70,7 +70,8 @@ renderer), `InboundErrorNormalizerTest`
 `IssuerConfigCacheSynchronizationTest`, `IssuerConfigCacheTest`,
 `IssuerConfigClaimSubOptionalTest`, `IssuerConfigDiscoveryIssuerTest`, `IssuerConfigTest`,
 `IssuerConfigTokenKindTest` (the audience per kind and the required claims at build time, `VALIDATION-8.8` and
-`VALIDATION-8.9`),
+`VALIDATION-8.9`), `IssuerConfigUnworkableSettingsTest` (an expected token type no access token can pass and a `null`
+element in a list, refused at build time by name, `VALIDATION-8.6` and `VALIDATION-8.8`),
 `JWTValidationLogMessagesIdentifierTest`, `OAuth2JWTBestPracticesComplianceTest`, `OpenIDConnectComplianceTest`,
 `RFC7519JWTComplianceTest`, `TokenKindAudienceMatrixTest` (every kind of token against both entry points for an
 issuer with an audience per kind and for one with a required claim, `VALIDATION-8.8` and `VALIDATION-8.9`),
@@ -143,8 +144,9 @@ issuer with an audience per kind and for one with a required claim, `VALIDATION-
 `KeyProcessorTest`
 
 |`validation.logout`
-|`LogoutTokenReplayGuardTest`, `LogoutTokenValidatorNumericDateTest`, `LogoutTokenValidatorReplayTest`,
-`LogoutTokenValidatorTest`
+|`LogoutTokenKindTest` (a logout token without `typ` refused by `createIdToken` and `createAccessToken` for its
+`events` claim, and still accepted by the logout token validator, `VALIDATION-8.6`), `LogoutTokenReplayGuardTest`,
+`LogoutTokenValidatorNumericDateTest`, `LogoutTokenValidatorReplayTest`, `LogoutTokenValidatorTest`
 
 |`validation.metrics`
 |`MeasurementTypeTest`, `MetricsTickerFactoryTest`, `TokenValidatorMonitorTest`
@@ -218,7 +220,8 @@ Package prefix: `de.cuioss.sheriff.token.client`.
 `PemKeyPairLoaderAdversarialTest`, `PemKeyPairLoaderContentTest` (byte-content loading and typed
 refusal reasons, `CLIENT-32`), `PemKeyPairLoaderProviderTest` (key factories of another security provider,
 `CLIENT-32`), `PemKeyPairLoaderTest`, `PrivateKeyJwtAuthKeyFitTest` (a key that does not
-fit the algorithm refused at construction, `CLIENT-4`), `PrivateKeyJwtAuthTest`,
+fit the algorithm refused at construction, and an EC key its provider names `ECDSA` judged by its curve,
+`CLIENT-4`), `PrivateKeyJwtAuthTest`,
 `WeakAuthRefusedTest`
 
 |`config`
@@ -619,7 +622,9 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 |Production package |Test classes
 
 |`deployment`
-|`BearerScopeValidationBootTest`, `BearerScopeValidationBuildStepTest`,
+|`BearerEndpointsWithoutScopeBuildStepTest` (the places that take a bearer token without a required scope, as the
+build hands them to an extension that asks; `BFF-12`),
+`BearerScopeValidationBootTest`, `BearerScopeValidationBuildStepTest`,
 `BearerScopeValidationCombinedIndexBuildStepTest`,
 `BearerScopeValidationDefaultMethodBuildStepTest`,
 `BearerScopeValidationDependencyVetoedPackageBootTest`, `BearerScopeValidationGeneratedBeanBootTest`,
@@ -634,6 +639,11 @@ token-sheriff-validation), `TokenSheriffDevUIIntegrationTest`,
 `TokenValidatorEagerStartupTest`; the extension as a whole is booted by
 `TokenSheriffExtensionTest` (test package `quarkus.test`)
 |===
+
+The Dev UI components under `src/main/resources/dev-ui` are tested with Jest, under `src/test/js/components`:
+`qwc-jwt-status-config-issuers.test.js` loads the status component the Dev UI serves and asserts the settings of an
+issuer that decide on the kind of a token, a switched-off check among them; `qwc-jwt-status-config.test.js` and
+`qwc-jwt-debugger.test.js` run simplified copies of the components.
 
 Fixtures that are not test classes: `VetoedPackageEndpoint` (test package `quarkus.deployment.vetoed`,
 whose `package-info` declares `@Vetoed`), `VetoedSubpackageEndpoint` (test package
@@ -708,7 +718,8 @@ over the session-info view only), `BffMessagesTest` (`BffRequest`, `BffResponse`
 HTTP server, `BffRouteRegistrar`), `TokenSheriffBffProducerTest` (the flow defaults through the real
 engine against `ProviderStub`, the opt-ins, the wiring, the check at start),
 `TokenSheriffBffProducerKeyTest` (the `private_key_jwt` key against its algorithm, at start),
-`TokenSheriffBffProducerAudienceTest` (the client id as an audience of bearer tokens: the refusal and the warning at start; `BFF-12`),
+`TokenSheriffBffProducerAudienceTest` (the ID token of a login as a bearer token, by the client id as an audience
+of bearer tokens or by no rule that separates the kinds: the refusal and the warning at start; `BFF-12`),
 `BffEndpointsProviderRefusalTest` (a code or a client authentication the token endpoint refuses, for a
 login and a step-up, with the exceptions the engine throws; `BFF-7`), `BffRoutesLoginTest` (a `Strict`
 login that replaces the held session, a login start that ends none, the warning about a forwarding
@@ -744,7 +755,9 @@ key disables the check; `BFF-3`, `BFF-4`),
 the indexed spelling of a list key and of a single-valued key),
 `LoginIssuerAudienceDefaultTest` (the client id as the ID-token audience of the login's issuer, when it applies and
 when a value of the integrator wins; `BFF-12`), `LoginIssuerAudienceTest` (the client id refused as an audience of
-access tokens, and accepted with the switch; `BFF-12`)
+access tokens, and accepted with the switch; `BFF-12`), `BearerTokenKindSeparationTest` (an issuer entry of the login
+that separates the kinds of token by nothing, refused for a bearer endpoint without a required scope and accepted
+with the switch, and the bean that carries the endpoints from the build; `BFF-12`)
 |===
 
 Fixtures that are not test classes: `BffFixture`, the endpoints over the real session and pending-login
@@ -802,11 +815,18 @@ with `private_key_jwt`; `BFF-10`), `BffTrustedProxyBootTest` and `BffUntrustedPr
 a forwarding header follows what the server did with it; `BFF-8`), `BffTokenKindBootTest` (a login with the audience of
 the API alone, its ID token refused and its access token accepted as a bearer token; `BFF-12`),
 `BffClientIdAudienceBootTest` and `BffClientIdAudienceAcceptedBootTest` (the client id in the audiences of access
-tokens fails the start, and with the switch starts with a warning; `BFF-12`)
+tokens fails the start, and with the switch starts with a warning; `BFF-12`),
+`BffBearerKindSeparationBootTest` (a bearer endpoint without a required scope fails the start when the issuer entry of
+the login separates the kinds of token by nothing; `BFF-12`), and the same entry starting an application in
+`BffBearerKindSeparationAcceptedBootTest` (with the switch, and a warning), `BffBearerKindSeparationScopeBootTest`
+(a scope required at every place), `BffBearerKindSeparationRequiredClaimsBootTest` (with
+`access-token-required-claims`) and `BffBearerKindSeparationLoginOnlyBootTest` (without a place that takes a bearer
+token)
 |===
 
 Fixtures that are not test classes: `BffBootSupport`, the application the boot tests share and the
-assertion on a refused start; `PrintedConfiguration`, the printed minimal configuration and an application with it; `JaxRsChallengeContract` with `ProtectedResource`,
+assertion on a refused start; `UnscopedBearerBean` and `ScopedBearerBean`, a bean that takes a bearer token without
+and with a required scope; `PrintedConfiguration`, the printed minimal configuration and an application with it; `JaxRsChallengeContract` with `ProtectedResource`,
 `WholeApplicationProtectedContract` and `ForwardingHeaderContract`, the tests two boot classes each inherit.
 
 `token-sheriff-bff-quarkus-deployment/pom.xml` binds the `bff-processor-coverage-check` execution: a
