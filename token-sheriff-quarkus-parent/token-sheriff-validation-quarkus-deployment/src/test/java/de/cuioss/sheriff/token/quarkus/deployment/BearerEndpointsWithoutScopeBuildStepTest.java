@@ -20,8 +20,9 @@ import de.cuioss.sheriff.token.quarkus.annotation.BearerToken;
 import de.cuioss.sheriff.token.quarkus.interceptor.BearerTokenInterceptor;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenProducer;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenResult;
-import io.quarkus.arc.deployment.BeanArchiveIndexBuildItem;
-import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.Vetoed;
 import jakarta.inject.Inject;
@@ -39,7 +40,6 @@ import java.io.Serial;
 import java.io.Serializable;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -126,6 +126,30 @@ class BearerEndpointsWithoutScopeBuildStepTest {
                         List.of(method(AbstractUnscopedBase.class, "endpoint"))),
                 Arguments.of("default method of an interface", List.of(UnscopedDefaultMethod.class),
                         List.of(method(UnscopedDefaultMethod.class, "endpoint"))),
+                Arguments.of("default method of an interface, one bean class with class-level scopes and one without",
+                        List.of(UnscopedDefaultMethod.class, ScopedImplementor.class, PlainImplementor.class),
+                        List.of(method(UnscopedDefaultMethod.class, "endpoint") + " in bean class "
+                                + PlainImplementor.class.getName())),
+                Arguments.of("default method of an interface, a subclass of the bean class with scopes adds none",
+                        List.of(UnscopedDefaultMethod.class, ScopedImplementor.class, PlainBelowScopedImplementor.class),
+                        List.of(method(UnscopedDefaultMethod.class, "endpoint") + " in bean class "
+                                + PlainBelowScopedImplementor.class.getName())),
+                Arguments.of("default method of an interface every bean class overrides",
+                        List.of(UnscopedDefaultMethod.class, OverridingImplementor.class),
+                        List.of(method(UnscopedDefaultMethod.class, "endpoint"))),
+                Arguments.of("class-level annotation, a callback of the life cycle beside a method without a scope",
+                        List.of(UnscopedClassWithCallbackAndPlace.class),
+                        List.of("@BearerAuth on class " + UnscopedClassWithCallbackAndPlace.class.getName()
+                                + ", as at method open")),
+                Arguments.of("parameter of an initializer method without scopes", List.of(InitializerParameter.class),
+                        List.of("@BearerToken on parameter 0 of method " + InitializerParameter.class.getName()
+                                + "#init")),
+                Arguments.of("parameter beside an observed event without scopes", List.of(ObserverParameter.class),
+                        List.of("@BearerToken on parameter 1 of method " + ObserverParameter.class.getName()
+                                + "#onEvent")),
+                Arguments.of("parameter of a producer method without scopes", List.of(ProducerParameter.class),
+                        List.of("@BearerToken on parameter 0 of method " + ProducerParameter.class.getName()
+                                + "#produce")),
                 Arguments.of("injected field without scopes", List.of(UnscopedField.class),
                         List.of("@BearerToken on field " + UnscopedField.class.getName() + "#token")),
                 Arguments.of("injected parameter without scopes", List.of(UnscopedParameter.class),
@@ -169,6 +193,12 @@ class BearerEndpointsWithoutScopeBuildStepTest {
                 Arguments.of("class-level annotation on a vetoed class", List.of(VetoedUnscopedClass.class)),
                 Arguments.of("method inherited by a bean class with class-level scopes only",
                         List.of(AbstractUnscopedBase.class, ScopedBean.class)),
+                Arguments.of("default method of an interface, every bean class has class-level scopes",
+                        List.of(UnscopedDefaultMethod.class, ScopedImplementor.class)),
+                Arguments.of("class-level annotation without scopes, only the callbacks of the life cycle add none",
+                        List.of(UnscopedClassWithCallbacks.class)),
+                Arguments.of("a parameter of a method the container does not call",
+                        List.of(PlainMethodParameter.class)),
                 Arguments.of("an interceptor declares the annotation as its binding",
                         List.of(BindingInterceptor.class)),
                 Arguments.of("the interceptor of the extension", List.of(BearerTokenInterceptor.class)),
@@ -194,9 +224,8 @@ class BearerEndpointsWithoutScopeBuildStepTest {
         Index beanArchiveIndex = Index.of(UnscopedField.class);
         Index combinedIndex = Index.of(UnscopedMethod.class, ScopedEverywhere.class);
 
-        BearerEndpointsWithoutScopeBuildItem item = new TokenSheriffProcessor().bearerEndpointsWithoutScope(
-                new BeanArchiveIndexBuildItem(beanArchiveIndex, beanArchiveIndex, Set.of()),
-                new CombinedIndexBuildItem(combinedIndex, combinedIndex));
+        BearerEndpointsWithoutScopeBuildItem item = new BearerEndpointsWithoutScopeBuildItem(TokenSheriffProcessor
+                .findBearerEndpointsWithoutScope(TokenSheriffProcessor.scannedIndex(beanArchiveIndex, combinedIndex)));
 
         assertEquals(List.of(method(UnscopedMethod.class, "endpoint"),
                 "@BearerToken on field " + UnscopedField.class.getName() + "#token"), item.getEndpoints());
@@ -445,6 +474,88 @@ class BearerEndpointsWithoutScopeBuildStepTest {
         @BearerAuth
         default String endpoint() {
             return "default";
+        }
+    }
+
+    @BearerAuth(requiredScopes = "read")
+    static class ScopedImplementor implements UnscopedDefaultMethod {
+    }
+
+    static class PlainImplementor implements UnscopedDefaultMethod {
+    }
+
+    /** {@code @BearerAuth} is not inherited: the scopes of the superclass do not count for this bean class. */
+    static class PlainBelowScopedImplementor extends ScopedImplementor {
+    }
+
+    /** Runs its own method, which does not carry the annotation of the interface. */
+    static class OverridingImplementor implements UnscopedDefaultMethod {
+
+        @Override
+        public String endpoint() {
+            return "overridden";
+        }
+    }
+
+    @BearerAuth
+    static class UnscopedClassWithCallbacks {
+
+        @PostConstruct
+        public void init() {
+            // no interceptor runs for a callback
+        }
+
+        @PreDestroy
+        void close() {
+            // no interceptor runs for a callback
+        }
+
+        @BearerAuth(requiredScopes = "read")
+        public String read() {
+            return "read";
+        }
+    }
+
+    @BearerAuth
+    static class UnscopedClassWithCallbackAndPlace {
+
+        @PostConstruct
+        public void init() {
+            // no interceptor runs for a callback
+        }
+
+        public String open() {
+            return "open";
+        }
+    }
+
+    static class PlainMethodParameter {
+
+        String helper(@BearerToken BearerTokenResult token) {
+            return token.toString();
+        }
+    }
+
+    static class InitializerParameter {
+
+        @Inject
+        void init(@BearerToken BearerTokenResult token) {
+            // keeps nothing
+        }
+    }
+
+    static class ObserverParameter {
+
+        void onEvent(@Observes String event, @BearerToken BearerTokenResult token) {
+            // keeps nothing
+        }
+    }
+
+    static class ProducerParameter {
+
+        @Produces
+        String produce(@BearerToken BearerTokenResult token) {
+            return token.toString();
         }
     }
 

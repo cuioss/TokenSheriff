@@ -20,6 +20,8 @@ import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import io.quarkus.test.QuarkusExtensionTest;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -74,22 +76,24 @@ final class BffBootSupport {
 
     /**
      * Asserts that {@code thrown}, or an exception in its cause chain, is the
-     * {@link IllegalStateException} of the configuration check that names {@code key}, wherever Quarkus
-     * wrapped it.
+     * {@link IllegalStateException} of the configuration check whose message holds every fragment, wherever
+     * Quarkus wrapped it.
      *
-     * @param thrown the failure of the start
-     * @param key    the configuration key the failure must name
+     * @param thrown    the failure of the start
+     * @param fragments what the message must name, such as a configuration key
      */
-    static void assertRefusedNaming(Throwable thrown, String key) {
+    static void assertRefusedNaming(Throwable thrown, String... fragments) {
         assertNotNull(thrown, "the application must not start");
         Throwable current = thrown;
         while (current != null) {
-            if (current instanceof IllegalStateException && current.getMessage() != null
-                    && current.getMessage().contains(key)) {
+            String message = current.getMessage();
+            if (current instanceof IllegalStateException && message != null
+                    && List.of(fragments).stream().allMatch(message::contains)) {
                 return;
             }
             current = current.getCause();
         }
-        fail("the failure must be an IllegalStateException naming " + key + ", but the cause chain was: " + thrown);
+        fail("the failure must be an IllegalStateException naming " + List.of(fragments)
+                + ", but the cause chain was: " + thrown);
     }
 }

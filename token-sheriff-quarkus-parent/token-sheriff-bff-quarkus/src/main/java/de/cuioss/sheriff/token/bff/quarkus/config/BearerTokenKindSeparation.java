@@ -66,6 +66,12 @@ class BearerTokenKindSeparation {
      * them of one: requiring one of them of an access token refuses no ID token. Any other claim is taken at
      * its word.
      */
+    /** How the build describes a place an injected {@code JsonWebToken} or {@code Principal} is. */
+    private static final String INJECTED_TOKEN = "an injected ";
+
+    /** How the build describes a place an injected {@code Principal} is. */
+    private static final String INJECTED_PRINCIPAL = INJECTED_TOKEN + "Principal at ";
+
     private static final Set<String> CLAIMS_OF_EVERY_ID_TOKEN = TokenType.ID_TOKEN.getMandatoryClaims().stream()
             .map(ClaimName::getName)
             .collect(Collectors.toUnmodifiableSet());
@@ -147,8 +153,34 @@ class BearerTokenKindSeparation {
                 + " there as a bearer token. Name the audience of your API in '" + audienceKey + "'; or require a"
                 + " scope at every place that takes a bearer token; or set '" + claimsKey + "' to a claim only an"
                 + " access token carries, or '" + typeKey + "' to the type of the access tokens of the issuer,"
-                + " such as at+jwt (JWT names no kind). If the ID token of a login is to pass as a bearer token,"
+                + " such as at+jwt (JWT names no kind)." + sentences(waysOutOfInjectedTokens(endpoints))
+                + " If the ID token of a login is to pass as a bearer token,"
                 + " accept it with '" + switchKey + "=true'.");
+    }
+
+    private static String sentences(List<String> sentences) {
+        return sentences.stream().map(sentence -> " " + sentence + ".").collect(Collectors.joining());
+    }
+
+    /**
+     * The ways out that hold for an injected {@code JsonWebToken} or {@code Principal} only. The producer of
+     * the validation extension makes both from the bearer token of the request, also in an application that
+     * logs users in: the {@code Principal} is never the logged-in user.
+     *
+     * @param endpoints the places without a required scope, as the build describes them
+     * @return one sentence per way out, without the full stop; empty when no such type is injected
+     */
+    static List<String> waysOutOfInjectedTokens(List<String> endpoints) {
+        if (endpoints.stream().noneMatch(endpoint -> endpoint.startsWith(INJECTED_TOKEN))) {
+            return List.of();
+        }
+        String qualified = "Where a JsonWebToken or a Principal is injected, inject"
+                + " @BearerToken(requiredScopes = ...) instead, which requires a scope";
+        if (endpoints.stream().noneMatch(endpoint -> endpoint.startsWith(INJECTED_PRINCIPAL))) {
+            return List.of(qualified);
+        }
+        return List.of(qualified, "An injected Principal is the one of the bearer token and not the logged-in"
+                + " user: an application that only logs users in injects the SecurityIdentity of Quarkus");
     }
 
     /**

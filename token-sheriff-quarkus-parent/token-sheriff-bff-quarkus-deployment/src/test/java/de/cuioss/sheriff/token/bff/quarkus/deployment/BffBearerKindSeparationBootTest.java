@@ -22,9 +22,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
@@ -50,25 +47,9 @@ class BffBearerKindSeparationBootTest {
 
     @RegisterExtension
     static final QuarkusExtensionTest unitTest = BffBootSupport.loginEntryWithoutSeparation(UnscopedBearerBean.class)
-            .assertException(thrown -> assertRefusedNaming(thrown, "Issuer entry '" + ENTRY + "' of the login",
+            .assertException(thrown -> BffBootSupport.assertRefusedNaming(thrown, "Issuer entry '" + ENTRY + "' of the login",
                     UNSCOPED_ENDPOINT + " takes a bearer token without a required scope.",
                     JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED.formatted(ENTRY) + "=true"));
-
-    /** Asserts that the start failed with an {@link IllegalStateException} whose message holds every fragment. */
-    private static void assertRefusedNaming(Throwable thrown, String... fragments) {
-        assertNotNull(thrown, "the application must not start");
-        Throwable current = thrown;
-        while (current != null) {
-            String message = current.getMessage();
-            if (current instanceof IllegalStateException && message != null
-                    && List.of(fragments).stream().allMatch(message::contains)) {
-                return;
-            }
-            current = current.getCause();
-        }
-        fail("the failure must be an IllegalStateException naming " + List.of(fragments)
-                + ", but the cause chain was: " + thrown);
-    }
 
     @Test
     @DisplayName("fails the start, naming the entry, the endpoint and the switch")
