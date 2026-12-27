@@ -3000,3 +3000,54 @@ carried (`history.md:2076-2096`).
 Closed, with their accounts: Java 27 in the build matrix, the shared integration-test stack, the missing security audit
 (`history.md:2099-2101`); the native build on a real consumer and the watches of the earlier plans (`history.md:2167-2172`).
 <!-- end-condense-generation: 4 -->
+
+## Watches settled or digested on 2026-12-27 after generation 4
+
+### cui-http 3.4 (settled)
+
+As it stood:
+
+- **cui-http 3.4, for the release of 0.9.11:** 3.4 is on Maven Central and is Java 21 bytecode, and the parent 2.3.1 manages it (read on 2026-12-27). #1088 brings
+  that parent here. Cut 0.9.11 after #1088 is merged, and check the class version of the released validation artifact (65). The snapshots since #1083 have it.
+  [keep: open_item — an armed watch with its own trigger]
+
+Settled by #1088 (`069aa14c`, merged on 2026-12-27), verified on the same day:
+
+- The effective POM of all 18 modules manages `cui-http` 3.4; `token-sheriff-validation` compiles at release 21, every other module at 25.
+- The validation artifact of the snapshot `0.9.11-20261227.214717-67` has 207 classes, all version 65; none of its runtime dependencies is above 65.
+- That snapshot ran on Java 21.0.5 (the JVM of the image `apache/nifi:2.0.0`, without a network, not inside NiFi): 10 of 10 checks as expected. A signed token was accepted; another
+  audience, an expired token, `logout+jwt` and a foreign signature were refused; once with the keys inline, once fetched over HTTP through `cui-http`.
+- The runs of `069aa14c` and `c58e6255` on `main` are green (Maven build, integration, end-to-end).
+- One change of 3.4 reaches the client engine: `BackChannelHttp` validates with `SecurityConfiguration.defaults()`, which now refuses a `;` in a URL path. Compared directly: 3.3
+  admits `/oauth;v=1/token`, 3.4 refuses it.
+
+### Native public-client login (digested, stays armed)
+
+- **Native public-client login: Audit Notary's local MCP gateway** (`Audit-Notary/doc/concepts/local-mcp-gateway.adoc`
+  §4.3; operator question of 2026-11-23). It is NOT covered by this epic, which is confidential-client and
+  server-side. The engine was checked at `9c242518`:
+  - **Present:**
+    - PKCE `S256`;
+    - RFC 9207 `iss` validation (`flow/IssValidator`);
+    - an https-only policy for the authorization endpoint, with the untrusted URL never echoed
+      (`internal/EndpointSchemePolicy`);
+    - DPoP with a refresh binding that cannot be downgraded (`dpop/ConstraintBinding`);
+    - refresh-token rotation (`token/RefreshTokenFamily`);
+    - the `TokenStore` SPI for a vault;
+    - per-issuer configuration.
+  - **Absent:**
+    - a public client: `ClientAuthMethod` has no `none`;
+    - a loopback redirect with any port: `ClientConfiguration.redirectUri` is one exact string;
+    - RFC 8707 `resource` on the authorize and token requests (no match in `token-sheriff-client`);
+    - the RFC 8628 device grant;
+    - the Client ID Metadata Document, which is still a draft.
+
+  **Operator decision (2026-11-23): option A.**
+  - RFC 8707 `resource` is staged now as PLAN-11.
+  - Parked until the gateway spike: the public client (`none`), the loopback redirect, the device grant
+    and the Client ID Metadata Document.
+
+  Trigger to revisit the parked items: the gateway spike (stage 1) lands, or a second native consumer
+  appears.
+  [keep: open_item — parked items with their own revisit trigger]
+  [decided: handle-open 2026-12-24, confidence 95: stays parked; see Decisions 2026-12-24 (handle-open)]

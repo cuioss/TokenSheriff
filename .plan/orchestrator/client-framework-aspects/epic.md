@@ -35,7 +35,7 @@ session rule:
 
 - **Part A:** five engine seams in `token-sheriff-client`, all shipped: CLIENT-34, -35, -37 (the pending-authorization
   store), -38 (the refresh disposition table) and -39 (the logout step). The next free id is CLIENT-40.
-- **Part B:** a framework-neutral `token-sheriff-session` module (SESSION-1 to SESSION-3 shipped with PLAN-05, #998).
+- **Part B:** a framework-neutral `token-sheriff-session` module (SESSION-1 to SESSION-10, shipped with PLAN-05 to PLAN-07).
 - **Part C:** a Quarkus extension, `token-sheriff-bff-quarkus`, shipped with PLAN-08 to PLAN-10 (#1033, #1040, #1042).
 
 A decision record (ADR-0033) gates Parts B and C. It must weigh the Quarkus OIDC extension in web-app
@@ -55,11 +55,11 @@ claims did not hold.
 
 ## Queue annotations
 
-- **All 26 plans have shipped** (`landings/`). The queue is empty, nothing is staged and no Open Defect is left. PLAN-26, the last one, landed on
+- **All 26 plans have shipped** (`landings/`). The queue is empty; the one Open Defect is a stale sentence. PLAN-26, the last one, landed on
   2026-12-27 as #1087 (`2a1c4868`); see `landings/PLAN-26.md`. The former notes: `history.md:2247-2256`.
 - **The epic is ready to close; the close waits for the operator's word.** Then, in this order:
-  1. close and archive the epic, send `handoff/quality-report-2026-12.md` to that epic's inbox, land the ledger;
-  2. the operator cuts 0.9.11, after the watch on `cui-http` 3.4 is settled;
+  1. append `handoff/closing-record.md` to `history.md`, close and archive the epic, send `handoff/quality-report-2026-12.md` to that epic's inbox, land the ledger;
+  2. the operator cuts 0.9.11 (`cui-http` 3.4 is in, #1088); check the class version of the released validation artifact (65);
   3. send `handoff/api-sheriff.md`, `handoff/audit-notary.md` and `handoff/nifi-extensions.md` with the release number.
 - **Operator's rule (2026-12-26): plans of the epic `quality-report-2026-12` start only after this epic is closed.**
 
@@ -521,6 +521,11 @@ claims did not hold.
   - **Left for the operator:** the close itself. No other question is open.
 - 2026-12-27 — **The hand-off is written per consumer in `handoff/`** (drafts, not sent), checked against `origin/main` of the consumers. Audit
   Notary's `doc/tokensheriff.md` is gone (its ADR-0004 took the place); API Sheriff has deleted two of the classes named below.
+- 2026-12-27 — **#1088 landed (`069aa14c`): parent 2.3.1, `cui-http` 3.4 (operator: "Verify"; cleanup, condense, handle-open).** The watch is retired: the published
+  snapshot ran on Java 21, see `history.md` § "Watches settled or digested on 2026-12-27 after generation 4". No new generation: only two watches moved. The four
+  old watches stay armed (92 to 96). **Left for the operator (confidence 70):** whether the stale README sentence is corrected before 0.9.11.
+  The refused `;` in a provider's URL path is accepted (93): it fails closed, and the hand-off notes have it.
+- 2026-12-27 — **The close is prepared:** `handoff/closing-record.md`. The Vision's first criterion, "released", is open at the close by the operator's order of 2026-12-26.
 
 ## Consumer hand-off notes
 
@@ -742,7 +747,11 @@ with superseded advice left out;** this section keeps the details and the source
 
 ## Open Defects
 
-None.
+- **The README of the validation module says it does not run on Java 21** (minor; `token-sheriff-validation/README.adoc:45-47`: "Until the build manages `cui-http` 3.4 or later …").
+  False since #1088. It ships with 0.9.11 unless it is corrected first. Four further places name `cui-http` 3.2: `doc/commons/specification/transport.adoc:249`,
+  `doc/validation/threat-model.adoc:232`, `ClientConfiguration.java:198`, `BackChannelHttp.java:140`. Left for the operator: before the release, or with
+  PLAN-04 of `quality-report-2026-12`, which reads that README.
+  [keep: open_item — the operator chooses when]
 
 > ↪ Archived to history.md § "Java 25 bytecode and NiFi (Open Defect, accepted 2026-12-27 by the operator)" — solved on the same day by #1083
 
@@ -751,9 +760,6 @@ Closed, with their accounts: the injected `JsonWebToken` and `Principal`, by PLA
 
 ## Watches
 
-- **cui-http 3.4, for the release of 0.9.11:** 3.4 is on Maven Central and is Java 21 bytecode, and the parent 2.3.1 manages it (read on 2026-12-27). #1088 brings
-  that parent here. Cut 0.9.11 after #1088 is merged, and check the class version of the released validation artifact (65). The snapshots since #1083 have it.
-  [keep: open_item — an armed watch with its own trigger]
 - **ADR-0031 deployment scope check on interface default methods** (2026-11-24, from PLAN-15's finding `-001`): the
   check evaluates a default method's scopes on their own, so a merged set (class-level `@BearerAuth` plus the
   inherited default method) over the 64-scope limit fails at request time with a 500 instead of at deployment.
@@ -761,47 +767,22 @@ Closed, with their accounts: the injected `JsonWebToken` and `Principal`, by PLA
   accepted decision and is not a residual: it is not staged. Re-open only if the operator reverses the limit;
   then it belongs to a plan for `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/`.
   [keep: open_item — an armed watch on an operator-accepted limit; it re-opens only if the operator reverses ADR-0031]
-  [decided: handle-open 2026-12-24, confidence 95: stays armed; see Decisions 2026-12-24 (handle-open)]
 - **pm-mcp-clients / plan-marshall-mcp L-2** (`plan-marshall-documentation/doc/later-improvements.adoc`):
   OAuth for the web adapter, with BFF versus a token-mediating backend still undecided. Two things to
   re-check: the BFF branch would make it a third consumer of Part C, and the daemon side needs
   token-sheriff-validation only. Trigger: L-2 moves out of "later".
-  [decided: handle-open 2026-12-24, confidence 96: stays armed; see Decisions 2026-12-24 (handle-open)]
-- **Native public-client login: Audit Notary's local MCP gateway** (`Audit-Notary/doc/concepts/local-mcp-gateway.adoc`
-  §4.3; operator question of 2026-11-23). It is NOT covered by this epic, which is confidential-client and
-  server-side. The engine was checked at `9c242518`:
-  - **Present:**
-    - PKCE `S256`;
-    - RFC 9207 `iss` validation (`flow/IssValidator`);
-    - an https-only policy for the authorization endpoint, with the untrusted URL never echoed
-      (`internal/EndpointSchemePolicy`);
-    - DPoP with a refresh binding that cannot be downgraded (`dpop/ConstraintBinding`);
-    - refresh-token rotation (`token/RefreshTokenFamily`);
-    - the `TokenStore` SPI for a vault;
-    - per-issuer configuration.
-  - **Absent:**
-    - a public client: `ClientAuthMethod` has no `none`;
-    - a loopback redirect with any port: `ClientConfiguration.redirectUri` is one exact string;
-    - RFC 8707 `resource` on the authorize and token requests (no match in `token-sheriff-client`);
-    - the RFC 8628 device grant;
-    - the Client ID Metadata Document, which is still a draft.
-
-  **Operator decision (2026-11-23): option A.**
-  - RFC 8707 `resource` is staged now as PLAN-11.
-  - Parked until the gateway spike: the public client (`none`), the loopback redirect, the device grant
-    and the Client ID Metadata Document.
-
-  Trigger to revisit the parked items: the gateway spike (stage 1) lands, or a second native consumer
-  appears.
+- **Native public-client login: Audit Notary's local MCP gateway** (operator question of 2026-11-23). Parked by the operator until the gateway spike: a public client
+  (`none`), a loopback redirect, the device grant and the Client ID Metadata Document. PKCE, `iss` validation, DPoP with refresh binding and `resource` are
+  there. Trigger: the spike lands, or a second native consumer appears. Details: `history.md:3024-3053`.
   [keep: open_item — parked items with their own revisit trigger]
-  [decided: handle-open 2026-12-24, confidence 95: stays parked; see Decisions 2026-12-24 (handle-open)]
 - **Repository split-out triggers** (ADR-0033 question 12). Re-check at every release after the
   session and BFF modules first ship, and at 1.0.
   - Fires when: 3 or more releases changed only session/BFF code; under 20 % of session/BFF PRs touch
     engine paths; a dependency must stay out of validation's supply chain; main PR CI exceeds about
     20 minutes; or a distinct maintainer or security-advisory process is wanted.
   - When one fires, stage a promotion plan (move the module directories, add a new BOM).
-  [decided: handle-open 2026-12-24, confidence 92: stays armed; see Decisions 2026-12-24 (handle-open)]
+
+> ↪ Archived to history.md § "Watches settled or digested on 2026-12-27 after generation 4" — cui-http 3.4 is in `main` since #1088 and proven on Java 21 (`history.md:3006-3023`)
 
 Closed, with their accounts: Java 27 in the build matrix, the shared integration-test stack, the missing security audit
 (`history.md:2099-2101`); the native build on a real consumer and the watches of the earlier plans (`history.md:2167-2172`).

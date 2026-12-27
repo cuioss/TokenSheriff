@@ -20,6 +20,8 @@ What can stop the build or the start with 0.9.11, without a new setting:
   one-argument constructor checks no client. Use the first.
 - One exchange with the provider ends after twice the read timeout. A refused PAR has exception types of its own.
 - `StepUpHandler.initiatePushed` takes a `ParClient`.
+- **`cui-http` 3.4 comes with it** (parent 2.3.1; its `doc/upgrade-notes.adoc` has all changes). The client now refuses a provider endpoint with a `;` in its URL path, which 3.3 admitted.
+  Your own `cui-http` pipelines on `defaults()` or `strict()` refuse such paths too, unless `withPathParameters(true)` is set.
 
 ## PLAN-04: challenge, key material, sanitiser
 

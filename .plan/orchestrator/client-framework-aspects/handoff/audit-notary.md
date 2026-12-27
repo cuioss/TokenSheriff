@@ -24,6 +24,7 @@ the session-ended event (`SessionEndedListener`).
 - **`TokenStore.store` returns the bundle it replaced;** an own `TokenStore` does not compile unchanged.
 - **An unfit signing key stops the start** (`PrivateKeyJwtAuth`): wrong algorithm for the key, RSA below 2048 bits.
 - **DPoP and `private_key_jwt` are opt-in** in the extension.
+- `cui-http` 3.4 comes with it: a provider endpoint with a `;` in its URL path is refused, which 3.3 admitted.
 - Newly refused tokens: another kind by `typ`, and logout tokens outside `LogoutTokenValidator` (`TOKEN_TYPE_MISMATCH`, `TokenSheriff-143`).
 
 ## Configuration when the extension is on
