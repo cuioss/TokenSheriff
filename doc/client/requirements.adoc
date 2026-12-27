@@ -138,7 +138,8 @@ fits the `PS` algorithms only, and of these the ones its own PSS parameters admi
 generation, and a salt that is not shorter than the key asks for. The refusal is an `IllegalArgumentException` that names the algorithm and what
 it needs, and nothing of the key. A key whose material stays in its provider, as one of a hardware module
 may, tells neither its size nor its curve and is judged by its algorithm name alone; so is an EC key that
-names no curve.
+names no curve. An EC key is one whose provider names its algorithm `EC` or `ECDSA`: Bouncy Castle gives the
+second name to the keys of its `ECDSA` key factory, and the curve decides for both.
 
 * Source: https://www.rfc-editor.org/rfc/rfc7518#section-3.3[RFC 7518 §3.3 to §3.5] (key requirements per algorithm), https://www.rfc-editor.org/rfc/rfc7523[RFC 7523], https://www.rfc-editor.org/rfc/rfc8705[RFC 8705], https://www.rfc-editor.org/rfc/rfc9700#section-2.2[RFC 9700 §2.2] (client authentication), https://www.rfc-editor.org/rfc/rfc6749#section-2.3[RFC 6749 §2.3].
 

@@ -82,6 +82,9 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
             JwsAlgorithm.ES256, JwsAlgorithm.ES384, JwsAlgorithm.ES512);
 
     private static final String KEY_TYPE_EC = "EC";
+
+    /** The second name a provider gives the algorithm of an EC key: Bouncy Castle, for the keys of its ECDSA key factory. */
+    private static final String KEY_ALGORITHM_ECDSA = "ECDSA";
     private static final String KEY_TYPE_RSA = "RSA";
     private static final String RSASSA_PSS = "RSASSA-PSS";
 
@@ -240,8 +243,13 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
         return encoder.getEncoded();
     }
 
+    /**
+     * An EC key names its algorithm {@code EC} or {@code ECDSA}, by its provider; the name says the family and
+     * the curve says whether the key fits the algorithm.
+     */
     private static void requireEcKey(JwsAlgorithm algorithm, PrivateKey key) {
-        if (!KEY_TYPE_EC.equals(key.getAlgorithm())) {
+        String keyAlgorithm = key.getAlgorithm();
+        if (!KEY_TYPE_EC.equals(keyAlgorithm) && !KEY_ALGORITHM_ECDSA.equals(keyAlgorithm)) {
             throw unfitKey(algorithm, "an EC key");
         }
         NamedCurve curve = CURVES.get(algorithm);
