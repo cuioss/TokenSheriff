@@ -204,7 +204,7 @@ class PrivateKeyJwtAuthKeyFitTest {
 
         assertAll("a key of a hardware module names its curve and refuses to give out its value",
                 () -> assertDoesNotThrow(() -> auth(withheld, "ES256"),
-                        "the key is not converted, its provider signs with it"),
+                        "a key without an encoding is not asked for its value: its provider signs with it"),
                 () -> assertThrows(IllegalArgumentException.class, () -> auth(otherCurve, "ES256"),
                         "the curve is still judged"));
     }
@@ -249,7 +249,7 @@ class PrivateKeyJwtAuthKeyFitTest {
         }
     }
 
-    /** An EC key named {@code ECDSA} that names its curve and refuses to give out its value. */
+    /** An EC key named {@code ECDSA} that names its curve, has no encoding and refuses to give out its value. */
     private record WithheldValueKey(ECParameterSpec getParams) implements ECPrivateKey {
 
         @Serial

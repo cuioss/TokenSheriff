@@ -21,7 +21,6 @@ import de.cuioss.sheriff.token.validation.util.JsonStringEscaper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.math.BigInteger;
 import java.security.AlgorithmParameters;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
@@ -272,15 +271,17 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
      * need not offer that format. A key named {@code ECDSA} that gives out its value is therefore turned into
      * an EC key of the same value and curve, by the first provider that has an EC key factory, by default the
      * JDK's. The value then lives in a second key object, which destroying the first does not reach. A key that
-     * keeps its value to its provider, as a key of a hardware module does, stays as it is: its provider has to
-     * sign in that format.
+     * keeps its value to its provider, as a key of a hardware module does, has no encoding
+     * ({@link PrivateKey#getFormat()} is {@code null}). It is not asked for its value and stays as it is: its
+     * provider has to sign in that format.
      */
     private static PrivateKey signingKeyOf(JwsAlgorithm algorithm, PrivateKey key) {
-        if (!KEY_ALGORITHM_ECDSA.equals(key.getAlgorithm()) || !(key instanceof ECPrivateKey ecKey)) {
+        if (!KEY_ALGORITHM_ECDSA.equals(key.getAlgorithm()) || !(key instanceof ECPrivateKey ecKey)
+                || key.getFormat() == null) {
             return key;
         }
         Optional<ECPrivateKeySpec> value = Optional.ofNullable(ecKey.getParams())
-                .flatMap(curve -> valueOf(ecKey).map(s -> new ECPrivateKeySpec(s, curve)));
+                .flatMap(curve -> Optional.ofNullable(ecKey.getS()).map(s -> new ECPrivateKeySpec(s, curve)));
         if (value.isEmpty()) {
             return key;
         }
@@ -288,16 +289,6 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
             return KeyFactory.getInstance(KEY_TYPE_EC).generatePrivate(value.get());
         } catch (GeneralSecurityException _) {
             throw unfitKey(algorithm, "an EC key the JDK can sign with");
-        }
-    }
-
-    /** The private value, or nothing for a key that returns none or refuses to give it out. */
-    private static Optional<BigInteger> valueOf(ECPrivateKey key) {
-        try {
-            return Optional.ofNullable(key.getS());
-        } catch (RuntimeException _) {
-            // A provider that keeps the value refuses with an exception of its own
-            return Optional.empty();
         }
     }
 
