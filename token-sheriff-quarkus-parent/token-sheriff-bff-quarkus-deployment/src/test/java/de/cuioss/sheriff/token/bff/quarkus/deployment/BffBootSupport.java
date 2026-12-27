@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.bff.quarkus.deployment;
 
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
 import de.cuioss.sheriff.token.client.quarkus.config.ClientRuntimeConfig;
+import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import io.quarkus.test.QuarkusExtensionTest;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -30,6 +31,12 @@ final class BffBootSupport {
 
     /** An issuer on the loopback interface that refuses every connection. */
     static final String UNREACHABLE_ISSUER = "http://127.0.0.1:1";
+
+    /** The name of the issuer entry of {@link #loginEntryWithoutSeparation}. */
+    static final String LOGIN_ENTRY = "main";
+
+    /** The record that warns of an entry that accepts the ID token of a login as a bearer token. */
+    static final String ID_TOKEN_ACCEPTED_WARNING = "TokenSheriffBff-113";
 
     private BffBootSupport() {
     }
@@ -48,6 +55,21 @@ final class BffBootSupport {
                 .overrideConfigKey(ClientRuntimeConfig.SCOPES, "openid")
                 .overrideConfigKey(ClientRuntimeConfig.ALLOW_INSECURE_HTTP, "true")
                 .overrideConfigKey(ClientRuntimeConfig.ALLOW_LOOPBACK_EGRESS, "true");
+    }
+
+    /**
+     * An application whose login issuer has the entry {@code main}, which checks no audience and sets nothing
+     * that separates an access token from the ID token of a login ({@code BFF-12}).
+     *
+     * @param beans the beans of the application
+     */
+    static QuarkusExtensionTest loginEntryWithoutSeparation(Class<?>... beans) {
+        return enabledApplication()
+                .withApplicationRoot(jar -> jar.addClasses(BffBootSupport.class).addClasses(beans))
+                .overrideConfigKey(JwtPropertyKeys.ISSUERS.ENABLED.formatted(LOGIN_ENTRY), "true")
+                .overrideConfigKey(JwtPropertyKeys.ISSUERS.ISSUER_IDENTIFIER.formatted(LOGIN_ENTRY), UNREACHABLE_ISSUER)
+                .overrideConfigKey(JwtPropertyKeys.ISSUERS.JWKS_CONTENT.formatted(LOGIN_ENTRY), "{\"keys\":[]}")
+                .overrideConfigKey(JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED.formatted(LOGIN_ENTRY), "true");
     }
 
     /**

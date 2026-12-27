@@ -22,10 +22,14 @@ import de.cuioss.sheriff.token.bff.quarkus.BffHttpSecurity;
 import de.cuioss.sheriff.token.bff.quarkus.BffIdentityProvider;
 import de.cuioss.sheriff.token.bff.quarkus.BffRouteRegistrar;
 import de.cuioss.sheriff.token.bff.quarkus.TokenSheriffBffProducer;
+import de.cuioss.sheriff.token.bff.quarkus.config.BearerEndpointsWithoutScope;
+import de.cuioss.sheriff.token.bff.quarkus.config.BearerEndpointsWithoutScopeCreator;
+import de.cuioss.sheriff.token.quarkus.deployment.BearerEndpointsWithoutScopeBuildItem;
 import de.cuioss.tools.logging.CuiLogger;
 import de.cuioss.tools.logging.LogRecord;
 import de.cuioss.tools.logging.LogRecordModel;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
+import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
 import io.quarkus.deployment.Capabilities;
 import io.quarkus.deployment.Capability;
 import io.quarkus.deployment.annotations.BuildProducer;
@@ -34,6 +38,7 @@ import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.RuntimeInitializedClassBuildItem;
 import io.quarkus.resteasy.common.spi.ResteasyJaxrsProviderBuildItem;
 import io.quarkus.resteasy.reactive.spi.ContainerResponseFilterBuildItem;
+import jakarta.inject.Singleton;
 
 /**
  * Build-time processor of the Token-Sheriff BFF extension.
@@ -46,6 +51,8 @@ import io.quarkus.resteasy.reactive.spi.ContainerResponseFilterBuildItem;
  *       CDI bean archive — the extension's runtime jar is not part of the application's bean-discovery archive, so none would be
  *       found otherwise;</li>
  *   <li>registers {@link BffChallengeFilter} with the REST stack of the application, if it has one;</li>
+ *   <li>hands the places that take a bearer token without a required scope to the started application
+ *       ({@code BFF-12});</li>
  *   <li>registers the extension's own classes for the native image ({@code BFF-8}).</li>
  * </ul>
  * <p>
@@ -130,6 +137,27 @@ public class TokenSheriffBffProcessor {
             rest.produce(new ContainerResponseFilterBuildItem.Builder(BffChallengeFilter.class.getName())
                     .setRegisterAsBean(false).build());
         }
+    }
+
+    /**
+     * Hands the places that take a bearer token without a required scope to the started application
+     * ({@code BFF-12}). The validation extension reads them from the annotations at build time; whether the
+     * ID token of a login passes there depends on the settings of the login's issuer, which are run-time
+     * configuration. So the build registers the {@link BearerEndpointsWithoutScope} bean with the places as
+     * its parameter, which {@link BearerEndpointsWithoutScopeCreator} turns into the bean, and
+     * {@link TokenSheriffBffProducer} judges them against the settings when the application starts.
+     *
+     * @param endpoints the places the validation extension found
+     * @return the bean that holds them
+     */
+    @BuildStep
+    public SyntheticBeanBuildItem bearerEndpointsWithoutScope(BearerEndpointsWithoutScopeBuildItem endpoints) {
+        return SyntheticBeanBuildItem.configure(BearerEndpointsWithoutScope.class)
+                .scope(Singleton.class)
+                .unremovable()
+                .creator(BearerEndpointsWithoutScopeCreator.class)
+                .param(BearerEndpointsWithoutScopeCreator.ENDPOINTS, endpoints.getEndpoints().toArray(String[]::new))
+                .done();
     }
 
     /**

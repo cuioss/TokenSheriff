@@ -40,7 +40,7 @@ BFF-1 to BFF-12 are implemented and tested; no requirement of this document is o
 | xref:#BFF-9[BFF-9] | `BffEndpoints.sessionInfo` over the session module's `SessionInfoView` | complete
 | xref:#BFF-10[BFF-10] | `SessionGate`, `SessionRefresher`, `SessionSideTable` | complete
 | xref:#BFF-11[BFF-11] | `BffEndpoints`, `ClientEngine.revokeReplaced` | complete
-| xref:#BFF-12[BFF-12] | `config.LoginIssuerAudienceDefault`, `config.LoginIssuerAudience`, `TokenSheriffBffProducer` | complete
+| xref:#BFF-12[BFF-12] | `config.LoginIssuerAudienceDefault`, `config.LoginIssuerAudience`, `config.BearerTokenKindSeparation`, `TokenSheriffBffProducer` | complete
 |===
 
 [cols="1,3", options="header"]
@@ -368,5 +368,17 @@ xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk].
   names the setting and the ways out: remove the client id, accept it with `shared-token-audience-allowed=true`, or, for
   an application that takes no bearer tokens, set `audience-validation-disabled=true` in place of the list.
 * A start with a client id accepted this way MUST be logged at `WARN` (`TokenSheriffBff-112`).
+* The application MUST NOT start when the entry separates the two kinds by nothing and the application takes a bearer
+  token without a required scope. That is: the entry names no audience for access tokens, in neither
+  `expected-access-token-audience` nor `expected-audience`; it sets neither `access-token-required-claims` nor an
+  `expected-token-type` other than `JWT`, which an ID token carries as well; and a `@BearerAuth` method or class
+  requires no scope, the scopes of the method and of its bean class taken together as the interceptor merges them, or a
+  `@BearerToken` injection point requires none. The message names the entry, one such place and the ways out: name the
+  audience of the API, require a scope at every such place, set one of the two settings, or accept it with
+  `shared-token-audience-allowed=true`.
+* A start accepted this way MUST be logged at `WARN` (`TokenSheriffBff-113`), once for each such entry.
+* The places are read from the annotations when the application is built, and the settings when it starts. The build
+  hands the places to the start as the bean `BearerEndpointsWithoutScope`: the validation extension produces them as a
+  build item, and this extension registers the bean with them.
 * An entry that names no audience, as that of an application that only logs users in
-  (`audience-validation-disabled=true`), is left as it is.
+  (`audience-validation-disabled=true`), is left as it is while the application has no such place.

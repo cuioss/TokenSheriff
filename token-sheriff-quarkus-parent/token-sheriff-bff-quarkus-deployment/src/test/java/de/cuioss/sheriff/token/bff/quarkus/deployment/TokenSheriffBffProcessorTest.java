@@ -18,10 +18,12 @@ package de.cuioss.sheriff.token.bff.quarkus.deployment;
 import de.cuioss.sheriff.token.bff.quarkus.BffEndpoints;
 import de.cuioss.sheriff.token.bff.quarkus.BffRouteRegistrar;
 import de.cuioss.sheriff.token.bff.quarkus.TokenSheriffBffProducer;
+import de.cuioss.sheriff.token.quarkus.deployment.BearerEndpointsWithoutScopeBuildItem;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
+import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
 import io.quarkus.deployment.Capabilities;
 import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
@@ -42,6 +44,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -88,6 +91,18 @@ class TokenSheriffBffProcessorTest {
         processor.registerChallengeFilter(new Capabilities(Set.of(capability)), beans::add, classic::add, rest::add);
 
         assertEquals(List.of(beanCount, classicCount, restCount), List.of(beans.size(), classic.size(), rest.size()));
+    }
+
+    @Test
+    @DisplayName("registers the places that take a bearer token without a required scope as a bean")
+    void shouldRegisterBearerEndpointsWithoutScope() {
+        List<String> endpoints = List.of("@BearerAuth on method org.example.Orders#list");
+
+        // What the bean holds in a started application is asserted by the BffBearerKindSeparation boot tests
+        SyntheticBeanBuildItem bean = processor
+                .bearerEndpointsWithoutScope(new BearerEndpointsWithoutScopeBuildItem(endpoints));
+
+        assertNotNull(bean, "the build step registers the bean");
     }
 
     @Test

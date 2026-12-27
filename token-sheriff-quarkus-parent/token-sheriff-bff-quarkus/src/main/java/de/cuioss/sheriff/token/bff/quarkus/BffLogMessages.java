@@ -207,6 +207,21 @@ public final class BffLogMessages {
                         + " on every endpoint that takes a bearer token, or set 'access-token-required-claims' or"
                         + " 'expected-token-type' of the entry")
                 .build();
+
+        /**
+         * Logged when the application starts, for an issuer entry of the login that separates an access token
+         * from the ID token of a login by nothing and accepts that ({@code BFF-12}); the arguments are the
+         * name of the entry, the key of the switch that accepts it, the number of places that take a bearer
+         * token without a required scope and the first of them.
+         */
+        public static final LogRecord ID_TOKEN_ACCEPTED_AS_BEARER_TOKEN = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(113)
+                .template("Issuer entry '%s' names no audience of access tokens, no 'access-token-required-claims'"
+                        + " and no 'expected-token-type', and accepts that ('%s' is true): the ID token of a login"
+                        + " passes as a bearer token at %s place(s) that require no scope, such as %s. Name the"
+                        + " audience of the API, or require a scope at each of these places")
+                .build();
     }
 
     /**

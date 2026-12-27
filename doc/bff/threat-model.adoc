@@ -237,11 +237,13 @@ concern a gateway only stay in API Sheriff.
   the logout address and says no more than who logged in, sends it to an endpoint of the application that takes bearer
   tokens. The identity provider signs both kinds of token with one key, and Keycloak types both `JWT`.
 | Once the issuer entry of the login names an audience for access tokens, it expects the client id of ID tokens only.
-  A list for access tokens that holds the client id fails the start, unless `shared-token-audience-allowed=true`
-  accepts it, which every start logs; see the residual risks.
+  A list for access tokens that holds the client id fails the start, and so does an entry that names no audience for
+  access tokens and no other rule that separates the kinds while a `@BearerAuth` or `@BearerToken` requires no scope,
+  unless `shared-token-audience-allowed=true` accepts it, which every start logs; see the residual risks.
 | xref:requirements.adoc#BFF-12[BFF-12], xref:../validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8]
 | `LoginIssuerAudienceDefaultTest`, `LoginIssuerAudienceTest`, `BffTokenKindBootTest`,
   `BffClientIdAudienceBootTest`, `BffClientIdAudienceAcceptedBootTest`, `TokenSheriffBffProducerAudienceTest`,
+  `BearerTokenKindSeparationTest`, `BffBearerKindSeparationBootTest` and the four boot tests it names,
   `BffTokenKindSpecIT`
 
 | [[T-BFF-MISCONFIG]]T-BFF-MISCONFIG
@@ -264,12 +266,15 @@ concern a gateway only stay in API Sheriff.
   record of the extension holds it. A deployment that must not disclose it configures no post-logout redirect URI: the
   logout then answers `204`, and the session at the identity provider stays.
 * *The audience does not always tell an ID token from an access token.* It does not when
-  `shared-token-audience-allowed=true` accepts the client id as an audience of access tokens, when
-  `audience-validation-disabled=true` is set in an application that takes bearer tokens as well, which the extension
-  does not see, when the list holds the id of another client of the issuer, and when the identity provider puts the
-  audience of the API into ID tokens. Every endpoint that takes a bearer token then has to require a scope, or the
-  issuer entry a claim or a type of its access tokens. A `TokenValidator` bean of the application is not checked at
-  all: the extension reads the issuer entries of the configuration.
+  `shared-token-audience-allowed=true` accepts the client id as an audience of access tokens or an entry without a rule
+  that separates the kinds, when the list holds the id of another client of the issuer, and when the identity provider
+  puts the audience of the API into ID tokens. Every endpoint that takes a bearer token then has to require a scope, or
+  the issuer entry a claim or a type of its access tokens. An entry with `audience-validation-disabled=true` and
+  neither of these fails the start only for a `@BearerAuth` or `@BearerToken` without a scope: the extension does not
+  see a bearer token the application validates itself, with `BearerTokenProducer` or a `TokenValidator`, and it takes
+  `access-token-required-claims` and `expected-token-type` at their word, whether or not an ID token of the identity
+  provider carries that claim or type. A `TokenValidator` bean of the application is not checked at all: the extension
+  reads the issuer entries of the configuration.
 * *A browser that sends neither header is refused.* The check passes a request that names a trusted
   origin or is marked same-origin. A client that sends neither on an unsafe request — a browser from
   before `Sec-Fetch-Site` that also omits `Origin`, or a script outside a browser that sends the session

@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.bff.quarkus;
 
+import de.cuioss.sheriff.token.bff.quarkus.config.BearerEndpointsWithoutScope;
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -32,15 +34,76 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * What the start does with the client id as an audience of bearer tokens ({@code BFF-12}): it fails, or warns
- * when the integrator accepts it.
+ * What the start does with an issuer entry of the login that lets the ID token of a login pass as a bearer
+ * token ({@code BFF-12}), by the client id as an audience of bearer tokens or by no check that separates the
+ * kinds: it fails, or warns when the integrator accepts it.
  */
 @EnableTestLogger
-@DisplayName("The start and the client id as an audience of bearer tokens")
+@DisplayName("The start and the ID token of a login as a bearer token")
 class TokenSheriffBffProducerAudienceTest {
 
     private static final String LOGIN_ENTRY = "main";
     private static final String LOG_ID = "TokenSheriffBff-112";
+    private static final String UNSEPARATED_LOG_ID = "TokenSheriffBff-113";
+    private static final String ENDPOINT = "@BearerAuth on method org.example.Orders#list";
+    private static final BearerEndpointsWithoutScope TWO_ENDPOINTS = new BearerEndpointsWithoutScope(
+            List.of(ENDPOINT, "@BearerToken on field org.example.Orders#token"));
+
+    /** The issuer entry {@code main} of the login, which checks no audience and separates the kinds by nothing. */
+    private static Map<String, String> loginIssuerWithoutSeparation() {
+        Map<String, String> properties = new HashMap<>();
+        properties.put(JwtPropertyKeys.ISSUERS.ENABLED.formatted(LOGIN_ENTRY), "true");
+        properties.put(JwtPropertyKeys.ISSUERS.ISSUER_IDENTIFIER.formatted(LOGIN_ENTRY), BffFixture.ISSUER);
+        properties.put(JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED.formatted(LOGIN_ENTRY), "true");
+        return properties;
+    }
+
+    @Test
+    @DisplayName("fails when a bearer endpoint requires no scope and the entry separates the kinds by nothing")
+    void shouldFailStartWithoutSeparation() {
+        TokenSheriffBffProducer producer = new TokenSheriffBffProducer(
+                BffFixture.configOf(loginIssuerWithoutSeparation()));
+        StartupEvent event = new StartupEvent();
+
+        IllegalStateException atStart = assertThrows(IllegalStateException.class,
+                () -> producer.validateConfigurationOnStartup(event, TWO_ENDPOINTS));
+
+        assertAll(
+                () -> assertTrue(atStart.getMessage().contains("Issuer entry '" + LOGIN_ENTRY + "'"),
+                        atStart.getMessage()),
+                () -> assertTrue(atStart.getMessage().contains(ENDPOINT), atStart.getMessage()));
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, UNSEPARATED_LOG_ID);
+    }
+
+    @Test
+    @DisplayName("goes on with the switch set, and warns of the entry that separates the kinds by nothing")
+    void shouldWarnOfAcceptedIdToken() {
+        Map<String, String> properties = loginIssuerWithoutSeparation();
+        String switchKey = JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED.formatted(LOGIN_ENTRY);
+        properties.put(switchKey, "true");
+        TokenSheriffBffProducer producer = new TokenSheriffBffProducer(BffFixture.configOf(properties));
+
+        assertDoesNotThrow(() -> producer.validateConfigurationOnStartup(new StartupEvent(), TWO_ENDPOINTS));
+
+        LogAsserts.assertSingleLogMessagePresent(TestLogLevel.WARN, UNSEPARATED_LOG_ID + ": Issuer entry '"
+                + LOGIN_ENTRY + "' names no audience of access tokens, no 'access-token-required-claims' and no"
+                + " 'expected-token-type', and accepts that ('" + switchKey + "' is true): the ID token of a login"
+                + " passes as a bearer token at 2 place(s) that require no scope, such as " + ENDPOINT
+                + ". Name the audience of the API, or require a scope at each of these places");
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, LOG_ID);
+    }
+
+    @Test
+    @DisplayName("goes on without a warning when every bearer endpoint requires a scope")
+    void shouldNotWarnWithoutUnscopedEndpoint() {
+        TokenSheriffBffProducer producer = new TokenSheriffBffProducer(
+                BffFixture.configOf(loginIssuerWithoutSeparation()));
+
+        assertDoesNotThrow(() -> producer.validateConfigurationOnStartup(new StartupEvent(),
+                BearerEndpointsWithoutScope.none()));
+
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, UNSEPARATED_LOG_ID);
+    }
 
     /** The issuer entry {@code main} of the login, with {@code audiences} expected of every token. */
     private static Map<String, String> loginIssuerExpecting(String audiences) {
@@ -60,7 +123,7 @@ class TokenSheriffBffProducerAudienceTest {
         String listKey = JwtPropertyKeys.ISSUERS.EXPECTED_AUDIENCE.formatted(LOGIN_ENTRY);
 
         IllegalStateException atStart = assertThrows(IllegalStateException.class,
-                () -> producer.validateConfigurationOnStartup(event));
+                () -> producer.validateConfigurationOnStartup(event, BearerEndpointsWithoutScope.none()));
         IllegalStateException atRouteSetup = assertThrows(IllegalStateException.class, producer::bffSettings);
 
         assertAll(
@@ -77,7 +140,7 @@ class TokenSheriffBffProducerAudienceTest {
         properties.put(switchKey, "true");
         TokenSheriffBffProducer producer = new TokenSheriffBffProducer(BffFixture.configOf(properties));
 
-        assertDoesNotThrow(() -> producer.validateConfigurationOnStartup(new StartupEvent()));
+        assertDoesNotThrow(() -> producer.validateConfigurationOnStartup(new StartupEvent(), BearerEndpointsWithoutScope.none()));
 
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
                 LOG_ID + ": Issuer entry '" + LOGIN_ENTRY
@@ -90,7 +153,7 @@ class TokenSheriffBffProducerAudienceTest {
         TokenSheriffBffProducer producer = new TokenSheriffBffProducer(
                 BffFixture.configOf(loginIssuerExpecting("https://api")));
 
-        assertDoesNotThrow(() -> producer.validateConfigurationOnStartup(new StartupEvent()));
+        assertDoesNotThrow(() -> producer.validateConfigurationOnStartup(new StartupEvent(), BearerEndpointsWithoutScope.none()));
 
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, LOG_ID);
     }

@@ -1,0 +1,363 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.quarkus.deployment;
+
+import de.cuioss.sheriff.token.quarkus.annotation.BearerAuth;
+import de.cuioss.sheriff.token.quarkus.annotation.BearerToken;
+import de.cuioss.sheriff.token.quarkus.interceptor.BearerTokenInterceptor;
+import de.cuioss.sheriff.token.quarkus.producer.BearerTokenProducer;
+import de.cuioss.sheriff.token.quarkus.producer.BearerTokenResult;
+import io.quarkus.arc.deployment.BeanArchiveIndexBuildItem;
+import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
+import jakarta.enterprise.inject.Produces;
+import jakarta.enterprise.inject.Vetoed;
+import jakarta.inject.Inject;
+import jakarta.interceptor.AroundInvoke;
+import jakarta.interceptor.Interceptor;
+import jakarta.interceptor.InvocationContext;
+import org.jboss.jandex.Index;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * The places that take a bearer token without requiring a scope of it, as the build reads them from an index
+ * ({@link TokenSheriffProcessor#findBearerEndpointsWithoutScope}). An extension that knows of tokens of another
+ * kind signed by the same issuer, as the BFF extension does of the ID token of a login, refuses an application
+ * that has such a place and no other check that separates the kinds.
+ * <p>
+ * The scopes count as the interceptor merges them: those of the method with those of the bean class that runs
+ * it. Roles and groups do not count, since the claim they are read from is the issuer's choice.
+ */
+@DisplayName("Places that take a bearer token without a required scope")
+class BearerEndpointsWithoutScopeBuildStepTest {
+
+    private static final String ON_METHOD = "@BearerAuth on method ";
+
+    private static String method(Class<?> declaring, String name) {
+        return ON_METHOD + declaring.getName() + "#" + name;
+    }
+
+    static Stream<Arguments> placesWithoutScope() {
+        return Stream.of(
+                Arguments.of("method-level annotation without scopes", List.of(UnscopedMethod.class),
+                        List.of(method(UnscopedMethod.class, "endpoint"))),
+                Arguments.of("roles and groups are no scope", List.of(RolesAndGroupsOnly.class),
+                        List.of(method(RolesAndGroupsOnly.class, "endpoint"))),
+                Arguments.of("an empty scope list", List.of(EmptyScopeList.class),
+                        List.of(method(EmptyScopeList.class, "endpoint"))),
+                Arguments.of("class-level annotation without scopes", List.of(UnscopedClass.class),
+                        List.of("@BearerAuth on class " + UnscopedClass.class.getName() + ", as at method first")),
+                Arguments.of("class-level annotation, one method adds a scope and one does not",
+                        List.of(UnscopedClassWithOneScopedMethod.class),
+                        List.of("@BearerAuth on class " + UnscopedClassWithOneScopedMethod.class.getName()
+                                + ", as at method open")),
+                Arguments.of("class-level annotation, the method is inherited",
+                        List.of(UnscopedClassInheriting.class, PlainBase.class),
+                        List.of("@BearerAuth on class " + UnscopedClassInheriting.class.getName()
+                                + ", as at method inherited")),
+                Arguments.of("class-level annotation, the superclass is not in the index",
+                        List.of(UnscopedClassInheriting.class),
+                        List.of("@BearerAuth on class " + UnscopedClassInheriting.class.getName())),
+                Arguments.of("method inherited by a bean class without class-level scopes",
+                        List.of(AbstractUnscopedBase.class, PlainBean.class),
+                        List.of(method(AbstractUnscopedBase.class, "endpoint") + " in bean class "
+                                + PlainBean.class.getName())),
+                Arguments.of("method inherited by one bean class with scopes and one without",
+                        List.of(AbstractUnscopedBase.class, PlainBean.class, ScopedBean.class),
+                        List.of(method(AbstractUnscopedBase.class, "endpoint") + " in bean class "
+                                + PlainBean.class.getName())),
+                Arguments.of("method of an abstract class no bean class in the index runs",
+                        List.of(AbstractUnscopedBase.class),
+                        List.of(method(AbstractUnscopedBase.class, "endpoint"))),
+                Arguments.of("default method of an interface", List.of(UnscopedDefaultMethod.class),
+                        List.of(method(UnscopedDefaultMethod.class, "endpoint"))),
+                Arguments.of("injected field without scopes", List.of(UnscopedField.class),
+                        List.of("@BearerToken on field " + UnscopedField.class.getName() + "#token")),
+                Arguments.of("injected parameter without scopes", List.of(UnscopedParameter.class),
+                        List.of("@BearerToken on parameter 0 of method " + UnscopedParameter.class.getName()
+                                + "#<init>")),
+                Arguments.of("several places, sorted and each once",
+                        List.of(UnscopedField.class, UnscopedMethod.class, ScopedEverywhere.class),
+                        List.of(method(UnscopedMethod.class, "endpoint"),
+                                "@BearerToken on field " + UnscopedField.class.getName() + "#token")));
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("placesWithoutScope")
+    @DisplayName("Should list a place that requires no scope")
+    void shouldListPlaceWithoutScope(String name, List<Class<?>> indexed, List<String> expected) throws Exception {
+        List<String> endpoints = TokenSheriffProcessor
+                .findBearerEndpointsWithoutScope(Index.of(indexed.toArray(Class<?>[]::new)));
+
+        assertEquals(expected, endpoints, name);
+    }
+
+    static Stream<Arguments> placesThatAreNone() {
+        return Stream.of(
+                Arguments.of("a scope at every method, field and parameter", List.of(ScopedEverywhere.class)),
+                Arguments.of("class-level scopes cover a method without its own", List.of(ScopedClass.class)),
+                Arguments.of("class-level annotation without scopes, every method adds one",
+                        List.of(UnscopedClassWithScopedMethods.class)),
+                Arguments.of("class-level annotation without scopes on a class without a method to intercept",
+                        List.of(UnscopedClassWithoutBusinessMethod.class)),
+                Arguments.of("class-level annotation on an abstract class, which is no bean class",
+                        List.of(AbstractUnscopedClass.class)),
+                Arguments.of("class-level annotation on a vetoed class", List.of(VetoedUnscopedClass.class)),
+                Arguments.of("method inherited by a bean class with class-level scopes only",
+                        List.of(AbstractUnscopedBase.class, ScopedBean.class)),
+                Arguments.of("an interceptor declares the annotation as its binding",
+                        List.of(BindingInterceptor.class)),
+                Arguments.of("the interceptor of the extension", List.of(BearerTokenInterceptor.class)),
+                Arguments.of("a producer method declares the qualifier", List.of(QualifiedProducerMethod.class)),
+                Arguments.of("a producer field declares the qualifier", List.of(QualifiedProducerField.class)),
+                Arguments.of("the producer of the extension", List.of(BearerTokenProducer.class)),
+                Arguments.of("an application without the annotations", List.of(PlainBase.class)));
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("placesThatAreNone")
+    @DisplayName("Should list nothing where a scope is required or no token is taken")
+    void shouldListNothing(String name, List<Class<?>> indexed) throws Exception {
+        List<String> endpoints = TokenSheriffProcessor
+                .findBearerEndpointsWithoutScope(Index.of(indexed.toArray(Class<?>[]::new)));
+
+        assertEquals(List.of(), endpoints, name);
+    }
+
+    @Test
+    @DisplayName("Should hand the places of both indexes to the build")
+    void shouldProduceBuildItem() throws Exception {
+        Index beanArchiveIndex = Index.of(UnscopedField.class);
+        Index combinedIndex = Index.of(UnscopedMethod.class, ScopedEverywhere.class);
+
+        BearerEndpointsWithoutScopeBuildItem item = new TokenSheriffProcessor().bearerEndpointsWithoutScope(
+                new BeanArchiveIndexBuildItem(beanArchiveIndex, beanArchiveIndex, Set.of()),
+                new CombinedIndexBuildItem(combinedIndex, combinedIndex));
+
+        assertEquals(List.of(method(UnscopedMethod.class, "endpoint"),
+                "@BearerToken on field " + UnscopedField.class.getName() + "#token"), item.getEndpoints());
+    }
+
+    static class UnscopedMethod {
+
+        @BearerAuth
+        public String endpoint() {
+            return "unscoped";
+        }
+    }
+
+    static class RolesAndGroupsOnly {
+
+        @BearerAuth(requiredRoles = "admin", requiredGroups = "staff")
+        public String endpoint() {
+            return "roles";
+        }
+    }
+
+    static class EmptyScopeList {
+
+        @BearerAuth(requiredScopes = {})
+        public String endpoint() {
+            return "empty";
+        }
+    }
+
+    @BearerAuth
+    static class UnscopedClass {
+
+        public String second() {
+            return "second";
+        }
+
+        String first() {
+            return "first";
+        }
+
+        @SuppressWarnings("unused")
+        private String hidden() {
+            return "private methods are not intercepted";
+        }
+
+        static String shared() {
+            return "static methods are not intercepted";
+        }
+    }
+
+    @BearerAuth
+    static class UnscopedClassWithOneScopedMethod {
+
+        @BearerAuth(requiredScopes = "read")
+        public String guarded() {
+            return "guarded";
+        }
+
+        public String open() {
+            return "open";
+        }
+    }
+
+    @BearerAuth
+    static class UnscopedClassWithScopedMethods {
+
+        @BearerAuth(requiredScopes = "read")
+        public String read() {
+            return "read";
+        }
+
+        @BearerAuth(requiredScopes = "write")
+        public String write() {
+            return "write";
+        }
+    }
+
+    @BearerAuth
+    static class UnscopedClassWithoutBusinessMethod {
+
+        static String shared() {
+            return "static";
+        }
+    }
+
+    static class PlainBase {
+
+        public String inherited() {
+            return "inherited";
+        }
+    }
+
+    @BearerAuth
+    static class UnscopedClassInheriting extends PlainBase {
+    }
+
+    @BearerAuth
+    abstract static class AbstractUnscopedClass {
+
+        public String endpoint() {
+            return "abstract";
+        }
+    }
+
+    @Vetoed
+    @BearerAuth
+    static class VetoedUnscopedClass {
+
+        public String endpoint() {
+            return "vetoed";
+        }
+    }
+
+    abstract static class AbstractUnscopedBase {
+
+        @BearerAuth
+        public String endpoint() {
+            return "base";
+        }
+    }
+
+    static class PlainBean extends AbstractUnscopedBase {
+    }
+
+    @BearerAuth(requiredScopes = "read")
+    static class ScopedBean extends AbstractUnscopedBase {
+    }
+
+    interface UnscopedDefaultMethod {
+
+        @BearerAuth
+        default String endpoint() {
+            return "default";
+        }
+    }
+
+    static class UnscopedField {
+
+        @Inject
+        @BearerToken
+        BearerTokenResult token;
+    }
+
+    static class UnscopedParameter {
+
+        @Inject
+        UnscopedParameter(@BearerToken(requiredRoles = "admin") BearerTokenResult token) {
+        }
+    }
+
+    @BearerAuth(requiredScopes = "read")
+    static class ScopedClass {
+
+        @BearerAuth
+        public String endpoint() {
+            return "class scopes";
+        }
+
+        public String other() {
+            return "class scopes";
+        }
+    }
+
+    static class ScopedEverywhere {
+
+        @Inject
+        @BearerToken(requiredScopes = "read")
+        BearerTokenResult token;
+
+        @Inject
+        ScopedEverywhere(@BearerToken(requiredScopes = "read") BearerTokenResult token) {
+            this.token = token;
+        }
+
+        @BearerAuth(requiredScopes = {"read", "write"})
+        public String endpoint() {
+            return "scoped";
+        }
+    }
+
+    @BearerAuth
+    @Interceptor
+    static class BindingInterceptor {
+
+        @AroundInvoke
+        public Object intercept(InvocationContext context) throws Exception {
+            return context.proceed();
+        }
+    }
+
+    static class QualifiedProducerMethod {
+
+        @Produces
+        @BearerToken
+        String produce() {
+            return "produced";
+        }
+    }
+
+    static class QualifiedProducerField {
+
+        @Produces
+        @BearerToken
+        String produced = "produced";
+    }
+}

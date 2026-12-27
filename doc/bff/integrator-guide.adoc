@@ -183,6 +183,11 @@ tokens of a login, and it accepts the tokens of a configured issuer only:
   rule for the whole issuer: `access-token-required-claims=scope` where only access tokens carry the claim, as in
   Keycloak, or `expected-token-type=at+jwt` where the identity provider types its access tokens so. A required role
   or group does not help, because an ID token can carry it too.
+  Where the entry names no audience for access tokens at all, the extension insists on one of these: the start fails
+  while a `@BearerAuth` or an injected `@BearerToken` requires no scope and the entry sets neither of the two rules
+  (see xref:#_when_the_start_fails[When the start fails]). `shared-token-audience-allowed=true` accepts that the ID token
+  of a login passes there, and every start logs `TokenSheriffBff-113`. The extension reads the annotations only: a bearer
+  token your code validates itself, with `BearerTokenProducer` or a `TokenValidator`, is yours to guard.
   xref:../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart]
   says which setting fits which identity provider.
 * *Check the audience yourself where the list names several and an endpoint takes only one of them.* `@BearerAuth` does
@@ -807,6 +812,15 @@ of the API, or every login is refused. When the client id is the audience of you
 `sheriff.token.issuers.<name>.shared-token-audience-allowed=true`. An application that takes no bearer tokens replaces
 the list by `sheriff.token.issuers.<name>.audience-validation-disabled=true`; one that takes them must not, because no
 audience is checked then. See xref:#_minimal_working_configuration[Minimal working configuration].
+
+|`Issuer entry '<name>' of the login cannot tell an access token from the ID token of a login …`
+|The entry names no audience for access tokens, which `audience-validation-disabled=true` allows, and the message
+names a `@BearerAuth` or `@BearerToken` that requires no scope: the ID token of a login would pass there as a bearer
+token. Name the audience of your API in `sheriff.token.issuers.<name>.expected-audience`; or require a scope at every
+place that takes a bearer token; or set `sheriff.token.issuers.<name>.access-token-required-claims` to a claim only
+access tokens carry, such as `scope` in Keycloak, or `sheriff.token.issuers.<name>.expected-token-type` to the type of
+the access tokens, such as `at+jwt` (`JWT` does not count, an ID token carries it too). To accept it, set
+`sheriff.token.issuers.<name>.shared-token-audience-allowed=true`.
 
 |`The audience […] of issuer '…' is expected of access tokens (…) and of ID tokens (…) alike …`
 |The list for access tokens and the list for ID tokens share a value; `expected-audience` stands for a list that is not
