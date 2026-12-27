@@ -84,6 +84,8 @@ class InMemoryPendingAuthorizationStoreFloodTest {
         int bound = PendingAuthorizationLimits.MAX_MAX_TOTAL;
         var store = store(bound);
         fill(store, bound);
+        // Printing a DEBUG record per refusal takes longer than the refusals
+        TestLogLevel.INFO.setAsRootLevel();
 
         // A scan per refusal examines 2,000,000,000 entries here
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
