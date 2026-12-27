@@ -45,7 +45,8 @@ The benchmark processing is automatically triggered in GitHub Actions:
    - Add metadata and timestamps
 
 6. **Deployment**
-   - Deploy combined results to cuioss.github.io
+   - A second job takes over the combined results, checks that they are plain files and deploys them to cuioss.github.io. Only this job has the key for the website, because the other one runs third-party code
+   - If only this job fails, "Re-run failed jobs" repeats the deployment without a new benchmark run
    - Results available at `TokenSheriff/benchmarks`
 
 The same commands run locally; see link:local-testing.adoc[Local Testing Guide] for viewing the results and the module READMEs for profiles and parameters.
