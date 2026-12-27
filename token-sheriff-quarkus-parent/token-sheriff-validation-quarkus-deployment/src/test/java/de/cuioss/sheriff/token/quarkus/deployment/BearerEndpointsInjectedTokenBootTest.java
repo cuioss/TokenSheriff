@@ -92,16 +92,16 @@ class BearerEndpointsInjectedTokenBootTest {
         String places = ConfigProvider.getConfig().getOptionalValue(KEY, String.class).orElse("");
 
         assertEquals(List.of(
-                injectedJsonWebToken("field " + BaseHolder.class.getName() + "#token"),
-                injectedJsonWebToken("field " + FieldHolder.class.getName() + "#token"),
-                injectedJsonWebToken("field " + InstanceHolder.class.getName() + "#token"),
-                injectedJsonWebToken("field " + PartlyScopedHolder.class.getName() + "#token"),
-                injectedJsonWebToken("field " + ProviderHolder.class.getName() + "#token"),
-                injectedJsonWebToken("field " + ScopedClassWithObserverHolder.class.getName() + "#token"),
-                injectedJsonWebToken("field " + ScopedMethodsWithCallbackHolder.class.getName() + "#token"),
-                injectedJsonWebToken("field " + TokenReadingInterceptor.class.getName() + "#token"),
-                injectedJsonWebToken("parameter 0 of method " + ConstructorHolder.class.getName() + "#<init>"),
-                injectedJsonWebToken("parameter 0 of method " + ProducerParameterHolder.class.getName() + "#produce")),
+                        injectedJsonWebToken("field " + BaseHolder.class.getName() + "#token"),
+                        injectedJsonWebToken("field " + FieldHolder.class.getName() + "#token"),
+                        injectedJsonWebToken("field " + InstanceHolder.class.getName() + "#token"),
+                        injectedJsonWebToken("field " + PartlyScopedHolder.class.getName() + "#token"),
+                        injectedJsonWebToken("field " + ProviderHolder.class.getName() + "#token"),
+                        injectedJsonWebToken("field " + ScopedClassWithObserverHolder.class.getName() + "#token"),
+                        injectedJsonWebToken("field " + ScopedMethodsWithCallbackHolder.class.getName() + "#token"),
+                        injectedJsonWebToken("field " + TokenReadingInterceptor.class.getName() + "#token"),
+                        injectedJsonWebToken("parameter 0 of method " + ConstructorHolder.class.getName() + "#<init>"),
+                        injectedJsonWebToken("parameter 0 of method " + ProducerParameterHolder.class.getName() + "#produce")),
                 List.of(places.split(Pattern.quote(SEPARATOR))));
     }
 

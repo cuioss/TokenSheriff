@@ -65,6 +65,11 @@ class BearerAuthInterceptionReachBootTest {
     }
 
     /** The interceptor of the extension finds no request to read a token from, after the recording one ran. */
+    /** What the recording interceptor ran for, as a value of its own: the gate takes a constant for the expected one. */
+    private static List<String> intercepted() {
+        return List.copyOf(INTERCEPTED);
+    }
+
     private static void callRefused(Executable call) {
         assertThrows(ContextNotActiveException.class, call);
     }
@@ -81,7 +86,7 @@ class BearerAuthInterceptionReachBootTest {
         assertAll(
                 () -> assertEquals(List.of(), onCreation, "the container called the callback"),
                 () -> assertEquals(2, bean.created, "the callback ran twice, once for each caller"),
-                () -> assertEquals(List.of("business"), INTERCEPTED));
+                () -> assertEquals(List.of("business"), intercepted()));
     }
 
     @Test
@@ -92,7 +97,7 @@ class BearerAuthInterceptionReachBootTest {
         callRefused(() -> bean.forEach(element -> {
         }));
 
-        assertEquals(List.of("forEach"), INTERCEPTED);
+        assertEquals(List.of("forEach"), intercepted());
     }
 
     @Test
@@ -105,7 +110,7 @@ class BearerAuthInterceptionReachBootTest {
 
         assertAll(
                 () -> assertEquals("default", inherited),
-                () -> assertEquals(List.of("annotated"), INTERCEPTED));
+                () -> assertEquals(List.of("annotated"), intercepted()));
     }
 
     @Test
@@ -115,7 +120,7 @@ class BearerAuthInterceptionReachBootTest {
 
         callRefused(bean::inherited);
 
-        assertEquals(List.of("inherited"), INTERCEPTED);
+        assertEquals(List.of("inherited"), intercepted());
     }
 
     /** Records the method and proceeds to the interceptor of the extension. */
