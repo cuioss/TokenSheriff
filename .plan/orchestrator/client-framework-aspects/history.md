@@ -2171,3 +2171,18 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
 > PLAN-21 9 (e) and a hand-off note; the `land-spec` wording is PLAN-21 10 (c); ADR-0033 no longer says that the session module does not exist
 > (`history.md:1234-1235`, `history.md:1236-1237`, `history.md:1240-1242`, `history.md:1316-1319`)
 <!-- end-condense-generation: 3 -->
+
+## Java 25 bytecode and NiFi (Open Defect, accepted 2026-12-27 by the operator)
+
+The operator accepted it: NiFi stays on 0.9.10 until it runs on Java 25. The text as it stood:
+
+- **The next release does not load in NiFi: `main` builds Java 25 bytecode** (major; found on 2026-12-27, `landings/PLAN-25.md` B-1; in the
+  build since #1012, 2026-12-21). To decide before 0.9.11 is cut.
+  - **Read on 2026-12-27:** `maven.compiler.release` 25 from the parent POM; class-file version of `TokenValidator` 65 in 0.9.10 and 69 in the
+    0.9.11 snapshots. nifi-extensions uses `token-sheriff-validation` 0.9.10, compiles with release 21 against NiFi 2.13.0; NiFi's own
+    build and its Docker file say Java 21. A class of version 69 fails there with `UnsupportedClassVersionError`.
+  - **A pin in this repository alone does not help:** the BOM of the parent brings `cui-http` 3.3, which is Java 25 bytecode too (3.2 is 21),
+    and the code uses the unnamed variable, which Java 21 does not have.
+  - **What NiFi misses:** the refusals by `typ` and by the logout event, the audience per kind and the other fixes since 0.9.10. A processor
+    that takes access tokens only and sets `expected-audience` to its own identifier already refuses ID tokens with 0.9.10.
+  - Former watch text: `history.md:2143-2158`.

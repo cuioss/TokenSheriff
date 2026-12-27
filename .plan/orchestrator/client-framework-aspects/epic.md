@@ -55,9 +55,8 @@ claims did not hold.
 
 ## Queue annotations
 
-- **All 25 plans have shipped** (`landings/`). The queue is empty and nothing is staged. PLAN-25, the last one, landed on 2026-12-27 as
-  #1078 (`a6d4fa90`); see `landings/PLAN-25.md`. The notes on PLAN-21 to PLAN-25: `history.md:1428-1448`.
-- **Before the close: two questions for the operator** (Open Defects): Java 25 and NiFi, and the injected `JsonWebToken`.
+- **PLAN-26** (WS-12) is staged and emitted (2026-12-27): the final follow-up. The epic closes after its landing.
+- PLAN-01 to PLAN-25 have shipped (`landings/`). PLAN-25 landed on 2026-12-27 as #1078 (`a6d4fa90`); see `landings/PLAN-25.md`. The notes on PLAN-21 to PLAN-25: `history.md:1428-1448`.
 - **Operator's rule (2026-12-26): plans of the epic `quality-report-2026-12` start only after this epic is closed.** That epic was told
   through its inbox.
 - **Release 0.9.11 is not tagged** (latest tag 0.9.10). The operator cuts it after this epic is archived. Afterwards write the hand-off
@@ -490,6 +489,17 @@ claims did not hold.
   four other watches keep their decision of 2026-12-24. Put to the operator, one per turn: Java 25 and NiFi, then the injected
   `JsonWebToken`.
 - 2026-12-27 — **condense (operator)**, generation 3 of `history.md`; the snapshot marker of 2026-12-24 was lifted for it.
+- 2026-12-27 — **NiFi stays on 0.9.10 (operator: "accept it").** The next release is Java 25 only; nifi-extensions takes a later release when
+  NiFi runs on Java 25. No back-port and no build for Java 21. PLAN-26 says so in the documents; the hand-over below says it too.
+- 2026-12-27 — **PLAN-26 staged and emitted on the operator's word ("make a final followup plan for the medium and other remaining issues, so
+  we can close this orchestrator"), new workstream WS-12.** Five deliverables. Design decision of the orchestrator, for the operator to
+  overrule: an injected `JsonWebToken` or `Principal` is refused at start like the annotations, not only warned of, because the operator
+  asked for security by default; it is lifted where every method of the injecting class requires a scope. Found on the way: an injected
+  `Principal` in a BFF application is the bearer token's and not the logged-in user's (read, not tested; the plan settles it).
+- 2026-12-27 — **Three small findings settled without work (orchestrator):** the owner check of the integration stack sees running containers
+  only (a stopped one holds nothing another worktree needs); an `ECDSA` key whose provider withholds the value (none known); no metrics
+  ticker for the logout check. A fourth does not hold: PLAN-25's lane wrote that the start check runs after the HTTP server has started,
+  but Quarkus opens the socket only after the start event (read with `javap`, `VertxHttpProcessor.openSocket`).
 
 ## Consumer hand-off notes
 
@@ -694,7 +704,8 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
     **replaced** by this entry.
 - **API Sheriff, Audit Notary and the NiFi extensions, what PLAN-25 changed (#1078, `a6d4fa90`; `landings/PLAN-25.md`).** No new property and
   no new event type.
-  - ⚠ **NiFi cannot take this release:** `main` builds Java 25 bytecode since #1012, and NiFi runs on Java 21 (Open Defects). API Sheriff
+  - ⚠ **NiFi cannot take this release and stays on 0.9.10** (operator, 2026-12-27): `main` builds Java 25 bytecode since #1012, and NiFi runs
+    on Java 21. nifi-extensions must not raise its Token Sheriff version until NiFi runs on Java 25. API Sheriff
     and Audit Notary build with Java 25 (read on 2026-12-27: `b5c3e08c`, `f780bfa`).
   - **What fails when an issuer is built** (enabled issuers; in Quarkus at start; `IllegalArgumentException` naming the issuer and the
     setting):
@@ -722,27 +733,22 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
 
 ## Open Defects
 
-- **The next release does not load in NiFi: `main` builds Java 25 bytecode** (major; found on 2026-12-27, `landings/PLAN-25.md` B-1; in the
-  build since #1012, 2026-12-21). To decide before 0.9.11 is cut.
-  - **Read on 2026-12-27:** `maven.compiler.release` 25 from the parent POM; class-file version of `TokenValidator` 65 in 0.9.10 and 69 in the
-    0.9.11 snapshots. nifi-extensions uses `token-sheriff-validation` 0.9.10, compiles with release 21 against NiFi 2.13.0; NiFi's own
-    build and its Docker file say Java 21. A class of version 69 fails there with `UnsupportedClassVersionError`.
-  - **A pin in this repository alone does not help:** the BOM of the parent brings `cui-http` 3.3, which is Java 25 bytecode too (3.2 is 21),
-    and the code uses the unnamed variable, which Java 21 does not have.
-  - **What NiFi misses:** the refusals by `typ` and by the logout event, the audience per kind and the other fixes since 0.9.10. A processor
-    that takes access tokens only and sets `expected-audience` to its own identifier already refuses ID tokens with 0.9.10.
-  - Former watch text: `history.md:2143-2158`.
-  [keep: open_item — waits for the operator's decision]
 - **An injected `JsonWebToken` or `Principal` takes the ID token of a login, without a message** (medium; `landings/PLAN-25.md` L3-1). Only in an
   application with the BFF extension, `audience-validation-disabled=true`, no audience list and no separating claim or type. Documented
   as a limit in BFF-12, the integrator guide, the threat model and the configuration reference. No consumer uses the extension today.
-  [keep: open_item — waits for the operator's decision]
+  Carried by PLAN-26, 1; the minors L3-2 to L3-4 of PLAN-25 by PLAN-26, 2 and 3.
+  [keep: open_item — carried by PLAN-26]
+
+> ↪ Archived to history.md § "Java 25 bytecode and NiFi (Open Defect, accepted 2026-12-27 by the operator)" — NiFi stays on 0.9.10
 
 Closed, with their accounts: the rest of SA-1, by PLAN-25 (`history.md:2069-2075`); SA-1 itself, by PLAN-22 to PLAN-24, and every finding PLAN-21
 carried (`history.md:2076-2096`).
 
 ## Watches
 
+- **NiFi on Java 25** (from the accepted defect of 2026-12-27): when `apache/nifi` ships Java 25 or its system requirements name it, tell
+  nifi-extensions that it can take a release after 0.9.10.
+  [keep: open_item — an armed watch with its own trigger]
 - **ADR-0031 deployment scope check on interface default methods** (2026-11-24, from PLAN-15's finding `-001`): the
   check evaluates a default method's scopes on their own, so a merged set (class-level `@BearerAuth` plus the
   inherited default method) over the 64-scope limit fails at request time with a 500 instead of at deployment.
