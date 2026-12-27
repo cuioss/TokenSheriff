@@ -381,7 +381,8 @@ xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk].
 * An injection point that receives the `JsonWebToken` or the `Principal` of the validation extension MUST count as
   such a place, injected directly or through `Provider` or `Instance`: the extension validates that token without a
   required scope. It does not count in a bean class, no interceptor and no decorator, with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method, nor a method with `@NoClassInterceptors`, the methods it inherits included; nor where an
-  application producer supplies the type. A method with a result and a scope, a qualifier or a stereotype
+  application producer supplies the type. A synthetic bean that supplies the type is not known when the places are
+  read: such an injection point is listed all the same. A method with a result and a scope, a qualifier or a stereotype
   counts as a producer method here, as ArC takes it for one. For such a place the message names two more ways out: inject
   `@BearerToken(requiredScopes = ...)`, and, for a `Principal` in an application that only logs users in, the
   `SecurityIdentity` of Quarkus.
@@ -392,7 +393,8 @@ xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk].
   the interceptor does not run for.
 * The check reads these places and nothing else. A bearer token taken another way is not seen: through
   a programmatic lookup (`CDI.current()`, `Arc.container()`, `Instance.select`, with or without a `BearerToken` literal), a `JsonWebToken` or `Principal` taken as a `@Context` parameter of a resource method or as `@All List`, through what the body of a constructor or an initializer method does with an injected token
-  before the interceptor runs, through an injected token a guarded class hands on to other code, through a `final`
+  before the interceptor runs, through an injected token a guarded class hands on to other code, through a method an annotation
+  transformer of the application makes a producer of, through a `final`
   method where `quarkus.arc.transform-unproxyable-classes=false` keeps ArC from intercepting it, or through `BearerTokenProducer` or a `TokenValidator` the application calls
   (a xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk]).
 * A start accepted this way MUST be logged at `WARN` (`TokenSheriffBff-113`), once for each such entry.

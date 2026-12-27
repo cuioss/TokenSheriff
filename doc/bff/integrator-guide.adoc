@@ -835,7 +835,7 @@ carries them), or `sheriff.token.issuers.<name>.expected-token-type` to the type
 the access tokens, such as `at+jwt` (`JWT` and `application/jwt` do not count, an ID token carries that type too). To accept it, set
 `sheriff.token.issuers.<name>.shared-token-audience-allowed=true`. Where the message names an injected
 `JsonWebToken` or `Principal`, inject `@BearerToken(requiredScopes = ...)` instead, which requires a scope, or
-inject it only into a bean class, no interceptor and no decorator, with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method, nor a method with `@NoClassInterceptors`. An application that only logs users in
+inject it only into a bean class, no interceptor and no decorator, with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method, nor a method with `@NoClassInterceptors`; neither its constructor nor an initializer method may read the token. An application that only logs users in
 needs neither type: it reads the user from the `SecurityIdentity` of Quarkus, and an injected `Principal` is not the
 logged-in user.
 

@@ -713,7 +713,8 @@ public class TokenSheriffProcessor {
     /**
      * ArC makes a producer of a method with a result that carries a scope, a qualifier or a stereotype and no
      * {@code @Produces}. An annotation type that is in no index counts as one of them, unless its package is
-     * known to declare none.
+     * known to declare none. The annotations are read as the index has them: one that an annotation
+     * transformer of the application adds is not seen.
      */
     private static boolean mayBeImplicitProducer(IndexView index, MethodInfo method) {
         return method.returnType().kind() != Type.Kind.VOID && method.declaredAnnotations().stream()

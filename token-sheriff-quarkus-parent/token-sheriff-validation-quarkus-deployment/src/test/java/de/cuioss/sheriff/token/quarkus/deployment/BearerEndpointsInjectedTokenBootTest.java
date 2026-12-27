@@ -221,6 +221,7 @@ class BearerEndpointsInjectedTokenBootTest {
         @Inject
         JsonWebToken token;
 
+        // The scope is what makes ArC take the method for a producer, and a singleton needs no client proxy
         @Singleton
         private Long made() {
             return (long) token.getClaimNames().size();
