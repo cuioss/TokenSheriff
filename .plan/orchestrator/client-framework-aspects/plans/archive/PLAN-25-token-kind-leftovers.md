@@ -108,9 +108,13 @@ and resolved.
 - OBSERVED: the threat model names the logout token without `typ` as an open recommendation — read at `doc/validation/threat-model.adoc` (line 72)
 - OBSERVED: the Dev UI service sends the three audience lists and none of the three settings — read at `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/runtime/TokenSheriffDevUIRuntimeService.java` (lines 169 to 176)
 - OBSERVED: the key check compares with `EC` only — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/auth/PrivateKeyJwtAuth.java` § `requireEcKey` (line 243)
+  - verdict: corroborated | checked_at: a6d4fa90 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: PrivateKeyJwtAuth.requireEcKey accepts EC and ECDSA at a6d4fa90; accepting the name alone was not enough, signingKeyOf converts the key
 - HYPOTHESIS: the BFF deployment module can read the bearer endpoints, over a build item of the validation deployment module it already depends on through the client extension — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus-deployment/pom.xml` and `TokenSheriffProcessor.java` (verify-at-outline)
+  - verdict: corroborated | checked_at: a6d4fa90 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: TokenSheriffBffProcessor consumes BearerEndpointsWithoutScopeBuildItem of the validation deployment module; no pom changed
 - HYPOTHESIS: a logout token without `typ` whose other claims pass is accepted by `createIdToken` — confirm/refute with a test at the base (verify-at-outline)
+  - verdict: corroborated | checked_at: a6d4fa90 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: lane's run at cadeaa9f: accepted by createIdToken and createAccessToken; the orchestrator ran no test
 - HYPOTHESIS: OpenID Connect Back-Channel Logout 1.0 Section 2.4, RFC 8417 and RFC 9701 say what this spec takes from them (the `events` member, `secevent+jwt`, `token-introspection+jwt`) — confirm/refute by opening each (verify-at-outline)
+  - verdict: corroborated | checked_at: a6d4fa90 | by: client-framework-aspects/analyze | rescoped: n/a | evidence: lane read Back-Channel Logout 1.0 section 2.4, RFC 8417 sections 2.2 and 2.3, RFC 9701 section 5; not re-opened by the orchestrator
 - Verify-first clause: settle the three hypotheses before scoping. If a reference does not carry its rule, drop the citation and report it. If the second is refuted, reduce deliverable 3 to the two types and say so.
 
 ## Expected Surface

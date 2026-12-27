@@ -20,9 +20,9 @@ epic can close and 0.9.11 can be cut. It closes when PLAN-25 has landed.
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-25-token-kind-leftovers | staged | five deliverables, no new property |
+| PLAN-25-token-kind-leftovers | shipped (#1078, `a6d4fa90`) | five deliverables, no new property |
 
 ## Sequencing and Surface Notes
 
-- PLAN-25 depends on PLAN-24 (landed). No other plan of this epic is live.
+- PLAN-25 depended on PLAN-24. No plan of this epic is live.
 - The integration-test stack is one per machine.

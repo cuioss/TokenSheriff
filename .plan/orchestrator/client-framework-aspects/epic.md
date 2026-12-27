@@ -15,9 +15,8 @@ slug: client-framework-aspects
 > `python3 .plan/execute-script.py plan-marshall:plan-orchestrator:orchestrator regenerate-view --slug client-framework-aspects`
 > on the merged tree, and `git add` the result.
 
-> **Condensed 2026-12-24** (first time 2026-12-07). The full narrative up to that date is kept verbatim in `history.md`
-> (generation 2; generation 1 is the state of 2026-12-07). Each digest below cites the range it stands for as
-> `history.md:START-END`.
+> **Condensed 2026-12-27** (before: 2026-12-07, 2026-12-24). The full narrative up to that date is kept verbatim in `history.md`
+> (generation 3). Each digest below cites the range it stands for as `history.md:START-END`.
 
 ## Vision
 
@@ -56,24 +55,13 @@ claims did not hold.
 
 ## Queue annotations
 
-- **PLAN-21** has shipped (2026-12-25) as three pull requests: #1045 (`9bcc10a4`), #1053 (`b3d51a25`) and #1055 (`0ce73653`); see
-  `landings/PLAN-21.md`.
-- **PLAN-22** (WS-09) has shipped (2026-12-26) as #1069 (`8e004760`); see `landings/PLAN-22.md`. It is the first part of SA-1, the
-  `typ` header.
-- **PLAN-23** (WS-10) has shipped (2026-12-26) as #1073 (`dec3cdcd`); see `landings/PLAN-23.md`. It is the second part of SA-1 in
-  the validation module and its Quarkus extension: an audience per kind of token, a shared value refused by default, claims
-  required of an access token.
-- **PLAN-24** (WS-10) has shipped (2026-12-26) as #1074 (`cadeaa9f`); see `landings/PLAN-24.md`. The BFF extension applies the
-  audience per kind to the issuer of its login by itself.
-- **PLAN-25** (WS-11) is staged and emitted (2026-12-26): the last plan of this epic. The epic closes after its landing.
-- **Operator's rule (2026-12-26): plans of the epic `quality-report-2026-12` start only after this epic is closed.** So no plan of
-  that epic runs beside PLAN-23 or PLAN-24. That epic was told through its inbox.
-- **Release 0.9.11 is not tagged** (latest tag 0.9.10, checked 2026-12-24). The operator cuts it after this epic is archived. A release cut from `main` now contains Parts A, B and C,
-  with the audit and the fixes of PLAN-21 since `0ce73653`. Cutting it is the operator's
-  act; afterwards write the hand-off note to API Sheriff's epic `api-sheriff-tokensheriff-dedup`, naming which gateway copy each
-  shipped plan retires.
-- Shipped: PLAN-01 to PLAN-24 (`landings/`). The notes on their order, their overlaps and the
-  0.9.11 set are in `history.md:582-637`.
+- **All 25 plans have shipped** (`landings/`). The queue is empty and nothing is staged. PLAN-25, the last one, landed on 2026-12-27 as
+  #1078 (`a6d4fa90`); see `landings/PLAN-25.md`. The notes on PLAN-21 to PLAN-25: `history.md:1428-1448`.
+- **Before the close: two questions for the operator** (Open Defects): Java 25 and NiFi, and the injected `JsonWebToken`.
+- **Operator's rule (2026-12-26): plans of the epic `quality-report-2026-12` start only after this epic is closed.** That epic was told
+  through its inbox.
+- **Release 0.9.11 is not tagged** (latest tag 0.9.10). The operator cuts it after this epic is archived. Afterwards write the hand-off
+  note to API Sheriff's epic `api-sheriff-tokensheriff-dedup`, naming which gateway copy each shipped plan retires.
 
 ## Decisions
 
@@ -490,6 +478,18 @@ claims did not hold.
   because the operator asked for security by default; it is lifted by a required scope, by a setting that tells the kinds apart, or by
   the existing `shared-token-audience-allowed`. Older minors with an owner in the epic `quality-report-2026-12` stay there.
 - 2026-12-26 — **Ledger landed on the operator's word**, the unpushed commits of both epics put together into one.
+- 2026-12-27 — **PLAN-25 landed as #1078 (`a6d4fa90`), analyzed in `landings/PLAN-25.md`.** No blocker, no major in the plan. One medium
+  stays: the start check of the BFF does not see an injected `JsonWebToken` or `Principal`. The spec defined the check that way, and the
+  lane documented the limit.
+- 2026-12-27 — **Correction: the Java baseline of this repository is 25, not 21.** The watch said 21 and the `handle-open` run of
+  2026-12-24 kept it armed after a look at NiFi only. The operator's #1012 (`4175c255`, 2026-12-21) had already moved the build. The watch
+  is replaced by an Open Defect, because NiFi cannot load the next release.
+- 2026-12-27 — **handle-open, threshold 90 (knob).** Decided by the orchestrator: the rest of SA-1 is retired (confidence 95), on a read of
+  the refusal at start, the settings check, the logout check, the Dev UI and the key check at `a6d4fa90`. The minors L3-2 to L3-4 of
+  PLAN-25 stay in its landing record (confidence 92): each refuses too much or fails with a poor message, none lets a token through. The
+  four other watches keep their decision of 2026-12-24. Put to the operator, one per turn: Java 25 and NiFi, then the injected
+  `JsonWebToken`.
+- 2026-12-27 — **condense (operator)**, generation 3 of `history.md`; the snapshot marker of 2026-12-24 was lifted for it.
 
 ## Consumer hand-off notes
 
@@ -627,8 +627,8 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
     a token whose header `typ` is `logout+jwt` or `dpop+jwt`; `createIdToken` refuses these two and `at+jwt`. Any case, with or without
     `application/`, with a media type parameter or blanks. Of a JWE the inner header is judged.
   - **`expected-token-type` applies to access tokens only** and accepts `application/at+jwt`. A consumer that relied on the setting to
-    narrow `createIdToken` loses that. A configured value of `logout+jwt` or `dpop+jwt` refuses every access token; it is not checked
-    at start.
+    narrow `createIdToken` loses that. A configured value of `logout+jwt` or `dpop+jwt` fails the
+    start since PLAN-25.
   - **Unchanged:** a token typed `JWT`, without `typ` or with another value; `validateWithoutTokenType`; no new setting, API or record.
     Keycloak 26 tokens are not affected. Refresh tokens are not affected: their pipeline does not run the header check (the lane's
     message lists them; `landings/PLAN-22.md` L2-1).
@@ -688,46 +688,61 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
     issuer that also logs users in, its configuration has to do the same: ID tokens against the client id, bearer tokens against the API,
     the client id refused in the list of bearer tokens unless the shared switch is set. `LoginIssuerAudience` and
     `LoginIssuerAudienceDefault` show the rule; `IssuerConfigResolver.enabledIssuerNames(Config)` is new and public.
-  - ⚠ **Not covered:** an entry with `audience-validation-disabled=true` in an application that also takes bearer tokens, and a
-    `TokenValidator` bean of the application's own.
+  - ⚠ **Not covered:** a `TokenValidator` bean of the application's own. An entry with `audience-validation-disabled=true` beside bearer
+    endpoints is covered since PLAN-25, with the limit named there.
   - The advice of the PLAN-21 and PLAN-22 notes to list the client id beside the API and to require a scope because of it is
     **replaced** by this entry.
+- **API Sheriff, Audit Notary and the NiFi extensions, what PLAN-25 changed (#1078, `a6d4fa90`; `landings/PLAN-25.md`).** No new property and
+  no new event type.
+  - ⚠ **NiFi cannot take this release:** `main` builds Java 25 bytecode since #1012, and NiFi runs on Java 21 (Open Defects). API Sheriff
+    and Audit Notary build with Java 25 (read on 2026-12-27: `b5c3e08c`, `f780bfa`).
+  - **What fails when an issuer is built** (enabled issuers; in Quarkus at start; `IllegalArgumentException` naming the issuer and the
+    setting):
+
+    | Setting | Refused value |
+    |---|---|
+    | `expected-token-type` / `expectedTokenType` | `logout+jwt`, `dpop+jwt`, `secevent+jwt`, `token-introspection+jwt`, in any case, with or without `application/`; any value with a media type parameter (`;`) |
+    | the three audience lists, `expectedClientId`, `accessTokenRequiredClaims` | a `null` element (builder only; before, a bare `NullPointerException`) |
+
+    `at+jwt`, `application/at+jwt`, `JWT` and an unset value build as before. A consumer that maps its own configuration to
+    `IssuerConfig` passes the message on or checks the value first.
+  - **What tokens are newly refused** by `createAccessToken` and `createIdToken` (`TOKEN_TYPE_MISMATCH`, `TokenSheriff-143`): a token whose
+    `events` claim holds `http://schemas.openid.net/event/backchannel-logout`, whatever its `typ`; a token typed `secevent+jwt` or
+    `token-introspection+jwt`. `LogoutTokenValidator` accepts logout tokens as before. ⚠ A consumer that reads logout tokens through
+    `createIdToken` has to move to `LogoutTokenValidator`.
+  - **BFF extension only (no consumer uses it today): the start fails** (`IllegalStateException`) when the issuer entry of the login names no
+    audience for access tokens, no claim or type that separates the kinds, and a `@BearerAuth` or `@BearerToken` requires no scope.
+    `shared-token-audience-allowed=true` accepts it, and every start then logs `TokenSheriffBff-113` (WARN). `iss`, `sub`, `aud`, `exp` and
+    `iat` as required claims and `JWT` as type do not count. ⚠ An injected `JsonWebToken` or `Principal`, a lookup with a
+    `BearerToken` literal and a direct call of `BearerTokenProducer` or a `TokenValidator` are not seen.
+  - **API Sheriff's own BFF** gets none of the BFF rule by itself. The same rule for its routes: a route that takes bearer tokens of the issuer
+    that also logs users in needs an API audience, a required scope, or a claim or type only access tokens carry.
+  - `PrivateKeyJwtAuth` accepts an EC key its provider names `ECDSA` (Bouncy Castle). The Dev UI shows per issuer the shared switch, the
+    required claims and whether an audience is required.
 
 ## Open Defects
 
-- **Rest of SA-1 and the last unowned leftovers: carried by PLAN-25** (staged 2026-12-26). The medium: an application with the BFF
-  extension, `audience-validation-disabled=true` and bearer endpoints takes the ID token of a login as a bearer token, and nothing
-  warns (`landings/PLAN-24.md` L3-1). With it: settings of `IssuerConfig` that can never work, logout tokens without `typ`, the Dev UI,
-  EC keys named `ECDSA`. Not a defect: the literal comparison of `typ` in the logout and DPoP validators (PLAN-22 m1); both demand one
-  type and fail closed.
-  [keep: open_item — carried by PLAN-25]
+- **The next release does not load in NiFi: `main` builds Java 25 bytecode** (major; found on 2026-12-27, `landings/PLAN-25.md` B-1; in the
+  build since #1012, 2026-12-21). To decide before 0.9.11 is cut.
+  - **Read on 2026-12-27:** `maven.compiler.release` 25 from the parent POM; class-file version of `TokenValidator` 65 in 0.9.10 and 69 in the
+    0.9.11 snapshots. nifi-extensions uses `token-sheriff-validation` 0.9.10, compiles with release 21 against NiFi 2.13.0; NiFi's own
+    build and its Docker file say Java 21. A class of version 69 fails there with `UnsupportedClassVersionError`.
+  - **A pin in this repository alone does not help:** the BOM of the parent brings `cui-http` 3.3, which is Java 25 bytecode too (3.2 is 21),
+    and the code uses the unnamed variable, which Java 21 does not have.
+  - **What NiFi misses:** the refusals by `typ` and by the logout event, the audience per kind and the other fixes since 0.9.10. A processor
+    that takes access tokens only and sets `expected-audience` to its own identifier already refuses ID tokens with 0.9.10.
+  - Former watch text: `history.md:2143-2158`.
+  [keep: open_item — waits for the operator's decision]
+- **An injected `JsonWebToken` or `Principal` takes the ID token of a login, without a message** (medium; `landings/PLAN-25.md` L3-1). Only in an
+  application with the BFF extension, `audience-validation-disabled=true`, no audience list and no separating claim or type. Documented
+  as a limit in BFF-12, the integrator guide, the threat model and the configuration reference. No consumer uses the extension today.
+  [keep: open_item — waits for the operator's decision]
 
-> ↪ Archived to history.md § "SA-1 (Open Defect, retired 2026-12-26 by PLAN-24)" — fixed by PLAN-22 (#1069), PLAN-23 (#1073) and PLAN-24 (#1074)
-
-> ↪ Archived to history.md § "Open Defects" — every finding this repository owns is carried by PLAN-21, or is settled; the table names both
-
-| Finding | Where it went | Source |
-|---|---|---|
-| PLAN-09 defects (one major: the `401` without a body) | PLAN-21, 2 and 3 | `history.md:1089-1094` |
-| PLAN-09 findings against the session module | PLAN-21, 5 (b) and 6 (c) | `history.md:1095-1097` |
-| PLAN-08 findings against the session and client modules | PLAN-21, 3 (l), 6 (a), 6 (b), 7 (a) | `history.md:1098-1101` |
-| PLAN-07 L3-4 | PLAN-21, 6 (g) | `history.md:1081-1082` |
-| PLAN-06 L3-1, L3-2 | PLAN-21, 6 (f) and 6 (i) | `history.md:1183-1194` |
-| PLAN-05 L3-4 to L3-6 (L3-1 to L3-3 were fixed by #1009) | PLAN-21, 6 (d), 6 (e), 6 (j) | `history.md:1168-1182` |
-| PLAN-04 L3-1 to L3-5, the best-practices gap | PLAN-21, 5 (c) to (f), 5 (h), 9 (b) | `history.md:1155-1167` |
-| PLAN-02 L3-1, L3-2, L2-1 and PLAN-11 L3-1 (two majors) | PLAN-21, 4 (a), 4 (b), 5 (a), 10 (b) | `history.md:1148-1154` |
-| PLAN-03 L3-1, login cancellation (closed for the extension by #1033) | PLAN-21, 7 (e) and 7 (f) | `history.md:1141-1146` |
-| ADR-0033 L3-2 to L3-8 | PLAN-21, 9 (a) | `history.md:1127-1140` |
-| PLAN-10 defects (one major in the step-up example, three majors in the guide) | PLAN-21, 8 (g), 9 (g) and 9 (h) | `landings/PLAN-10.md` |
-| PLAN-20 L3-1 to L3-4 | fixed by PLAN-10 (#1042) | `history.md:1102-1107` |
-| PLAN-06 L3-4, a provider without `expires_in` | settled for the extension: one token request per session in 30 seconds (#1040); documented for other callers | `history.md:1183-1194` |
-| Landing records without `total_tokens` or `effort` (PLAN-04 to PLAN-10, PLAN-20; PLAN-21 without `total_tokens`, 2026-12-25) | settled: `land-spec` measures no tokens; nothing contradicts a landing | `history.md:1079-1088`, `history.md:1195-1221` |
+Closed, with their accounts: the rest of SA-1, by PLAN-25 (`history.md:2069-2075`); SA-1 itself, by PLAN-22 to PLAN-24, and every finding PLAN-21
+carried (`history.md:2076-2096`).
 
 ## Watches
 
-> ↪ Archived to history.md § "Java 27 in the build matrix (Watch, dropped 2026-12-26)" — dropped by the operator; the matrix stays at Java 25
-> ↪ Archived to history.md § "Integration-test stack is one per machine (Watch, retired 2026-12-25 by PLAN-21)" — retired by PLAN-21 (#1055): the start script refuses over a foreign stack
-> ↪ Archived to history.md § "Missing security audit (Watch, retired 2026-12-25 by PLAN-21)" — retired by PLAN-21 (#1045): the audit ran and its findings are fixed
 - **ADR-0031 deployment scope check on interface default methods** (2026-11-24, from PLAN-15's finding `-001`): the
   check evaluates a default method's scopes on their own, so a merged set (class-level `@BearerAuth` plus the
   inherited default method) over the 64-scope limit fails at request time with a 500 instead of at deployment.
@@ -769,22 +784,6 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
   appears.
   [keep: open_item — parked items with their own revisit trigger]
   [decided: handle-open 2026-12-24, confidence 95: stays parked; see Decisions 2026-12-24 (handle-open)]
-- **Java baseline stays 21** (operator question, 2026-11-23).
-  - **Why:** nifi-extensions uses `token-sheriff-validation` (plus its `generators` test-jar) and runs
-    inside NiFi. The official `apache/nifi` image ships JDK 21: `docker run apache/nifi:2.8.0 java
-    -version` gives 21.0.10 (BellSoft), and the Docker Hub 2.10.0 layer shows 21.0.11. A validation jar
-    built for Java 25 (class-file version 69) would fail to load in NiFi with
-    `UnsupportedClassVersionError`. Apache NiFi documents Java 21 as its minimum, and Java 25 is only in
-    CI work (NIFI-14981).
-  - **Not a reason to move:** Token Sheriff's JDK-specific test branches split 21/25 from 27, because
-    the JDK `HttpClient` changed in 27 (`BackChannelHttpMalformedResponseTest:133`,
-    `BackChannelHttpBodyPhaseTest:104`). They depend on the runtime and would survive a baseline change.
-  - **Consequence for PLAN-05 to PLAN-07:** extracted API Sheriff code that uses the unnamed variable
-    `_` (Java 22+) is rewritten with named variables.
-  - **Trigger to revisit:** NiFi's system requirements list Java 25, or the `apache/nifi` image ships
-    JDK 25, or nifi-extensions stops consuming Token Sheriff.
-  [keep: open_item — an armed watch with its own revisit trigger (NiFi on Java 25); PLAN-05 to PLAN-07 only cite it]
-  [decided: handle-open 2026-12-24, confidence 96: stays armed; see Decisions 2026-12-24 (handle-open)]
 - **Repository split-out triggers** (ADR-0033 question 12). Re-check at every release after the
   session and BFF modules first ship, and at 1.0.
   - Fires when: 3 or more releases changed only session/BFF code; under 20 % of session/BFF PRs touch
@@ -793,11 +792,7 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
   - When one fires, stage a promotion plan (move the module directories, add a new BOM).
   [decided: handle-open 2026-12-24, confidence 92: stays armed; see Decisions 2026-12-24 (handle-open)]
 
-> ↪ Archived to history.md § "Native build on a real consumer (Watch, retired 2026-12-24)" — Audit Notary removed its own registration (#22, `40444c6`) and its
-> native integration tests passed on that pull request
-
-> ↪ Archived to history.md § "Watches" — closed or carried on: the displaced grant is PLAN-21 5 (b); the sealed-cookie limit is
-> PLAN-21 9 (e) and a hand-off note; the `land-spec` wording is PLAN-21 10 (c); ADR-0033 no longer says that the session module does not exist
-> (`history.md:1234-1235`, `history.md:1236-1237`, `history.md:1240-1242`, `history.md:1316-1319`)
+Closed, with their accounts: Java 27 in the build matrix, the shared integration-test stack, the missing security audit
+(`history.md:2099-2101`); the native build on a real consumer and the watches of the earlier plans (`history.md:2167-2172`).
 
 <!-- condensed: history.md -->
