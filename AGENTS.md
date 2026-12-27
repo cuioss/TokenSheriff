@@ -6,7 +6,7 @@ Token-Sheriff is a high-performance OAuth 2.0 and OpenID Connect token validatio
 
 ### Build System
 - **Build tool**: Maven, via the wrapper (`./mvnw`) — never a locally installed `mvn`
-- **Java version**: as declared by `maven.compiler.release` in the root `pom.xml`
+- **Java version**: as declared by `maven.compiler.release` in the root `pom.xml`. One exception: `token-sheriff-validation` is compiled for Java 21, set by `maven.compiler.release` and `cui.rewrite.java.level` in its own `pom.xml` (always the same value in both), because consumers such as Apache NiFi 2 run on Java 21. Use only the Java 21 language and API there; see "Java Level" in `token-sheriff-validation/README.adoc`
 - **Primary framework**: Quarkus, pinned by `version.quarkus` in the root `pom.xml`
 
 Deliberately no version numbers here: this file is not a source of truth for them and

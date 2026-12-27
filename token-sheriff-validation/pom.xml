@@ -14,6 +14,16 @@
     <description>Core library for OAuth/JWT token validation in multi-issuer environments</description>
 
     <properties>
+        <!-- This module is compiled for Java 21 (class file version 65) although the build runs on
+             JDK 25: it is the part of TokenSheriff that applications outside Quarkus embed, and
+             consumers such as Apache NiFi 2 run on Java 21 and cannot load newer class files.
+             Overrides the Java 25 default of the parent for this module only (main and test code);
+             every other module keeps the parent's level. cui.rewrite.java.level keeps the
+             pre-commit profile from rewriting the level back to 25 and from migrating the code to
+             Java 25 API; the two properties always carry the same value.
+             See README.adoc, "Java Level". -->
+        <maven.compiler.release>21</maven.compiler.release>
+        <cui.rewrite.java.level>21</cui.rewrite.java.level>
         <maven.jar.plugin.automatic.module.name>de.cuioss.sheriff.token.validation</maven.jar.plugin.automatic.module.name>
     </properties>
 

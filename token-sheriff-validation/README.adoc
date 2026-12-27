@@ -20,6 +20,29 @@ Comprehensive JWT token validation library for multi-issuer environments with ty
 </dependency>
 ----
 
+=== Java Level
+
+This module is compiled for Java 21 (class file version 65), main and test code alike. Every
+other module of TokenSheriff is compiled for Java 25. The build of the repository needs JDK 25.
+
+The reason is the consumer: `token-sheriff-validation` is the part of TokenSheriff that
+applications outside Quarkus embed, and some of them run on Java 21. Apache NiFi 2, for which
+`cuioss/nifi-extensions` bundles this module, compiles for Java 21 and ships its official image
+with a Java 21 runtime; a class file of version 69 fails there with `UnsupportedClassVersionError`.
+
+What follows from it:
+
+* The module's code uses the language and the API of Java 21, nothing newer: no unnamed variables
+  (`_`), no API added after Java 21. The compiler enforces it with `--release 21`.
+* The level is set by two properties in the module's `pom.xml`, which always carry the same
+  value: `maven.compiler.release` is the level the compiler builds for, and
+  `cui.rewrite.java.level` is the level the `pre-commit` profile of the parent moves the module
+  to. Without the second one the `pre-commit` run rewrites the first back to 25 and migrates the
+  code to API that exists from Java 25 only, such as `Inflater.close()`.
+* A Java 21 runtime also needs every dependency at class file version 65 or lower. `cui-http` 3.3
+  is compiled for Java 25; `cui-http` 3.4 is compiled for Java 21 again. Until the build manages
+  `cui-http` 3.4 or later, this module compiles for Java 21 but does not run on it.
+
 === Basic Usage
 
 [source,java]
