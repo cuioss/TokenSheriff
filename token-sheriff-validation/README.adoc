@@ -38,7 +38,10 @@ What follows from it:
   value: `maven.compiler.release` is the level the compiler builds for, and
   `cui.rewrite.java.level` is the level the `pre-commit` profile of the parent moves the module
   to. Without the second one the `pre-commit` run rewrites the first back to 25 and migrates the
-  code to API that exists from Java 25 only, such as `Inflater.close()`.
+  code to API that exists from Java 25 only, such as `Inflater.close()`. The compiler plugin of the
+  module also sets `<release>` from `cui.rewrite.java.level`: a `-Dmaven.compiler.release` on the
+  command line, as the merge queue passes it, overrides the property but not that setting, so the
+  module is compiled for Java 21 there too.
 * A Java 21 runtime also needs every dependency at class file version 65 or lower. `cui-http` 3.3
   is compiled for Java 25; `cui-http` 3.4 is compiled for Java 21 again. Until the build manages
   `cui-http` 3.4 or later, this module compiles for Java 21 but does not run on it.
