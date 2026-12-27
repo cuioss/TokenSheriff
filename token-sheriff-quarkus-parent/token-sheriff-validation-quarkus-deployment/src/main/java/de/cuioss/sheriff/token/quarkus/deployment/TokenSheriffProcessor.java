@@ -671,7 +671,7 @@ public class TokenSheriffProcessor {
     /** A class without a method the interceptor runs for has none that requires a scope either. */
     private static boolean inheritsInterceptedMethod(IndexView index, ClassInfo beanClass) {
         ClassInfo current = beanClass;
-        while (current != null) {
+        while (current != null && !OBJECT.equals(current.name())) {
             if (current.methods().stream().anyMatch(TokenSheriffProcessor::isIntercepted)) {
                 return true;
             }
