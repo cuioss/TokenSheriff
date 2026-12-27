@@ -378,12 +378,27 @@ xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk].
   `@BearerToken` injection point requires none. The message names the entry, one such place and the ways out: name the
   audience of the API, require a scope at every such place, set one of the two settings, or accept it with
   `shared-token-audience-allowed=true`.
-* The check reads these two annotations and nothing else. A bearer token taken without them is not seen: through an
-  injected `JsonWebToken` or `Principal`, which the validation extension validates without a required scope, through a
-  lookup with a `BearerToken` literal, or through `BearerTokenProducer` or a `TokenValidator` the application calls
+* An injection point that receives the `JsonWebToken` or the `Principal` of the validation extension MUST count as
+  such a place, injected directly or through `Provider` or `Instance`: the extension validates that token without a
+  required scope. It does not count in a bean class, no interceptor and no decorator, with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method, nor a method with `@NoClassInterceptors`, the methods it inherits included; nor where an
+  application producer supplies the type. A synthetic bean that supplies the type is not known when the places are
+  read: such an injection point is listed all the same. A method with a result and a scope, a qualifier or a stereotype
+  counts as a producer method here, as ArC takes it for one. For such a place the message names two more ways out: inject
+  `@BearerToken(requiredScopes = ...)`, and, for a `Principal` in an application that only logs users in, the
+  `SecurityIdentity` of Quarkus.
+* A place that needs no scope MUST NOT be listed: the default method of an interface whose `@BearerAuth` requires no
+  scope, when a bean class runs it and every bean class that does requires a scope at class level; a `@BearerToken` on a
+  parameter of a method the container does not call, which is one without a result or without an annotation of its
+  own other than `@BearerAuth`, and no constructor, initializer, producer, observer or disposer method; and a lifecycle callback (`@PostConstruct`, `@PreDestroy`) under a class-level `@BearerAuth`, which
+  the interceptor does not run for.
+* The check reads these places and nothing else. A bearer token taken another way is not seen: through
+  a programmatic lookup (`CDI.current()`, `Arc.container()`, `Instance.select`, with or without a `BearerToken` literal), a `JsonWebToken` or `Principal` taken as a `@Context` parameter of a resource method or as `@All List`, through what the body of a constructor or an initializer method does with an injected token
+  before the interceptor runs, through an injected token a guarded class hands on to other code, through a method an annotation
+  transformer of the application makes a producer of, through a `final`
+  method where `quarkus.arc.transform-unproxyable-classes=false` keeps ArC from intercepting it, or through `BearerTokenProducer` or a `TokenValidator` the application calls
   (a xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk]).
 * A start accepted this way MUST be logged at `WARN` (`TokenSheriffBff-113`), once for each such entry.
-* The places are read from the annotations when the application is built, and the settings when it starts. The build
+* The places are read from the annotations and the injection points when the application is built, and the settings when it starts. The build
   hands the places to the start as the bean `BearerEndpointsWithoutScope`: the validation extension produces them as a
   build item, and this extension registers the bean with them.
 * An entry that names no audience, as that of an application that only logs users in

@@ -35,8 +35,8 @@ public final class BearerEndpointsWithoutScopeBuildItem extends SimpleBuildItem 
     private final List<String> endpoints;
 
     /**
-     * @param endpoints one description per place, each naming the annotation, the declaring class and the
-     *                  member
+     * @param endpoints one description per place, each naming the annotation or the injected type, the declaring
+     *                  class and the member
      */
     public BearerEndpointsWithoutScopeBuildItem(List<String> endpoints) {
         this.endpoints = List.copyOf(endpoints);
@@ -44,7 +44,7 @@ public final class BearerEndpointsWithoutScopeBuildItem extends SimpleBuildItem 
 
     /**
      * @return the descriptions, sorted; empty when every place requires a scope or the application takes
-     *         no bearer token through the annotations
+     *         no bearer token through the annotations or an injected {@code JsonWebToken} or {@code Principal}
      */
     public List<String> getEndpoints() {
         return endpoints;

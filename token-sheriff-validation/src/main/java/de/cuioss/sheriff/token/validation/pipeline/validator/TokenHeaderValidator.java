@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
+import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.context.IdTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.context.RefreshTokenRequest;
@@ -375,7 +376,24 @@ public class TokenHeaderValidator {
     }
 
     /**
-     * The kind of token a request asks for, with the token types that name another kind.
+     * The one source of the name a refusal gives a kind of token: the label of the kind with the name of
+     * the token type. {@code LogoutEventValidator} names the kind by it too.
+     *
+     * @param kind the kind of token a caller asked for
+     * @return its label, for example {@code access token}
+     */
+    static String labelOf(TokenType kind) {
+        ExpectedKind expected = switch (kind) {
+            case ACCESS_TOKEN -> ExpectedKind.ACCESS_TOKEN;
+            case ID_TOKEN -> ExpectedKind.ID_TOKEN;
+            case REFRESH_TOKEN -> ExpectedKind.REFRESH_TOKEN;
+        };
+        return expected.label;
+    }
+
+    /**
+     * The kind of token a request asks for, with the token types that name another kind. {@link #labelOf(TokenType)}
+     * names the constant of each {@link TokenType}.
      */
     private enum ExpectedKind {
 

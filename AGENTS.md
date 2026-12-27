@@ -360,8 +360,10 @@ its broad catch is deliberate, and these are all the forms the tree holds:
   name: `TokenValidator` closes its JWKS loaders through `AutoCloseable.close()`, which declares
   `Exception`.
 - **A library that signals unreadable input with unchecked exceptions outside its contract.**
-  `TokenEndpointClient` catches what DSL-JSON throws at its two JSON-reading sites and folds it into
-  the `IOException` its callers already handle. `PemKeyPairLoader` catches what a key factory of a registered
+  `OAuthErrorReader`, which reads the JSON of the token endpoint for `TokenEndpointClient`, catches what
+  DSL-JSON throws at its two JSON-reading sites and folds it into the `IOException` its callers already
+  handle. Its third JSON read, `errorDescription`, is no such fold: it catches the one
+  `ArrayIndexOutOfBoundsException` by name beside `IOException` and drops the optional description. `PemKeyPairLoader` catches what a key factory of a registered
   security provider throws for a block it cannot read, and refuses the block with its own exception.
 - **A boundary that must not propagate an exception of an open unchecked set.**
   `TokenValidatorHealthCheck` catches `RuntimeException` and reports a liveness probe whose failure
@@ -434,7 +436,7 @@ comment on the line directly before the `catch` — has been observed to hold: a
 (`rewrite:run` with `InvalidExceptionUsageRecipe` active) against `TokenLifecycleManager`, after its
 committed marker was replaced by that comment, re-injected no marker anywhere in the tree. Use that
 adjacent placement for new sites. `TokenLifecycleManager`, `TokenValidatorHealthCheck` and both
-`TokenEndpointClient` sites use it; the other catch-position instances (`TokenBuilder`,
+`OAuthErrorReader` sites use it; the other catch-position instances (`TokenBuilder`,
 `HttpJwksLoader` and both `TokenValidator` sites) place explanatory comment lines between the
 directive and the `catch`, and whether the recipe honors that form is not recorded. Class-level and method-level suppression of
 `InvalidExceptionUsageRecipe` were never tested, so they are **untested, not refuted**. Treat that

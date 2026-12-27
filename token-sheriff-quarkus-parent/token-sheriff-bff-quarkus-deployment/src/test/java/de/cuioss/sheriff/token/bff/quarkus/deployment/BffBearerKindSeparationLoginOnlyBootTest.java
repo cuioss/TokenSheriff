@@ -31,7 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * An application without a place that takes a bearer token starts with the entry
  * {@link BffBearerKindSeparationBootTest} refuses, as it did before ({@code BFF-12}): where no bearer token is
- * taken, no ID token passes as one. The extension warns of nothing.
+ * taken, no ID token passes as one: the application has no {@code @BearerAuth}, no {@code @BearerToken} and
+ * injects neither a {@code JsonWebToken} nor a {@code Principal}. The extension warns of nothing.
  */
 @Tag("quarkus-boot")
 @DisplayName("An application that only logs users in, without a check that separates the kinds")

@@ -77,16 +77,19 @@ here.
 
 |`expected-access-token-audience`, `expected-audience`, `access-token-required-claims`, `expected-token-type`
 |One of them must separate an access token from the ID token of a login, or the start fails, when a `@BearerAuth`
-method or class or an injected `@BearerToken` requires no scope: an audience for access tokens, a required claim other
+method or class or an injected `@BearerToken` requires no scope, or a `JsonWebToken` or `Principal` of the bearer token
+is injected: an audience for access tokens, a required claim other
 than `iss`, `sub`, `aud`, `exp` and `iat`, or a token type other than `JWT` (`application/jwt` is the same type). The
 message names the entry and one such place. An application without such a place starts with none of them, as one that only logs users in does. An injected
-`JsonWebToken` or `Principal` is no such place for this check, although it takes a bearer token without a scope.
+`JsonWebToken` or `Principal` is no such place in a bean class, no interceptor and no decorator, with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method, nor a method with `@NoClassInterceptors`; where the
+message names one, inject `@BearerToken(requiredScopes = ...)` instead.
 
 |`shared-token-audience-allowed`
 |With `true` the client id is accepted there, and so is an entry that separates the kinds by nothing. Every start
 with a list that holds the client id then logs `TokenSheriffBff-112`. Every start with such an entry logs
-`TokenSheriffBff-113`, when the application has a `@BearerAuth` or `@BearerToken` without a required scope: without
-such a place the entry is not checked, and nothing is logged, also when the application injects a `JsonWebToken`.
+`TokenSheriffBff-113`, when the application has a `@BearerAuth` or `@BearerToken` without a required scope or injects
+a `JsonWebToken` or `Principal` of the bearer token: without such a place the entry is not checked, and nothing is
+logged.
 |===
 
 What the identity provider has to issue, and when an endpoint still has to require a scope, is in the

@@ -75,19 +75,10 @@ public class LogoutEventValidator {
         if (!logoutToken) {
             return;
         }
-        String expected = labelOf(expectedKind);
+        String expected = TokenHeaderValidator.labelOf(expectedKind);
         LOGGER.warn(JWTValidationLogMessages.WARN.TOKEN_TYPE_MISMATCH, LOGOUT_TOKEN, expected);
         securityEventCounter.increment(SecurityEventCounter.EventType.TOKEN_TYPE_MISMATCH);
         throw new TokenValidationException(SecurityEventCounter.EventType.TOKEN_TYPE_MISMATCH,
                 "Token type '%s' does not match expected type '%s'".formatted(LOGOUT_TOKEN, expected));
-    }
-
-    /** The kind as {@link TokenHeaderValidator} names it in a refusal. */
-    private static String labelOf(TokenType kind) {
-        return switch (kind) {
-            case ACCESS_TOKEN -> "access token";
-            case ID_TOKEN -> "ID token";
-            case REFRESH_TOKEN -> "refresh token";
-        };
     }
 }

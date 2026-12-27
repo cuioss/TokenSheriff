@@ -212,7 +212,8 @@ public final class BffLogMessages {
          * Logged when the application starts, for an issuer entry of the login that separates an access token
          * from the ID token of a login by nothing and accepts that ({@code BFF-12}); the arguments are the
          * name of the entry, the key of the switch that accepts it, the number of places that take a bearer
-         * token without a required scope and the first of them.
+         * token without a required scope, the first of them, and the ways out of an injected
+         * {@code JsonWebToken} or {@code Principal}, which is empty when none is injected.
          */
         public static final LogRecord ID_TOKEN_ACCEPTED_AS_BEARER_TOKEN = LogRecordModel.builder()
                 .prefix(PREFIX)
@@ -221,7 +222,7 @@ public final class BffLogMessages {
                         + " (no audience of access tokens, no required claim beyond those every ID token carries,"
                         + " no type of access tokens), and accepts that ('%s' is true): the ID token of a login"
                         + " passes as a bearer token at %s place(s) that require no scope, such as %s. Name the"
-                        + " audience of the API, or require a scope at each of these places")
+                        + " audience of the API, or require a scope at each of these places%s")
                 .build();
     }
 

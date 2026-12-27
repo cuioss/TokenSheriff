@@ -214,6 +214,10 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>
+                    <!-- The Java level of this module, set here as well as by the property
+                         maven.compiler.release: a -Dmaven.compiler.release on the command line, as the
+                         merge queue passes it, overrides the property, but not this setting. -->
+                    <release>${cui.rewrite.java.level}</release>
                     <!-- Enable DSL-JSON annotation processing alongside Lombok -->
                     <annotationProcessorPaths>
                         <path>

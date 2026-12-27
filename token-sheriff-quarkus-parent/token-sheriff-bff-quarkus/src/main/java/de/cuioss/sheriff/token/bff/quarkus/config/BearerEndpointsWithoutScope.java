@@ -20,12 +20,13 @@ import java.util.List;
 /**
  * The places of the application that take a bearer token without requiring a scope of it ({@code BFF-12}).
  * <p>
- * The build reads them from the {@code @BearerAuth} and {@code @BearerToken} annotations of the application
- * and records them as the one bean of this type; the check of the configuration reads them when the
+ * The build reads them from the {@code @BearerAuth} and {@code @BearerToken} annotations of the application and
+ * from the injection points that receive the {@code JsonWebToken} or {@code Principal} of the bearer token, and records them as the one bean of this type; the check of the configuration reads them when the
  * application starts, because the settings that decide on the kind of a token are known only then.
  *
- * @param endpoints one description per place, each naming the annotation, the class and the member; empty
- *                  when every place requires a scope or the application takes no bearer token by annotation
+ * @param endpoints one description per place, each naming the annotation or the injected type, the class and the
+ *                  member; empty when every place requires a scope or the application takes no bearer token
+ *                  this way
  * @since 1.0
  */
 public record BearerEndpointsWithoutScope(List<String> endpoints) {

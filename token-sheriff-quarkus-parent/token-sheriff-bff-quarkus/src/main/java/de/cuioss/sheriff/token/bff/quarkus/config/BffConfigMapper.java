@@ -51,6 +51,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Checks the {@code sheriff.bff.*} keys and maps them to {@link BffSettings} ({@code BFF-8}).
@@ -228,6 +229,20 @@ public class BffConfigMapper {
             return List.of();
         }
         return BearerTokenKindSeparation.entriesAcceptingIdTokens(config, requireClient(config), endpoints.endpoints());
+    }
+
+    /**
+     * The ways out an application has for an injected {@code JsonWebToken} or {@code Principal} beside those
+     * of every place that takes a bearer token without a required scope ({@code BFF-12}).
+     *
+     * @param endpoints the places that take a bearer token without a required scope, as the build found them
+     * @return the text to add to a message that ends with the other ways out: empty when no such type is
+     *         injected, else the sentences, each after a full stop and the last without one
+     */
+    public static String waysOutOfInjectedTokens(BearerEndpointsWithoutScope endpoints) {
+        return BearerTokenKindSeparation.waysOutOfInjectedTokens(endpoints.endpoints()).stream()
+                .map(sentence -> ". " + sentence)
+                .collect(Collectors.joining());
     }
 
     private static void refuseUnknownKeys(Config config) {

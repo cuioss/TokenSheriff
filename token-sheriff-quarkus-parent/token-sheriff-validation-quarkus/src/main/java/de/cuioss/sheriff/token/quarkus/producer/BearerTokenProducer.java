@@ -32,6 +32,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.enterprise.inject.CreationException;
 import jakarta.enterprise.inject.Produces;
+import jakarta.enterprise.inject.Typed;
 import jakarta.enterprise.inject.spi.InjectionPoint;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -396,10 +397,16 @@ public class BearerTokenProducer {
      * returns an empty {@link JsonWebToken} where all method calls return null/empty
      * (per MP-JWT spec: "an empty JsonWebToken is injected").
      *
+     * <p>
+     * The bean has the type {@link JsonWebToken} only. A {@code JsonWebToken} is a {@link Principal} as well;
+     * with that type this bean and the one of {@link #producePrincipal()} would both match an injected
+     * {@code Principal}, and the application would not build.
+     *
      * @return the validated JsonWebToken, or an empty token if not authenticated
      */
     @Produces
     @RequestScoped
+    @Typed(JsonWebToken.class)
     public JsonWebToken produceJsonWebToken() {
         return getAccessTokenContent()
                 .<JsonWebToken>map(JsonWebTokenAdapter::new)

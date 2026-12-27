@@ -173,7 +173,8 @@ public class TokenSheriffBffProducer {
         for (String entry : BffConfigMapper.entriesAcceptingIdTokenAsBearerToken(config, endpoints)) {
             LOGGER.warn(WARN.ID_TOKEN_ACCEPTED_AS_BEARER_TOKEN, entry,
                     JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED.formatted(entry),
-                    endpoints.endpoints().size(), endpoints.endpoints().getFirst());
+                    endpoints.endpoints().size(), endpoints.endpoints().getFirst(),
+                    BffConfigMapper.waysOutOfInjectedTokens(endpoints));
         }
     }
 
