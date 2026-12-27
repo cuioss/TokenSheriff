@@ -13,7 +13,8 @@
     "WS-08",
     "WS-09",
     "WS-10",
-    "WS-11"
+    "WS-11",
+    "WS-12"
   ],
   "metadata": {
     "parallelization_scope": "2"
