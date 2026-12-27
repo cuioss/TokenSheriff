@@ -94,6 +94,22 @@ class IssuerConfigUnworkableSettingsTest {
         }
 
         @ParameterizedTest(name = "expectedTokenType \"{0}\"")
+        @ValueSource(strings = {"application/ at+jwt", "at +jwt", "application /at+jwt", " application/ at+jwt ",
+                "at+jwt\tx", "x-provider +jwt"})
+        @DisplayName("Whitespace within the type is refused: the typ of a token is compared as a whole")
+        void shouldRefuseWhitespaceWithinType(String expectedTokenType) {
+            IssuerConfig.IssuerConfigBuilder builder = builder().expectedTokenType(expectedTokenType);
+
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, builder::build,
+                    "An access token typed without the whitespace would be refused");
+
+            assertEquals(("expectedTokenType '%s' of issuer '%s' holds whitespace within the type. The typ header of"
+                    + " an access token is compared with the whole value, so a token typed without that whitespace"
+                    + " would be refused. Name the type without it, such as at+jwt.")
+                    .formatted(expectedTokenType, issuer), refused.getMessage());
+        }
+
+        @ParameterizedTest(name = "expectedTokenType \"{0}\"")
         @ValueSource(strings = {"at+jwt", "application/at+jwt", "JWT", "AT+JWT", " at+jwt ", "x-provider+jwt",
                 "text/logout+jwt", "logout", ""})
         @DisplayName("A type an access token can carry builds as before")
@@ -112,10 +128,11 @@ class IssuerConfigUnworkableSettingsTest {
             assertNull(config.getExpectedTokenType(), "No type should be expected by default");
         }
 
-        @Test
+        @ParameterizedTest(name = "expectedTokenType \"{0}\"")
+        @ValueSource(strings = {"logout+jwt", "at+jwt;v=1", "application/ at+jwt", "   "})
         @DisplayName("A disabled issuer is not checked")
-        void shouldNotCheckDisabledIssuer() {
-            IssuerConfig config = IssuerConfig.builder().enabled(false).expectedTokenType("logout+jwt").build();
+        void shouldNotCheckDisabledIssuer(String expectedTokenType) {
+            IssuerConfig config = IssuerConfig.builder().enabled(false).expectedTokenType(expectedTokenType).build();
 
             assertFalse(config.isEnabled(), "The disabled configuration should build");
         }
@@ -162,6 +179,48 @@ class IssuerConfigUnworkableSettingsTest {
             setting.setAll.accept(builder, Set.of(audience));
 
             assertDoesNotThrow(builder::build, "control: the list alone is no reason for the refusal");
+        }
+
+        @ParameterizedTest(name = "{0} of a disabled issuer")
+        @EnumSource(ListSetting.class)
+        @DisplayName("is refused for a disabled issuer with the same message, where a NullPointerException was thrown")
+        void shouldRefuseNullOfDisabledIssuer(ListSetting setting) {
+            Set<String> withNull = new HashSet<>();
+            withNull.add(null);
+            IssuerConfig.IssuerConfigBuilder builder = IssuerConfig.builder().enabled(false).issuerIdentifier(issuer);
+            setting.setAll.accept(builder, withNull);
+
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, builder::build,
+                    "A null element should be refused with a message");
+
+            assertEquals(nullMessage(setting), refused.getMessage());
+        }
+
+        @Test
+        @DisplayName("is refused for a disabled issuer without an identifier, which the message calls unknown")
+        void shouldRefuseNullOfDisabledIssuerWithoutIdentifier() {
+            IssuerConfig.IssuerConfigBuilder builder = IssuerConfig.builder().enabled(false).expectedAudience((String) null);
+
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, builder::build,
+                    "A null element should be refused with a message");
+
+            assertEquals("expectedAudience of issuer 'unknown' holds a null element. Leave the element out, or"
+                    + " name a value.", refused.getMessage());
+        }
+
+        @Test
+        @DisplayName("Control: a disabled issuer with otherwise incomplete settings builds as before")
+        void shouldBuildIncompleteDisabledIssuer() {
+            IssuerConfig config = IssuerConfig.builder().enabled(false)
+                    .expectedAccessTokenAudience(audience)
+                    .accessTokenRequiredClaims(Set.of(" "))
+                    .expectedTokenType("logout+jwt")
+                    .build();
+
+            assertAll(
+                    () -> assertFalse(config.isEnabled(), "No identifier, no key source and a blank claim name"),
+                    () -> assertNull(config.getIssuerIdentifier()),
+                    () -> assertEquals(Set.of(audience), config.getExpectedAccessTokenAudience()));
         }
 
         private String nullMessage(ListSetting setting) {

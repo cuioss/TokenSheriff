@@ -76,6 +76,31 @@ class TokenSheriffBffProducerAudienceTest {
     }
 
     @Test
+    @DisplayName("names the ways out of an injected JsonWebToken and Principal in the warning")
+    void shouldWarnOfInjectedTokensWithTheirWaysOut() {
+        Map<String, String> properties = loginIssuerWithoutSeparation();
+        String switchKey = JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED.formatted(LOGIN_ENTRY);
+        properties.put(switchKey, "true");
+        TokenSheriffBffProducer producer = new TokenSheriffBffProducer(BffFixture.configOf(properties));
+        String injected = "an injected JsonWebToken at field org.example.Orders#token";
+        BearerEndpointsWithoutScope endpoints = new BearerEndpointsWithoutScope(
+                List.of(injected, "an injected Principal at field org.example.Orders#principal"));
+
+        assertDoesNotThrow(() -> producer.validateConfigurationOnStartup(new StartupEvent(), endpoints));
+
+        LogAsserts.assertSingleLogMessagePresent(TestLogLevel.WARN, UNSEPARATED_LOG_ID + ": Issuer entry '"
+                + LOGIN_ENTRY + "' separates an access token from the ID token of a login by nothing (no audience"
+                + " of access tokens, no required claim beyond those every ID token carries, no type of access"
+                + " tokens), and accepts that ('" + switchKey + "' is true): the ID token of a login"
+                + " passes as a bearer token at 2 place(s) that require no scope, such as " + injected
+                + ". Name the audience of the API, or require a scope at each of these places. Where a"
+                + " JsonWebToken or a Principal is injected, inject @BearerToken(requiredScopes = ...) instead,"
+                + " which requires a scope. An injected Principal is the one of the bearer token and not the"
+                + " logged-in user: an application that only logs users in injects the SecurityIdentity of"
+                + " Quarkus");
+    }
+
+    @Test
     @DisplayName("goes on with the switch set, and warns of the entry that separates the kinds by nothing")
     void shouldWarnOfAcceptedIdToken() {
         Map<String, String> properties = loginIssuerWithoutSeparation();

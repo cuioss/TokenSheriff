@@ -175,5 +175,19 @@ public record BffRequest(String method, @Nullable String cookieHeader, @Nullable
         public boolean isSameOrigin() {
             return SAME_ORIGIN.equals(fetchSite);
         }
+
+        /**
+         * @return which of the headers the request carries and none of their values: the anti-CSRF token is
+         *         a secret of the session, and the other two are what a caller sent
+         */
+        @Override
+        public String toString() {
+            return "Proof[origin=" + presence(origin) + ", fetchSite=" + presence(fetchSite) + ", csrfToken="
+                    + presence(csrfToken) + "]";
+        }
+
+        private static String presence(@Nullable String header) {
+            return header == null ? "absent" : "present";
+        }
     }
 }

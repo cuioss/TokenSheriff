@@ -1337,9 +1337,9 @@ public class IssuerConfig implements LoadingStatusProvider {
          *   <li><strong>Required Claims:</strong> A name in {@link #accessTokenRequiredClaims(Set)} must not be blank</li>
          *   <li><strong>Null Element:</strong> None of the lists ({@link #expectedAudience(Set)}, the list of a
          *       kind, {@link #expectedClientId(Set)}, {@link #accessTokenRequiredClaims(Set)}) may hold
-         *       {@code null}</li>
+         *       {@code null}. This is the one check that runs for a disabled issuer as well</li>
          *   <li><strong>Expected Token Type:</strong> {@link #expectedTokenType(String)} must not name the type
-         *       of another kind of token, nor hold a media type parameter</li>
+         *       of another kind of token, nor hold a media type parameter or whitespace within the type</li>
          *   <li><strong>Algorithm Preferences:</strong> Initialized with secure defaults if not explicitly set</li>
          *   <li><strong>Claim Mappers:</strong> Initialized as empty map if not explicitly set</li>
          * </ul>
@@ -1365,6 +1365,10 @@ public class IssuerConfig implements LoadingStatusProvider {
                 validateAudienceConfiguration(configuredIssuer);
                 validateAccessTokenRequiredClaims(configuredIssuer);
                 validateExpectedTokenType(configuredIssuer);
+            } else {
+                // The one check of a disabled issuer: its lists are copied below, and a copy fails on a
+                // null element without naming the setting
+                requireNoNullElement(issuerIdentifier != null ? issuerIdentifier : "unknown");
             }
 
             // Warn about RFC compliance when subject claim is made optional
@@ -1537,12 +1541,13 @@ public class IssuerConfig implements LoadingStatusProvider {
         /**
          * An expected token type no access token can pass is refused: the type of another kind of token,
          * which {@link TokenHeaderValidator} refuses before it compares the expected type, and a value with
-         * a media type parameter, which the "typ" of a token is compared with as a whole. A blank value is
-         * no setting.
+         * a media type parameter, which the "typ" of a token is compared with as a whole, and a value
+         * with whitespace within it, which no media type holds. A blank value is no setting, and
+         * whitespace around the value is not compared.
          *
          * @param configuredIssuer the identifier of this issuer configuration
-         * @throws IllegalArgumentException if the expected token type names another kind of token or holds
-         *                                  a media type parameter
+         * @throws IllegalArgumentException if the expected token type names another kind of token, holds
+         *                                  a media type parameter or holds whitespace within it
          */
         private void validateExpectedTokenType(String configuredIssuer) {
             String configuredType = expectedTokenType;
@@ -1557,6 +1562,11 @@ public class IssuerConfig implements LoadingStatusProvider {
             if (configuredType.contains(";")) {
                 throw new IllegalArgumentException(
                         "expectedTokenType '%s' of issuer '%s' holds a media type parameter. The typ header of an access token is compared with the whole value, so a token typed without that parameter would be refused. Name the type alone, such as at+jwt."
+                                .formatted(configuredType, configuredIssuer));
+            }
+            if (configuredType.strip().chars().anyMatch(Character::isWhitespace)) {
+                throw new IllegalArgumentException(
+                        "expectedTokenType '%s' of issuer '%s' holds whitespace within the type. The typ header of an access token is compared with the whole value, so a token typed without that whitespace would be refused. Name the type without it, such as at+jwt."
                                 .formatted(configuredType, configuredIssuer));
             }
         }

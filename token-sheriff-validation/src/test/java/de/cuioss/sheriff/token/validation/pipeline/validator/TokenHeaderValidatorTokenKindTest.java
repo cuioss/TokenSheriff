@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter.EventType;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
+import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.context.IdTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.context.RefreshTokenRequest;
@@ -67,6 +68,21 @@ class TokenHeaderValidatorTokenKindTest {
 
     static Stream<TokenValidationRequest> otherRequests() {
         return Stream.of(ID_TOKEN_REQUEST, REFRESH_TOKEN_REQUEST);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ACCESS_TOKEN,access token", "ID_TOKEN,ID token", "REFRESH_TOKEN,refresh token"})
+    @DisplayName("Names every kind of token by one label, which the check of the logout event uses too")
+    void shouldLabelEveryKind(TokenType kind, String label) {
+        assertEquals(label, TokenHeaderValidator.labelOf(kind));
+    }
+
+    @Test
+    @DisplayName("Has a label for every kind of token there is")
+    void shouldLabelAllKinds() {
+        for (TokenType kind : TokenType.values()) {
+            assertFalse(TokenHeaderValidator.labelOf(kind).isBlank(), kind.name());
+        }
     }
 
     private TokenHeaderValidator validator(@Nullable String expectedTokenType) {

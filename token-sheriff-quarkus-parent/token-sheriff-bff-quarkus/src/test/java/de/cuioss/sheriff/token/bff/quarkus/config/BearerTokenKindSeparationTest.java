@@ -38,6 +38,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -116,6 +117,42 @@ class BearerTokenKindSeparationTest {
                     () -> assertTrue(message.contains("or set '" + REQUIRED_CLAIMS + "' to a claim only an access"
                             + " token carries, or '" + EXPECTED_TYPE + "' to the type of the access tokens"), message),
                     () -> assertTrue(message.contains("accept it with '" + SHARED_ALLOWED + "=true'"), message));
+        }
+
+        @Test
+        @DisplayName("naming the qualifier that requires a scope for an injected JsonWebToken")
+        void shouldNameWayOutOfInjectedJsonWebToken() {
+            String message = refusal(config(Map.of()), new BearerEndpointsWithoutScope(
+                    List.of(ENDPOINT, "an injected JsonWebToken at field org.example.Orders#token")));
+
+            assertAll(
+                    () -> assertTrue(message.contains("such as at+jwt (JWT names no kind). Where a JsonWebToken or a"
+                            + " Principal is injected, inject @BearerToken(requiredScopes = ...) instead, which"
+                            + " requires a scope. If the ID token of a login is to pass"), message),
+                    () -> assertFalse(message.contains("SecurityIdentity"), message));
+        }
+
+        @Test
+        @DisplayName("naming the SecurityIdentity too for an injected Principal")
+        void shouldNameWaysOutOfInjectedPrincipal() {
+            String message = refusal(config(Map.of()), new BearerEndpointsWithoutScope(
+                    List.of("an injected Principal at parameter 0 of method org.example.Orders#<init>")));
+
+            assertTrue(message.contains("inject @BearerToken(requiredScopes = ...) instead, which requires a scope."
+                    + " An injected Principal is the one of the bearer token and not the logged-in user: an"
+                    + " application that only logs users in injects the SecurityIdentity of Quarkus. If the ID"
+                    + " token of a login is to pass"), message);
+        }
+
+        @Test
+        @DisplayName("naming no way out of an injected token where the annotations are the only places")
+        void shouldNotNameInjectionForAnnotations() {
+            String message = refusal(config(Map.of()), ONE_ENDPOINT);
+
+            assertAll(
+                    () -> assertTrue(message.contains("such as at+jwt (JWT names no kind). If the ID token of a"
+                            + " login is to pass"), message),
+                    () -> assertEquals("", BffConfigMapper.waysOutOfInjectedTokens(ONE_ENDPOINT)));
         }
 
         @Test
