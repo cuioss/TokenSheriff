@@ -118,12 +118,15 @@ run side by side. The scripts ask Docker which directory the running containers 
 the stack of another worktree runs, `start-integration-container.sh` refuses and names the owner, and
 `stop-integration-container.sh`, `clean` included, stops and removes nothing. The refusal comes after the
 native build, and the image tag is shared all the time: a build replaces the image another worktree has
-built and not started yet. So run one at a time still. Before a start, look for a Maven process of another
-checkout with `-Pintegration-tests`, `-Pjfr` or `-Pbenchmark` and for containers of the project
-(`docker ps`). The native build of the integration module takes about 12 GB
-of memory: on a machine with 16 GB, a second Maven build of any kind at the same time has ended with
-one of the two killed by the kernel (`dmesg` names the process). A killed integration build has left
-its nested native build running as a container; the session that started it removes it.
+built and not started yet. So run one at a time still. Through plan-marshall, start these builds with
+`maven run --no-parallel`: the build server then runs no other build beside them, routed or in process,
+and `build_server queue` shows who builds and until when. A build started directly (`./mvnw`) takes no
+part in that order: before such a start, look for a Maven process of another checkout with
+`-Pintegration-tests`, `-Pjfr` or `-Pbenchmark` and for containers of the project (`docker ps`).
+The native build of the integration module takes about 12 GB of memory: on a machine with 16 GB, a
+second Maven build of any kind at the same time has ended with one of the two killed by the kernel
+(`dmesg` names the process). A killed integration build has left its nested native build running as a
+container; the session that started it removes it.
 
 **Memory limits for the native build.** On a machine with 16 GB, set two limits in the environment of
 the integration-test command:
