@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-25",
+  "slug": "token-kind-leftovers",
+  "workstream": "WS-11",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "25-token-kind-leftovers",
+  "pr": "1078",
+  "landing": "landings/PLAN-25.md",
+  "seq": 25
+}
