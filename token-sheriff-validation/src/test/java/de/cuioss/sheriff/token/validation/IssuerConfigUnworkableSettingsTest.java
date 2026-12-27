@@ -176,16 +176,16 @@ class IssuerConfigUnworkableSettingsTest {
         EXPECTED_AUDIENCE("expectedAudience", IssuerConfig.IssuerConfigBuilder::expectedAudience,
             IssuerConfig.IssuerConfigBuilder::expectedAudience),
         EXPECTED_ACCESS_TOKEN_AUDIENCE("expectedAccessTokenAudience",
-            IssuerConfig.IssuerConfigBuilder::expectedAccessTokenAudience,
-            IssuerConfig.IssuerConfigBuilder::expectedAccessTokenAudience),
+                IssuerConfig.IssuerConfigBuilder::expectedAccessTokenAudience,
+                IssuerConfig.IssuerConfigBuilder::expectedAccessTokenAudience),
         EXPECTED_ID_TOKEN_AUDIENCE("expectedIdTokenAudience",
-            IssuerConfig.IssuerConfigBuilder::expectedIdTokenAudience,
-            IssuerConfig.IssuerConfigBuilder::expectedIdTokenAudience),
+                IssuerConfig.IssuerConfigBuilder::expectedIdTokenAudience,
+                IssuerConfig.IssuerConfigBuilder::expectedIdTokenAudience),
         EXPECTED_CLIENT_ID("expectedClientId", IssuerConfig.IssuerConfigBuilder::expectedClientId,
-            IssuerConfig.IssuerConfigBuilder::expectedClientId),
+                IssuerConfig.IssuerConfigBuilder::expectedClientId),
         ACCESS_TOKEN_REQUIRED_CLAIMS("accessTokenRequiredClaims",
-            IssuerConfig.IssuerConfigBuilder::accessTokenRequiredClaims,
-            IssuerConfig.IssuerConfigBuilder::accessTokenRequiredClaim);
+                IssuerConfig.IssuerConfigBuilder::accessTokenRequiredClaims,
+                IssuerConfig.IssuerConfigBuilder::accessTokenRequiredClaim);
 
         private final String settingName;
         private final BiConsumer<IssuerConfig.IssuerConfigBuilder, Set<String>> setAll;

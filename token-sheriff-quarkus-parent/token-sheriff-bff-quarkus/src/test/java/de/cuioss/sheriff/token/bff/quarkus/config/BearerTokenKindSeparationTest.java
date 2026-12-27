@@ -146,8 +146,8 @@ class BearerTokenKindSeparationTest {
         }
 
         @ParameterizedTest
-        @CsvSource({"false", "FALSE", "''"})
-        @DisplayName("when the switch is not true")
+        @ValueSource(strings = {"false", "FALSE", ""})
+        @DisplayName("when the switch is not true, or not set")
         void shouldRefuseSwitchThatIsNotTrue(String value) {
             assertTrue(refusal(config(Map.of(SHARED_ALLOWED, value)), ONE_ENDPOINT).contains(SHARED_ALLOWED));
         }

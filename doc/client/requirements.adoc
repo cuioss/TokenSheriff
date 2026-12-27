@@ -141,8 +141,9 @@ may, tells neither its size nor its curve and is judged by its algorithm name al
 names no curve. An EC key is one whose provider names its algorithm `EC` or `ECDSA`: Bouncy Castle gives the
 second name to the keys of its `ECDSA` key factory, and the curve decides for both. The JDK, which signs in the
 `R||S` format of https://datatracker.ietf.org/doc/html/rfc7518#section-3.4[RFC 7518 Section 3.4], refuses a key of
-the second name, so a key named `ECDSA` that gives out its value is handed to the JDK as an EC key of the same value
-and curve. One that keeps its value to its provider is signed by that provider, which then has to offer the format.
+the second name, so a key named `ECDSA` that gives out its value is turned into an EC key of the same value and
+curve, by the first security provider that has an EC key factory, by default the JDK's. One that keeps its value to
+its provider is signed by that provider, which then has to offer the format.
 
 * Source: https://www.rfc-editor.org/rfc/rfc7518#section-3.3[RFC 7518 §3.3 to §3.5] (key requirements per algorithm), https://www.rfc-editor.org/rfc/rfc7523[RFC 7523], https://www.rfc-editor.org/rfc/rfc8705[RFC 8705], https://www.rfc-editor.org/rfc/rfc9700#section-2.2[RFC 9700 §2.2] (client authentication), https://www.rfc-editor.org/rfc/rfc6749#section-2.3[RFC 6749 §2.3].
 

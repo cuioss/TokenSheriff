@@ -199,7 +199,7 @@ class LogoutTokenKindTest {
 
         CREATE_ID_TOKEN("ID token", (validator, token) -> validator.createIdToken(IdTokenRequest.of(token))),
         CREATE_ACCESS_TOKEN("access token",
-            (validator, token) -> validator.createAccessToken(AccessTokenRequest.of(token)));
+                (validator, token) -> validator.createAccessToken(AccessTokenRequest.of(token)));
 
         final String expectedKind;
         private final BiFunction<TokenValidator, String, TokenContent> entryPoint;

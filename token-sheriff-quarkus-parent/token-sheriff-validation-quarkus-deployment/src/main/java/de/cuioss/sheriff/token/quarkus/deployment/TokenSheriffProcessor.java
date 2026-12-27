@@ -81,9 +81,9 @@ import org.jboss.jandex.IndexView;
 import org.jboss.jandex.MethodInfo;
 import org.jboss.jandex.MethodParameterInfo;
 
-import java.lang.reflect.Modifier;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -515,8 +515,8 @@ public class TokenSheriffProcessor {
      *   <li>A class-level {@code @BearerAuth} without scopes on a bean class, when the class has a method the
      *       interceptor is bound to that adds none: a method that is not static and not private, declared by
      *       the class, inherited from a class in the index or the default method of an interface, one in the
-     *       index or one of the Java platform. A class with a superclass or another interface that is not in
-     *       the index is listed with the name of that type, because the methods it inherits cannot be read.</li>
+     *       index or one in a {@code java.} package. A class with a superclass or another interface that is not
+     *       in the index is listed with the name of that type, because the methods it inherits cannot be read.</li>
      *   <li>A {@code @BearerToken} without scopes on a field or a parameter, which is an injection point. One
      *       on a method or on a field that declares {@code @Produces} is the qualifier of a producer, as on the
      *       producer of this extension, and no place a token is taken at.</li>

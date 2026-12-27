@@ -180,7 +180,7 @@ class PrivateKeyJwtAuthKeyFitTest {
 
     @Test
     @DisplayName("Should sign with an EC key its provider names ECDSA, which the JDK refuses under that name")
-    void shouldSignWithAnEcKeyItsProviderNamesEcdsa() throws GeneralSecurityException {
+    void shouldSignWithAnEcKeyItsProviderNamesEcdsa() throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
         generator.initialize(new ECGenParameterSpec("secp256r1"));
         KeyPair pair = generator.generateKeyPair();
@@ -194,6 +194,19 @@ class PrivateKeyJwtAuthKeyFitTest {
         verifier.update((assertion[0] + "." + assertion[1]).getBytes(StandardCharsets.US_ASCII));
         assertTrue(verifier.verify(Base64.getUrlDecoder().decode(assertion[2])),
                 "the assertion is signed with the key, in the R||S format of RFC 7518 section 3.4");
+    }
+
+    @Test
+    @DisplayName("Should leave an EC key named ECDSA that withholds its value to its provider")
+    void shouldKeepAnEcdsaKeyThatWithholdsItsValue() {
+        PrivateKey withheld = new WithheldValueKey(((ECPrivateKey) KEYS.get("secp256r1")).getParams());
+        PrivateKey otherCurve = new WithheldValueKey(((ECPrivateKey) KEYS.get("secp384r1")).getParams());
+
+        assertAll("a key of a hardware module names its curve and refuses to give out its value",
+                () -> assertDoesNotThrow(() -> auth(withheld, "ES256"),
+                        "the key is not converted, its provider signs with it"),
+                () -> assertThrows(IllegalArgumentException.class, () -> auth(otherCurve, "ES256"),
+                        "the curve is still judged"));
     }
 
     @Test
@@ -233,6 +246,33 @@ class PrivateKeyJwtAuthKeyFitTest {
         @Override
         public BigInteger getS() {
             return key.getS();
+        }
+    }
+
+    /** An EC key named {@code ECDSA} that names its curve and refuses to give out its value. */
+    private record WithheldValueKey(ECParameterSpec getParams) implements ECPrivateKey {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public String getAlgorithm() {
+            return "ECDSA";
+        }
+
+        @Override
+        public String getFormat() {
+            return null;
+        }
+
+        @Override
+        public byte[] getEncoded() {
+            return null;
+        }
+
+        @Override
+        public BigInteger getS() {
+            throw new UnsupportedOperationException("the value stays in the module");
         }
     }
 
