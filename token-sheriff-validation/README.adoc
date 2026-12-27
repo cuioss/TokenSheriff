@@ -42,9 +42,9 @@ What follows from it:
   module also sets `<release>` from `cui.rewrite.java.level`: a `-Dmaven.compiler.release` on the
   command line, as the merge queue passes it, overrides the property but not that setting, so the
   module is compiled for Java 21 there too.
-* A Java 21 runtime also needs every dependency at class file version 65 or lower. `cui-http` 3.3
-  is compiled for Java 25; `cui-http` 3.4 is compiled for Java 21 again. Until the build manages
-  `cui-http` 3.4 or later, this module compiles for Java 21 but does not run on it.
+* A Java 21 runtime also needs every dependency at class file version 65 or lower. The build
+  manages `cui-http` 3.4, which is compiled for Java 21. An application on Java 21 that manages
+  `cui-http` itself must not use 3.3: that release is compiled for Java 25.
 
 === Basic Usage
 

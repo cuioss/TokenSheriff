@@ -137,7 +137,7 @@ import java.util.function.Supplier;
  *       and runtime-failure mappings are defensive: no JDK path producing any of them is known from
  *       reading the client. An {@link IllegalArgumentException} thrown synchronously, for a request the
  *       client refuses before sending, is a request-side fault and reaches the caller as thrown.</li>
- *   <li><strong>Wait bounds:</strong> cui-http 3.2's {@link HttpHandler} sets two timeouts and no
+ *   <li><strong>Wait bounds:</strong> cui-http 3.4's {@link HttpHandler} sets two timeouts and no
  *       other: the connect timeout on the {@link HttpClient} it builds
  *       ({@code HttpClient.Builder.connectTimeout}), and the read timeout as the request timeout in
  *       {@link HttpHandler#requestBuilder()} ({@code HttpRequest.Builder.timeout}). The request timeout
