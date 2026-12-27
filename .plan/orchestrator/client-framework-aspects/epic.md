@@ -55,7 +55,8 @@ claims did not hold.
 
 ## Queue annotations
 
-- **PLAN-26** (WS-12) is staged and emitted (2026-12-27): the final follow-up. The epic closes after its landing.
+- **PLAN-26** (WS-12) is running (operator, 2026-12-27): the final follow-up. The epic closes after its landing. Its deliverable 5 is
+  withdrawn by a message to its mailbox (Decisions, #1083); the spec file still shows it.
 - PLAN-01 to PLAN-25 have shipped (`landings/`). PLAN-25 landed on 2026-12-27 as #1078 (`a6d4fa90`); see `landings/PLAN-25.md`. The notes on PLAN-21 to PLAN-25: `history.md:1428-1448`.
 - **Operator's rule (2026-12-26): plans of the epic `quality-report-2026-12` start only after this epic is closed.** That epic was told
   through its inbox.
@@ -489,8 +490,7 @@ claims did not hold.
   four other watches keep their decision of 2026-12-24. Put to the operator, one per turn: Java 25 and NiFi, then the injected
   `JsonWebToken`.
 - 2026-12-27 — **condense (operator)**, generation 3 of `history.md`; the snapshot marker of 2026-12-24 was lifted for it.
-- 2026-12-27 — **NiFi stays on 0.9.10 (operator: "accept it").** The next release is Java 25 only; nifi-extensions takes a later release when
-  NiFi runs on Java 25. No back-port and no build for Java 21. PLAN-26 says so in the documents; the hand-over below says it too.
+- 2026-12-27 — **NiFi stays on 0.9.10 (operator: "accept it"). Replaced on the same day** by #1083 (below).
 - 2026-12-27 — **PLAN-26 staged and emitted on the operator's word ("make a final followup plan for the medium and other remaining issues, so
   we can close this orchestrator"), new workstream WS-12.** Five deliverables. Design decision of the orchestrator, for the operator to
   overrule: an injected `JsonWebToken` or `Principal` is refused at start like the annotations, not only warned of, because the operator
@@ -500,6 +500,14 @@ claims did not hold.
   only (a stopped one holds nothing another worktree needs); an `ECDSA` key whose provider withholds the value (none known); no metrics
   ticker for the logout check. A fourth does not hold: PLAN-25's lane wrote that the start check runs after the HTTP server has started,
   but Quarkus opens the socket only after the start event (read with `javap`, `VertxHttpProcessor.openSocket`).
+- 2026-12-27 — **`token-sheriff-validation` is Java 21 again (operator, through another session): #1083 (`a5506901`), with cui-http #352
+  (`063a0235`).** NiFi can take 0.9.11. Every other module stays on Java 25. Checked by the orchestrator:
+  - Release and snapshot builds do not pass `-Dmaven.compiler.release`, so they compile the module at its own level, 21. The snapshot of
+    12:45 UTC has class version 69: built before the merge.
+  - The runtime dependencies are Java 21 or older, except `cui-http` 3.3, which `cui-java-bom` 2.3.0 manages. 3.4 is merged and not released.
+    nifi-extensions pins 3.2 itself, and the module uses nothing that is new in 3.3 (read, not run).
+  - The merge queue compiles the module at 25, because it passes the flag. Of the pull request checks only the Sonar job compiles at 21.
+    No CI job runs the tests on Java 21; the session did once, locally (its statement).
 
 ## Consumer hand-off notes
 
@@ -704,8 +712,8 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
     **replaced** by this entry.
 - **API Sheriff, Audit Notary and the NiFi extensions, what PLAN-25 changed (#1078, `a6d4fa90`; `landings/PLAN-25.md`).** No new property and
   no new event type.
-  - ⚠ **NiFi cannot take this release and stays on 0.9.10** (operator, 2026-12-27): `main` builds Java 25 bytecode since #1012, and NiFi runs
-    on Java 21. nifi-extensions must not raise its Token Sheriff version until NiFi runs on Java 25. API Sheriff
+  - **Java level:** `token-sheriff-validation` is Java 21 bytecode (#1083), every other module Java 25. NiFi can take this release with a
+    `cui-http` built for Java 21: 3.2, which it pins today, or 3.4 once released; never 3.3. API Sheriff
     and Audit Notary build with Java 25 (read on 2026-12-27: `b5c3e08c`, `f780bfa`).
   - **What fails when an issuer is built** (enabled issuers; in Quarkus at start; `IllegalArgumentException` naming the issuer and the
     setting):
@@ -739,15 +747,15 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
   Carried by PLAN-26, 1; the minors L3-2 to L3-4 of PLAN-25 by PLAN-26, 2 and 3.
   [keep: open_item — carried by PLAN-26]
 
-> ↪ Archived to history.md § "Java 25 bytecode and NiFi (Open Defect, accepted 2026-12-27 by the operator)" — NiFi stays on 0.9.10
+> ↪ Archived to history.md § "Java 25 bytecode and NiFi (Open Defect, accepted 2026-12-27 by the operator)" — solved on the same day by #1083
 
 Closed, with their accounts: the rest of SA-1, by PLAN-25 (`history.md:2069-2075`); SA-1 itself, by PLAN-22 to PLAN-24, and every finding PLAN-21
 carried (`history.md:2076-2096`).
 
 ## Watches
 
-- **NiFi on Java 25** (from the accepted defect of 2026-12-27): when `apache/nifi` ships Java 25 or its system requirements name it, tell
-  nifi-extensions that it can take a release after 0.9.10.
+- **cui-http 3.4** (from #1083, 2026-12-27): before 0.9.11 is cut, is 3.4 released and managed by the BOM? Without it an application on Java 21
+  that does not pin `cui-http` itself gets 3.3 and fails to start. Check the class version of the 0.9.11 artifact (65) at the same time.
   [keep: open_item — an armed watch with its own trigger]
 - **ADR-0031 deployment scope check on interface default methods** (2026-11-24, from PLAN-15's finding `-001`): the
   check evaluates a default method's scopes on their own, so a merged set (class-level `@BearerAuth` plus the

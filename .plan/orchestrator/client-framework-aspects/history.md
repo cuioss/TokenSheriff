@@ -2174,7 +2174,8 @@ Carried over unchanged from `history.md:974-1076`. Nothing here is staged. Each 
 
 ## Java 25 bytecode and NiFi (Open Defect, accepted 2026-12-27 by the operator)
 
-The operator accepted it: NiFi stays on 0.9.10 until it runs on Java 25. The text as it stood:
+The operator accepted it first, and then had `token-sheriff-validation` set back to Java 21 on the same day (#1083, `a5506901`). The text as it
+stood:
 
 - **The next release does not load in NiFi: `main` builds Java 25 bytecode** (major; found on 2026-12-27, `landings/PLAN-25.md` B-1; in the
   build since #1012, 2026-12-21). To decide before 0.9.11 is cut.

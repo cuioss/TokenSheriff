@@ -2,9 +2,9 @@
   "id": "PLAN-26",
   "slug": "final-follow-up",
   "workstream": "WS-12",
-  "status": "staged",
+  "status": "running",
   "lane": "runbook",
-  "plan_marshall_plan_id": "",
+  "plan_marshall_plan_id": "rb-26-final-follow-up",
   "pr": "",
   "landing": "",
   "seq": 26
