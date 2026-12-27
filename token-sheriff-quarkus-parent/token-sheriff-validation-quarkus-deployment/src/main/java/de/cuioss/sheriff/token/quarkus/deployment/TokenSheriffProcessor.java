@@ -182,10 +182,16 @@ public class TokenSheriffProcessor {
             DotName.createSimple("jakarta.inject.Scope"), DotName.createSimple("jakarta.enterprise.context.NormalScope"),
             DotName.createSimple("jakarta.enterprise.inject.Stereotype"));
 
-    /** Packages whose annotations declare no bean, for an annotation type that is in no index. */
+    /**
+     * Packages and types whose annotations declare no bean, for an annotation type that is in no index. Each
+     * entry holds no qualifier, no scope and no stereotype: a wider one, as the whole of {@code io.quarkus.},
+     * would take a qualifier such as {@code io.smallrye.common.annotation.Identifier} for none.
+     */
     private static final List<String> PLAIN_ANNOTATION_PACKAGES = List.of("java.", "jakarta.ws.rs.",
-            "jakarta.annotation.", "jakarta.transaction.", "jakarta.validation.", "jakarta.interceptor.",
-            "org.eclipse.microprofile.", "io.quarkus.", "io.smallrye.", "org.jspecify.");
+            "jakarta.annotation.", "jakarta.validation.", "jakarta.interceptor.", "jakarta.transaction.Transactional",
+            "org.eclipse.microprofile.openapi.", "org.eclipse.microprofile.faulttolerance.", "io.quarkus.security.",
+            "io.quarkus.scheduler.Scheduled", "io.smallrye.common.annotation.Blocking",
+            "io.smallrye.common.annotation.NonBlocking", "org.jspecify.");
 
     private static final String BEARER_AUTH_ON = "@BearerAuth on ";
 
