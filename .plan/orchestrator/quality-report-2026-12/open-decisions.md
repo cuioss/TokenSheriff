@@ -67,6 +67,7 @@ epic: quality-report-2026-12
 | H | SX-13 | Whether the App secrets stop going to the integration and end-to-end workflows: not in the deliverable | plan it |
 | H | SX-11 | Drop `benchmarking-common` from the BOM (API Sheriff may rely on the entry) | trust a given certificate (public API change); stop publishing |
 | H | SX-14 | Which versions get security fixes, for `SECURITY.md`: the operator gives it | — |
+| H | Dependabot alert 146 | Raise `jjwt` when a fixed version exists; the BOM keeps managing it (added 2026-12-27, handed over by `client-framework-aspects`) | take `jjwt` out of the published BOM (it is used in tests and benchmarks only) |
 
 ## PLAN-04 validation-key-loading-and-configuration
 
@@ -155,6 +156,7 @@ epic: quality-report-2026-12
 | H | SB-2 | The issuer comes from the stored ID token, no new API; a mismatch sends nothing and logs | a new public `SessionBinding` API |
 | I | SE-2 | Refuse an explicit per-user bound that equals the total, lower a defaulted one and log; totals too small to split stay accepted. Decide together with BF-27 (PLAN-10 (part D)), so both use one rule | lower and log in every case |
 | K | TS-7 | Remove the callback exemption for methods other than `GET` | keep it |
+| K | BF-5 | Keep 401 for an anonymous request with another method, as BFF-5 requires; answer 405 with `Allow` where a route is reached (added 2026-12-27: the report's baseline was wrong for anonymous requests) | answer 405 and `HEAD` to anonymous requests too, which changes `GetOnlyPolicy`, BFF-5, the contract test and the guide |
 
 ## Not in any plan
 

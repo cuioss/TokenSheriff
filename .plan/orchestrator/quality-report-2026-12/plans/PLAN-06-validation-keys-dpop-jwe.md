@@ -299,75 +299,144 @@ the pull request names every finding id.
 - Work the parts in the order of the deliverables and commit per part, so that a part left out for the size limit takes
   no other part with it.
 
+## Re-Grounding Notes
+
+The claims of this spec were read again at `a0e00357` (2026-12-27), after the 22 commits that landed since it was
+written at `04ecda64`. The verdict under each claim says what was found. The notes below correct the deliverables;
+where a note and a deliverable differ, the note counts.
+
+- No claim was refuted and no deliverable is done on `main`. Of the commits since `04ecda64`, #1083 changed
+  `JweDecryptor` (`inflater.end`, a named `ignored` variable) and #1069, #1073 and #1078 added a logout check to
+  `AccessTokenValidationPipeline`; the DPoP, JWKS, cache and JWE configuration classes are unchanged.
+- Rule that changed: `token-sheriff-validation` is compiled for Java 21 again (#1083, #1087). No unnamed variable `_`
+  and no API newer than Java 21 in its main or test code; the compiler setting enforces it.
+- Deliverable 1: `AGENTS.md` forbids catching `RuntimeException` except in its listed forms. The one translation
+  around the key factory follows the sanctioned suppression form; `PemKeyPairLoader` is the precedent.
+- Deliverable 7: `doc/validation/cve-lessons-register.adoc` (lines 356 to 358) already says that the `x5t#S256`
+  binding is not implemented. Still missing in the documents: that `cnf` is not read without DPoP configured.
+- Deliverable 12: the Quarkus resolver already passes the message on (`JweDecryptionConfigResolver`, lines 122 to 126,
+  catches `IllegalArgumentException` and appends its message). That sentence needs a test, not a change.
+- Deliverable 13: a DPoP proof is a JWS too and is decoded in `DpopProofValidator`. The refusal of `=` covers proofs
+  as well; say so in the test and the Javadoc.
+- Deliverable 16: two tests call the `JwkKey` constructor with eight values (see Expected Surface). Keep a constructor
+  with eight values or change both.
+- Deliverable 17, choice (b): the next free ADR number is 0036; 0035 was added by #1073.
+- Deliverable 19, third way only: text next to the two settings may touch `HttpJwksLoaderConfig` in
+  `commons/transport`, which Expected Surface does not list. Name it in the pull request if that way is chosen.
+- Part D: SA-1 has landed (#1069, #1073, #1074, #1078). The note about keeping off PLAN-22 of
+  `client-framework-aspects` is history; read the validator package as it is on `main`.
+- Handed over at the closing of `client-framework-aspects`: 49 code smells were open in Sonar on `main` on 2026-12-27
+  (38 `java:S7467`, 4 `java:S5738`, 4 `java:S6665`, 3 `java:S9068`; 29 of the 38 are in the client module). Read the
+  open findings of the files this plan changes at the start and fix them with the change; name the ones left. In
+  `token-sheriff-validation` `java:S7467` cannot be fixed with `_`, because the module is Java 21: leave those and say
+  so.
+
 ## Claim Labels
 
 - OBSERVED: `parseEcKey` checks no coordinate length or range before `generatePublic` — read at
   `.../validation/jwks/key/JwkKeyHandler.java` § `parseEcKey` (lines 114-133)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwkKeyHandler.java:114-133 parseEcKey builds ECPoint(x, y) and calls generatePublic with no length or range check
 - OBSERVED: the three callers catch `InvalidKeySpecException` and at most one other named type — read at
   `.../validation/dpop/DpopProofValidator.java` § `parsePublicKey` (line 546), `.../validation/jwe/JweDecryptor.java`
   § `parseEcPublicKeyFromJwk`, `.../validation/jwks/parser/KeyProcessor.java` § `processEcKey`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofValidator.java:546 catches InvalidKeySpecException; JweDecryptor.java:672 adds ClassCastException; KeyProcessor.java:226 adds IllegalStateException
 - OBSERVED: `alg` is taken without a `kty` check — `.../validation/jwks/parser/KeyProcessor.java` § `processRsaKey`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: KeyProcessor.java:183-189 takes jwk.alg() for an RSA key; validateKeyParameters:151-158 only checks isSupported, never against kty
 - OBSERVED: the object path does not run `parseJwks` — read at `.../validation/jwks/key/JWKSKeyLoader.java`
   § `parseAndProcessKeys(Jwks)` and `.../validation/jwks/parser/JwksParser.java` § `parseJwks`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JWKSKeyLoader.java:404-412 passes jwks.keys() straight to processKeys; JwksParser.parseJwks:147 is private and reached only from parse(String):95
 - HYPOTHESIS: an over-long coordinate ends `TokenValidator` construction (report probe) — confirm with deliverable 1
   (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No RuntimeException catch in parseEcKey or KeyProcessor.processEcKey:226; whether the JDK factory raises one for an over-long coordinate needs a run
 - Verify-first clause (part A): record what each caller throws today before any change.
 - OBSERVED: the signature decode can throw outside the two caught types — `.../validation/dpop/DpopProofValidator.java`
   § `verifyDpopSignature` (lines 592-607)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofValidator.java:596 decodes parts[2] inside a try that catches only InvalidKeyException and SignatureException (603)
 - OBSERVED: header and payload go to `MapRepresentation.fromJson` with a byte size check only — same file
   § `decodeDpopProofJwt` (lines 258-280)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofValidator.java:264-270 checks decoded byte length against maxPayloadSize, then calls MapRepresentation.fromJson on header and body
 - HYPOTHESIS: a deeply nested proof overflows the stack (report probe) — confirm with the first test (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No depth scan on the proof path (DpopProofValidator.java:250-280, ParserConfig.createDslJson sets no depth limit); a stack overflow needs a test run
 - OBSERVED: order is alg, `jwk`, key, curve, signature, claims, thumbprint, replay — same file (lines 301-364)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofValidator.java:306-361 runs alg, jwk, key, curve (322), signature (325), claims (327), thumbprint (339), replay (355)
 - OBSERVED: the `htu` mismatch logs and throws the unnormalised values — same file § `validateHtuHtm` (lines 462-472), and
   `stripQueryAndFragment` uses `getPath` (lines 484-505)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofValidator.java:465-471 logs and throws htu.get() and requestUri(), only control-character sanitised; stripQueryAndFragment uses getPath (492, 500)
 - OBSERVED: `parseRsaKey` has a lower limit only — read at `.../validation/jwks/key/JwkKeyHandler.java` § `parseRsaKey`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwkKeyHandler.java:94-98 checks only modulus below MIN_RSA_KEY_SIZE_BITS; no upper bound for modulus or exponent
 - OBSERVED: `enforceStructuralBounds` is private — read at `.../validation/pipeline/NonValidatingJwtParser.java` (line 703)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: NonValidatingJwtParser.java:703 'private void enforceStructuralBounds'; sole caller is decodeBase64UrlPart:648
 - HYPOTHESIS: the two weak tests stay green without their check — remove it locally (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Traced, no mutation run: DpopProofValidatorTest:191 and :420 set no URI or method, so without the check line 436 still throws DPOP_PROOF_INVALID, all the tests assert
 - Verify-first clause (part B): list the event each existing DPoP negative test expects before the checks are reordered.
 - OBSERVED: replay retention is the largest nonce cache TTL — `.../validation/TokenValidator.java`
   § `createDpopReplayProtection` (lines 408-420)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenValidator.java:408-420 createDpopReplayProtection takes the maximum getNonceCacheTtlSeconds over the DPoP issuers
 - OBSERVED: `DpopConfig` raises the TTL to proof age plus the default skew — `.../validation/dpop/DpopConfig.java`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopConfig.java:215-216 raises the TTL to proofMaxAgeSeconds + DEFAULT_CLOCK_SKEW_SECONDS
 - OBSERVED: a proof is accepted up to the clock skew before its `iat` — `.../validation/dpop/DpopProofValidator.java`
   § `validateDpopClaims` (line 396)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofValidator.java:396 refuses only when age is below -clockSkewSeconds or above proof max age
 - OBSERVED: the store keeps the `jti` as received — `.../validation/dpop/DpopReplayProtection.java` § `checkAndStore`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopReplayProtection.java:108-114 checkAndStore keys seenJti by the jti string as received
 - HYPOTHESIS: the clock skew of each issuer is available where the store is built — confirm (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenValidator.java:411-415 loops over the IssuerConfig list, each with getClockSkewSeconds() (read at DpopProofValidator.java:123)
 - Verify-first clause (part C): read the eviction rule of ADR-0034 before the stored key changes.
 - OBSERVED: the constructor wraps the builder's map and `equals` uses `decryptionKeyIds` only — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwe/JweDecryptionConfig.java` (lines 44, 80)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JweDecryptionConfig.java:80 Collections.unmodifiableMap on the builder's HashMap; line 44 @EqualsAndHashCode(of = decryptionKeyIds)
 - OBSERVED: the builder methods check no key size — same file § `decryptionKey`, `defaultDecryptionKey`, `build`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JweDecryptionConfig.java:137-153 and 186-199 check key presence and token size limit only, no key size
 - OBSERVED: no tag length check in the GCM path — read at `.../validation/jwe/JweDecryptor.java` § `decryptAesGcm`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JweDecryptor.java:509-524 decryptAesGcm validates CEK and IV length only, then concatenates ciphertext and tag
 - OBSERVED: the decompression limit is 256 KB — same file § `MAX_DECOMPRESSED_SIZE` (line 95)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JweDecryptor.java:95 MAX_DECOMPRESSED_SIZE = 256 * 1024
 - OBSERVED: the bomb test builds its validator without compression enabled — read at
   `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/security/WiredNegativePathAttackTest.java`
   § `shouldRejectJweDecompressionBomb`, `jweValidator`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WiredNegativePathAttackTest.java:130-143 uses jweValidator, which at line 442 builds the JWE config without compressionEnabled
 - OBSERVED: the diagram names a `JWKS Endpoint (enc)` and a `Key Rotation Manager` — read at
   `doc/resources/diagrams/jwe-responsibility-split.svg`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: jwe-responsibility-split.svg:55 'JWKS Endpoint (enc)' and :58 'Key Rotation Manager'
 - HYPOTHESIS: a padded token is accepted today (report probe) — confirm with the first test (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No '=' refusal in main code; DecodedJwt.java:127 decodes the signature with getUrlDecoder, which takes padding. Read, not run; only the signature part of a JWS can be padded
 - HYPOTHESIS: every part of a token is decoded in `NonValidatingJwtParser`, `DecodedJwt` or `JweDecryptor` — confirm before
   the padding check is placed (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Token decodes: NonValidatingJwtParser:635, DecodedJwt:127, JweDecryptor:195-198. DPoP proofs are decoded separately in DpopProofValidator:261, 262, 596
 - Verify-first clause (part D): search the tests for token builders that emit padding before padding is refused.
 - OBSERVED: any RSA algorithm may use any RSA key — read at `.../validation/pipeline/validator/TokenSignatureValidator.java`
   § `isAlgorithmCompatible` (from line 282)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSignatureValidator.java:282-291 accepts any RSA_FAMILY_ALGORITHMS token alg for any RSA-family key alg
 - OBSERVED: an RSA key without `alg` gets `RS256` and a WARN — `.../validation/jwks/parser/KeyProcessor.java`
   § `processRsaKey` (lines 183-187)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: KeyProcessor.java:183-187 sets RS256 and logs JWK_RSA_DEFAULTING_TO_RS256 when alg is null
 - OBSERVED: `JwkKey` holds only `kty, kid, alg, n, e, crv, x, y` — `.../token/commons/transport/JwkKey.java` § `JwkKey`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwkKey.java:44-53 record components are kty, kid, alg, n, e, crv, x, y
 - OBSERVED: the DPoP validator calls the record's constructor with eight values —
   `.../validation/dpop/DpopProofValidator.java` § `parsePublicKey` (line 521)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofValidator.java:521-530 calls new JwkKey with eight arguments
 - HYPOTHESIS: no other production code calls that constructor — confirm by a search (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep over */src/main finds 'new JwkKey(' only at DpopProofValidator.java:521; tests also call it
 - Verify-first clause (part E): run the two tests that pin the family rule and read PR #531 before the operator is asked.
 - OBSERVED: the cache hit path returns without a key lookup — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/AccessTokenValidationPipeline.java`
   § `validate` (lines 169-197)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenValidationPipeline.java:178-201: cache.get, resolveConfig, DPoP, custom rules, return; no key lookup. New logout check (256) is miss path only
 - OBSERVED: an entry holds token, content, expiry, skew and maximum age, no key — read at
   `.../validation/cache/CachedToken.java` § `CachedToken`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CachedToken.java:61-85 fields are rawToken, content, expirationTime, clockSkewSeconds, maxTokenAgeSeconds
 - OBSERVED: `HttpJwksLoader.getKeyInfo` looks in the installed and retired sets and may schedule a fetch on a miss — read at
   `.../validation/jwks/http/HttpJwksLoader.java` § `getKeyInfo` (lines 840-860)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpJwksLoader.java:841-860 checks current then retired sets, and on a miss schedules a refresh when the unknown-kid window is configured
 - OBSERVED: `JwksLoader` has one key lookup and already carries default methods — read at
   `.../validation/jwks/JwksLoader.java`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwksLoader.java: getKeyInfo (96) is the only key lookup; default methods getLastSuccessfulLoad (68) and isEverLoaded (80)
 - OBSERVED: `isExpired` calls `expirationTime.plusSeconds` — read at `.../validation/domain/context/ValidationContext.java`
   § `isExpired`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ValidationContext.java:155 returns !expirationTime.plusSeconds(clockSkewSeconds).isAfter(now)
 - HYPOTHESIS: the cached token of a withdrawn key is accepted (report probe) — confirm with the first test
   (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Read, not run: no key lookup on a hit and no cache clear on key change; AccessTokenCache.java:64-69 and architecture.adoc:36 state the token stays accepted
 - Verify-first clause (part F): write the withdrawn-key test first and record the outcome with the cache on and with cache size 0.
 
 ## Expected Surface
@@ -418,6 +487,9 @@ the pull request names every finding id.
 - OBSERVED: `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/domain/context/`
 - OBSERVED: `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/jwks/http/`
 - OBSERVED: `doc/validation/architecture.adoc`
+- OBSERVED: `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/architecture/UncheckedThrowBoundaryTest.java` (deliverables 11 and 12: a new refusal in a constructor needs an entry here)
+- OBSERVED: `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/commons/error/ErrorTextSanitizerTest.java` (deliverable 16: calls the `JwkKey` constructor with eight values, line 226)
+- OBSERVED: `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/json/JwtHeaderJweTest.java` (deliverable 16: calls the `JwkKey` constructor with eight values, line 100)
 
 ## Dependencies and Sequencing
 
@@ -459,7 +531,7 @@ the pull request names every finding id.
 ## Hand-Off Command
 
 ```text
-/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-06-validation-keys-dpop-jwe.md effort=high
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-06-validation-keys-dpop-jwe.md
 ```
 
 ## Write-Boundary

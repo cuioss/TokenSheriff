@@ -1,7 +1,7 @@
 {
   "kind": "orchestrator",
   "title": "Client framework aspects: session and BFF layers above the engine",
-  "phase": "orchestrating",
+  "phase": "closed",
   "workstreams": [
     "WS-01",
     "WS-02",

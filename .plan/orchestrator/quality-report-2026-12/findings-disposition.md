@@ -3,7 +3,8 @@
 epic: quality-report-2026-12
 
 > Hand-written record. One row per finding of `source-report/` (410). The verdict was read in the code at `04ecda64`
-> on 2026-12-25/26 by the drafting pass of `decompose`; a plan checks its own findings again when it starts.
+> on 2026-12-25/26 by the drafting pass of `decompose`; a plan checks its own findings again when it starts. The rows
+> that say `a0e00357` were read again on 2026-12-27 by the `cleanup` pass, after 22 commits had landed.
 > `open` and `partly`: owned by the named plan and deliverable. `fixed`: already closed on `main`, the evidence names the
 > commit. `no-action`: checked, nothing to do. `elsewhere` / `not staged`: no plan in this epic.
 > The queue rows are the authority for the state of a plan; this file says only which plan owns which finding.
@@ -12,9 +13,9 @@ epic: quality-report-2026-12
 
 | Verdict | Findings |
 |---------|----------|
-| open | 353 |
-| partly | 11 |
-| fixed | 43 |
+| open | 342 |
+| partly | 20 |
+| fixed | 45 |
 | no-action | 0 |
 | elsewhere | 2 |
 | not staged | 1 |
@@ -24,7 +25,7 @@ epic: quality-report-2026-12
 |----------|---------|-------------|
 | critical | 0 | 1 |
 | major | 48 | 11 |
-| minor | 249 | 32 |
+| minor | 247 | 34 |
 | info | 67 | 2 |
 
 ## code-review-benchmarking-build.adoc
@@ -49,7 +50,7 @@ epic: quality-report-2026-12
 | BT-16 | minor | open | PLAN-03 #14 | LibraryMetricsExporter.java:45-46 keeps the fixed output directory. |
 | BT-17 | minor | open | PLAN-03 #9 | benchmark.yml:82 continue-on-error on the history fetch, lines 138-149 rm -rf and one push, group with github.ref (17). |
 | BT-18 | minor | open | PLAN-03 #7 | data-loader.js:511-533 keeps max 100 and its own grade limits. |
-| BT-19 | minor | open | PLAN-03 #10 | benchmark.yml:30 contents write, lines 38-45 App token before the builds, trigger pull_request closed (4-6). |
+| BT-19 | minor | partly | PLAN-03 #10 | d88fdc63 (#1085) gave the benchmark job contents read and moved the App token into a deploy job limited to one repository; left: the trigger is still pull_request closed (benchmark.yml:4-6). |
 | BT-20 | minor | open | PLAN-03 #29 | Only maven.deploy.skip is set (e-2-e-playwright/pom.xml:18); no excludeArtifacts or skipPublishing in any POM. |
 | BT-21 | minor | partly | PLAN-03 #21 | 0ce73653 guards entries without a class (CoverageIncludeTest); left: new classes in session, BFF and deployment gates, and AGENTS.md:200. |
 | BT-22 | minor | open | PLAN-03 #31 | Both client extension POMs still say "Wired, empty skeleton (Plan 05)". |
@@ -126,12 +127,12 @@ epic: quality-report-2026-12
 | QK-3 | major | open | PLAN-02 #8 | IssuerConfigResolver.java:395-410 and 753-756 still read booleans with Boolean.class. |
 | QK-4 | major | open | PLAN-02 #4 | CustomAccessLogFilter.java:178-193 chains replace calls with the raw path and User-Agent and sanitises nothing. |
 | QK-5 | major | fixed | — | Closed by #1054 (ff89a36d): parent README.adoc:161-195, the extension README and BearerAuth use a Provider field, and a search found no resource-method parameter sample. |
-| QK-6 | minor | open | PLAN-07 #2 | Coverage is collected from src/test/js and the component tests define own classes (deployment package.json:80-85, qwc-jwt-status-config.test.js:39). |
+| QK-6 | minor | partly | PLAN-07 #2 | a6d4fa90 (#1078) added the jsonrpc mapping and mock, and one test imports the real status component; left: the two tests of copies, simple-component.test.js and coverage from the production files. |
 | QK-7 | minor | open | PLAN-02 #5 | ClientIpExtractor.java:117 still takes split(",")[0]. |
 | QK-8 | minor | open | PLAN-02 #5 | ClientIpExtractor.java:59-101 reads 13 raw headers before the remote address while its Javadoc (42-47) claims proxy trust protects them. |
 | QK-9 | minor | open | PLAN-02 #6 | CustomAccessLogFilter.java:216-241 compiles the glob without Pattern.DOTALL. |
 | QK-10 | minor | open | PLAN-02 #9 | IssuerConfigResolver.java:471-522 and JweDecryptionConfigResolver.java:76-128 accept two sources and drop one. |
-| QK-11 | minor | open | PLAN-02 #10 | IssuerConfigResolver.java:254-287 accepts an empty client id list and the contradictory audience pair, and IssuerConfig.java:536-543 still says the opposite. |
+| QK-11 | minor | partly | PLAN-02 #10 | dec3cdcd (#1073) corrected the Javadoc of IssuerConfig; left: IssuerConfigResolver.java:254-287 accepts an empty client id list and expected-audience together with audience-validation-disabled. |
 | QK-12 | minor | open | PLAN-02 #11 | ConfigValueParser.java:67-79 cuts a name segment at the first dot. |
 | QK-13 | minor | open | PLAN-02 #18 | VertxServletObjectsResolver.java:89-93 returns absoluteURI() and threat-model row DP5 names no limit. |
 | QK-14 | minor | open | PLAN-02 #25 | ProblemDetailExceptionMapper.java:47-73 sets no WWW-Authenticate and no cache header. |
@@ -139,7 +140,7 @@ epic: quality-report-2026-12
 | QK-16 | minor | open | PLAN-02 #21 | JsonWebTokenAdapter.java:118-135 returns the original string for unknown claims. |
 | QK-17 | minor | open | PLAN-07 #1 | qwc-jwt-status-config.js:639-643 reads overallStatus; TokenSheriffDevUIRuntimeService.java:244-254 sends healthStatus only. |
 | QK-18 | minor | open | PLAN-07 #23 | Runtime README.adoc:117-153 sets no audience decision and line 152 names a PEM file. |
-| QK-21 | minor | open | PLAN-07 #17 | metrics-integration.adoc:35-38 misses seven events and the dashboard queries an unregistered duration metric. |
+| QK-21 | minor | partly | PLAN-07 #17 | dec3cdcd (#1073) completed the event list of metrics-integration.adoc (42 values); left: the timer, QP/README.adoc:237-245, the guard test, and the dashboard query of an unregistered duration metric (PLAN-07 #16). |
 | QK-22 | minor | open | PLAN-07 #25 | native-image-configuration.adoc:21,56,106,146 and IT application.properties:230 include key patterns. |
 | QK-23 | minor | open | PLAN-07 #30 | benchmark-with-monitoring.sh:369 still runs docker system prune -f --volumes. |
 | QK-24 | minor | open | PLAN-07 #31 | verify-environment.sh:29-33 still runs generate-certificates.sh, which deletes key and certificate (line 18). |
@@ -224,7 +225,7 @@ epic: quality-report-2026-12
 | VC-21 | info | open | PLAN-06 #13 | JweDecryptor.decryptAesGcm (called at lines 501-502) checks no tag length. |
 | VC-22 | info | open | PLAN-06 #7 | DpopProofValidator.java:231-234 reads only a string cnf.jkt. |
 | VC-23 | info | open | PLAN-08 #26 | AccessTokenCacheConfig.java:70 still names createCache and the other statements read unchanged. |
-| VC-24 | info | open | PLAN-08 #25 | security-reference.adoc:148 still says Java 21 and VALIDATION-8.7 lacks htm and htu. |
+| VC-24 | info | partly | PLAN-08 #25 | The Java 21 part is overtaken: the module is Java 21 again (a5506901, #1083), so security-reference.adoc is right; left: VALIDATION-8.7 lacks htm and htu. |
 | VS-1 | major | open | PLAN-04 #5 | HttpJwksLoader.java:1692 blocks on getBlocking() with no deadline; degradeIfStale runs only after a cycle ends. |
 | VS-2 | major | open | PLAN-04 #1 | IssuerConfigCache.java:312-318 logs and throws the raw issuer; AudienceValidator.java:145-187 logs raw audiences. |
 | VS-3 | major | open | PLAN-04 #10 | IssuerConfig.java:1078-1093 stores the created loader in the builder field jwksLoader. |
@@ -234,11 +235,11 @@ epic: quality-report-2026-12
 | VS-7 | minor | open | PLAN-04 #12 | IssuerConfigCache.java:114-123 and TokenValidator.java:303-333 store by issuer with put. |
 | VS-8 | minor | open | PLAN-04 #13 | JwksLoaderFactory.java:87-109 builds file and in-memory loaders with the default ParserConfig. |
 | VS-9 | minor | open | PLAN-04 #30 | AccessTokenRequest.java:50, IdTokenRequest.java:41 and RefreshTokenRequest.java:41 override no toString. |
-| VS-10 | minor | open | PLAN-04 #2 | HttpJwksLoader.java:539 and :1700 log the server text raw; HttpJwksLoaderConfig.java:386-387 logs the full URI. |
+| VS-10 | minor | partly | PLAN-04 #2 | cui-http 3.4 (069aa14c, #1088) sanitises and bounds the failure text of the transport, so HttpJwksLoader.java:539 no longer gets it raw; left: a test of that, the cause text, and HttpJwksLoaderConfig.java:386-387 logging the full URI. |
 | VS-11 | minor | open | PLAN-04 #27 | JsonCollectionMapper.java:48-66 turns every value into text. |
 | VS-12 | minor | open | PLAN-04 #15 | EgressPolicy.java:166-210 unwraps no translated form and misses the named ranges. |
 | VS-13 | minor | open | PLAN-04 #33 | IdTokenRequest.java:53 uses a shallow Map.copyOf; ClaimValue.java:121-123 keeps the caller's list. |
-| VS-14 | minor | open | PLAN-04 #11 | IssuerConfig.java:510-532 and :591-593 store the caller's set. |
+| VS-14 | minor | fixed | — | dec3cdcd (#1073): the setters copy the caller's set into a new LinkedHashSet (IssuerConfig.java:698, :907). Was PLAN-04 #11; read at a0e00357. |
 | VS-15 | major | open | PLAN-04 #32 | AccessTokenValidationPipeline.java:192 and :288 call the rule unguarded; CUSTOM_RULE_REJECTED record is unused. |
 | VS-16 | minor | open | PLAN-04 #27 | ScopeMapper.java:55-62 maps every entry with toString and splits none. |
 | VS-17 | minor | open | PLAN-04 #14 | IssuerConfigCache.java:244 passes one argument to a template with two placeholders. |
@@ -298,7 +299,7 @@ epic: quality-report-2026-12
 | DV-16 | minor | open | PLAN-04 #21 | openid-discovery.adoc:346 catches Exception around build(). |
 | DV-18 | minor | open | PLAN-07 #16 | Dashboard JSON lines 745-1027 query sheriff_token_validation_duration_seconds; architecture.adoc:248 is unchanged. |
 | DV-19 | minor | open | PLAN-07 #16 | META-INF/jwt-validation-metrics.md is still there with the invalid query at line 46. |
-| DV-20 | minor | open | PLAN-07 #17 | metrics-integration.adoc:35-38 lists fewer events than SecurityEventCounter.java:68-130. |
+| DV-20 | minor | partly | PLAN-07 #17 | dec3cdcd (#1073) completed the event list of metrics-integration.adoc (42 values of SecurityEventCounter); left: the timer and the test that keeps list and enum equal. |
 | DV-21 | minor | open | PLAN-04 #31 | TokenSignatureValidator.java:191 logs an ERROR record with LOGGER.warn; requirements.adoc:346-355 says ERROR. |
 | DV-22 | minor | open | PLAN-08 #21 | TokenSheriffProcessor.java:124 record is not in doc/LogMessages.adoc. |
 | DV-23 | minor | open | PLAN-08 #18 | CommonsLayeringTest.java:39-49 has two rules; commons/architecture.adoc:142-151 claims an allow-list. |
@@ -339,7 +340,7 @@ epic: quality-report-2026-12
 | SC-2 | minor | not staged | the operator | No plan here; the operator decides. |
 | SC-3 | minor | open | PLAN-02 #2 | TokenSheriffProcessor.java:554-557 counts a class as a bean candidate without asking ArC for the registered beans. |
 | SC-4 | minor | open | PLAN-10 #36 | BearerTokenProducer.java:401-407 builds JsonWebToken from the request token only, never from the session. |
-| SC-5 | minor | open | PLAN-02 #20 | BearerTokenProducer.java:401-428 has no @Typed on the JsonWebToken producer beside the Principal producer. |
+| SC-5 | minor | fixed | — | 2a1c4868 (#1087): `@Typed(JsonWebToken.class)` at BearerTokenProducer.java:409; BffInjectedTokenScopeBootTest and BffInjectedTokenAcceptedBootTest inject both types and start. Was PLAN-02 #20; read at a0e00357. |
 | SD-1 | minor | open | PLAN-04 #14 | IssuerConfigCache.java:60 and :221-247 wait 5 seconds with no limit on waiters. |
 | SD-2 | minor | open | PLAN-06 #6 | DpopProofValidator.java:325 verifies the signature before the thumbprint comparison at line 339. |
 | SD-3 | minor | open | PLAN-01 #14 | DiscoveryResolver.java:207-237 bounds size only and catches no StackOverflowError. |
@@ -350,7 +351,7 @@ epic: quality-report-2026-12
 | SD-8 | info | open | PLAN-08 #2 | DpopProofValidator.java:435-437 counts and throws without a log record. |
 | SX-2 | major | open | PLAN-03 #26 | No profile skips npm for release; validation-quarkus-deployment/pom.xml:138-186 runs npm during the build. |
 | SX-3 | minor | open | PLAN-02 #11 | No unknown-key check exists, and quarkus-integration.adoc:81 lists a misspelt name as not covered. |
-| SX-5 | minor | open | PLAN-04 #19 | IssuerConfig.java:1036-1039 warns for claimSubOptional only; TokenClaimValidator.java:97-100 cannot be reached. |
+| SX-5 | minor | partly | PLAN-04 #19 | WARN records 174 and 176 now cover a shared audience and a kind of token that is not checked (read at a0e00357); left: audienceValidationDisabled alone, loopback egress and an allowed host log nothing. |
 | SX-6 | minor | open | PLAN-04 #11 | IssuerConfig.java:719-723 refuses negative skew only. |
 | SX-7 | minor | open | PLAN-03 #30 | release.yml:4-18 has no branch filter and no ref condition. |
 | SX-8 | minor | open | PLAN-03 #25 | VALIDATION-9.4 (requirements.adoc:518-525) asks for fuzzing; no fuzz test or tool exists. |
@@ -468,7 +469,7 @@ epic: quality-report-2026-12
 | TA-19 | info | open | PLAN-08 #31 | AccessTokenValidationPipeline.java:101 has a fixed clock and the seven listed test classes close no validator. |
 | TB-1 | major | open | PLAN-04 #10 | WiredNegativePathAttackTest.java:145-166 signs with an attacker key; MultiIssuerJwksDispatcher has no user. |
 | TB-2 | major | open | PLAN-04 #15 | EgressPolicyTest.java:56-69 has no multicast or :: case and :151-178 no unique-local case. |
-| TB-3 | major | open | PLAN-04 #11 | A search of the validation tests finds no test of the rule at IssuerConfig.java:1026-1033 or of the negative values. |
+| TB-3 | major | partly | PLAN-04 #11 | A missing audience and a missing identifier are tested (BffConfigRefusalBootTest.java:87, IssuerConfigTest.java:247); left: no test of IssuerConfig for a negative skew or a negative token age. |
 | TB-4 | minor | open | PLAN-04 #3 | LogRecordSanitizationGuardTest.java:62-70 keeps the name list and an empty EXEMPT. |
 | TB-5 | minor | open | PLAN-04 #18 | HttpJwksLoaderIssuerTest.java is unchanged since the review; its mismatch cases use another host. |
 | TB-6 | minor | open | PLAN-04 #18 | HttpJwksLoaderConfigTest.java:183 sets tlsVersions and asserts only not null. |

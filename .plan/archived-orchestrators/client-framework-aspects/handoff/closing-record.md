@@ -35,7 +35,7 @@ Each plan has its analysis in `landings/`.
 ### Carried forward as leads
 
 - **Until the release:** send the three consumer notes; check that the released validation artifact is class version 65.
-- **To `quality-report-2026-12`:** the five findings in `handoff/quality-report-2026-12.md`.
+- **To `quality-report-2026-12`:** ten open items (operator, 2026-12-27), sent to its inbox; the text is in `handoff/quality-report-2026-12.md`.
 - **ADR-0031:** a merged scope set over 64 on an interface default method fails at the request, not at the deployment. Accepted by the operator.
 - **Web adapter of plan-marshall-mcp (L-2):** a possible third consumer of the BFF layer. Trigger: L-2 leaves "later".
 - **Native public client for Audit Notary's MCP gateway:** parked until its spike.
@@ -43,4 +43,4 @@ Each plan has its analysis in `landings/`.
 
 ### Why it closes now
 
-Every staged plan has shipped, the queue and the inbox are empty, and no finding of severity medium or higher is open. The operator starts the plans of `quality-report-2026-12` only after this close.
+Every staged plan has shipped, the queue and the inbox are empty, and no finding of this epic of severity medium or higher is open. What the last check found besides went to `quality-report-2026-12`. The operator starts the plans of `quality-report-2026-12` only after this close.

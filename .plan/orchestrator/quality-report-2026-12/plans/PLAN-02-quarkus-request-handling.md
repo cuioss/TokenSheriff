@@ -376,150 +376,256 @@ the pull request names every finding id.
 - Part E: A spec showing that the application accepts what it should refuse is a blocker: report it, do not work around
   it.
 
+## Re-Grounding Notes
+
+The claims of this spec were read again at `a0e00357` (2026-12-27), after the 22 commits that landed since it was
+written at `04ecda64`. The verdict under each claim says what was found. The notes below correct the deliverables;
+where a note and a deliverable differ, the note counts.
+
+- Deliverable 20 is done on `main` by #1087 (`2a1c4868`): `produceJsonWebToken` carries `@Typed(JsonWebToken.class)`
+  (`BearerTokenProducer` line 409), and `BffInjectedTokenScopeBootTest` and `BffInjectedTokenAcceptedBootTest` inject
+  `JsonWebToken` and `Principal` and start. Build nothing for it; name SC-5 as fixed by #1087 in the pull request. 24
+  deliverables are left.
+- Deliverable 10 is partly done: the Javadoc of `IssuerConfig` was corrected by #1073 (`dec3cdcd`); it now says that a
+  configured audience list is applied all the same. Left are the two startup refusals. Refuse only `expected-audience`
+  together with `audience-validation-disabled`: a list per kind of token together with it is a sanctioned combination
+  since #1073 (it writes a WARN, `IssuerConfig` about lines 1420 to 1470). `IssuerConfigResolver.readCsvWithValues`
+  (about lines 347 to 360) already refuses a set but empty value for the list keys of #1073 and can be reused.
+- Deliverable 8 also covers the boolean `shared-token-audience-allowed` that #1073 added (`IssuerConfigResolver`,
+  about lines 299 to 306).
+- Deliverable 11 accepts the keys that #1073 added: `expected-access-token-audience`, `expected-id-token-audience`,
+  `shared-token-audience-allowed` and `access-token-required-claims`.
+- Deliverable 1: #1078 added helpers that can be reused (`isIntercepted`, `beanClassesRunningDefault`,
+  `inheritsUnchanged`). Lifecycle callbacks are one more case that is never intercepted
+  (`BearerAuthInterceptionReachBootTest`). ArC fills the intercepted methods only in the validation phase: read them
+  from `ValidationPhaseBuildItem`, not from `BeanDiscoveryFinishedBuildItem`.
+- Refuted, deliverable 3: the Javadoc of `BearerAuth` does mention default methods of an interface and overrides of
+  generic methods (lines 163 to 168), but only as limits of the scope check at build time; it does not say which
+  placements the interceptor enforces. Line 88 says that a class annotation covers every method of the class, which is
+  too much for private methods and lifecycle callbacks.
+- Deliverable 16: the texts that say to call `get()` once are in the parent `README.adoc` (line 192),
+  `TokenSheriffProcessor` (line 474), `BearerToken` (lines 73 to 75), `BearerAuth` (lines 84 to 86) and
+  `BearerTokenProducer` (line 102).
+- Refuted, deliverable 23: integration tests do assert `valid` and `message` of refused calls (`ApiValidationSpecIT`
+  lines 358 and 359, `TokenKindAudienceSpecIT`, `BffTokenKindSpecIT`), but the ones traced read the
+  `ValidationResponse` of the test application, not the `ErrorEntity` of the factory. Check each before the body
+  changes.
+- Part F may change `token-sheriff-validation`, which is Java 21 again (#1083): no unnamed variable `_`, no newer API
+  there.
+- Handed over at the closing of `client-framework-aspects`: 49 code smells were open in Sonar on `main` on 2026-12-27
+  (38 `java:S7467`, 4 `java:S5738`, 4 `java:S6665`, 3 `java:S9068`; 29 of the 38 are in the client module). Read the
+  open findings of the files this plan changes at the start and fix them with the change; name the ones left. In
+  `token-sheriff-validation` `java:S7467` cannot be fixed with `_`, because the module is Java 21: leave those and say
+  so.
+- Handed over at the closing of `client-framework-aspects` (2026-12-27), minor, with deliverables 1 and 2, which
+  change the same processor: the start check `TokenSheriffProcessor.findInjectedTokensWithoutScope` (BFF-12, added by
+  #1087) does not see a `@Context JsonWebToken` or `Principal` parameter of a resource method; the security review of
+  #1087 asked for it, and BFF-12 documents it as a limit. The same check reads producers and observers from
+  annotations in the index with a list of annotation packages (`PLAIN_ANNOTATION_PACKAGES`); the beans ArC discovered
+  (`BeanInfo.isProducerMethod()`) would replace the list and see what an annotation transformer adds. Take both if the
+  file count allows, with a boot test each, or name them as left out in the pull request. `doc/bff/` is not changed by
+  this plan: if BFF-12 needs a new text, say so in the landing message for PLAN-10.
+
 ## Claim Labels
 
 - OBSERVED: the processor checks scope names and direct `BearerTokenResult` injection, and nothing checks that an
   annotation is ever intercepted — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/src/main/java/de/cuioss/sheriff/token/quarkus/deployment/TokenSheriffProcessor.java`
   § `validateAnnotationScopes` (lines 357-363), `validateBearerTokenResultInjection` (384-397)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffProcessor.java 419-425 validateAnnotationScopes, 446-459 validateBearerTokenResultInjection; bearerEndpointsWithoutScope 553-559 only lists; no step checks interception
 - OBSERVED: `findScopeViolations` walks the annotations and `isBeanClassCandidate` decides what counts as a bean — same file
   (lines 459-475, 554-557)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffProcessor.java 521-537 findScopeViolations and 1096-1099 isBeanClassCandidate at HEAD
 - OBSERVED: ADR-0024 records that requirements on a superclass of the bean are not applied — read at
   `doc/adr/0024-The_bearer-token_interceptor_reads_its_class-level_binding_from_the_bean_class_not_the_ArC_subclass.adoc`
   § Consequences
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/adr/0024 lines 69-70: requirements declared on a superclass of the bean are not applied and must be repeated
 - OBSERVED: the Javadoc of `BearerAuth` mentions that the annotation is not inherited only inside the text on
   `requiredScopes`, and says nothing about interfaces or overrides — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/annotation/BearerAuth.java`
   (lines 150-160)
+  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 3). Read: BearerAuth.java 157-158 has the not-inherited text, but 163-168 does mention interface default methods and concrete-typed overrides of generic methods
 - OBSERVED: the integration application has an abstract base without annotation and annotated subclasses, a shape that must
   stay allowed — `AbstractClassLevelAuthEndpoint` and `ClassLevelAuthEndpoint` in the integration-test module
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IT endpoint AbstractClassLevelAuthEndpoint.java:33 is abstract without BearerAuth; ClassLevelAuthEndpoint.java:43-44 is an annotated subclass
 - HYPOTHESIS: ArC does not intercept the four listed cases and does intercept default and inherited methods (report probe
   with the bean processor, not a full application) — confirm/refute with booted tests (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BearerAuthInterceptionReachBootTest.java shows default methods intercepted and lifecycle callbacks not; none of the four listed cases is tested there; needs boot tests
 - HYPOTHESIS: a locator object created with `new` answers 200 (report probe) — confirm/refute with a booted test
   (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No test with a sub-resource created with new was found; answering 200 needs a booted test
 - HYPOTHESIS: a build step can read the registered beans and their intercepted methods after bean registration —
   confirm/refute at the ArC build items used by `TokenSheriffProcessor` (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: arc 4.0.2.1: BeanInfo.getInterceptedMethodsBindings is public; ArcProcessor.validate calls initialize first; processor already consumes ValidationPhaseBuildItem at line 450
 - Verify-first clause (part A): write the booted cases of deliverable 1 first and let ArC say which are intercepted; refuse only what
   is shown not to run.
 - OBSERVED: `formatLogEntry` chains `.replace` calls with the raw path and `User-Agent` and sanitises nothing — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/logging/CustomAccessLogFilter.java`
   § `formatLogEntry` (lines 178-193)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CustomAccessLogFilter.java 178-193 formatLogEntry chains replace calls with raw path and User-Agent; no sanitising
 - OBSERVED: `**` becomes `.*`, `*` becomes `[^/]*`, the pattern is compiled without `DOTALL` and no length is limited — same
   file § `globToRegex` (lines 216-241)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CustomAccessLogFilter.java 216-241 globToRegex: double star to .*, single star to [^/]*, Pattern.compile without DOTALL at 240, no length cut
 - OBSERVED: the extractor knows 13 proxy headers and takes `headerValue.split(",")[0]` — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/logging/ClientIpExtractor.java`
   § `PROXY_HEADERS` (lines 59-73), line 117
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientIpExtractor.java 59-73 PROXY_HEADERS has 13 names; line 117 takes split(",")[0]; Forwarded is handled separately at 95-98
 - OBSERVED: its Javadoc says the proxy trust settings limit who can set these headers — same file (lines 42-47)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientIpExtractor.java 44-47 Javadoc names quarkus.http.proxy settings as limiting who can set the headers
 - OBSERVED: only the filter and the extractor's test use `ClientIpExtractor` — searched under `token-sheriff-quarkus-parent`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep: ClientIpExtractor used only by CustomAccessLogFilter.java:183 and ClientIpExtractorTest.java among Java sources
 - HYPOTHESIS: Quarkus leaves the forwarding headers on the request and applies them to `remoteAddress()` only for trusted
   proxies — confirm/refute at `quarkus-vertx-http` § `ForwardedParser` (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: javap quarkus-vertx-http 4.0.2.1 ForwardedParser: remoteAddress rewritten only if isProxyAllowed; forwarding headers kept (only Host and trusted-proxy header touched)
 - HYPOTHESIS: an exception in the response filter turns the answer into a server error (report probe) — confirm/refute with a
   test at `CustomAccessLogFilter` § `filter` (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CustomAccessLogFilter.java 101-124 has no try or catch and ClientIpExtractor.java:117 would throw on a comma-only value; the answer needs a test
 - HYPOTHESIS: a long non-matching path with several wildcards costs more than linear time (report probe) — confirm/refute with
   a timed test at `CustomAccessLogFilter` § `isPathIncluded` (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CustomAccessLogFilter.java 216-241 builds a regex with repeated .* and no length cut; the running time needs a timed test
 - Verify-first clause (part B): check whether an integration test or the test application relies on a forwarding header showing up in
   the access log (`application.properties` of the integration-test module enables the filter).
 - OBSERVED: the leading-slash test asserts `assertDoesNotThrow` only — read at `CustomAccessLogFilterTest.java` (lines 141-169)
   under `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/logging/`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CustomAccessLogFilterTest.java 141-169 shouldMatchIncludePatternsWithoutLeadingSlash asserts only assertDoesNotThrow at 168
 - HYPOTHESIS: the negative cases fail only through the incomplete mock when every request is logged, and removing the added slash
   goes unnoticed (report mutation runs, not repeated) — confirm/refute by both changes in a scratch copy (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Static trace, no mutation run: negative tests at 212, 322, 378, 407 leave request headers unmocked and assert no missing record; slash step at filter line 151 is unasserted
 - HYPOTHESIS: the part depended on may remove the header reading of `ClientIpExtractor`, which makes the header rows moot —
   confirm/refute at `ClientIpExtractor` after it has merged (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientIpExtractor.java still reads the proxy headers at HEAD; whether part B removes that depends on work not yet done and an operator choice
 - Verify-first clause (part C): read the tests that plan added first; drop rows it covers, and close the part if nothing is left.
 - OBSERVED: issuer booleans are read with `Boolean.class` — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/config/IssuerConfigResolver.java`
   § `isIssuerEnabled` (lines 186-191), DPoP (395-410), `verify-hostname` (753-756)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigResolver.java reads booleans with Boolean.class: isIssuerEnabled 209-214, DPoP 483-501, verify-hostname 842-845, and others
 - OBSERVED: further boolean reads are in `RetryStrategyConfigResolver` (68), `AccessLogFilterConfigResolver` (81),
   `ObservedValidatorResolver` (240), both Keycloak mapper beans (56) and `JwksEndpointHealthCheck` (116, injected boolean)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep: RetryStrategyConfigResolver:68, AccessLogFilterConfigResolver:81, ObservedValidatorResolver:240, both Keycloak mapper beans:56, JwksEndpointHealthCheck:116
 - OBSERVED: only the two HTTP sources are passed on together; file and content lose silently — `IssuerConfigResolver` §
   `configureJwksSource` (lines 471-522)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigResolver.java configureJwksSource 560-611: HTTP branch ignores file and content; else file path wins over content at 603-609
 - OBSERVED: single key and keystore are both loaded and the keystore key becomes the default — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/jwe/JweDecryptionConfigResolver.java`
   § `resolve` (lines 76-128)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JweDecryptionConfigResolver.java resolveJweDecryptionConfig 76-128 loads both; keystore default set at 169 after 139; JweDecryptionConfig.java 149-151 last wins
 - OBSERVED: `configureClientId` accepts an empty result of `splitCsv`; `configureAudience` checks no contradiction —
   `IssuerConfigResolver` (lines 254-287)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigResolver.java configureClientId 365-376 accepts an empty list; configureAudience 279-313 checks no contradiction
 - OBSERVED: the Javadoc says "regardless of" the expected audience — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java` (lines 139, 536-543)
+  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 10). Read: IssuerConfig.java 139-141, 231-238, 845-853 now say a configured audience list is applied all the same; no regardless-of wording; changed by dec3cdcd
 - OBSERVED: a name segment ends at the first dot — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/config/ConfigValueParser.java`
   § `discoverNameSegments` (lines 67-79)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ConfigValueParser.java 67-79 discoverNameSegments cuts the name at the first dot
 - Verify-first clause (part D): before deliverable 11 refuses anything, collect every key read below `sheriff.token.` (runtime, deployment,
   test application, other modules); start the integration stack in all profiles to see that deliverables 9 to 11 refuse nothing there.
 - OBSERVED: both DPoP helpers write the address without a port — read at `DpopProofHelper.java` (lines 103-122) under
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/security/`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofHelper.java 103-110 and 115-122 write https://localhost/jwt/validate without a port
 - OBSERVED: the concurrency spec accepts any failure with an engine frame — read at `RefreshConcurrentRedemptionSpecIT.java`
   (lines 105-109, 186-193) under
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/client/`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshConcurrentRedemptionSpecIT.java 157 catches RuntimeException; assertWellFormed 186-193 accepts any failure with a production frame; no success demanded
 - OBSERVED: the three pushed-authorization specs use `assumeTrue` — read at `PushedAuthorizationFlowSpecIT.java` (line 117),
   `PushedStepUpSpecIT.java` (line 160) and `ParSpecIT.java` (line 69) in the same `client/` directory
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: assumeTrue at PushedAuthorizationFlowSpecIT.java:117, PushedStepUpSpecIT.java:160 and ParSpecIT.java:69
 - OBSERVED: the base class relaxes HTTPS under a validation comment — read at `BaseIntegrationTest.java` (lines 38-55) under
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BaseIntegrationTest.java 38-55: comment speaks of proper certificate validation while useRelaxedHTTPSValidation is called at 52
 - HYPOTHESIS: the lost DPoP checks would leave both negative cases green (report reasoning, no run) — confirm/refute at the
   unfixed helpers (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Read only: DpopProofValidator.java 387-418 checks iat and ath before htu, and a portless htu never matches port 10443, so both cases still get 401
 - Verify-first clause (part E): run the named specs at the base first; drop what already fails as described.
 - OBSERVED: the interceptor calls `getBearerTokenResult`, keeps nothing and throws only on refusal — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/interceptor/BearerTokenInterceptor.java`
   § `validateBearerToken` (lines 151-171)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BearerTokenInterceptor.java 151-171 validateBearerToken calls getBearerTokenResult, keeps nothing and throws only on refusal
 - OBSERVED: the producer is `@ApplicationScoped`; each call of `getBearerTokenResult` validates again — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/producer/BearerTokenProducer.java`
   (line 108, lines 167-248); the `BearerTokenResult`, `JsonWebToken` and `Principal` producers follow at lines 374-428
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BearerTokenProducer.java ApplicationScoped at 109; getBearerTokenResult 169-172 validates on every call; producers at 375-385, 407-414, 431-435
 - OBSERVED: a cached token still runs the DPoP check, and no DPoP validator for the issuer means `cnf` is ignored — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/AccessTokenValidationPipeline.java` (line
   183, § `runDpopValidation` lines 302-321)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenValidationPipeline.java 188 runs DPoP on a cache hit; runDpopValidation 310-329 does nothing without a validator for the issuer
 - OBSERVED: the proof validator reads the `DPoP` header and `cnf.jkt` and never the authorization scheme — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopProofValidator.java` § `validate`
   (140-173)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofValidator.java 140-173 validate uses the DPoP header and cnf.jkt; git grep finds no Authorization or scheme read in the dpop package
 - OBSERVED: `BearerCredentials` knows the `Bearer` scheme only — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/http/BearerCredentials.java` (line 74)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BearerCredentials.java:74 SCHEME is Bearer only
 - OBSERVED: the request URI is `absoluteURI()` — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/servlet/VertxServletObjectsResolver.java`
   § `resolveRequestUri` (lines 89-93)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: VertxServletObjectsResolver.java 89-93 resolveRequestUri returns absoluteURI()
 - OBSERVED: `DpopSpecIT` sends bound tokens as `Bearer` — read at
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/security/DpopSpecIT.java`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopSpecIT.java sends bound tokens with BEARER_PREFIX (lines 79, 102, 124, 145, 168)
 - HYPOTHESIS: the second validation of one request is refused as a replay and leaves the empty token (report probe) —
   confirm/refute with the integration test of deliverable 16 (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Read: producer revalidates, cache hit reruns DPoP, DpopProofValidator.java 355-361 refuses the same jti, producer 410-413 returns the empty token; no run
 - HYPOTHESIS: the library can judge the scheme itself, because `AccessTokenRequest` carries all headers, so no new public method
   is needed for the judgement — confirm/refute at the pipeline (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenRequest record carries httpHeaders and BearerTokenProducer.java 215-216 passes the whole header map
 - Verify-first clause (part F): reproduce SA-3 and SA-4 with tests before changing code, and search the repository for callers that send
   a bound token as `Bearer` (benchmarks, scripts, test application).
 - OBSERVED: the default cookie name is `Bearer`, the first matching cookie is returned, and neither `Origin` nor
   `Sec-Fetch-Site` is read — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/producer/BearerTokenProducer.java`
   (line 128, § `findCookieValue` lines 309-330)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BearerTokenProducer.java default cookie Bearer at 129, findCookieValue 310-331 returns the first match; no Origin or Sec-Fetch read in the runtime module
 - OBSERVED: `produceJsonWebToken` carries no `@Typed`, beside `producePrincipal` — same file (lines 401-428)
+  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 20). Read: BearerTokenProducer.java:409 produceJsonWebToken now carries @Typed(JsonWebToken.class), added by 2a1c4868
 - OBSERVED: the empty token overrides `getName`, `getClaimNames` and `getClaim` only — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/producer/EmptyJsonWebToken.java`
   (lines 41-54)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: EmptyJsonWebToken.java 41-54 overrides getName, getClaimNames and getClaim only
 - OBSERVED: `getClaim` returns the original string for unknown and for claims that are neither date nor list, and `getName`
   falls back `upn`, `preferred_username`, `sub` — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/producer/JsonWebTokenAdapter.java`
   (lines 50-57, 118-135)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JsonWebTokenAdapter.java getName 50-57 falls back upn, preferred_username, sub; getClaim 119-135 returns the original string otherwise
 - OBSERVED: the BFF's CSRF rule is a package-private class of the BFF module and cannot be reused from here — read at
   `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/CsrfDefence.java`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-sheriff-bff-quarkus CsrfDefence.java:57 is a package-private final class
 - OBSERVED: the security reference lists CSRF as out of scope — read at `doc/validation/security-reference.adoc` (line 159)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/validation/security-reference.adoc:165 lists CSRF / Redirect Attacks as out of scope
 - OBSERVED: threat-model row `E9` names only the mandatory `sub` — read at `doc/validation/threat-model.adoc` (about line 300)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/validation/threat-model.adoc row E9 at 301-304 names only the mandatory sub with its claim-sub-optional opt-out
 - HYPOTHESIS: `@Inject Principal` is ambiguous at build time and `@Typed` cures it (report probe) — confirm/refute with the boot
   test (verify-at-outline)
+  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 20). Read: Ambiguity gone: @Typed at BearerTokenProducer.java:409; BffInjectedTokenScopeBootTest injects JsonWebToken and Principal and the application starts
 - Verify-first clause (part G): confirm each operator decision before the dependent code.
 - OBSERVED: every response of the factory is `application/json` with the record `ErrorEntity(valid, message)`, and the
   "token not present" text serves scope, role and group refusals too — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/producer/BearerTokenResponseFactory.java`
   (lines 58, 132-238, 363-373)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BearerTokenResponseFactory.java: ErrorEntity 371-373, application/json on all responses, TOKEN_NOT_PRESENT at 58 also used for scope 228 and role or group 238
 - OBSERVED: the mapper sets status, type and entity only; transport 502, token 401, everything else 500 — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/error/ProblemDetailExceptionMapper.java`
   § `toResponse` (lines 47-73)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ProblemDetailExceptionMapper.java 47-73 sets status, type and entity only: transport 502, token 401, else 500
 - OBSERVED: the processor registers `ErrorEntity` for reflection — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/src/main/java/de/cuioss/sheriff/token/quarkus/deployment/TokenSheriffProcessor.java`
   (lines 207-211)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffProcessor.java 265-273 registers BearerTokenResponseFactory.ErrorEntity for reflection
 - OBSERVED: `COMMONS-11` includes validation rejection responses — read at `doc/commons/requirements.adoc` (lines 243-249)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/commons/requirements.adoc 243-249 COMMONS-11 includes validation rejection responses
 - OBSERVED: the table promises "502 / 503 as appropriate" and a 400 — read at
   `doc/commons/specification/error-model.adoc` § RFC 9457 mapping at the edge
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/commons/specification/error-model.adoc line 57 says 502 / 503 as appropriate and line 59 says 400
 - OBSERVED: `ProblemDetailMappingIT` asserts status, type and no leak, and no header — read at
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/error/ProblemDetailMappingIT.java`
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ProblemDetailMappingIT.java 59-69 asserts status, content type, type, status member and no leak; no header assertion
 - HYPOTHESIS: without a JSON provider the rejection ends in a 500 or loses its challenge (report) — confirm/refute with the
   booted test of deliverable 24 (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a booted application without a JAX-RS JSON provider; reading cannot show the resulting status and headers
 - HYPOTHESIS: no test of the integration module asserts the `valid` or `message` member of a refused call (searched by text) —
   confirm at the integration tests (verify-at-outline)
+  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 23). Read: Refused calls do assert valid and message: ApiValidationSpecIT.java 358-359, TokenKindAudienceSpecIT.java 121-122, BffTokenKindSpecIT.java 105-106
 - Verify-first clause (part H): list every caller of `createErrorResponse()` and every reader of the old body, in this repository and in
   its documents, before the format changes.
 
@@ -622,7 +728,7 @@ the pull request names every finding id.
 ## Hand-Off Command
 
 ```text
-/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-02-quarkus-request-handling.md effort=high
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-02-quarkus-request-handling.md
 ```
 
 ## Write-Boundary

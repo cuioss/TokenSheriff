@@ -545,122 +545,270 @@ the pull request names every finding id.
 - Part F: No setting that restores the lenient reading.
 - Part K: If the change makes a sentence of that guide about the open methods untrue, say so in the inbox message.
 
+## Re-Grounding Notes
+
+The claims of this spec were read again at `a0e00357` (2026-12-27), after the 22 commits that landed since it was
+written at `04ecda64`. The verdict under each claim says what was found. The notes below correct the deliverables;
+where a note and a deliverable differ, the note counts.
+
+- No deliverable is done on `main` as a whole. The production code of the session module and of the client extension
+  is unchanged since `04ecda64`; the BFF extension changed with #1074, #1078 and #1087.
+- Refuted, deliverable 15: the `README.adoc` of the client extension names no authentication method at all, so it
+  offers no key-based one and has no sample. Only the reference has to be corrected; the README needs at most a short
+  pointer.
+- Refuted, deliverable 17: there are more boolean reads than listed. Also name `discovery-cache.enabled`
+  (`ClientConfigMapper` lines 284 and 341), the implicit `Boolean` conversion of `sheriff.bff.enabled` in
+  `LoginIssuerAudienceDefault` (line 130) and the reads of `shared-token-audience-allowed` in the configuration
+  package of the BFF (`LoginIssuerAudience` line 76, `BearerTokenKindSeparation` line 139), which #1074 added, and say
+  which of them the deliverable covers. `LoginIssuerAudienceDefault` runs as a `ConfigSourceInterceptor` and must read
+  the same spellings as the mapper.
+- Refuted, deliverable 22: two unit tests of the BFF use an `http` redirect URI (`BffConfigMapperTest` line 257,
+  `BffConfigMapperRequestSideTest` line 151), both with `allow-insecure-http=true`, so the new refusal should not
+  break them. Integration and boot configurations use `https`.
+- Refuted, deliverable 34: the baseline is wrong. An anonymous request with another method on a GET endpoint is
+  refused with 401 by the permission before any route (`BffHttpSecurity` lines 115 to 122,
+  `WholeApplicationProtectedContract` lines 84 to 95); BFF-5 (`doc/bff/requirements.adoc` lines 197 to 199) and the
+  integrator guide (lines 363 to 368) require that 401. Only a request that carries another identity reaches a route
+  of the application. Default: keep 401 for the anonymous request and answer 405 with `Allow` where a route is
+  reached. Answering 405 and `HEAD` to anonymous requests changes `GetOnlyPolicy`, BFF-5, the contract test and the
+  guide: ask the operator first (`open-decisions.md`). The Done-when reads accordingly: `POST /auth/login` with an
+  identity is answered 405 with `Allow`, and the anonymous case is pinned as decided.
+- Refuted, deliverable 38: the BFF extension needs no properties of its own. `BffConfigMapper` (line 309) builds its
+  client with `ClientConfigMapper.map`, so the `sheriff.client.*` properties that PLAN-01 adds reach a BFF
+  application. The deliverable is a configuration test and a sentence in the pull request.
+- With deliverable 38, after PLAN-01 has landed: its deliverable 18 lets the client configuration refuse a
+  secret-based method without a secret. The check of `BffConfigMapper` for the same case (lines 335 to 338) and
+  `requireSecret` of the client producer can then no longer be reached. Remove both or keep each with a test that
+  reaches it, and keep the property name in the message an application gets.
+- Deliverable 36 is partly covered by #1087 (`2a1c4868`): `integrator-guide.adoc` (lines 378 to 381),
+  `BffInjectedPrincipalOfSessionBootTest` (session only) and the start check for an injected `JsonWebToken` or
+  `Principal` (BFF-12). Left: the decision, the test and the statement for a request with both credentials. Choice (b)
+  would rework that text and that check; the producer of `Principal` is in the validation extension, which this plan
+  only reads.
+- From the closing of `client-framework-aspects` (2026-12-27), for deliverable 36 to know: the start check for an
+  injected `JsonWebToken` or `Principal` (BFF-12) is `TokenSheriffProcessor.findInjectedTokensWithoutScope` in the
+  deployment module of the validation extension, which this plan only reads. It does not see a `@Context` parameter of
+  a resource method, and it reads producers and observers from a list of annotation packages. Both points are notes of
+  PLAN-02, which changes that processor. If PLAN-02 left them out, name them in the pull request; do not change the
+  processor here.
+- From the same closing, with the documents of part B: the rule for an exempt bean class is written out four times
+  (twice in the integrator guide, in BFF-12 and in the configuration reference), each in one sentence of about 60
+  words. Keep it in one place and link to it from the others.
+- Deliverable 27: the rule of twice per subject also refuses bounds that tests of the session module use:
+  `SessionStepUpLimitsTest` (lines 56 and 57: 100000 of 100000) and `SessionStepUpHardeningTest` (line 111: 2 of 4).
+- Deliverable 5: with `jwks.http.well-known-url` the validation side reads a discovery document at start too, so "read
+  at the first login" holds for the discovery of the client only.
+- Deliverable 6: the WebSocket limit is already in `doc/bff/threat-model.adoc` (line 299); the CSRF section of the
+  guide (lines 505 to 529) still lacks it.
+- A claim of part A: `BffEndpointsStepUpFailureTest` (lines 72 to 101) already fails the policy at the end of a
+  step-up. Not tested is that a changed address returned at the end becomes the redirect target.
+- Deliverables 37 and 38 still wait for PLAN-02 and PLAN-01: `BearerAuth` (lines 85 and 86) and `BearerToken` (lines
+  73 to 75) keep the SA-3 texts, and `ClientConfiguration` has no size limit settings yet.
+- Handed over at the closing of `client-framework-aspects`: 49 code smells were open in Sonar on `main` on 2026-12-27
+  (38 `java:S7467`, 4 `java:S5738`, 4 `java:S6665`, 3 `java:S9068`; 29 of the 38 are in the client module). Read the
+  open findings of the files this plan changes at the start and fix them with the change; name the ones left. In
+  `token-sheriff-validation` `java:S7467` cannot be fixed with `_`, because the module is Java 21: leave those and say
+  so.
+
 ## Claim Labels
 
 - OBSERVED: `BffFixture` builds its own bindings and step-up — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/test/java/de/cuioss/sheriff/token/bff/quarkus/BffFixture.java` (line 131)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffFixture.java:129-143 builds side table, session binding (line 131), cookie binding, pending store and step-up itself
 - OBSERVED: the slice rule matches `bff.quarkus.(*)..` — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/test/java/de/cuioss/sheriff/token/bff/quarkus/BffArchitectureTest.java` (lines 37, 50)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffArchitectureTest.java:52 matches bff.quarkus.(*)..; lines 37-40 hold the ..internal.. patterns; the only subpackage is config
 - OBSERVED: the back-channel exemption is asserted with `assertNotEquals(403, ...)` — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/test/java/de/cuioss/sheriff/token/bff/quarkus/BffRoutesCsrfTest.java` (line 220)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffRoutesCsrfTest.java:220 assertNotEquals(403, response.statusCode()) for the back-channel logout
 - OBSERVED: the integration tests have one application configuration without `strict`, DPoP, token or `private_key_jwt` — read at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/main/resources/application.properties` (line 132)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: integration application.properties:133-161 is one BFF config with a client secret, no same-site, BFF DPoP, csrf token or auth-method key
 - HYPOTHESIS: the report's mutant of the producer still survives — confirm/refute by running each new test against it (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Search: no test sets these non-default settings on a producer-built object; BffHttpRootPathBootTest.java:51 sets strict but checks no Set-Cookie
 - HYPOTHESIS: the own-path test, the step-up return re-check and the anti-CSRF token after a step-up are still untested — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/test/java/de/cuioss/sheriff/token/bff/quarkus/` (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Own-path test covers session info only (BffAuthenticationMechanismTest.java:286-316), step-up return policy is constant (BffEndpointsHooksTest.java:257-268), no token test after step-up
 - HYPOTHESIS: a second profile can run on the existing compose stack with a `private_key_jwt` client in the realm — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/pom.xml` and `docker-compose.yml` (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a run; docker-compose.yml:75-95 has one application, integration-realm.json:154-174 private-key-jwt-client has no jwks string
 - Verify-first clause (part A): for every test added, first show it fail on the mutant it is written for; a test that cannot fail is
   not added.
 - OBSERVED: the refresh list of the guide names DPoP-bound sessions only — read at `doc/bff/integrator-guide.adoc` § "Protect a route and read the identity" (line 384)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: integrator-guide.adoc:407-416, the list of three, names only DPoP-bound sessions as not refreshed
 - OBSERVED: the session-info section says nothing about empty `claims` — read at `doc/bff/integrator-guide.adoc` § "The session-info endpoint" (line 520)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: integrator-guide.adoc:549-567, section on the session-info endpoint, says nothing about empty claims
 - OBSERVED: the guide says the identity provider is not contacted at the start — read at `doc/bff/integrator-guide.adoc` § "When the start fails" (line 833)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: integrator-guide.adoc:889 says the identity provider is not contacted at the start
 - OBSERVED: the specification says the logout `state` is verified on return — read at `doc/client/specification/step-up-and-logout.adoc` (lines 253, 309)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: step-up-and-logout.adoc:253 says session-bound, verified on return; lines 310-311 name verifyPostLogoutState
 - OBSERVED: the BFF passes `null` as the logout `state` — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/ClientEngine.java` § logout (line 174)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientEngine.java:174-175 calls sessionLogout().logout with null as the last argument, the state
 - OBSERVED: the tagged region ends before the class does — read at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/main/java/de/cuioss/sheriff/token/integration/bff/BffSessionEndRecorder.java` (lines 37, 48)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffSessionEndRecorder.java:37 tag, line 48 end tag, class closes at line 56
 - OBSERVED: a test compares each quoted region of the guide with its source — read at `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/architecture/QuotedRegionTest.java` § `collectQuoted`, `collectTagged` (lines 112, 128)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: QuotedRegionTest.java:112 collectQuoted and line 128 collectTagged compare guide regions with integration-test sources
 - HYPOTHESIS: the key sets are loaded in the background at start — confirm/refute at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfigCache.java` § constructor (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigCache.java:96-135 starts the JWKS loading in the constructor; HttpJwksLoader.java:451 runs it with supplyAsync
 - HYPOTHESIS: a session without a refresh token is `NOT_REFRESHABLE` — confirm/refute at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionRefreshCoordinator.java` (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SessionRefreshCoordinator.java:234-236 and isRefreshable at 276-279: no refresh token gives NOT_REFRESHABLE
 - Verify-first clause (part B): check each statement against the code before writing it; a statement the code does not bear out is not
   written and is named in the inbox message.
 - OBSERVED: the default rule checks length, form and characters and no path of the extension — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/ReturnAddresses.java` § the rule (line 59)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ReturnAddresses.java:57-69 checks length, leading slash, //, printable and backslash only; no path of the extension
 - OBSERVED: the producer builds the policy from the mount point — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/TokenSheriffBffProducer.java` § `returnAddressPolicy` (line 272)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffBffProducer.java:294-301 returnAddressPolicy builds it from mountPoint() + /
 - OBSERVED: the class Javadoc says every answer is `Referrer-Policy: no-referrer`, and `sessionInfo` copies the outcome's headers only — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpoints.java` § class comment, `sessionInfo` (lines 96, 444)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffEndpoints.java:96-97 claims Referrer-Policy on every answer; sessionInfo at 444-450 copies outcome.headers() only
 - OBSERVED: the login reads `auth_time` with `longValue()` — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/LoginRecords.java` § `instant` (line 109)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: LoginRecords.java:109 Instant.ofEpochSecond(seconds.longValue())
 - OBSERVED: the refresh reads it with `longValueExact()` and the reader is package-private — read at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/RefreshedClaims.java` § record declaration and instant reading (lines 50, 366)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshedClaims.java:50 is a package-private record and line 366 uses longValueExact()
 - HYPOTHESIS: the raw claims of the login can hold a number outside the range of a long — confirm/refute at `LoginRecords.java` § `instant` and the parser that fills the raw claims (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Raw claims keep any JSON number (LogoutTokenValidatorNumericDateTest.java:95-125 shows 1e99999999 passing the same parser); longValue truncates
 - HYPOTHESIS: a browser counts the redirect after the `Strict` navigation page as same-origin — the report did not try it; confirm/refute with a browser run in the integration tests, else keep the refusal and say the chain is not shown (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Browser behaviour after the Strict navigation page needs a browser run
 - Verify-first clause (part C): write the return-address cases first and run them at the base; a case already refused is dropped from
   the Done-when and named.
 - OBSERVED: only a per-source bound above the total is refused — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/pending/PendingAuthorizationLimits.java` (lines 94-97)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: PendingAuthorizationLimits.java:94-96 refuses only maxPerSource > maxTotal
 - OBSERVED: a test accepts equal values on purpose — read at
   `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/pending/PendingAuthorizationLimitsTest.java` (line 77)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: PendingAuthorizationLimitsTest.java:77 lists per source equal to total among the accepted limits
 - OBSERVED: the BFF builds the limits from its settings — read at
   `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/config/BffConfigMapper.java`
   (lines 347-351)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffConfigMapper.java:405-415 pendingLoginLimits builds PendingAuthorizationLimits from the two settings
 - OBSERVED: the document says "Not above `max-total`" — read at
   `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc` (line 90)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BFF quarkus-config-doc.adoc:127 says Not above max-total
 - HYPOTHESIS: one source then gets every place (the report's probe) — confirm/refute at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/pending/InMemoryPendingAuthorizationStore.java` § `put`
   (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: InMemoryPendingAuthorizationStore.java:215-218: below the per-source bound a source takes a total slot each time, so at equal bounds it takes all
 - Verify-first clause (part D): see whether the fix of SE-2 landed first and already refuses equal values.
 - OBSERVED: the mapper handles `TransportException` with one status and one text — read at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/ClientExceptionMapper.java` § `toResponse` (lines 56, 59, 70)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientExceptionMapper.java:45 and 59-64 answer every TransportException with 502 and one constant text
 - OBSERVED: the leak test calls `problemJson()` only — read at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/test/java/de/cuioss/sheriff/token/client/quarkus/ClientExceptionMapperTest.java` § test methods (lines 39, 55)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientExceptionMapperTest.java:39 and 55 call problemJson() only, never toResponse
 - OBSERVED: `CredentialRejectedException` is tested as a subtype of the caught `TransportException` — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpoints.java` § `completeLogin` (line 472)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffEndpoints.java:470-474 catches TransportException and tests instanceof CredentialRejectedException
 - OBSERVED: the client reference offers the key-based methods and its sample has no issuer entry — read at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc` (lines 12, 29)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: client quarkus-config-doc.adoc:29-30 offers key-based and any RFC 8414 method; sample at 14-20 has no sheriff.token.issuers entry
 - OBSERVED: the package text calls the module a skeleton — read at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus-deployment/src/main/java/de/cuioss/sheriff/token/client/quarkus/deployment/package-info.java` (line 19)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: deployment package-info.java:19-20 says wired-but-empty skeleton (Plan 05)
 - HYPOTHESIS: `ClientAuthenticationFailedException` is a subtype of `TransportException`, so the mapper receives it — confirm/refute at the exception types of `token-sheriff-commons` and `token-sheriff-client` (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientAuthenticationFailedException.java:67 extends TransportException; thrown by OAuthErrorReader.java:80
 - HYPOTHESIS: the README of the module offers the key-based methods too — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/README.adoc` (verify-at-outline)
+  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 15). Read: client-quarkus README.adoc:1-26 names no authentication method at all, key-based or other
 - HYPOTHESIS: `JoinedRefreshExceptionMapper` does not already separate these cases — confirm/refute at that class (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JoinedRefreshExceptionMapper.java:36-43 renders the cause with ProblemDetailExceptionMapper, which gives 502 for any TransportException (line 53)
 - Verify-first clause (part E): settle which exception types reach `toResponse` before writing the branches; if a case cannot arrive,
   drop it and say so.
 - OBSERVED: the client mapper reads its switches as `Boolean.class` with a default — read at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/config/ClientConfigMapper.java` § `map` (line 96)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientConfigMapper.java:96-108 reads four switches as Boolean.class with defaults
 - OBSERVED: the BFF mapper reads `enabled` and its flags the same way — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/config/BffConfigMapper.java` § `isEnabled`, `flag` (lines 135, 506)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffConfigMapper.java:139-141 isEnabled and 567-569 flag read Boolean.class
 - OBSERVED: a client with issuer but no client id counts as not configured — read at `ClientConfigMapper.java` § `isConfigured` (line 60)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientConfigMapper.java:60-63 isConfigured needs both issuer and client id
 - OBSERVED: the startup observer checks the discovery cache and the resources only, and the producer uses `@DefaultBean` — read at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/TokenSheriffClientProducer.java` § `validateConfigurationOnStartup` (lines 213, 248)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffClientProducer.java:213-216 checks cache and resources only; @DefaultBean at 248 and 263
 - OBSERVED: the producer refuses both key-based methods in one branch — read at `TokenSheriffClientProducer.java` § method switch (line 334)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffClientProducer.java:334-338 refuses PRIVATE_KEY_JWT and TLS_CLIENT_AUTH in one case
 - OBSERVED: the fail-closed test builds `private_key_jwt` without a secret — read at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/test/java/de/cuioss/sheriff/token/client/quarkus/TokenSheriffClientProducerTest.java` (line 432)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffClientProducerTest.java:432 producerFor(PRIVATE_KEY_JWT, false), that is without a secret
 - HYPOTHESIS: the converter answers `false` for `ture`, `enabled` and `tru e`, and lists an environment variable under a dotted name, as the report's probes say — confirm/refute with the tests written first (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Behaviour of the SmallRye converter and environment source; no test in the repository pins it, needs a run
 - HYPOTHESIS: the boolean keys are the ones read at the lines above and through `flag` — confirm/refute by a search for `Boolean.class` in both extensions (verify-at-outline)
+  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 17). Read: More reads: ClientConfigMapper.java:284 and 341, LoginIssuerAudience.java:76, BearerTokenKindSeparation.java:139, LoginIssuerAudienceDefault.java:130
 - HYPOTHESIS: no test, fixture or integration-test configuration relies on an unknown key or a half configuration — confirm/refute with the module and integration tests (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Only config file (integration application.properties:133-145) uses known keys; issuer-only unit tests call isConfigured, map or validate, not the start observer
 - Verify-first clause (part F): write the failing tests of deliverables 17 and 18 first and run them at the base; a case that already refuses
   is dropped and named.
 - OBSERVED: the unknown-key check has no handling of environment names, and the class Javadoc says an upper-case known key is read — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/config/BffConfigMapper.java` § `refuseUnknownKeys` and class comment (lines 187, 72)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffConfigMapper.java:248-260 refuseUnknownKeys has no environment handling; class comment 76-78 says a known upper-case key is read
 - OBSERVED: the redirect URI is turned into a trusted origin with insecure HTTP allowed — read at `BffConfigMapper.java` § origin list (line 447)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffConfigMapper.java:508-509 originOf(client.getRedirectUri(), true, true) allows http
 - OBSERVED: the longest path is 256 characters — read at `BffConfigMapper.java` § `MAX_PATH_LENGTH` (line 107)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffConfigMapper.java:111 MAX_PATH_LENGTH = 256
 - OBSERVED: the requirements say an endpoint that is not switched on answers `404` — read at `doc/bff/requirements.adoc` § `BFF-1` and the status table (lines 110, 257)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/bff/requirements.adoc:111 and the status table row at 258 still promise 404 for a switched-off endpoint
 - HYPOTHESIS: an environment variable is listed under a dotted name, as the report's probe says — confirm/refute with the test of deliverable 21 written first (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a run; BffConfigMapper.java:76-78 says the name is listed as the variable's name, which differs from the report's dotted name
 - HYPOTHESIS: no test, fixture or integration-test configuration relies on an `http` redirect URI — confirm/refute with the module and integration tests (verify-at-outline)
+  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 22). Read: BffConfigMapperTest.java:257 and BffConfigMapperRequestSideTest.java:151 use http redirect URIs, both with allow-insecure-http=true
 - Verify-first clause (part G): write the failing tests of deliverables 21 and 22 first and run them at the base; a case that already behaves
   as demanded is dropped and named.
 - OBSERVED: the step-up kinds `SESSION_GONE` and `SUPERSEDED` say nothing was written and name no owner of the grant — read at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/StepUpCompletion.java` § `Kind` (line 127)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StepUpCompletion.java:127-142: SESSION_GONE and SUPERSEDED say nothing was written and name no owner of the grant
 - OBSERVED: the BFF answers both kinds without a revocation — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffEndpoints.java` § `completeStepUp` (line 524)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffEndpoints.java:524-527 answers SESSION_GONE and SUPERSEDED with a problem and no revocation
 - OBSERVED: the logout ends the session and passes the metadata on without an issuer comparison — read at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionLogout.java` § `logout` (line 85)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SessionLogout.java:85-95 ends the session and passes metadata to logoutStep without comparing issuers
 - OBSERVED: the threat model says the pending action never travels through the browser — read at `doc/session/threat-model.adoc` § `T-STEPUP-ACTION` (line 365)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/session/threat-model.adoc:365 says the pending action never travels through the browser
 - OBSERVED: a line of a residual risk starts with `4.` — read at `doc/session/threat-model.adoc` § residual risks (line 575)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/session/threat-model.adoc:575 starts with 4. inside a residual-risk bullet
 - HYPOTHESIS: the bundle the end returns holds an ID token whose `iss` can be read without a new public API — confirm/refute at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionLogout.java` § `logout` (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StoredToken.java:74 holds the raw idToken; RefreshedClaims.java:206-220 in the same package already decodes a signed body (not an encrypted one)
 - HYPOTHESIS: revoking the refresh token of a dropped grant can end the whole provider session in Keycloak — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/ClientEngine.java` § `revokeReplaced` and an integration test (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StepUpCompletion.java:84-87 states Keycloak ends the whole session with a refresh token; proving it needs an integration run
 - Verify-first clause (part H): write the tests of deliverables 24 and 25 first and run them at the base; a case that already behaves as
   demanded is dropped and named.
 - OBSERVED: the two session bounds are each checked for being positive only — read at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionConfiguration.java` § constructor (line 101)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SessionConfiguration.java:101-115 checks maxSessions and maxSessionsPerSubject for positive only, never against each other
 - OBSERVED: a per-subject step-up bound equal to the total is accepted and the default is the smaller of 4 and the total — read at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionStepUpLimits.java` § constructor (line 117)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SessionStepUpLimits.java:117-121 accepts per subject up to the total; default is min(4, total)
 - OBSERVED: the Javadoc of `persist` and `reissue` names neither the one-step rule nor the basis comparison — read at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionCookieBinding.java` § `persist`, `reissue` (line 98)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SessionCookieBinding.java:98-129: Javadoc of persist and reissue states neither the one-step write nor a record comparison
 - OBSERVED: the class comment says a replaced handle ends nothing while the end path resolves a retired handle — read at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/ServerSessionBinding.java` § class comment, `endByHandle` (lines 91, 414)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ServerSessionBinding.java:92-94 says a retired handle ends nothing; end at 394-395 says a retired handle ends the session
 - HYPOTHESIS: one subject fills a store of 10, as the report's probe says (not repeated) — confirm/refute at `token-sheriff-session/src/test/java/de/cuioss/sheriff/token/session/SessionConfigurationTest.java` (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: InMemorySessionStore.java:242-249 with per-subject 10 and total 10 lets one subject hold every slot; no refusal in SessionConfiguration
 - HYPOTHESIS: existing tests that set a small total keep passing with a lowered default — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/test/java/de/cuioss/sheriff/token/bff/quarkus/` § the capacity tests (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffEndpointsCallbackTest.java:329 and BffEndpointsStepUpTest.java:169 use total 1; BffConfigMapper.java:397-399 and 430-432 pass only set bounds
 - Verify-first clause (part I): write the tests of deliverable 27 first and run them at the base; a case that already refuses is dropped
   and named.
 - OBSERVED: a test of one refusal path waits for a second thread — read at `token-sheriff-session/src/test/java/de/cuioss/sheriff/token/session/SessionRefreshInterleavingTest.java` (line 327)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SessionRefreshInterleavingTest.java:324-344 uses a second thread on a refused refresh path
 - OBSERVED: the scripted ID token carries `iss`, `sub`, `groups`, `sid` and `nonce` only — read at `SessionRefreshInterleavingTest.java` § `scriptedIdToken` (line 134)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SessionRefreshInterleavingTest.java:138-150 scripts iss, sub, groups, nonce and sid only
 - OBSERVED: the internal session id is drawn from 32 bytes — read at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/ServerSessionBinding.java` § `INTERNAL_ID_BYTES` (lines 155, 775)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ServerSessionBinding.java:155 INTERNAL_ID_BYTES = 32, used at line 775
 - OBSERVED: the step-up refusals assert the exception type — read at `token-sheriff-session/src/test/java/de/cuioss/sheriff/token/session/SessionStepUpTest.java` (lines 195, 231)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SessionStepUpTest.java:195, 213 and 231 assert the exception type only
 - OBSERVED: the `..internal..` patterns carry no such note — read at `token-sheriff-session/src/test/java/de/cuioss/sheriff/token/session/SessionArchitectureTest.java` (line 62)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SessionArchitectureTest.java:58-67 has the ..internal.. patterns with no note on future packages
 - OBSERVED: the movable clock is declared twice in the session tests — read at `ServerSessionBindingTest.java` (line 130) and `SessionDeadlineTest.java` (line 62)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: MutableClock is declared at ServerSessionBindingTest.java:130 and SessionDeadlineTest.java:62
 - HYPOTHESIS: the report's mutants still survive (lock removed) — confirm/refute by running each new test against the mutant (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Mutation runs are needed to show that the lock-removal mutants survive
 - HYPOTHESIS: no test covers the two bounds on unwritten claims — confirm/refute at `token-sheriff-session/src/test/java/de/cuioss/sheriff/token/session/SessionRefreshCoordinatorTest.java` (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No test names MAX_UNWRITTEN_PER_SESSION; SessionRefreshCoordinatorTest.java:662-687 bounds back-off entries, not unwritten claims
 - Verify-first clause (part J): for every test added, first show it fail on the mutant it is written for; a test that cannot fail is
   not added.
 - OBSERVED: the six endpoints are registered with `router.get` — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffRoutes.java` § route registration (line 108)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffRoutes.java:108-119 registers login, callback, login return, session info, step-up and its return with router.get
 - OBSERVED: the anti-CSRF route calls `context.fail` and has no failure handler — read at `BffRoutes.java` § `checkCrossSite` (lines 107, 154)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffRoutes.java:107 registers checkCrossSite without a failure handler; line 154 calls context.fail
 - OBSERVED: the callback's exemption is decided in `checksCrossSiteItself` — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/config/BffSettings.java` § `checksCrossSiteItself` (line 159)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffSettings.java:159-163 checksCrossSiteItself exempts logout, callback and back-channel logout
 - OBSERVED: the test of the exemption sends a `GET` — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/test/java/de/cuioss/sheriff/token/bff/quarkus/BffRoutesCsrfTest.java` (line 193)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffRoutesCsrfTest.java:193-206 sends a GET to the callback
 - HYPOTHESIS: a catch-all route of the application answers the other methods, as the report's probe says — confirm/refute with the test of deliverable 34 written first (verify-at-outline)
+  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 34). Read: BffHttpSecurity.java:115-122 refuses anonymous non-GET before any route; WholeApplicationProtectedContract.java:84-93 sees 401
 - HYPOTHESIS: the extension's path permissions open `GET` only, so another method needs an identity before the route — confirm/refute at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/BffHttpSecurity.java` (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BffHttpSecurity.java:94 and 115-122: GetOnlyPolicy permits GET, other methods need an identity
 - HYPOTHESIS: no identity provider answers the authorization request with a `POST` to the callback (the extension asks for `response_mode=query`) — confirm/refute with the integration tests (verify-at-outline)
+  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientEngine.java:188 asks for response_mode=query and BffRoutes.java:109 serves GET only; what a provider sends needs a run
 - Verify-first clause (part K): if `BffRoutes` or `BffHttpSecurity` changed since `04ecda64`, re-derive the deliverables before coding.
 - HYPOTHESIS: in a BFF application the two identities differ as described (report probe) — confirm/refute with a test
   (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: By reading: BffAuthenticationMechanism.java:117-125 takes the cookie and ignores Authorization; BearerTokenProducer.java:410 reads the bearer token. No test sends both
 - HYPOTHESIS: the extension's `Principal` producer replaces the default one of Quarkus, so following `SecurityIdentity` means
   not registering it in BFF applications — confirm/refute at the two deployment processors (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffProcessor.java:301 registers BearerTokenProducer (Principal at 431-435); BffInjectedPrincipalOfSessionBootTest.java:83 sees it is not the session user
 - HYPOTHESIS: the integrator guide carries the two texts of SA-3 — confirm/refute by a search in
   `doc/bff/integrator-guide.adoc` (verify-at-outline)
+  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: integrator-guide.adoc:203-205 holds Do not use both for one method and Call get() once per request
 - HYPOTHESIS: the BFF extension needs its own properties for the two new settings — confirm/refute at the configuration
   mapping of `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/` (verify-at-outline)
+  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 38). Read: BffConfigMapper.java:309 builds the client with ClientConfigMapper.map, so sheriff.client.* properties reach the BFF
 - Verify-first clause (part L): confirm each operator decision before the dependent code.
 
 ## Expected Surface
@@ -741,6 +889,9 @@ the pull request names every finding id.
 - OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/config/BffSettings.java`
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/` (both credentials, new settings)
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus-deployment/src/main/java/de/cuioss/sheriff/token/bff/quarkus/deployment/` (`Principal`)
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/JoinedRefreshExceptionMapper.java` (deliverable 14: renders a joined refresh through the mapper of the validation extension, which answers 502)
+- OBSERVED: `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/RefreshedClaims.java` (deliverable 12: both readers say that they keep one rule)
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/main/docker/keycloak/integration-realm.json` (deliverable 3: the `private_key_jwt` profile needs a BFF client with a registered key)
 
 ## Dependencies and Sequencing
 
@@ -787,7 +938,7 @@ the pull request names every finding id.
 ## Hand-Off Command
 
 ```text
-/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-10-session-bff-client-extension.md effort=high
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-10-session-bff-client-extension.md
 ```
 
 ## Write-Boundary

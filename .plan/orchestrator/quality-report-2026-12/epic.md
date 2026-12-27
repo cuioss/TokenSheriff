@@ -31,14 +31,19 @@ Rules of the epic, set by the operator on 2026-12-25:
 - Size of a plan, set by the operator on 2026-12-26: five to ten plans for the whole epic, cut by topic and artifact. The
   limit of a plan is one pull request of at most 100 changed files (the review limit of CodeRabbit), not a number of
   deliverables.
-- Plans are launched with `/land-spec <spec> effort=<level>` (queue lane `runbook`). The spec path is the one in the
-  ledger worktree, `.plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/`, because the copy
-  on `main` is older until the ledger is landed.
+- Plans are launched with `/land-spec <spec>` (queue lane `runbook`), without an effort argument since the operator's
+  word of 2026-12-26. The spec path is the one in the ledger worktree,
+  `.plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/`, because the copy on `main` is
+  older until the ledger is landed.
 
 ## Queue annotations
 
 - 10 plans, PLAN-01 to PLAN-10, all on the `runbook` lane, with 273 deliverables. A plan is one pull request for one
   topic of one artifact. Its spec lists parts, one per topic, and numbers the deliverables through all parts.
+- Every spec was read again at `a0e00357` on 2026-12-27 (`cleanup`). Each claim carries its verdict, and the section
+  "Re-Grounding Notes" of a spec corrects its deliverables; where a note and a deliverable differ, the note counts.
+  PLAN-02 #20 (SC-5) is done on `main` by #1087, so 272 deliverables are left to build. The notes also carry what the
+  closing of `client-framework-aspects` handed over (Decisions).
 - Order. PLAN-01 (client, login flow) and PLAN-02 (validation extension for Quarkus, request handling) come first: they
   share two documents, one of them append-only on both sides (weight 1.5). PLAN-03 (build, benchmarks, release) names
   whole source trees for new `package-info.java` files and guards, so it shares 5 to 34 files with every other plan and
@@ -48,8 +53,10 @@ Rules of the epic, set by the operator on 2026-12-25:
   and PLAN-02.
 - Size. Files per plan, estimated from the declared surface with a directory entry counted as two files: PLAN-01 71,
   PLAN-02 80, PLAN-03 89, PLAN-04 75, PLAN-05 62, PLAN-06 67, PLAN-07 93, PLAN-08 70, PLAN-09 79, PLAN-10 86. These are
-  estimates, not measurements. Every spec tells its run to stop at a deliverable boundary before 100 files and to name
-  what is left; the orchestrator stages the rest as a follow-up plan.
+  estimates, not measurements. The cleanup of 2026-12-27 added 18 surface entries (PLAN-03 four, PLAN-06, PLAN-08 and
+  PLAN-10 three each, PLAN-09 two, PLAN-04, PLAN-05 and PLAN-07 one each), so PLAN-07 and PLAN-03 are a few files nearer
+  the limit. Every spec tells its run to stop at a deliverable boundary before 100 files and to name what is left; the
+  orchestrator stages the rest as a follow-up plan.
 - PLAN-01 names the test directory of the BFF extension as a HYPOTHESIS entry (fixtures with a second issuer). That is
   test code only.
 - PLAN-10 is the only plan whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
@@ -95,6 +102,34 @@ Rules of the epic, set by the operator on 2026-12-25:
   and its catalogue row, PLAN-08 (part F) the other documents.
 - 2026-12-26 — #1068 merged as `185da3d8`: `doc/quality-report/` is off `main`. The epic `client-framework-aspects` was
   told through its inbox (`quality-report-2026-12-001.md`), because its PLAN-22 cites the old path.
+- 2026-12-27 — The operator in this epic: "we are now closing client-framework-aspects. Before we start in this epoc:
+  Cleanup the epic / plans, land and emit the first two plans to start". The rule of 2026-12-26 (no plan of this epic
+  before that epic is closed) is thereby confirmed here and met: that epic was closed and archived on 2026-12-27.
+- 2026-12-27 — Cleanup, corpus pass. Ten read-only leaves read the 526 claims of the ten specs against `a0e00357`
+  (the 75 verify-first clauses are instructions and get no verdict): 441 hold, 58 cannot be settled by reading, 27 were
+  refuted. Every refuted claim is corrected in its spec (`rescoped: yes`), so none blocks. `main` then moved to
+  `11b6a0e1` (#1091: five files, one line each, "cui-http 3.2" to "3.4" and the README of the validation module); the
+  orchestrator read that change, found no claim touched, and stamped the verdicts at `11b6a0e1`. The leaves wrote their
+  results to a temporary directory outside the ledger; the orchestrator wrote every ledger file. Four leaves reported
+  that a recursive search also printed lines of files under `.plan/`; none used them.
+- 2026-12-27 — What `main` has overtaken: SC-5 (PLAN-02 #20) and VS-14 are fixed; nine findings are partly done (BT-19,
+  QK-6, QK-11, QK-21, DV-20, VC-24, VS-10, SX-5, TB-3). `findings-disposition.md` has the rows: 342 open, 20 partly, 45
+  fixed. `token-sheriff-validation` is Java 21 again (#1083), which every spec that touches it now says. One deliverable
+  was changed in place (PLAN-08 #25: the Java 21 part of VC-24 needs no change).
+- 2026-12-27 — New choices for the operator, in `open-decisions.md`: BF-5 (PLAN-10 #34: keep 401 for an anonymous request
+  with another method, the report's baseline was wrong there) and the `jjwt` entry of the BOM (PLAN-03).
+- 2026-12-27 — Inbox `client-framework-aspects-001.md`: observed. The rule it reported is confirmed and met (above).
+- 2026-12-27 — Inbox `cui-http-3-4-gateway-contract-001.md`: folded into PLAN-04 (deliverables 2, 5 and 9) and PLAN-05
+  (deliverables 5 and 18). cui-http 3.4 is on `main` since #1088; its deadline and its sanitised failure text were
+  checked in the released jar. No file surface added. CL-2 keeps the client's own deadline; replacing it by the
+  library's is the operator's choice and in no plan.
+- 2026-12-27 — Inbox `client-framework-aspects-002.md` (the epic is closed; ten open items handed over by the operator):
+  folded. Items 1 and 2 (the start check for injected tokens in `TokenSheriffProcessor`) are notes of PLAN-02, which
+  changes that processor; item 3 (`null` entry in `claimMappers`) is a note of PLAN-04 #11; item 4 (the rule for an
+  exempt bean class written four times) is a note of PLAN-10; item 5 (Dependabot alert 146, `jjwt`) is a note of PLAN-03
+  and a row of `open-decisions.md`; item 6 (49 open Sonar code smells) is a note in all ten specs: a plan fixes the ones
+  in the files it changes. Items 7 to 9 are not work of a plan (Watches). Item 10 (SC-2) is unchanged. No file surface
+  added: each note is about files its plan already declares.
 
 ## Open Defects
 
@@ -104,20 +139,17 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 ## Watches
 
-- SA-1 belongs to `client-framework-aspects`. Its PLAN-22 (first part, with VC-17) landed as #1069 on 2026-12-26. Its
-  PLAN-23 (second part) is emitted there and its PLAN-24 is staged. While one of them is in flight, the disjointness gate
-  compares every candidate of this epic with it. The specs here were grounded at `04ecda64`, before #1069: a plan of
-  WS-01 checks its claims about `TokenHeaderValidator` and `expected-token-type` at the start — re-check at every `next`.
-- Order of the two epics, reported and not yet confirmed here. The orchestrator of `client-framework-aspects` wrote to
-  this epic's inbox (`client-framework-aspects-001.md`, 2026-12-26) that the operator said in that session: "we will
-  only start quality epic plans if this epic is closed". Until the operator says otherwise in this epic, record no plan
-  of this epic as launched or running and emit no further one before `client-framework-aspects` is closed. PLAN-01 and
-  PLAN-02 stay emitted and unlaunched. Its PLAN-23 and PLAN-24 change `token-sheriff-validation/`, the validation
-  extension, the BFF extension and their documents: ground the specs of this epic again after both have landed —
-  re-check at every `next`.
+> ↪ Archived to history.md § "Watches settled at the cleanup of 2026-12-27" — SA-1 has landed, `client-framework-aspects` is closed, and the report copy is on `main`
+
 - SC-2 is not staged in this epic; the operator decides on it. PLAN-10 is the only plan whose surface holds main code of
   `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/`, of its deployment module, or `doc/bff/`: ask the operator before it is
   emitted. PLAN-01 names test code only there — re-check at every `next`.
-- The report copy in `source-report/` is on `main` only after the next ledger landing; the operator asks for a landing.
-  A lane reads the report at the ledger-worktree path its spec names — re-check when the ledger has landed (the specs
-  may then name the path on `main`).
+  [keep: open_item — the operator has not decided on SC-2, and the watch gates the emission of PLAN-10]
+- Sonar, handed over on 2026-12-27: 49 code smells were open on `main`. Every spec tells its run to fix the ones in the
+  files it changes. After the last plan of a module has landed, read what is left and stage a small plan for it, or
+  record why it stays — re-check at every landing.
+- For the operator, not work of a plan (handed over on 2026-12-27): issue #358 is done by #375 and can be closed after
+  one check; issue #182 names the old prefix `sheriff.oauth.*` and is a limit of the IDE, update or close it; the
+  Dependabot pull request #1050 (`eslint-plugin-unicorn`, development only) is open and mergeable, merge or close it.
+- Dependabot alert 146 (`jjwt-impl` up to 0.13.0, high): no fixed version existed on 2026-12-27. PLAN-03 raises it if
+  one exists when it starts — re-check at every `next`.
