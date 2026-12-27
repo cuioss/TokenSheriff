@@ -195,7 +195,7 @@ public class ClientConfiguration {
 
     /**
      * The read timeout, in seconds, applied to every outbound discovery and back-channel call as the
-     * request timeout: cui-http 3.2's {@code HttpHandler.requestBuilder()} sets it through
+     * request timeout: cui-http 3.4's {@code HttpHandler.requestBuilder()} sets it through
      * {@code HttpRequest.Builder.timeout(Duration)}, and the JDK client fails the exchange with an
      * {@code HttpTimeoutException} when the response headers have not arrived within it. It bounds the
      * wait until the response headers arrive on JDK 21, 25 and 27. On JDK 21 and 25 the request timeout

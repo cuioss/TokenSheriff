@@ -246,7 +246,7 @@ retry/backoff. No unbounded buffering of response bodies.
 
 [cols="1,2,2", options="header"]
 |===
-| Bound | What sets it (cui-http 3.2) | Phase it covers
+| Bound | What sets it (cui-http 3.4) | Phase it covers
 
 | Connect timeout
 | `HttpHandler` builds its `HttpClient` with `HttpClient.Builder.connectTimeout`
