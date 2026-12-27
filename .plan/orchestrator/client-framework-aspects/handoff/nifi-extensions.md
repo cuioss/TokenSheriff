@@ -4,6 +4,7 @@
 > Maven Central, and check the release number first. Written on 2026-12-27. nifi-extensions was read on that day: Token Sheriff 0.9.10, `cui-http` 3.4.
 
 **NiFi can take this release.** `token-sheriff-validation` is Java 21 bytecode, and the `cui-http` 3.4 you set is too. Do not go back to `cui-http` 3.3, which needs Java 25.
+A snapshot of 0.9.11 validated tokens on Java 21.0.5, the JVM of the image `apache/nifi:2.0.0`, with keys fetched through `cui-http` 3.4. It did not run inside NiFi.
 
 - **ID tokens as access tokens.** A processor that takes access tokens only needs one thing: `expected-audience` with its own identifier and not the client id.
 - **Newly refused, whatever is configured** (`TOKEN_TYPE_MISMATCH`, `TokenSheriff-143`): a token typed `logout+jwt`, `dpop+jwt`, `secevent+jwt` or `token-introspection+jwt`, or
