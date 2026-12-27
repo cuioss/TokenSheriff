@@ -20,7 +20,7 @@ documents for Java 25 (withdrawn: #1083 settled it). The epic closes and 0.9.11 
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-26-final-follow-up | running | deliverables 1 to 4; 5 withdrawn after #1083; no new property |
+| PLAN-26-final-follow-up | running | deliverables 1 to 4; 5 replaced after #1083 (operator): CI cannot override the module's Java level; no new property |
 
 ## Sequencing and Surface Notes
 
