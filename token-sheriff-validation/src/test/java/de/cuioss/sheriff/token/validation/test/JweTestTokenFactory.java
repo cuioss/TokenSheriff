@@ -496,7 +496,7 @@ public class JweTestTokenFactory {
             int count = deflater.deflate(buffer);
             out.write(buffer, 0, count);
         }
-        deflater.close();
+        deflater.end();
         return out.toByteArray();
     }
 

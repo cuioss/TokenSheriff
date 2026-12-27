@@ -360,7 +360,7 @@ public final class ErrorTextSanitizer {
             return throwable.getCause();
         }
         // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException _) {
+        catch (RuntimeException ignored) {
             // Deliberately broad: any subclass may override the method, which declares no throws, and what one
             // throws must not hide the failure being reported. An Error still propagates.
             rendered.append(CAUSE_SEPARATOR).append(CAUSE_UNAVAILABLE);
@@ -379,7 +379,7 @@ public final class ErrorTextSanitizer {
             return escapePreservingUnicode(throwable.getMessage(), MAX_LENGTH, TRUNCATION_MARKER);
         }
         // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException _) {
+        catch (RuntimeException ignored) {
             // Deliberately broad: any subclass may override the method, which declares no throws, and what one
             // throws must not hide the failure being reported. An Error still propagates.
             return MESSAGE_UNAVAILABLE;

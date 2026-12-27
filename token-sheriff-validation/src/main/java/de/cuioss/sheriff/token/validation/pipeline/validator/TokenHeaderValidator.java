@@ -293,11 +293,11 @@ public class TokenHeaderValidator {
      */
     private void validateTokenType(DecodedJwt decodedJwt, TokenValidationRequest request) {
         ExpectedKind kind = switch (request) {
-            case AccessTokenRequest _ -> ExpectedKind.ACCESS_TOKEN;
-            case IdTokenRequest _ -> ExpectedKind.ID_TOKEN;
+            case AccessTokenRequest ignored -> ExpectedKind.ACCESS_TOKEN;
+            case IdTokenRequest ignored -> ExpectedKind.ID_TOKEN;
             // The refresh-token pipeline does not check headers. A request that reaches this validator all
             // the same is held to the longer list.
-            case RefreshTokenRequest _ -> ExpectedKind.REFRESH_TOKEN;
+            case RefreshTokenRequest ignored -> ExpectedKind.REFRESH_TOKEN;
         };
         Optional<String> typ = decodedJwt.header().getTyp();
 
