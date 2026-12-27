@@ -95,17 +95,18 @@ class IssuerConfigUnworkableSettingsTest {
 
         @ParameterizedTest(name = "expectedTokenType \"{0}\"")
         @ValueSource(strings = {"application/ at+jwt", "at +jwt", "application /at+jwt", " application/ at+jwt ",
-                "at+jwt\tx", "x-provider +jwt"})
-        @DisplayName("Whitespace within the type is refused: the typ of a token is compared as a whole")
+                "at+jwt\tx", "x-provider +jwt", "at+jwt\u00A0", "\u00A0at+jwt", "application/\u00A0at+jwt",
+                "at\u200B+jwt", "\u00A0", "at+jwt\u0085", "\uFEFFat+jwt", "at\u202F+jwt"})
+        @DisplayName("Whitespace or a character that is not printed within the type is refused: the typ is compared as a whole")
         void shouldRefuseWhitespaceWithinType(String expectedTokenType) {
             IssuerConfig.IssuerConfigBuilder builder = builder().expectedTokenType(expectedTokenType);
 
             IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, builder::build,
                     "An access token typed without the whitespace would be refused");
 
-            assertEquals(("expectedTokenType '%s' of issuer '%s' holds whitespace within the type. The typ header of"
-                    + " an access token is compared with the whole value, so a token typed without that whitespace"
-                    + " would be refused. Name the type without it, such as at+jwt.")
+            assertEquals(("expectedTokenType '%s' of issuer '%s' holds whitespace or a character that is not printed. The"
+                    + " typ header of an access token is compared with the whole value, so a token typed without"
+                    + " that character would be refused. Name the type without it, such as at+jwt.")
                     .formatted(expectedTokenType, issuer), refused.getMessage());
         }
 

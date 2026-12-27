@@ -380,17 +380,17 @@ xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk].
   `shared-token-audience-allowed=true`.
 * An injection point that receives the `JsonWebToken` or the `Principal` of the validation extension MUST count as
   such a place, injected directly or through `Provider` or `Instance`: the extension validates that token without a
-  required scope. It does not count in a bean class whose `@BearerAuth` methods all require a scope, when the class
-  has such a method or a `@BearerAuth` of its own with a scope, and no lifecycle callback; nor where an
-  application producer supplies the type. For such a place the message names two more ways out: inject
+  required scope. It does not count in a class with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method, the methods it inherits included; nor where an
+  application producer supplies the type. An interceptor and a decorator are no such class. For such a place the message names two more ways out: inject
   `@BearerToken(requiredScopes = ...)`, and, for a `Principal` in an application that only logs users in, the
   `SecurityIdentity` of Quarkus.
 * A place that needs no scope MUST NOT be listed: the default method of an interface whose `@BearerAuth` requires no
-  scope, when every bean class that runs it requires one at class level; a `@BearerToken` on a parameter the container
-  does not supply; and a lifecycle callback (`@PostConstruct`, `@PreDestroy`) under a class-level `@BearerAuth`, which
+  scope, when a bean class runs it and every bean class that does requires a scope at class level; a `@BearerToken` on a
+  parameter of a method that has no annotation of its own and that the container therefore does not call; and a lifecycle callback (`@PostConstruct`, `@PreDestroy`) under a class-level `@BearerAuth`, which
   the interceptor does not run for.
-* The check reads these places and nothing else. A bearer token taken another way is not seen: through a
-  lookup with a `BearerToken` literal, or through `BearerTokenProducer` or a `TokenValidator` the application calls
+* The check reads these places and nothing else. A bearer token taken another way is not seen: through
+  a programmatic lookup (`CDI.current()`, `Arc.container()`, `Instance.select`, with or without a `BearerToken` literal), a `JsonWebToken` or `Principal` taken as a `@Context` parameter of a resource method or as `@All List`, through what the body of a constructor or an initializer method does with an injected token
+  before the interceptor runs, or through `BearerTokenProducer` or a `TokenValidator` the application calls
   (a xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk]).
 * A start accepted this way MUST be logged at `WARN` (`TokenSheriffBff-113`), once for each such entry.
 * The places are read from the annotations and the injection points when the application is built, and the settings when it starts. The build

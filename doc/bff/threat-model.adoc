@@ -275,7 +275,8 @@ concern a gateway only stay in API Sheriff.
   the issuer entry a claim or a type of its access tokens. An entry with `audience-validation-disabled=true` and
   neither of these fails the start only for a `@BearerAuth` or `@BearerToken` without a scope and for an injected
   `JsonWebToken` or `Principal` of the bearer token. The extension does not
-  see a bearer token taken another way: through a lookup with a `BearerToken` literal, or through
+  see a bearer token taken another way: through a programmatic lookup (`CDI.current()`, `Arc.container()`, `Instance.select`, with or without a `BearerToken` literal), a `JsonWebToken` or `Principal` taken as a `@Context` parameter of a resource method or as `@All List`,
+  through a constructor or an initializer method that reads the token it receives, or through
   `BearerTokenProducer` or a `TokenValidator` the application calls. It takes a required scope,
   `access-token-required-claims` and `expected-token-type` at their word, whether or not an ID token of the identity
   provider carries that scope, claim or type; only the claims every ID token carries (`iss`, `sub`, `aud`, `exp`,

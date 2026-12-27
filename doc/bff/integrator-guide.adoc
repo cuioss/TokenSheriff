@@ -189,9 +189,9 @@ tokens of a login, and it accepts the tokens of a configured issuer only:
   xref:#_when_the_start_fails[When the start fails]). `shared-token-audience-allowed=true` accepts that the ID token
   of a login passes there, and every start logs `TokenSheriffBff-113`. An injected `JsonWebToken` or `Principal`
   takes the bearer token without a required scope: inject `@BearerToken(requiredScopes = ...)` instead, or inject
-  it only into a class whose `@BearerAuth` methods all require a scope. The extension does not see a token your
-  code looks up with a `BearerToken` literal or validates itself, with `BearerTokenProducer` or a `TokenValidator`:
-  where you use one of them, set a rule for the whole issuer. A required scope helps as long as the identity provider
+  it only into a class with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method; do not read it in the constructor. The extension does not see a token your
+  code takes another way: a programmatic lookup (`CDI.current()`, `Arc.container()`, `Instance.select`, with or without a `BearerToken` literal), a `JsonWebToken` or `Principal` taken as a `@Context` parameter of a resource method or as `@All List`, or one it validates itself, with `BearerTokenProducer` or a `TokenValidator`.
+  Where you use one of them, set a rule for the whole issuer. A required scope helps as long as the identity provider
   puts no `scope` claim into its ID tokens.
   xref:../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart]
   says which setting fits which identity provider.
@@ -834,7 +834,7 @@ carries them), or `sheriff.token.issuers.<name>.expected-token-type` to the type
 the access tokens, such as `at+jwt` (`JWT` and `application/jwt` do not count, an ID token carries that type too). To accept it, set
 `sheriff.token.issuers.<name>.shared-token-audience-allowed=true`. Where the message names an injected
 `JsonWebToken` or `Principal`, inject `@BearerToken(requiredScopes = ...)` instead, which requires a scope, or
-require a scope at every `@BearerAuth` method of the class that injects it. An application that only logs users in
+inject it only into a class with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method. An application that only logs users in
 needs neither type: it reads the user from the `SecurityIdentity` of Quarkus, and an injected `Principal` is not the
 logged-in user.
 

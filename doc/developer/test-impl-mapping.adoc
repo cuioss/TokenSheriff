@@ -625,9 +625,10 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 |`deployment`
 |`BearerEndpointsWithoutScopeBuildStepTest` (the places that take a bearer token without a required scope, as the
 build hands them to an extension that asks; `BFF-12`), `BearerEndpointsInjectedTokenBootTest` (an injected
-`JsonWebToken` or `Principal` among them, directly, through `Provider` and in a constructor; `BFF-12`),
-`BearerAuthInterceptionReachBootTest` (which methods the `@BearerAuth` interceptor runs for: not a lifecycle
-callback, but an inherited default method; `BFF-12`),
+`JsonWebToken` of the extension among them, directly, through `Provider` and `Instance` and in a constructor, and
+no `Principal` an application producer supplies; `BFF-12`),
+`BearerAuthInterceptionReachBootTest` (which methods the `@BearerAuth` interceptor runs for: not `@PostConstruct`,
+but an inherited default method; `BFF-12`),
 `BearerScopeValidationBootTest`, `BearerScopeValidationBuildStepTest`,
 `BearerScopeValidationCombinedIndexBuildStepTest`,
 `BearerScopeValidationDefaultMethodBuildStepTest`,

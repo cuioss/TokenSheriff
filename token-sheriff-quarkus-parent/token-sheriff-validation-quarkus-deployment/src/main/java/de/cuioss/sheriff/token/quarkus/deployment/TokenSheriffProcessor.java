@@ -72,6 +72,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.event.ObservesAsync;
+import jakarta.enterprise.inject.AmbiguousResolutionException;
 import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.Vetoed;
@@ -88,6 +89,7 @@ import org.jboss.jandex.DotName;
 import org.jboss.jandex.IndexView;
 import org.jboss.jandex.MethodInfo;
 import org.jboss.jandex.MethodParameterInfo;
+import org.jboss.jandex.Type;
 
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
@@ -566,12 +568,17 @@ public class TokenSheriffProcessor {
      *   <li>a field, a constructor parameter or an initializer parameter of a bean class whose every method is
      *       intercepted with a required scope, by a class-level {@code @BearerAuth} with scopes or by one at
      *       each method: the interceptor refuses a token without the scope before a method reads the injected
-     *       one. A class with a life-cycle callback is listed all the same, because no interceptor guards the
-     *       callback ({@code BearerAuthInterceptionReachBootTest}).</li>
+     *       one. A class that declares or inherits a life-cycle callback, a producer, an observer or a disposer
+     *       method is listed all the same: no interceptor guards a callback
+     *       ({@code BearerAuthInterceptionReachBootTest}), and the other three can run outside a call the
+     *       interceptor guards, a private one always. So is an interceptor or a decorator, which runs for
+     *       methods without a scope too.</li>
      * </ul>
      * A place is listed rather too often than too seldom: where several beans match and ArC cannot yet say
      * which one wins, the injection point is listed when the producer of this extension is among them. A
      * synthetic bean is not registered yet when this is read, so one that replaces the producer is not seen.
+     * Not seen either is what the body of a constructor or of an initializer method does with the token it
+     * receives, and a token that is looked up and not injected.
      *
      * @param index           the index the bean classes are read from
      * @param injectionPoints the injection points of the class-based beans
@@ -600,11 +607,21 @@ public class TokenSheriffProcessor {
     private static boolean receivesTokenOfExtension(InjectionPointInfo injectionPoint, BeanResolver resolver) {
         Set<BeanInfo> candidates = resolver.resolveBeans(injectionPoint.getRequiredType(),
                 injectionPoint.getRequiredQualifiers());
-        BeanInfo resolved = candidates.size() == 1 ? candidates.iterator().next() : resolver.resolveAmbiguity(candidates);
-        if (resolved != null) {
-            return isProducedByExtension(resolved);
+        return winner(candidates, resolver).map(TokenSheriffProcessor::isProducedByExtension)
+                .orElseGet(() -> candidates.stream().anyMatch(TokenSheriffProcessor::isProducedByExtension));
+    }
+
+    /** The one bean of the candidates the injection point receives; empty where ArC cannot say yet which. */
+    private static Optional<BeanInfo> winner(Set<BeanInfo> candidates, BeanResolver resolver) {
+        if (candidates.size() == 1) {
+            return Optional.of(candidates.iterator().next());
         }
-        return candidates.stream().anyMatch(TokenSheriffProcessor::isProducedByExtension);
+        try {
+            return Optional.ofNullable(resolver.resolveAmbiguity(candidates));
+        } catch (AmbiguousResolutionException e) {
+            LOGGER.debug(e, "Several beans match, the injection point is judged by all of them");
+            return Optional.empty();
+        }
     }
 
     private static boolean isProducedByExtension(BeanInfo bean) {
@@ -615,18 +632,20 @@ public class TokenSheriffProcessor {
     /**
      * Whether the interceptor refuses a token without a scope before any method of the bean reads the
      * injected one: the injection point belongs to the bean class itself and not to a producer, an observer
-     * or a disposer method, which the container calls without the interceptor.
+     * or a disposer method, and the bean is no interceptor and no decorator, which run for the methods of
+     * other beans.
      */
     private static boolean guardedByScope(IndexView index, InjectionPointInfo injectionPoint) {
         return injectionPoint.getTargetBean()
-                .filter(holder -> holder.isClassBean() && holder.getAllInjectionPoints().contains(injectionPoint))
+                .filter(holder -> holder.isClassBean() && !holder.isInterceptor() && !holder.isDecorator()
+                        && holder.getAllInjectionPoints().contains(injectionPoint))
                 .map(BeanInfo::getImplClazz)
                 .filter(beanClass -> requiresScopeAtEveryMethod(index, beanClass))
                 .isPresent();
     }
 
     private static boolean requiresScopeAtEveryMethod(IndexView index, ClassInfo beanClass) {
-        if (inheritsLifecycleCallback(index, beanClass)) {
+        if (inheritsUnguardedMethod(index, beanClass)) {
             return false;
         }
         if (!classLevelScopes(beanClass).isEmpty()) {
@@ -636,17 +655,25 @@ public class TokenSheriffProcessor {
                 && placeWithoutScope(index, beanClass).isEmpty();
     }
 
-    /** A superclass that is in no index counts as declaring a callback, because its methods cannot be read. */
-    private static boolean inheritsLifecycleCallback(IndexView index, ClassInfo beanClass) {
+    /**
+     * Whether the class declares or inherits a method that can read an injected token outside a call the
+     * interceptor guards: a callback of the life cycle, and a producer, an observer or a disposer method. A
+     * superclass that is in no index counts as declaring one, because its methods cannot be read.
+     */
+    private static boolean inheritsUnguardedMethod(IndexView index, ClassInfo beanClass) {
         DotName className = beanClass.name();
         while (className != null && !OBJECT.equals(className)) {
             ClassInfo current = index.getClassByName(className);
-            if (current == null || current.methods().stream().anyMatch(TokenSheriffProcessor::isLifecycleCallback)) {
+            if (current == null || current.methods().stream().anyMatch(TokenSheriffProcessor::isUnguarded)) {
                 return true;
             }
             className = current.superName();
         }
         return false;
+    }
+
+    private static boolean isUnguarded(MethodInfo method) {
+        return isLifecycleCallback(method) || CONTAINER_CALLED.stream().anyMatch(method::hasAnnotation);
     }
 
     private static boolean isLifecycleCallback(MethodInfo method) {
@@ -684,11 +711,12 @@ public class TokenSheriffProcessor {
      *       index or one in a {@code java.} package, such as {@code Iterable.forEach}. A callback of the life
      *       cycle ({@code @PostConstruct}, {@code @PreDestroy}) is no such method: ArC runs no
      *       {@code @AroundInvoke} interceptor for it, whoever calls it
-     *       ({@code BearerAuthInterceptionReachBootTest} shows both). A class with a superclass or another
+     *       ({@code BearerAuthInterceptionReachBootTest} shows it for {@code @PostConstruct}). A class with a superclass or another
      *       interface that is not in the index is listed with the name of that type, because the methods it
      *       inherits cannot be read.</li>
      *   <li>A {@code @BearerToken} without scopes on a field or on a parameter the container fills in: one of a
-     *       constructor, of an initializer, a producer, an observer or a disposer method. One on a parameter of
+     *       constructor, of an initializer, a producer, an observer or a disposer method, and of a method with a
+     *       result and another annotation, which ArC may take for a producer. One on a parameter of
      *       any other method asks the container for nothing. One on a method or on a field that declares
      *       {@code @Produces} is the qualifier of a producer, as on the producer of this extension, and no
      *       place a token is taken at.</li>
@@ -697,8 +725,9 @@ public class TokenSheriffProcessor {
      * too often than too seldom: the scan does not know which beans ArC removes. An injected
      * {@code JsonWebToken} or {@code Principal} is read from the injection points
      * ({@link #findInjectedTokensWithoutScope}). A bearer token that is taken in another way is not seen:
-     * through a lookup with a {@code BearerToken} literal or of an {@code Instance} that is selected from, or
-     * through {@code BearerTokenProducer} or a {@code TokenValidator} called directly.
+     * through a lookup ({@code CDI.current()}, {@code Arc.container()}, an {@code Instance} that is selected
+     * from, with or without a {@code BearerToken} literal), as a {@code @Context} parameter of a resource method,
+     * or through {@code BearerTokenProducer} or a {@code TokenValidator} called directly.
      *
      * @param index the index to scan
      * @return one description per place, sorted and each once; empty when every place requires a scope
@@ -913,11 +942,19 @@ public class TokenSheriffProcessor {
 
     /**
      * A constructor, an initializer method, a producer method, and a method with an observed or a disposed
-     * parameter. A constructor counts without {@code @Inject}, as ArC injects the only one of a bean class.
+     * parameter. A constructor counts without {@code @Inject}, as ArC injects the only one of a bean class. A
+     * method with a result and an annotation of its own other than {@code @BearerAuth} counts as well: ArC
+     * makes a producer of one that carries a scope, a qualifier or a stereotype and no {@code @Produces},
+     * which the index does not show, and what such an annotation is cannot be read for every one.
      */
     private static boolean isCalledByContainer(MethodInfo method) {
         return method.isConstructor() || method.hasDeclaredAnnotation(INJECT)
-                || CONTAINER_CALLED.stream().anyMatch(method::hasAnnotation);
+                || CONTAINER_CALLED.stream().anyMatch(method::hasAnnotation) || mayBeProducerWithoutAnnotation(method);
+    }
+
+    private static boolean mayBeProducerWithoutAnnotation(MethodInfo method) {
+        return method.returnType().kind() != Type.Kind.VOID
+                && method.declaredAnnotations().stream().anyMatch(annotation -> !BEARER_AUTH.equals(annotation.name()));
     }
 
     /**

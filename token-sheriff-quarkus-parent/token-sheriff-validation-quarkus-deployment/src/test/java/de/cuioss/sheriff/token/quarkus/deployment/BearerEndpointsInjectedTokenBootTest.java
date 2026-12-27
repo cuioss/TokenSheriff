@@ -23,11 +23,15 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.RequestScoped;
+import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Alternative;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
+import jakarta.interceptor.AroundInvoke;
+import jakarta.interceptor.Interceptor;
+import jakarta.interceptor.InvocationContext;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.junit.jupiter.api.DisplayName;
@@ -38,6 +42,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import java.security.Principal;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -63,7 +68,9 @@ class BearerEndpointsInjectedTokenBootTest {
             .withApplicationRoot(jar -> jar.addClasses(FieldHolder.class, ProviderHolder.class,
                     ConstructorHolder.class, ProducerParameterHolder.class, ScopedClassHolder.class,
                     ScopedMethodsHolder.class, ScopedMethodsWithCallbackHolder.class, PartlyScopedHolder.class,
-                    PrincipalHolder.class, ApplicationPrincipalProducer.class))
+                    PrincipalHolder.class, ApplicationPrincipalProducer.class, InstanceHolder.class,
+                    ScopedClassWithObserverHolder.class, BaseHolder.class, ScopedSubclassHolder.class,
+                    TokenReadingInterceptor.class))
             .withConfigurationResource("application-integration.properties")
             .addBuildChainCustomizer(handingOverThePlaces());
 
@@ -85,13 +92,17 @@ class BearerEndpointsInjectedTokenBootTest {
         String places = ConfigProvider.getConfig().getOptionalValue(KEY, String.class).orElse("");
 
         assertEquals(List.of(
+                injectedJsonWebToken("field " + BaseHolder.class.getName() + "#token"),
                 injectedJsonWebToken("field " + FieldHolder.class.getName() + "#token"),
+                injectedJsonWebToken("field " + InstanceHolder.class.getName() + "#token"),
                 injectedJsonWebToken("field " + PartlyScopedHolder.class.getName() + "#token"),
                 injectedJsonWebToken("field " + ProviderHolder.class.getName() + "#token"),
+                injectedJsonWebToken("field " + ScopedClassWithObserverHolder.class.getName() + "#token"),
                 injectedJsonWebToken("field " + ScopedMethodsWithCallbackHolder.class.getName() + "#token"),
+                injectedJsonWebToken("field " + TokenReadingInterceptor.class.getName() + "#token"),
                 injectedJsonWebToken("parameter 0 of method " + ConstructorHolder.class.getName() + "#<init>"),
                 injectedJsonWebToken("parameter 0 of method " + ProducerParameterHolder.class.getName() + "#produce")),
-                List.of(places.split(" \\| ")));
+                List.of(places.split(Pattern.quote(SEPARATOR))));
     }
 
     @ApplicationScoped
@@ -123,7 +134,67 @@ class BearerEndpointsInjectedTokenBootTest {
         }
     }
 
-    /** The container calls a producer method without the interceptor of the class. */
+    @ApplicationScoped
+    public static class InstanceHolder {
+
+        @Inject
+        Instance<JsonWebToken> token;
+    }
+
+    /** A private observer is never intercepted, and reads the token of the request that fired the event. */
+    @ApplicationScoped
+    @BearerAuth(requiredScopes = "read")
+    public static class ScopedClassWithObserverHolder {
+
+        @Inject
+        JsonWebToken token;
+
+        private void onEvent(@Observes Integer event) {
+            // reads nothing here
+        }
+
+        public String subject() {
+            return token.getSubject();
+        }
+    }
+
+    /** No bean of its own: its field and its callback belong to the bean class below. */
+    public abstract static class BaseHolder {
+
+        @Inject
+        JsonWebToken token;
+
+        @PostConstruct
+        void init() {
+            // reads nothing here
+        }
+    }
+
+    @RequestScoped
+    @BearerAuth(requiredScopes = "read")
+    public static class ScopedSubclassHolder extends BaseHolder {
+
+        public String subject() {
+            return token.getSubject();
+        }
+    }
+
+    /** Runs for every {@code @BearerAuth} method, also for one without a scope: the member is no binding. */
+    @BearerAuth(requiredScopes = "read")
+    @Interceptor
+    @Priority(1)
+    public static class TokenReadingInterceptor {
+
+        @Inject
+        JsonWebToken token;
+
+        @AroundInvoke
+        Object around(InvocationContext context) throws Exception {
+            return context.proceed();
+        }
+    }
+
+    /** A producer method may run outside a call the interceptor of the class guards. */
     @ApplicationScoped
     @BearerAuth(requiredScopes = "read")
     public static class ProducerParameterHolder {

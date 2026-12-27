@@ -61,17 +61,17 @@ class BearerTokenKindSeparation {
     /** The type RFC 7519, section 5.1, gives every JWT: it names no kind. */
     private static final String GENERAL_TYPE = "jwt";
 
-    /**
-     * The claims OpenID Connect Core 1.0, section 2, requires of every ID token, as the validation requires
-     * them of one: requiring one of them of an access token refuses no ID token. Any other claim is taken at
-     * its word.
-     */
     /** How the build describes a place an injected {@code JsonWebToken} or {@code Principal} is. */
     private static final String INJECTED_TOKEN = "an injected ";
 
     /** How the build describes a place an injected {@code Principal} is. */
     private static final String INJECTED_PRINCIPAL = INJECTED_TOKEN + "Principal at ";
 
+    /**
+     * The claims OpenID Connect Core 1.0, section 2, requires of every ID token, as the validation requires
+     * them of one: requiring one of them of an access token refuses no ID token. Any other claim is taken at
+     * its word.
+     */
     private static final Set<String> CLAIMS_OF_EVERY_ID_TOKEN = TokenType.ID_TOKEN.getMandatoryClaims().stream()
             .map(ClaimName::getName)
             .collect(Collectors.toUnmodifiableSet());

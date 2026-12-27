@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.quarkus.producer.BearerTokenProducer;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenResult;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import jakarta.enterprise.context.RequestScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.Vetoed;
@@ -150,6 +151,10 @@ class BearerEndpointsWithoutScopeBuildStepTest {
                 Arguments.of("parameter of a producer method without scopes", List.of(ProducerParameter.class),
                         List.of("@BearerToken on parameter 0 of method " + ProducerParameter.class.getName()
                                 + "#produce")),
+                Arguments.of("parameter of a method ArC takes for a producer by its scope",
+                        List.of(AutoProducerParameter.class),
+                        List.of("@BearerToken on parameter 0 of method " + AutoProducerParameter.class.getName()
+                                + "#produce")),
                 Arguments.of("injected field without scopes", List.of(UnscopedField.class),
                         List.of("@BearerToken on field " + UnscopedField.class.getName() + "#token")),
                 Arguments.of("injected parameter without scopes", List.of(UnscopedParameter.class),
@@ -219,7 +224,7 @@ class BearerEndpointsWithoutScopeBuildStepTest {
     }
 
     @Test
-    @DisplayName("Should hand the places of both indexes to the build")
+    @DisplayName("Should read the places from both indexes")
     void shouldProduceBuildItem() throws Exception {
         Index beanArchiveIndex = Index.of(UnscopedField.class);
         Index combinedIndex = Index.of(UnscopedMethod.class, ScopedEverywhere.class);
@@ -554,6 +559,15 @@ class BearerEndpointsWithoutScopeBuildStepTest {
     static class ProducerParameter {
 
         @Produces
+        String produce(@BearerToken BearerTokenResult token) {
+            return token.toString();
+        }
+    }
+
+    /** ArC adds {@code @Produces} to a method with a scope and a result, which the index does not show. */
+    static class AutoProducerParameter {
+
+        @RequestScoped
         String produce(@BearerToken BearerTokenResult token) {
             return token.toString();
         }

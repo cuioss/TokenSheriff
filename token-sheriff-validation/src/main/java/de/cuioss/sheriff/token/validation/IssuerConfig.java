@@ -1339,7 +1339,7 @@ public class IssuerConfig implements LoadingStatusProvider {
          *       kind, {@link #expectedClientId(Set)}, {@link #accessTokenRequiredClaims(Set)}) may hold
          *       {@code null}. This is the one check that runs for a disabled issuer as well</li>
          *   <li><strong>Expected Token Type:</strong> {@link #expectedTokenType(String)} must not name the type
-         *       of another kind of token, nor hold a media type parameter or whitespace within the type</li>
+         *       of another kind of token, nor hold a media type parameter, whitespace within the type or a character that is not printed</li>
          *   <li><strong>Algorithm Preferences:</strong> Initialized with secure defaults if not explicitly set</li>
          *   <li><strong>Claim Mappers:</strong> Initialized as empty map if not explicitly set</li>
          * </ul>
@@ -1542,12 +1542,12 @@ public class IssuerConfig implements LoadingStatusProvider {
          * An expected token type no access token can pass is refused: the type of another kind of token,
          * which {@link TokenHeaderValidator} refuses before it compares the expected type, and a value with
          * a media type parameter, which the "typ" of a token is compared with as a whole, and a value
-         * with whitespace within it, which no media type holds. A blank value is no setting, and
-         * whitespace around the value is not compared.
+         * with whitespace or a character that is not printed within it, such as U+00A0 or U+200B, which no
+         * media type holds. A blank value is no setting, and whitespace around the value is not compared.
          *
          * @param configuredIssuer the identifier of this issuer configuration
          * @throws IllegalArgumentException if the expected token type names another kind of token, holds
-         *                                  a media type parameter or holds whitespace within it
+         *                                  a media type parameter or holds whitespace or a character that is not printed
          */
         private void validateExpectedTokenType(String configuredIssuer) {
             String configuredType = expectedTokenType;
@@ -1564,11 +1564,17 @@ public class IssuerConfig implements LoadingStatusProvider {
                         "expectedTokenType '%s' of issuer '%s' holds a media type parameter. The typ header of an access token is compared with the whole value, so a token typed without that parameter would be refused. Name the type alone, such as at+jwt."
                                 .formatted(configuredType, configuredIssuer));
             }
-            if (configuredType.strip().chars().anyMatch(Character::isWhitespace)) {
+            if (configuredType.strip().codePoints().anyMatch(IssuerConfigBuilder::isNotPrinted)) {
                 throw new IllegalArgumentException(
-                        "expectedTokenType '%s' of issuer '%s' holds whitespace within the type. The typ header of an access token is compared with the whole value, so a token typed without that whitespace would be refused. Name the type without it, such as at+jwt."
+                        "expectedTokenType '%s' of issuer '%s' holds whitespace or a character that is not printed. The typ header of an access token is compared with the whole value, so a token typed without that character would be refused. Name the type without it, such as at+jwt."
                                 .formatted(configuredType, configuredIssuer));
             }
+        }
+
+        /** Whitespace and a space of any kind, a control character and a format character such as U+200B. */
+        private static boolean isNotPrinted(int codePoint) {
+            return Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint)
+                    || Character.isISOControl(codePoint) || Character.getType(codePoint) == Character.FORMAT;
         }
 
         /**
