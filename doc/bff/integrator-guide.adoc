@@ -189,7 +189,8 @@ tokens of a login, and it accepts the tokens of a configured issuer only:
   xref:#_when_the_start_fails[When the start fails]). `shared-token-audience-allowed=true` accepts that the ID token
   of a login passes there, and every start logs `TokenSheriffBff-113`. An injected `JsonWebToken` or `Principal`
   takes the bearer token without a required scope: inject `@BearerToken(requiredScopes = ...)` instead, or inject
-  it only into a class with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method; do not read it in the constructor. The extension does not see a token your
+  it only into a class with a class-level `@BearerAuth` that requires a scope, or whose every method that is not private declares one, and that neither declares nor inherits a lifecycle callback (`@PostConstruct`, `@PreDestroy`), a producer, an observer or a disposer method; the methods it inherits count, and
+  neither its constructor nor an initializer method may read the token. The extension does not see a token your
   code takes another way: a programmatic lookup (`CDI.current()`, `Arc.container()`, `Instance.select`, with or without a `BearerToken` literal), a `JsonWebToken` or `Principal` taken as a `@Context` parameter of a resource method or as `@All List`, or one it validates itself, with `BearerTokenProducer` or a `TokenValidator`.
   Where you use one of them, set a rule for the whole issuer. A required scope helps as long as the identity provider
   puts no `scope` claim into its ID tokens.

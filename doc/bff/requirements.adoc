@@ -386,11 +386,13 @@ xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk].
   `SecurityIdentity` of Quarkus.
 * A place that needs no scope MUST NOT be listed: the default method of an interface whose `@BearerAuth` requires no
   scope, when a bean class runs it and every bean class that does requires a scope at class level; a `@BearerToken` on a
-  parameter of a method that has no annotation of its own and that the container therefore does not call; and a lifecycle callback (`@PostConstruct`, `@PreDestroy`) under a class-level `@BearerAuth`, which
+  parameter of a method the container does not call, which is one without a result or without an annotation of its
+  own other than `@BearerAuth`, and no constructor, initializer, producer, observer or disposer method; and a lifecycle callback (`@PostConstruct`, `@PreDestroy`) under a class-level `@BearerAuth`, which
   the interceptor does not run for.
 * The check reads these places and nothing else. A bearer token taken another way is not seen: through
   a programmatic lookup (`CDI.current()`, `Arc.container()`, `Instance.select`, with or without a `BearerToken` literal), a `JsonWebToken` or `Principal` taken as a `@Context` parameter of a resource method or as `@All List`, through what the body of a constructor or an initializer method does with an injected token
-  before the interceptor runs, or through `BearerTokenProducer` or a `TokenValidator` the application calls
+  before the interceptor runs, through an injected token a guarded class hands on to other code, through a `final`
+  method where `quarkus.arc.transform-unproxyable-classes=false` keeps ArC from intercepting it, or through `BearerTokenProducer` or a `TokenValidator` the application calls
   (a xref:threat-model.adoc#T-BFF-ID-TOKEN[residual risk]).
 * A start accepted this way MUST be logged at `WARN` (`TokenSheriffBff-113`), once for each such entry.
 * The places are read from the annotations and the injection points when the application is built, and the settings when it starts. The build
