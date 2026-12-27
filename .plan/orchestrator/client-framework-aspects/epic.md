@@ -55,7 +55,7 @@ claims did not hold.
 
 ## Queue annotations
 
-- **All 26 plans have shipped** (`landings/`). The queue is empty, nothing is staged and the one Open Defect is a stale sentence. PLAN-26, the last one, landed on
+- **All 26 plans have shipped** (`landings/`). The queue is empty; the one Open Defect is a stale sentence. PLAN-26, the last one, landed on
   2026-12-27 as #1087 (`2a1c4868`); see `landings/PLAN-26.md`. The former notes: `history.md:2247-2256`.
 - **The epic is ready to close; the close waits for the operator's word.** Then, in this order:
   1. append `handoff/closing-record.md` to `history.md`, close and archive the epic, send `handoff/quality-report-2026-12.md` to that epic's inbox, land the ledger;
@@ -522,9 +522,9 @@ claims did not hold.
 - 2026-12-27 — **The hand-off is written per consumer in `handoff/`** (drafts, not sent), checked against `origin/main` of the consumers. Audit
   Notary's `doc/tokensheriff.md` is gone (its ADR-0004 took the place); API Sheriff has deleted two of the classes named below.
 - 2026-12-27 — **#1088 landed (`069aa14c`): parent 2.3.1, `cui-http` 3.4 (operator: "Verify"; cleanup, condense, handle-open).** The watch is retired: the published
-  snapshot ran on Java 21, see `history.md` § "Watches settled or digested on 2026-12-27 after generation 4". No new generation: only two watches moved. Handle-open: the four
-  old watches stay armed (92 to 96, unchanged). **Left for the operator (confidence 70):** whether the stale README sentence is corrected before 0.9.11.
-  The refused `;` in a provider's URL path is accepted as it is (93): it fails closed and has a message, and it is in the hand-off notes.
+  snapshot ran on Java 21, see `history.md` § "Watches settled or digested on 2026-12-27 after generation 4". No new generation: only two watches moved. The four
+  old watches stay armed (92 to 96). **Left for the operator (confidence 70):** whether the stale README sentence is corrected before 0.9.11.
+  The refused `;` in a provider's URL path is accepted (93): it fails closed, and the hand-off notes have it.
 - 2026-12-27 — **The close is prepared:** `handoff/closing-record.md`. The Vision's first criterion, "released", is open at the close by the operator's order of 2026-12-26.
 
 ## Consumer hand-off notes
@@ -750,7 +750,8 @@ with superseded advice left out;** this section keeps the details and the source
 - **The README of the validation module says it does not run on Java 21** (minor; `token-sheriff-validation/README.adoc:45-47`: "Until the build manages `cui-http` 3.4 or later …").
   False since #1088. It ships with 0.9.11 unless it is corrected first. Four further places name `cui-http` 3.2: `doc/commons/specification/transport.adoc:249`,
   `doc/validation/threat-model.adoc:232`, `ClientConfiguration.java:198`, `BackChannelHttp.java:140`. Left for the operator: before the release, or with
-  PLAN-04 of `quality-report-2026-12`, which reads that README. [keep: open_item — the operator chooses when]
+  PLAN-04 of `quality-report-2026-12`, which reads that README.
+  [keep: open_item — the operator chooses when]
 
 > ↪ Archived to history.md § "Java 25 bytecode and NiFi (Open Defect, accepted 2026-12-27 by the operator)" — solved on the same day by #1083
 
