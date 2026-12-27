@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.bff.quarkus;
 
+import de.cuioss.sheriff.token.bff.quarkus.config.BearerEndpointsWithoutScope;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
 import de.cuioss.sheriff.token.client.auth.PrivateKeyJwtAuth;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
@@ -460,8 +461,8 @@ class TokenSheriffBffProducerTest {
             TokenSheriffBffProducer off = new TokenSheriffBffProducer(BffFixture.rawConfigOf(Map.of()));
             TokenSheriffBffProducer on = new TokenSheriffBffProducer(BffFixture.configOf(Map.of()));
 
-            assertDoesNotThrow(() -> off.validateConfigurationOnStartup(new StartupEvent()));
-            assertDoesNotThrow(() -> on.validateConfigurationOnStartup(new StartupEvent()));
+            assertDoesNotThrow(() -> off.validateConfigurationOnStartup(new StartupEvent(), BearerEndpointsWithoutScope.none()));
+            assertDoesNotThrow(() -> on.validateConfigurationOnStartup(new StartupEvent(), BearerEndpointsWithoutScope.none()));
         }
 
         @Test
@@ -470,9 +471,10 @@ class TokenSheriffBffProducerTest {
             TokenSheriffBffProducer producer = new TokenSheriffBffProducer(
                     BffFixture.configOf(Map.of("sheriff.bff.sesion.lifetime", "PT1H")));
             StartupEvent event = new StartupEvent();
+            BearerEndpointsWithoutScope noEndpoints = BearerEndpointsWithoutScope.none();
 
             IllegalStateException failure = assertThrows(IllegalStateException.class,
-                    () -> producer.validateConfigurationOnStartup(event));
+                    () -> producer.validateConfigurationOnStartup(event, noEndpoints));
 
             assertTrue(failure.getMessage().contains("sheriff.bff.sesion.lifetime"), failure.getMessage());
         }

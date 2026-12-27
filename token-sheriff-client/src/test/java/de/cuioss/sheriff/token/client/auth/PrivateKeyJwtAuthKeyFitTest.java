@@ -22,15 +22,21 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.Serial;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
+import java.security.Signature;
 import java.security.interfaces.ECKey;
+import java.security.interfaces.ECPrivateKey;
 import java.security.spec.ECGenParameterSpec;
 import java.security.spec.ECParameterSpec;
 import java.security.spec.MGF1ParameterSpec;
 import java.security.spec.PSSParameterSpec;
 import java.security.spec.RSAKeyGenParameterSpec;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -149,6 +155,125 @@ class PrivateKeyJwtAuthKeyFitTest {
         assertAll("a key whose provider holds the curve",
                 () -> assertDoesNotThrow(() -> auth(implicitCurve, "ES256")),
                 () -> assertThrows(IllegalArgumentException.class, () -> auth(implicitCurve, "RS256")));
+    }
+
+    @Test
+    @DisplayName("Should judge an EC key its provider names ECDSA by its curve")
+    void shouldAcceptAnEcKeyItsProviderNamesEcdsa() {
+        PrivateKey onP256 = new RenamedEcKey("ECDSA", (ECPrivateKey) KEYS.get("secp256r1"));
+        PrivateKey onP384 = new RenamedEcKey("ECDSA", (ECPrivateKey) KEYS.get("secp384r1"));
+        PrivateKey rsa = KEYS.get("RSA2048");
+
+        IllegalArgumentException otherCurve = assertThrows(IllegalArgumentException.class,
+                () -> auth(onP384, "ES256"));
+        IllegalArgumentException otherFamily = assertThrows(IllegalArgumentException.class,
+                () -> auth(rsa, "ES256"));
+
+        assertAll("a key named ECDSA, as Bouncy Castle names the keys of its ECDSA key factory",
+                () -> assertDoesNotThrow(() -> auth(onP256, "ES256"),
+                        "ECDSA is a second JCA name of an EC key, so the curve decides"),
+                () -> assertEquals("the algorithm ES256 needs an EC key on curve P-256", otherCurve.getMessage()),
+                () -> assertEquals("the algorithm ES256 needs an EC key", otherFamily.getMessage()),
+                () -> assertThrows(IllegalArgumentException.class, () -> auth(onP256, "RS256"),
+                        "a key named ECDSA is no RSA key"));
+    }
+
+    @Test
+    @DisplayName("Should sign with an EC key its provider names ECDSA, which the JDK refuses under that name")
+    void shouldSignWithAnEcKeyItsProviderNamesEcdsa() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        KeyPair pair = generator.generateKeyPair();
+        Map<String, String> form = new HashMap<>();
+
+        auth(new RenamedEcKey("ECDSA", (ECPrivateKey) pair.getPrivate()), "ES256").decorate(form, new HashMap<>());
+
+        String[] assertion = form.get("client_assertion").split("\\.");
+        Signature verifier = Signature.getInstance("SHA256withECDSAinP1363Format");
+        verifier.initVerify(pair.getPublic());
+        verifier.update((assertion[0] + "." + assertion[1]).getBytes(StandardCharsets.US_ASCII));
+        assertTrue(verifier.verify(Base64.getUrlDecoder().decode(assertion[2])),
+                "the assertion is signed with the key, in the R||S format of RFC 7518 section 3.4");
+    }
+
+    @Test
+    @DisplayName("Should leave an EC key named ECDSA that withholds its value to its provider")
+    void shouldKeepAnEcdsaKeyThatWithholdsItsValue() {
+        PrivateKey withheld = new WithheldValueKey(((ECPrivateKey) KEYS.get("secp256r1")).getParams());
+        PrivateKey otherCurve = new WithheldValueKey(((ECPrivateKey) KEYS.get("secp384r1")).getParams());
+
+        assertAll("a key of a hardware module names its curve and refuses to give out its value",
+                () -> assertDoesNotThrow(() -> auth(withheld, "ES256"),
+                        "a key without an encoding is not asked for its value: its provider signs with it"),
+                () -> assertThrows(IllegalArgumentException.class, () -> auth(otherCurve, "ES256"),
+                        "the curve is still judged"));
+    }
+
+    @Test
+    @DisplayName("Should judge an EC key named ECDSA without curve parameters by its algorithm name")
+    void shouldJudgeAnEcdsaKeyWithoutParametersByItsName() {
+        PrivateKey implicitCurve = new ImplicitCurveKey("ECDSA");
+
+        assertAll("a key named ECDSA whose provider holds the curve",
+                () -> assertDoesNotThrow(() -> auth(implicitCurve, "ES256")),
+                () -> assertThrows(IllegalArgumentException.class, () -> auth(implicitCurve, "RS256")));
+    }
+
+    /**
+     * An EC key under another algorithm name. No provider in reach of this module names an EC key
+     * {@code ECDSA}, so the key of the JDK is handed on under that name.
+     */
+    private record RenamedEcKey(String getAlgorithm, ECPrivateKey key) implements ECPrivateKey {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public String getFormat() {
+            return key.getFormat();
+        }
+
+        @Override
+        public byte[] getEncoded() {
+            return key.getEncoded();
+        }
+
+        @Override
+        public ECParameterSpec getParams() {
+            return key.getParams();
+        }
+
+        @Override
+        public BigInteger getS() {
+            return key.getS();
+        }
+    }
+
+    /** An EC key named {@code ECDSA} that names its curve, has no encoding and refuses to give out its value. */
+    private record WithheldValueKey(ECParameterSpec getParams) implements ECPrivateKey {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public String getAlgorithm() {
+            return "ECDSA";
+        }
+
+        @Override
+        public String getFormat() {
+            return null;
+        }
+
+        @Override
+        public byte[] getEncoded() {
+            return null;
+        }
+
+        @Override
+        public BigInteger getS() {
+            throw new UnsupportedOperationException("the value stays in the module");
+        }
     }
 
     /** An EC key that names no curve, as Bouncy Castle has for implicitly configured parameters. */

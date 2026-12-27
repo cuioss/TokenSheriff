@@ -24,6 +24,7 @@ import de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper;
 import de.cuioss.sheriff.token.validation.dpop.DpopConfig;
 import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
 import de.cuioss.sheriff.token.validation.jwks.JwksLoaderFactory;
+import de.cuioss.sheriff.token.validation.pipeline.validator.TokenHeaderValidator;
 import de.cuioss.sheriff.token.validation.security.SignatureAlgorithmPreferences;
 import de.cuioss.tools.base.Preconditions;
 import de.cuioss.tools.logging.CuiLogger;
@@ -346,9 +347,10 @@ public class IssuerConfig implements LoadingStatusProvider {
     // Therefore: opt-in via expected-token-type=at+jwt for IdPs that support RFC 9068.
     //
     // That is a reason not to demand a type. It is no reason to accept a token whose typ names
-    // another kind: the TokenHeaderValidator refuses logout+jwt and dpop+jwt for an access token,
-    // and these two and at+jwt for an ID token, without any setting. The setting applies to access
-    // tokens only, so that an issuer that expects at+jwt still validates its ID tokens.
+    // another kind: the TokenHeaderValidator refuses logout+jwt, dpop+jwt, secevent+jwt and
+    // token-introspection+jwt for an access token, and these four and at+jwt for an ID token, without
+    // any setting. The setting applies to access tokens only, so that an issuer that expects at+jwt
+    // still validates its ID tokens.
 
     /**
      * The expected value for the JWT "typ" header parameter of an access token.
@@ -362,16 +364,21 @@ public class IssuerConfig implements LoadingStatusProvider {
      * it, so an application that validates both kinds of token can set it.
      * </p>
      * <p>
-     * The value names the type of an access token. {@code logout+jwt} and {@code dpop+jwt} name
-     * another kind of token and are refused before this value is compared, so an issuer that
-     * configures one of them refuses every access token.
+     * The value names the type of an access token. {@code logout+jwt}, {@code dpop+jwt},
+     * {@code secevent+jwt} and {@code token-introspection+jwt} name another kind of token and are
+     * refused before this value is compared, so an issuer that expected one of them would refuse
+     * every access token. {@link IssuerConfigBuilder#build()} therefore refuses such a value for an
+     * enabled issuer, in any case and with or without the prefix {@code application/}, and a value
+     * that holds a media type parameter ({@code ;}), which the "typ" of a token is compared with as
+     * a whole.
      * </p>
      * <p>
      * When {@code null} (default), no particular type is demanded of an access token.
      * </p>
      * <p>
      * With or without this setting, a "typ" that names another kind of token is refused:
-     * {@code logout+jwt} and {@code dpop+jwt} for an access token, these two and {@code at+jwt} for
+     * {@code logout+jwt}, {@code dpop+jwt}, {@code secevent+jwt} and
+     * {@code token-introspection+jwt} for an access token, these four and {@code at+jwt} for
      * an ID token. This rule refuses neither an absent "typ" nor any other value, such as
      * {@code JWT}, so without the setting the header does not tell an ID token typed {@code JWT}
      * from an access token.
@@ -986,8 +993,13 @@ public class IssuerConfig implements LoadingStatusProvider {
          * </p>
          * <p>
          * When not set (default), no particular type is demanded of an access token. A "typ" that names
-         * another kind of token ({@code logout+jwt}, {@code dpop+jwt}; for an ID token also
-         * {@code at+jwt}) is refused with or without this setting.
+         * another kind of token ({@code logout+jwt}, {@code dpop+jwt}, {@code secevent+jwt},
+         * {@code token-introspection+jwt}; for an ID token also {@code at+jwt}) is refused with or
+         * without this setting.
+         * </p>
+         * <p>
+         * {@link #build()} refuses, for an enabled issuer, a value that names one of these other kinds,
+         * since no access token would pass, and a value that holds a media type parameter.
          * </p>
          *
          * @param expectedTokenType the expected token type value of an access token (e.g., "at+jwt")
@@ -1323,6 +1335,11 @@ public class IssuerConfig implements LoadingStatusProvider {
          *   <li><strong>Blank Audience:</strong> A blank value in the list of a kind is refused, and so is one in
          *       {@link #expectedAudience(String)} once a list per kind is set</li>
          *   <li><strong>Required Claims:</strong> A name in {@link #accessTokenRequiredClaims(Set)} must not be blank</li>
+         *   <li><strong>Null Element:</strong> None of the lists ({@link #expectedAudience(Set)}, the list of a
+         *       kind, {@link #expectedClientId(Set)}, {@link #accessTokenRequiredClaims(Set)}) may hold
+         *       {@code null}</li>
+         *   <li><strong>Expected Token Type:</strong> {@link #expectedTokenType(String)} must not name the type
+         *       of another kind of token, nor hold a media type parameter</li>
          *   <li><strong>Algorithm Preferences:</strong> Initialized with secure defaults if not explicitly set</li>
          *   <li><strong>Claim Mappers:</strong> Initialized as empty map if not explicitly set</li>
          * </ul>
@@ -1344,8 +1361,10 @@ public class IssuerConfig implements LoadingStatusProvider {
                 String configuredIssuer = validateConfiguration();
                 createJwksLoaderIfNeeded(configuredIssuer);
 
+                requireNoNullElement(configuredIssuer);
                 validateAudienceConfiguration(configuredIssuer);
                 validateAccessTokenRequiredClaims(configuredIssuer);
+                validateExpectedTokenType(configuredIssuer);
             }
 
             // Warn about RFC compliance when subject claim is made optional
@@ -1487,6 +1506,58 @@ public class IssuerConfig implements LoadingStatusProvider {
                             "accessTokenRequiredClaims of issuer '%s' holds a blank claim name. Name each claim an access token must carry, such as scope or client_id."
                                     .formatted(configuredIssuer));
                 }
+            }
+        }
+
+        /**
+         * A list that holds {@code null} is refused by name, before a check or a copy of it fails on the
+         * element with a {@link NullPointerException} that names nothing.
+         *
+         * @param configuredIssuer the identifier of this issuer configuration
+         * @throws IllegalArgumentException if a list holds a {@code null} element
+         */
+        private void requireNoNullElement(String configuredIssuer) {
+            requireNoNullElement(configuredIssuer, EXPECTED_AUDIENCE, expectedAudience);
+            requireNoNullElement(configuredIssuer, EXPECTED_ACCESS_TOKEN_AUDIENCE, expectedAccessTokenAudience);
+            requireNoNullElement(configuredIssuer, EXPECTED_ID_TOKEN_AUDIENCE, expectedIdTokenAudience);
+            requireNoNullElement(configuredIssuer, "expectedClientId", expectedClientId);
+            requireNoNullElement(configuredIssuer, "accessTokenRequiredClaims", accessTokenRequiredClaims);
+        }
+
+        private static void requireNoNullElement(String configuredIssuer, String setting,
+                @Nullable Set<String> values) {
+            // The lists are LinkedHashSets, which answer contains(null); the immutable sets do not
+            if (orEmpty(values).stream().anyMatch(Objects::isNull)) {
+                throw new IllegalArgumentException(
+                        "%s of issuer '%s' holds a null element. Leave the element out, or name a value."
+                                .formatted(setting, configuredIssuer));
+            }
+        }
+
+        /**
+         * An expected token type no access token can pass is refused: the type of another kind of token,
+         * which {@link TokenHeaderValidator} refuses before it compares the expected type, and a value with
+         * a media type parameter, which the "typ" of a token is compared with as a whole. A blank value is
+         * no setting.
+         *
+         * @param configuredIssuer the identifier of this issuer configuration
+         * @throws IllegalArgumentException if the expected token type names another kind of token or holds
+         *                                  a media type parameter
+         */
+        private void validateExpectedTokenType(String configuredIssuer) {
+            String configuredType = expectedTokenType;
+            if (configuredType == null || configuredType.isBlank()) {
+                return;
+            }
+            if (TokenHeaderValidator.isRefusedOfAccessTokens(configuredType)) {
+                throw new IllegalArgumentException(
+                        "expectedTokenType '%s' of issuer '%s' names the type of another kind of token, which is refused for every access token, so no access token would pass. Name the type of the access tokens of the issuer, such as at+jwt, or leave the setting out."
+                                .formatted(configuredType, configuredIssuer));
+            }
+            if (configuredType.contains(";")) {
+                throw new IllegalArgumentException(
+                        "expectedTokenType '%s' of issuer '%s' holds a media type parameter. The typ header of an access token is compared with the whole value, so a token typed without that parameter would be refused. Name the type alone, such as at+jwt."
+                                .formatted(configuredType, configuredIssuer));
             }
         }
 

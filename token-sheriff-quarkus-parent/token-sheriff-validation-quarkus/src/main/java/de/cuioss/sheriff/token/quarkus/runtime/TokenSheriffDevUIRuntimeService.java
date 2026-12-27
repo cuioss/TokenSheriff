@@ -170,6 +170,10 @@ public class TokenSheriffDevUIRuntimeService {
             // The audience each kind is checked against: its own list, else the general one
             putJoined(issuerDetail, "accessTokenAudience", ic.getEffectiveAudience(TokenType.ACCESS_TOKEN));
             putJoined(issuerDetail, "idTokenAudience", ic.getEffectiveAudience(TokenType.ID_TOKEN));
+            // The settings that decide whether a token of one kind passes as the other
+            issuerDetail.put("sharedTokenAudienceAllowed", ic.isSharedTokenAudienceAllowed());
+            putJoined(issuerDetail, "accessTokenRequiredClaims", ic.getAccessTokenRequiredClaims());
+            issuerDetail.put("audienceValidationDisabled", ic.isAudienceValidationDisabled());
             issuerDetail.put("clockSkewSeconds", ic.getClockSkewSeconds());
             issuerDetail.put("expectedTokenType", ic.getExpectedTokenType());
             issuerDetail.put("claimSubOptional", ic.isClaimSubOptional());

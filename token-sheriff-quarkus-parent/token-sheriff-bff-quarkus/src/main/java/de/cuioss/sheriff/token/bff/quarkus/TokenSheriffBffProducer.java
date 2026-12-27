@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.bff.quarkus;
 
 import de.cuioss.sheriff.token.bff.quarkus.BffLogMessages.WARN;
+import de.cuioss.sheriff.token.bff.quarkus.config.BearerEndpointsWithoutScope;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffConfigMapper;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffRuntimeConfig;
 import de.cuioss.sheriff.token.bff.quarkus.config.BffSettings;
@@ -153,16 +154,26 @@ public class TokenSheriffBffProducer {
 
     /**
      * Checks the {@code sheriff.bff.*} configuration when the application starts, and warns of every issuer
-     * entry of the login that accepts the client id as an audience of access tokens ({@code BFF-12}).
+     * entry of the login that accepts the ID token of a login as a bearer token ({@code BFF-12}): one that
+     * accepts the client id as an audience of access tokens, and one that separates the kinds of token by
+     * nothing while the application takes a bearer token without a required scope.
      *
-     * @param event the startup event
-     * @throws IllegalStateException as {@link BffConfigMapper#validate} documents
+     * @param event     the startup event
+     * @param endpoints the places that take a bearer token without a required scope, as the build recorded
+     *                  them
+     * @throws IllegalStateException as {@link BffConfigMapper#validate} and
+     *                               {@link BffConfigMapper#entriesAcceptingIdTokenAsBearerToken} document
      */
-    void validateConfigurationOnStartup(@Observes StartupEvent event) {
+    void validateConfigurationOnStartup(@Observes StartupEvent event, BearerEndpointsWithoutScope endpoints) {
         BffConfigMapper.validate(config);
         for (String entry : BffConfigMapper.entriesAcceptingClientIdOfBearerTokens(config)) {
             LOGGER.warn(WARN.CLIENT_ID_ACCEPTED_AS_BEARER_AUDIENCE, entry,
                     JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED.formatted(entry));
+        }
+        for (String entry : BffConfigMapper.entriesAcceptingIdTokenAsBearerToken(config, endpoints)) {
+            LOGGER.warn(WARN.ID_TOKEN_ACCEPTED_AS_BEARER_TOKEN, entry,
+                    JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED.formatted(entry),
+                    endpoints.endpoints().size(), endpoints.endpoints().getFirst());
         }
     }
 

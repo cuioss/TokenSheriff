@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.token.SignatureVerifiedToken;
 import de.cuioss.sheriff.token.validation.exception.ClaimMappingException;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
+import de.cuioss.sheriff.token.validation.pipeline.validator.LogoutEventValidator;
 import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
@@ -101,7 +102,7 @@ public final class LogoutTokenValidator {
     /**
      * The member of the {@code events} claim that declares a JWT to be a logout token.
      */
-    public static final String BACKCHANNEL_LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout";
+    public static final String BACKCHANNEL_LOGOUT_EVENT = LogoutEventValidator.BACKCHANNEL_LOGOUT_EVENT;
 
     /**
      * The largest accepted freshness window, 100 years of 365.25 days. The bound keeps every instant the

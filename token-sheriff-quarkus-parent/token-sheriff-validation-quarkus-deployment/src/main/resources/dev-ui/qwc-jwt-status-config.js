@@ -196,6 +196,16 @@ export class QwcJwtStatusConfig extends LitElement {
       font-style: italic;
     }
 
+    .detail-value.null {
+      color: var(--lumo-secondary-text-color);
+      font-style: italic;
+    }
+
+    .detail-value.check-off {
+      color: var(--lumo-error-text-color);
+      font-weight: 600;
+    }
+
     .loader-status {
       display: flex;
       align-items: center;
@@ -345,6 +355,22 @@ export class QwcJwtStatusConfig extends LitElement {
     return { text: value.toString(), className: '' };
   }
 
+  /**
+   * Describes a switch of an issuer that takes a check out of force, so that a switched-off check
+   * stands out from one in force.
+   *
+   * @param {boolean|null|undefined} switchedOff whether the switch is set
+   * @param {string} offText the text of the switched-off check
+   * @param {string} inForceText the text of the check in force
+   * @returns {{text: string, className: string}} the text and the CSS class of the value
+   */
+  _formatSwitch(switchedOff, offText, inForceText) {
+    if (switchedOff === null || switchedOff === undefined) {
+      return { text: 'not set', className: 'null' };
+    }
+    return switchedOff ? { text: offText, className: 'check-off' } : { text: inForceText, className: '' };
+  }
+
   _renderStatusOverview() {
     const status = this._validationStatus;
     const isActive = status.status === 'ACTIVE';
@@ -415,6 +441,17 @@ export class QwcJwtStatusConfig extends LitElement {
                 <div class="issuers-grid">
                   ${jwks.issuers.map((issuer) => {
                     const configIssuer = configIssuers[issuer.name] || {};
+                    const sharedTokenAudience = this._formatSwitch(
+                      configIssuer.sharedTokenAudienceAllowed,
+                      'allowed',
+                      'not allowed'
+                    );
+                    const requiredClaims = this._formatValue(configIssuer.accessTokenRequiredClaims);
+                    const audienceRequired = this._formatSwitch(
+                      configIssuer.audienceValidationDisabled,
+                      'not required',
+                      'required'
+                    );
                     return html`
                       <div class="issuer-card" data-testid="status-config-issuer-card">
                         <div class="issuer-name">${issuer.name}</div>
@@ -464,6 +501,36 @@ export class QwcJwtStatusConfig extends LitElement {
                             <div class="detail-label">ID Token Audience</div>
                             <div class="detail-value ${this._formatValue(configIssuer.idTokenAudience).className}">
                               ${this._formatValue(configIssuer.idTokenAudience).text}
+                            </div>
+                          </div>
+
+                          <div class="detail-item">
+                            <div class="detail-label">Shared Token Audience</div>
+                            <div
+                              class="detail-value ${sharedTokenAudience.className}"
+                              data-testid="issuer-shared-token-audience"
+                            >
+                              ${sharedTokenAudience.text}
+                            </div>
+                          </div>
+
+                          <div class="detail-item">
+                            <div class="detail-label">Access Token Required Claims</div>
+                            <div
+                              class="detail-value ${requiredClaims.className}"
+                              data-testid="issuer-access-token-required-claims"
+                            >
+                              ${requiredClaims.text}
+                            </div>
+                          </div>
+
+                          <div class="detail-item">
+                            <div class="detail-label">Expected Audience</div>
+                            <div
+                              class="detail-value ${audienceRequired.className}"
+                              data-testid="issuer-audience-required"
+                            >
+                              ${audienceRequired.text}
                             </div>
                           </div>
 

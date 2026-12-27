@@ -45,9 +45,9 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 @DisplayName("Spelling of the typ header against createAccessToken and createIdToken")
 class TokenKindSpellingTest {
 
-    private static final String OTHER_TYP_REASON = "only logout+jwt, dpop+jwt and, for an ID token, at+jwt are refused"
-            + " as another kind; any other value passes, the type of a further kind of JWT included (limit named in"
-            + " row S5 of doc/validation/threat-model.adoc)";
+    private static final String OTHER_TYP_REASON = "only logout+jwt, dpop+jwt, secevent+jwt, token-introspection+jwt"
+            + " and, for an ID token, at+jwt are refused as another kind; any other value passes, the type of a"
+            + " further kind of JWT included (limit named in row S5 of doc/validation/threat-model.adoc)";
 
     private final List<TokenValidator> validators = new ArrayList<>();
 
@@ -68,6 +68,10 @@ class TokenKindSpellingTest {
             CREATE_ACCESS_TOKEN|dpop+jwt;v=1
             CREATE_ACCESS_TOKEN|application/logout+jwt ; v=1
             CREATE_ACCESS_TOKEN|application/ logout+jwt
+            CREATE_ACCESS_TOKEN|secevent+jwt
+            CREATE_ACCESS_TOKEN|Application/SecEvent+JWT
+            CREATE_ACCESS_TOKEN|token-introspection+jwt
+            CREATE_ACCESS_TOKEN|application/token-introspection+jwt;v=1
             CREATE_ID_TOKEN|application/logout+jwt
             CREATE_ID_TOKEN|Logout+JWT
             CREATE_ID_TOKEN|Application/Logout+Jwt
@@ -81,6 +85,10 @@ class TokenKindSpellingTest {
             CREATE_ID_TOKEN|logout+jwt;v=1
             CREATE_ID_TOKEN|application/at+jwt ; v=1
             CREATE_ID_TOKEN|application/ dpop+jwt
+            CREATE_ID_TOKEN|application/secevent+jwt
+            CREATE_ID_TOKEN| SECEVENT+JWT\s
+            CREATE_ID_TOKEN|Token-Introspection+JWT
+            CREATE_ID_TOKEN|application/token-introspection+jwt
             """)
     @DisplayName("The long form (RFC 7515 section 4.1.9), another case, blanks and a parameter name the same foreign kind")
     void shouldRefuseForeignKindInEverySpelling(Entry entry, String typ) {
@@ -100,14 +108,16 @@ class TokenKindSpellingTest {
             CREATE_ACCESS_TOKEN|logout+jwt+x
             CREATE_ACCESS_TOKEN|logout +jwt
             CREATE_ACCESS_TOKEN|application/application/dpop+jwt
-            CREATE_ACCESS_TOKEN|secevent+jwt
+            CREATE_ACCESS_TOKEN|secevent
+            CREATE_ACCESS_TOKEN|entity-statement+jwt
             CREATE_ID_TOKEN|jwt
             CREATE_ID_TOKEN|application/jwt
             CREATE_ID_TOKEN|text/at+jwt
             CREATE_ID_TOKEN|at
             CREATE_ID_TOKEN|xat+jwt
             CREATE_ID_TOKEN|application/application/logout+jwt
-            CREATE_ID_TOKEN|token-introspection+jwt
+            CREATE_ID_TOKEN|text/token-introspection+jwt
+            CREATE_ID_TOKEN|oauth-authz-req+jwt
             """)
     @DisplayName("A typ that names none of the foreign kinds is accepted")
     void shouldAcceptOtherTyp(Entry entry, String typ) {
@@ -166,7 +176,6 @@ class TokenKindSpellingTest {
             at+jwt|application/at+jwt; v=1
             at+jwt| at+jwt\s
             at+jwt|application/ at+jwt
-            at+jwt;v=1|at+jwt
             """)
     @DisplayName("An access token of another type is refused; a parameter or a blank makes it another type (RFC 9068 section 4)")
     void shouldRefuseOtherTypeThanExpected(String expectedTokenType, String typ) {

@@ -66,8 +66,10 @@ import io.quarkus.devjsonrpc.spi.JsonRPCProvidersBuildItem;
 import io.quarkus.devui.spi.page.CardPageBuildItem;
 import io.quarkus.devui.spi.page.Page;
 import io.quarkus.resteasy.common.spi.ResteasyJaxrsProviderBuildItem;
+import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.Vetoed;
 import jakarta.enterprise.inject.spi.DeploymentException;
+import jakarta.interceptor.Interceptor;
 import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.jboss.jandex.AnnotationInstance;
 import org.jboss.jandex.AnnotationTarget;
@@ -79,10 +81,15 @@ import org.jboss.jandex.IndexView;
 import org.jboss.jandex.MethodInfo;
 import org.jboss.jandex.MethodParameterInfo;
 
+import java.lang.invoke.MethodType;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -132,6 +139,14 @@ public class TokenSheriffProcessor {
     private static final DotName BEARER_TOKEN_RESULT = DotName.createSimple(BearerTokenResult.class.getName());
 
     private static final DotName VETOED = DotName.createSimple(Vetoed.class.getName());
+
+    private static final DotName INTERCEPTOR = DotName.createSimple(Interceptor.class.getName());
+
+    private static final DotName PRODUCES = DotName.createSimple(Produces.class.getName());
+
+    private static final DotName OBJECT = DotName.createSimple(Object.class.getName());
+
+    private static final String BEARER_AUTH_ON = "@BearerAuth on ";
 
     private static final String PACKAGE_INFO = ".package-info";
 
@@ -475,6 +490,219 @@ public class TokenSheriffProcessor {
     }
 
     /**
+     * Hands the places that take a bearer token without requiring a scope of it to the extensions that ask
+     * for them ({@link BearerEndpointsWithoutScopeBuildItem}). The step scans the index
+     * {@link #validateAnnotationScopes} scans, and runs only in a build in which a step consumes the item.
+     *
+     * @param beanArchiveIndex the bean-archive Jandex index, generated beans included
+     * @param combinedIndex    the combined Jandex index of the indexed application archives
+     * @return the places without a required scope
+     */
+    @BuildStep
+    public BearerEndpointsWithoutScopeBuildItem bearerEndpointsWithoutScope(BeanArchiveIndexBuildItem beanArchiveIndex,
+            CombinedIndexBuildItem combinedIndex) {
+        return new BearerEndpointsWithoutScopeBuildItem(findBearerEndpointsWithoutScope(
+                scannedIndex(beanArchiveIndex.getIndex(), combinedIndex.getIndex())));
+    }
+
+    /**
+     * Lists the places in the index that take a bearer token and require no scope of it.
+     * <ul>
+     *   <li>A method-level {@code @BearerAuth} without scopes, once per bean class that runs the method and has
+     *       no class-level {@code @BearerAuth} with scopes: the interceptor enforces the union of the two
+     *       ({@link #findScopeViolations} reads the bean classes the same way). A method no bean class in the
+     *       index runs is listed on its own.</li>
+     *   <li>A class-level {@code @BearerAuth} without scopes on a bean class, when the class has a method the
+     *       interceptor is bound to that adds none: a method that is not static and not private, declared by
+     *       the class, inherited from a class in the index or the default method of an interface, one in the
+     *       index or one in a {@code java.} package. A class with a superclass or another interface that is not
+     *       in the index is listed with the name of that type, because the methods it inherits cannot be read.</li>
+     *   <li>A {@code @BearerToken} without scopes on a field or a parameter, which is an injection point. One
+     *       on a method or on a field that declares {@code @Produces} is the qualifier of a producer, as on the
+     *       producer of this extension, and no place a token is taken at.</li>
+     * </ul>
+     * An interceptor declares {@code @BearerAuth} as its binding and is no such place. A place is listed rather
+     * too often than too seldom: the scan does not know which beans ArC removes, and it reads an interface
+     * default method that declares the annotation without the class-level annotation of the bean class that
+     * implements it. A bearer token that is taken without the two annotations is not seen: through an injected
+     * {@code JsonWebToken} or {@code Principal}, which the producer of this extension validates without a
+     * required scope, through a lookup with a {@code BearerToken} literal, or through
+     * {@code BearerTokenProducer} or a {@code TokenValidator} called directly.
+     *
+     * @param index the index to scan
+     * @return one description per place, sorted and each once; empty when every place requires a scope
+     */
+    static List<String> findBearerEndpointsWithoutScope(IndexView index) {
+        Set<String> endpoints = new TreeSet<>();
+        for (AnnotationInstance bearerAuth : index.getAnnotations(BEARER_AUTH)) {
+            if (!requiredScopes(bearerAuth).isEmpty()) {
+                continue;
+            }
+            AnnotationTarget target = bearerAuth.target();
+            if (target.kind() == AnnotationTarget.Kind.METHOD) {
+                collectMethodWithoutScope(index, target.asMethod(), endpoints);
+            } else if (target.kind() == AnnotationTarget.Kind.CLASS) {
+                collectClassWithoutScope(index, target.asClass(), endpoints);
+            }
+        }
+        for (AnnotationInstance bearerToken : index.getAnnotations(BEARER_TOKEN)) {
+            if (requiredScopes(bearerToken).isEmpty() && isInjectionPoint(bearerToken.target())) {
+                endpoints.add("@BearerToken on " + describe(bearerToken.target()));
+            }
+        }
+        return new ArrayList<>(endpoints);
+    }
+
+    /** A method-level annotation without scopes: listed for every bean class that adds none of its own. */
+    private static void collectMethodWithoutScope(IndexView index, MethodInfo method, Set<String> endpoints) {
+        List<ClassInfo> beanClasses = beanClassesRunning(index, method);
+        if (beanClasses.isEmpty()) {
+            endpoints.add(BEARER_AUTH_ON + describe(method));
+        }
+        for (ClassInfo beanClass : beanClasses) {
+            if (!classLevelScopes(beanClass).isEmpty()) {
+                continue;
+            }
+            String inBeanClass = beanClass.name().equals(method.declaringClass().name())
+                    ? ""
+                    : " in bean class " + beanClass.name();
+            endpoints.add(BEARER_AUTH_ON + describe(method) + inBeanClass);
+        }
+    }
+
+    /**
+     * A class-level annotation without scopes: listed with the first method, by name, the interceptor is bound
+     * to that adds no scope of its own.
+     */
+    private static void collectClassWithoutScope(IndexView index, ClassInfo annotated, Set<String> endpoints) {
+        if (annotated.declaredAnnotation(INTERCEPTOR) != null || !isBeanClassCandidate(index, annotated)) {
+            return;
+        }
+        placeWithoutScope(index, annotated)
+                .ifPresent(place -> endpoints.add(BEARER_AUTH_ON + describe(annotated) + place));
+    }
+
+    /**
+     * Reads the methods a class-level binding of the bean class applies to: those of the class and of its
+     * superclasses, then the default methods of every interface they implement. A method of a class hides the
+     * default method it overrides. Among interfaces nothing hides: a default method without a scope is taken
+     * as the one that runs, also when another interface declares it with one.
+     *
+     * @return what to add to the description of the class: the first method, by name, that adds no scope of its
+     *         own, or the supertype that is in no index, so that its methods cannot be read; empty when every
+     *         method adds a scope
+     */
+    private static Optional<String> placeWithoutScope(IndexView index, ClassInfo beanClass) {
+        Set<String> methodsWithoutScope = new TreeSet<>();
+        Set<String> classMethods = new HashSet<>();
+        Deque<DotName> interfaces = new ArrayDeque<>();
+        DotName className = beanClass.name();
+        while (className != null && !OBJECT.equals(className)) {
+            ClassInfo current = index.getClassByName(className);
+            if (current == null) {
+                return Optional.of(notInIndex(className));
+            }
+            for (MethodInfo method : current.methods()) {
+                if (isIntercepted(method) && classMethods.add(method.name() + method.descriptor())
+                        && methodLevelScopes(method).isEmpty()) {
+                    methodsWithoutScope.add(method.name());
+                }
+            }
+            interfaces.addAll(current.interfaceNames());
+            className = current.superName();
+        }
+        Set<DotName> visited = new HashSet<>();
+        while (!interfaces.isEmpty()) {
+            DotName interfaceName = interfaces.poll();
+            if (visited.add(interfaceName)
+                    && !readInterface(index, interfaceName, interfaces, classMethods, methodsWithoutScope)) {
+                return Optional.of(notInIndex(interfaceName));
+            }
+        }
+        return methodsWithoutScope.stream().findFirst().map(method -> ", as at method " + method);
+    }
+
+    private static String notInIndex(DotName supertype) {
+        return ", whose supertype " + supertype + " is not in the index";
+    }
+
+    /**
+     * Adds the default methods of one interface that no class overrides and that add no scope, and queues the
+     * interfaces it extends.
+     *
+     * @return {@code false} when the interface cannot be read
+     */
+    private static boolean readInterface(IndexView index, DotName interfaceName, Deque<DotName> interfaces,
+            Set<String> classMethods, Set<String> methodsWithoutScope) {
+        ClassInfo indexed = index.getClassByName(interfaceName);
+        if (indexed == null) {
+            return readPlatformInterface(interfaceName, classMethods, methodsWithoutScope);
+        }
+        for (MethodInfo method : indexed.methods()) {
+            if (isIntercepted(method) && !Modifier.isAbstract(method.flags())
+                    && !classMethods.contains(method.name() + method.descriptor())
+                    && methodLevelScopes(method).isEmpty()) {
+                methodsWithoutScope.add(method.name());
+            }
+        }
+        interfaces.addAll(indexed.interfaceNames());
+        return true;
+    }
+
+    /**
+     * Reads an interface of the Java platform, such as {@code Serializable} or {@code Iterable}, which is in no
+     * index of the application. It declares no annotation of this extension, so each of its default methods,
+     * those of the interfaces it extends included, adds no scope.
+     *
+     * @return {@code false} when the interface is none of the platform
+     */
+    private static boolean readPlatformInterface(DotName interfaceName, Set<String> classMethods,
+            Set<String> methodsWithoutScope) {
+        if (!interfaceName.toString().startsWith("java.")) {
+            return false;
+        }
+        try {
+            Class<?> platformType = Class.forName(interfaceName.toString(), false,
+                    ClassLoader.getPlatformClassLoader());
+            for (Method method : platformType.getMethods()) {
+                String signature = method.getName() + MethodType
+                        .methodType(method.getReturnType(), method.getParameterTypes()).toMethodDescriptorString();
+                if (method.isDefault() && !classMethods.contains(signature)) {
+                    methodsWithoutScope.add(method.getName());
+                }
+            }
+            return true;
+        } catch (ClassNotFoundException _) {
+            return false;
+        }
+    }
+
+    /** The methods a class-level interceptor binding applies to: neither static nor private, no constructor. */
+    private static boolean isIntercepted(MethodInfo method) {
+        return !method.isConstructor() && !method.isStaticInitializer() && !method.isSynthetic()
+                && !Modifier.isStatic(method.flags()) && !Modifier.isPrivate(method.flags());
+    }
+
+    private static Set<String> methodLevelScopes(MethodInfo method) {
+        AnnotationInstance methodLevel = method.declaredAnnotation(BEARER_AUTH);
+        return methodLevel == null ? Set.of() : requiredScopes(methodLevel);
+    }
+
+    private static Set<String> classLevelScopes(ClassInfo beanClass) {
+        AnnotationInstance classLevel = beanClass.declaredAnnotation(BEARER_AUTH);
+        return classLevel == null ? Set.of() : requiredScopes(classLevel);
+    }
+
+    /** A qualifier on a field or a parameter asks for a bean; one on a producer declares it. */
+    private static boolean isInjectionPoint(AnnotationTarget target) {
+        return switch (target.kind()) {
+            case FIELD -> target.asField().declaredAnnotation(PRODUCES) == null;
+            case METHOD_PARAMETER -> true;
+            default -> false;
+        };
+    }
+
+    /**
      * Checks a method-level {@code @BearerAuth} once per bean class that runs the method, merged with that bean
      * class's own class-level {@code @BearerAuth} as {@code BearerTokenInterceptor} merges them.
      * <p>
@@ -498,7 +726,7 @@ public class TokenSheriffProcessor {
             }
             Set<String> union = new TreeSet<>(methodScopes);
             union.addAll(classScopes);
-            refusal(union).ifPresent(reason -> violations.add("@BearerAuth on " + describe(method)
+            refusal(union).ifPresent(reason -> violations.add(BEARER_AUTH_ON + describe(method)
                     + " together with the class-level @BearerAuth of bean class " + beanClass.name()
                     + " requires scopes that an insufficient_scope challenge cannot carry: " + reason));
         }

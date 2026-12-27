@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -189,6 +190,43 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
         assertEquals("https://api.per-kind.example.com", detail.get("accessTokenAudience"));
         assertEquals("per-kind-client", detail.get("idTokenAudience"));
         assertNull(detail.get("audience"), "expectedAudience is not set");
+    }
+
+    @Test
+    @DisplayName("getConfiguration exposes the settings that decide on the kind of a token")
+    void configurationExposesSettingsThatDecideOnKind() {
+        IssuerConfig inForce = IssuerConfig.builder()
+                .issuerIdentifier("https://checks-in-force.example.com")
+                .jwksContent(InMemoryJWKSFactory.createDefaultJwks())
+                .expectedAudience("https://api.example.com")
+                .build();
+        IssuerConfig relaxed = IssuerConfig.builder()
+                .issuerIdentifier("https://checks-relaxed.example.com")
+                .jwksContent(InMemoryJWKSFactory.createDefaultJwks())
+                .sharedTokenAudienceAllowed(true)
+                .accessTokenRequiredClaims(Set.of("scope"))
+                .audienceValidationDisabled(true)
+                .build();
+        var kindService = new TokenSheriffDevUIRuntimeService(new ObservedValidatorResolver(
+                ObservedValidatorResolver.Outcome.PROPERTY_CONFIGURED, tokenValidator,
+                List.of(inForce, relaxed), ParserConfig.builder().build()));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> issuers = (Map<String, Object>) kindService.getConfiguration().get("issuers");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> inForceDetail = (Map<String, Object>) issuers.get(inForce.getIssuerIdentifier());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> relaxedDetail = (Map<String, Object>) issuers.get(relaxed.getIssuerIdentifier());
+
+        assertAll(
+                () -> assertEquals(false, inForceDetail.get("sharedTokenAudienceAllowed")),
+                () -> assertTrue(inForceDetail.containsKey("accessTokenRequiredClaims"),
+                        "the key is present, so that the Dev UI shows the setting as not set"),
+                () -> assertNull(inForceDetail.get("accessTokenRequiredClaims"), "no claim is required"),
+                () -> assertEquals(false, inForceDetail.get("audienceValidationDisabled")),
+                () -> assertEquals(true, relaxedDetail.get("sharedTokenAudienceAllowed")),
+                () -> assertEquals("scope", relaxedDetail.get("accessTokenRequiredClaims")),
+                () -> assertEquals(true, relaxedDetail.get("audienceValidationDisabled")));
     }
 
     @Test

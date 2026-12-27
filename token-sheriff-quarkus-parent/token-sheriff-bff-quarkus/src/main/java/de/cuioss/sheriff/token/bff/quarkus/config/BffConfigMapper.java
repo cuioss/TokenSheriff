@@ -206,6 +206,30 @@ public class BffConfigMapper {
         return LoginIssuerAudience.entriesAcceptingClientId(config, requireClient(config));
     }
 
+    /**
+     * Names the issuer entries of the login whose bearer endpoints take the ID token of a login as well
+     * ({@code BFF-12}); the extension warns of each when the application starts.
+     * <p>
+     * Such an entry names no audience of access tokens, no {@code access-token-required-claims} beyond the
+     * claims every ID token carries and no {@code expected-token-type} other than {@code JWT}, and the
+     * application has a place that takes a bearer token without a required scope.
+     *
+     * @param config    the application's configuration
+     * @param endpoints the places that take a bearer token without a required scope, as the build found them
+     * @return the names of the entries of {@code sheriff.token.issuers} that separate the kinds of token by
+     *         nothing and set {@code shared-token-audience-allowed=true}; empty when the extension is not
+     *         switched on, when there is no such place, and when every entry separates the kinds
+     * @throws IllegalStateException if such an entry does not set the switch, naming the entry, one of the
+     *                               places and the ways out, and as {@link #validate} documents
+     */
+    public static List<String> entriesAcceptingIdTokenAsBearerToken(Config config,
+            BearerEndpointsWithoutScope endpoints) {
+        if (!isEnabled(config) || endpoints.endpoints().isEmpty()) {
+            return List.of();
+        }
+        return BearerTokenKindSeparation.entriesAcceptingIdTokens(config, requireClient(config), endpoints.endpoints());
+    }
+
     private static void refuseUnknownKeys(Config config) {
         Set<String> unknown = new TreeSet<>();
         for (String name : config.getPropertyNames()) {

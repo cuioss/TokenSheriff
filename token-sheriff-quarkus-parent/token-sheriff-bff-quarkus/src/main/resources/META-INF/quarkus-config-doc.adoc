@@ -12,13 +12,16 @@ How the keys are used is shown in the
 xref:../../../../../../doc/bff/integrator-guide.adoc[BFF Integrator's Guide].
 
 The extension reads its keys through MicroProfile Config, as the client extension does, and checks them
-when the application starts. Four mistakes fail the start, each naming the key:
+when the application starts. Five mistakes fail the start, each naming the key or the issuer entry:
 
 * a key under `sheriff.bff.` that this reference does not list;
 * a key of a feature that is not switched on, and any key while `sheriff.bff.enabled` is not `true`;
 * a value outside its range or of the wrong type;
 * the client id of `sheriff.client.client-id` in the audiences the issuer of the login expects of access tokens
-  (xref:#_minimal_configuration[below]).
+  (xref:#_minimal_configuration[below]);
+* an issuer entry of the login that cannot tell an access token from the ID token of a login, in an application that
+  takes a bearer token without a required scope, unless the entry accepts that with
+  `shared-token-audience-allowed=true` (xref:#_minimal_configuration[below]).
 
 A duration is an ISO-8601 value such as `PT5M`. A list is comma-separated, or written element by element
 with an index (`sheriff.bff.csrf.trusted-origins[0]`).
@@ -56,8 +59,8 @@ fails. `expected-client-id` refuses a token without `azp`: leave it out when the
 tokens. The audience of the ID token is checked against `sheriff.client.client-id` in any case.
 
 An application that also accepts bearer tokens sets `expected-audience` to the audience of its API alone. The extension
-changes one default for it, and refuses one configuration. Both concern the entries whose `issuer-identifier` is
-`sheriff.client.issuer`, the refusal the enabled ones only:
+changes one default for it, and refuses two configurations. All three concern the entries whose `issuer-identifier` is
+`sheriff.client.issuer`, the refusals the enabled ones only:
 
 [cols="2,3", options="header"]
 |===
@@ -72,8 +75,18 @@ here.
 |`expected-access-token-audience`, else `expected-audience`
 |Must not hold `sheriff.client.client-id`, or the start fails: the ID token of a login would pass as a bearer token.
 
+|`expected-access-token-audience`, `expected-audience`, `access-token-required-claims`, `expected-token-type`
+|One of them must separate an access token from the ID token of a login, or the start fails, when a `@BearerAuth`
+method or class or an injected `@BearerToken` requires no scope: an audience for access tokens, a required claim other
+than `iss`, `sub`, `aud`, `exp` and `iat`, or a token type other than `JWT` (`application/jwt` is the same type). The
+message names the entry and one such place. An application without such a place starts with none of them, as one that only logs users in does. An injected
+`JsonWebToken` or `Principal` is no such place for this check, although it takes a bearer token without a scope.
+
 |`shared-token-audience-allowed`
-|With `true` the client id is accepted there. Every start with a list that holds it then logs `TokenSheriffBff-112`.
+|With `true` the client id is accepted there, and so is an entry that separates the kinds by nothing. Every start
+with a list that holds the client id then logs `TokenSheriffBff-112`. Every start with such an entry logs
+`TokenSheriffBff-113`, when the application has a `@BearerAuth` or `@BearerToken` without a required scope: without
+such a place the entry is not checked, and nothing is logged, also when the application injects a `JsonWebToken`.
 |===
 
 What the identity provider has to issue, and when an endpoint still has to require a scope, is in the
