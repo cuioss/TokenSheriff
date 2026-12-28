@@ -154,8 +154,7 @@ class ProviderAnswerHandlingTest {
     @DisplayName("Should not quote the error answer of the token endpoint it cannot read")
     void shouldNotQuoteTheTokenErrorAnswer(URIBuilder uriBuilder) {
         String marker = marker();
-        // The member walk of the client passes this body; the parser refuses the number where a string is due.
-        moduleDispatcher.answer(400, "{\"error\":5,\"" + marker + "\":1}");
+        moduleDispatcher.answer(400, mistypedBody("error", marker));
         var client = new TokenEndpointClient(config(uriBuilder));
         String endpoint = endpoint(uriBuilder, "token");
         Map<String, String> form = Map.of("grant_type", "refresh_token");
@@ -175,7 +174,7 @@ class ProviderAnswerHandlingTest {
     @DisplayName("Should not quote a pushed authorization answer it cannot read")
     void shouldNotQuoteThePushedAuthorizationAnswer(URIBuilder uriBuilder) {
         String marker = marker();
-        moduleDispatcher.answer(201, brokenBody("request_uri", marker));
+        moduleDispatcher.answer(201, mistypedBody("request_uri", marker));
         var client = new ParClient(config(uriBuilder));
         String endpoint = endpoint(uriBuilder, "par");
         Map<String, String> parameters = Map.of("state", Generators.letterStrings(8, 16).next());
@@ -190,7 +189,7 @@ class ProviderAnswerHandlingTest {
     @DisplayName("Should not quote a userinfo answer it cannot read")
     void shouldNotQuoteTheUserInfoAnswer(URIBuilder uriBuilder) {
         String marker = marker();
-        moduleDispatcher.answer(200, brokenBody("sub", marker));
+        moduleDispatcher.answer(200, mistypedBody("name", marker));
         var client = new UserInfoClient(config(uriBuilder));
         String endpoint = endpoint(uriBuilder, "userinfo");
         String accessToken = Generators.letterStrings(20, 40).next();
@@ -203,7 +202,7 @@ class ProviderAnswerHandlingTest {
     @DisplayName("Should not quote a discovery document it cannot read")
     void shouldNotQuoteTheDiscoveryDocument(URIBuilder uriBuilder) {
         String marker = marker();
-        moduleDispatcher.answer(200, brokenBody("issuer", marker));
+        moduleDispatcher.answer(200, mistypedBody("issuer", marker));
         var resolver = new DiscoveryResolver(config(uriBuilder));
 
         assertNotQuoted(marker, () -> assertThrows(TransportException.class, resolver::resolve));
@@ -259,9 +258,13 @@ class ProviderAnswerHandlingTest {
         LogAsserts.assertNoLogMessagePresent(TestLogLevel.DEBUG, marker);
     }
 
-    /** A body that is broken right after the member that holds the marker, where a parser quotes it. */
-    private static String brokenBody(String member, String marker) {
-        return "{\"" + member + "\":\"" + marker + "\" !}";
+    /**
+     * Well-formed JSON the parser refuses: a number where the member takes a string, with the marker right
+     * behind it, where the parser's message quotes the text. A body that is not well-formed never reaches
+     * the parser.
+     */
+    private static String mistypedBody(String member, String marker) {
+        return "{\"" + member + "\":5,\"" + marker + "\":1}";
     }
 
     private static String tokenBody(String accessToken) {

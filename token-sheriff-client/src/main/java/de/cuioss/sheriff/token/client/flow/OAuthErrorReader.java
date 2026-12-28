@@ -163,6 +163,7 @@ final class OAuthErrorReader {
             return null;
         }
         try {
+            limits.requireWellFormed(bytes);
             Optional<String> duplicateMember = duplicateTopLevelMember(bytes);
             if (duplicateMember.isPresent()) {
                 // The member name is AS-controlled, so sanitize it (CWE-117) before it reaches the log.

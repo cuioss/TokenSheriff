@@ -226,6 +226,7 @@ public class DiscoveryResolver {
                     issuer, "discovery document " + limits.tooDeep()));
         }
         try {
+            limits.requireWellFormed(bytes);
             ProviderMetadata metadata = dslJson.deserialize(ProviderMetadata.class, bytes, bytes.length);
             if (metadata == null) {
                 throw new TransportException(ClientLogMessages.ERROR.DISCOVERY_FAILED.format(

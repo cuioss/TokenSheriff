@@ -429,6 +429,7 @@ public class TokenEndpointClient {
                     + limits.tooDeep());
         }
         try {
+            limits.requireWellFormed(payload);
             if (errorReader.deserialize(AccessTokenConfirmation.JsonObjectProbe.class, payload) == null) {
                 LOGGER.debug("Access token payload is JSON null; skipping the cnf.jkt comparison");
                 return Optional.empty();
@@ -646,6 +647,7 @@ public class TokenEndpointClient {
             throw new RedeemedResponseException("Token endpoint response " + limits.tooDeep());
         }
         try {
+            limits.requireWellFormed(bytes);
             Optional<String> duplicateMember = errorReader.duplicateTopLevelMember(bytes);
             if (duplicateMember.isPresent()) {
                 // A repeated member leaves the effective value to the parser's last-wins or first-wins

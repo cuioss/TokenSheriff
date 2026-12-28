@@ -194,6 +194,7 @@ public class ParClient {
             throw new TransportException("PAR endpoint response " + limits.tooDeep());
         }
         try {
+            limits.requireWellFormed(bytes);
             ParResponse parResponse = dslJson.deserialize(ParResponse.class, bytes, bytes.length);
             if (parResponse == null || parResponse.requestUri == null || parResponse.requestUri.isBlank()) {
                 throw new TransportException("PAR endpoint response is missing the request_uri");

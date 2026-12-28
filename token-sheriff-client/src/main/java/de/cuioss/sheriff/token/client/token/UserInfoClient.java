@@ -263,6 +263,7 @@ public class UserInfoClient {
             throw new TransportException("userinfo endpoint response " + limits.tooDeep());
         }
         try {
+            limits.requireWellFormed(bytes);
             UserInfoResponse userInfo = dslJson.deserialize(UserInfoResponse.class, bytes, bytes.length);
             if (userInfo == null || userInfo.sub == null || userInfo.sub.isBlank()) {
                 throw new TransportException("userinfo endpoint response is missing the 'sub' claim");

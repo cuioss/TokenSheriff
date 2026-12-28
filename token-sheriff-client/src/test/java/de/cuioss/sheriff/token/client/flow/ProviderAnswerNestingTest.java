@@ -29,36 +29,35 @@ import de.cuioss.test.mockwebserver.URIBuilder;
 import lombok.Getter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.stream.Stream;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The bound on the nesting of an answer ({@code CLIENT-41}): the JSON parser descends once per level,
- * so a text nested deep enough ends in a {@link StackOverflowError}. The scan before the parser refuses
- * such a text on every path that reads an answer, also one that hides its brackets behind a quote the
- * parser does not read as the start of a string.
+ * The check in front of the JSON parser ({@code CLIENT-41}). The parser descends once per level, so a text
+ * nested deep enough ends in a {@link StackOverflowError}; and it is lenient, so on a text that is not
+ * well-formed it descends into brackets a count of the levels takes for the content of a string. Every
+ * path that reads an answer therefore refuses a text nested too deep and a text that is not well-formed
+ * JSON (RFC 8259) before the parser reads it.
  */
 @EnableGeneratorController
 @EnableMockWebServer
-@DisplayName("The client refuses an answer nested too deep before the parser reads it")
+@DisplayName("The client refuses an answer nested too deep or not well-formed before the parser reads it")
 class ProviderAnswerNestingTest {
 
     private static final int LIMIT = 10;
-    private static final String REFUSAL = "deeper than " + LIMIT + " levels";
-
-    /**
-     * A quote after a digit is no string start for the parser, which reads on and descends into every
-     * bracket behind it.
-     */
-    private static final String HIDDEN_NESTING = "{\"a\":[1\"," + "[".repeat(30_000);
+    private static final String TOO_DEEP = "deeper than " + LIMIT + " levels";
+    private static final String NOT_JSON = "not valid JSON";
+    private static final String BRACKETS = "[".repeat(30_000);
 
     @Getter
     private final ProviderAnswerHandlingTest.AnswerDispatcher moduleDispatcher =
@@ -69,37 +68,80 @@ class ProviderAnswerNestingTest {
         moduleDispatcher.reset();
     }
 
-    static Stream<Arguments> texts() {
+    static Stream<Arguments> wellFormedTexts() {
         return Stream.of(
                 Arguments.of("as deep as the limit", "[".repeat(LIMIT) + "]".repeat(LIMIT), false),
                 Arguments.of("one level deeper", "[".repeat(LIMIT + 1) + "]".repeat(LIMIT + 1), true),
                 Arguments.of("objects and arrays mixed", "{\"a\":[".repeat(6) + "1" + "]}".repeat(6), true),
-                Arguments.of("levels closed before the next open",
-                        "[" + "[[[[[1]]]]],".repeat(50) + "1]", false),
+                Arguments.of("levels closed before the next open", "[" + "[[[[[1]]]]],".repeat(50) + "1]", false),
                 Arguments.of("brackets inside a string", "{\"a\":\"" + "[".repeat(50) + "\"}", false),
-                Arguments.of("an escaped quote inside a string",
-                        "{\"a\":\"\\\"" + "[".repeat(50) + "\"}", false),
+                Arguments.of("an escaped quote inside a string", "{\"a\":\"\\\"" + "[".repeat(50) + "\"}", false),
                 Arguments.of("an escaped backslash that ends a string",
-                        "{\"a\":\"\\\\\",\"b\":" + "[".repeat(LIMIT + 1) + "}", true),
-                Arguments.of("a string that never ends", "{\"a\":\"" + "[".repeat(50), false),
-                Arguments.of("a quote after a digit", "{\"a\":1\"}", true),
-                Arguments.of("nesting behind a quote after a digit", HIDDEN_NESTING, true),
-                Arguments.of("a quote after a closed string", "{\"a\":\"b\"\"" + "[".repeat(50) + "\"}", true));
+                        "{\"a\":\"\\\\\",\"b\":" + "[".repeat(LIMIT) + "1" + "]".repeat(LIMIT) + "}", true),
+                Arguments.of("every kind of value, with whitespace and a two-byte character",
+                        " {\"a\" : [ 1 , true , false , null , -1.5e+3 , \"\\u00e9\u00e9\" ] ,\n\"b\" : {} } ", false),
+                Arguments.of("a number alone", "1", false));
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("texts")
-    @DisplayName("Should count the levels a parser would descend into")
-    void shouldCountTheLevels(String name, String text, boolean refused) {
+    @MethodSource("wellFormedTexts")
+    @DisplayName("Should count the levels of a well-formed text")
+    void shouldCountTheLevels(String name, String text, boolean tooDeep) {
         ProviderAnswerLimits limits = ProviderAnswerLimits.ofDiscovery();
+        byte[] json = text.getBytes(StandardCharsets.UTF_8);
 
-        assertEquals(refused, limits.nestsTooDeep(text.getBytes(StandardCharsets.UTF_8)), name);
+        assertAll(name,
+                () -> assertEquals(tooDeep, limits.nestsTooDeep(json)),
+                () -> assertDoesNotThrow(() -> limits.requireWellFormed(json)));
     }
 
-    @Test
-    @DisplayName("Should refuse a token answer with hidden nesting")
-    void shouldRefuseTheTokenAnswer(URIBuilder uriBuilder) {
-        moduleDispatcher.answer(200, HIDDEN_NESTING);
+    /** Texts the lenient parser reads on from, each with a way to hide brackets from a count of the levels. */
+    static Stream<Arguments> malformedTexts() {
+        return Stream.of(
+                Arguments.of("a quote after a digit", bytes("{\"a\":[1\"," + BRACKETS)),
+                Arguments.of("a colon after a digit", bytes("{\"x\":1:\",\"y,\":" + BRACKETS)),
+                Arguments.of("a colon where a value is due", bytes("{\"x\":[:\"],\"y,\":" + BRACKETS)),
+                Arguments.of("a two-byte character cut short",
+                        latin1("{\"access_token\":\"\u00C3\",\",\"k,\":" + BRACKETS)),
+                Arguments.of("a four-byte character cut short",
+                        latin1("{\"access_token\":\"\u00F0a\",\",\"k,\":" + BRACKETS)),
+                Arguments.of("a quote after a closed string", bytes("{\"a\":\"b\"\"" + BRACKETS + "\"}")),
+                Arguments.of("a string that never ends", bytes("{\"a\":\"" + "[".repeat(50))),
+                Arguments.of("a control character in a string", bytes("[\"\u0001\"]")),
+                Arguments.of("an escape JSON does not have", bytes("[\"\\x\"]")),
+                Arguments.of("a comma before the end", bytes("{\"a\":1,}")),
+                Arguments.of("two values without a comma", bytes("[1 2]")),
+                Arguments.of("a name without quotes", bytes("{a:1}")),
+                Arguments.of("text behind the value", bytes("{\"a\":1}x")),
+                Arguments.of("a closing bracket of the other kind", bytes("[1}")),
+                Arguments.of("a word cut short", bytes("[tru]")),
+                Arguments.of("whitespace JSON does not have", latin1("{\"a\":\u00A0\"b\"}")),
+                Arguments.of("nothing", bytes("")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("malformedTexts")
+    @DisplayName("Should refuse a text that is not well-formed JSON (RFC 8259)")
+    void shouldRefuseAMalformedText(String name, byte[] json) {
+        ProviderAnswerLimits limits = ProviderAnswerLimits.ofDiscovery();
+
+        IOException refused = assertThrows(IOException.class, () -> limits.requireWellFormed(json), name);
+
+        assertEquals("not well-formed JSON", refused.getMessage(), "a fixed text, nothing of the answer");
+    }
+
+    /** One body the count refuses and one that hides its brackets from a count, with the text of the refusal. */
+    static Stream<Arguments> hostileBodies() {
+        return Stream.of(
+                Arguments.of("{\"a\":" + "[".repeat(LIMIT) + "1" + "]".repeat(LIMIT) + "}", TOO_DEEP),
+                Arguments.of("{\"x\":1:\",\"y,\":" + BRACKETS, NOT_JSON));
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("hostileBodies")
+    @DisplayName("Should refuse a hostile token answer")
+    void shouldRefuseTheTokenAnswer(String body, String refusal, URIBuilder uriBuilder) {
+        moduleDispatcher.answer(200, body);
         var client = new TokenEndpointClient(config(uriBuilder));
         String endpoint = endpoint(uriBuilder, "token");
         Map<String, String> form = Map.of("grant_type", "refresh_token");
@@ -108,13 +150,14 @@ class ProviderAnswerNestingTest {
         RedeemedResponseException refused = assertThrows(RedeemedResponseException.class,
                 () -> client.requestToken(endpoint, form, headers));
 
-        assertTrue(refused.getMessage().contains(REFUSAL), refused.getMessage());
+        assertTrue(refused.getMessage().contains(refusal), refused.getMessage());
     }
 
-    @Test
-    @DisplayName("Should report the status of a token error answer with hidden nesting, without reading it")
-    void shouldNotReadTheTokenErrorAnswer(URIBuilder uriBuilder) {
-        moduleDispatcher.answer(400, HIDDEN_NESTING);
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("hostileBodies")
+    @DisplayName("Should report the status of a hostile token error answer, without reading it")
+    void shouldNotReadTheTokenErrorAnswer(String body, String refusal, URIBuilder uriBuilder) {
+        moduleDispatcher.answer(400, body);
         var client = new TokenEndpointClient(config(uriBuilder));
         String endpoint = endpoint(uriBuilder, "token");
         Map<String, String> form = Map.of("grant_type", "refresh_token");
@@ -123,13 +166,14 @@ class ProviderAnswerNestingTest {
         TransportException refused = assertThrows(TransportException.class,
                 () -> client.requestToken(endpoint, form, headers));
 
-        assertTrue(refused.getMessage().contains("400"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("400"), refusal + ": " + refused.getMessage());
     }
 
-    @Test
-    @DisplayName("Should refuse a pushed authorization answer with hidden nesting")
-    void shouldRefuseThePushedAuthorizationAnswer(URIBuilder uriBuilder) {
-        moduleDispatcher.answer(201, HIDDEN_NESTING);
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("hostileBodies")
+    @DisplayName("Should refuse a hostile pushed authorization answer")
+    void shouldRefuseThePushedAuthorizationAnswer(String body, String refusal, URIBuilder uriBuilder) {
+        moduleDispatcher.answer(201, body);
         var client = new ParClient(config(uriBuilder));
         String endpoint = endpoint(uriBuilder, "par");
         Map<String, String> parameters = Map.of("state", Generators.letterStrings(8, 16).next());
@@ -139,13 +183,14 @@ class ProviderAnswerNestingTest {
         TransportException refused = assertThrows(TransportException.class,
                 () -> client.pushAuthorizationRequest(endpoint, parameters, authentication));
 
-        assertTrue(refused.getMessage().contains(REFUSAL), refused.getMessage());
+        assertTrue(refused.getMessage().contains(refusal), refused.getMessage());
     }
 
-    @Test
-    @DisplayName("Should refuse a userinfo answer with hidden nesting")
-    void shouldRefuseTheUserInfoAnswer(URIBuilder uriBuilder) {
-        moduleDispatcher.answer(200, HIDDEN_NESTING);
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("hostileBodies")
+    @DisplayName("Should refuse a hostile userinfo answer")
+    void shouldRefuseTheUserInfoAnswer(String body, String refusal, URIBuilder uriBuilder) {
+        moduleDispatcher.answer(200, body);
         var client = new UserInfoClient(config(uriBuilder));
         String endpoint = endpoint(uriBuilder, "userinfo");
         String accessToken = Generators.letterStrings(20, 40).next();
@@ -153,18 +198,28 @@ class ProviderAnswerNestingTest {
         TransportException refused = assertThrows(TransportException.class,
                 () -> client.fetchUserInfo(endpoint, accessToken));
 
-        assertTrue(refused.getMessage().contains(REFUSAL), refused.getMessage());
+        assertTrue(refused.getMessage().contains(refusal), refused.getMessage());
     }
 
-    @Test
-    @DisplayName("Should refuse a discovery document with hidden nesting")
-    void shouldRefuseTheDiscoveryDocument(URIBuilder uriBuilder) {
-        moduleDispatcher.answer(200, HIDDEN_NESTING);
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("hostileBodies")
+    @DisplayName("Should refuse a hostile discovery document")
+    void shouldRefuseTheDiscoveryDocument(String body, String refusal, URIBuilder uriBuilder) {
+        moduleDispatcher.answer(200, body);
         var resolver = new DiscoveryResolver(config(uriBuilder));
 
         TransportException refused = assertThrows(TransportException.class, resolver::resolve);
 
-        assertTrue(refused.getMessage().contains(REFUSAL), refused.getMessage());
+        assertTrue(refused.getMessage().contains(refusal), refused.getMessage());
+    }
+
+    private static byte[] bytes(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** One byte per character, for a text that is to hold a byte sequence UTF-8 does not allow. */
+    private static byte[] latin1(String text) {
+        return text.getBytes(StandardCharsets.ISO_8859_1);
     }
 
     private static String endpoint(URIBuilder uriBuilder, String segment) {

@@ -19,6 +19,7 @@ import com.dslplatform.json.DslJson;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import org.jspecify.annotations.Nullable;
+import java.io.IOException;
 
 /**
  * The limits one JSON answer of the provider is read under, and the fixed texts of their refusals
@@ -27,7 +28,8 @@ import org.jspecify.annotations.Nullable;
  * Three limits apply before or while an answer is parsed: the size of the body in bytes, the length of
  * one JSON string in characters, and the depth to which objects and arrays nest. The depth is checked by
  * {@link #nestsTooDeep(byte[])} before the parser runs, because the parser descends recursively and a
- * deeply nested body would end in a {@link StackOverflowError} instead of a refusal.
+ * deeply nested body would end in a {@link StackOverflowError} instead of a refusal. A text that is not
+ * well-formed JSON is refused by {@link #requireWellFormed(byte[])}, also before the parser runs.
  * <p>
  * No text of this class holds a part of the answer. The JSON library's own message quotes up to twenty
  * characters before and after the place of an error, which can be a part of a token, so a caller reports
@@ -94,68 +96,41 @@ public final class ProviderAnswerLimits {
 
     /** @return the fixed text for an answer {@link #nestsTooDeep(byte[])} refused */
     public String tooDeep() {
-        return "nests objects and arrays deeper than " + parserConfig.getMaxNestingDepth()
-                + " levels, or holds a quote where no string can start";
+        return "nests objects and arrays deeper than " + parserConfig.getMaxNestingDepth() + " levels";
     }
 
     /**
-     * Whether a JSON text is unsafe to hand to the parser: its objects and arrays nest deeper than the
-     * limit, or it holds a quote where no string can start. The parser descends once per level, so a text
-     * nested deep enough ends in a {@link StackOverflowError} instead of a refusal.
+     * Whether the objects and arrays of a JSON text nest deeper than the limit. It is asked before the
+     * parser runs: the parser descends once per level, so a text nested deep enough ends in a
+     * {@link StackOverflowError} instead of a refusal. The text is read once and without recursion.
      * <p>
-     * The scan reads every byte once, keeps no state but the depth, and skips the content of strings, so
-     * a bracket inside a string does not count. A string starts only where JSON allows one: after
-     * <code>{</code>, <code>[</code>, {@code ,} or {@code :} and the whitespace of RFC 8259 section 2.
-     * A quote anywhere else is refused. The parser does not read it as the start of a string, so a scan
-     * that did would stop counting the brackets the parser still descends into. The scan validates nothing
-     * else: that is left to the parser.
+     * The answer holds for a well-formed text only, so {@link #requireWellFormed(byte[])} belongs to
+     * every use of this method.
      *
      * @param json the JSON text as UTF-8 bytes
-     * @return {@code true} when the text must not reach the parser
+     * @return {@code true} when the text opens more objects and arrays inside each other than the limit
      */
     public boolean nestsTooDeep(byte[] json) {
-        int limit = parserConfig.getMaxNestingDepth();
-        int depth = 0;
-        // What a text starts with is a value, as after a colon.
-        byte previous = ':';
-        int index = 0;
-        while (index < json.length) {
-            byte current = json[index];
-            if (current == '"') {
-                if (!opensString(previous)) {
-                    return true;
-                }
-                index = endOfString(json, index + 1);
-            } else if (current == '{' || current == '[') {
-                depth++;
-                if (depth > limit) {
-                    return true;
-                }
-            } else if ((current == '}' || current == ']') && depth > 0) {
-                depth--;
-            }
-            if (!isWhitespace(current)) {
-                previous = current;
-            }
-            index++;
+        return shapeOf(json) == JsonShapeScan.Shape.TOO_DEEP;
+    }
+
+    /**
+     * Refuses a text that is not well-formed JSON (RFC 8259) before the parser reads it. The parser is
+     * lenient, and on a broken text it can descend into brackets that a count of the levels took for the
+     * content of a string. Refusing every such text keeps the count of {@link #nestsTooDeep(byte[])}
+     * true. The failure is the one the parser reports for a text it cannot read, so a caller handles
+     * both in one place; its message is fixed and holds nothing of the text.
+     *
+     * @param json the JSON text as UTF-8 bytes
+     * @throws IOException when the text is not well-formed JSON
+     */
+    public void requireWellFormed(byte[] json) throws IOException {
+        if (shapeOf(json) == JsonShapeScan.Shape.MALFORMED) {
+            throw new IOException("not well-formed JSON");
         }
-        return false;
     }
 
-    private static boolean opensString(byte previous) {
-        return previous == '{' || previous == '[' || previous == ',' || previous == ':';
-    }
-
-    private static boolean isWhitespace(byte value) {
-        return value == ' ' || value == '\t' || value == '\n' || value == '\r';
-    }
-
-    /** @return the index of the quote that ends the string whose content starts at {@code from}, or the length */
-    private static int endOfString(byte[] json, int from) {
-        int index = from;
-        while (index < json.length && json[index] != '"') {
-            index += json[index] == '\\' ? 2 : 1;
-        }
-        return Math.min(index, json.length);
+    private JsonShapeScan.Shape shapeOf(byte[] json) {
+        return JsonShapeScan.of(json, parserConfig.getMaxNestingDepth());
     }
 }
