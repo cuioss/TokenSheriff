@@ -36,8 +36,8 @@ import java.util.stream.Stream;
 
 import static de.cuioss.sheriff.token.integration.TestConstants.*;
 import static io.restassured.RestAssured.given;
-import static org.hamcrest.Matchers.equalTo;
 import static org.awaitility.Awaitility.await;
+import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -305,7 +305,7 @@ class DpopSpecIT extends BaseIntegrationTest {
                 () -> assertTrue(challenges.stream().anyMatch(value -> value.startsWith("Bearer realm=")),
                         "the Bearer challenge stays: " + challenges),
                 () -> assertTrue(challenges.stream()
-                        .anyMatch(value -> value.startsWith("DPoP realm=") && value.contains("algs=\"")),
+                                .anyMatch(value -> value.startsWith("DPoP realm=") && value.contains("algs=\"")),
                         "an application with a DPoP issuer names the DPoP scheme and its algorithms: "
                                 + challenges));
     }

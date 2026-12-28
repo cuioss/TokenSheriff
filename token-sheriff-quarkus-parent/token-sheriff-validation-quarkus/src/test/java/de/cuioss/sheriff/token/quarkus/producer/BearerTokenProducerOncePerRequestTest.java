@@ -36,11 +36,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.util.AbstractList;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
 import static de.cuioss.sheriff.token.quarkus.producer.ProducerTestTokens.createAccessToken;
 import static org.easymock.EasyMock.*;
