@@ -67,7 +67,8 @@ The class-level binding is read from the bean class, and an absent binding fails
 * The resolution depends on an ArC type, the `Subclass` marker, and on ArC's choice to intercept through
   a direct subclass.
 * Requirements declared on a superclass of the bean are not applied; they must be repeated on the bean
-  class or on the methods.
+  class or on the methods. Since the amendment below, the build refuses an application that does not repeat
+  them, so this no longer happens without a message.
 
 === Risks
 
@@ -108,3 +109,34 @@ declare them.
   — the bean-class resolution, the merge and the fail-closed branch.
 * `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/annotation/BearerAuth.java`
   — the interceptor binding and its merge contract.
+
+== Amendment: an annotation that is not enforced fails the build
+
+The decision above left one case silent: a `@BearerAuth` that the interceptor never runs for. The quality
+report of December 2026 (QK-2, SC-3) showed more of them than the superclass named under Consequences, each in a
+booted application that answered a caller without a token with 200:
+
+* the abstract method of an interface that the bean implements;
+* a superclass of the bean, at class level;
+* a method of a superclass that the bean overrides without repeating the annotation;
+* a private method, where `quarkus.arc.fail-on-intercepted-private-method=false` lets the build pass, and a
+  callback of the life cycle;
+* an instance that a bean method creates with `new`, as the locator of a JAX-RS sub-resource does, and a class
+  that is no bean at all.
+
+The build now refuses each of them (`BearerAuthEnforcement`, called from
+`TokenSheriffProcessor.validateBearerAuthEnforcement`). The rule does not derive what is intercepted. It reads
+the intercepted methods of every bean from ArC in the validation phase and compares them with the annotations in
+the index. An annotation passes when the bean repeats it, at the method that runs or at the bean class, with at
+least the same scopes, roles and groups. The method of the bean class, an inherited method that is not
+overridden, the default method of an interface and a static method are enforced and stay allowed.
+
+Two limits remain and are documented in the Javadoc of `BearerAuth`:
+
+* RESTEasy registers a class with resource methods as a bean on its own, so "is no bean" does not show a
+  sub-resource created with `new`. The build therefore reads the class files of the bean classes for a method
+  that creates an annotated class and can return it. An instance created elsewhere and handed on is not seen.
+* A class that is `@Vetoed`, by itself or by its package, is not refused for being no bean: its author took it
+  from the container on purpose. A bean method that creates and returns an instance of it is still refused.
+
+The requirement is xref:../validation/requirements.adoc#VALIDATION-11.3[VALIDATION-11.3].

@@ -79,13 +79,49 @@ import java.lang.annotation.Target;
  * }
  * }</pre>
  *
+ * <h2>Where the Annotation Is Enforced:</h2>
+ * The interceptor runs only where the container finds this annotation in the bean: at the method that runs, or
+ * at the bean class. The annotation is not inherited. An annotation the interceptor would never run for
+ * <strong>fails the build</strong>, with an error that names the element, the bean and the fix.
+ * <p>
+ * Enforced:
+ * <ul>
+ *   <li>a method of the bean class, also a static one;</li>
+ *   <li>a method the bean inherits from a superclass and does not override;</li>
+ *   <li>the default method of an interface the bean implements;</li>
+ *   <li>the bean class: every method of the bean that is neither private nor static, inherited ones and
+ *       default methods included. A callback of the life cycle ({@code @PostConstruct}, {@code @PreDestroy})
+ *       is not covered, and neither is a private method, which only the bean itself calls.</li>
+ * </ul>
+ * Not enforced, and refused by the build:
+ * <ul>
+ *   <li>the abstract method of an interface, as in a REST contract declared as an interface, unless the bean
+ *       repeats the annotation at the method that implements it or at its class;</li>
+ *   <li>a superclass of the bean, at class level, unless the bean class repeats it or every method of the bean
+ *       carries it;</li>
+ *   <li>a method of a superclass that the bean overrides, unless the override or the bean class repeats it;</li>
+ *   <li>a private method and a callback of the life cycle;</li>
+ *   <li>a class that is no bean, unless it is {@code @Vetoed}, and an instance a bean method creates with
+ *       {@code new} and can return.</li>
+ * </ul>
+ * A repeated annotation has to name every scope, role and group of the one it repeats: the interceptor requires
+ * what the method that runs and the bean class declare, nothing else, so a repetition that asks for less is
+ * refused as well.
+ * <p>
+ * A JAX-RS sub-resource has to be a bean that its locator takes from the container, by injection or by a lookup.
+ * An instance the locator creates with {@code new} is never intercepted, also when its class is a bean. The
+ * build sees a bean method that creates an annotated class and can return it. It does not see an instance that
+ * is created elsewhere and handed on, as in a constructor, in a field initializer or by a class that is no bean,
+ * and it does not see what a {@code @Vetoed} class is used for.
+ *
  * <h2>Accessing Validated Token:</h2>
  * The interceptor does not hand its result to the method. A method that needs the token content uses
  * {@link BearerToken} instead of this annotation, see <em>Comparison with Producer Pattern</em>. Use one of the two
  * for a method, not both: each validates the request, and with DPoP the second validation of the same proof is
  * refused as a replay.
  * <p>
- * An annotation on the class covers every method in it, also one that uses {@link BearerToken}. To change a single
+ * An annotation on the class covers every method of the bean that is neither private nor static (see <em>Where
+ * the Annotation Is Enforced</em>), also one that uses {@link BearerToken}. To change a single
  * method, move it to a class without this annotation and repeat all its requirements in {@link BearerToken},
  * including those of the class. The other methods keep the protection of the class.
  *

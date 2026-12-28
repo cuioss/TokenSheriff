@@ -727,6 +727,22 @@ Key requirements:
 
 _See specification: xref:../adr/0031-Bearer_extraction_scope_challenge_sanitiser_escape_and_bounded_body_reads_are_public_commons_helpers.adoc[ADR-0031] (amendment: an invalid annotation scope fails the deployment)_
 
+[#VALIDATION-11.3]
+==== VALIDATION-11.3: Enforced Placement of `@BearerAuth`
+
+In the Quarkus extension, a `@BearerAuth` annotation must either protect the methods it stands for or fail the build. It must never be ignored without a message.
+
+Key requirements:
+
+* The interceptor runs where ArC finds the binding in the bean: at the method that runs or at the bean class. Enforced are a method of the bean class (also a static one), a method the bean inherits without overriding it, the default method of an interface, and a class-level annotation on the bean class for every method that is neither private nor static nor a callback of the life cycle
+* The build fails for an annotation on the abstract method of an interface, on a superclass of the bean at class level, on a superclass method the bean overrides, on a private method and on a callback of the life cycle, unless the bean repeats the annotation at the method that runs or at its class
+* A repeated annotation that names fewer scopes, roles or groups than the one it repeats fails the build as well
+* The build fails for an annotated class that is no bean, and for a bean method that creates an annotated class with `new` and can return it, as the locator of a JAX-RS sub-resource does. A sub-resource has to be a bean that the locator takes from the container
+* Each error names the annotated element, the bean and the fix
+* Two limits are accepted: an instance that is created elsewhere and handed on is not seen, and a `@Vetoed` class is not refused for being no bean
+
+_See specification: xref:../adr/0024-The_bearer-token_interceptor_reads_its_class-level_binding_from_the_bean_class_not_the_ArC_subclass.adoc[ADR-0024] (amendment: an annotation that is not enforced fails the build)_
+
 == Non-Functional Requirements
 
 [#VALIDATION-12]

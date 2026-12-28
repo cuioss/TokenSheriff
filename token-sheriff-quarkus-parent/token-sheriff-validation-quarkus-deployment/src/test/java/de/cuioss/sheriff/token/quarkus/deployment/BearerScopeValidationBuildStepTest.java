@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.quarkus.producer.BearerTokenResult;
 import io.quarkus.arc.deployment.BeanArchiveIndexBuildItem;
 import io.quarkus.arc.deployment.ValidationPhaseBuildItem.ValidationErrorBuildItem;
 import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
+import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.spi.DeploymentException;
 import org.jboss.jandex.Index;
 import org.junit.jupiter.api.DisplayName;
@@ -282,6 +283,7 @@ class BearerScopeValidationBuildStepTest {
     @BearerAuth(requiredScopes = {"c01", "c02", "c03", "c04", "c05", "c06", "c07", "c08", "c09", "c10", "c11",
             "c12", "c13", "c14", "c15", "c16", "c17", "c18", "c19", "c20", "c21", "c22", "c23", "c24", "c25", "c26",
             "c27", "c28", "c29", "c30", "c31", "c32"})
+    @ApplicationScoped
     static class ValidScopesResource {
 
         @BearerAuth(requiredScopes = {"m01", "m02", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "m11",
@@ -305,6 +307,7 @@ class BearerScopeValidationBuildStepTest {
     /**
      * A method-level {@code @BearerAuth} whose scope name holds a space.
      */
+    @ApplicationScoped
     static class InvalidMethodLevelScope {
 
         @BearerAuth(requiredScopes = {"read", "has space"})
@@ -316,6 +319,7 @@ class BearerScopeValidationBuildStepTest {
     /**
      * A method-level {@code @BearerAuth} whose scope name holds a non-ASCII letter, next to a valid one.
      */
+    @ApplicationScoped
     static class NonAsciiScope {
 
         @BearerAuth(requiredScopes = {"read", "café"})
