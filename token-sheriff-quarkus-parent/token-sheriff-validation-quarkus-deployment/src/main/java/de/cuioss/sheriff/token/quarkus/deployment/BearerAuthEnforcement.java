@@ -272,8 +272,8 @@ public final class BearerAuthEnforcement {
     /**
      * A bean method that creates an annotated class with {@code new} and can return it, as the locator of a
      * JAX-RS sub-resource and a producer method do: the container did not create that instance, so no
-     * interceptor runs for it, also when the class is a bean. RESTEasy registers a class with resource
-     * methods as a bean on its own, so the missing bean alone does not show this case.
+     * interceptor runs for it, also when the class is a bean. RESTEasy can register a class with
+     * resource methods as a bean on its own, so the missing bean alone does not always show this case.
      * <p>
      * Read are the class files of the bean classes. Not seen is an instance that is created elsewhere and
      * handed on: in a constructor, in a field initializer, or by a class that is no bean.

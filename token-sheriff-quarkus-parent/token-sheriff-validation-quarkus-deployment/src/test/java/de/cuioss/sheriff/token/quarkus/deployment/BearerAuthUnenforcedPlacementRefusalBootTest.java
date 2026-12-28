@@ -82,6 +82,15 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
                     + name(WeakerResource.class) + " does not require at its method get: admin.",
                     "Repeat every requirement there."));
 
+    /**
+     * Whether the container holds the sub-resource as a bean depends on what RESTEasy registers for the
+     * application: it was a bean in one build of this test and none in another. Where it is none, the
+     * class is refused for that as well; the refusal of the {@code new} is there in both cases.
+     */
+    private static final Expected SUB_RESOURCE_IS_NO_BEAN = new Expected(
+            "class " + name(SubResource.class) + " is never enforced for class " + name(SubResource.class) + ":",
+            "Give the class a scope annotation");
+
     @RegisterExtension
     static final QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
             .withApplicationRoot(jar -> jar.addClasses(Contract.class, ContractResource.class, SecuredBase.class,
@@ -107,7 +116,8 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
     }
 
     private static void assertRefusals(Throwable thrown) {
-        List<String> refusals = refusals(thrown);
+        List<String> refusals = new ArrayList<>(refusals(thrown));
+        refusals.removeIf(SUB_RESOURCE_IS_NO_BEAN::matches);
         assertAll("refusals: " + refusals + " of " + thrown,
                 () -> assertAll(EXPECTED.stream().map(expected -> () -> assertEquals(1,
                         refusals.stream().filter(expected::matches).count(), "one refusal must be " + expected))),
@@ -238,7 +248,7 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
         }
     }
 
-    /** RESTEasy registers it as a bean for its resource method, but the locator creates the instance. */
+    /** A class with a resource method; the locator creates the instance, so no interceptor runs for it. */
     @BearerAuth
     public static class SubResource {
 
