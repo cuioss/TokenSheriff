@@ -43,6 +43,7 @@ class DiscoveryCacheEnabledInjectionDeploymentTest {
             .withApplicationRoot(jar -> jar.addClasses(DiscoveryCacheInjectionDeploymentTest.DirectInjectingBean.class))
             .overrideConfigKey(ClientRuntimeConfig.ISSUER, "https://issuer.example.com/realms/demo")
             .overrideConfigKey(ClientRuntimeConfig.CLIENT_ID, "demo-client")
+            .overrideConfigKey(ClientRuntimeConfig.CLIENT_SECRET, "demo-secret")
             .overrideConfigKey(ClientRuntimeConfig.DISCOVERY_CACHE_ENABLED, "true")
             .overrideConfigKey(ClientRuntimeConfig.DISCOVERY_CACHE_TTL, "PT5M");
 

@@ -58,6 +58,7 @@ class TokenSheriffClientResourceConfigTest {
 
     private static final String ISSUER = "https://issuer.example.com/realms/demo";
     private static final String CLIENT_ID = "demo-client";
+    private static final String CLIENT_SECRET = "demo-secret";
 
     private static final String FIRST = "https://api.example.com/orders";
     private static final String SECOND = "https://api.example.com/billing";
@@ -70,7 +71,8 @@ class TokenSheriffClientResourceConfigTest {
     private static Map<String, String> clientWithResources(String resources) {
         Map<String, String> properties = new HashMap<>(Map.of(
                 ClientRuntimeConfig.ISSUER, ISSUER,
-                ClientRuntimeConfig.CLIENT_ID, CLIENT_ID));
+                ClientRuntimeConfig.CLIENT_ID, CLIENT_ID,
+                ClientRuntimeConfig.CLIENT_SECRET, CLIENT_SECRET));
         properties.put(ClientRuntimeConfig.RESOURCES, resources);
         return properties;
     }
@@ -99,7 +101,8 @@ class TokenSheriffClientResourceConfigTest {
         void shouldLeaveListEmptyWithoutProperty() {
             Config config = configOf(Map.of(
                     ClientRuntimeConfig.ISSUER, ISSUER,
-                    ClientRuntimeConfig.CLIENT_ID, CLIENT_ID));
+                    ClientRuntimeConfig.CLIENT_ID, CLIENT_ID,
+                    ClientRuntimeConfig.CLIENT_SECRET, CLIENT_SECRET));
 
             assertDoesNotThrow(() -> startUp(config), "a configuration without resources must start");
             assertTrue(new TokenSheriffClientProducer(config).clientConfiguration().getResources().isEmpty(),

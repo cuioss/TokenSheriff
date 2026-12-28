@@ -435,7 +435,8 @@ public class AuthorizationCodeFlow {
      */
     static String requireRedirectUri(ClientConfiguration configuration) {
         String redirectUri = configuration.getRedirectUri();
-        if (redirectUri == null || redirectUri.isBlank()) {
+        // A value that is set was checked when the configuration was built, so only its absence is left.
+        if (redirectUri == null) {
             throw new IllegalArgumentException("client declares no redirect URI");
         }
         return redirectUri;

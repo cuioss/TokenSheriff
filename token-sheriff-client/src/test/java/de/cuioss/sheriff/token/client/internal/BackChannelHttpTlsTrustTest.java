@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.internal;
 
+import de.cuioss.test.generator.Generators;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.commons.error.TransportException;
@@ -39,6 +40,9 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @DisplayName("BackChannelHttp per-client TLS trust and hostname verification")
 class BackChannelHttpTlsTrustTest {
+
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
 
     private static final int MAX_CONTENT_SIZE = 8192;
     private static final String ISSUER = "https://as.example.com";
@@ -218,7 +222,7 @@ class BackChannelHttpTlsTrustTest {
      * either: every host resolves to a fixed public documentation address the policy admits.
      */
     private static ClientConfiguration.ClientConfigurationBuilder configurationBuilder() {
-        return ClientConfiguration.builder()
+        return ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(ISSUER)
                 .clientId("test-client")
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

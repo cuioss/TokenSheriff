@@ -60,6 +60,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("Retrieval-parsing fail-closed against http.security attack corpora")
 class RetrievalParsingAttackDatabaseTest {
 
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
+
     @Getter
     private final AttackUserInfoDispatcher moduleDispatcher = new AttackUserInfoDispatcher();
 
@@ -117,7 +120,7 @@ class RetrievalParsingAttackDatabaseTest {
     }
 
     private static ClientConfiguration config() {
-        return ClientConfiguration.builder()
+        return ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
                 .clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

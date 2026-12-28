@@ -50,6 +50,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("AuthorizationRequestBuilder ordered parameter map")
 class AuthorizationRequestBuilderParametersTest {
 
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
+
     private static final String ISSUER = "https://issuer.example.com";
     private static final String REDIRECT_URI = "https://rp.example.com/callback";
     private static final String AUTH_ENDPOINT = "https://issuer.example.com/authorize";
@@ -187,7 +190,7 @@ class AuthorizationRequestBuilderParametersTest {
         @Test
         @DisplayName("Should omit every absent optional parameter from the map")
         void shouldOmitAbsentOptionalParameters() {
-            var configuration = ClientConfiguration.builder()
+            var configuration = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer(ISSUER)
                     .clientId(Generators.letterStrings(4, 16).next())
                     .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

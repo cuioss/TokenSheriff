@@ -66,6 +66,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("TokenEndpointClient against valid-JSON hostile token responses (TC-7)")
 class TokenResponseAdversarialTest {
 
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
+
     private static final String VALID_PREFIX = "{\"access_token\":\"token\",\"token_type\":\"Bearer\"";
     private static final String DUPLICATE_MEMBER_REFUSAL = "Token endpoint response repeats the top-level member ";
     private static final String CONTENT_TYPE = "Content-Type";
@@ -345,7 +348,7 @@ class TokenResponseAdversarialTest {
     }
 
     private static ClientConfiguration config() {
-        return ClientConfiguration.builder()
+        return ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
                 .clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

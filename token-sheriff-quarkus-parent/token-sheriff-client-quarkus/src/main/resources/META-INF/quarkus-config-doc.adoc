@@ -24,12 +24,12 @@ sheriff.client.client-secret=${MY_SERVICE_CLIENT_SECRET}
 [cols="2,1,1,3", options="header"]
 |===
 |Property |Type |Default |Description
-|`sheriff.client.issuer` |String |— (required) |Authorization server issuer identifier URL. Together with `client-id` it is what makes the client configured at all
+|`sheriff.client.issuer` |String |— (required) |Authorization server issuer identifier URL: absolute `http(s)`, with a host, without query, fragment or user information. Together with `client-id` it is what makes the client configured at all
 |`sheriff.client.client-id` |String |— (required) |OAuth 2.0 `client_id`
-|`sheriff.client.client-secret` |String |— |Client secret for the shared-secret authentication methods. Absent for the key-based methods. Never logged
+|`sheriff.client.client-secret` |String |— |Client secret for the shared-secret authentication methods; required for them, so also with the default `auth-method`. Absent for the key-based methods. Never logged
 |`sheriff.client.auth-method` |String |`client_secret_basic` |Client authentication method, as the RFC 8414 `token_endpoint_auth_methods_supported` value. An unrecognised value fails the mapping
 |`sheriff.client.scopes` |String (csv) |— (none requested) |OAuth 2.0 scopes to request
-|`sheriff.client.redirect-uri` |String |— |The single exact `redirect_uri` for the interactive `authorization_code` flow. Absent for non-interactive clients
+|`sheriff.client.redirect-uri` |String |— |The single exact `redirect_uri` for the interactive `authorization_code` flow: an absolute `https` URL with a host and without a fragment (`http` only with `allow-insecure-http`). Absent for non-interactive clients
 |`sheriff.client.allow-insecure-http` |boolean |`false` |Permit plaintext `http://` discovery and back-channel endpoints (testing only). It does not relax the refusal of a non-`https` value, advertised by an `https` issuer's discovery document, for any endpoint the client models and uses
 |`sheriff.client.discovery-document-max-size` |int |`65536` |Max size in bytes of the authorization server's discovery document. Must be positive. Raise only for a server whose `.well-known/openid-configuration` exceeds the ceiling
 |`sheriff.client.back-channel-response-max-size` |int |`131072` |Max size in bytes of one answer of the token, pushed authorization, userinfo or revocation endpoint. Must be positive. An answer above it is refused with this limit in the message

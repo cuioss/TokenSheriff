@@ -45,6 +45,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("AuthorizationRequestBuilder authorization_code + PKCE S256 request")
 class AuthorizationRequestBuilderTest {
 
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
+
     private static final String REDIRECT_URI = "https://rp.example.com/callback";
     private static final String AUTH_ENDPOINT = "https://issuer.example.com/authorize";
     private static final String RESPONSE_MODE_FORM_POST = "form_post";
@@ -152,7 +155,7 @@ class AuthorizationRequestBuilderTest {
         @Test
         @DisplayName("Should omit scope when no scopes are configured")
         void shouldOmitScopeWhenEmpty() {
-            var configuration = ClientConfiguration.builder()
+            var configuration = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer("https://issuer.example.com")
                     .clientId(Generators.nonBlankStrings().next())
                     .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

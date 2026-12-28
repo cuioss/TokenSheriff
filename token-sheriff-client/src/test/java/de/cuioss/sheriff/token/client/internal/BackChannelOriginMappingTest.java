@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.internal;
 
+import de.cuioss.test.generator.Generators;
 import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
@@ -41,6 +42,9 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @DisplayName("BackChannelHttp back-channel origin mapping")
 class BackChannelOriginMappingTest {
+
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
 
     private static final int MAX_CONTENT_SIZE = 8192;
     private static final String ISSUER = "https://idp.example.com/realms/demo";
@@ -224,7 +228,7 @@ class BackChannelOriginMappingTest {
      * the TLS policy as the only variables under test.
      */
     private static ClientConfiguration.ClientConfigurationBuilder builder() {
-        return ClientConfiguration.builder()
+        return ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(ISSUER)
                 .clientId("test-client")
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

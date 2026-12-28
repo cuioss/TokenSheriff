@@ -50,6 +50,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("Authorization request fail-closed against parameter injection")
 class AuthorizationRequestInjectionAttackDatabaseTest {
 
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
+
     private static final String REDIRECT_URI = "https://rp.example.com/callback";
     private static final String AUTH_ENDPOINT = "https://issuer.example.com/authorize";
     private static final List<String> REQUEST_PARAMETERS = List.of("scope", "response_type", "redirect_uri",
@@ -99,7 +102,7 @@ class AuthorizationRequestInjectionAttackDatabaseTest {
     }
 
     private static ClientConfiguration config() {
-        return ClientConfiguration.builder()
+        return ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer("https://issuer.example.com")
                 .clientId(Generators.letterStrings(4, 16).next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

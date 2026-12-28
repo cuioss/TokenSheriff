@@ -131,6 +131,10 @@ strong client-authentication route. DPoP (RFC 9449) is the sender-constraining d
 `COMMONS-2`) and via `client_secret_basic` / `client_secret_post` — never in a URL. Client
 credentials MUST be protected at rest and MUST NOT be logged.
 
+*A secret method has a secret.* A `ClientConfiguration` that names `client_secret_basic` or
+`client_secret_post` without a client secret MUST be refused when it is built
+(`IllegalArgumentException`). The key-based methods take no secret.
+
 *The signing key fits the algorithm.* `PrivateKeyJwtAuth` MUST refuse, when it is constructed, a private key
 that cannot sign with the configured algorithm: `ES256`, `ES384` and `ES512` need an EC key on P-256, P-384
 and P-521, the `RS` and `PS` algorithms an RSA key of at least 2048 bits, and a key restricted to RSASSA-PSS
@@ -173,6 +177,17 @@ The `redirect_uri` sent in the authorization request MUST be registered with the
 authorization server and MUST be matched by *exact string comparison* — no pattern,
 wildcard, prefix or substring matching. The engine sends a single, exact, pre-registered
 `redirect_uri`.
+
+*The configured value is usable.* A `ClientConfiguration` whose redirect URI is set MUST be refused
+when it is built (`IllegalArgumentException`) unless the value is an absolute URL with a host,
+without a fragment (RFC 6749 §3.1.2) and without a control character, with the scheme `https`, or
+`http` when `allowInsecureHttp` is set. The message does not repeat the value. A configuration
+without a redirect URI stays valid for a client that runs no interactive flow.
+
+*The issuer is a plain URL.* The configured issuer MUST be an absolute `http(s)` URL with a host and
+without a query, a fragment or user information (RFC 8414 §2): the well-known suffix is appended to
+it. Any other value MUST be refused when the configuration is built, with a message that does not
+repeat the value, since it can hold a password.
 
 * Source: https://www.rfc-editor.org/rfc/rfc9700#section-4.1[RFC 9700 §4.1], https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1[OAuth 2.1] (exact redirect-URI matching).
 

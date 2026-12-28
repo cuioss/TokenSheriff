@@ -69,6 +69,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("The client bounds, never quotes and resends once the answers of the provider")
 class ProviderAnswerHandlingTest {
 
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
+
     private static final String JSON = "application/json";
     private static final String NOT_JSON = "not valid JSON";
     private static final KeyPair RSA_KEY_PAIR = rsaKeyPair();
@@ -277,7 +280,7 @@ class ProviderAnswerHandlingTest {
 
     private static ClientConfiguration.ClientConfigurationBuilder configBuilder(URIBuilder uriBuilder) {
         String issuer = uriBuilder.buildAsString();
-        return ClientConfiguration.builder()
+        return ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer.endsWith("/") ? issuer.substring(0, issuer.length() - 1) : issuer)
                 .clientId(Generators.letterStrings(5, 12).next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

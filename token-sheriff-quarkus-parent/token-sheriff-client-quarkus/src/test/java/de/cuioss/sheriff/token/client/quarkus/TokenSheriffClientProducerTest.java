@@ -77,7 +77,8 @@ class TokenSheriffClientProducerTest {
     private static Map<String, String> minimalClientProperties() {
         return new HashMap<>(Map.of(
                 ClientRuntimeConfig.ISSUER, ISSUER,
-                ClientRuntimeConfig.CLIENT_ID, CLIENT_ID));
+                ClientRuntimeConfig.CLIENT_ID, CLIENT_ID,
+                ClientRuntimeConfig.CLIENT_SECRET, CLIENT_SECRET));
     }
 
     @Nested
@@ -130,7 +131,6 @@ class TokenSheriffClientProducerTest {
                             "authMethod defaults to client_secret_basic"),
                     () -> assertFalse(configuration.isAllowInsecureHttp(), "allowInsecureHttp defaults to false"),
                     () -> assertTrue(configuration.getScopes().isEmpty(), "scopes default to empty"),
-                    () -> assertNull(configuration.getClientSecret(), "clientSecret is absent by default"),
                     () -> assertNull(configuration.getRedirectUri(), "redirectUri is absent by default"),
                     () -> assertEquals(ClientConfiguration.DEFAULT_DISCOVERY_DOCUMENT_MAX_SIZE,
                             configuration.getDiscoveryDocumentMaxSize(),
@@ -442,15 +442,15 @@ class TokenSheriffClientProducerTest {
             TokenSheriffClientProducer keyBased = producerFor(ClientAuthMethod.PRIVATE_KEY_JWT, false);
             ClientConfiguration keyBasedConfig = keyBased.clientConfiguration();
             TokenSheriffClientProducer secretless = producerFor(ClientAuthMethod.CLIENT_SECRET_BASIC, false);
-            ClientConfiguration secretlessConfig = secretless.clientConfiguration();
 
             assertAll("fail-closed client authentication",
                     () -> assertThrows(IllegalStateException.class,
                             () -> keyBased.clientAuthentication(keyBasedConfig),
                             "private_key_jwt is not plumbed into the produced graph, so it must fail closed, never downgrade"),
-                    () -> assertThrows(IllegalStateException.class,
-                            () -> secretless.clientAuthentication(secretlessConfig),
-                            "a shared-secret method without a secret must fail loud"));
+                    () -> assertTrue(assertThrows(IllegalArgumentException.class, secretless::clientConfiguration,
+                            "a shared-secret method without a secret is refused when the configuration is mapped")
+                            .getMessage().contains(ClientRuntimeConfig.CLIENT_SECRET),
+                            "the refusal names the property to set"));
         }
 
         @Test

@@ -95,6 +95,10 @@ public class ClientConfiguration {
      * The authorization server's issuer identifier URL (for example
      * {@code https://issuer.example.com/realms/demo}). Discovery is performed against
      * {@code {issuer}/.well-known/openid-configuration}. Must not be {@code null}.
+     * <p>
+     * It must be an absolute {@code http(s)} URL with a host and without a query, a fragment or user
+     * information (RFC 8414 section 2). A refusal is an {@link IllegalArgumentException} whose message
+     * does not repeat the value.
      */
     @NonNull
     String issuer;
@@ -109,7 +113,8 @@ public class ClientConfiguration {
      * The client secret, used by the shared-secret authentication methods
      * ({@link ClientAuthMethod#CLIENT_SECRET_BASIC} / {@link ClientAuthMethod#CLIENT_SECRET_POST}).
      * {@code null} for the key-based methods ({@link ClientAuthMethod#PRIVATE_KEY_JWT} /
-     * {@link ClientAuthMethod#TLS_CLIENT_AUTH}), where no shared secret exists. The secret is
+     * {@link ClientAuthMethod#TLS_CLIENT_AUTH}), where no shared secret exists. A shared-secret method
+     * without a secret is refused at construction with an {@link IllegalArgumentException}. The secret is
      * never placed in a URL and never logged — excluded from the Lombok-generated
      * {@code toString()} so an incidental {@code toString()} of the whole configuration (a debug
      * log, an assertion failure message) can never leak it.
@@ -157,6 +162,11 @@ public class ClientConfiguration {
      * {@code authorization_code} flow, or {@code null} for non-interactive clients (for example a
      * pure {@code client_credentials} client). When present it is matched exactly — never by
      * prefix or pattern.
+     * <p>
+     * A value that is given must be an absolute URL with a host, without a fragment (RFC 6749 section
+     * 3.1.2) and without a control character, and {@code https} unless {@link #allowInsecureHttp} is
+     * set. A refusal is an {@link IllegalArgumentException} whose message starts with
+     * {@code redirectUri} and does not repeat the value.
      */
     @Nullable
     String redirectUri;
@@ -474,11 +484,11 @@ public class ClientConfiguration {
         this.issuer = requireNonBlank(issuer, "issuer");
         validateIssuerUrl(this.issuer);
         this.clientId = requireNonBlank(clientId, "clientId");
-        this.clientSecret = validateClientSecret(clientSecret);
         this.authMethod = Objects.requireNonNull(authMethod, "authMethod must not be null");
+        this.clientSecret = validateClientSecret(clientSecret, this.authMethod);
         this.scopes = validateScopes(scopes);
         this.resources = ResourceIndicatorValidator.validateResources(resources, allowInsecureHttp);
-        this.redirectUri = redirectUri;
+        this.redirectUri = validateRedirectUri(redirectUri, allowInsecureHttp);
         this.allowInsecureHttp = allowInsecureHttp;
         this.connectTimeoutSeconds = requirePositive(connectTimeoutSeconds, "connectTimeoutSeconds");
         this.readTimeoutSeconds = requirePositive(readTimeoutSeconds, "readTimeoutSeconds");
@@ -571,9 +581,13 @@ public class ClientConfiguration {
      * fail only later at the token endpoint. A blank secret is rejected; an absent ({@code null})
      * secret is preserved.
      */
-    private static @Nullable String validateClientSecret(@Nullable String clientSecret) {
+    private static @Nullable String validateClientSecret(@Nullable String clientSecret, ClientAuthMethod authMethod) {
         if (clientSecret != null && clientSecret.isBlank()) {
             throw new IllegalArgumentException("clientSecret must not be blank when provided");
+        }
+        if (clientSecret == null && authMethod.isSecretBased()) {
+            throw new IllegalArgumentException("clientSecret must be set for the authentication method "
+                    + authMethod.getMetadataValue());
         }
         return clientSecret;
     }
@@ -594,18 +608,58 @@ public class ClientConfiguration {
     }
 
     private static void validateIssuerUrl(String issuer) {
+        // No message repeats the value, and no URISyntaxException is attached: an issuer can hold a
+        // password in its user information, and the exception repeats its input.
         final URI uri;
         try {
             uri = new URI(issuer);
-        } catch (URISyntaxException e) {
-            throw new IllegalArgumentException("issuer must be a valid absolute URL, but was: " + issuer, e);
+        } catch (URISyntaxException _) {
+            throw new IllegalArgumentException("issuer must be a valid absolute URL");
         }
         String scheme = uri.getScheme();
         if (!uri.isAbsolute() || uri.getHost() == null
                 || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
-            throw new IllegalArgumentException(
-                    "issuer must be an absolute http(s) URL with a host, but was: " + issuer);
+            throw new IllegalArgumentException("issuer must be an absolute http(s) URL with a host");
         }
+        // RFC 8414 section 2: an issuer has no query and no fragment. The well-known suffix is appended
+        // to it, so either would end up in front of the suffix. User information would be sent along.
+        if (uri.getRawQuery() != null || uri.getRawFragment() != null || uri.getRawUserInfo() != null) {
+            throw new IllegalArgumentException(
+                    "issuer must not hold a query, a fragment or user information (RFC 8414 section 2)");
+        }
+    }
+
+    /**
+     * Checks a redirect URI that is given: an absolute URL with a host, without a fragment (RFC 6749
+     * section 3.1.2) and without a control character, and {@code https} unless
+     * {@code allowInsecureHttp} is set. No message repeats the value.
+     *
+     * @return the value unchanged, or {@code null} when none is configured
+     */
+    private static @Nullable String validateRedirectUri(@Nullable String redirectUri, boolean allowInsecureHttp) {
+        if (redirectUri == null) {
+            return null;
+        }
+        if (redirectUri.isBlank() || redirectUri.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("redirectUri must not be blank or hold a control character");
+        }
+        final URI uri;
+        try {
+            uri = new URI(redirectUri);
+        } catch (URISyntaxException _) {
+            throw new IllegalArgumentException("redirectUri must be a valid absolute URL");
+        }
+        String scheme = uri.getScheme();
+        boolean https = "https".equalsIgnoreCase(scheme);
+        boolean allowedHttp = allowInsecureHttp && "http".equalsIgnoreCase(scheme);
+        if (!uri.isAbsolute() || uri.getHost() == null || !(https || allowedHttp)) {
+            throw new IllegalArgumentException("redirectUri must be an absolute https URL with a host"
+                    + " (http only with allowInsecureHttp)");
+        }
+        if (uri.getRawFragment() != null) {
+            throw new IllegalArgumentException("redirectUri must not hold a fragment (RFC 6749 section 3.1.2)");
+        }
+        return redirectUri;
     }
 
     /**

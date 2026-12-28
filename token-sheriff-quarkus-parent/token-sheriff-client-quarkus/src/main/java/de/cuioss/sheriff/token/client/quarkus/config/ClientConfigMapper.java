@@ -88,11 +88,19 @@ public final class ClientConfigMapper {
     public static ClientConfiguration map(Config config) {
         String issuer = requiredValue(config, ClientRuntimeConfig.ISSUER);
         String clientId = requiredValue(config, ClientRuntimeConfig.CLIENT_ID);
+        ClientAuthMethod authMethod = resolveAuthMethod(config);
+        // The engine refuses this too; said here, the refusal names the property to set.
+        if (authMethod.isSecretBased()
+                && config.getOptionalValue(ClientRuntimeConfig.CLIENT_SECRET, String.class).isEmpty()) {
+            throw new IllegalArgumentException("'" + ClientRuntimeConfig.AUTH_METHOD + "' is "
+                    + authMethod.getMetadataValue() + ", which needs a client secret, but '"
+                    + ClientRuntimeConfig.CLIENT_SECRET + "' is not set");
+        }
 
         ClientConfiguration.ClientConfigurationBuilder builder = ClientConfiguration.builder()
                 .issuer(issuer)
                 .clientId(clientId)
-                .authMethod(resolveAuthMethod(config))
+                .authMethod(authMethod)
                 .allowInsecureHttp(config.getOptionalValue(ClientRuntimeConfig.ALLOW_INSECURE_HTTP, Boolean.class)
                         .orElse(Boolean.FALSE))
                 // Secure-by-default: absent property means hostname verification stays ON, mirroring
