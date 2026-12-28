@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import com.dslplatform.json.JsonReader;
 import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
@@ -29,15 +30,17 @@ import de.cuioss.test.mockwebserver.URIBuilder;
 import lombok.Getter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -92,7 +95,9 @@ class ProviderAnswerNestingTest {
 
         assertAll(name,
                 () -> assertEquals(tooDeep, limits.nestsTooDeep(json)),
-                () -> assertDoesNotThrow(() -> limits.requireWellFormed(json)));
+                () -> assertEquals(tooDeep, refusalOf(limits, json).equals("JSON nested too deep"),
+                        "the check in front of the parser refuses a text nested too deep on its own"),
+                () -> assertEquals(!tooDeep, refusalOf(limits, json).isEmpty(), "and no other well-formed text"));
     }
 
     /** Texts the lenient parser reads on from, each with a way to hide brackets from a count of the levels. */
@@ -211,6 +216,83 @@ class ProviderAnswerNestingTest {
         TransportException refused = assertThrows(TransportException.class, resolver::resolve);
 
         assertTrue(refused.getMessage().contains(refusal), refused.getMessage());
+    }
+
+    /**
+     * Holds the check against the parser it guards: every text of up to five bytes over the bytes that
+     * carry structure. What the check accepts as one JSON value, the parser must read as that one value,
+     * no byte more and no byte less. A text the two read differently is where brackets hide from the
+     * count of the levels, so a new version of the parser is compared here before it is used.
+     */
+    @Test
+    @DisplayName("Should accept only a text the parser reads as the same single value")
+    void shouldAgreeWithTheParser() {
+        ProviderAnswerLimits limits = ProviderAnswerLimits.ofDiscovery();
+        byte[] alphabet = {'[', ']', '{', '}', '"', ',', ':', '\\', '1', 'u', (byte) 0xC3, (byte) 0xA9, ' '};
+        int accepted = 0;
+        List<String> readDifferently = new ArrayList<>();
+
+        for (int length = 1; length <= 5; length++) {
+            int[] digits = new int[length];
+            int position = 0;
+            while (position >= 0) {
+                byte[] value = new byte[length];
+                for (int i = 0; i < length; i++) {
+                    value[i] = alphabet[digits[i]];
+                }
+                if (refusalOf(limits, value).isEmpty()) {
+                    accepted++;
+                    if (!parserReadsOneValue(limits, value)) {
+                        readDifferently.add(new String(value, StandardCharsets.ISO_8859_1));
+                    }
+                }
+                position = next(digits, alphabet.length);
+            }
+        }
+
+        assertEquals(List.of(), readDifferently, "texts the check accepts and the parser reads differently");
+        assertEquals(1223, accepted, "the texts the check accepts, of 402233");
+    }
+
+    /** Counts {@code digits} up by one; answers -1 after the last combination. */
+    private static int next(int[] digits, int base) {
+        int position = digits.length - 1;
+        while (position >= 0 && digits[position] == base - 1) {
+            digits[position] = 0;
+            position--;
+        }
+        if (position >= 0) {
+            digits[position]++;
+        }
+        return position;
+    }
+
+    /** Reads {@code [<value>,0]} with the parser: skipping the value must end at the comma behind it. */
+    private static boolean parserReadsOneValue(ProviderAnswerLimits limits, byte[] value) {
+        byte[] text = new byte[value.length + 4];
+        text[0] = '[';
+        System.arraycopy(value, 0, text, 1, value.length);
+        text[value.length + 1] = ',';
+        text[value.length + 2] = '0';
+        text[value.length + 3] = ']';
+        JsonReader<Object> reader = limits.dslJson().newReader(text, text.length);
+        try {
+            reader.getNextToken();
+            reader.getNextToken();
+            return reader.skip() == ',' && reader.getCurrentIndex() == value.length + 2;
+        } catch (IOException | RuntimeException _) {
+            return false;
+        }
+    }
+
+    /** The fixed text the check in front of the parser refuses a text with; empty when it passes. */
+    private static String refusalOf(ProviderAnswerLimits limits, byte[] json) {
+        try {
+            limits.requireWellFormed(json);
+            return "";
+        } catch (IOException e) {
+            return e.getMessage();
+        }
     }
 
     private static byte[] bytes(String text) {

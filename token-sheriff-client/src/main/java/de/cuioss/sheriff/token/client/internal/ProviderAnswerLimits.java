@@ -115,17 +115,22 @@ public final class ProviderAnswerLimits {
     }
 
     /**
-     * Refuses a text that is not well-formed JSON (RFC 8259) before the parser reads it. The parser is
+     * Refuses a text the parser must not read: one that is not well-formed JSON (RFC 8259), and one that
+     * nests too deep, so this method alone is enough in front of the parser. The parser is
      * lenient, and on a broken text it can descend into brackets that a count of the levels took for the
      * content of a string. Refusing every such text keeps the count of {@link #nestsTooDeep(byte[])}
      * true. The failure is the one the parser reports for a text it cannot read, so a caller handles
      * both in one place; its message is fixed and holds nothing of the text.
      *
      * @param json the JSON text as UTF-8 bytes
-     * @throws IOException when the text is not well-formed JSON
+     * @throws IOException when the text is not well-formed JSON or nests too deep
      */
     public void requireWellFormed(byte[] json) throws IOException {
-        if (shapeOf(json) == JsonShapeScan.Shape.MALFORMED) {
+        JsonShapeScan.Shape shape = shapeOf(json);
+        if (shape == JsonShapeScan.Shape.TOO_DEEP) {
+            throw new IOException("JSON nested too deep");
+        }
+        if (shape == JsonShapeScan.Shape.MALFORMED) {
             throw new IOException("not well-formed JSON");
         }
     }
