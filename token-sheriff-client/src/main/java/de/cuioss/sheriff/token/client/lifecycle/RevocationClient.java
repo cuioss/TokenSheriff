@@ -22,9 +22,9 @@ import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.internal.BackChannelHttp;
 import de.cuioss.sheriff.token.client.internal.FormEncoder;
+import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
 import de.cuioss.sheriff.token.client.internal.ProviderBinding;
 import de.cuioss.sheriff.token.commons.error.TransportException;
-import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 

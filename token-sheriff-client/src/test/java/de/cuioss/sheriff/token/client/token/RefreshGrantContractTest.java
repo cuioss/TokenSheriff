@@ -15,10 +15,10 @@
  */
 package de.cuioss.sheriff.token.client.token;
 
-import de.cuioss.sheriff.token.client.flow.ClientFixtures;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
+import de.cuioss.sheriff.token.client.flow.ClientFixtures;
 import de.cuioss.sheriff.token.client.flow.JoinedRefreshException;
 import de.cuioss.sheriff.token.client.flow.RefreshFailureClassification;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;

@@ -136,7 +136,7 @@ class DiscoveryResolverTest {
         moduleDispatcher.returnBody("{\"issuer\": \"%s\", \"authorization_endpoint\": \"%s/authorize\","
                 .formatted(issuer, issuer)
                 + " \"token_endpoint\": \"%s/token\", \"jwks_uri\": \"%s/jwks\"%s}"
-                        .formatted(issuer, issuer, member));
+                .formatted(issuer, issuer, member));
 
         var metadata = new DiscoveryResolver(configFor(issuer)).resolve();
 

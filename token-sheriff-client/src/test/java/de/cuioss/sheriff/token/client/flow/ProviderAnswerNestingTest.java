@@ -1,5 +1,5 @@
 /*
- * Copyright © 2025 CUI-OpenSource-Software (info@cuioss.de)
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -34,16 +34,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * The check in front of the JSON parser ({@code CLIENT-41}). The parser descends once per level, so a text
@@ -95,7 +94,7 @@ class ProviderAnswerNestingTest {
 
         assertAll(name,
                 () -> assertEquals(tooDeep, limits.nestsTooDeep(json)),
-                () -> assertEquals(tooDeep, refusalOf(limits, json).equals("JSON nested too deep"),
+                () -> assertEquals(tooDeep, "JSON nested too deep".equals(refusalOf(limits, json)),
                         "the check in front of the parser refuses a text nested too deep on its own"),
                 () -> assertEquals(!tooDeep, refusalOf(limits, json).isEmpty(), "and no other well-formed text"));
     }
@@ -280,7 +279,8 @@ class ProviderAnswerNestingTest {
             reader.getNextToken();
             reader.getNextToken();
             return reader.skip() == ',' && reader.getCurrentIndex() == value.length + 2;
-        } catch (IOException | RuntimeException _) {
+        } catch (IOException | ArrayIndexOutOfBoundsException _) {
+            // The parser reports a text it cannot read with either of the two.
             return false;
         }
     }

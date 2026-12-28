@@ -21,7 +21,6 @@ import de.cuioss.sheriff.token.commons.events.SecurityEventCounter.EventType;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.token.TokenContent;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
-
 import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
@@ -101,7 +100,7 @@ public final class ProviderBinding {
         boolean slashOnly = (configured + SLASH).equals(other) || (other + SLASH).equals(configured);
         return slashOnly
                 ? " (the two differ by a trailing slash only; the comparison is exact, so configure the issuer"
-                        + " exactly as the provider names itself)"
+                + " exactly as the provider names itself)"
                 : "";
     }
 

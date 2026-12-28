@@ -464,8 +464,8 @@ class TokenSheriffClientProducerTest {
                             () -> keyBased.clientAuthentication(keyBasedConfig),
                             "private_key_jwt is not plumbed into the produced graph, so it must fail closed, never downgrade"),
                     () -> assertTrue(assertThrows(IllegalArgumentException.class, secretless::clientConfiguration,
-                            "a shared-secret method without a secret is refused when the configuration is mapped")
-                            .getMessage().contains(ClientRuntimeConfig.CLIENT_SECRET),
+                                    "a shared-secret method without a secret is refused when the configuration is mapped")
+                                    .getMessage().contains(ClientRuntimeConfig.CLIENT_SECRET),
                             "the refusal names the property to set"));
         }
 

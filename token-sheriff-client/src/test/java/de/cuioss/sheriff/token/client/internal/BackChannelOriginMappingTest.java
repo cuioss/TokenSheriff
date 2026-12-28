@@ -15,11 +15,11 @@
  */
 package de.cuioss.sheriff.token.client.internal;
 
-import de.cuioss.test.generator.Generators;
 import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.commons.error.TransportException;
+import de.cuioss.test.generator.Generators;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
