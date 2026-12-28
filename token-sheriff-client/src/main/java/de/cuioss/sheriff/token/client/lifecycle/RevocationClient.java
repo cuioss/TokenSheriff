@@ -94,7 +94,7 @@ public class RevocationClient {
             throw new IllegalArgumentException("token must not be blank");
         }
 
-        HttpHandler handler = backChannel.validatedHandler(revocationEndpoint, FAILURE_CONTEXT);
+        HttpHandler handler = backChannel.validatedHandler(revocationEndpoint, FAILURE_CONTEXT, "revocation endpoint");
 
         Map<String, String> form = new HashMap<>();
         form.put(PARAM_TOKEN, token);

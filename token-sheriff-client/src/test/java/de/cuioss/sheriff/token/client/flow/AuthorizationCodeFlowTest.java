@@ -405,7 +405,9 @@ class AuthorizationCodeFlowTest {
         var flow = flow(config);
         var clientAuth = auth(config);
 
-        var thrown = assertThrows(IllegalStateException.class,
+        // A token response without an ID token is an answer of the provider the client cannot use: a typed
+        // protocol refusal (CLIENT-25), not the IllegalStateException of a broken call.
+        var thrown = assertThrows(ClientProtocolException.class,
                 () -> flow.exchange(metadata, context, callback, clientAuth));
         assertTrue(thrown.getMessage().contains("ID token"), "the failure must name the missing ID token");
     }

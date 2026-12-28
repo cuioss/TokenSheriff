@@ -176,7 +176,7 @@ public class UserInfoClient {
         Objects.requireNonNull(userInfoEndpoint, "userInfoEndpoint must not be null");
         Objects.requireNonNull(accessToken, "accessToken must not be null");
 
-        HttpHandler handler = backChannel.validatedHandler(userInfoEndpoint, FAILURE_CONTEXT);
+        HttpHandler handler = backChannel.validatedHandler(userInfoEndpoint, FAILURE_CONTEXT, "userinfo endpoint");
 
         HttpRequest.Builder requestBuilder = handler.requestBuilder()
                 .setHeader(ACCEPT, ACCEPT_JSON_OR_JWT)

@@ -59,6 +59,7 @@ class SessionStepUpGuardsTest {
             .clientId("step-up-client")
             .clientSecret("step-up-secret")
             .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
+            .scope("openid")
             .redirectUri("https://rp.example.com/callback")
             .build();
 

@@ -252,6 +252,8 @@ public final class BackChannelHttp {
     public static final String FIXED_PARSER_CONFIG_ORIGIN =
             "ParserConfig.maxPayloadSize; fixed on this path, not settable via ClientConfiguration";
 
+    private static final String GENERIC_ENDPOINT_KIND = "endpoint";
+
     private final ClientConfiguration configuration;
     private final HttpSecurityValidator egressValidator;
     private final EgressPolicy hostEgressPolicy;
@@ -301,10 +303,26 @@ public final class BackChannelHttp {
      *                            permitted
      */
     public HttpHandler validatedHandler(String endpointUrl, String failureContext) {
+        return validatedHandler(endpointUrl, failureContext, GENERIC_ENDPOINT_KIND);
+    }
+
+    /**
+     * As {@link #validatedHandler(String, String)}, and names the kind of endpoint in the {@code WARN}
+     * record of a refused path or address.
+     *
+     * @param endpointUrl    the advertised endpoint URL; must not be {@code null}
+     * @param failureContext the prefix of the failure message
+     * @param endpointKind   the kind of endpoint for the log record, for example {@code "token endpoint"};
+     *                       a fixed text, never a value from outside; must not be {@code null}
+     * @return a configured {@link HttpHandler} for the target URL
+     * @throws TransportException as {@link #validatedHandler(String, String)} throws it
+     */
+    public HttpHandler validatedHandler(String endpointUrl, String failureContext, String endpointKind) {
         Objects.requireNonNull(endpointUrl, "endpointUrl must not be null");
-        URI endpointUri = applyEgressControl(endpointUrl, failureContext);
+        Objects.requireNonNull(endpointKind, "endpointKind must not be null");
+        URI endpointUri = applyEgressControl(endpointUrl, failureContext, endpointKind);
         String targetUrl = targetUrl(endpointUri, endpointUrl);
-        applyHostEgressPolicy(targetUrl, failureContext);
+        applyHostEgressPolicy(targetUrl, failureContext, endpointKind);
         try {
             HttpHandler.HttpHandlerBuilder builder = HttpHandler.builder()
                     .url(targetUrl)
@@ -334,7 +352,7 @@ public final class BackChannelHttp {
         return "http".equalsIgnoreCase(URI.create(endpointUrl).getScheme());
     }
 
-    private URI applyEgressControl(String endpointUrl, String failureContext) {
+    private URI applyEgressControl(String endpointUrl, String failureContext, String endpointKind) {
         URI uri;
         try {
             uri = URI.create(endpointUrl);
@@ -348,6 +366,8 @@ public final class BackChannelHttp {
         try {
             egressValidator.validate(path);
         } catch (UrlSecurityException e) {
+            LOGGER.warn(ClientLogMessages.WARN.EGRESS_PATH_REFUSED, LogSanitizer.sanitize(configuration.getIssuer()),
+                    endpointKind, e.getFailureType());
             LOGGER.debug(e, "Egress validation rejected advertised endpoint path: %s", e.getFailureType());
             throw new TransportException(failureContext
                     + ": endpoint URL failed egress security validation (" + e.getFailureType() + ")", e);
@@ -365,12 +385,13 @@ public final class BackChannelHttp {
      *
      * @throws TransportException if the contacted URL has no host or resolves to a disallowed address
      */
-    private void applyHostEgressPolicy(String targetUrl, String failureContext) {
+    private void applyHostEgressPolicy(String targetUrl, String failureContext, String endpointKind) {
         try {
             hostEgressPolicy.check(URI.create(targetUrl));
         } catch (TransportException ignored) {
             // Deliberately neither chained nor reused: the policy's message names the whole URL (CWE-532).
-            LOGGER.debug("Host-address egress policy refused the contacted endpoint");
+            LOGGER.warn(ClientLogMessages.WARN.EGRESS_ADDRESS_REFUSED,
+                    LogSanitizer.sanitize(configuration.getIssuer()), endpointKind);
             throw new TransportException(failureContext + ": " + HOST_EGRESS_REFUSAL);
         }
     }

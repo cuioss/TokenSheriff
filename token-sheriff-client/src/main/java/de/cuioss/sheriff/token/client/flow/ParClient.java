@@ -134,7 +134,7 @@ public class ParClient {
         Objects.requireNonNull(resources, "resources must not be null");
         Objects.requireNonNull(clientAuthentication, "clientAuthentication must not be null");
 
-        HttpHandler handler = backChannel.validatedHandler(parEndpoint, FAILURE_CONTEXT);
+        HttpHandler handler = backChannel.validatedHandler(parEndpoint, FAILURE_CONTEXT, "pushed authorization request endpoint");
 
         Map<String, String> form = new HashMap<>(authorizationParameters);
         Map<String, String> headers = new HashMap<>();

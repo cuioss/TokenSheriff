@@ -168,7 +168,7 @@ public class DiscoveryResolver {
 
     private String fetch(String wellKnownUrl, String issuer) {
         String failureContext = ClientLogMessages.ERROR.DISCOVERY_FAILED.format(issuer, "discovery request failed");
-        HttpHandler handler = backChannel.validatedHandler(wellKnownUrl, failureContext);
+        HttpHandler handler = backChannel.validatedHandler(wellKnownUrl, failureContext, "discovery endpoint");
 
         HttpClient client = backChannel.sharedClient(handler);
         HttpRequest request = handler.requestBuilder()

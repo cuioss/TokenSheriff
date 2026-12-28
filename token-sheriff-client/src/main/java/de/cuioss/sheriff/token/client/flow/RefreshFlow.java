@@ -214,6 +214,8 @@ public class RefreshFlow {
      *         broader than the requested scope and
      *         {@code ClientConfiguration.strictScopeReconciliation} is enabled; never in the default
      *         lenient posture — thrown as the {@link RedeemedScopeRefusalException} subtype
+     * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
+     *         built without one, since discovery refuses such a document; raised before any request
      */
     public RotationResult refresh(ProviderMetadata metadata, String refreshToken) {
         return redeem(metadata, refreshToken, configuration.getScopes(), configuration.getResources());
@@ -249,6 +251,8 @@ public class RefreshFlow {
      *         {@code ClientConfiguration.strictScopeReconciliation} is enabled — thrown as the
      *         {@link RedeemedScopeRefusalException} subtype
      * @since 1.0
+     * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
+     *         built without one, since discovery refuses such a document; raised before any request
      */
     public RotationResult refresh(ProviderMetadata metadata, String refreshToken, List<String> scopes) {
         return redeem(metadata, refreshToken, perCallScopes(scopes), configuration.getResources());
@@ -291,6 +295,8 @@ public class RefreshFlow {
      *         {@code ClientConfiguration.strictScopeReconciliation} is enabled — thrown as the
      *         {@link RedeemedScopeRefusalException} subtype
      * @since 1.0
+     * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
+     *         built without one, since discovery refuses such a document; raised before any request
      */
     public RotationResult refresh(ProviderMetadata metadata, String refreshToken, List<String> scopes,
             List<String> resources) {
@@ -330,6 +336,8 @@ public class RefreshFlow {
      *         token fails validation
      * @throws ClientProtocolException as for {@link #refresh(ProviderMetadata, String)}
      * @since 1.0
+     * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
+     *         built without one, since discovery refuses such a document; raised before any request
      */
     public RotationResult refreshForResources(ProviderMetadata metadata, String refreshToken,
             List<String> resources) {

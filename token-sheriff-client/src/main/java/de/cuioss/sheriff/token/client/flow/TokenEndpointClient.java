@@ -268,7 +268,7 @@ public class TokenEndpointClient {
         Objects.requireNonNull(resources, "resources must not be null");
         Objects.requireNonNull(requestHeaders, "requestHeaders must not be null");
 
-        HttpHandler handler = backChannel.validatedHandler(tokenEndpoint, FAILURE_CONTEXT);
+        HttpHandler handler = backChannel.validatedHandler(tokenEndpoint, FAILURE_CONTEXT, "token endpoint");
         HttpClient client = clientSource.apply(handler);
         String body = FormEncoder.encode(formParameters, PARAM_RESOURCE, resources);
         String targetUri = handler.getUri().toString();

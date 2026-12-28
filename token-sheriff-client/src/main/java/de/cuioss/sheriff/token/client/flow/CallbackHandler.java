@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.commons.error.InboundErrorNormalizer;
 import de.cuioss.tools.logging.CuiLogger;
@@ -22,7 +23,10 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Validates the {@code authorization_code} redirect callback against its originating
@@ -55,6 +59,16 @@ import java.util.Objects;
 public class CallbackHandler {
 
     private static final CuiLogger LOGGER = new CuiLogger(CallbackHandler.class);
+
+    /** The least time between two {@code WARN} records of a refused {@code state}. */
+    static final Duration STATE_WARN_INTERVAL = Duration.ofMinutes(1);
+
+    /**
+     * When the last {@code WARN} record of a refused {@code state} was written. One value for the JVM and
+     * not one per handler: a handler is often created per callback, and the bound is on what one attacker
+     * can make the log grow by.
+     */
+    static final AtomicReference<@Nullable Instant> LAST_STATE_WARNING = new AtomicReference<>();
 
     private final IssValidator issValidator;
 
@@ -99,7 +113,7 @@ public class CallbackHandler {
         // The state is checked before the error branch: an error callback without the CSRF binding
         // is refused as a mismatch instead of being surfaced as an authorization-server error.
         if (!statesMatch(context.state(), parameters.state())) {
-            LOGGER.debug("Rejecting authorization callback: state mismatch");
+            reportStateMismatch();
             throw new ClientProtocolException("authorization callback 'state' does not match the flow context");
         }
         // RFC 9207 section 2.4: the issuer is checked before the error is reported, so the error of a
@@ -114,6 +128,24 @@ public class CallbackHandler {
         return parameters.getCode()
                 .filter(code -> !code.isBlank())
                 .orElseThrow(() -> new ClientProtocolException("authorization callback is missing the authorization code"));
+    }
+
+    /**
+     * Writes the {@code WARN} record of a refused {@code state} at most once per
+     * {@link #STATE_WARN_INTERVAL}; the other refusals log at {@code DEBUG}. Anyone who can send a request
+     * to the callback address causes this refusal, so an unbounded record would let an attacker fill the
+     * log.
+     */
+    private static void reportStateMismatch() {
+        Instant last = LAST_STATE_WARNING.get();
+        Instant now = Instant.now();
+        // The distance, not the time since: a record from a clock that ran ahead must not silence the next ones
+        boolean due = last == null || Duration.between(last, now).abs().compareTo(STATE_WARN_INTERVAL) >= 0;
+        if (due && LAST_STATE_WARNING.compareAndSet(last, now)) {
+            LOGGER.warn(ClientLogMessages.WARN.CALLBACK_STATE_MISMATCH);
+        } else {
+            LOGGER.debug("Rejecting authorization callback: state mismatch");
+        }
     }
 
     private static boolean statesMatch(String expected, @Nullable String actual) {

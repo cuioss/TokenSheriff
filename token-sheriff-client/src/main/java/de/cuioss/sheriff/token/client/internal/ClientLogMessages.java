@@ -312,6 +312,61 @@ public final class ClientLogMessages {
                 .identifier(120)
                 .template("Cleaning up after the refresh of session '%s', which was removed while the refresh ran, failed (%s); its refresh token may still be valid at the authorization server, and no session holds it any more")
                 .build();
+
+        /**
+         * The host-address egress policy refused the address a back-channel request would have gone to:
+         * an internal, loopback or otherwise disallowed address, or a host outside the allow-list. Nothing
+         * was sent. Arguments: the configured issuer and the kind of endpoint. The record never carries the
+         * URL, which can hold user information or a query.
+         */
+        public static final LogRecord EGRESS_ADDRESS_REFUSED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(121)
+                .template("Refused a back-channel request of the client for issuer '%s': the address of the %s is not allowed by the egress policy; nothing was sent")
+                .build();
+
+        /**
+         * The path of an advertised endpoint failed the egress security validation (path traversal,
+         * encoded separators and the like). Nothing was sent. Arguments: the configured issuer, the kind of
+         * endpoint and the failure type of the validation. The record never carries the URL or the path.
+         */
+        public static final LogRecord EGRESS_PATH_REFUSED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(122)
+                .template("Refused a back-channel request of the client for issuer '%s': the path of the %s failed the egress security validation (%s); nothing was sent")
+                .build();
+
+        /**
+         * An authorization callback carried a {@code state} that is missing or is not the one of the login
+         * it was presented for: a cross-site request forgery or a forged login. Anyone can cause this
+         * refusal, so the record fires at most once a minute for the whole JVM; the other refusals log at
+         * {@code DEBUG}. It carries no value.
+         */
+        public static final LogRecord CALLBACK_STATE_MISMATCH = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(123)
+                .template("Refused an authorization callback: its 'state' is missing or does not match the login (CSRF or a forged login); further such refusals log at DEBUG for a minute")
+                .build();
+
+        /**
+         * The ID token of a code exchange carried no {@code nonce}, or not the one of the login: the token
+         * was not issued for this login (replay or code injection). The record carries no value.
+         */
+        public static final LogRecord ID_TOKEN_NONCE_MISMATCH = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(124)
+                .template("Refused an ID token: its 'nonce' is missing or does not match the login (replay or code injection)")
+                .build();
+
+        /**
+         * The {@code at_hash} of an ID token does not bind the access token of the same token response:
+         * the two were not issued together. The record carries no value.
+         */
+        public static final LogRecord ID_TOKEN_AT_HASH_MISMATCH = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(125)
+                .template("Refused an ID token: its 'at_hash' does not bind the access token of the same response (token substitution)")
+                .build();
     }
 
     /**

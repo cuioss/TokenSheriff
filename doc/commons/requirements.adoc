@@ -308,6 +308,13 @@ _See xref:specification/observability.adoc[Observability specification]._
 and the client share one event surface. The counter MUST remain thread-safe and
 free of any Micrometer dependency; the Quarkus extensions expose it.
 
+The two sides use the surface differently. The validation module counts: every refusal of its pipeline
+increments the counter of its event type. The client engine counts nothing. It uses the event types to
+label its typed exceptions (a `TokenValidationException` with `ISSUER_MISMATCH`, for example), and it
+reports its own refusals as log records of the `TokenSheriffClient` catalogue (xref:../LogMessages.adoc[Log
+Messages]). A refused callback `state`, `nonce` or `at_hash` and a refused endpoint address or path are
+therefore `WARN` records and no counter values.
+
 * Source: https://www.rfc-editor.org/rfc/rfc9700[RFC 9700 §4] (security monitoring).
 
 [#COMMONS-16]

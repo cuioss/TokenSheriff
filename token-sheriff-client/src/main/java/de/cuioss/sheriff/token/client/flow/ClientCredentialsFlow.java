@@ -125,6 +125,8 @@ public class ClientCredentialsFlow {
      *         ({@code ISSUER_MISMATCH}), also when the validator trusts that issuer
      * @throws de.cuioss.sheriff.token.commons.error.ClientProtocolException if {@code metadata} names
      *         another issuer than the configuration; raised before any request
+     * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
+     *         built without one, since discovery refuses such a document; raised before any request
      */
     public AccessTokenContent obtainToken(ProviderMetadata metadata) {
         Objects.requireNonNull(metadata, "metadata must not be null");
