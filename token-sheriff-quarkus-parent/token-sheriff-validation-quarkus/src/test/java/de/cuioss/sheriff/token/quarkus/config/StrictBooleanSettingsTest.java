@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.quarkus.mapper.keycloak.KeycloakRolesMapperBean;
 import de.cuioss.sheriff.token.quarkus.test.TestConfig;
 import org.eclipse.microprofile.config.Config;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -90,7 +91,7 @@ class StrictBooleanSettingsTest {
         assertEquals(Optional.of("true".equalsIgnoreCase(value.trim())), ConfigValueParser.readBoolean(config, "some.key"));
     }
 
-    @org.junit.jupiter.api.Test
+    @Test
     @DisplayName("should read an unset property as empty and escape a line break in the refused value")
     void shouldHandleUnsetAndHostileValue() {
         Config config = new TestConfig(Map.of("some.key", "a\nb"));

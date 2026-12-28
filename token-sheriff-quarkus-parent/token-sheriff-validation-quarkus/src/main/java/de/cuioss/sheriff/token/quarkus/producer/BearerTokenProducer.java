@@ -22,8 +22,8 @@ import de.cuioss.sheriff.token.quarkus.annotation.BearerToken;
 import de.cuioss.sheriff.token.quarkus.annotation.ServletObjectsResolver;
 import de.cuioss.sheriff.token.quarkus.config.ConfigurationGuard;
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
-import de.cuioss.sheriff.token.quarkus.servlet.HttpRequestResolver;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenRequestState.Outcome;
+import de.cuioss.sheriff.token.quarkus.servlet.HttpRequestResolver;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
@@ -46,11 +46,7 @@ import org.jspecify.annotations.Nullable;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.security.Principal;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.WARN.*;
@@ -360,16 +356,22 @@ public class BearerTokenProducer {
 
     /**
      * The signature algorithms a DPoP proof may use, over all issuers with DPoP. Read on first use, since
-     * the issuer list is built when the validator is.
+     * the issuer list is built when the validator is. An application without an issuer, as one that only
+     * logs users in, has no such list: its refusals carry no DPoP challenge, and the missing configuration
+     * is reported where a token is validated.
      */
     private List<String> dpopAlgorithms() {
         List<String> known = dpopAlgorithms.get();
         if (known == null) {
             Set<String> algorithms = new LinkedHashSet<>();
-            for (IssuerConfig issuerConfig : issuerConfigs) {
-                if (issuerConfig.getDpopConfig() != null) {
-                    algorithms.addAll(issuerConfig.getAlgorithmPreferences().getPreferredAlgorithms());
+            try {
+                for (IssuerConfig issuerConfig : issuerConfigs) {
+                    if (issuerConfig.getDpopConfig() != null) {
+                        algorithms.addAll(issuerConfig.getAlgorithmPreferences().getPreferredAlgorithms());
+                    }
                 }
+            } catch (IllegalStateException | CreationException e) {
+                LOGGER.debug("No issuer list for the DPoP challenge (%s)", e.getClass().getSimpleName());
             }
             known = List.copyOf(algorithms);
             dpopAlgorithms.set(known);

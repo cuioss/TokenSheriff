@@ -16,8 +16,8 @@
 package de.cuioss.sheriff.token.quarkus.observability;
 
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
-import de.cuioss.sheriff.token.quarkus.config.IssuerConfigResolver;
 import de.cuioss.sheriff.token.quarkus.config.ConfigValueParser;
+import de.cuioss.sheriff.token.quarkus.config.IssuerConfigResolver;
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.sheriff.token.quarkus.producer.TokenValidatorProducer;
 import de.cuioss.sheriff.token.validation.IssuerConfig;

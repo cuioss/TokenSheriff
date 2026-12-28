@@ -174,7 +174,7 @@ class CustomAccessLogFilterTest {
         filter.filter(requestContext, responseContext);
 
         assertEquals(List.of("- GET api/test -> 500"), entries().stream()
-                .map(entry -> entry.substring(0, entry.indexOf(" ("))).toList(),
+                        .map(entry -> entry.substring(0, entry.indexOf(" ("))).toList(),
                 "the path without a leading slash is covered by /api/** and written as the request has it");
     }
 

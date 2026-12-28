@@ -28,7 +28,6 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.IOException;
 import java.net.URI;
 import java.net.URL;
 import java.net.http.HttpClient;
@@ -57,7 +56,8 @@ class BearerAuthEnforcedPlacementBootTest {
             .withApplicationRoot(jar -> jar.addClasses(MethodBase.class, InheritingResource.class,
                     RepeatingResource.class, WithDefault.class, DefaultResource.class, StaticResource.class,
                     Contract.class, RepeatingContractResource.class, ClassLevelContractResource.class,
-                    SecuredBase.class, RepeatingBaseClassResource.class, LocatorResource.class, SubResource.class))
+                    SecuredBase.class, RepeatingBaseClassResource.class, LocatorResource.class, SubResource.class,
+                    ObjectMethodsResource.class))
             .withConfigurationResource("application-integration.properties")
             .overrideConfigKey("quarkus.http.test-port", "0");
 
@@ -66,9 +66,9 @@ class BearerAuthEnforcedPlacementBootTest {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"inheriting", "repeating", "default", "static", "contract-method", "contract-class",
-            "base-class", "locator/sub"})
+            "base-class", "locator/sub", "object-methods"})
     @DisplayName("Should answer 401")
-    void shouldRefuseRequestWithoutToken(String path) throws IOException, InterruptedException {
+    void shouldRefuseRequestWithoutToken(String path) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(base.toString()).resolve(path)).timeout(TIMEOUT)
                 .build();
 
@@ -159,6 +159,32 @@ class BearerAuthEnforcedPlacementBootTest {
         @Override
         public String get() {
             return "contract";
+        }
+    }
+
+    /** Carries the annotation at its class and overrides methods of {@code Object}. */
+    @Path("/object-methods")
+    @BearerAuth
+    public static class ObjectMethodsResource {
+
+        @GET
+        public String get() {
+            return "object methods";
+        }
+
+        @Override
+        public String toString() {
+            return "ObjectMethodsResource";
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof ObjectMethodsResource;
+        }
+
+        @Override
+        public int hashCode() {
+            return 1;
         }
     }
 

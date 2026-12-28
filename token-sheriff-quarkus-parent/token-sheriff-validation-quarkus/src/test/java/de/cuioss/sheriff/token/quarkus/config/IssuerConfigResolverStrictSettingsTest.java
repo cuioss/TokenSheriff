@@ -27,6 +27,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -182,7 +183,7 @@ class IssuerConfigResolverStrictSettingsTest {
         Map<String, String> settings = issuer();
         settings.put(key(JwtPropertyKeys.ISSUERS.EXPECTED_CLIENT_ID), "first, second,");
 
-        assertEquals(java.util.Set.of("first", "second"),
+        assertEquals(Set.of("first", "second"),
                 resolver(settings).resolveIssuerConfigs().getFirst().getExpectedClientId());
     }
 
@@ -207,7 +208,7 @@ class IssuerConfigResolverStrictSettingsTest {
         Map<String, String> settings = issuer();
         settings.put(key(JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED), "false");
 
-        assertEquals(java.util.Set.of("api"), resolver(settings).resolveIssuerConfigs().getFirst().getExpectedAudience());
+        assertEquals(Set.of("api"), resolver(settings).resolveIssuerConfigs().getFirst().getExpectedAudience());
     }
 
     @Test

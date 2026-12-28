@@ -100,6 +100,10 @@ public final class BearerAuthEnforcement {
 
     private static final String METHOD = "method ";
 
+    /** Methods of {@code Object} a class may override: no caller reaches a protected operation through them. */
+    private static final Set<String> OBJECT_METHODS = Set.of("toString()", "hashCode()", "equals(java.lang.Object)",
+            "clone()", "finalize()");
+
 
     private static final String BEARER_AUTH_ON = "@BearerAuth on ";
 
@@ -218,11 +222,11 @@ public final class BearerAuthEnforcement {
                 if (!isIntercepted(beanClass, run)) {
                     violations.add(BEARER_AUTH_ON + place + " is not enforced in bean class " + beanClass.name()
                             + (annotatedItself ? ": the container does not intercept the method " + run.name()
-                                    + " of that bean, so it runs without the check. Make the method"
-                                    + " interceptable: neither final nor private."
-                                    : ": the annotation is not inherited, and the method " + run.name()
-                                            + " of that bean runs without it. Repeat @BearerAuth with the same"
-                                            + " requirements on the class " + beanClass.name() + "."));
+                            + " of that bean, so it runs without the check. Make the method"
+                            + " interceptable: neither final nor private."
+                            : ": the annotation is not inherited, and the method " + run.name()
+                            + " of that bean runs without it. Repeat @BearerAuth with the same"
+                            + " requirements on the class " + beanClass.name() + "."));
                     break;
                 }
                 if (!annotatedItself) {
@@ -402,6 +406,7 @@ public final class BearerAuthEnforcement {
     private static boolean isBusinessMethod(MethodInfo method) {
         return !method.isConstructor() && !method.isStaticInitializer() && !method.isSynthetic()
                 && !Modifier.isStatic(method.flags()) && !Modifier.isPrivate(method.flags())
+                && !OBJECT_METHODS.contains(signature(method))
                 && LIFECYCLE_CALLBACKS.stream().noneMatch(method::hasDeclaredAnnotation);
     }
 

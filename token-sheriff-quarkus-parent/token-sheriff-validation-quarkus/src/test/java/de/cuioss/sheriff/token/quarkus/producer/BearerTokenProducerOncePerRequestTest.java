@@ -34,7 +34,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.AbstractList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -171,7 +173,7 @@ class BearerTokenProducerOncePerRequestTest {
     }
 
     @ParameterizedTest(name = "Authorization: {0} <token>")
-    @CsvSource({"DPoP", "dpop", "Bearer"})
+    @ValueSource(strings = {"DPoP", "dpop", "Bearer"})
     @DisplayName("The token of the DPoP scheme reaches the validator with its headers (RFC 9449 §7.1)")
     void shouldReadDpopScheme(String scheme) {
         request.setHeader("Authorization", scheme + " " + TOKEN);
@@ -209,6 +211,31 @@ class BearerTokenProducerOncePerRequestTest {
     }
 
     @Test
+    @DisplayName("An application whose issuer list cannot be built answers a request without a token with a plain 401")
+    void shouldAnswerWithoutChallengeWhenNoIssuerListExists() {
+        List<IssuerConfig> unavailable = new AbstractList<>() {
+
+            @Override
+            public IssuerConfig get(int index) {
+                throw new IllegalStateException("No issuer configurations found in properties");
+            }
+
+            @Override
+            public int size() {
+                throw new IllegalStateException("No issuer configurations found in properties");
+            }
+        };
+        replay(tokenValidator);
+        BearerTokenProducer withoutIssuers = producerFor(new BearerTokenRequestState(), unavailable);
+
+        BearerTokenResult result = withoutIssuers.getBearerTokenResult(Set.of(), Set.of(), Set.of());
+
+        assertAll(
+                () -> assertEquals(BearerTokenStatus.NO_TOKEN_GIVEN, result.getStatus()),
+                () -> assertEquals(List.of(), result.getDpopAlgorithms()));
+    }
+
+    @Test
     @DisplayName("A 401 names the DPoP scheme and its algorithms where an issuer accepts DPoP")
     void shouldChallengeWithDpopWhereAnIssuerAcceptsIt() {
         IssuerConfig dpopIssuer = IssuerConfig.builder()
@@ -233,7 +260,7 @@ class BearerTokenProducerOncePerRequestTest {
         assertAll(
                 () -> assertEquals(401, challenged.getStatus()),
                 () -> assertEquals(List.of("DPoP realm=\"protected-resource\", algs=\"ES256 PS256\"",
-                        "Bearer realm=\"protected-resource\""),
+                                "Bearer realm=\"protected-resource\""),
                         challenged.getStringHeaders().get("WWW-Authenticate")),
                 () -> assertEquals(List.of("Bearer realm=\"protected-resource\""),
                         plain.getStringHeaders().get("WWW-Authenticate"),

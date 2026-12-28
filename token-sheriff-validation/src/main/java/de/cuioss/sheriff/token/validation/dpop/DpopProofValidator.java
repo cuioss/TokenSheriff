@@ -515,9 +515,66 @@ public class DpopProofValidator {
         }
     }
 
+    /**
+     * The path as it was written, in the one spelling RFC 3986 §6.2.2 gives equivalent paths: the hex digits
+     * of an escape in upper case, the escape of an unreserved character replaced by that character, and a
+     * character outside ASCII escaped. An escaped reserved character, as {@code %2F}, stays escaped: it
+     * does not mean the same as the character.
+     */
     private static String rawPathOf(URI uri) {
         String rawPath = uri.getRawPath();
-        return rawPath == null ? "" : rawPath;
+        if (rawPath == null) {
+            return "";
+        }
+        StringBuilder normalised = new StringBuilder(rawPath.length());
+        int index = 0;
+        while (index < rawPath.length()) {
+            int codePoint = rawPath.codePointAt(index);
+            int escaped = codePoint == '%' ? escapedValue(rawPath, index) : -1;
+            if (escaped >= 0) {
+                appendEscapedOrUnreserved(normalised, escaped);
+                index += 3;
+            } else {
+                appendCharacter(normalised, codePoint);
+                index += Character.charCount(codePoint);
+            }
+        }
+        return normalised.toString();
+    }
+
+    /** The value of the escape at the index, or -1 when no two hex digits follow the percent sign. */
+    private static int escapedValue(String path, int index) {
+        if (index + 2 >= path.length()) {
+            return -1;
+        }
+        int high = Character.digit(path.charAt(index + 1), 16);
+        int low = Character.digit(path.charAt(index + 2), 16);
+        return high < 0 || low < 0 ? -1 : high * 16 + low;
+    }
+
+    private static void appendEscapedOrUnreserved(StringBuilder target, int value) {
+        boolean unreserved = value < 0x80 && (Character.isLetterOrDigit(value) || value == '-' || value == '.'
+                || value == '_' || value == '~');
+        if (unreserved) {
+            target.append((char) value);
+        } else {
+            appendEscape(target, value);
+        }
+    }
+
+    private static void appendCharacter(StringBuilder target, int codePoint) {
+        if (codePoint < 0x80) {
+            target.append((char) codePoint);
+        } else {
+            for (byte octet : Character.toString(codePoint).getBytes(StandardCharsets.UTF_8)) {
+                appendEscape(target, octet & 0xFF);
+            }
+        }
+    }
+
+    private static void appendEscape(StringBuilder target, int octet) {
+        target.append('%').append(Character.toUpperCase(Character.forDigit(octet >> 4, 16)))
+                .append(Character.toUpperCase(Character.forDigit(octet & 0xF, 16)));
     }
 
     private static String lowerCaseOrNull(String value) {

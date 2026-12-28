@@ -42,15 +42,7 @@ import java.security.MessageDigest;
 import java.security.Signature;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
-import java.util.Arrays;
-import java.util.Base64;
-import java.util.Date;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -162,7 +154,7 @@ class BearerTokenProducerDpopTest {
 
     @Test
     @DisplayName("One request counts one replay check: @BearerAuth, a nested call and JsonWebToken all pass")
-    void shouldCheckTheProofOncePerRequest() throws GeneralSecurityException {
+    void shouldCheckTheProofOncePerRequest() throws Exception {
         send("DPoP", proofFor(SERVER_A + PATH), SERVER_A + PATH);
         BearerTokenProducer producer = newRequest(Optional.empty());
 
@@ -180,7 +172,7 @@ class BearerTokenProducerDpopTest {
 
     @Test
     @DisplayName("Two requests with one proof still refuse the second as a replay (RFC 9449 §11.1)")
-    void shouldRefuseTheProofInASecondRequest() throws GeneralSecurityException {
+    void shouldRefuseTheProofInASecondRequest() throws Exception {
         send("DPoP", proofFor(SERVER_A + PATH), SERVER_A + PATH);
 
         BearerTokenResult first = newRequest(Optional.empty()).getBearerTokenResult(Set.of(), Set.of(), Set.of());
@@ -195,7 +187,7 @@ class BearerTokenProducerDpopTest {
 
     @Test
     @DisplayName("The bound token sent as Bearer is refused (RFC 9449 §7.2), and the answer names the DPoP scheme")
-    void shouldRefuseBoundTokenAsBearer() throws GeneralSecurityException {
+    void shouldRefuseBoundTokenAsBearer() throws Exception {
         send("Bearer", proofFor(SERVER_A + PATH), SERVER_A + PATH);
 
         BearerTokenResult result = newRequest(Optional.empty()).getBearerTokenResult(Set.of(), Set.of(), Set.of());
@@ -203,14 +195,14 @@ class BearerTokenProducerDpopTest {
         assertAll(
                 () -> assertEquals(Optional.of(EventType.DPOP_SCHEME_MISMATCH), result.getErrorEventType()),
                 () -> assertTrue(result.createErrorResponse().getStringHeaders().get("WWW-Authenticate").stream()
-                        .anyMatch(value -> value.startsWith("DPoP realm=\"protected-resource\", "
-                                + "error=\"invalid_token\", algs=\"") && value.contains("RS256")),
+                                .anyMatch(value -> value.startsWith("DPoP realm=\"protected-resource\", "
+                                        + "error=\"invalid_token\", algs=\"") && value.contains("RS256")),
                         () -> String.valueOf(result.createErrorResponse().getStringHeaders())));
     }
 
     @Test
     @DisplayName("Without a public origin, a proof for server A passes at server B when the Host header names A")
-    void shouldAcceptForgedHostWithoutPublicOrigin() throws GeneralSecurityException {
+    void shouldAcceptForgedHostWithoutPublicOrigin() throws Exception {
         // Fail-open as documented (threat model DP5): the host of the address comes from the client
         send("DPoP", proofFor(SERVER_A + PATH), SERVER_A + PATH);
 
@@ -221,7 +213,7 @@ class BearerTokenProducerDpopTest {
 
     @Test
     @DisplayName("With the public origin of server B, the same request is refused for its htu")
-    void shouldRefuseForgedHostWithPublicOrigin() throws GeneralSecurityException {
+    void shouldRefuseForgedHostWithPublicOrigin() throws Exception {
         send("DPoP", proofFor(SERVER_A + PATH), SERVER_A + PATH);
 
         BearerTokenResult result = newRequest(Optional.of(SERVER_B)).getBearerTokenResult(Set.of(), Set.of(), Set.of());
@@ -232,7 +224,7 @@ class BearerTokenProducerDpopTest {
     @ParameterizedTest(name = "the server sees {0}")
     @ValueSource(strings = {SERVER_B + PATH, "http://internal-node:8080" + PATH, SERVER_A + PATH + "?page=2"})
     @DisplayName("With the public origin, a proof for that origin passes whatever host the request names")
-    void shouldCompareWithPublicOriginAndRequestPath(String addressTheServerSees) throws GeneralSecurityException {
+    void shouldCompareWithPublicOriginAndRequestPath(String addressTheServerSees) throws Exception {
         send("DPoP", proofFor(SERVER_B + PATH), addressTheServerSees);
 
         BearerTokenResult result =
@@ -244,7 +236,7 @@ class BearerTokenProducerDpopTest {
     @ParameterizedTest(name = "proof for {0}, request to {1}")
     @CsvSource({"/api/a%2Fb, /api/a/b", "/api/a/b, /api/a%2Fb"})
     @DisplayName("An encoded slash names another resource: the proof for one path is refused at the other")
-    void shouldCompareHtuPathAsWritten(String proofPath, String requestPath) throws GeneralSecurityException {
+    void shouldCompareHtuPathAsWritten(String proofPath, String requestPath) throws Exception {
         send("DPoP", proofFor(SERVER_B + proofPath), SERVER_B + requestPath);
 
         BearerTokenResult result = newRequest(Optional.of(SERVER_B)).getBearerTokenResult(Set.of(), Set.of(), Set.of());
@@ -252,9 +244,21 @@ class BearerTokenProducerDpopTest {
         assertEquals(Optional.of(EventType.DPOP_HTU_MISMATCH), result.getErrorEventType());
     }
 
+    @ParameterizedTest(name = "proof for {0}, request to {1}")
+    @CsvSource({"/api/a%2fb, /api/a%2Fb", "/api/%7Euser, /api/~user", "/api/caf%c3%a9, /api/caf%C3%A9",
+            "/api/%41, /api/A"})
+    @DisplayName("Two spellings of one path are one address (RFC 3986 section 6.2.2)")
+    void shouldTreatEquivalentEscapesAsOnePath(String proofPath, String requestPath) throws Exception {
+        send("DPoP", proofFor(SERVER_B + proofPath), SERVER_B + requestPath);
+
+        BearerTokenResult result = newRequest(Optional.of(SERVER_B)).getBearerTokenResult(Set.of(), Set.of(), Set.of());
+
+        assertEquals(BearerTokenStatus.FULLY_VERIFIED, result.getStatus());
+    }
+
     @Test
     @DisplayName("With the public origin, a proof for another path is refused")
-    void shouldRefuseOtherPathWithPublicOrigin() throws GeneralSecurityException {
+    void shouldRefuseOtherPathWithPublicOrigin() throws Exception {
         send("DPoP", proofFor(SERVER_B + "/other"), SERVER_B + PATH);
 
         BearerTokenResult result = newRequest(Optional.of(SERVER_B)).getBearerTokenResult(Set.of(), Set.of(), Set.of());
@@ -264,7 +268,7 @@ class BearerTokenProducerDpopTest {
 
     @Test
     @DisplayName("With the public origin, a request address that is no URI leaves no address, and the proof is refused")
-    void shouldRefuseWhenTheRequestAddressCannotBeRead() throws GeneralSecurityException {
+    void shouldRefuseWhenTheRequestAddressCannotBeRead() throws Exception {
         send("DPoP", proofFor(SERVER_B + PATH), "https://b.example/or ders");
 
         BearerTokenResult result = newRequest(Optional.of(SERVER_B)).getBearerTokenResult(Set.of(), Set.of(), Set.of());
