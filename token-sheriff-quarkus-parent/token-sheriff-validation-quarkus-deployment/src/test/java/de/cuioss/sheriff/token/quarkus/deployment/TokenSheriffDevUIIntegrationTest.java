@@ -38,7 +38,6 @@ class TokenSheriffDevUIIntegrationTest {
             .withApplicationRoot(jar -> jar
                     .addClasses(TokenSheriffProcessor.class,
                             TokenSheriffDevUIRuntimeService.class))
-            .overrideConfigKey("sheriff.token.enabled", "true")
             .overrideConfigKey("quarkus.dev", "true");
 
     @Test

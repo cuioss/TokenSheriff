@@ -23,6 +23,31 @@ sheriff.token.issuers.keycloak.expected-audience=https://api.example.com
 
 An application that validates ID tokens as well gives each kind of token an audience of its own, see xref:../../../../../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart].
 
+== Strict Reading
+
+The extension refuses, when the application starts, a configuration it would read differently from what was written.
+Each refusal names the properties.
+
+Unknown key::
+A property below `sheriff.token.` that names no key of this reference fails the start: `Unknown Token-Sheriff property [sheriff.token.issuers.keycloak.dpop.requird]. The extension knows no such key, so the value would be ignored. Correct the spelling or remove it.`
+A list is written as one comma-separated value; an indexed spelling such as `expected-audience[0]` is an unknown key.
+Only dotted names are checked. A key given as an environment variable (`SHERIFF_TOKEN_...`) is read when it names a known key, and an unknown one in that spelling is not seen.
+
+Names::
+The name of an issuer (`sheriff.token.issuers.<name>.*`) and the id of a decryption key (`sheriff.token.jwe.decryption-keys.<kid>.path`) are one segment of the property name.
+They hold no dot and are not quoted: `sheriff.token.issuers."idp.example".enabled` fails the start.
+The name of an issuer is a label of the configuration; the identifier the tokens carry is set with `issuer-identifier`.
+
+Booleans::
+A boolean is `true` or `false`, in any letter case.
+Any other text, such as `ture`, `yes`, `1` or a quoted `"true"`, fails the start with `Property '...' must be 'true' or 'false', but was '...'`.
+This holds for every boolean of this reference, `cui.http.access-log.filter.enabled` included.
+
+One source of keys::
+An issuer names exactly one of `jwks.http.well-known-url`, `jwks.http.url`, `jwks.file-path` and `jwks.content`.
+JWE decryption names the single key file (`decryption-key-path`), the keystore (`keystore-path`) or keys by id (`decryption-keys.<kid>.path`).
+More than one fails the start.
+
 == Issuer Configuration
 
 Properties under `sheriff.token.issuers.<name>.*` — one block per issuer.
@@ -37,17 +62,17 @@ Properties under `sheriff.token.issuers.<name>.*` — one block per issuer.
 |`expected-id-token-audience` |String (csv) |— |Expected `aud` claim values of ID tokens, the client id. When set, ID tokens are checked against it only, not against `expected-audience`. The BFF extension sets it for the issuer of its login
 |`shared-token-audience-allowed` |boolean |`false` |Accept an audience value that access tokens and ID tokens are both checked against. Without it such an issuer fails the start, once a list per kind is set. Logged at WARN (`TokenSheriff-174`) at start
 |`access-token-required-claims` |String (csv) |— (none) |Claims an access token must carry, such as `scope`. An access token without one is refused (`ACCESS_TOKEN_REQUIRED_CLAIM_MISSING`, WARN `TokenSheriff-175`). ID tokens are not compared with it
-|`expected-client-id` |String (csv) |— |Expected `azp` claim values. When set, a token without `azp` is refused, also when its `client_id` matches
+|`expected-client-id` |String (csv) |— |Expected `azp` claim values. When set, a token without `azp` is refused, also when its `client_id` matches. A value that names no client, such as `,`, fails the start
 |`algorithm-preferences` |String (csv) |— |Allowed signature algorithms (default: all supported)
 |`claim-sub-optional` |boolean |`false` |Allow missing `sub` claim
 |`expected-token-type` |String |— (no type demanded) |Expected `typ` header value of access tokens; ID tokens of the issuer are not compared with it. Set to `at+jwt` for RFC 9068-compliant IdPs; `application/at+jwt` is accepted alike. Most IdPs (Keycloak, Zitadel, Dex) do *not* set `at+jwt` — verify before enabling. With or without it, a `typ` that names another kind of token is refused: `logout+jwt`, `dpop+jwt`, `secevent+jwt` and `token-introspection+jwt` for an access token, these four and `at+jwt` for an ID token. A value that names one of these other kinds, or that holds a media type parameter, whitespace within it or a character that is not printed, fails the start: no access token would pass it.
-|`audience-validation-disabled` |boolean |`false` |Let a kind of token have no expected audience; its `aud` is then not checked. A list that is set is applied all the same
+|`audience-validation-disabled` |boolean |`false` |Let a kind of token have no expected audience; its `aud` is then not checked. A list per kind of token that is set is applied all the same. Together with `expected-audience` the value `true` fails the start, because the two say the opposite of each other
 |`access-token-audience-optional` |boolean |`false` |Allow access tokens without an `aud` claim
 |`clock-skew-seconds` |int |`60` |Clock skew tolerance for `exp` / `nbf` validation
 |`max-token-age-seconds` |int |— (disabled) |Max token age based on `iat`; rejects when `now - iat > max-token-age-seconds + clock-skew-seconds`
 |===
 
-A list of `expected-access-token-audience`, `expected-id-token-audience` or `access-token-required-claims` that is set and names no value, such as `, ,`, fails the start with `Property '...' is set and names no value. Name at least one value, or remove the property.`. An empty value counts as not set, as for every property of MicroProfile Config: leave the property out, or empty, to leave the check off.
+A list of `expected-client-id`, `expected-access-token-audience`, `expected-id-token-audience` or `access-token-required-claims` that is set and names no value, such as `, ,`, fails the start with `Property '...' is set and names no value. Name at least one value, or remove the property.`. An empty value counts as not set, as for every property of MicroProfile Config: leave the property out, or empty, to leave the check off.
 
 Every kind of token needs an expected audience: `expected-audience`, or the list of that kind. An issuer that sets `expected-access-token-audience` alone therefore fails the start: set `expected-id-token-audience` as well. A resource server that validates access tokens only names the audience of its API in `expected-audience` alone. With `audience-validation-disabled=true` the start passes and the audience of the kind without a list is not checked, which is logged at WARN (`TokenSheriff-176`). Which of the settings tells access tokens from ID tokens for a given identity provider is described in xref:../../../../../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart].
 
@@ -64,9 +89,11 @@ as `dpop.enabled` of the issuer `my` — configure such an issuer in dotted form
 |Property |Type |Description
 |`jwks.http.well-known-url` |String |OpenID Connect discovery endpoint (recommended)
 |`jwks.http.url` |String |Direct JWKS endpoint URL
-|`jwks.file-path` |String |Local JWKS file path
+|`jwks.file-path` |String |Path of a JWKS file on the file system, absolute or relative to the working directory. A `classpath:` prefix is not supported
 |`jwks.content` |String |Inline JWKS JSON
 |===
+
+An issuer that sets more than one of them fails the start with `Issuer '<name>' names more than one source of its keys: [...]. Keep exactly one of them.`
 
 === HTTP JWKS Options
 
@@ -181,7 +208,7 @@ belongs to this Resource Server.
 |`sheriff.token.jwe.decryption-key-id` |String |— |Key ID (`kid`) associated with the PEM key
 |`sheriff.token.jwe.decryption-keys.<kid>.path` |String |— |Path to the PEM key for the given `kid` (multi-key, rotation); `.path` is required for every `<kid>` entry
 |`sheriff.token.jwe.default-key-id` |String |— |Default key ID when multiple `decryption-keys.<kid>.path` keys are configured; must name one of the loaded `<kid>` entries
-|`sheriff.token.jwe.keystore-path` |String |— |Keystore-based key configuration (alternative to PEM)
+|`sheriff.token.jwe.keystore-path` |String |— |Keystore-based key configuration (alternative to PEM). Together with `decryption-key-path` or a `decryption-keys.<kid>.path` it fails the start, as `decryption-key-path` does together with a `decryption-keys.<kid>.path`
 |`sheriff.token.jwe.keystore-password` |String |— |Keystore password
 |`sheriff.token.jwe.key-alias` |String |— |Keystore key alias
 |`sheriff.token.jwe.key-password` |String |— |Key password (defaults to keystore password)

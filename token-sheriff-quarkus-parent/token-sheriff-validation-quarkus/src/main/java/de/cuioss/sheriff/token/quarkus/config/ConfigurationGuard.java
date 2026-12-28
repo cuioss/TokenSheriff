@@ -1,0 +1,212 @@
+/*
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.sheriff.token.quarkus.config;
+
+import lombok.experimental.UtilityClass;
+import org.eclipse.microprofile.config.Config;
+
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * Refuses, when the application starts, a configuration the extension would otherwise read differently
+ * from what was written.
+ * <ul>
+ *   <li><strong>Unknown key.</strong> A property below {@code sheriff.token.} that names no key of the
+ *       extension, such as {@code dpop.requird} for {@code dpop.required}, is read by nobody: the check
+ *       it was meant to switch on stays off. Every key the extension reads is listed in
+ *       {@link #GLOBAL_KEYS}, {@link #ISSUER_KEYS} and the {@code path} of a
+ *       {@value JwtPropertyKeys.JWE#MULTI_KEY_PREFIX}{@code <kid>} entry. A key that a later change adds
+ *       to {@link JwtPropertyKeys} is added here as well; a test compares the two.</li>
+ *   <li><strong>Quoted name.</strong> The name of an issuer and the id of a decryption key are one
+ *       segment of the property name and hold no dot. A quoted segment, as in
+ *       {@code sheriff.token.issuers."idp.example".enabled}, is not supported: it was cut at the first
+ *       dot, and the issuer was dropped.</li>
+ *   <li><strong>Boolean.</strong> Every boolean of the extension is {@code true} or {@code false}
+ *       ({@link ConfigValueParser#readBoolean(Config, String)}). The ones a bean reads only when it is
+ *       first used are read here, so a mistyped value stops the start and not the first request.</li>
+ * </ul>
+ * <p>
+ * Only names in their dotted form are checked. A key given as an environment variable
+ * ({@code SHERIFF_TOKEN_...}) is read when it names a known key; an unknown one in that spelling is not
+ * seen, because the environment holds variables of other programs as well.
+ * </p>
+ *
+ * @since 1.0
+ */
+@UtilityClass
+public final class ConfigurationGuard {
+
+    private static final String NAMESPACE = JwtPropertyKeys.PREFIX + ".";
+
+    private static final String ISSUERS_PREFIX = JwtPropertyKeys.PREFIX + ".issuers.";
+
+    private static final String MULTI_KEY_PATH_LEAF = "path";
+
+    /** The keys that are no part of an issuer and of no list of decryption keys. */
+    public static final Set<String> GLOBAL_KEYS = Set.of(
+            JwtPropertyKeys.PARSER.MAX_TOKEN_SIZE,
+            JwtPropertyKeys.PARSER.MAX_PAYLOAD_SIZE,
+            JwtPropertyKeys.PARSER.MAX_STRING_LENGTH,
+            JwtPropertyKeys.TOKEN.HEADER,
+            JwtPropertyKeys.TOKEN.COOKIE_NAME,
+            JwtPropertyKeys.KEYCLOAK.DEFAULT_ROLES_MAPPER_ENABLED,
+            JwtPropertyKeys.KEYCLOAK.DEFAULT_GROUPS_MAPPER_ENABLED,
+            JwtPropertyKeys.HEALTH.JWKS.CACHE_SECONDS,
+            JwtPropertyKeys.HEALTH.JWKS.REPORT_EXTERNAL_VALIDATOR,
+            JwtPropertyKeys.HEALTH.JWKS.DISCLOSE_ISSUER,
+            JwtPropertyKeys.METRICS_COLLECTION_INTERVAL,
+            JwtPropertyKeys.JWE.DECRYPTION_KEY_PATH,
+            JwtPropertyKeys.JWE.DECRYPTION_KEY_ID,
+            JwtPropertyKeys.JWE.KEYSTORE_PATH,
+            JwtPropertyKeys.JWE.KEYSTORE_PASSWORD,
+            JwtPropertyKeys.JWE.KEY_ALIAS,
+            JwtPropertyKeys.JWE.KEY_PASSWORD,
+            JwtPropertyKeys.JWE.DEFAULT_KEY_ID,
+            JwtPropertyKeys.JWE.KEY_MANAGEMENT_ALGORITHMS,
+            JwtPropertyKeys.JWE.CONTENT_ENCRYPTION_ALGORITHMS,
+            JwtPropertyKeys.JWE.MAX_ENCRYPTED_TOKEN_SIZE,
+            JwtPropertyKeys.RETRY.ENABLED,
+            JwtPropertyKeys.RETRY.MAX_ATTEMPTS,
+            JwtPropertyKeys.RETRY.INITIAL_DELAY_MS,
+            JwtPropertyKeys.RETRY.MAX_DELAY_MS,
+            JwtPropertyKeys.RETRY.BACKOFF_MULTIPLIER,
+            JwtPropertyKeys.RETRY.JITTER_FACTOR,
+            JwtPropertyKeys.CACHE.MAX_SIZE,
+            JwtPropertyKeys.CACHE.EVICTION_INTERVAL_SECONDS);
+
+    /** The key templates of an issuer, each with {@code %s} for the name of the issuer. */
+    public static final Set<String> ISSUER_KEYS = Set.of(
+            JwtPropertyKeys.ISSUERS.ENABLED,
+            JwtPropertyKeys.ISSUERS.ISSUER_IDENTIFIER,
+            JwtPropertyKeys.ISSUERS.EXPECTED_AUDIENCE,
+            JwtPropertyKeys.ISSUERS.EXPECTED_ACCESS_TOKEN_AUDIENCE,
+            JwtPropertyKeys.ISSUERS.EXPECTED_ID_TOKEN_AUDIENCE,
+            JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED,
+            JwtPropertyKeys.ISSUERS.ACCESS_TOKEN_REQUIRED_CLAIMS,
+            JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED,
+            JwtPropertyKeys.ISSUERS.EXPECTED_CLIENT_ID,
+            JwtPropertyKeys.ISSUERS.ALGORITHM_PREFERENCES,
+            JwtPropertyKeys.ISSUERS.CLAIM_SUB_OPTIONAL,
+            JwtPropertyKeys.ISSUERS.ACCESS_TOKEN_AUDIENCE_OPTIONAL,
+            JwtPropertyKeys.ISSUERS.EXPECTED_TOKEN_TYPE,
+            JwtPropertyKeys.ISSUERS.CLOCK_SKEW_SECONDS,
+            JwtPropertyKeys.ISSUERS.MAX_TOKEN_AGE_SECONDS,
+            JwtPropertyKeys.ISSUERS.DPOP_ENABLED,
+            JwtPropertyKeys.ISSUERS.DPOP_REQUIRED,
+            JwtPropertyKeys.ISSUERS.DPOP_PROOF_MAX_AGE_SECONDS,
+            JwtPropertyKeys.ISSUERS.DPOP_NONCE_CACHE_SIZE,
+            JwtPropertyKeys.ISSUERS.DPOP_NONCE_CACHE_TTL_SECONDS,
+            JwtPropertyKeys.ISSUERS.JWKS_URL,
+            JwtPropertyKeys.ISSUERS.WELL_KNOWN_URL,
+            JwtPropertyKeys.ISSUERS.JWKS_FILE_PATH,
+            JwtPropertyKeys.ISSUERS.JWKS_CONTENT,
+            JwtPropertyKeys.ISSUERS.REFRESH_INTERVAL_SECONDS,
+            JwtPropertyKeys.ISSUERS.MAX_STALENESS_SECONDS,
+            JwtPropertyKeys.ISSUERS.UNKNOWN_KID_REFRESH_WINDOW_SECONDS,
+            JwtPropertyKeys.ISSUERS.INITIAL_LOAD_RETRY,
+            JwtPropertyKeys.ISSUERS.CONNECT_TIMEOUT_SECONDS,
+            JwtPropertyKeys.ISSUERS.READ_TIMEOUT_SECONDS,
+            JwtPropertyKeys.ISSUERS.KEY_ROTATION_GRACE_PERIOD_SECONDS,
+            JwtPropertyKeys.ISSUERS.MAX_RETIRED_KEY_SETS,
+            JwtPropertyKeys.ISSUERS.ALLOW_INSECURE_HTTP,
+            JwtPropertyKeys.ISSUERS.VERIFY_HOSTNAME,
+            JwtPropertyKeys.ISSUERS.ALLOW_LOOPBACK_EGRESS,
+            JwtPropertyKeys.ISSUERS.ALLOWED_EGRESS_HOSTS);
+
+    /**
+     * The booleans that a bean reads only when it is first used, or that the container converts: they
+     * are read at the start so that a mistyped value is refused there.
+     */
+    private static final List<String> BOOLEANS_READ_LATE = List.of(
+            JwtPropertyKeys.KEYCLOAK.DEFAULT_ROLES_MAPPER_ENABLED,
+            JwtPropertyKeys.KEYCLOAK.DEFAULT_GROUPS_MAPPER_ENABLED,
+            JwtPropertyKeys.HEALTH.JWKS.REPORT_EXTERNAL_VALIDATOR,
+            JwtPropertyKeys.HEALTH.JWKS.DISCLOSE_ISSUER,
+            JwtPropertyKeys.RETRY.ENABLED,
+            JwtPropertyKeys.ACCESSLOG.ENABLED);
+
+    private static final Set<String> ISSUER_LEAF_KEYS = issuerLeafKeys();
+
+    /**
+     * Checks the configuration and refuses what the class comment names.
+     *
+     * @param config the configuration of the application
+     * @throws IllegalStateException naming the properties, for an unknown key, a quoted name segment or
+     *                               a boolean that is neither {@code true} nor {@code false}
+     */
+    public static void check(Config config) {
+        Set<String> quoted = new TreeSet<>();
+        Set<String> unknown = new TreeSet<>();
+        Set<String> issuerNames = new TreeSet<>();
+        for (String name : config.getPropertyNames()) {
+            if (!name.startsWith(NAMESPACE)) {
+                continue;
+            }
+            if (name.indexOf('"') >= 0) {
+                quoted.add(name);
+            } else if (!isKnown(name, issuerNames)) {
+                unknown.add(name);
+            }
+        }
+        if (!quoted.isEmpty()) {
+            throw new IllegalStateException("Token-Sheriff " + propertyOrProperties(quoted) + quoted
+                    + " with a quoted name segment. The name of an issuer and the id of a decryption key are"
+                    + " one segment without a dot and without quotes. Rename it; the identifier of the issuer"
+                    + " is set with 'issuer-identifier'.");
+        }
+        if (!unknown.isEmpty()) {
+            throw new IllegalStateException("Unknown Token-Sheriff " + propertyOrProperties(unknown) + unknown
+                    + ". The extension knows no such key, so the value would be ignored."
+                    + " Correct the spelling or remove it.");
+        }
+        BOOLEANS_READ_LATE.forEach(key -> ConfigValueParser.readBoolean(config, key));
+        for (String issuerName : issuerNames) {
+            ConfigValueParser.readBoolean(config, JwtPropertyKeys.ISSUERS.ENABLED.formatted(issuerName));
+        }
+    }
+
+    private static boolean isKnown(String name, Set<String> issuerNames) {
+        if (name.startsWith(ISSUERS_PREFIX)) {
+            String remainder = name.substring(ISSUERS_PREFIX.length());
+            int firstDot = remainder.indexOf('.');
+            if (firstDot <= 0 || !ISSUER_LEAF_KEYS.contains(remainder.substring(firstDot + 1))) {
+                return false;
+            }
+            issuerNames.add(remainder.substring(0, firstDot));
+            return true;
+        }
+        if (name.startsWith(JwtPropertyKeys.JWE.MULTI_KEY_PREFIX)) {
+            String remainder = name.substring(JwtPropertyKeys.JWE.MULTI_KEY_PREFIX.length());
+            int firstDot = remainder.indexOf('.');
+            return firstDot > 0 && MULTI_KEY_PATH_LEAF.equals(remainder.substring(firstDot + 1));
+        }
+        return GLOBAL_KEYS.contains(name);
+    }
+
+    private static Set<String> issuerLeafKeys() {
+        Set<String> leafKeys = new TreeSet<>();
+        for (String template : ISSUER_KEYS) {
+            leafKeys.add(template.substring(JwtPropertyKeys.ISSUERS.BASE.length()));
+        }
+        return Set.copyOf(leafKeys);
+    }
+
+    private static String propertyOrProperties(Set<String> names) {
+        return names.size() == 1 ? "property " : "properties ";
+    }
+}

@@ -616,6 +616,13 @@ public final class JwtPropertyKeys {
          */
         public static final String JWKS_CONTENT = JWKS_BASE + "content";
 
+        /**
+         * The templates of the properties that each name a source of the keys of an issuer. An issuer
+         * names exactly one of them.
+         */
+        public static final List<String> KEY_SOURCES = List.of(JWKS_URL, WELL_KNOWN_URL, JWKS_FILE_PATH,
+                JWKS_CONTENT);
+
         // === HTTP Configuration (Only for JWKS_URL and WELL_KNOWN_URL) ===
 
         /**

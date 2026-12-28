@@ -514,7 +514,7 @@ Self-signed certificates via `generate-certificates.sh`:
 # JWT - Default test issuer (disabled for Keycloak testing)
 sheriff.token.issuers.default.issuer-identifier=https://test-auth.example.com
 sheriff.token.issuers.default.enabled=false
-sheriff.token.issuers.default.jwks.file-path=classpath:test-jwks.json
+sheriff.token.issuers.default.jwks.file-path=/etc/token-sheriff/test-jwks.json
 
 # JWT - Keycloak issuers (both realms)
 sheriff.token.issuers.keycloak.enabled=true

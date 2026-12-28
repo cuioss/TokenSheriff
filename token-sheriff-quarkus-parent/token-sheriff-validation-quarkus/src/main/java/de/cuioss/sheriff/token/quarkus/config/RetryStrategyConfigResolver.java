@@ -65,7 +65,7 @@ public class RetryStrategyConfigResolver {
 
     public RetryConfig resolveRetryConfig() {
         // Check if retry is disabled globally
-        boolean retryEnabled = config.getOptionalValue(JwtPropertyKeys.RETRY.ENABLED, Boolean.class)
+        boolean retryEnabled = ConfigValueParser.readBoolean(config, JwtPropertyKeys.RETRY.ENABLED)
                 .orElse(true);
 
         if (!retryEnabled) {

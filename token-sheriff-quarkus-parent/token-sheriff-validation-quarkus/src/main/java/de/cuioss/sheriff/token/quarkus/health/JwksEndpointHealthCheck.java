@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.quarkus.health;
 
 import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
+import de.cuioss.sheriff.token.quarkus.config.ConfigValueParser;
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.sheriff.token.quarkus.observability.ObservedValidatorResolver;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
@@ -103,17 +104,32 @@ public class JwksEndpointHealthCheck implements HealthCheck {
     }
 
     /**
-     * CDI constructor.
+     * CDI constructor. {@value JwtPropertyKeys.HEALTH.JWKS#DISCLOSE_ISSUER} is taken as text and read
+     * strictly, so a mistyped value is refused instead of read as {@code false}.
+     *
+     * @param resolver       the resolver naming the observed validator
+     * @param cacheSeconds   the cache time-to-live in seconds for health check results
+     * @param discloseIssuer {@code true} or {@code false}: whether every reported issuer, configured or
+     *                       external, is reported with its identifier as {@code issuer.N.url}
+     * @throws IllegalStateException if {@code discloseIssuer} is neither {@code true} nor {@code false}
+     */
+    @Inject
+    public JwksEndpointHealthCheck(ObservedValidatorResolver resolver,
+            @ConfigProperty(name = JwtPropertyKeys.HEALTH.JWKS.CACHE_SECONDS, defaultValue = DEFAULT_CACHE_SECONDS) int cacheSeconds,
+            @ConfigProperty(name = JwtPropertyKeys.HEALTH.JWKS.DISCLOSE_ISSUER, defaultValue = DEFAULT_DISCLOSE_ISSUER) String discloseIssuer) {
+        this(resolver, cacheSeconds,
+                ConfigValueParser.parseBoolean(JwtPropertyKeys.HEALTH.JWKS.DISCLOSE_ISSUER, discloseIssuer));
+    }
+
+    /**
+     * Creates the health check.
      *
      * @param resolver       the resolver naming the observed validator
      * @param cacheSeconds   the cache time-to-live in seconds for health check results
      * @param discloseIssuer whether every reported issuer, configured or external, is reported with
      *                       its identifier as {@code issuer.N.url}
      */
-    @Inject
-    public JwksEndpointHealthCheck(ObservedValidatorResolver resolver,
-            @ConfigProperty(name = JwtPropertyKeys.HEALTH.JWKS.CACHE_SECONDS, defaultValue = DEFAULT_CACHE_SECONDS) int cacheSeconds,
-            @ConfigProperty(name = JwtPropertyKeys.HEALTH.JWKS.DISCLOSE_ISSUER, defaultValue = DEFAULT_DISCLOSE_ISSUER) boolean discloseIssuer) {
+    public JwksEndpointHealthCheck(ObservedValidatorResolver resolver, int cacheSeconds, boolean discloseIssuer) {
         this.resolver = resolver;
         this.cacheTimeoutMillis = TimeUnit.SECONDS.toMillis(cacheSeconds);
         this.discloseIssuer = discloseIssuer;

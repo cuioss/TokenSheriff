@@ -745,6 +745,21 @@ _See specification: xref:../adr/0024-The_bearer-token_interceptor_reads_its_clas
 
 == Non-Functional Requirements
 
+[#VALIDATION-11.4]
+==== VALIDATION-11.4: A Configuration Is Read as Written or Refused
+
+The Quarkus extension shall stop the start of the application for a configuration it would read differently from what was written:
+
+* a property below `sheriff.token.` that names no key of the extension;
+* a quoted name segment of an issuer or of a decryption key;
+* a boolean that is neither `true` nor `false`;
+* more than one source of the keys of an issuer, or of the JWE decryption keys;
+* `expected-client-id` without a client;
+* `expected-audience` together with `audience-validation-disabled=true`.
+
+The error names the properties.
+A valid key that is given as an environment variable is not refused.
+
 [#VALIDATION-12]
 === VALIDATION-12: Performance
 
