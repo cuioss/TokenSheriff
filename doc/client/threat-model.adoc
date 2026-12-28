@@ -448,7 +448,7 @@ cost: the engine does not guess how to read a response that does not follow its 
   *Scope-refused* — a `4xx` naming exactly `invalid_scope`, raised as `InvalidScopeException`, or
   exactly the RFC 8707 `invalid_target`, raised as `InvalidTargetException`, each with a sanitised
   `error_description` — keeps the session, revokes and clears nothing, schedules no retry and logs
-  no `WARN`; both are recognised before any DPoP nonce retry, so neither is ever retried. *Credential-rejected* (`4xx` `invalid_grant`) attempts a clear and
+  no `WARN`; neither is ever sent again: only a `4xx` `use_dpop_nonce` answer starts the one DPoP nonce retry. *Credential-rejected* (`4xx` `invalid_grant`) attempts a clear and
   revokes nothing. *Redeemed* quarantines when the presented token was burned. The quarantine on a
   rotated refresh covers every post-redemption refusal of the lifecycle manager: a freshly issued
   access token that fails client-side validation, a broader scope under

@@ -120,7 +120,7 @@ class BackChannelHttpBodyPhaseTest {
 
     private static HttpResponse<String> send(String endpoint) throws IOException, InterruptedException {
         BackChannelHttp backChannel = new BackChannelHttp(config(endpoint), 1024,
-                BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+                ProviderAnswerLimits.BODY_ORIGIN);
         HttpHandler handler = backChannel.validatedHandler(endpoint, "test endpoint request failed");
         HttpClient client = backChannel.sharedClient(handler);
         HttpRequest request = handler.requestBuilder().GET().build();

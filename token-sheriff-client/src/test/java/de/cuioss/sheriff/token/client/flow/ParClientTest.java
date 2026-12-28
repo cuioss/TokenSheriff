@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.client.flow;
 import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
+import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
 import de.cuioss.sheriff.token.client.hardening.HeaderLineBreakAttackDatabase;
 import de.cuioss.sheriff.token.client.hardening.HeaderLineBreakAttackDatabase.HeaderLineBreakAttack;
 import de.cuioss.sheriff.token.commons.error.TransportException;
@@ -43,7 +44,6 @@ import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -89,21 +89,8 @@ class ParClientTest {
                 "code_challenge_method", "S256"));
     }
 
-    /**
-     * Generates a distinctive opaque value for the security-sensitive authorization parameters
-     * (state, nonce, PKCE challenge) that is <em>provably</em> never a substring of the fixed mock
-     * AS-issued opaque {@code request_uri} ({@code urn:ietf:params:oauth:request_uri:mock-par-reference}).
-     * <p>
-     * Root cause of the historical JDK 25 flake: a letters-only generated value shares the
-     * request_uri's alphabet, so the no-leak substring assertions in {@link #shouldReturnRequestUri}
-     * relied on the random value being improbably — but not provably — distinct, which a
-     * cui-test-generator value collision under a given seed could defeat. The fixed request_uri
-     * contains no digits, so appending a generated digit run puts every pushed value in an alphabet
-     * disjoint from the request_uri: the value can never occur as a substring of it, making the
-     * no-leak assertions deterministic under any generator seed on JDK 25.
-     */
     private static String opaqueParameterValue() {
-        return Generators.letterStrings(24, 40).next() + Generators.integers(100000, 999999).next();
+        return Generators.letterStrings(24, 40).next();
     }
 
     private static String parEndpoint(URIBuilder uriBuilder) {
@@ -115,25 +102,36 @@ class ParClientTest {
     }
 
     @Test
-    @DisplayName("Should push the request and return an opaque request_uri that leaks none of the pushed parameters (TEST-9)")
+    @DisplayName("Should push the request and return the request_uri and lifetime the server sent (RFC 9126 section 2.2)")
     void shouldReturnRequestUri(URIBuilder uriBuilder) {
         var auth = new ClientSecretBasicAuth(Generators.nonBlankStrings().next(), Generators.nonBlankStrings().next());
-        var params = authorizationParameters();
+        String sentRequestUri = "urn:ietf:params:oauth:request_uri:" + Generators.letterStrings(16, 32).next();
+        moduleDispatcher.returnAnswer(201, "{\"request_uri\":\"" + sentRequestUri + "\",\"expires_in\":90}");
 
         ParResponse response = parClient().pushAuthorizationRequest(
-                parEndpoint(uriBuilder), params, auth);
+                parEndpoint(uriBuilder), authorizationParameters(), auth);
 
-        String requestUri = response.getRequestUri().orElseThrow();
-        assertAll("PAR response is an opaque reference",
-                () -> assertFalse(requestUri.isBlank(),
-                        "the AS-issued request_uri must be present and non-blank"),
-                () -> assertFalse(requestUri.contains(params.get("state")),
-                        "the opaque request_uri must not leak the pushed state"),
-                () -> assertFalse(requestUri.contains(params.get("nonce")),
-                        "the opaque request_uri must not leak the pushed nonce"),
-                () -> assertFalse(requestUri.contains(params.get("code_challenge")),
-                        "the opaque request_uri must not leak the pushed PKCE challenge"),
+        assertAll("PAR response",
+                () -> assertEquals(sentRequestUri, response.getRequestUri().orElseThrow(),
+                        "the request_uri is the one the server sent"),
                 () -> assertEquals(90, response.getExpiresIn(), "the request_uri lifetime is captured"));
+    }
+
+    @ParameterizedTest(name = "HTTP {0}")
+    @ValueSource(ints = {302, 400, 401, 500, 503})
+    @DisplayName("Should refuse a status outside 2xx, also when the body holds a valid request_uri (RFC 9126 section 2.3)")
+    void shouldRefuseOtherStatusWithValidBody(int status, URIBuilder uriBuilder) {
+        moduleDispatcher.returnAnswer(status, ParTestDispatcher.SUCCESS_BODY);
+        var auth = new ClientSecretBasicAuth(Generators.nonBlankStrings().next(), Generators.nonBlankStrings().next());
+        var endpoint = parEndpoint(uriBuilder);
+        var client = parClient();
+        var params = authorizationParameters();
+
+        TransportException thrown = assertThrows(TransportException.class,
+                () -> client.pushAuthorizationRequest(endpoint, params, auth),
+                "the status decides, not the body: a request_uri of a refused push is not used");
+
+        assertEquals("PAR endpoint returned unexpected HTTP status " + status, thrown.getMessage());
     }
 
     @Test
@@ -142,7 +140,7 @@ class ParClientTest {
         var params = authorizationParameters();
         var auth = new ClientSecretBasicAuth(Generators.nonBlankStrings().next(), Generators.nonBlankStrings().next());
 
-        ParResponse response = parClient().pushAuthorizationRequest(parEndpoint(uriBuilder), params, auth);
+        parClient().pushAuthorizationRequest(parEndpoint(uriBuilder), params, auth);
 
         RecordedRequest request = server.takeRequest();
         String body = request.getBody().utf8();
@@ -150,9 +148,8 @@ class ParClientTest {
                 () -> assertTrue(body.contains("response_type=code"), "the response_type is pushed on the back channel"),
                 () -> assertTrue(body.contains("state="), "the state is pushed on the back channel"),
                 () -> assertTrue(body.contains("code_challenge="), "the PKCE challenge is pushed on the back channel"),
-                () -> assertTrue(body.contains("code_challenge_method=S256"), "the PKCE method is pushed on the back channel"),
-                () -> assertFalse(response.getRequestUri().orElseThrow().contains("state="),
-                        "the returned request_uri never carries the raw authorization parameters"));
+                () -> assertTrue(body.contains("state=" + params.get("state")), "the state of this request is pushed"),
+                () -> assertTrue(body.contains("code_challenge_method=S256"), "the PKCE method is pushed on the back channel"));
     }
 
     @Test
@@ -230,18 +227,23 @@ class ParClientTest {
     @Test
     @DisplayName("Should reject an oversized response body (DoS guard)")
     void shouldRejectOversizedBody(URIBuilder uriBuilder) {
-        moduleDispatcher.returnOversizedBody();
+        // Served with 201, so the size and not the status is what refuses it.
+        moduleDispatcher.returnAnswer(201, "{\"request_uri\":\"urn:x\",\"padding\":\""
+                + "x".repeat(ClientConfiguration.DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE) + "\"}");
         var auth = new ClientSecretBasicAuth(Generators.nonBlankStrings().next(), Generators.nonBlankStrings().next());
         var endpoint = parEndpoint(uriBuilder);
         var client = parClient();
         var params = authorizationParameters();
 
-        assertThrows(TransportException.class,
+        TransportException thrown = assertThrows(TransportException.class,
                 () -> client.pushAuthorizationRequest(endpoint, params, auth));
+
+        assertEquals("PAR request failed: Response body exceeds maximum allowed size of "
+                + ClientConfiguration.DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE + " bytes (" + ProviderAnswerLimits.BODY_ORIGIN + ")", thrown.getMessage(), "the refusal names the limit and its setting");
     }
 
     @Test
-    @DisplayName("Should sanitize an AS-controlled parse-error fragment carrying CR/LF (M8)")
+    @DisplayName("Should report a malformed body with a fixed text and quote no part of it (M8)")
     void shouldSanitizeParseErrorFragment(URIBuilder uriBuilder) {
         // The PAR response body is AS-controlled; a malformed value with an embedded CR/LF must not
         // forge a log line — the parse-error fragment must be routed through LogSanitizer before it is
@@ -257,13 +259,15 @@ class ParClientTest {
                 "a malformed PAR response must surface as a TransportException");
 
         String message = thrown.getMessage();
-        assertAll("sanitized parse-error fragment",
+        assertAll("fixed text, nothing quoted",
                 () -> assertFalse(message.indexOf('\r') >= 0,
                         "a raw CR from the AS-controlled body must not reach the exception message"),
                 () -> assertFalse(message.indexOf('\n') >= 0,
                         "a raw LF from the AS-controlled body must not reach the exception message"),
-                () -> assertTrue(message.contains("\\r") && message.contains("\\n"),
-                        "the injected CR/LF must survive in escaped form, proving the fragment was carried and sanitized"));
+                () -> assertFalse(message.contains("INJECTED"),
+                        "no part of the body is quoted: the parser's message holds the text around the error"),
+                () -> assertTrue(message.contains("not valid JSON"), message),
+                () -> assertNull(thrown.getCause(), "the parser's exception quotes the body and is not attached"));
     }
 
     @ParameterizedTest
@@ -286,8 +290,7 @@ class ParClientTest {
         assertAll("declared parse failure",
                 () -> assertTrue(thrown.getMessage().startsWith("Failed to parse PAR endpoint response"),
                         thrown.getMessage()),
-                () -> assertInstanceOf(IOException.class, thrown.getCause(),
-                        "the truncated-escape parse failure must be carried as the cause"));
+                () -> assertNull(thrown.getCause(), "the parser's exception quotes the body and is not attached"));
     }
 
     @ParameterizedTest(name = "expires_in = {0}")
@@ -389,7 +392,7 @@ class ParClientTest {
 
         private static final String APPLICATION_JSON = "application/json";
 
-        private static final String SUCCESS_BODY =
+        static final String SUCCESS_BODY =
                 "{\"request_uri\":\"urn:ietf:params:oauth:request_uri:mock-par-reference\",\"expires_in\":90}";
 
         private final ParDispatcher delegate = new ParDispatcher();
@@ -440,12 +443,6 @@ class ParClientTest {
             return this;
         }
 
-        ParTestDispatcher returnOversizedBody() {
-            malformed = false;
-            delegate.returnOversizedBody();
-            return this;
-        }
-
         ParTestDispatcher returnMalformedJson(String body) {
             malformed = true;
             malformedBody = body;
@@ -453,6 +450,11 @@ class ParClientTest {
         }
 
         /** Serve this status with this JSON body. */
+        ParTestDispatcher returnAnswer(int status, String body) {
+            return returnRefusal(status, body);
+        }
+
+        /** Serve this refusal status with this JSON body. */
         ParTestDispatcher returnRefusal(int status, String body) {
             returnDefault();
             refusal = new MockResponse(status, Headers.of("Content-Type", APPLICATION_JSON), body);

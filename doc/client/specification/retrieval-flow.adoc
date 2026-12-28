@@ -205,8 +205,9 @@ overrides only the four-argument `requestToken` is not reached by a resource-bea
 *Refusal.* An `invalid_target` error from the token endpoint or the PAR endpoint, in a JSON body with a `4xx` status, is
 raised as `InvalidTargetException` and never retried (xref:token-handling.adoc#_refresh_refusal_classification[Token handling § Refresh-refusal classification]).
 The answer must carry the media type `application/json`: without it no error code is read, and a final answer of that
-kind is a plain `TransportException`. A token request with a DPoP proof whose answer also carries a usable `DPoP-Nonce`
-is sent once more first; the second answer is then the final one.
+kind is a plain `TransportException`. An `invalid_target` answer is never sent again, also when it carries a
+`DPoP-Nonce` header: only the error `use_dpop_nonce` asks for a second request
+(xref:#_sender_constrained_tokens[]).
 The engine performs no client-side audience check of the returned access token against the requested
 resources — the resource server owns that check — and keeps no per-resource token cache.
 
@@ -501,6 +502,40 @@ Before any token is used (xref:../requirements.adoc#CLIENT-14[CLIENT-14]):
 * where the AS supports it, the *issuer identity* of the response is confirmed (RFC 9207);
 * every token is then validated through the validation pipeline
   (xref:token-handling.adoc[token handling], xref:../requirements.adoc#CLIENT-20[CLIENT-20]).
+
+=== [[_answer_limits]] Limits of an answer
+
+Every answer is read under three limits (xref:../requirements.adoc#CLIENT-41[CLIENT-41]):
+
+[cols="2,3,2", options="header"]
+|===
+| Limit | Setting | Default
+
+| Body of a token, pushed authorization, userinfo or revocation answer, in bytes
+| `ClientConfiguration.backChannelResponseMaxSize`; Quarkus: `sheriff.client.back-channel-response-max-size`
+| 128 KiB
+
+| One JSON string of such an answer, in characters. It bounds the length of one token
+| `ClientConfiguration.backChannelStringMaxLength`; Quarkus: `sheriff.client.back-channel-string-max-length`
+| 32 KiB
+
+| Body of the discovery document, in bytes
+| `ClientConfiguration.discoveryDocumentMaxSize`; Quarkus: `sheriff.client.discovery-document-max-size`
+| 64 KiB
+
+| Nesting of objects and arrays
+| None: the depth limit of the parser configuration
+| 10 levels
+|===
+
+The body limit applies while the answer is read, so a larger answer is not buffered. The nesting is counted
+before the parser runs. A refusal names the limit and its setting. A token answer above a limit was redeemed
+all the same and is reported as `RedeemedResponseException`.
+
+An answer the engine cannot read is reported with a fixed text, "not valid JSON, or it holds a string
+above N characters". The parser reports a string above the limit the same way as a syntax error, so the
+text names both. No part of the answer is quoted, in the message, in an attached exception or in a log
+record.
 
 Tokens are never transmitted in URL query or fragment components, and by default neither are
 codes — the engine emits `response_mode=form_post` on the authorization request unless the caller

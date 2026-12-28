@@ -263,7 +263,7 @@ class BackChannelHttpExchangeTest {
     void shouldCarryReadTimeoutOnRequest() throws Exception {
         String endpoint = silentEndpoint("/endpoint");
         BackChannelHttp backChannel = new BackChannelHttp(config(endpoint), 1024,
-                BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+                ProviderAnswerLimits.BODY_ORIGIN);
         HttpHandler handler = backChannel.validatedHandler(endpoint, "test endpoint request failed");
 
         HttpRequest request = handler.requestBuilder().GET().build();

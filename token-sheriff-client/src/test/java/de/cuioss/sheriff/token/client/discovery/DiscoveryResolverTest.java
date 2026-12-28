@@ -42,7 +42,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.IOException;
 import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
@@ -184,8 +183,8 @@ class DiscoveryResolverTest {
 
         assertAll("declared discovery failure",
                 () -> assertEquals(1, moduleDispatcher.getCallCounter(), "the document must have been fetched"),
-                () -> assertInstanceOf(IOException.class, failure.getCause(),
-                        "the truncated-escape parse failure must be carried as the cause"));
+                () -> assertTrue(failure.getMessage().contains("not valid JSON"), failure.getMessage()),
+                () -> assertNull(failure.getCause(), "the parser's exception quotes the document and is not attached"));
     }
 
     @Test

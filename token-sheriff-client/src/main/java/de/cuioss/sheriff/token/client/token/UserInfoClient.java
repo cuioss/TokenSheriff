@@ -22,9 +22,8 @@ import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.internal.BackChannelHttp;
 import de.cuioss.sheriff.token.client.internal.JsonResponseMediaType;
-import de.cuioss.sheriff.token.client.internal.LogSanitizer;
+import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
 import de.cuioss.sheriff.token.commons.error.TransportException;
-import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
@@ -44,8 +43,9 @@ import java.util.Objects;
  * The client presents the validated access token as an RFC 6750 {@code Bearer} credential to the
  * userinfo endpoint over TLS and normalizes the JSON response into a {@link UserInfoResponse}. The
  * response is transport-authenticated only; its identity is never trusted until
- * {@link SubBindingValidator} binds the {@code sub} back to the validated ID token. The transport
- * reuses the commons-blessed cui-http {@link HttpHandler}; it adds no transport hardening of its own.
+ * {@link SubBindingValidator} binds the {@code sub} back to the validated ID token. The request goes
+ * through {@code BackChannelHttp}, which applies the egress policy, the timeouts and the size bound of the
+ * answer.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -81,8 +81,8 @@ public class UserInfoClient {
         UserInfoResponse validate(String signedJwt);
     }
 
+    private final ProviderAnswerLimits limits;
     private final DslJson<Object> dslJson;
-    private final int maxContentSize;
     private final BackChannelHttp backChannel;
 
     /**
@@ -90,11 +90,10 @@ public class UserInfoClient {
      */
     public UserInfoClient(ClientConfiguration configuration) {
         Objects.requireNonNull(configuration, "configuration must not be null");
-        ParserConfig parserConfig = ParserConfig.builder().build();
-        this.dslJson = parserConfig.getDslJson();
-        this.maxContentSize = parserConfig.getMaxPayloadSize();
-        this.backChannel = new BackChannelHttp(configuration, maxContentSize,
-                BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        this.limits = ProviderAnswerLimits.of(configuration);
+        this.dslJson = limits.dslJson();
+        this.backChannel = new BackChannelHttp(configuration, limits.maxBodySize(),
+                ProviderAnswerLimits.BODY_ORIGIN);
     }
 
     /**
@@ -256,9 +255,12 @@ public class UserInfoClient {
             throw new TransportException("Empty userinfo endpoint response");
         }
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length > maxContentSize) {
+        if (bytes.length > limits.maxBodySize()) {
             throw new TransportException("userinfo endpoint response exceeds maximum allowed size of "
-                    + maxContentSize + " bytes (" + BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN + ")");
+                    + limits.maxBodySize() + " bytes (" + ProviderAnswerLimits.BODY_ORIGIN + ")");
+        }
+        if (limits.nestsTooDeep(bytes)) {
+            throw new TransportException("userinfo endpoint response " + limits.tooDeep());
         }
         try {
             UserInfoResponse userInfo = dslJson.deserialize(UserInfoResponse.class, bytes, bytes.length);
@@ -271,11 +273,14 @@ public class UserInfoClient {
             // declared IOException contract. A body truncated inside a string escape is reported as a
             // ParsingException (an IOException). Both take the same TransportException, as in
             // OAuthErrorReader.deserialize.
-            // The parse-error message can echo an AS-controlled JSON fragment; sanitize it (CWE-117)
-            // before it reaches the log appender or the exception message.
-            String sanitizedError = LogSanitizer.sanitize(e.getMessage());
-            LOGGER.debug("Failed to parse userinfo endpoint response: %s", sanitizedError);
-            throw new TransportException("Failed to parse userinfo endpoint response: " + sanitizedError, e);
+            // The parser's message quotes the body around the place of the error: the failure carries a
+            // fixed text and no parser exception.
+            // The one reason that is told apart is the client's own: a 'sub' that is no JSON string. Its
+            // constant text is used, not the message that carries it.
+            String nonStringSub = UserInfoResponse.StrictSubjectConverter.NON_STRING_SUB_MESSAGE;
+            String message = e.getMessage();
+            String reason = message != null && message.startsWith(nonStringSub) ? nonStringSub : limits.unreadable();
+            throw new TransportException("Failed to parse userinfo endpoint response: " + reason);
         }
     }
 }

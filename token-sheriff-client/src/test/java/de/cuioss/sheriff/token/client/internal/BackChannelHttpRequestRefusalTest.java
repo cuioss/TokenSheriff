@@ -122,7 +122,7 @@ class BackChannelHttpRequestRefusalTest {
     @Test
     @DisplayName("should let a request the client refuses before sending reach the caller as IllegalArgumentException")
     void shouldLetRequestRefusalReachCallerAsIllegalArgumentException() {
-        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, ProviderAnswerLimits.BODY_ORIGIN);
         HttpHandler handler = backChannel.validatedHandler("http://127.0.0.1:1/endpoint", FAILURE_CONTEXT);
         HttpClient client = backChannel.sharedClient(handler);
         HttpRequest request = new RestrictedHeaderRequest(handler.requestBuilder().GET().build());
@@ -151,7 +151,7 @@ class BackChannelHttpRequestRefusalTest {
 
     private void assertMalformedResponseMapsToFixedFailure(String statusLine) throws IOException {
         String url = serveMalformedResponse(statusLine);
-        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, ProviderAnswerLimits.BODY_ORIGIN);
         HttpHandler handler = backChannel.validatedHandler(url, FAILURE_CONTEXT);
         HttpClient client = backChannel.sharedClient(handler);
         HttpRequest request = handler.requestBuilder().GET().build();
@@ -170,7 +170,7 @@ class BackChannelHttpRequestRefusalTest {
     @DisplayName("should send nothing when the calling thread is already interrupted")
     void shouldSendNothingWhenAlreadyInterrupted() throws Exception {
         String url = serve("200 OK", "2");
-        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, ProviderAnswerLimits.BODY_ORIGIN);
         HttpHandler handler = backChannel.validatedHandler(url, FAILURE_CONTEXT);
         RecordingClient client = new RecordingClient(backChannel.sharedClient(handler));
         HttpRequest request = handler.requestBuilder().GET().build();
@@ -196,7 +196,7 @@ class BackChannelHttpRequestRefusalTest {
     @DisplayName("positive control: the same call from a thread that is not interrupted is sent and answered")
     void shouldSendWhenNotInterrupted() throws Exception {
         String url = serve("200 OK", "2");
-        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, ProviderAnswerLimits.BODY_ORIGIN);
         HttpHandler handler = backChannel.validatedHandler(url, FAILURE_CONTEXT);
         RecordingClient client = new RecordingClient(backChannel.sharedClient(handler));
         HttpRequest request = handler.requestBuilder().GET().build();

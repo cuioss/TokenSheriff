@@ -793,6 +793,15 @@ an isolated-component or server-capability test alone does not qualify the row a
   announces the parameter, and when both hold; accepted when neither does. `DiscoveryResolverTest`: the
   metadata flag read as announced, not announced and absent
 | — (Keycloak always sends `iss`, so its absence cannot be produced against a real OP) | all
+
+| xref:../requirements.adoc#CLIENT-41[CLIENT-41] | T-DOS, T-LEAK
+| `ProviderAnswerHandlingTest`: an access token of 5000 characters read; a body and a string above a
+  configured limit refused with the limit and its setting; a marker placed in a token, error, pushed
+  authorization, userinfo and discovery answer found in no message, cause or log record.
+  `CachingDiscoveryResolverAdversarialTest`: a document nesting 15000 arrays refused and the cached one
+  served. `TokenResponseAdversarialTest`, `RetrievalParsingAttackDatabaseTest`, `ParClientTest`: the
+  default limits
+| — (a real OP sends no answer above the limits) | all
 |===
 
 == Per-increment definition of done (test view)

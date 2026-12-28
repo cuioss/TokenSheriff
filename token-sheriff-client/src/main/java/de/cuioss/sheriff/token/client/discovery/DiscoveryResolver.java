@@ -23,6 +23,7 @@ import de.cuioss.sheriff.token.client.internal.BackChannelHttp;
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.client.internal.JsonResponseMediaType;
 import de.cuioss.sheriff.token.client.internal.LogSanitizer;
+import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
 import de.cuioss.sheriff.token.client.internal.ProviderBinding;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
@@ -94,6 +95,7 @@ public class DiscoveryResolver {
             "ClientConfiguration.discoveryDocumentMaxSize; settable via ClientConfiguration.builder()";
 
     private final ClientConfiguration configuration;
+    private final ProviderAnswerLimits limits;
     private final DslJson<Object> dslJson;
     private final int maxContentSize;
     private final BackChannelHttp backChannel;
@@ -106,7 +108,8 @@ public class DiscoveryResolver {
      */
     public DiscoveryResolver(ClientConfiguration configuration) {
         this.configuration = Objects.requireNonNull(configuration, "configuration must not be null");
-        this.dslJson = ParserConfig.builder().build().getDslJson();
+        this.limits = ProviderAnswerLimits.ofDiscovery();
+        this.dslJson = limits.dslJson();
         // The discovery document is bounded by its own configured ceiling, not by the JWT payload
         // ceiling (ParserConfig.getMaxPayloadSize()): the two are unrelated artifacts with unrelated
         // size profiles, and an ordinary Keycloak realm already publishes a document larger than the
@@ -216,6 +219,12 @@ public class DiscoveryResolver {
                     issuer, "discovery response exceeds maximum allowed size of " + maxContentSize
                     + " bytes (" + BOUND_ORIGIN + ")"));
         }
+        if (limits.nestsTooDeep(bytes)) {
+            // Checked before the parser: it descends recursively, and a deeply nested document would end
+            // in a StackOverflowError, which is no TransportException and would pass the cache.
+            throw new TransportException(ClientLogMessages.ERROR.DISCOVERY_FAILED.format(
+                    issuer, "discovery document " + limits.tooDeep()));
+        }
         try {
             ProviderMetadata metadata = dslJson.deserialize(ProviderMetadata.class, bytes, bytes.length);
             if (metadata == null) {
@@ -223,18 +232,16 @@ public class DiscoveryResolver {
                         issuer, "discovery document could not be parsed"));
             }
             return metadata;
-        } catch (IOException | ArrayIndexOutOfBoundsException e) {
+        } catch (IOException | ArrayIndexOutOfBoundsException _) {
             // The catch also covers an ArrayIndexOutOfBoundsException, which is outside the library's
             // declared IOException contract. A body truncated inside a string escape is reported as a
             // ParsingException (an IOException). Both take the same TransportException, as in
             // OAuthErrorReader.deserialize.
-            // The parse-error message can echo an OP-controlled JSON fragment; sanitize it (CWE-117)
-            // before it reaches the log appender or the exception message. The throwable itself is kept
-            // away from the logger, because the appender would print its raw, unsanitized message; the
-            // cause stays attached to the TransportException below.
-            String sanitizedError = LogSanitizer.sanitize(e.getMessage());
-            LOGGER.error(ClientLogMessages.ERROR.DISCOVERY_FAILED, issuer, sanitizedError);
-            throw new TransportException(ClientLogMessages.ERROR.DISCOVERY_FAILED.format(issuer, sanitizedError), e);
+            // The parser's message quotes the document around the place of the error: the failure and
+            // its record carry a fixed text, and no parser exception is attached.
+            String reason = "discovery document is " + limits.unreadable();
+            LOGGER.error(ClientLogMessages.ERROR.DISCOVERY_FAILED, issuer, reason);
+            throw new TransportException(ClientLogMessages.ERROR.DISCOVERY_FAILED.format(issuer, reason));
         }
     }
 

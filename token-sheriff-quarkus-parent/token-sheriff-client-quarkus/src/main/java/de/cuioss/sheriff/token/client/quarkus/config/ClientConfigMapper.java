@@ -109,6 +109,10 @@ public final class ClientConfigMapper {
 
         config.getOptionalValue(ClientRuntimeConfig.DISCOVERY_DOCUMENT_MAX_SIZE, Integer.class)
                 .ifPresent(builder::discoveryDocumentMaxSize);
+        config.getOptionalValue(ClientRuntimeConfig.BACK_CHANNEL_RESPONSE_MAX_SIZE, Integer.class)
+                .ifPresent(builder::backChannelResponseMaxSize);
+        config.getOptionalValue(ClientRuntimeConfig.BACK_CHANNEL_STRING_MAX_LENGTH, Integer.class)
+                .ifPresent(builder::backChannelStringMaxLength);
         config.getOptionalValue(ClientRuntimeConfig.CLIENT_SECRET, String.class).ifPresent(builder::clientSecret);
         config.getOptionalValue(ClientRuntimeConfig.REDIRECT_URI, String.class).ifPresent(builder::redirectUri);
         config.getOptionalValue(ClientRuntimeConfig.BACK_CHANNEL_ORIGIN, String.class)

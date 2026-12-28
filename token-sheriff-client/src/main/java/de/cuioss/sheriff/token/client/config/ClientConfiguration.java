@@ -73,6 +73,20 @@ public class ClientConfiguration {
      */
     public static final int DEFAULT_DISCOVERY_DOCUMENT_MAX_SIZE = 64 * 1024;
 
+    /**
+     * Default byte ceiling for one token, pushed authorization, userinfo or revocation answer, when the
+     * caller does not override it: 128&nbsp;KiB. A token answer holds up to three tokens, each of which
+     * may reach {@link #DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH}.
+     */
+    public static final int DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE = 128 * 1024;
+
+    /**
+     * Default ceiling, in characters, for one JSON string of such an answer, when the caller does not
+     * override it: 32&nbsp;KiB, the size of the largest token the validation module reads, an encrypted
+     * one.
+     */
+    public static final int DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH = 32 * 1024;
+
     /** The prefix of every scope-token rejection message {@link #validateScopes(List)} raises. */
     private static final String SCOPE_TOKEN_MESSAGE_PREFIX =
             "scopes must hold one scope-token per entry (RFC 6749 section 3.3)";
@@ -203,9 +217,8 @@ public class ClientConfiguration {
      * to, so such a call ends with the request-timeout failure or with the JDK's own {@code IOException}
      * for the body it cut short. The code therefore does not rely on the JDK for the body read: a whole
      * call, headers and body, is ended and cancelled after twice this timeout, and the body has a size bound,
-     * the ceiling of the endpoint called — the JWT payload ceiling
-     * ({@code ParserConfig.getMaxPayloadSize()}) for the token, PAR, userinfo and revocation calls,
-     * {@link #discoveryDocumentMaxSize} for discovery. Defaults to
+     * the ceiling of the endpoint called — {@link #backChannelResponseMaxSize} for the token, PAR,
+     * userinfo and revocation calls, {@link #discoveryDocumentMaxSize} for discovery. Defaults to
      * {@value #DEFAULT_READ_TIMEOUT_SECONDS} seconds. Configurable for the same reason as
      * {@link #connectTimeoutSeconds} (L15).
      */
@@ -218,9 +231,8 @@ public class ClientConfiguration {
      * {@value #DEFAULT_DISCOVERY_DOCUMENT_MAX_SIZE} bytes.
      * <p>
      * A discovery document is an unrelated artifact to a JWT payload and has its own size profile, so
-     * it carries its own ceiling rather than borrowing the JWT payload ceiling
-     * ({@code ParserConfig.getMaxPayloadSize()}, 8&nbsp;KiB) — a bound an ordinary Keycloak realm
-     * already exceeds, which failed discovery outright. Exposing it here also gives an embedder facing
+     * it carries its own ceiling rather than borrowing the one of a JWT payload (8&nbsp;KiB), a bound an
+     * ordinary Keycloak realm already exceeds. Exposing it here also gives an embedder facing
      * an unusually large document a deployment-side route that does not require a release.
      * <p>
      * Must be positive. Raising it widens how much of an authorization-server response is buffered;
@@ -408,6 +420,29 @@ public class ClientConfiguration {
     boolean requireIssuerInCallback;
 
     /**
+     * The maximum size, in bytes, of one answer of the token, pushed authorization, userinfo or
+     * revocation endpoint, enforced during the read ({@code CLIENT-41}). Defaults to
+     * {@value #DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE} bytes. An answer above it is refused with this
+     * limit in the message; a token answer refused this way was already redeemed.
+     * <p>
+     * Must be positive. The value is the amount of memory one answer may take, so keep it as low as the
+     * tokens of the deployment allow.
+     */
+    @Builder.Default
+    int backChannelResponseMaxSize = DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE;
+
+    /**
+     * The maximum length, in characters, of one JSON string of such an answer: of one token, above all
+     * ({@code CLIENT-41}). Defaults to {@value #DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH} characters. Raise
+     * it for an authorization server whose access or ID tokens are longer, as with many roles or groups.
+     * <p>
+     * Must be positive. A value above {@link #backChannelResponseMaxSize} has no effect, since the body
+     * limit applies first.
+     */
+    @Builder.Default
+    int backChannelStringMaxLength = DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH;
+
+    /**
      * All-args constructor invoked by the Lombok-generated builder. It validates the configuration at
      * construction so a malformed client can never be built and later fail obscurely on the wire:
      * {@code issuer} and {@code clientId} must be non-blank, {@code issuer} must be a well-formed
@@ -435,7 +470,7 @@ public class ClientConfiguration {
             int discoveryDocumentMaxSize, @Nullable SSLContext sslContext,
             boolean strictScopeReconciliation, @Nullable String backChannelOrigin, boolean allowLoopbackEgress,
             List<String> allowedEgressHosts, @Nullable HostResolver egressHostResolver,
-            boolean requireIssuerInCallback) {
+            boolean requireIssuerInCallback, int backChannelResponseMaxSize, int backChannelStringMaxLength) {
         this.issuer = requireNonBlank(issuer, "issuer");
         validateIssuerUrl(this.issuer);
         this.clientId = requireNonBlank(clientId, "clientId");
@@ -473,6 +508,8 @@ public class ClientConfiguration {
         this.egressHostResolver = egressHostResolver;
         // No validation: a boolean has no invalid value.
         this.requireIssuerInCallback = requireIssuerInCallback;
+        this.backChannelResponseMaxSize = requirePositive(backChannelResponseMaxSize, "backChannelResponseMaxSize");
+        this.backChannelStringMaxLength = requirePositive(backChannelStringMaxLength, "backChannelStringMaxLength");
     }
 
     /**

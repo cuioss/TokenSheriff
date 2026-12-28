@@ -239,19 +239,6 @@ public final class BackChannelHttp {
         return false;
     }
 
-    /**
-     * Bound origin for the back-channel clients (token, PAR, userinfo, revocation) that build their
-     * own {@code ParserConfig} internally: their payload ceiling is deliberately fixed on that path
-     * and is <em>not</em> reachable from {@link ClientConfiguration} nor from the
-     * {@code sheriff.token.parser.max-payload-size} property, which feeds a different object graph.
-     * The message must say so rather than let a reader chase a setting that has no effect here.
-     * <p>
-     * This is a shared descriptor, not a default: {@link #BackChannelHttp(ClientConfiguration, int, String)}
-     * still requires the argument, so a new endpoint client cannot silently omit its origin.
-     */
-    public static final String FIXED_PARSER_CONFIG_ORIGIN =
-            "ParserConfig.maxPayloadSize; fixed on this path, not settable via ClientConfiguration";
-
     private static final String GENERIC_ENDPOINT_KIND = "endpoint";
 
     private final ClientConfiguration configuration;

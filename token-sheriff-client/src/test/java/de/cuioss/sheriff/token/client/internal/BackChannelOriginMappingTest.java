@@ -215,7 +215,7 @@ class BackChannelOriginMappingTest {
     }
 
     private static BackChannelHttp backChannel(ClientConfiguration.ClientConfigurationBuilder builder) {
-        return new BackChannelHttp(builder.build(), MAX_CONTENT_SIZE, BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        return new BackChannelHttp(builder.build(), MAX_CONTENT_SIZE, ProviderAnswerLimits.BODY_ORIGIN);
     }
 
     /**

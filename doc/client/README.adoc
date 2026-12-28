@@ -52,7 +52,7 @@ xref:architecture.adoc[Architecture]):
 | Document | Purpose
 
 | xref:requirements.adoc[Requirements]
-| `CLIENT-1`–`CLIENT-40`, grouped by aspect; each sourced and threat-driven.
+| `CLIENT-1`–`CLIENT-41`, grouped by aspect; each sourced and threat-driven.
 
 | xref:architecture.adoc[Architecture]
 | The engine seam, its commons / validation boundaries, the auth-code + PKCE sequence, and the BFF binding shapes it must keep viable, with where each BFF concern lives per ADR-0033 — `CLIENT-28` (engine boundary) and `CLIENT-16` (the back-channel origin of the xref:architecture.adoc#_owned_back_channel_http[owned back-channel HTTP], specified in xref:../commons/specification/transport.adoc#client_back_channel_origin[commons transport — client back-channel origin]).

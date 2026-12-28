@@ -24,7 +24,7 @@ import de.cuioss.sheriff.token.client.internal.BackChannelHttp;
 import de.cuioss.sheriff.token.client.internal.FormEncoder;
 import de.cuioss.sheriff.token.client.internal.ProviderBinding;
 import de.cuioss.sheriff.token.commons.error.TransportException;
-import de.cuioss.sheriff.token.commons.transport.ParserConfig;
+import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
@@ -44,8 +44,8 @@ import java.util.Optional;
  * A revocation POST carries the {@code token} and an optional {@code token_type_hint}, authenticated
  * with the configured {@link ClientAuthentication}. Per RFC 7009 §2.2 the AS returns {@code 200} for
  * a successful revocation <em>and</em> for a token it does not recognise, so any {@code 2xx} is
- * treated as success; a non-success status is a transport failure. The transport reuses the
- * commons-blessed cui-http {@link HttpHandler} and adds no transport hardening of its own.
+ * treated as success; a non-success status is a transport failure. The request goes through
+ * {@code BackChannelHttp}, which applies the egress policy, the timeouts and the size bound of the answer.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -69,8 +69,8 @@ public class RevocationClient {
      */
     public RevocationClient(ClientConfiguration configuration) {
         this.configuration = Objects.requireNonNull(configuration, "configuration must not be null");
-        this.backChannel = new BackChannelHttp(configuration, ParserConfig.builder().build().getMaxPayloadSize(),
-                BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        this.backChannel = new BackChannelHttp(configuration, configuration.getBackChannelResponseMaxSize(),
+                ProviderAnswerLimits.BODY_ORIGIN);
     }
 
     /**

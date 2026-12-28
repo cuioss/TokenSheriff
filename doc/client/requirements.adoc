@@ -1146,14 +1146,15 @@ endpoint whose RFC 6749 §5.2 body names exactly `invalid_target` MUST be raised
 `TransportException` subtype
 (xref:../adr/0006-A_cross-cutting_signal_on_a_public_subclassable_method_rides_subtype_exceptions_never_a_preferred_overload.adoc[ADR-0006]),
 carrying the sanitised `error_description`. The codes with typed mappings of their own keep them:
-`invalid_scope` raises `InvalidScopeException` and, like `invalid_target`, is recognised before the
-DPoP nonce retry; `invalid_grant` raises `CredentialRejectedException`, and the client-authentication
+`invalid_scope` raises `InvalidScopeException` and, like `invalid_target`, is never sent again: a token
+request with a DPoP proof is sent a second time only for a `4xx` answer whose error is `use_dpop_nonce`
+(RFC 9449 §8); `invalid_grant` raises `CredentialRejectedException`, and the client-authentication
 refusals (`invalid_client`, or `unauthorized_client` on HTTP 401) raise
 `ClientAuthenticationFailedException`, both judged on the final answer, the one left after any DPoP
 nonce retry. A final `5xx`, any otherwise unrecognised code and an unparseable body stay a plain
 `TransportException`. On the PAR endpoint only `invalid_target` and the client-authentication refusals are typed: the
-request presents no grant. In an error callback, `invalid_target` is a registered code. An `invalid_target` answer of the token endpoint MUST be recognised before the DPoP nonce retry, so it
-is never retried, and a refused refresh MUST classify as scope-refused: the session is kept and no
+request presents no grant. In an error callback, `invalid_target` is a registered code. An `invalid_target` answer of the token endpoint MUST NOT be answered with the DPoP nonce retry, whatever
+header it carries, and a refused refresh MUST classify as scope-refused: the session is kept and no
 retry is owed
 (xref:../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
 
@@ -1396,6 +1397,33 @@ for it.
 
 * Source: https://www.rfc-editor.org/rfc/rfc9207#section-2.4[RFC 9207 §2.4] (a client that knows the server sends `iss` rejects a response without it), https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2[RFC 9700 §4.4.2], xref:threat-model.adoc#T-MIXUP[T-MIXUP].
 
+[#CLIENT-41]
+=== CLIENT-41: Bounds on an answer of the provider
+
+Every JSON answer the engine reads from the provider MUST be bounded in three ways before or while it is
+parsed: the size of the body, the length of one JSON string, and the depth to which objects and arrays
+nest.
+
+* `ClientConfiguration` MUST offer `backChannelResponseMaxSize`, the body limit of a token, pushed
+  authorization, userinfo or revocation answer in bytes (default 128 KiB), and
+  `backChannelStringMaxLength`, the limit of one JSON string of such an answer in characters (default
+  32 KiB, the size of the largest token the validation module reads). The discovery document keeps its own
+  body limit, `discoveryDocumentMaxSize`.
+* An answer above a limit MUST be refused, and the refusal MUST name the limit and its setting. A token
+  answer refused this way was redeemed.
+* The nesting depth MUST be checked before the parser runs, against the depth limit of the parser
+  configuration, for the token, pushed authorization, userinfo and discovery answers, for an error body, and
+  for the payload of a JWT access token whose `cnf` claim is read. The refusal MUST be a
+  `TransportException`, so a discovery cache keeps its last good document.
+* A refusal of an answer the engine cannot read MUST NOT quote the answer: its message is a fixed text, no
+  parser exception is attached to it, and no log record holds the parser's message.
+
+Without settings, an access token above the former fixed string limit of 4096 characters could never be
+read: a login failed and a refresh ended the session. The JSON library's own message holds up to twenty
+characters before and after the place of an error, which can be a part of a token.
+
+* Source: https://www.rfc-editor.org/rfc/rfc8259#section-9[RFC 8259 §9] (a parser may set limits on size, depth and string length), https://www.rfc-editor.org/rfc/rfc9700#section-2.6[RFC 9700 §2.6], xref:../commons/threat-model.adoc#T-DOS[T-DOS], xref:../commons/threat-model.adoc#T-LEAK[T-LEAK].
+
 == Traceability
 
 Each requirement is threat-driven (xref:threat-model.adoc[threat model]), reflected in the
@@ -1444,6 +1472,7 @@ sourced xref:best-practices.adoc[best-practices] checklist, and realized in a sp
 | CLIENT-38 | T-REFRESH-REFUSAL (one published row per refusal kind and write outcome, exhaustive dispatch), T-REFRESH-THEFT (the live successor revoked when the session ends) | xref:specification/token-handling.adoc#_refresh_disposition[token-handling (refresh disposition table)]
 | CLIENT-39 | T-LOGOUT (session destroyed locally first, refresh then access token revoked best effort, no token logged) | xref:specification/step-up-and-logout.adoc#_logout_step[step-up-and-logout (logout step)]
 | CLIENT-40 | T-MIXUP (an absent `iss` refused whatever the provider announces) | retrieval-flow
+| CLIENT-41 | T-DOS (body, string and nesting bounds of every answer), T-LEAK (no answer quoted in a refusal) | xref:specification/retrieval-flow.adoc#_answer_limits[retrieval-flow (answer limits)]
 |===
 
 [#former-identifiers]

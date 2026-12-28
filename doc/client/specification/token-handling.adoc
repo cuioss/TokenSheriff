@@ -222,9 +222,9 @@ Recognition rules:
   client refused a grant type and stays plain). It classifies `PRE_REDEMPTION`: the server refused the
   client before it looked at the grant, so a misconfigured secret never destroys a session.
 * *Disjoint allow-lists.* The client-authentication, credential-rejected, scope-refused (`invalid_scope`)
-  and target-refused (`invalid_target`) lists share no error code, so none shadows another. Both
-  `SCOPE_REFUSED` lists are tested before the DPoP `use_dpop_nonce` retry and again after it, so neither
-  answer is ever retried.
+  and target-refused (`invalid_target`) lists share no error code, so none shadows another. The DPoP
+  nonce retry has an allow-list of its own with the one code `use_dpop_nonce` on a `4xx`, so no answer of
+  the other lists is ever sent again, whatever header it carries.
 * *No server-controlled text.* A typed refusal's message is composed from the observed status and fixed
   text only. `InvalidScopeException` and `InvalidTargetException` hold the parsed code and the
   `error_description` after the commons sanitiser, never the raw body.

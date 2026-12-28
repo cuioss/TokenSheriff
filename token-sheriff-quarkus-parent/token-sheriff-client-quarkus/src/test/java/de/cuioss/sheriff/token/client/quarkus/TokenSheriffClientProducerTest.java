@@ -95,7 +95,9 @@ class TokenSheriffClientProducerTest {
                     ClientRuntimeConfig.SCOPES, "openid,profile,email",
                     ClientRuntimeConfig.REDIRECT_URI, REDIRECT_URI,
                     ClientRuntimeConfig.ALLOW_INSECURE_HTTP, "true",
-                    ClientRuntimeConfig.DISCOVERY_DOCUMENT_MAX_SIZE, "131072"));
+                    ClientRuntimeConfig.DISCOVERY_DOCUMENT_MAX_SIZE, "131072",
+                    ClientRuntimeConfig.BACK_CHANNEL_RESPONSE_MAX_SIZE, "262144",
+                    ClientRuntimeConfig.BACK_CHANNEL_STRING_MAX_LENGTH, "65536"));
 
             ClientConfiguration configuration = new TokenSheriffClientProducer(configOf(properties)).clientConfiguration();
 
@@ -110,7 +112,11 @@ class TokenSheriffClientProducerTest {
                     () -> assertEquals(REDIRECT_URI, configuration.getRedirectUri(), "redirectUri maps through"),
                     () -> assertTrue(configuration.isAllowInsecureHttp(), "allowInsecureHttp maps through"),
                     () -> assertEquals(131072, configuration.getDiscoveryDocumentMaxSize(),
-                            "discoveryDocumentMaxSize maps through, so a large document needs no release"));
+                            "discoveryDocumentMaxSize maps through, so a large document needs no release"),
+                    () -> assertEquals(262144, configuration.getBackChannelResponseMaxSize(),
+                            "backChannelResponseMaxSize maps through"),
+                    () -> assertEquals(65536, configuration.getBackChannelStringMaxLength(),
+                            "backChannelStringMaxLength maps through, so a long token needs no release"));
         }
 
         @Test
@@ -128,7 +134,11 @@ class TokenSheriffClientProducerTest {
                     () -> assertNull(configuration.getRedirectUri(), "redirectUri is absent by default"),
                     () -> assertEquals(ClientConfiguration.DEFAULT_DISCOVERY_DOCUMENT_MAX_SIZE,
                             configuration.getDiscoveryDocumentMaxSize(),
-                            "discoveryDocumentMaxSize defaults to the discovery-document ceiling"));
+                            "discoveryDocumentMaxSize defaults to the discovery-document ceiling"),
+                    () -> assertEquals(128 * 1024, configuration.getBackChannelResponseMaxSize(),
+                            "backChannelResponseMaxSize defaults to 128 KiB"),
+                    () -> assertEquals(32 * 1024, configuration.getBackChannelStringMaxLength(),
+                            "backChannelStringMaxLength defaults to 32 KiB"));
         }
 
         // The strict-scope flag is a matched pair rather than one assertion folded into the two tests
