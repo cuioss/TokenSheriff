@@ -172,7 +172,7 @@ final class OAuthErrorReader {
             }
             TokenErrorResponse errorResponse = deserialize(TokenErrorResponse.class, bytes);
             return errorResponse == null ? null : errorResponse.error;
-        } catch (IOException e) {
+        } catch (IOException _) {
             // The parser's message quotes the body around the place of the error, so only a fixed text
             // is logged.
             LOGGER.debug("Failed to parse the error response (%s): %s", endpoint, limits.unreadable());
@@ -208,7 +208,7 @@ final class OAuthErrorReader {
                 }
                 reader.getNextToken();
             }
-        } catch (IOException | ArrayIndexOutOfBoundsException e) {
+        } catch (IOException | ArrayIndexOutOfBoundsException _) {
             // The catch also covers an ArrayIndexOutOfBoundsException, which is outside the library's
             // declared IOException contract. A body truncated inside a string escape is reported as a
             // ParsingException (an IOException). The description is optional, so an unreadable one is

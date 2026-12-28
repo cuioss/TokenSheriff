@@ -407,7 +407,7 @@ class CachingDiscoveryResolverAdversarialTest {
                 heldRequest.countDown();
                 try {
                     latch.await(10, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
             }

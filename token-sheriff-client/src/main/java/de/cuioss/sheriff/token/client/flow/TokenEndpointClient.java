@@ -419,7 +419,7 @@ public class TokenEndpointClient {
         byte[] payload;
         try {
             payload = Base64.getUrlDecoder().decode(parts[1]);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             LOGGER.debug("Access token payload is not base64url; skipping the cnf.jkt comparison");
             return Optional.empty();
         }

@@ -100,13 +100,11 @@ public class ClientConfiguration {
      * information (RFC 8414 section 2). A refusal is an {@link IllegalArgumentException} whose message
      * does not repeat the value.
      */
-    @NonNull
     String issuer;
 
     /**
      * The OAuth 2.0 {@code client_id} registered for this client at the AS. Must not be {@code null}.
      */
-    @NonNull
     String clientId;
 
     /**
@@ -127,7 +125,6 @@ public class ClientConfiguration {
      * The client authentication method this client presents to the AS token endpoint. Must not
      * be {@code null}.
      */
-    @NonNull
     ClientAuthMethod authMethod;
 
     /**

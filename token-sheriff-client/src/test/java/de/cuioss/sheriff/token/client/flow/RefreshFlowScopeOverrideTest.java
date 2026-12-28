@@ -428,7 +428,7 @@ class RefreshFlowScopeOverrideTest {
                     } else {
                         arrivalTimedOut = true;
                     }
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     arrivalTimedOut = true;
                     Thread.currentThread().interrupt();
                 }

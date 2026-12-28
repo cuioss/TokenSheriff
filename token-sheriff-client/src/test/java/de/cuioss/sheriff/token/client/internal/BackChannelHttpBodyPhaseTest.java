@@ -173,9 +173,9 @@ class BackChannelHttpBodyPhaseTest {
                     out.write(rest);
                     out.flush();
                 }
-            } catch (IOException connectionEnded) {
+            } catch (IOException _) {
                 // The client ended the connection, or teardown closed the server socket.
-            } catch (InterruptedException stopped) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
         });

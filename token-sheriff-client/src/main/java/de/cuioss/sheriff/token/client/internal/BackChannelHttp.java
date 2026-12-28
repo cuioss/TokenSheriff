@@ -375,7 +375,7 @@ public final class BackChannelHttp {
     private void applyHostEgressPolicy(String targetUrl, String failureContext, String endpointKind) {
         try {
             hostEgressPolicy.check(URI.create(targetUrl));
-        } catch (TransportException ignored) {
+        } catch (TransportException _) {
             // Deliberately neither chained nor reused: the policy's message names the whole URL (CWE-532).
             LOGGER.warn(ClientLogMessages.WARN.EGRESS_ADDRESS_REFUSED,
                     LogSanitizer.sanitize(configuration.getIssuer()), endpointKind);
