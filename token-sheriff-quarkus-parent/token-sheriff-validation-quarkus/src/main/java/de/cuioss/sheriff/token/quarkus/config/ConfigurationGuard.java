@@ -20,11 +20,7 @@ import org.eclipse.microprofile.config.Config;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.List;
-import java.util.Locale;
-import java.util.Optional;
-import java.util.Set;
-import java.util.TreeSet;
+import java.util.*;
 
 /**
  * Refuses, when the application starts, a configuration the extension would otherwise read differently
