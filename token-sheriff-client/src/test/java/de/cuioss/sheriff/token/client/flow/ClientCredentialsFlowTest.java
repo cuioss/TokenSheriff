@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.client.ClientFixtures;
 import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
 import de.cuioss.sheriff.token.client.auth.PrivateKeyJwtAuth;
@@ -30,7 +31,6 @@ import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.dispatcher.TokenDispatcher;
-import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -64,7 +64,7 @@ class ClientCredentialsFlowTest {
 
     @BeforeEach
     void setUp() {
-        holder = TestTokenGenerators.accessTokens().next();
+        holder = ClientFixtures.accessToken();
         TokenValidator validator = TokenValidator.builder().issuerConfig(holder.getIssuerConfig()).build();
         bridge = new TokenValidationBridge(validator);
         moduleDispatcher.reset();
@@ -72,7 +72,7 @@ class ClientCredentialsFlowTest {
 
     private static ClientConfiguration config() {
         return ClientConfiguration.builder()
-                .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
+                .issuer(ClientFixtures.ISSUER)
                 .clientId(Generators.nonBlankStrings().next())
                 .clientSecret(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

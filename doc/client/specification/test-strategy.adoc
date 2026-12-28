@@ -432,7 +432,14 @@ an isolated-component or server-capability test alone does not qualify the row a
 
 | xref:../requirements.adoc#CLIENT-8[CLIENT-8] | T-MIXUP
 | *Wired-flow:* `AuthorizationCodeFlow.exchange()` refuses on `iss` mismatch — token endpoint
-  never called (dispatcher call-count == 0)
+  never called (dispatcher call-count == 0). `ProviderBindingTest`, with a validator that trusts two
+  issuers: a token of the other issuer refused in all three grants, the context of one flow refused by
+  the flow of the other provider, an error callback with a foreign `iss` refused as a mix-up, and no
+  request sent to provider metadata of another issuer by the exchange, the pushed requests, the refresh
+  (`PRE_REDEMPTION`), the client-credentials grant and the revocation. `CallbackIssuerBindingTest`: the
+  provider recorded in the context, the order `state`, `iss`, `error` in `CallbackHandler.handle`, and a
+  refused `iss` with a line separator written as one escaped log line. `DiscoveryResolverTest`: an issuer
+  that differs by a trailing slash refused, with the slash named
 | Cross-provider `iss` check (KC vs Dex) | 6
 
 | xref:../requirements.adoc#CLIENT-9[CLIENT-9] | T-CODE-INJECTION
@@ -780,6 +787,12 @@ an isolated-component or server-capability test alone does not qualify the row a
   refresh token; it answers the end-session redirect with a `302` to the post-logout redirect URI
   carrying the generated or supplied state; a failing revocation endpoint still yields a completed
   logout with its redirect; no redirect URI yields no redirect | all
+
+| xref:../requirements.adoc#CLIENT-40[CLIENT-40] | T-MIXUP
+| `CallbackIssuerBindingTest`: a callback without `iss` refused when the setting is on, when the provider
+  announces the parameter, and when both hold; accepted when neither does. `DiscoveryResolverTest`: the
+  metadata flag read as announced, not announced and absent
+| — (Keycloak always sends `iss`, so its absence cannot be produced against a real OP) | all
 |===
 
 == Per-increment definition of done (test view)

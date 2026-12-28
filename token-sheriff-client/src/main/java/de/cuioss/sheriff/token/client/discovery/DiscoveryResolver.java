@@ -23,6 +23,7 @@ import de.cuioss.sheriff.token.client.internal.BackChannelHttp;
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.client.internal.JsonResponseMediaType;
 import de.cuioss.sheriff.token.client.internal.LogSanitizer;
+import de.cuioss.sheriff.token.client.internal.ProviderBinding;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.tools.logging.CuiLogger;
@@ -61,8 +62,9 @@ import java.util.Objects;
  * <p>
  * <strong>Security:</strong> a non-TLS issuer is rejected unless
  * {@link ClientConfiguration#allowInsecureHttp} is set; the discovery document's
- * {@code issuer} must match the configured issuer (OpenID Connect Discovery §4.3, a mix-up
- * precaution); every endpoint the client models and uses that an {@code https} issuer's document
+ * {@code issuer} must be exactly the configured issuer (OpenID Connect Discovery §4.3, a mix-up
+ * precaution; {@code CLIENT-16}) — a trailing slash too many or too few is refused, and the refusal
+ * names it; every endpoint the client models and uses that an {@code https} issuer's document
  * advertises — the endpoint fields {@link ProviderMetadata} models — must be {@code https}, a refusal
  * {@link ClientConfiguration#allowInsecureHttp} does not relax; the discovery response must
  * carry the {@code application/json} media type on every {@code Content-Type} line (parameters such
@@ -237,18 +239,19 @@ public class DiscoveryResolver {
     }
 
     private void validateIssuer(ProviderMetadata metadata, String issuer) {
-        // OpenID Connect Discovery §4.3 requires the document issuer to equal the issuer used as the
-        // .well-known URL prefix, which strips a trailing slash. Normalize both sides symmetrically so
-        // a spec-compliant issuer configured with a trailing slash (e.g. .../realms/x/) still matches
-        // the AS-reported .../realms/x (M10), rather than failing every discovery.
+        // OpenID Connect Discovery §4.3 and CLIENT-16: the document issuer must be exactly the configured
+        // one. A trailing slash is not tolerated here, because the later checks (the callback 'iss', the
+        // token 'iss') compare exactly too: a configuration that passed discovery with a slash too many
+        // would start and then refuse every login. Only the well-known URL is built without the slash.
         String documentIssuer = metadata.issuer;
-        if (documentIssuer == null || !stripTrailingSlash(documentIssuer).equals(stripTrailingSlash(issuer))) {
+        if (documentIssuer == null || !documentIssuer.equals(issuer)) {
             // documentIssuer is taken from the AS discovery response body (OP-controlled, not
             // fully trusted); sanitize before it reaches either the log or the exception message so it
             // cannot forge a log entry (CWE-117) via a plain-text appender on the exception path.
             String sanitized = LogSanitizer.sanitize(documentIssuer);
             LOGGER.warn(ClientLogMessages.WARN.ISSUER_MISMATCH, sanitized, issuer);
-            throw new TransportException(ClientLogMessages.WARN.ISSUER_MISMATCH.format(sanitized, issuer));
+            throw new TransportException(ClientLogMessages.WARN.ISSUER_MISMATCH.format(sanitized, issuer)
+                    + (documentIssuer == null ? "" : ProviderBinding.slashHint(issuer, documentIssuer)));
         }
     }
 

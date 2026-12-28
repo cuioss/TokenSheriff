@@ -37,6 +37,12 @@ import java.util.Objects;
  *   <li>a missing or non-matching {@code state} is rejected (CSRF defence), compared in constant
  *       time; this applies to error callbacks too, so a forged error callback is refused as a state
  *       mismatch;</li>
+ *   <li>when the context names the provider the login was started at ({@link FlowContext#issuer()}),
+ *       an RFC 9207 {@code iss} that names another issuer is rejected as a mix-up, and so is an absent
+ *       {@code iss} when the context demands one; this applies to error callbacks too, because a client
+ *       must not assume that an error comes from the intended authorization server (RFC 9207
+ *       section 2.4). A context created through a public {@code FlowContext.create(...)} factory names no
+ *       provider, and this step is skipped for it;</li>
  *   <li>an {@code error} callback with a matching {@code state} is rejected with the normalized,
  *       sanitized authorization-server error;</li>
  *   <li>a missing authorization {@code code} is rejected.</li>
@@ -50,6 +56,21 @@ public class CallbackHandler {
 
     private static final CuiLogger LOGGER = new CuiLogger(CallbackHandler.class);
 
+    private final IssValidator issValidator;
+
+    /** Creates a handler with a default {@link IssValidator}. */
+    public CallbackHandler() {
+        this(new IssValidator());
+    }
+
+    /**
+     * @param issValidator the RFC 9207 check applied between the {@code state} check and the error
+     *                     branch; must not be {@code null}
+     */
+    public CallbackHandler(IssValidator issValidator) {
+        this.issValidator = Objects.requireNonNull(issValidator, "issValidator must not be null");
+    }
+
     /**
      * Validates the callback and returns the authorization code to redeem.
      *
@@ -58,6 +79,8 @@ public class CallbackHandler {
      * @return the validated authorization code
      * @throws ClientProtocolException checked in this order: if the context has already been used by
      *                               an earlier call, if the {@code state} is missing or does not match
+     *                               (also for an error callback), if the context names a provider and
+     *                               the {@code iss} names another one or is absent although required
      *                               (also for an error callback), if the callback signals an error, or
      *                               if the authorization code is absent
      */
@@ -79,6 +102,10 @@ public class CallbackHandler {
             LOGGER.debug("Rejecting authorization callback: state mismatch");
             throw new ClientProtocolException("authorization callback 'state' does not match the flow context");
         }
+        // RFC 9207 section 2.4: the issuer is checked before the error is reported, so the error of a
+        // foreign server is not attributed to the provider the login was started at.
+        context.issuer().ifPresent(
+                started -> issValidator.validate(started, parameters, context.issuerRequired()));
         if (parameters.hasError()) {
             // Route both error and error_description through the shared commons normalizer so the
             // inbound and outbound error surfaces render one sanitized contract (COMMONS-12).

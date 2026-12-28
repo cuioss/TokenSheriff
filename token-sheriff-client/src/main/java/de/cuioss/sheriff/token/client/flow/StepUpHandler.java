@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
+import de.cuioss.sheriff.token.client.internal.ProviderBinding;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 
@@ -210,18 +211,23 @@ public class StepUpHandler {
     /**
      * Applies the shared null guards and the redirect-URI check, and mints the fresh step-up context
      * carrying the challenge's {@code acr_values} and {@code max_age} and recording the effective
-     * RFC 8707 resource indicators, so the elevated code exchange names the same resources.
+     * RFC 8707 resource indicators, so the elevated code exchange names the same resources, and the
+     * provider the step-up is started at. A provider document of another issuer than the configuration is
+     * refused first.
      */
     private FlowContext stepUpContext(ClientConfiguration configuration, ProviderMetadata metadata,
             StepUpChallenge challenge, AuthorizationRequestOptions options) {
         Objects.requireNonNull(configuration, "configuration must not be null");
         Objects.requireNonNull(metadata, "metadata must not be null");
         Objects.requireNonNull(challenge, "challenge must not be null");
+        ProviderBinding.requireDocumentOf(configuration, metadata.issuer);
         String redirectUri = AuthorizationCodeFlow.requireRedirectUri(configuration);
         List<String> resources = authorizationRequestBuilder.resources(configuration, options);
         return FlowContext.create(redirectUri,
                 challenge.getAcrValues().orElse(null), challenge.getMaxAge().orElse(null))
-                .withResources(resources);
+                .withResources(resources)
+                .boundTo(configuration.getIssuer(),
+                        AuthorizationCodeFlow.requiresIssuerInCallback(configuration, metadata));
     }
 
     /**

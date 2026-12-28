@@ -68,10 +68,14 @@ record that boundary.
 | https://www.rfc-editor.org/rfc/rfc9700#section-4.1[RFC 9700 §4.1]
 | xref:requirements.adoc#CLIENT-7[CLIENT-7] / xref:threat-model.adoc#T-REDIRECT[T-REDIRECT]
 
-| With multiple authorization servers, apply *mix-up defence*: validate the `iss` response
-  parameter (RFC 9207) and/or use a distinct `redirect_uri` per AS.
+| Apply *mix-up defence*. The engine binds each login to its provider, compares the `iss` response
+  parameter (RFC 9207) and the `iss` of the tokens with the configured issuer, and sends nothing to
+  provider metadata of another issuer. With multiple authorization servers the application adds its
+  part: a distinct `redirect_uri` per AS, a comparison of the address a callback arrived at with
+  `FlowContext.redirectUri()` of the login before `exchange`, and `requireIssuerInCallback` on every
+  configuration whose AS sends `iss`.
 | https://www.rfc-editor.org/rfc/rfc9207[RFC 9207], https://www.rfc-editor.org/rfc/rfc9700#section-4.4[RFC 9700 §4.4]
-| xref:requirements.adoc#CLIENT-8[CLIENT-8] / xref:threat-model.adoc#T-MIXUP[T-MIXUP]
+| xref:requirements.adoc#CLIENT-8[CLIENT-8], xref:requirements.adoc#CLIENT-40[CLIENT-40] / xref:threat-model.adoc#T-MIXUP[T-MIXUP]
 
 | *Prefer PAR* where advertised — push authorization parameters over the back channel; drive
   the redirect with `request_uri`. Mandatory under FAPI 2.0. The built-in authorization-code

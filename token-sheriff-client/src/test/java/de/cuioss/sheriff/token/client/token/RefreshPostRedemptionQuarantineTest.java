@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.token;
 
+import de.cuioss.sheriff.token.client.ClientFixtures;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
@@ -300,7 +301,7 @@ class RefreshPostRedemptionQuarantineTest extends RefreshTestSupport {
     /** A client requesting {@link #REQUESTED_SCOPES} that refuses a broadened grant. */
     private static ClientConfiguration strictScopedConfig() {
         return ClientConfiguration.builder()
-                .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
+                .issuer(ClientFixtures.ISSUER)
                 .clientId(Generators.letterStrings(5, 12).next())
                 .clientSecret(Generators.letterStrings(8, 20).next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

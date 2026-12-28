@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.client.ClientFixtures;
 import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
@@ -112,8 +113,8 @@ abstract class WiredFlowTestSupport {
      * their {@code @BeforeEach}.
      */
     protected void initWiredFlow() {
-        accessHolder = TestTokenGenerators.accessTokens().next();
-        idHolder = TestTokenGenerators.idTokens().next();
+        accessHolder = ClientFixtures.accessToken();
+        idHolder = ClientFixtures.idToken();
         TokenValidator validator = TokenValidator.builder().issuerConfig(accessHolder.getIssuerConfig()).build();
         accessBridge = new TokenValidationBridge(validator);
         idBridge = new IdTokenValidationBridge(validator);

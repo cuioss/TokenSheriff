@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.client.ClientFixtures;
 import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
@@ -25,7 +26,6 @@ import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.dispatcher.TokenDispatcher;
-import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
@@ -110,7 +110,7 @@ class RefreshFlowScopeOverrideTest {
 
     @BeforeEach
     void setUp() {
-        holder = TestTokenGenerators.accessTokens().next();
+        holder = ClientFixtures.accessToken();
         TokenValidator validator = TokenValidator.builder().issuerConfig(holder.getIssuerConfig()).build();
         bridge = new TokenValidationBridge(validator);
         moduleDispatcher.reset();
@@ -118,7 +118,7 @@ class RefreshFlowScopeOverrideTest {
 
     private static ClientConfiguration config(boolean strictScopeReconciliation) {
         return ClientConfiguration.builder()
-                .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
+                .issuer(ClientFixtures.ISSUER)
                 .clientId(Generators.letterStrings(5, 12).next())
                 .clientSecret(Generators.letterStrings(8, 20).next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

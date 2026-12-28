@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.token;
 
+import de.cuioss.sheriff.token.client.ClientFixtures;
 import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
@@ -31,7 +32,6 @@ import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.dispatcher.TokenDispatcher;
-import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.mockwebserver.URIBuilder;
 import lombok.Getter;
@@ -77,8 +77,8 @@ abstract class RefreshTestSupport {
      * this from their own {@code @BeforeEach}.
      */
     protected void initRefreshFixture() {
-        accessHolder = TestTokenGenerators.accessTokens().next();
-        idHolder = TestTokenGenerators.idTokens().next();
+        accessHolder = ClientFixtures.accessToken();
+        idHolder = ClientFixtures.idToken();
         TokenValidator validator = TokenValidator.builder().issuerConfig(accessHolder.getIssuerConfig()).build();
         accessBridge = new TokenValidationBridge(validator);
         idBridge = new IdTokenValidationBridge(validator);
@@ -91,7 +91,7 @@ abstract class RefreshTestSupport {
      */
     protected static ClientConfiguration config() {
         return ClientConfiguration.builder()
-                .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
+                .issuer(ClientFixtures.ISSUER)
                 .clientId(Generators.letterStrings(5, 12).next())
                 .clientSecret(Generators.letterStrings(8, 20).next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

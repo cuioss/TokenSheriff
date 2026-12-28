@@ -90,12 +90,18 @@ The client engine:
 | xref:requirements.adoc#CLIENT-10[CLIENT-10], xref:requirements.adoc#CLIENT-18[CLIENT-18], xref:requirements.adoc#CLIENT-36[CLIENT-36]
 
 | [[T-MIXUP]]T-MIXUP
-| *Mix-up attack (multiple authorization servers).* With more than one AS configured, an
-  attacker tricks the client into sending a code/response issued by AS-A to AS-B.
-| Validate the `iss` authorization-response parameter (RFC 9207) against the initiating
-  issuer and/or use a distinct `redirect_uri` per AS; reject on mismatch before exchange.
+| *Mix-up attack (multiple authorization servers).* An application offers more than one AS, and an
+  attacker tricks it into sending a code, a token or its client credential, issued by or meant for
+  AS-A, to AS-B. One client configuration names one AS, so the engine cannot see that there are several.
+| In every configuration: the flow context records the provider of the login, and the exchange refuses a
+  context of another provider; an `iss` response parameter (RFC 9207) is compared exactly, before an
+  error is reported, and its absence is refused when the provider announces it or the configuration
+  demands it; the tokens of every grant must name the configured issuer; no request is sent to provider
+  metadata of another issuer. *Limit:* against a provider that sends no `iss` the engine alone does not
+  suffice. The application registers a distinct `redirect_uri` per AS and compares the address a callback
+  arrived at with the one of the login, which the engine cannot see.
 | https://www.rfc-editor.org/rfc/rfc9207[RFC 9207], https://www.rfc-editor.org/rfc/rfc9700#section-4.4[RFC 9700 §4.4]
-| xref:requirements.adoc#CLIENT-8[CLIENT-8]
+| xref:requirements.adoc#CLIENT-8[CLIENT-8], xref:requirements.adoc#CLIENT-40[CLIENT-40]
 
 | [[T-REDIRECT]]T-REDIRECT
 | *Insufficient redirect-URI validation.* Pattern / prefix matching lets an attacker steer

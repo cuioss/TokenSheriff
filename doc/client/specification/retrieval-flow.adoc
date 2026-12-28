@@ -216,15 +216,32 @@ On the redirect callback (delivered by `form_post`, or in the redirect query und
 opt-in) the engine performs *ordered checks
 before it exchanges the code*:
 
+. The *provider*: the provider metadata names the configured issuer, and the flow context was not minted
+  for another provider — else reject, with the context still unused
+  (xref:../requirements.adoc#CLIENT-8[CLIENT-8]).
 . *`state`* matches the session-bound value — else reject (CSRF,
   xref:../threat-model.adoc#T-CSRF[T-CSRF]).
-. *`iss`* response parameter (RFC 9207) matches the issuer the flow was initiated with, when
-  more than one AS is configured — else reject before exchange (mix-up,
-  xref:../threat-model.adoc#T-MIXUP[T-MIXUP], xref:../requirements.adoc#CLIENT-8[CLIENT-8]).
+. *`iss`* response parameter (RFC 9207), when present, equals the issuer the flow was initiated with; it
+  must be present when the provider announces `authorization_response_iss_parameter_supported` or the
+  configuration sets `requireIssuerInCallback` — else reject before exchange (mix-up,
+  xref:../threat-model.adoc#T-MIXUP[T-MIXUP], xref:../requirements.adoc#CLIENT-8[CLIENT-8],
+  xref:../requirements.adoc#CLIENT-40[CLIENT-40]). The check does not depend on how many providers the
+  application uses.
+. An *`error`* the callback carries is reported, with the code and description of the authorization server
+  normalized. It comes after `iss`, so the error of another server is not reported as one of this
+  provider (RFC 9207 §2.4).
 . The authorization *code* is exchanged at the token endpoint with the matching
   `code_verifier` — a code without it cannot be redeemed
   (xref:../threat-model.adoc#T-CODE-INJECTION[T-CODE-INJECTION],
   xref:../requirements.adoc#CLIENT-9[CLIENT-9]).
+
+After the exchange the access token and the ID token must name the configured issuer in `iss`, also when
+the validator trusts further issuers (xref:../requirements.adoc#CLIENT-8[CLIENT-8]).
+
+An application with several providers has a part of its own: it registers a distinct redirect URI per
+provider, finds the login by `state`, reads its provider from `FlowContext.issuer()`, and compares the
+address the callback arrived at with `FlowContext.redirectUri()` before it calls `exchange`. Against a
+provider that sends no `iss`, this comparison is the defence (RFC 9700 §4.4.2).
 
 The exchange is a back-channel `POST` to the token endpoint (`grant_type=authorization_code`,
 `code`, `code_verifier`, `redirect_uri`), authenticated per xref:#_client_authentication[], over
@@ -452,7 +469,14 @@ Asking for the constraint is not trusted on its own: under DPoP the engine check
 that the authorization server actually bound the token to the proof key
 (xref:#_token_response_validation[]), and rejects a response that is not bound. The check runs at the
 single token-endpoint seam, so every grant — `authorization_code`, `client_credentials` and
-`refresh_token` — shares it. Verifying the binding when the token is *presented* to a resource
+`refresh_token` — shares it.
+
+A token endpoint can ask for a nonce in the proof (RFC 9449 §8): it refuses the request with a `4xx` status
+and the error `use_dpop_nonce`, and names the nonce in the `DPoP-Nonce` header. The engine then sends the
+request once more, with a new proof that carries the nonce. The second answer is final, whatever it is; a
+`DPoP-Nonce` header on any other answer starts no second request.
+
+Verifying the binding when the token is *presented* to a resource
 server stays with the validation module (`VALIDATION-8.7`). The binding is then preserved through
 storage and refresh (xref:token-handling.adoc[token handling],
 xref:../requirements.adoc#CLIENT-23[CLIENT-23]).
