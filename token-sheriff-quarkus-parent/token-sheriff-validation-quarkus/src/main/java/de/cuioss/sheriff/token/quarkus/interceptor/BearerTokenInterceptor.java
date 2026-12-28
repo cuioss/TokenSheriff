@@ -177,7 +177,7 @@ public class BearerTokenInterceptor {
      * is annotated, its values are used directly.
      * <p>
      * The class-level annotation is read from the bean class resolved by
-     * {@link #resolveBeanClass(Object)}: under ArC the intercepted target is a generated
+     * {@link #resolveBeanClass(InvocationContext)}: under ArC the intercepted target is a generated
      * subclass that does not carry the {@code @BearerAuth} of the bean it extends, so the
      * annotation is read from the original bean class instead. Only that single class is
      * inspected; the hierarchy above it is not walked.

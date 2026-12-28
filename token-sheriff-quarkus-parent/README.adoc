@@ -178,7 +178,7 @@ An annotation the interceptor would never run for fails the build, and the error
 |Enforced
 
 |On the bean class
-|Enforced for every method that is neither private nor static, inherited ones included; not for `@PostConstruct` and `@PreDestroy`
+|Enforced for every method that is neither private nor static, inherited ones included; not for `@PostConstruct` and `@PreDestroy`. The build fails for a method of the bean the container cannot intercept
 
 |On the abstract method of an interface, as in a REST contract declared as an interface
 |Build fails, unless the bean repeats it at the implementing method or at its class
@@ -189,10 +189,10 @@ An annotation the interceptor would never run for fails the build, and the error
 |On a superclass method that the bean overrides
 |Build fails, unless the override or the bean class repeats it
 
-|On a private method, or on `@PostConstruct` or `@PreDestroy`
+|On a private method, static or not, or on `@PostConstruct` or `@PreDestroy`
 |Build fails
 
-|On a class that is no bean
+|On a class that is no bean, or on an interface or an interface method that such a class implements
 |Build fails, unless the class is `@Vetoed`
 
 |On a class of which a bean method creates an instance with `new` and can return it

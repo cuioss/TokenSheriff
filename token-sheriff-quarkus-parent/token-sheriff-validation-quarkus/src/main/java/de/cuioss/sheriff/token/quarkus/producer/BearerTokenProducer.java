@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.commons.http.BearerCredentials;
 import de.cuioss.sheriff.token.commons.metrics.MetricIdentifier;
 import de.cuioss.sheriff.token.quarkus.annotation.BearerToken;
 import de.cuioss.sheriff.token.quarkus.annotation.ServletObjectsResolver;
+import de.cuioss.sheriff.token.quarkus.config.ConfigurationGuard;
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.sheriff.token.quarkus.servlet.HttpRequestResolver;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenRequestState.Outcome;
@@ -38,7 +39,7 @@ import jakarta.enterprise.inject.Typed;
 import jakarta.enterprise.inject.spi.InjectionPoint;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.jspecify.annotations.Nullable;
 
@@ -146,22 +147,60 @@ public class BearerTokenProducer {
     private final String tokenCookieName;
     private final @Nullable String publicOrigin;
 
+    /**
+     * The settings of the producer.
+     *
+     * @param tokenHeader     the token source, {@code Authorization} or {@code Cookie}
+     * @param tokenCookieName the name of the cookie read with the source {@code Cookie}
+     * @param publicOrigin    the origin the {@code htu} claim of a DPoP proof is compared with, if set
+     * @since 1.0
+     */
+    public record Settings(String tokenHeader, String tokenCookieName, Optional<String> publicOrigin) {
+
+        static Settings from(Config config) {
+            return new Settings(
+                    config.getOptionalValue(JwtPropertyKeys.TOKEN.HEADER, String.class)
+                            .orElse(AUTHORIZATION_HEADER_VALUE),
+                    config.getOptionalValue(JwtPropertyKeys.TOKEN.COOKIE_NAME, String.class).orElse("Bearer"),
+                    config.getOptionalValue(JwtPropertyKeys.DPOP.PUBLIC_ORIGIN, String.class));
+        }
+    }
+
     @Inject
     public BearerTokenProducer(TokenValidator tokenValidator,
             @ServletObjectsResolver HttpRequestResolver servletObjectsResolver,
             Provider<JsonWebToken> jsonWebTokenProvider,
             BearerTokenRequestState requestState,
             List<IssuerConfig> issuerConfigs,
-            @ConfigProperty(name = JwtPropertyKeys.TOKEN.HEADER, defaultValue = AUTHORIZATION_HEADER_VALUE) String tokenHeader,
-            @ConfigProperty(name = JwtPropertyKeys.TOKEN.COOKIE_NAME, defaultValue = "Bearer") String tokenCookieName,
-            @ConfigProperty(name = JwtPropertyKeys.DPOP.PUBLIC_ORIGIN) Optional<String> publicOrigin) {
+            Config config) {
+        this(tokenValidator, servletObjectsResolver, jsonWebTokenProvider, requestState, issuerConfigs,
+                Settings.from(config));
+    }
+
+    /**
+     * Creates the producer with given settings instead of the configuration of the application.
+     *
+     * @param tokenValidator         validates the token of a request
+     * @param servletObjectsResolver gives the headers, the address and the method of the request
+     * @param jsonWebTokenProvider   the request-scoped token the {@code Principal} producer hands out
+     * @param requestState           keeps the outcome of the one validation of a request
+     * @param issuerConfigs          the configured issuers, read for the algorithms of the DPoP challenge
+     * @param settings               the settings
+     * @throws IllegalStateException if the token source or the public origin is invalid
+     */
+    public BearerTokenProducer(TokenValidator tokenValidator,
+            HttpRequestResolver servletObjectsResolver,
+            Provider<JsonWebToken> jsonWebTokenProvider,
+            BearerTokenRequestState requestState,
+            List<IssuerConfig> issuerConfigs,
+            Settings settings) {
         // Property values may carry accidental surrounding whitespace — trim before validating
-        String trimmedHeader = tokenHeader.trim();
+        String trimmedHeader = settings.tokenHeader().trim();
         if (!AUTHORIZATION_HEADER_VALUE.equalsIgnoreCase(trimmedHeader)
                 && !COOKIE_HEADER_VALUE.equalsIgnoreCase(trimmedHeader)) {
             throw new IllegalStateException(
                     "Invalid value '%s' for property '%s'. Supported values are '%s' and '%s'."
-                            .formatted(tokenHeader, JwtPropertyKeys.TOKEN.HEADER,
+                            .formatted(settings.tokenHeader(), JwtPropertyKeys.TOKEN.HEADER,
                                     AUTHORIZATION_HEADER_VALUE, COOKIE_HEADER_VALUE));
         }
         this.tokenValidator = tokenValidator;
@@ -170,41 +209,9 @@ public class BearerTokenProducer {
         this.requestState = requestState;
         this.issuerConfigs = issuerConfigs;
         this.tokenHeader = trimmedHeader;
-        this.tokenCookieName = tokenCookieName.trim();
-        this.publicOrigin = publicOrigin.map(String::trim).filter(origin -> !origin.isEmpty())
-                .map(BearerTokenProducer::checkedOrigin).orElse(null);
-    }
-
-    /**
-     * Checks the configured public origin: {@code http} or {@code https}, a host, an optional port, and
-     * nothing else. A trailing slash is accepted and dropped.
-     *
-     * @param configured the trimmed, non-empty value of the property
-     * @return the origin without a trailing slash
-     * @throws IllegalStateException if the value is no origin
-     */
-    static String checkedOrigin(String configured) {
-        String origin = configured.endsWith("/") ? configured.substring(0, configured.length() - 1) : configured;
-        URI parsed;
-        try {
-            parsed = new URI(origin);
-        } catch (URISyntaxException e) {
-            throw invalidOrigin(configured, e);
-        }
-        boolean web = "https".equalsIgnoreCase(parsed.getScheme()) || "http".equalsIgnoreCase(parsed.getScheme());
-        boolean hostOnly = parsed.getHost() != null && parsed.getRawUserInfo() == null
-                && (parsed.getRawPath() == null || parsed.getRawPath().isEmpty())
-                && parsed.getRawQuery() == null && parsed.getRawFragment() == null;
-        if (!web || !hostOnly) {
-            throw invalidOrigin(configured, null);
-        }
-        return origin;
-    }
-
-    private static IllegalStateException invalidOrigin(String configured, @Nullable Exception cause) {
-        return new IllegalStateException(
-                "Invalid value '%s' for property '%s'. Expected an origin such as 'https://api.example.com' or 'https://api.example.com:8443', without path, query or fragment."
-                        .formatted(configured, JwtPropertyKeys.DPOP.PUBLIC_ORIGIN), cause);
+        this.tokenCookieName = settings.tokenCookieName().trim();
+        // Checked at the start of the application by ConfigurationGuard as well
+        this.publicOrigin = settings.publicOrigin().flatMap(ConfigurationGuard::checkedPublicOrigin).orElse(null);
     }
 
     /**
@@ -391,7 +398,7 @@ public class BearerTokenProducer {
             );
         }
         catch (IllegalStateException | UnsupportedOperationException | CreationException e) {
-            LOGGER.debug("Could not resolve request URI/method for DPoP htu/htm validation: %s", e.getMessage());
+            LOGGER.debug("Could not resolve request URI/method for DPoP htu/htm validation (%s)", e.getClass().getSimpleName());
             return new RequestContext(null, null);
         }
     }
@@ -415,7 +422,8 @@ public class BearerTokenProducer {
             String path = new URI(requestUri).getRawPath();
             return publicOrigin + (path == null || path.isEmpty() ? "/" : path);
         } catch (URISyntaxException e) {
-            LOGGER.debug("Request address is no URI, no htu comparison possible: %s", e.getMessage());
+            // The message of the exception quotes the address with its query string, so it is not logged
+            LOGGER.debug("Request address is no URI, no htu comparison possible (%s)", e.getClass().getSimpleName());
             return null;
         }
     }
@@ -568,9 +576,8 @@ public class BearerTokenProducer {
      * }</pre>
      * <p>
      * The {@link JsonWebToken} is resolved through the CDI container (rather than by
-     * calling {@link #produceJsonWebToken()} directly) so that the container caches the
-     * {@code @RequestScoped} instance and the token is validated at most once per request,
-     * even when both {@code Principal} and {@code JsonWebToken} are injected.
+     * calling {@link #produceJsonWebToken()} directly), so both injections hand out the one
+     * {@code @RequestScoped} instance of the request.
      *
      * @return the validated Principal (which is the JsonWebToken), or an empty principal
      */

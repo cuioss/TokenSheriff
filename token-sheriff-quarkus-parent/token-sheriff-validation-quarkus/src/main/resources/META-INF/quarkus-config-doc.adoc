@@ -40,6 +40,7 @@ The name of an issuer is a label of the configuration; the identifier the tokens
 
 Booleans::
 A boolean is `true` or `false`, in any letter case.
+An empty value counts as not set, as everywhere in MicroProfile Config, and the default applies: `dpop.required=${DPOP_REQUIRED:}` with the variable unset reads as `false`.
 Any other text, such as `ture`, `yes`, `1` or a quoted `"true"`, fails the start with `Property '...' must be 'true' or 'false', but was '...'`.
 This holds for every boolean of this reference, `cui.http.access-log.filter.enabled` included.
 
@@ -365,7 +366,7 @@ Error responses created via `BearerTokenResult.createErrorResponse()` follow RFC
 |Required scope set the challenge cannot represent (invalid scope name, more than 64 distinct scopes or a challenge over 8192 characters) |`500` |— (no `WWW-Authenticate` header; generic `SERVER_MISCONFIGURATION` body, one `TokenSheriff_Q-201` ERROR log)
 |===
 
-When at least one issuer has `dpop.enabled=true`, every `401` answer carries a second `WWW-Authenticate` value for the `DPoP` scheme (RFC 9449 §7.1).
+When at least one issuer has `dpop.enabled=true`, each `401` answer of this table carries a second `WWW-Authenticate` value for the `DPoP` scheme (RFC 9449 §7.1).
 It names the signature algorithms a proof may use, for example `DPoP realm="protected-resource", algs="ES256 PS256"`, and `error="invalid_token"` for a refused token.
 
 *Deviation from RFC 6750:* RFC 6750 Section 3.1 specifies `403 Forbidden` for

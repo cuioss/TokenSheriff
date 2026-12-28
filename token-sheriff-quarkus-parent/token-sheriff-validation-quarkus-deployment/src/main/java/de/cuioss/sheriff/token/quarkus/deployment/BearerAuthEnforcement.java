@@ -98,6 +98,9 @@ public final class BearerAuthEnforcement {
     private static final List<String> REQUIREMENT_MEMBERS = List.of("requiredScopes", "requiredRoles",
             "requiredGroups");
 
+    private static final String METHOD = "method ";
+
+
     private static final String BEARER_AUTH_ON = "@BearerAuth on ";
 
     private static final String NEVER_NEW = " An instance created with new, for example the JAX-RS sub-resource a"
@@ -182,21 +185,26 @@ public final class BearerAuthEnforcement {
     }
 
     private void checkMethodLevel(AnnotationInstance bearerAuth, MethodInfo method) {
+        String place = METHOD + describe(method);
         if (Modifier.isStatic(method.flags())) {
+            if (Modifier.isPrivate(method.flags())) {
+                violations.add(BEARER_AUTH_ON + place + " is never enforced: a private static method is not"
+                        + " intercepted. Give the method another visibility, or declare @BearerAuth on the"
+                        + " bean method that calls it.");
+            }
             return;
         }
         ClassInfo declaring = method.declaringClass();
-        refuseClassesThatAreNoBean(declaring, "method " + describe(method));
+        refuseClassesThatAreNoBean(declaring, place);
         for (ClassInfo beanClass : keptBeanClasses(declaring)) {
             if (!isIntercepted(beanClass, method)) {
-                violations.add(BEARER_AUTH_ON + "method " + describe(method) + " is not enforced in bean class "
+                violations.add(BEARER_AUTH_ON + place + " is not enforced in bean class "
                         + beanClass.name() + ": " + whyNotIntercepted(method, beanClass)
                         + " Repeat @BearerAuth with the same requirements on the method that runs in "
                         + beanClass.name() + ", or declare it on that class.");
             } else {
                 runMethod(beanClass, method).filter(run -> !run.equals(method))
-                        .ifPresent(run -> refuseFewerRequirements(bearerAuth, "method " + describe(method),
-                                beanClass, run));
+                        .ifPresent(run -> refuseFewerRequirements(bearerAuth, place, beanClass, run));
             }
         }
     }
@@ -205,18 +213,21 @@ public final class BearerAuthEnforcement {
         String place = "class " + annotated.name();
         refuseClassesThatAreNoBean(annotated, place);
         for (ClassInfo beanClass : keptBeanClasses(annotated)) {
-            if (beanClass.name().equals(annotated.name())) {
-                continue;
-            }
+            boolean annotatedItself = beanClass.name().equals(annotated.name());
             for (MethodInfo run : businessMethods(beanClass)) {
                 if (!isIntercepted(beanClass, run)) {
                     violations.add(BEARER_AUTH_ON + place + " is not enforced in bean class " + beanClass.name()
-                            + ": the annotation is not inherited, and the method " + run.name()
-                            + " of that bean runs without it. Repeat @BearerAuth with the same requirements on the class "
-                            + beanClass.name() + ".");
+                            + (annotatedItself ? ": the container does not intercept the method " + run.name()
+                                    + " of that bean, so it runs without the check. Make the method"
+                                    + " interceptable: neither final nor private."
+                                    : ": the annotation is not inherited, and the method " + run.name()
+                                            + " of that bean runs without it. Repeat @BearerAuth with the same"
+                                            + " requirements on the class " + beanClass.name() + "."));
                     break;
                 }
-                refuseFewerRequirements(bearerAuth, place, beanClass, run);
+                if (!annotatedItself) {
+                    refuseFewerRequirements(bearerAuth, place, beanClass, run);
+                }
             }
         }
     }
@@ -238,7 +249,7 @@ public final class BearerAuthEnforcement {
                 continue;
             }
             annotatedClasses.putIfAbsent(candidate.name(), place);
-            if (!declaring.isInterface() && !beanClasses.contains(candidate.name())
+            if (!beanClasses.contains(candidate.name())
                     && TokenSheriffProcessor.isBeanClassCandidate(index, candidate)) {
                 violations.add(BEARER_AUTH_ON + place + " is never enforced for class " + candidate.name()
                         + ": that class is no CDI bean, so no interceptor runs for an instance of it. Give the"

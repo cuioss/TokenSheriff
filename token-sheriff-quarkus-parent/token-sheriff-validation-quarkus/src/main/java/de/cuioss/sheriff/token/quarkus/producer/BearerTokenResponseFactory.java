@@ -270,11 +270,6 @@ public class BearerTokenResponseFactory {
     }
 
     /**
-     * Builds a WWW-Authenticate header for invalid token errors.
-     *
-     * @return Formatted WWW-Authenticate header value for invalid tokens
-     */
-    /**
      * Adds the {@code DPoP} challenge of RFC 9449 §7.1 to a 401 response, where an issuer accepts DPoP.
      * It is a second {@code WWW-Authenticate} value beside the {@code Bearer} one and names the signature
      * algorithms a proof may use.
@@ -297,6 +292,11 @@ public class BearerTokenResponseFactory {
         return response.header(HEADER_WWW_AUTHENTICATE, challenge.toString());
     }
 
+    /**
+     * Builds a WWW-Authenticate header for invalid token errors.
+     *
+     * @return Formatted WWW-Authenticate header value for invalid tokens
+     */
     private static String buildInvalidTokenHeader() {
         return "%s %s, %s=\"%s\", %s=\"%s\"".formatted(
                 BEARER_SCHEME, REALM_PARAMETER, PARAM_ERROR, ERROR_INVALID_TOKEN,

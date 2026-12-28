@@ -132,10 +132,10 @@ public class CustomAccessLogFilter implements ContainerRequestFilter, ContainerR
             // The boundary of the filter: an access log must never turn an answer into an error, and the
             // request and response objects of the JAX-RS implementation declare no failure to narrow to.
             if (failureReported.compareAndSet(false, true)) {
-                LOGGER.warn(e, WARN.ACCESS_LOG_ENTRY_FAILED, e.getClass().getSimpleName());
-            } else {
-                LOGGER.debug(e, "Access log entry could not be written");
+                // The exception is not attached: its message may quote the request (CWE-117)
+                LOGGER.warn(WARN.ACCESS_LOG_ENTRY_FAILED, e.getClass().getSimpleName());
             }
+            LOGGER.debug("Access log entry could not be written: %s", ErrorTextSanitizer.renderCauseChain(e));
         }
     }
 
@@ -184,6 +184,12 @@ public class CustomAccessLogFilter implements ContainerRequestFilter, ContainerR
         // JAX-RS implementations differ on whether UriInfo.getPath() carries a leading
         // slash; configured patterns conventionally do — normalize before matching
         String normalizedPath = path.startsWith(PATH_SEPARATOR) ? path : PATH_SEPARATOR + path;
+
+        // A path beyond the length a pattern is matched over is always logged: matched by its first
+        // characters alone, a caller could give it the ending of an excluded pattern there
+        if (normalizedPath.length() > PathGlob.MAX_PATH_LENGTH) {
+            return true;
+        }
 
         // Check exclude patterns first (take precedence)
         if (excludePathPatterns.stream().anyMatch(pattern -> pattern.matches(normalizedPath))) {

@@ -100,9 +100,10 @@ import java.lang.annotation.Target;
  *   <li>a superclass of the bean, at class level, unless the bean class repeats it or every method of the bean
  *       carries it;</li>
  *   <li>a method of a superclass that the bean overrides, unless the override or the bean class repeats it;</li>
- *   <li>a private method and a callback of the life cycle;</li>
- *   <li>a class that is no bean, unless it is {@code @Vetoed}, and an instance a bean method creates with
- *       {@code new} and can return.</li>
+ *   <li>a private method, static or not, and a callback of the life cycle;</li>
+ *   <li>a class that is no bean, unless it is {@code @Vetoed}, also when it only implements an interface that
+ *       carries the annotation, and an instance a bean method creates with {@code new} and can return;</li>
+ *   <li>the bean class itself, when the container cannot intercept one of its methods.</li>
  * </ul>
  * A repeated annotation has to name every scope, role and group of the one it repeats: the interceptor requires
  * what the method that runs and the bean class declare, nothing else, so a repetition that asks for less is

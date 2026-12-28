@@ -30,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigInteger;
@@ -122,7 +123,7 @@ class BearerTokenProducerDpopTest {
 
     private BearerTokenProducer newRequest(Optional<String> publicOrigin) {
         return new BearerTokenProducer(tokenValidator, request, () -> EmptyJsonWebToken.INSTANCE,
-                new BearerTokenRequestState(), issuers, "Authorization", "Bearer", publicOrigin);
+                new BearerTokenRequestState(), issuers, new BearerTokenProducer.Settings("Authorization", "Bearer", publicOrigin));
     }
 
     private void send(String scheme, String proof, String addressTheServerSees) {
@@ -240,6 +241,17 @@ class BearerTokenProducerDpopTest {
         assertEquals(BearerTokenStatus.FULLY_VERIFIED, result.getStatus());
     }
 
+    @ParameterizedTest(name = "proof for {0}, request to {1}")
+    @CsvSource({"/api/a%2Fb, /api/a/b", "/api/a/b, /api/a%2Fb"})
+    @DisplayName("An encoded slash names another resource: the proof for one path is refused at the other")
+    void shouldCompareHtuPathAsWritten(String proofPath, String requestPath) throws GeneralSecurityException {
+        send("DPoP", proofFor(SERVER_B + proofPath), SERVER_B + requestPath);
+
+        BearerTokenResult result = newRequest(Optional.of(SERVER_B)).getBearerTokenResult(Set.of(), Set.of(), Set.of());
+
+        assertEquals(Optional.of(EventType.DPOP_HTU_MISMATCH), result.getErrorEventType());
+    }
+
     @Test
     @DisplayName("With the public origin, a proof for another path is refused")
     void shouldRefuseOtherPathWithPublicOrigin() throws GeneralSecurityException {
@@ -264,7 +276,7 @@ class BearerTokenProducerDpopTest {
     @ValueSource(strings = {"api.example.com", "https://api.example.com/app", "https://api.example.com?x=1",
             "https://api.example.com#top", "ftp://api.example.com", "https://user@api.example.com", "https://",
             "https://api example.com"})
-    @DisplayName("A public origin that is no origin stops the start and names the property")
+    @DisplayName("A public origin that is no origin is refused; the message names the property and not the value")
     void shouldRefuseInvalidPublicOrigin(String configured) {
         Optional<String> origin = Optional.of(configured);
 
@@ -273,7 +285,7 @@ class BearerTokenProducerDpopTest {
         assertAll(
                 () -> assertTrue(refusal.getMessage().contains("sheriff.token.dpop.public-origin"),
                         refusal.getMessage()),
-                () -> assertTrue(refusal.getMessage().contains(configured), refusal.getMessage()));
+                () -> assertFalse(refusal.getMessage().contains("'" + configured + "'"), refusal.getMessage()));
     }
 
     @ParameterizedTest(name = "\"{0}\"")

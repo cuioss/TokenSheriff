@@ -69,7 +69,7 @@ class BearerTokenProducerOncePerRequestTest {
 
     private BearerTokenProducer producerFor(BearerTokenRequestState state, List<IssuerConfig> issuers) {
         return new BearerTokenProducer(tokenValidator, request, () -> EmptyJsonWebToken.INSTANCE, state, issuers,
-                "Authorization", "Bearer", Optional.empty());
+                new BearerTokenProducer.Settings("Authorization", "Bearer", Optional.empty()));
     }
 
     private static AccessTokenContent tokenWithScope(String scope) {
@@ -130,6 +130,23 @@ class BearerTokenProducerOncePerRequestTest {
                 () -> assertEquals(BearerTokenStatus.PARSING_ERROR, second.getStatus()),
                 () -> assertEquals(Set.of("read"), second.getRequiredScopes()),
                 () -> assertSame(EmptyJsonWebToken.INSTANCE, producer.produceJsonWebToken()));
+        verify(tokenValidator);
+    }
+
+    @Test
+    @DisplayName("A validation that ended with an exception is not run again: a DPoP proof may be used by then")
+    void shouldNotValidateAgainAfterAnException() {
+        request.setBearerToken(TOKEN);
+        expect(tokenValidator.createAccessToken(anyObject(AccessTokenRequest.class)))
+                .andThrow(new IllegalArgumentException("a rule of the application failed")).once();
+        replay(tokenValidator);
+        Set<String> none = Set.of();
+
+        assertThrows(IllegalArgumentException.class, () -> producer.getBearerTokenResult(none, none, none));
+        IllegalStateException second = assertThrows(IllegalStateException.class,
+                () -> producer.getBearerTokenResult(none, none, none));
+
+        assertTrue(second.getMessage().contains("not run again"), second.getMessage());
         verify(tokenValidator);
     }
 

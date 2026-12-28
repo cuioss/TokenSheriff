@@ -27,6 +27,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
@@ -73,8 +74,14 @@ class ConfigurationGuardTest {
     @MethodSource("declaredKeys")
     @DisplayName("should accept every key of JwtPropertyKeys")
     void shouldAcceptEveryDeclaredKey(String key) {
-        String value = key.endsWith("enabled") || key.endsWith("-validator") || key.endsWith("-issuer") ? "true"
-                : "value";
+        String value;
+        if (key.endsWith("enabled") || key.endsWith("-validator") || key.endsWith("-issuer")) {
+            value = "true";
+        } else if (JwtPropertyKeys.DPOP.PUBLIC_ORIGIN.equals(key)) {
+            value = "https://resource.example.org";
+        } else {
+            value = "value";
+        }
 
         assertDoesNotThrow(() -> ConfigurationGuard.check(config(Map.of(key.formatted(ISSUER), value))));
     }
@@ -178,6 +185,32 @@ class ConfigurationGuardTest {
             assertTrue(refusal.getMessage().startsWith("Property '" + key + "' must be 'true' or 'false', but was '"),
                     refusal.getMessage());
         }
+    }
+
+    @ParameterizedTest(name = "public-origin={0}")
+    @ValueSource(strings = {"https://api.example.com/app", "https://user:secret@api.example.com", "ftp://api.example.com",
+            "host.invalid", "https://api.example.com?x=1", "https://api.example.com#top", "https://exa mple.com"})
+    @DisplayName("Should refuse a public origin that is no origin, without repeating the value")
+    void shouldRefuseInvalidPublicOrigin(String value) {
+        Config config = config(Map.of(JwtPropertyKeys.DPOP.PUBLIC_ORIGIN, value));
+
+        IllegalStateException refusal = assertThrows(IllegalStateException.class,
+                () -> ConfigurationGuard.check(config));
+
+        assertAll(
+                () -> assertTrue(refusal.getMessage().contains(JwtPropertyKeys.DPOP.PUBLIC_ORIGIN), refusal.getMessage()),
+                () -> assertFalse(refusal.getMessage().contains(value), "the value may hold user information"));
+    }
+
+    @Test
+    @DisplayName("Should give a public origin without blanks and trailing slash, and nothing for a blank value")
+    void shouldNormalisePublicOrigin() {
+        assertAll(
+                () -> assertEquals(Optional.of("https://api.example.com:8443"),
+                        ConfigurationGuard.checkedPublicOrigin(" https://api.example.com:8443/ ")),
+                () -> assertEquals(Optional.empty(), ConfigurationGuard.checkedPublicOrigin("  ")),
+                () -> assertDoesNotThrow(() -> ConfigurationGuard
+                        .check(config(Map.of(JwtPropertyKeys.DPOP.PUBLIC_ORIGIN, "http://[::1]:8080")))));
     }
 
     private static Config config(Map<String, String> settings) {

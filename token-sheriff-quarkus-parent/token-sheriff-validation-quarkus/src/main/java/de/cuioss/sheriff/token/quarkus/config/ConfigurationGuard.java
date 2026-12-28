@@ -18,7 +18,10 @@ package de.cuioss.sheriff.token.quarkus.config;
 import lombok.experimental.UtilityClass;
 import org.eclipse.microprofile.config.Config;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -176,9 +179,47 @@ public final class ConfigurationGuard {
                     + " Correct the spelling or remove it.");
         }
         BOOLEANS_READ_LATE.forEach(key -> ConfigValueParser.readBoolean(config, key));
+        config.getOptionalValue(JwtPropertyKeys.DPOP.PUBLIC_ORIGIN, String.class)
+                .ifPresent(ConfigurationGuard::checkedPublicOrigin);
         for (String issuerName : issuerNames) {
             ConfigValueParser.readBoolean(config, JwtPropertyKeys.ISSUERS.ENABLED.formatted(issuerName));
         }
+    }
+
+    /**
+     * Checks a value of {@link JwtPropertyKeys.DPOP#PUBLIC_ORIGIN}: {@code http} or {@code https}, a host,
+     * an optional port, and nothing else. Surrounding blanks and one trailing slash are dropped.
+     *
+     * @param configured the value of the property
+     * @return the origin without a trailing slash, or empty for a blank value
+     * @throws IllegalStateException if the value is no origin. The message names the property and not the
+     *                               value, which may hold user information.
+     */
+    public static Optional<String> checkedPublicOrigin(String configured) {
+        String trimmed = configured.trim();
+        if (trimmed.isEmpty()) {
+            return Optional.empty();
+        }
+        String origin = trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+        if (!isOrigin(origin)) {
+            throw new IllegalStateException(
+                    "Invalid value for property '%s'. Expected an origin such as 'https://api.example.com' or 'https://api.example.com:8443', without user information, path, query or fragment."
+                            .formatted(JwtPropertyKeys.DPOP.PUBLIC_ORIGIN));
+        }
+        return Optional.of(origin);
+    }
+
+    private static boolean isOrigin(String origin) {
+        URI parsed;
+        try {
+            parsed = new URI(origin);
+        } catch (URISyntaxException _) {
+            return false;
+        }
+        boolean web = "https".equalsIgnoreCase(parsed.getScheme()) || "http".equalsIgnoreCase(parsed.getScheme());
+        boolean pathless = parsed.getRawPath() == null || parsed.getRawPath().isEmpty();
+        return web && parsed.getHost() != null && parsed.getRawUserInfo() == null && pathless
+                && parsed.getRawQuery() == null && parsed.getRawFragment() == null;
     }
 
     private static boolean isKnown(String name, Set<String> issuerNames) {

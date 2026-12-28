@@ -989,7 +989,7 @@ application and identity provider. Package prefix: `de.cuioss.sheriff.token.inte
 |`DpopBoundSpecIT`, `DpopBackChannelOriginSpecIT` (`client`)
 
 |Client: PAR
-|`ParSpecIT`, `PushedAuthorizationFlowSpecIT` (`client`)
+|`PushedAuthorizationFlowSpecIT` (`client`)
 
 |Client: RFC 8707 resource indicators (`CLIENT-36`)
 |`ResourceIndicatorSpecIT` (`client`): Keycloak accepts or ignores a single `resource` on the

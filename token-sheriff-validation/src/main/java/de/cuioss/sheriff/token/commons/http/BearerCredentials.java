@@ -75,7 +75,6 @@ import java.util.Optional;
  */
 public final class BearerCredentials {
 
-
     /** The lower-case HTTP field name the header-map lookup tries first. */
     private static final String AUTHORIZATION = "authorization";
 

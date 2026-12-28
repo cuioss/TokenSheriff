@@ -489,23 +489,35 @@ public class DpopProofValidator {
         try {
             var parsed = new URI(uri).normalize();
             String host = parsed.getHost();
+            if (host == null && parsed.getRawAuthority() == null) {
+                // No authority at all: nothing to normalise, the comparison is on the text as given
+                return uri;
+            }
             if (host == null) {
                 // Opaque or registry-based authority — cannot safely decompose host/port;
                 // fall back to scheme/authority/path with query and fragment stripped.
-                return new URI(lowerCaseOrNull(parsed.getScheme()), parsed.getAuthority(),
-                        parsed.getPath(), null, null).toString();
+                return lowerCaseOrNull(parsed.getScheme()) + "://" + parsed.getRawAuthority()
+                        + rawPathOf(parsed);
             }
             String scheme = lowerCaseOrNull(parsed.getScheme());
             int port = parsed.getPort();
             if (("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443)) {
                 port = -1;
             }
-            return new URI(scheme, parsed.getUserInfo(), host.toLowerCase(Locale.ROOT), port,
-                    parsed.getPath(), null, null).toString();
+            // The path is compared as it was written, not decoded: "/a%2Fb" and "/a/b" name two
+            // resources, and a proof for one must not pass for the other
+            String userInfo = parsed.getRawUserInfo();
+            return scheme + "://" + (userInfo == null ? "" : userInfo + "@") + host.toLowerCase(Locale.ROOT)
+                    + (port == -1 ? "" : ":" + port) + rawPathOf(parsed);
         } catch (URISyntaxException e) {
             // If URI is malformed, return as-is and let comparison fail
             return uri;
         }
+    }
+
+    private static String rawPathOf(URI uri) {
+        String rawPath = uri.getRawPath();
+        return rawPath == null ? "" : rawPath;
     }
 
     private static String lowerCaseOrNull(String value) {

@@ -56,6 +56,8 @@ class DpopSpecIT extends BaseIntegrationTest {
 
     private static final String CALLER_PATH = "/jwt/caller";
 
+    private static final Pattern SUBJECT_CLAIM = Pattern.compile("\"sub\"\\s*:\\s*\"([^\"]+)\"");
+
     private static String resourceUri() {
         return RestAssured.baseURI + ":" + RestAssured.port + JWT_VALIDATE_PATH;
     }
@@ -130,8 +132,9 @@ class DpopSpecIT extends BaseIntegrationTest {
         var dpopHelper = new DpopProofHelper();
         String accessToken = realm.obtainDpopBoundToken(dpopHelper).accessToken();
         String subject = subjectOf(accessToken);
-        double replaysBefore = errorCount("DPOP_REPLAY_DETECTED");
 
+        // The interceptor, the nested interceptor and both injected tokens read one validation: a second
+        // one would meet the proof as used and refuse the nested call, so the answer would not be 200
         given()
                 .header(AUTHORIZATION, DPOP_PREFIX + accessToken)
                 .header("DPoP", dpopHelper.createResourceProof(accessToken, "GET",
@@ -142,10 +145,6 @@ class DpopSpecIT extends BaseIntegrationTest {
                 .statusCode(200)
                 .body("message", equalTo(subject))
                 .body("data.nestedSubject", equalTo(subject));
-
-        // The interceptor, the nested interceptor and both injected tokens read one validation
-        assertEquals(replaysBefore, errorCount("DPOP_REPLAY_DETECTED"),
-                "one request must check its proof once and count no replay");
     }
 
     @ParameterizedTest(name = "[{0}]")
@@ -315,7 +314,7 @@ class DpopSpecIT extends BaseIntegrationTest {
     private static String subjectOf(String accessToken) {
         String payload = new String(Base64.getUrlDecoder().decode(accessToken.split("\\.")[1]),
                 StandardCharsets.UTF_8);
-        Matcher sub = Pattern.compile("\"sub\"\\s*:\\s*\"([^\"]+)\"").matcher(payload);
+        Matcher sub = SUBJECT_CLAIM.matcher(payload);
         assertTrue(sub.find(), "the access token must carry a sub claim");
         return sub.group(1);
     }

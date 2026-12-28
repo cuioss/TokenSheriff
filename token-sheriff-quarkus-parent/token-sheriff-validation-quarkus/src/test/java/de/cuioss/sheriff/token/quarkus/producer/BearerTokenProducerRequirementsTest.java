@@ -58,7 +58,7 @@ class BearerTokenProducerRequirementsTest {
         servletResolverMock = new HttpRequestResolverMock();
         HttpRequestResolver servletResolver = servletResolverMock;
         producer = new BearerTokenProducer(tokenValidator, servletResolver,
-                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), "Authorization", "Bearer", Optional.empty());
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("Authorization", "Bearer", Optional.empty()));
     }
 
     @Test

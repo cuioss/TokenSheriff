@@ -173,6 +173,29 @@ class CustomAccessLogFilterEntryTest {
     }
 
     @Test
+    @DisplayName("Should log a path beyond the matched length although its first characters end like an excluded pattern")
+    void shouldLogOverlongPathThatStartsLikeAnExcludedOne() {
+        settings.put(JwtPropertyKeys.ACCESSLOG.EXCLUDE_PATHS, "/**/*.css");
+        String start = "/jwt/" + "a".repeat(2048 - "/jwt/".length() - ".css".length()) + ".css";
+        path = start + "/delete";
+
+        filter().filter(request(), response(500));
+
+        assertEquals(1, entries().size(), "the request must not escape the log");
+    }
+
+    @Test
+    @DisplayName("Should not log a path of the matched length that an exclude pattern covers")
+    void shouldExcludePathOfMatchedLength() {
+        settings.put(JwtPropertyKeys.ACCESSLOG.EXCLUDE_PATHS, "/**/*.css");
+        path = "/jwt/" + "a".repeat(2048 - "/jwt/".length() - ".css".length()) + ".css";
+
+        filter().filter(request(), response(500));
+
+        assertEquals(List.of(), entries());
+    }
+
+    @Test
     @DisplayName("Should log a path with a line break that an include pattern covers")
     void shouldMatchPathWithLineBreak() {
         settings.put(JwtPropertyKeys.ACCESSLOG.INCLUDE_PATHS, "/jwt/**");
@@ -184,10 +207,10 @@ class CustomAccessLogFilterEntryTest {
     }
 
     @Test
-    @DisplayName("Should decide a long path that matches no pattern of many wildcards within a second")
+    @DisplayName("Should decide a path of the matched length that matches no pattern of many wildcards within a second")
     void shouldMatchInBoundedTime() {
         settings.put(JwtPropertyKeys.ACCESSLOG.INCLUDE_PATHS, "/**a**a**a**a**a**a**a**a/end");
-        path = "/" + "a".repeat(60_000);
+        path = "/" + "a".repeat(2047);
         CustomAccessLogFilter filter = filter();
         ContainerRequestContext request = request();
         ContainerResponseContext response = response(500);

@@ -63,7 +63,7 @@ class BearerTokenProducerSchemeRuleTest {
         tokenValidator = createMock(TokenValidator.class);
         servletResolverMock = new HttpRequestResolverMock();
         producer = new BearerTokenProducer(tokenValidator, servletResolverMock,
-                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), "Authorization", "Bearer", Optional.empty());
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("Authorization", "Bearer", Optional.empty()));
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
@@ -106,7 +106,7 @@ class BearerTokenProducerSchemeRuleTest {
     @DisplayName("OD-2: a control character in the token is INVALID_REQUEST without the cookie fallback")
     void shouldRefuseControlCharacterWithoutCookieFallback() {
         BearerTokenProducer cookieProducer = new BearerTokenProducer(tokenValidator, servletResolverMock,
-                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), "Cookie", "Bearer", Optional.empty());
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("Cookie", "Bearer", Optional.empty()));
         servletResolverMock.setHeader("Authorization", "Bearer abc\u0000def");
         servletResolverMock.setHeader("Cookie", "Bearer=" + TOKEN);
         replay(tokenValidator);

@@ -63,14 +63,14 @@ class BearerTokenProducerTest {
         servletResolverMock = new HttpRequestResolverMock();
         HttpRequestResolver servletResolver = servletResolverMock;
         producer = new BearerTokenProducer(tokenValidator, servletResolver,
-                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), "Authorization", "Bearer", Optional.empty());
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("Authorization", "Bearer", Optional.empty()));
     }
 
     @Test
     @DisplayName("Authorization 'Bearer ' with an empty token yields INVALID_REQUEST without the cookie fallback")
     void emptyBearerTokenDoesNotFallBackToCookie() {
         BearerTokenProducer cookieProducer = new BearerTokenProducer(tokenValidator, servletResolverMock,
-                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), "Cookie", "Bearer", Optional.empty());
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("Cookie", "Bearer", Optional.empty()));
         servletResolverMock.setHeader("Authorization", "Bearer ");
         servletResolverMock.setHeader("Cookie", "Bearer=eyJhbGciOiJSUzI1NiJ9.e30.c2ln");
         replay(tokenValidator);
@@ -93,7 +93,7 @@ class BearerTokenProducerTest {
     void invalidTokenHeaderConfiguration() {
         IllegalStateException exception = assertThrows(IllegalStateException.class,
                 () -> new BearerTokenProducer(tokenValidator, servletResolverMock,
-                        () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), "X-Custom-Header", "Bearer", Optional.empty()),
+                        () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("X-Custom-Header", "Bearer", Optional.empty())),
                 "Unsupported token.header values must fail fast at startup");
         assertTrue(exception.getMessage().contains("X-Custom-Header"),
                 "Exception should name the invalid value: " + exception.getMessage());
@@ -108,9 +108,9 @@ class BearerTokenProducerTest {
     @DisplayName("Should accept supported token header values case-insensitively")
     void supportedTokenHeaderValuesCaseInsensitive() {
         assertDoesNotThrow(() -> new BearerTokenProducer(tokenValidator, servletResolverMock,
-                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), "authorization", "Bearer", Optional.empty()));
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("authorization", "Bearer", Optional.empty())));
         assertDoesNotThrow(() -> new BearerTokenProducer(tokenValidator, servletResolverMock,
-                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), "COOKIE", "Bearer", Optional.empty()));
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("COOKIE", "Bearer", Optional.empty())));
     }
 
     @Test

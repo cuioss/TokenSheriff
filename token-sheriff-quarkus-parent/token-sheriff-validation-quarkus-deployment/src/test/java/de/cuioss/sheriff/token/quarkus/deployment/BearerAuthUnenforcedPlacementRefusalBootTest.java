@@ -69,6 +69,10 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
                     "take the instance from the container"),
             new Expected("class " + name(NoBean.class) + " is never enforced for class " + name(NoBean.class) + ":",
                     "Give the class a scope annotation"),
+            new Expected("method " + name(PrivateStaticResource.class) + "#guarded is never enforced:",
+                    "a private static method is not intercepted"),
+            new Expected("method " + name(PlainContract.class) + "#read is never enforced for class "
+                    + name(PlainImplementor.class) + ":", "Give the class a scope annotation"),
             new Expected("method " + name(RoleContract.class) + "#get declares requiredRoles that bean class "
                     + name(WeakerResource.class) + " does not require at its method get: admin.",
                     "Repeat every requirement there."));
@@ -78,7 +82,8 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
             .withApplicationRoot(jar -> jar.addClasses(Contract.class, ContractResource.class, SecuredBase.class,
                     BaseClassResource.class, MethodBase.class, OverridingResource.class, PrivateResource.class,
                     CallbackResource.class, LocatorResource.class, SubResource.class, NoBean.class,
-                    RoleContract.class, WeakerResource.class))
+                    RoleContract.class, WeakerResource.class, PrivateStaticResource.class, PlainContract.class,
+                    PlainImplementor.class))
             .withConfigurationResource("application-integration.properties")
             // With the default, ArC itself refuses the private method; with false it only warns
             .overrideConfigKey("quarkus.arc.fail-on-intercepted-private-method", "false")
@@ -242,6 +247,35 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
     public static class NoBean {
 
         public String get() {
+            return "open";
+        }
+    }
+
+    @Path("/private-static")
+    public static class PrivateStaticResource {
+
+        @GET
+        public String get() {
+            return guarded();
+        }
+
+        @BearerAuth
+        private static String guarded() {
+            return "open";
+        }
+    }
+
+    public interface PlainContract {
+
+        @BearerAuth
+        String read();
+    }
+
+    /** No bean: it implements an annotated interface and is created by whoever needs it. */
+    public static class PlainImplementor implements PlainContract {
+
+        @Override
+        public String read() {
             return "open";
         }
     }

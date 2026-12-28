@@ -78,17 +78,29 @@ public class BearerTokenRequestState {
 
     private @Nullable Outcome outcome;
 
+    private boolean attempted;
+
     /**
      * Returns the outcome of this request, running the validation on the first call only.
      *
+     * <p>
+     * A validation that ends with an exception leaves no outcome. It is not run a second time: by then a
+     * DPoP proof may be stored as used, and a second run would report a replay in place of the first
+     * failure. Every later call of the request is refused with an {@link IllegalStateException}.
+     *
      * @param validation validates the token of the current request; called at most once per request
      * @return the outcome of the request, never {@code null}
+     * @throws IllegalStateException if the validation of this request ended with an exception before
      */
     public synchronized Outcome resolve(Supplier<Outcome> validation) {
+        if (!attempted) {
+            attempted = true;
+            outcome = validation.get();
+        }
         Outcome held = outcome;
         if (held == null) {
-            held = validation.get();
-            outcome = held;
+            throw new IllegalStateException(
+                    "The token validation of this request ended with an exception; it is not run again");
         }
         return held;
     }

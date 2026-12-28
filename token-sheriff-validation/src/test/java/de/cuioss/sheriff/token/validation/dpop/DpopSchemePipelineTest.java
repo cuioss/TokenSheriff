@@ -168,8 +168,10 @@ class DpopSchemePipelineTest {
     void shouldRefuseDpopSchemeWithoutProof() {
         String token = createSignedAccessToken(thumbprint);
 
+        var request = request("DPoP " + token, token, null);
+
         TokenValidationException refusal = assertThrows(TokenValidationException.class,
-                () -> dpopIssuerValidator.createAccessToken(request("DPoP " + token, token, null)));
+                () -> dpopIssuerValidator.createAccessToken(request));
 
         assertEquals(EventType.DPOP_PROOF_MISSING, refusal.getEventType());
     }
