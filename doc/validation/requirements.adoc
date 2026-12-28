@@ -767,7 +767,7 @@ The Quarkus extension shall stop the start of the application for a configuratio
 * `expected-audience` together with `audience-validation-disabled=true`.
 
 The error names the properties.
-A valid key that is given as an environment variable is not refused.
+A valid key that is given as an environment variable is not refused; a variable below `SHERIFF_TOKEN_` that names no key is.
 
 [#VALIDATION-11.5]
 ==== VALIDATION-11.5: The `htu` of a DPoP Proof Can Be Compared with a Configured Origin

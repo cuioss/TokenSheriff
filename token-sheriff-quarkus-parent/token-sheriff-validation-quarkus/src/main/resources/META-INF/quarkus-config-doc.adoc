@@ -31,7 +31,7 @@ Each refusal names the properties.
 Unknown key::
 A property below `sheriff.token.` that names no key of this reference fails the start: `Unknown Token-Sheriff property [sheriff.token.issuers.keycloak.dpop.requird]. The extension knows no such key, so the value would be ignored. Correct the spelling or remove it.`
 A list is written as one comma-separated value; an indexed spelling such as `expected-audience[0]` is an unknown key.
-Only dotted names are checked. A key given as an environment variable (`SHERIFF_TOKEN_...`) is read when it names a known key, and an unknown one in that spelling is not seen.
+A key given as an environment variable (`SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS`) is accepted when it names a known key. A variable below `SHERIFF_TOKEN_` that names no key stops the start as well.
 
 Names::
 The name of an issuer (`sheriff.token.issuers.<name>.*`) and the id of a decryption key (`sheriff.token.jwe.decryption-keys.<kid>.path`) are one segment of the property name.

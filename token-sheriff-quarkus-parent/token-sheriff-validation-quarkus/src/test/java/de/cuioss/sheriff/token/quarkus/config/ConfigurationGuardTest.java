@@ -20,6 +20,7 @@ import org.eclipse.microprofile.config.Config;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -211,6 +212,42 @@ class ConfigurationGuardTest {
                 () -> assertEquals(Optional.empty(), ConfigurationGuard.checkedPublicOrigin("  ")),
                 () -> assertDoesNotThrow(() -> ConfigurationGuard
                         .check(config(Map.of(JwtPropertyKeys.DPOP.PUBLIC_ORIGIN, "http://[::1]:8080")))));
+    }
+
+    @ParameterizedTest(name = "{1} listed as {0}")
+    @CsvSource({"sheriff.token.retry.max.attempts, SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS",
+            "sheriff.token.issuers.keycloak.jwks.http.well.known.url, SHERIFF_TOKEN_ISSUERS_KEYCLOAK_JWKS_HTTP_WELL_KNOWN_URL",
+            "sheriff.token.issuers.my.idp.jwks.http.well.known.url, SHERIFF_TOKEN_ISSUERS_MY_IDP_JWKS_HTTP_WELL_KNOWN_URL",
+            "sheriff.token.dpop.public.origin, sheriff_token_dpop_public_origin"})
+    @DisplayName("Should accept a known key in the spelling its environment variable is listed with")
+    void shouldAcceptEnvironmentSpelling(String listed, String variable) {
+        Config config = config(Map.of(listed, "https://resource.example.org"));
+
+        assertDoesNotThrow(() -> ConfigurationGuard.check(config, Set.of(variable)));
+    }
+
+    @Test
+    @DisplayName("Should refuse the dotted spelling of a dashed key when no environment variable gives it")
+    void shouldRefuseEnvironmentSpellingWithoutVariable() {
+        Config config = config(Map.of("sheriff.token.retry.max.attempts", "3"));
+        Set<String> otherVariables = Set.of("PATH", "SHERIFF_TOKEN_RETRY_ENABLED");
+
+        IllegalStateException refusal = assertThrows(IllegalStateException.class,
+                () -> ConfigurationGuard.check(config, otherVariables));
+
+        assertTrue(refusal.getMessage().contains("sheriff.token.retry.max.attempts"), refusal.getMessage());
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @CsvSource({"sheriff.token.retry.max.attemps, SHERIFF_TOKEN_RETRY_MAX_ATTEMPS",
+            "sheriff.token.issuers.keycloak.dpop.requird, SHERIFF_TOKEN_ISSUERS_KEYCLOAK_DPOP_REQUIRD",
+            "sheriff.token.issuers.dpop.required, SHERIFF_TOKEN_ISSUERS_DPOP_REQUIRED"})
+    @DisplayName("Should refuse an environment variable that names no key")
+    void shouldRefuseUnknownEnvironmentVariable(String listed, String variable) {
+        Config config = config(Map.of(listed, "true"));
+        Set<String> variables = Set.of(variable);
+
+        assertThrows(IllegalStateException.class, () -> ConfigurationGuard.check(config, variables));
     }
 
     private static Config config(Map<String, String> settings) {

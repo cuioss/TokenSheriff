@@ -21,6 +21,7 @@ import org.eclipse.microprofile.config.Config;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -44,9 +45,11 @@ import java.util.TreeSet;
  *       first used are read here, so a mistyped value stops the start and not the first request.</li>
  * </ul>
  * <p>
- * Only names in their dotted form are checked. A key given as an environment variable
- * ({@code SHERIFF_TOKEN_...}) is read when it names a known key; an unknown one in that spelling is not
- * seen, because the environment holds variables of other programs as well.
+ * A key given as an environment variable ({@code SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS}) can reach the list of
+ * property names with a dot in place of every dash ({@code sheriff.token.retry.max.attempts}). Such a name
+ * is accepted when the environment holds a variable of that spelling and the name, read that way, is a
+ * known key. A variable below {@code SHERIFF_TOKEN_} that names no key is refused like any other unknown
+ * key.
  * </p>
  *
  * @since 1.0
@@ -154,6 +157,20 @@ public final class ConfigurationGuard {
      *                               a boolean that is neither {@code true} nor {@code false}
      */
     public static void check(Config config) {
+        check(config, System.getenv().keySet());
+    }
+
+    /**
+     * {@link #check(Config)} with the names of the environment variables given.
+     *
+     * @param config               the configuration of the application
+     * @param environmentVariables the names of the variables of the environment
+     */
+    static void check(Config config, Set<String> environmentVariables) {
+        Set<String> environmentSpellings = new TreeSet<>();
+        for (String variable : environmentVariables) {
+            environmentSpellings.add(canonical(variable));
+        }
         Set<String> quoted = new TreeSet<>();
         Set<String> unknown = new TreeSet<>();
         Set<String> issuerNames = new TreeSet<>();
@@ -163,7 +180,8 @@ public final class ConfigurationGuard {
             }
             if (name.indexOf('"') >= 0) {
                 quoted.add(name);
-            } else if (!isKnown(name, issuerNames)) {
+            } else if (!isKnown(name, issuerNames) && !(environmentSpellings.contains(canonical(name))
+                    && isKnownInEnvironmentSpelling(canonical(name)))) {
                 unknown.add(name);
             }
         }
@@ -238,6 +256,42 @@ public final class ConfigurationGuard {
             return firstDot > 0 && MULTI_KEY_PATH_LEAF.equals(remainder.substring(firstDot + 1));
         }
         return GLOBAL_KEYS.contains(name);
+    }
+
+    /** A name in lower case with a dot for every other character than a letter or a digit. */
+    private static String canonical(String name) {
+        StringBuilder canonical = new StringBuilder(name.length());
+        for (char character : name.toLowerCase(Locale.ROOT).toCharArray()) {
+            boolean kept = character >= 'a' && character <= 'z' || character >= '0' && character <= '9';
+            canonical.append(kept ? character : '.');
+        }
+        return canonical.toString();
+    }
+
+    /**
+     * Whether a name in the spelling of {@link #canonical(String)} is a known key in that spelling. The
+     * name of an issuer and the id of a decryption key may hold a dot there, where the variable held an
+     * underscore.
+     */
+    private static boolean isKnownInEnvironmentSpelling(String name) {
+        if (name.startsWith(ISSUERS_PREFIX)) {
+            return endsWithLeaf(name.substring(ISSUERS_PREFIX.length()), ISSUER_LEAF_KEYS);
+        }
+        String multiKeyPrefix = canonical(JwtPropertyKeys.JWE.MULTI_KEY_PREFIX);
+        if (name.startsWith(multiKeyPrefix)) {
+            return endsWithLeaf(name.substring(multiKeyPrefix.length()), Set.of(MULTI_KEY_PATH_LEAF));
+        }
+        return GLOBAL_KEYS.stream().map(ConfigurationGuard::canonical).anyMatch(name::equals);
+    }
+
+    private static boolean endsWithLeaf(String remainder, Set<String> leafKeys) {
+        for (String leafKey : leafKeys) {
+            String suffix = "." + canonical(leafKey);
+            if (remainder.length() > suffix.length() && remainder.endsWith(suffix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Set<String> issuerLeafKeys() {
