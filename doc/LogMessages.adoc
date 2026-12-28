@@ -180,7 +180,7 @@ This section documents log messages specific to the Quarkus integration module (
 |TokenSheriff_Q-25 |OBSERVABILITY |Observed TokenValidator resolution: %s |Shows which TokenValidator the observability beans (health checks, metrics, DevUI) report against: the extension's property-configured validator, a single external validator bean, or none
 |===
 
-=== Quarkus WARN Level (100-104)
+=== Quarkus WARN Level (100-105)
 
 [cols="1,1,2,2", options="header"]
 |===
@@ -190,6 +190,7 @@ This section documents log messages specific to the Quarkus integration module (
 |TokenSheriff_Q-102 |BEARER |Bearer token validation failed: %s (eventType=%s) |Token validation failed with a specific event type (e.g., expired, invalid signature)
 |TokenSheriff_Q-103 |METRICS |No Micrometer counter found for event type %s, delta %s lost |Indicates that a metrics counter was not found and a delta value was lost
 |TokenSheriff_Q-104 |OBSERVABILITY |Multiple external TokenValidator beans found (%s) - unable to select one, reporting NOT_CONFIGURED |Indicates that the issuer property namespace is unpopulated and several external TokenValidator beans are present, so the observability beans cannot select one and report NOT_CONFIGURED
+|TokenSheriff_Q-105 |ACCESS_LOG |Access log entry could not be written (%s); the response is unchanged. Further failures are logged at DEBUG |The access log filter failed while it wrote an entry, for the reason named by the exception class. The request is answered as before: the filter never changes a status or a body. Only the first failure is logged at WARN, so a failure that repeats with every request does not flood the log
 |===
 
 === Quarkus ERROR Level (200-201)

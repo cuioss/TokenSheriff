@@ -254,6 +254,40 @@ The retry settings apply to the JWKS fetches and, for an issuer configured with 
 |`cui.http.access-log.filter.pattern` |String |`+{remoteAddr} {method} {path} -> {status} ({duration}ms)+` |Log format
 |===
 
+The placeholders of the pattern are `+{remoteAddr}+`, `+{method}+`, `+{path}+`, `+{status}+`, `+{duration}+` and `+{userAgent}+`.
+They are filled in one pass: a value that holds the text of a placeholder is written as it is.
+
+Values of the caller::
+The method, the path, the `User-Agent` and the client address are escaped before they are written.
+A line break or another control character appears as an escape such as `\n`, and a value longer than 256 characters is cut and marked `...[truncated]`.
+A value the request does not carry is written as `-`.
+
+Client address::
+`+{remoteAddr}+` is the remote address of the connection as Quarkus reports it.
+The filter reads no request header for it, neither `X-Forwarded-For` nor `Forwarded` nor a vendor header, because a direct client can set each of them.
+Behind a reverse proxy, let Quarkus take the address from the forwarding header of that proxy:
++
+[source,properties]
+----
+quarkus.http.proxy.proxy-address-forwarding=true
+# for X-Forwarded-For; use allow-forwarded=true for the Forwarded header instead
+quarkus.http.proxy.allow-x-forwarded=true
+# the addresses that may set the header; without it every client may
+quarkus.http.proxy.trusted-proxies=10.0.0.5
+----
++
+Without these settings the entry shows the address of the proxy.
+
+Path patterns::
+`**` stands for any characters across path segments, `*` for any characters within one segment, and `?` for one character within a segment.
+A pattern has to cover the whole path, and a line break in the path is a character like any other.
+A path is matched up to its first 2048 characters, so a pattern is compared with the start of a longer path.
+One match costs at most the length of the pattern times the length of the path.
+
+Failures::
+The filter never changes a response.
+If an entry cannot be written, the first failure is logged at WARN (`TokenSheriff_Q-105`) and later ones at DEBUG.
+
 == Bearer Token Error Responses
 
 Error responses created via `BearerTokenResult.createErrorResponse()` follow RFC 6750

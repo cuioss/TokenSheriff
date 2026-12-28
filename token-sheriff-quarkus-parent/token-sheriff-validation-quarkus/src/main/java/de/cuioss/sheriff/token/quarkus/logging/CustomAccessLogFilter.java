@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.quarkus.logging;
 
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.quarkus.config.AccessLogFilterConfig;
 import de.cuioss.sheriff.token.quarkus.config.AccessLogFilterConfigResolver;
 import de.cuioss.tools.logging.CuiLogger;
@@ -33,24 +34,41 @@ import jakarta.ws.rs.ext.Provider;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.regex.Pattern;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.INFO;
+import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.WARN;
 
 /**
  * Custom HTTP access log filter with configurable status code and path filtering.
  * This filter provides more granular control than Quarkus built-in access logging,
  * allowing filtering by HTTP status codes and URL patterns.
- *
- * Control via enabled flag: cui.http.access-log.filter.enabled=true
- *
+ * <p>
+ * Control via enabled flag: {@code cui.http.access-log.filter.enabled=true}
+ * <p>
  * Features:
- * - Uses INFO level logging
- * - Filter by HTTP status code ranges
- * - Include/exclude specific status codes
- * - Include/exclude URL path patterns
- * - Configurable log format
- * - Performance optimized with cached disabled state
+ * <ul>
+ *   <li>Uses INFO level logging</li>
+ *   <li>Filter by HTTP status code ranges, and include specific status codes</li>
+ *   <li>Include and exclude URL path patterns ({@link PathGlob})</li>
+ *   <li>Configurable log format</li>
+ * </ul>
+ * <p>
+ * <strong>Values of the caller.</strong> The method, the path, the {@code User-Agent} and the client address
+ * are written through {@link ErrorTextSanitizer#sanitize(String)}: a line break or another control character
+ * is escaped and an over-long value is cut, so a caller cannot start a second log line or flood the log. The
+ * placeholders of the pattern are filled in one pass, so a value that holds the text of a placeholder is
+ * written as it is and never expanded.
+ * <p>
+ * <strong>Client address.</strong> The address is the remote address of the connection as Quarkus reports
+ * it. No request header is read for it. Behind a reverse proxy the {@code quarkus.http.proxy.*} settings
+ * decide whether Quarkus takes the address from a forwarding header, and from which proxies; the entry then
+ * shows that address.
+ * <p>
+ * <strong>Failures.</strong> The filter never fails a request. Whatever goes wrong while an entry is
+ * written is caught here; the first failure is logged at WARN, later ones at DEBUG, and the response keeps
+ * its status and its body.
  *
  * @since 1.0
  */
@@ -62,14 +80,17 @@ public class CustomAccessLogFilter implements ContainerRequestFilter, ContainerR
     private static final String REQUEST_START_TIME = "cui.access-log.start-time";
     /** Separator of URI path segments, used to normalize request paths before pattern matching. */
     private static final String PATH_SEPARATOR = "/";
+    /** Written for a value the request does not carry. */
+    private static final String NO_VALUE = "-";
     private static final CuiLogger LOGGER = new CuiLogger(CustomAccessLogFilter.class);
 
 
     private final AccessLogFilterConfig config;
     private final Instance<HttpServerRequest> vertxRequest;
-    private final List<Pattern> includePathPatterns;
-    private final List<Pattern> excludePathPatterns;
+    private final List<PathGlob> includePathPatterns;
+    private final List<PathGlob> excludePathPatterns;
     private final boolean disabled;
+    private final AtomicBoolean failureReported = new AtomicBoolean();
 
     @Inject
     public CustomAccessLogFilter(AccessLogFilterConfigResolver configResolver,
@@ -80,9 +101,9 @@ public class CustomAccessLogFilter implements ContainerRequestFilter, ContainerR
         // Cache disabled state for performance optimization
         this.disabled = !config.isEnabled();
 
-        // Compile and cache path patterns once at construction time
-        this.includePathPatterns = compilePathPatterns(config.getIncludePaths());
-        this.excludePathPatterns = compilePathPatterns(config.getExcludePaths());
+        // Read the path patterns once at construction time
+        this.includePathPatterns = config.getIncludePaths().stream().map(PathGlob::compile).toList();
+        this.excludePathPatterns = config.getExcludePaths().stream().map(PathGlob::compile).toList();
 
         LOGGER.info(INFO.CUSTOM_ACCESS_LOG_FILTER_INITIALIZED, config);
     }
@@ -104,7 +125,21 @@ public class CustomAccessLogFilter implements ContainerRequestFilter, ContainerR
         if (disabled) {
             return;
         }
+        try {
+            writeEntry(requestContext, responseContext);
+            // cui-rewrite:disable InvalidExceptionUsageRecipe
+        } catch (RuntimeException e) {
+            // The boundary of the filter: an access log must never turn an answer into an error, and the
+            // request and response objects of the JAX-RS implementation declare no failure to narrow to.
+            if (failureReported.compareAndSet(false, true)) {
+                LOGGER.warn(e, WARN.ACCESS_LOG_ENTRY_FAILED, e.getClass().getSimpleName());
+            } else {
+                LOGGER.debug(e, "Access log entry could not be written");
+            }
+        }
+    }
 
+    private void writeEntry(ContainerRequestContext requestContext, ContainerResponseContext responseContext) {
         int statusCode = responseContext.getStatus();
         String path = requestContext.getUriInfo().getPath();
 
@@ -119,7 +154,7 @@ public class CustomAccessLogFilter implements ContainerRequestFilter, ContainerR
                 Duration.between(startTime, Instant.now()).toMillis() : -1;
 
         // Format and log the access entry
-        String logEntry = formatLogEntry(requestContext, responseContext, duration);
+        String logEntry = formatLogEntry(requestContext, path, statusCode, duration);
         LOGGER.info(INFO.ACCESS_LOG_ENTRY, logEntry);
     }
 
@@ -151,98 +186,58 @@ public class CustomAccessLogFilter implements ContainerRequestFilter, ContainerR
         String normalizedPath = path.startsWith(PATH_SEPARATOR) ? path : PATH_SEPARATOR + path;
 
         // Check exclude patterns first (take precedence)
-        for (Pattern pattern : excludePathPatterns) {
-            if (pattern.matcher(normalizedPath).matches()) {
-                return false;
-            }
+        if (excludePathPatterns.stream().anyMatch(pattern -> pattern.matches(normalizedPath))) {
+            return false;
         }
 
         // If no include patterns specified, all paths are included
-        if (includePathPatterns.isEmpty()) {
-            return true;
-        }
-
-        // Check include patterns
-        for (Pattern pattern : includePathPatterns) {
-            if (pattern.matcher(normalizedPath).matches()) {
-                return true;
-            }
-        }
-
-        return false;
+        return includePathPatterns.isEmpty()
+                || includePathPatterns.stream().anyMatch(pattern -> pattern.matches(normalizedPath));
     }
 
     /**
-     * Formats the log entry according to the configured pattern.
+     * Formats the log entry according to the configured pattern. The values that come from the caller are
+     * sanitised, and the pattern is read once from left to right: what a value holds is never read as a
+     * placeholder.
      */
-    private String formatLogEntry(ContainerRequestContext requestContext,
-            ContainerResponseContext responseContext,
+    private String formatLogEntry(ContainerRequestContext requestContext, String path, int statusCode,
             long duration) {
+        Map<String, String> values = Map.of(
+                "method", safe(requestContext.getMethod()),
+                "path", safe(path),
+                "status", String.valueOf(statusCode),
+                "duration", String.valueOf(duration),
+                "remoteAddr", safe(resolveVertxRemoteAddress()),
+                "userAgent", safe(requestContext.getHeaderString("User-Agent")));
         String pattern = config.getPattern();
-        String fallbackAddr = resolveVertxRemoteAddress();
-        String remoteAddr = ClientIpExtractor.extractClientIp(requestContext.getHeaders(), fallbackAddr);
-        String userAgent = requestContext.getHeaderString("User-Agent");
-
-        return pattern
-                .replace("{method}", requestContext.getMethod())
-                .replace("{path}", requestContext.getUriInfo().getPath())
-                .replace("{status}", String.valueOf(responseContext.getStatus()))
-                .replace("{duration}", String.valueOf(duration))
-                .replace("{remoteAddr}", remoteAddr)
-                .replace("{userAgent}", userAgent != null ? userAgent : "-");
-    }
-
-    private static List<Pattern> compilePathPatterns(List<String> patterns) {
-        return patterns.stream()
-                .map(CustomAccessLogFilter::globToRegex)
-                .toList();
-    }
-
-    /**
-     * Translates a URL glob pattern to a precompiled regular expression.
-     * <p>
-     * Supported glob semantics:
-     * <ul>
-     *   <li>{@code **} — matches any number of characters, crossing path segments</li>
-     *   <li>{@code *} — matches any number of characters within a single segment (no {@code /})</li>
-     *   <li>{@code ?} — matches exactly one character within a segment (no {@code /})</li>
-     * </ul>
-     * All other characters are matched literally (regex metacharacters are escaped).
-     * The pattern must match the entire request path.
-     *
-     * @param glob the glob pattern, e.g. {@code /health/**}
-     * @return the compiled regex pattern
-     */
-    static Pattern globToRegex(String glob) {
-        StringBuilder regex = new StringBuilder();
-        int i = 0;
-        while (i < glob.length()) {
-            char c = glob.charAt(i);
-            switch (c) {
-                case '*' -> {
-                    if (i + 1 < glob.length() && glob.charAt(i + 1) == '*') {
-                        regex.append(".*");
-                        i++;
-                    } else {
-                        regex.append("[^/]*");
-                    }
-                }
-                case '?' -> regex.append("[^/]");
-                default -> {
-                    if ("\\^$.|+()[]{}".indexOf(c) >= 0) {
-                        regex.append('\\');
-                    }
-                    regex.append(c);
-                }
+        StringBuilder entry = new StringBuilder(pattern.length() + 64);
+        int position = 0;
+        while (position < pattern.length()) {
+            int open = pattern.indexOf('{', position);
+            int close = open < 0 ? -1 : pattern.indexOf('}', open);
+            String value = close < 0 ? null : values.get(pattern.substring(open + 1, close));
+            if (value == null) {
+                // No placeholder from here on, or braces that name none: the text is written as it is
+                int end = open < 0 || close < 0 ? pattern.length() : open + 1;
+                entry.append(pattern, position, end);
+                position = end;
+            } else {
+                entry.append(pattern, position, open).append(value);
+                position = close + 1;
             }
-            i++;
         }
-        return Pattern.compile(regex.toString());
+        return entry.toString();
+    }
+
+    /** A value of the caller as one bounded piece of text without control characters. */
+    private static String safe(String value) {
+        String sanitized = ErrorTextSanitizer.sanitize(value);
+        return sanitized == null || sanitized.isEmpty() ? NO_VALUE : sanitized;
     }
 
     /**
-     * Resolves the direct TCP remote address from the Vert.x request context.
-     * Used as fallback when no proxy headers are present.
+     * Resolves the remote address of the connection from the Vert.x request. Quarkus has already applied
+     * the forwarding headers of a trusted proxy to it ({@code quarkus.http.proxy.*}).
      *
      * @return the remote address host, or {@code null} if unavailable
      */
@@ -259,5 +254,4 @@ public class CustomAccessLogFilter implements ContainerRequestFilter, ContainerR
         }
         return null;
     }
-
 }
