@@ -48,11 +48,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * Drives the production {@link RefreshFlow} against the real Keycloak container through an assembled
  * client engine — the surface a BFF consumes.
  * <p>
- * Every other refresh-facing spec in this module reaches the token endpoint with a hand-rolled
- * {@code HttpRequest}, which proves Keycloak's behaviour but leaves the engine's own refresh path
- * unexercised against a real authorization server. This spec closes that gap: the refresh legs run
- * through {@link RefreshFlow#refresh}, so the transport, the client authentication, the DPoP proof
- * generation, and the validation bridge are all the production implementations.
+ * The refresh legs run through {@link RefreshFlow#refresh}, so the transport, the client authentication,
+ * the DPoP proof generation, and the validation bridge are all the production implementations. The other
+ * refresh specs of this package drive the same engine; only the acquisition of the first tokens is a
+ * request built in {@code TestRealm}.
  * <p>
  * A failure is deliberately surfaced with the production stack frame that raised it (see
  * {@link RefreshEngineSupport#productionFrame}), so a red run names the engine class at fault instead
@@ -120,12 +119,12 @@ class RefreshProductionPathSpecIT extends BaseIntegrationTest {
                 () -> assertTrue(rotation.accessToken().getSubject().isPresent(),
                         "the validated access token must be subject bound"));
 
-        if (rotation.idToken() != null) {
-            var refreshedIdToken = drive("refreshed ID token validation",
-                    () -> idBridge.validateRefreshedIdToken(rotation.idToken()));
-            assertEquals(rotation.accessToken().getSubject(), refreshedIdToken.getSubject(),
-                    "the refreshed ID token must describe the same subject as the access token");
-        }
+        // The tokens were acquired with the scope openid, and Keycloak answers such a refresh with an ID token
+        assertNotNull(rotation.idToken(), "the refresh of an openid grant must return an ID token");
+        var refreshedIdToken = drive("refreshed ID token validation",
+                () -> idBridge.validateRefreshedIdToken(rotation.idToken()));
+        assertEquals(rotation.accessToken().getSubject(), refreshedIdToken.getSubject(),
+                "the refreshed ID token must describe the same subject as the access token");
     }
 
     /**

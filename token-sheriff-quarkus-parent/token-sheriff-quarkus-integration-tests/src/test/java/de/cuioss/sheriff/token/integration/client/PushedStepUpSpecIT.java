@@ -52,7 +52,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * RFC 9470 step-up initiated through an RFC 9126 pushed authorization request against the real Keycloak
@@ -61,8 +60,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * A resource server's {@code insufficient_user_authentication} challenge is parsed with the production
  * {@link StepUpChallengeParser}, the provider metadata of realm {@code integration} is resolved through the
  * production {@link DiscoveryResolver}, and {@link StepUpHandler#initiatePushed} pushes the elevated request
- * to the PAR endpoint. The spec skips when the realm advertises no
- * {@code pushed_authorization_request_endpoint}, like {@link PushedAuthorizationFlowSpecIT}. It asserts that
+ * to the PAR endpoint. A realm that advertises no {@code pushed_authorization_request_endpoint} fails the
+ * spec, as in {@link PushedAuthorizationFlowSpecIT}. It asserts that
  * <ol>
  *   <li>the returned URL targets the advertised authorization endpoint and carries exactly
  *       {@code client_id} and the issued {@code request_uri}, so no step-up parameter reaches the front
@@ -157,8 +156,10 @@ class PushedStepUpSpecIT extends BaseIntegrationTest {
 
     private static ProviderMetadata resolvePushCapableMetadata(ClientConfiguration configuration) {
         ProviderMetadata metadata = new DiscoveryResolver(configuration).resolve();
-        assumeTrue(metadata.getPushedAuthorizationRequestEndpoint().isPresent(),
-                "Keycloak realm does not advertise a PAR endpoint — skipping capability-gated pushed step-up spec");
+        // The Keycloak version of the stack is pinned and advertises the endpoint: a missing one means that
+        // discovery lost it, which is a defect and no reason to skip
+        assertTrue(metadata.getPushedAuthorizationRequestEndpoint().isPresent(),
+                "discovery must read pushed_authorization_request_endpoint of the Keycloak realm");
         return metadata;
     }
 
