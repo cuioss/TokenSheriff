@@ -135,7 +135,8 @@ Two limits remain and are documented in the Javadoc of `BearerAuth`:
 
 * RESTEasy can register a class with resource methods as a bean on its own, so "is no bean" does not always
   show a sub-resource created with `new`. The build therefore reads the class files of the bean classes for a method
-  that creates an annotated class and can return it. An instance created elsewhere and handed on is not seen.
+  that creates an annotated class and can return it. An instance created elsewhere and handed on is not seen, nor is
+  one that its own constructor hands on while the creating method drops it.
 * A class that is `@Vetoed`, by itself or by its package, is not refused for being no bean: its author took it
   from the container on purpose. A bean method that creates and returns an instance of it is still refused.
 

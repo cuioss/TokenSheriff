@@ -317,7 +317,9 @@ public final class BearerAuthEnforcement {
     /**
      * Whether the next instruction drops the value on the stack: an instance that is created and thrown
      * away at once reaches no caller. An instance that is kept, in a variable or a field, counts as one
-     * that can be returned; its way through the method is not followed.
+     * that can be returned; its way through the method is not followed. Not seen is an instance whose own
+     * constructor hands it on, to a registry for example: like every instance that is created in one place
+     * and handed on from another, it is outside what this scan reads.
      */
     private static boolean isDroppedAt(List<CodeElement> code, int position) {
         for (int next = position; next < code.size(); next++) {
