@@ -410,6 +410,9 @@ public class TokenEndpointClient {
      *         opaque token, a JWE, a value with the wrong part count, an empty or non-base64url payload
      *         part, or a payload that is not a JSON object) — only then is the {@code cnf.jkt}
      *         comparison skipped
+     * @throws RedeemedResponseException when the payload nests too deep, or begins as a JSON object does
+     *                                   but is not well-formed JSON: a token that claims to be a JWT and
+     *                                   cannot be read is refused, never skipped
      */
     private Optional<byte[]> jwtPayload(String accessToken) {
         String[] parts = accessToken.split("\\.", -1);
@@ -430,6 +433,17 @@ public class TokenEndpointClient {
         }
         try {
             limits.requireWellFormed(payload);
+        } catch (IOException _) {
+            if (opensAnObject(payload)) {
+                // Fails closed: a lenient reader, as the one that validates the token, can read this
+                // payload as an object, so skipping would accept a token whose binding nobody read.
+                throw new RedeemedResponseException("Token endpoint issued a JWT access token whose payload is "
+                        + limits.unreadable());
+            }
+            LOGGER.debug("Access token payload is not JSON; skipping the cnf.jkt comparison");
+            return Optional.empty();
+        }
+        try {
             if (errorReader.deserialize(AccessTokenConfirmation.JsonObjectProbe.class, payload) == null) {
                 LOGGER.debug("Access token payload is JSON null; skipping the cnf.jkt comparison");
                 return Optional.empty();
@@ -440,6 +454,43 @@ public class TokenEndpointClient {
             return Optional.empty();
         }
         return Optional.of(payload);
+    }
+
+    /**
+     * Whether a payload that is not well-formed JSON begins as a JSON object does: an opening brace,
+     * followed by a closing brace or by a quoted member name and a colon. Bytes outside printable ASCII
+     * in front of the brace are passed over, since a lenient reader takes some of them for whitespace.
+     * The parser is not asked: it must not read a text that is not well-formed.
+     */
+    private static boolean opensAnObject(byte[] payload) {
+        int index = 0;
+        while (index < payload.length && (payload[index] <= ' ' || payload[index] > '~')) {
+            index++;
+        }
+        if (index == payload.length || payload[index] != '{') {
+            return false;
+        }
+        index = afterWhitespace(payload, index + 1);
+        if (index < payload.length && payload[index] == '}') {
+            return true;
+        }
+        if (index == payload.length || payload[index] != '"') {
+            return false;
+        }
+        index++;
+        while (index < payload.length && payload[index] != '"') {
+            index += payload[index] == '\\' ? 2 : 1;
+        }
+        index = afterWhitespace(payload, index + 1);
+        return index < payload.length && payload[index] == ':';
+    }
+
+    private static int afterWhitespace(byte[] payload, int from) {
+        int index = from;
+        while (index < payload.length && payload[index] <= ' ') {
+            index++;
+        }
+        return index;
     }
 
     /**

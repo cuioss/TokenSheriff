@@ -22,6 +22,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -99,25 +102,27 @@ class ClientConfigurationUrlAndSecretTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @EnumSource(value = ClientAuthMethod.class, names = {"CLIENT_SECRET_BASIC", "CLIENT_SECRET_POST"})
-    @DisplayName("Should refuse a secret-based authentication method without a secret (RFC 6749 section 2.3.1)")
-    void shouldRefuseSecretMethodWithoutSecret(ClientAuthMethod method) {
+    @EnumSource(ClientAuthMethod.class)
+    @DisplayName("Should refuse exactly the secret-based authentication methods without a secret (RFC 6749 section 2.3.1)")
+    void shouldRefuseOnlyASecretMethodWithoutSecret(ClientAuthMethod method) {
         var builder = ClientConfiguration.builder().issuer(ISSUER)
                 .clientId(Generators.letterStrings(5, 12).next()).authMethod(method);
 
-        var thrown = assertThrows(IllegalArgumentException.class, builder::build);
-
-        assertTrue(thrown.getMessage().contains("clientSecret"), thrown.getMessage());
+        if (method.isSecretBased()) {
+            var thrown = assertThrows(IllegalArgumentException.class, builder::build);
+            assertTrue(thrown.getMessage().contains("clientSecret"), thrown.getMessage());
+        } else {
+            assertDoesNotThrow(builder::build, "a method that presents no secret needs none");
+        }
     }
 
-    @ParameterizedTest(name = "{0}")
-    @EnumSource(value = ClientAuthMethod.class, names = {"PRIVATE_KEY_JWT", "TLS_CLIENT_AUTH"})
-    @DisplayName("Should accept an authentication method that uses no secret without one")
-    void shouldAcceptKeyBasedMethodWithoutSecret(ClientAuthMethod method) {
-        var builder = ClientConfiguration.builder().issuer(ISSUER)
-                .clientId(Generators.letterStrings(5, 12).next()).authMethod(method);
+    @Test
+    @DisplayName("Should take the two methods that present the client secret as secret-based (RFC 6749 section 2.3.1)")
+    void shouldNameTheSecretBasedMethods() {
+        Set<ClientAuthMethod> secretBased = Arrays.stream(ClientAuthMethod.values())
+                .filter(ClientAuthMethod::isSecretBased).collect(Collectors.toSet());
 
-        assertDoesNotThrow(builder::build);
+        assertEquals(Set.of(ClientAuthMethod.CLIENT_SECRET_BASIC, ClientAuthMethod.CLIENT_SECRET_POST), secretBased);
     }
 
     private static ClientConfiguration.ClientConfigurationBuilder builder() {

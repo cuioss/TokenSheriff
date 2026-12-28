@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.client.flow;
 
 import de.cuioss.sheriff.token.client.internal.BackChannelHttp;
+import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.commons.error.TransportException;
@@ -44,11 +45,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @DisplayName("Refusals that point at an attack are recorded at WARN, without values")
 class RefusalRecordsTest {
 
-    private static final String ADDRESS_RECORD = "TokenSheriffClient-121";
-    private static final String PATH_RECORD = "TokenSheriffClient-122";
-    private static final String STATE_RECORD = "TokenSheriffClient-123";
-    private static final String NONCE_RECORD = "TokenSheriffClient-124";
-    private static final String AT_HASH_RECORD = "TokenSheriffClient-125";
+    private static final String ADDRESS_RECORD =
+            ClientLogMessages.WARN.EGRESS_ADDRESS_REFUSED.resolveIdentifierString();
+    private static final String PATH_RECORD =
+            ClientLogMessages.WARN.EGRESS_PATH_REFUSED.resolveIdentifierString();
+    private static final String STATE_RECORD =
+            ClientLogMessages.WARN.CALLBACK_STATE_MISMATCH.resolveIdentifierString();
+    private static final String NONCE_RECORD =
+            ClientLogMessages.WARN.ID_TOKEN_NONCE_MISMATCH.resolveIdentifierString();
+    private static final String AT_HASH_RECORD =
+            ClientLogMessages.WARN.ID_TOKEN_AT_HASH_MISMATCH.resolveIdentifierString();
     private static final String FAILURE_CONTEXT = "request failed";
     private static final String ENDPOINT_KIND = "token endpoint";
 

@@ -1408,8 +1408,7 @@ extension maps it from `sheriff.client.require-issuer-in-callback`.
 Without the setting, whether an absent `iss` is refused follows from the metadata of the provider the
 engine asks, which in a mix-up attack is the hostile one. An application that offers several providers, all
 of which send `iss`, sets it on each configuration. Set for a provider that does not send `iss`, it
-refuses every login. The setting is one of the engine's builder; the Quarkus extensions offer no property
-for it.
+refuses every login.
 
 * Source: https://www.rfc-editor.org/rfc/rfc9207#section-2.4[RFC 9207 §2.4] (a client that knows the server sends `iss` rejects a response without it), https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2[RFC 9700 §4.4.2], xref:threat-model.adoc#T-MIXUP[T-MIXUP].
 
@@ -1423,8 +1422,10 @@ nest.
 * `ClientConfiguration` MUST offer `backChannelResponseMaxSize`, the body limit of a token, pushed
   authorization, userinfo or revocation answer in bytes (default 128 KiB), and
   `backChannelStringMaxLength`, the limit of one JSON string of such an answer in characters (default
-  32 KiB, the size of the largest token the validation module reads). The discovery document keeps its own
-  body limit, `discoveryDocumentMaxSize`.
+  32 KiB, the size of the largest token the validation module reads). The string limit MUST hold for
+  every string of the answer, a member name and the value of a member the engine does not read included,
+  and for every value of the setting. The discovery document keeps its own body limit,
+  `discoveryDocumentMaxSize`.
 * An answer above a limit MUST be refused, and the refusal MUST name the limit and its setting. A token
   answer refused this way was redeemed.
 * The nesting depth MUST be checked before the parser runs, against the depth limit of the parser
@@ -1434,6 +1435,9 @@ nest.
 * A text that is not well-formed JSON (RFC 8259) MUST be refused before the parser runs, in the same
   places. The parser is lenient, and on a broken text it descends into brackets that a count of the levels
   takes for the content of a string, so the depth is counted over well-formed texts only.
+* A JWT access token whose payload begins as a JSON object does but is not well-formed JSON MUST be
+  refused where its `cnf` claim is to be read. Skipping the comparison there would accept a token whose
+  binding nobody read, while a lenient reader takes the same payload for a JWT.
 * A refusal of an answer the engine cannot read MUST NOT quote the answer: its message is a fixed text, no
   parser exception is attached to it, and no log record holds the parser's message.
 

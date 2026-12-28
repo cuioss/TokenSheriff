@@ -534,8 +534,8 @@ lenient, and on a broken text it descends into brackets that the count took for 
 all the same and is reported as `RedeemedResponseException`.
 
 An answer the engine cannot read is reported with a fixed text, "not valid JSON, or it holds a string
-above N characters". The parser reports a string above the limit the same way as a syntax error, so the
-text names both. No part of the answer is quoted, in the message, in an attached exception or in a log
+above N characters". The check in front of the parser counts the characters of every string, a member
+name and the value of a member the engine does not read included, and both failures take this one text. No part of the answer is quoted, in the message, in an attached exception or in a log
 record.
 
 Tokens are never transmitted in URL query or fragment components, and by default neither are
@@ -647,10 +647,11 @@ line first: a non-TLS issuer (`TokenSheriffClient-100`), an unexpected HTTP stat
 thrown without a delegate line: a malformed issuer URL, a content type other than
 `application/json`, an interrupt, an empty body, a body the size check after the read refuses, a
 document that parses to nothing, a non-`https` endpoint in an `https` issuer's document and a missing
-`token_endpoint`. A body the bounded read stops is an I/O failure and is logged as one. The refusals
-of the shared back-channel transport — a malformed endpoint URL, a path that fails the egress
-validation, a host the egress policy refuses and an endpoint the HTTP handler refuses — log at most a
-`DEBUG` line of the transport. With the default `minRefreshInterval` of `PT0S` a failed refresh is
+`token_endpoint`. A body the bounded read stops is an I/O failure and is logged as one. Of the refusals
+of the shared back-channel transport, two log at `WARN`: a path that fails the egress validation
+(`TokenSheriffClient-122`) and an address the egress policy refuses (`TokenSheriffClient-121`). The
+others — a malformed endpoint URL and an endpoint the HTTP handler refuses — log at most a `DEBUG` line
+of the transport. With the default `minRefreshInterval` of `PT0S` a failed refresh is
 retried on the next call, so a provider failing with a logged refusal produces one delegate line per
 call.
 

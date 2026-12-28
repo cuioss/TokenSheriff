@@ -24,43 +24,53 @@ package de.cuioss.sheriff.token.client.internal;
  * where it reads a quote, a colon or a byte of a broken UTF-8 sequence differently from the count, it
  * descends into brackets the count took for the content of a string. So a text that is not well-formed is
  * refused as a whole, and the depth is counted only over a grammar on which this scan and the parser
- * agree. The scan is strict where the two could disagree about structure: tokens and their order, the
- * end of a string, escapes, control characters and the shape of a UTF-8 sequence. It does not check the
- * digits of a number, which hold no structure.
+ * agree: tokens and their order, numbers, the end of a string, escapes, control characters and the shape
+ * of a UTF-8 sequence.
+ * <p>
+ * The scan also counts the characters of every string, a member name and the value of a member nobody
+ * reads included. The parser applies its string limit only when its buffer grows, in steps that double
+ * from 64 characters, and not at all to a value it skips, so the limit of a setting is held here.
  */
 final class JsonShapeScan {
 
     /** What a JSON text is, seen from the parser's side. */
     enum Shape {
-        /** Well-formed, and nested no deeper than the limit. */
+        /** Well-formed, nested no deeper than the limit, and no string above the limit. */
         WELL_FORMED,
         /** Not a JSON text. */
         MALFORMED,
         /** Nested deeper than the limit; whether the rest is well-formed was not read. */
-        TOO_DEEP
+        TOO_DEEP,
+        /** Holds a string above the limit; whether the rest is well-formed was not read. */
+        STRING_TOO_LONG
     }
 
     private static final int END = -1;
 
     private final byte[] json;
     private final boolean[] objectAt;
+    private final int maxStringLength;
     private int index;
     private int depth;
     private boolean valueDue = true;
     private boolean tooDeep;
+    private boolean stringTooLong;
 
-    private JsonShapeScan(byte[] json, int maxDepth) {
+    private JsonShapeScan(byte[] json, int maxDepth, int maxStringLength) {
         this.json = json;
         this.objectAt = new boolean[maxDepth];
+        this.maxStringLength = maxStringLength;
     }
 
     /**
-     * @param json     the text as UTF-8 bytes
-     * @param maxDepth the most levels of objects and arrays that may be open at once
+     * @param json            the text as UTF-8 bytes
+     * @param maxDepth        the most levels of objects and arrays that may be open at once
+     * @param maxStringLength the most characters one string may hold, counted as a Java string counts
+     *                        them: a character outside the Basic Multilingual Plane is two
      * @return the shape of the text
      */
-    static Shape of(byte[] json, int maxDepth) {
-        return new JsonShapeScan(json, maxDepth).run();
+    static Shape of(byte[] json, int maxDepth, int maxStringLength) {
+        return new JsonShapeScan(json, maxDepth, maxStringLength).run();
     }
 
     private Shape run() {
@@ -70,6 +80,9 @@ final class JsonShapeScan {
         }
         if (tooDeep) {
             return Shape.TOO_DEEP;
+        }
+        if (stringTooLong) {
+            return Shape.STRING_TOO_LONG;
         }
         skipWhitespace();
         return wellFormed && index == json.length ? Shape.WELL_FORMED : Shape.MALFORMED;
@@ -127,6 +140,7 @@ final class JsonShapeScan {
     }
 
     private boolean string() {
+        int length = 0;
         boolean wellFormed = true;
         while (wellFormed) {
             int current = take();
@@ -137,8 +151,15 @@ final class JsonShapeScan {
                 wellFormed = escape();
             } else if (current >= 0x80) {
                 wellFormed = continuationBytes(current);
+                // A character of four bytes is two characters of a Java string.
+                length += (current & 0xF8) == 0xF0 ? 1 : 0;
             } else {
                 wellFormed = current >= 0x20;
+            }
+            length++;
+            if (length > maxStringLength) {
+                stringTooLong = true;
+                wellFormed = false;
             }
         }
         return false;
@@ -192,13 +213,44 @@ final class JsonShapeScan {
     }
 
     private boolean number(int first) {
-        if (first != '-' && (first < '0' || first > '9')) {
+        int digit = first == '-' ? take() : first;
+        if (!isDigit(digit) || digit == '0' && isDigit(peek())) {
             return false;
         }
-        while ("0123456789+-.eE".indexOf(peek()) >= 0) {
+        skipDigits();
+        return fraction() && exponent();
+    }
+
+    private boolean fraction() {
+        if (peek() != '.') {
+            return true;
+        }
+        index++;
+        return skipDigits();
+    }
+
+    private boolean exponent() {
+        if (peek() != 'e' && peek() != 'E') {
+            return true;
+        }
+        index++;
+        if (peek() == '+' || peek() == '-') {
             index++;
         }
-        return true;
+        return skipDigits();
+    }
+
+    /** @return whether at least one digit was skipped */
+    private boolean skipDigits() {
+        int start = index;
+        while (isDigit(peek())) {
+            index++;
+        }
+        return index > start;
+    }
+
+    private static boolean isDigit(int value) {
+        return value >= '0' && value <= '9';
     }
 
     private void skipWhitespace() {

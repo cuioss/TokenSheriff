@@ -29,6 +29,10 @@ import lombok.Getter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -36,6 +40,7 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -244,6 +249,35 @@ class TokenEndpointClientDpopBindingTest {
     void shouldAcceptJsonArrayPayloadUnderDpopConstraint(URIBuilder uriBuilder) {
         String foreignJkt = Generators.letterStrings(43, 43).next();
         assertJktComparisonSkipped(uriBuilder, jws("[{\"cnf\":{\"jkt\":\"" + foreignJkt + "\"}}]"));
+    }
+
+    /** Payloads a lenient reader takes for a JSON object, each with a binding to another key or none. */
+    static Stream<Arguments> brokenObjectPayloads() {
+        String foreignJkt = Generators.letterStrings(43, 43).next();
+        return Stream.of(
+                Arguments.of("text behind the object", cnfPayload(foreignJkt) + "x"),
+                Arguments.of("a comma before the end", "{\"cnf\":{\"jkt\":\"" + foreignJkt + "\"},}"),
+                Arguments.of("an empty object with text behind it", "{}x"),
+                Arguments.of("an object that never ends", "{\"sub\" : 1"),
+                Arguments.of("a no-break space in front", "\u00A0" + cnfPayload(foreignJkt)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("brokenObjectPayloads")
+    @DisplayName("a JWS whose payload begins as a JSON object but is not well-formed JSON is rejected, not skipped")
+    void shouldRejectBrokenObjectPayloadUnderDpopConstraint(String name, String payload, URIBuilder uriBuilder) {
+        moduleDispatcher.respondWith(tokenResponse(jws(payload), "DPoP"));
+
+        RedeemedResponseException thrown = redeemExpectingRedeemedRejection(uriBuilder, dpopConstraint());
+
+        assertTrue(thrown.getMessage().contains("payload is not valid JSON"), name + ": " + thrown.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{", "{garbage", "{\"name\" 1}", "garbage{\"sub\":1"})
+    @DisplayName("a payload that is not JSON and does not begin as a JSON object skips only the jkt comparison")
+    void shouldAcceptPayloadThatOpensNoObjectUnderDpopConstraint(String payload, URIBuilder uriBuilder) {
+        assertJktComparisonSkipped(uriBuilder, jws(payload));
     }
 
     @Test

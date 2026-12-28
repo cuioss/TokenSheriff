@@ -82,6 +82,7 @@ class ProviderAnswerNestingTest {
                         "{\"a\":\"\\\\\",\"b\":" + "[".repeat(LIMIT) + "1" + "]".repeat(LIMIT) + "}", true),
                 Arguments.of("every kind of value, with whitespace and a two-byte character",
                         " {\"a\" : [ 1 , true , false , null , -1.5e+3 , \"\\u00e9\u00e9\" ] ,\n\"b\" : {} } ", false),
+                Arguments.of("every form of a number", "[0,-0,1e2,1E-2,0.5,-1.5e+3]", false),
                 Arguments.of("a number alone", "1", false));
     }
 
@@ -119,6 +120,12 @@ class ProviderAnswerNestingTest {
                 Arguments.of("text behind the value", bytes("{\"a\":1}x")),
                 Arguments.of("a closing bracket of the other kind", bytes("[1}")),
                 Arguments.of("a word cut short", bytes("[tru]")),
+                Arguments.of("a sign without a digit", bytes("{\"a\":-}")),
+                Arguments.of("an exponent without a digit", bytes("{\"a\":1e}")),
+                Arguments.of("two numbers joined by a sign", bytes("{\"a\":1+2}")),
+                Arguments.of("a number with a leading zero", bytes("[01]")),
+                Arguments.of("a fraction without a digit", bytes("[1.]")),
+                Arguments.of("a number that starts with the point", bytes("[.5]")),
                 Arguments.of("whitespace JSON does not have", latin1("{\"a\":\u00A0\"b\"}")),
                 Arguments.of("nothing", bytes("")));
     }
@@ -132,6 +139,55 @@ class ProviderAnswerNestingTest {
         IOException refused = assertThrows(IOException.class, () -> limits.requireWellFormed(json), name);
 
         assertEquals("not well-formed JSON", refused.getMessage(), "a fixed text, nothing of the answer");
+    }
+
+    /** Strings around a limit of eight characters, counted as a Java string counts them. */
+    static Stream<Arguments> stringsAroundTheLimit() {
+        return Stream.of(
+                Arguments.of("a value at the limit", "[\"12345678\"]", false),
+                Arguments.of("a value above the limit", "[\"123456789\"]", true),
+                Arguments.of("a member name above the limit", "{\"123456789\":1}", true),
+                Arguments.of("a value nobody reads above the limit", "{\"other\":[{\"x\":\"123456789\"}]}", true),
+                Arguments.of("escapes, one character each", "[\"" + "\\u00e9".repeat(8) + "\"]", false),
+                Arguments.of("two-byte characters at the limit", "[\"" + "\u00e9".repeat(8) + "\"]", false),
+                Arguments.of("four-byte characters, two each, at the limit", "[\"" + "\uD83D\uDE00".repeat(4) + "\"]", false),
+                Arguments.of("four-byte characters above the limit", "[\"" + "\uD83D\uDE00".repeat(4) + "1\"]", true));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("stringsAroundTheLimit")
+    @DisplayName("Should hold the string limit for every string and every value of the setting")
+    void shouldHoldTheStringLimit(String name, String text, boolean tooLong) {
+        ProviderAnswerLimits limits = ProviderAnswerLimits.of(builder("https://provider.example.com")
+                .backChannelStringMaxLength(8).build());
+
+        assertEquals(tooLong ? "JSON string above the limit" : "", refusalOf(limits, bytes(text)), name);
+    }
+
+    @Test
+    @DisplayName("Should refuse a string above a limit that lies below the first buffer of the parser")
+    void shouldRefuseAStringAboveASmallLimit(URIBuilder uriBuilder) {
+        moduleDispatcher.answer(200, "{\"sub\":\"" + Generators.letterStrings(40, 40).next() + "\"}");
+        var client = new UserInfoClient(builder(issuerOf(uriBuilder)).backChannelStringMaxLength(32).build());
+        String endpoint = endpoint(uriBuilder, "userinfo");
+        String accessToken = Generators.letterStrings(20, 40).next();
+
+        TransportException refused = assertThrows(TransportException.class,
+                () -> client.fetchUserInfo(endpoint, accessToken));
+
+        assertTrue(refused.getMessage().contains("a string above 32 characters"), refused.getMessage());
+    }
+
+    @Test
+    @DisplayName("Should read a string below a limit that lies between two buffer sizes of the parser")
+    void shouldReadAStringBelowALimitBetweenTwoBufferSizes(URIBuilder uriBuilder) {
+        String subject = Generators.letterStrings(99, 99).next();
+        moduleDispatcher.answer(200, "{\"sub\":\"" + subject + "\"}");
+        var client = new UserInfoClient(builder(issuerOf(uriBuilder)).backChannelStringMaxLength(100).build());
+
+        var userInfo = client.fetchUserInfo(endpoint(uriBuilder, "userinfo"), Generators.letterStrings(20, 40).next());
+
+        assertEquals(subject, userInfo.sub);
     }
 
     /** One body the count refuses and one that hides its brackets from a count, with the text of the refusal. */
@@ -309,14 +365,21 @@ class ProviderAnswerNestingTest {
     }
 
     private static ClientConfiguration config(URIBuilder uriBuilder) {
+        return builder(issuerOf(uriBuilder)).build();
+    }
+
+    private static String issuerOf(URIBuilder uriBuilder) {
         String issuer = uriBuilder.buildAsString();
+        return issuer.endsWith("/") ? issuer.substring(0, issuer.length() - 1) : issuer;
+    }
+
+    private static ClientConfiguration.ClientConfigurationBuilder builder(String issuer) {
         return ClientConfiguration.builder()
-                .issuer(issuer.endsWith("/") ? issuer.substring(0, issuer.length() - 1) : issuer)
+                .issuer(issuer)
                 .clientId(Generators.letterStrings(5, 12).next())
                 .clientSecret(Generators.letterStrings(12, 24).next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                 .allowInsecureHttp(true)
-                .allowLoopbackEgress(true)
-                .build();
+                .allowLoopbackEgress(true);
     }
 }

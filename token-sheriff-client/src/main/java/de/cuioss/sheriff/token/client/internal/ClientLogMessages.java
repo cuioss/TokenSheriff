@@ -315,8 +315,8 @@ public final class ClientLogMessages {
 
         /**
          * The host-address egress policy refused the address a back-channel request would have gone to:
-         * an internal, loopback or otherwise disallowed address, or a host outside the allow-list. Nothing
-         * was sent. Arguments: the configured issuer and the kind of endpoint. The record never carries the
+         * an internal, link-local or loopback address. A host on the allow-list of the policy is not
+         * checked, and any other host is refused only for such an address. Nothing was sent. Arguments: the configured issuer and the kind of endpoint. The record never carries the
          * URL, which can hold user information or a query.
          */
         public static final LogRecord EGRESS_ADDRESS_REFUSED = LogRecordModel.builder()
