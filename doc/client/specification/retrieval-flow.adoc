@@ -534,8 +534,10 @@ lenient, and on a broken text it descends into brackets that the count took for 
 all the same and is reported as `RedeemedResponseException`.
 
 An answer the engine cannot read is reported with a fixed text, "not valid JSON, or it holds a string
-above N characters". The check in front of the parser counts the characters of every string, a member
-name and the value of a member the engine does not read included, and both failures take this one text. No part of the answer is quoted, in the message, in an attached exception or in a log
+above N characters". For a token, pushed authorization or userinfo answer the check in front of the parser
+counts the characters of every string, a member name and the value of a member the engine does not read
+included; in a discovery document the parser bounds the strings the engine reads. Both failures take this
+one text. No part of the answer is quoted, in the message, in an attached exception or in a log
 record.
 
 Tokens are never transmitted in URL query or fragment components, and by default neither are

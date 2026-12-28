@@ -51,13 +51,22 @@ public final class ProviderAnswerLimits {
     /** The first size of the parser's string buffer; it doubles from here. */
     private static final int PARSER_BUFFER_START = 64;
 
+    /** The parser grows its buffer up to six characters before it is full; eight leaves room. */
+    private static final int PARSER_BUFFER_MARGIN = 8;
+
+    /** The largest buffer size that can still double. */
+    private static final int LARGEST_BUFFER = 1 << 30;
+
     private final ParserConfig parserConfig;
     private final int maxStringLength;
+    private final int countedStringLimit;
     private final @Nullable String stringOrigin;
 
-    private ProviderAnswerLimits(ParserConfig parserConfig, int maxStringLength, @Nullable String stringOrigin) {
+    private ProviderAnswerLimits(ParserConfig parserConfig, int maxStringLength, int countedStringLimit,
+            @Nullable String stringOrigin) {
         this.parserConfig = parserConfig;
         this.maxStringLength = maxStringLength;
+        this.countedStringLimit = countedStringLimit;
         this.stringOrigin = stringOrigin;
     }
 
@@ -70,33 +79,35 @@ public final class ProviderAnswerLimits {
         return new ProviderAnswerLimits(ParserConfig.builder()
                 .maxPayloadSize(configuration.getBackChannelResponseMaxSize())
                 .maxStringLength(parserBufferFor(maxStringLength))
-                .build(), maxStringLength, STRING_ORIGIN);
+                .build(), maxStringLength, maxStringLength, STRING_ORIGIN);
     }
 
     /**
-     * The parser checks its string limit only when its buffer grows, and the buffer doubles from
-     * {@value #PARSER_BUFFER_START} characters. A limit between two of those sizes would refuse a string
-     * below it, and one below the first size would refuse nothing. So the parser gets the next buffer
-     * size at or above the limit, and {@link #requireWellFormed(byte[])} holds the limit itself.
+     * The parser checks its string limit only when its buffer grows. The buffer doubles from
+     * {@value #PARSER_BUFFER_START} characters, and it grows a few characters before it is full. A limit
+     * handed to the parser as it is would refuse a string below it, or one of exactly its length, and one
+     * below the first size would refuse nothing. So the parser gets the next buffer size that leaves
+     * {@value #PARSER_BUFFER_MARGIN} characters above the limit, and
+     * {@link #requireWellFormed(byte[])} holds the limit itself.
      */
     private static int parserBufferFor(int maxStringLength) {
-        if (maxStringLength <= PARSER_BUFFER_START) {
-            return PARSER_BUFFER_START;
+        long needed = (long) maxStringLength + PARSER_BUFFER_MARGIN;
+        if (needed > LARGEST_BUFFER) {
+            return Integer.MAX_VALUE;
         }
-        int highest = Integer.highestOneBit(maxStringLength);
-        if (highest == maxStringLength) {
-            return maxStringLength;
-        }
-        return highest > Integer.MAX_VALUE >> 1 ? Integer.MAX_VALUE : highest << 1;
+        int highest = Integer.highestOneBit((int) needed);
+        return Math.max(PARSER_BUFFER_START, highest == needed ? highest : highest << 1);
     }
 
     /**
      * @return the limits of a discovery document: the string and nesting defaults of {@link ParserConfig}.
-     *         The size of the document has a setting of its own, which the caller applies
+     *         The size of the document has a setting of its own, which the caller applies. The string
+     *         limit is the parser's alone here and holds for the members the client reads: a document
+     *         may hold a long member the client does not read, as the signed metadata of RFC 8414
      */
     public static ProviderAnswerLimits ofDiscovery() {
         ParserConfig parserConfig = ParserConfig.builder().build();
-        return new ProviderAnswerLimits(parserConfig, parserConfig.getMaxStringLength(), null);
+        return new ProviderAnswerLimits(parserConfig, parserConfig.getMaxStringLength(), Integer.MAX_VALUE, null);
     }
 
     /** @return the largest body that is read, in bytes */
@@ -140,8 +151,8 @@ public final class ProviderAnswerLimits {
 
     /**
      * Refuses a text the parser must not read: one that is not well-formed JSON (RFC 8259), one that
-     * nests too deep and one that holds a string above the limit, a member name and the value of a
-     * member nobody reads included. This method alone is enough in front of the parser. The parser is
+     * nests too deep and one that holds a string above the limit of the setting, a member name and the
+     * value of a member nobody reads included. This method alone is enough in front of the parser. The parser is
      * lenient, and on a broken text it can descend into brackets that a count of the levels took for the
      * content of a string. Refusing every such text keeps the count of {@link #nestsTooDeep(byte[])}
      * true. The failure is the one the parser reports for a text it cannot read, so a caller handles
@@ -165,6 +176,6 @@ public final class ProviderAnswerLimits {
     }
 
     private JsonShapeScan.Shape shapeOf(byte[] json) {
-        return JsonShapeScan.of(json, parserConfig.getMaxNestingDepth(), maxStringLength);
+        return JsonShapeScan.of(json, parserConfig.getMaxNestingDepth(), countedStringLimit);
     }
 }

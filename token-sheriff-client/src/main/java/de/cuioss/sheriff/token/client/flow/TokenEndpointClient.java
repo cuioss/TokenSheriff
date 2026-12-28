@@ -457,40 +457,18 @@ public class TokenEndpointClient {
     }
 
     /**
-     * Whether a payload that is not well-formed JSON begins as a JSON object does: an opening brace,
-     * followed by a closing brace or by a quoted member name and a colon. Bytes outside printable ASCII
-     * in front of the brace are passed over, since a lenient reader takes some of them for whitespace.
-     * The parser is not asked: it must not read a text that is not well-formed.
+     * Whether a payload that is not well-formed JSON begins as a JSON object does: its first byte of
+     * printable ASCII is an opening brace. Bytes outside printable ASCII in front of it are passed over,
+     * since a lenient reader takes some of them for whitespace. Nothing behind the brace is read: where a
+     * member name ends is for the parser to say, and it must not read a text that is not well-formed.
      */
     private static boolean opensAnObject(byte[] payload) {
-        int index = 0;
-        while (index < payload.length && (payload[index] <= ' ' || payload[index] > '~')) {
-            index++;
+        for (byte value : payload) {
+            if (value > ' ' && value <= '~') {
+                return value == '{';
+            }
         }
-        if (index == payload.length || payload[index] != '{') {
-            return false;
-        }
-        index = afterWhitespace(payload, index + 1);
-        if (index < payload.length && payload[index] == '}') {
-            return true;
-        }
-        if (index == payload.length || payload[index] != '"') {
-            return false;
-        }
-        index++;
-        while (index < payload.length && payload[index] != '"') {
-            index += payload[index] == '\\' ? 2 : 1;
-        }
-        index = afterWhitespace(payload, index + 1);
-        return index < payload.length && payload[index] == ':';
-    }
-
-    private static int afterWhitespace(byte[] payload, int from) {
-        int index = from;
-        while (index < payload.length && payload[index] <= ' ') {
-            index++;
-        }
-        return index;
+        return false;
     }
 
     /**

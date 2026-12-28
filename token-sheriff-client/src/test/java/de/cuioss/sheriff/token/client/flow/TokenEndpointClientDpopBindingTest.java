@@ -259,6 +259,10 @@ class TokenEndpointClientDpopBindingTest {
                 Arguments.of("a comma before the end", "{\"cnf\":{\"jkt\":\"" + foreignJkt + "\"},}"),
                 Arguments.of("an empty object with text behind it", "{}x"),
                 Arguments.of("an object that never ends", "{\"sub\" : 1"),
+                Arguments.of("an opening brace alone", "{"),
+                Arguments.of("a member name without a colon", "{\"name\" 1}"),
+                Arguments.of("text between a member name and its colon",
+                        "{\"a\u00C3\" x\":1,\"cnf\":{\"jkt\":\"" + foreignJkt + "\"}}"),
                 Arguments.of("a no-break space in front", "\u00A0" + cnfPayload(foreignJkt)));
     }
 
@@ -274,8 +278,8 @@ class TokenEndpointClientDpopBindingTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{", "{garbage", "{\"name\" 1}", "garbage{\"sub\":1"})
-    @DisplayName("a payload that is not JSON and does not begin as a JSON object skips only the jkt comparison")
+    @ValueSource(strings = {"garbage{\"sub\":1", "[1,", "\"sub\":1}"})
+    @DisplayName("a payload that is not JSON and does not begin with a brace skips only the jkt comparison")
     void shouldAcceptPayloadThatOpensNoObjectUnderDpopConstraint(String payload, URIBuilder uriBuilder) {
         assertJktComparisonSkipped(uriBuilder, jws(payload));
     }

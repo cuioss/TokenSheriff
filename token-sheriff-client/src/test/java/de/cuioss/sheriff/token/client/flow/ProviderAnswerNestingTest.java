@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -162,6 +163,36 @@ class ProviderAnswerNestingTest {
                 .backChannelStringMaxLength(8).build());
 
         assertEquals(tooLong ? "JSON string above the limit" : "", refusalOf(limits, bytes(text)), name);
+    }
+
+    @ParameterizedTest(name = "a limit of {0} characters")
+    @ValueSource(ints = {8, 57, 64, 100, 128, 32_768})
+    @DisplayName("Should read every string up to the limit, whatever its last character")
+    void shouldReadAStringUpToTheLimit(int limit) throws IOException {
+        ProviderAnswerLimits limits = ProviderAnswerLimits.of(builder("https://provider.example.com")
+                .backChannelStringMaxLength(limit).build());
+        // A letter, an escape, a two-byte character and a four-byte one, which is two characters.
+        Map<String, Integer> endings = Map.of("a", 1, "\\n", 1, "\u00e9", 1, "\uD83D\uDE00", 2);
+
+        for (int length = Math.max(2, limit - 8); length <= limit; length++) {
+            for (Map.Entry<String, Integer> ending : endings.entrySet()) {
+                byte[] json = bytes("\"" + "a".repeat(length - ending.getValue()) + ending.getKey() + "\"");
+                JsonReader<Object> reader = limits.dslJson().newReader(json, json.length);
+                reader.getNextToken();
+
+                assertEquals("", refusalOf(limits, json), "the check, at " + length + " characters");
+                assertEquals(length, reader.readString().length(), "the parser, at " + length + " characters");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Should read a discovery document with a long member the client does not read (RFC 8414 signed_metadata)")
+    void shouldNotBoundAnUnreadDiscoveryMember() {
+        ProviderAnswerLimits limits = ProviderAnswerLimits.ofDiscovery();
+        byte[] json = bytes("{\"signed_metadata\":\"" + "a".repeat(10_000) + "\"}");
+
+        assertEquals("", refusalOf(limits, json));
     }
 
     @Test

@@ -1425,7 +1425,8 @@ nest.
   32 KiB, the size of the largest token the validation module reads). The string limit MUST hold for
   every string of the answer, a member name and the value of a member the engine does not read included,
   and for every value of the setting. The discovery document keeps its own body limit,
-  `discoveryDocumentMaxSize`.
+  `discoveryDocumentMaxSize`; its strings are bound for the members the engine reads, since a document
+  may hold a long member it does not read (the `signed_metadata` of RFC 8414).
 * An answer above a limit MUST be refused, and the refusal MUST name the limit and its setting. A token
   answer refused this way was redeemed.
 * The nesting depth MUST be checked before the parser runs, against the depth limit of the parser
@@ -1435,7 +1436,7 @@ nest.
 * A text that is not well-formed JSON (RFC 8259) MUST be refused before the parser runs, in the same
   places. The parser is lenient, and on a broken text it descends into brackets that a count of the levels
   takes for the content of a string, so the depth is counted over well-formed texts only.
-* A JWT access token whose payload begins as a JSON object does but is not well-formed JSON MUST be
+* A JWT access token whose payload begins with an opening brace but is not well-formed JSON MUST be
   refused where its `cnf` claim is to be read. Skipping the comparison there would accept a token whose
   binding nobody read, while a lenient reader takes the same payload for a JWT.
 * A refusal of an answer the engine cannot read MUST NOT quote the answer: its message is a fixed text, no
