@@ -96,6 +96,19 @@ class DpopSchemePipelineTest {
         return new AccessTokenRequest(token, headers, RESOURCE_URI, RESOURCE_METHOD);
     }
 
+    @Test
+    @DisplayName("A bound token as Bearer is reported for its scheme, also with two DPoP header values")
+    void shouldJudgeSchemeBeforeReadingProofHeader() {
+        String token = createSignedAccessToken(thumbprint);
+        String proof = proofFor(token);
+        Map<String, List<String>> headers = new HashMap<>();
+        headers.put("authorization", List.of("Bearer " + token));
+        headers.put("dpop", List.of(proof, proof));
+
+        assertSchemeRefused(dpopIssuerValidator, new AccessTokenRequest(token, headers, RESOURCE_URI, RESOURCE_METHOD),
+                DpopSchemeRule.BOUND_TOKEN_AS_BEARER);
+    }
+
     private static String proofFor(String token) {
         return createDpopProof(clientKeyPair, clientJwk, token);
     }

@@ -108,7 +108,8 @@ issuer with an audience per kind and for one with a required claim, `VALIDATION-
 
 |`validation.dpop`
 |`DpopConfigTest`, `DpopPipelineIntegrationTest`, `DpopProofValidatorAlgorithmAndClaimTest`,
-`DpopProofValidatorLogSanitizationTest`, `DpopProofValidatorTest`, `DpopReplayProtectionTest`
+`DpopProofValidatorLogSanitizationTest`, `DpopProofValidatorTest`, `DpopReplayProtectionTest`,
+`DpopSchemePipelineTest` (the authorization scheme of a bound token, `VALIDATION-8.7`)
 
 |`validation.exception`
 |No test class of its own.
@@ -553,7 +554,10 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 `IssuerConfigResolverEnabledNamesTest` (the entries another extension checks; `BFF-12`),
 `IssuerConfigResolverJwksLoaderOptInTest`,
 `IssuerConfigResolverJwksLoaderOrphanedTest`, `IssuerConfigResolverMaxStalenessTest`,
-`IssuerConfigResolverOrphanedDpopTest`, `IssuerConfigResolverTest`,
+`IssuerConfigResolverOrphanedDpopTest`, `IssuerConfigResolverStrictSettingsTest` and
+`StrictBooleanSettingsTest` (settings that stop the start, `VALIDATION-11.4`), `ConfigurationGuardTest`
+(unknown keys, quoted names, the public origin; `VALIDATION-11.4`, `VALIDATION-11.5`),
+`IssuerConfigResolverTest`,
 `IssuerConfigResolverTokenKindTest` (the properties of `VALIDATION-8.8` and `VALIDATION-8.9`),
 `JwtPropertyKeysDerivationGuardTest`, `JwtPropertyKeysTest`, `ParserConfigResolverTest`,
 `RetryStrategyConfigResolverTest`
@@ -590,7 +594,9 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 |`producer`
 |`AlternativeValidatorOrphanedPropertyTest`, `BearerTokenProducerJweSizeTest`,
 `BearerTokenProducerRequirementsTest`, `BearerTokenProducerSchemeRuleTest`,
-`BearerTokenProducerTest`, `BearerTokenResponseFactoryTest`,
+`BearerTokenProducerTest`, `BearerTokenProducerOncePerRequestTest` (one validation per request),
+`BearerTokenProducerDpopTest` (the `DPoP` scheme and the public origin, `VALIDATION-11.5`),
+`BearerTokenResponseFactoryTest`,
 `BearerTokenResponseFactoryUnrepresentableScopesTest`, `BearerTokenResultTest`,
 `EmptyJsonWebTokenTest`, `JsonWebTokenAdapterTest`, `NativeTokenValidatorProducerIT`,
 `QuarkusTokenValidatorProducerTest`, `TokenValidatorProducerUnitTest`,
@@ -629,6 +635,11 @@ build hands them to an extension that asks; `BFF-12`), `BearerEndpointsInjectedT
 no `Principal` an application producer supplies; `BFF-12`),
 `BearerAuthInterceptionReachBootTest` (which methods the `@BearerAuth` interceptor runs for: not `@PostConstruct`,
 but an inherited default method; `BFF-12`),
+`BearerAuthEnforcedPlacementBootTest`, `BearerAuthUnenforcedPlacementRefusalBootTest` and
+`BearerAuthRequirementMembersTest` (where `@BearerAuth` is enforced and where the build fails,
+`VALIDATION-11.3`), `UnknownPropertyStartupTest`, `QuotedIssuerNameStartupTest`, `MistypedBooleanStartupTest`
+and `InvalidPublicOriginStartupTest` (a configuration that stops the start, `VALIDATION-11.4`,
+`VALIDATION-11.5`),
 `BearerScopeValidationBootTest`, `BearerScopeValidationBuildStepTest`,
 `BearerScopeValidationCombinedIndexBuildStepTest`,
 `BearerScopeValidationDefaultMethodBuildStepTest`,

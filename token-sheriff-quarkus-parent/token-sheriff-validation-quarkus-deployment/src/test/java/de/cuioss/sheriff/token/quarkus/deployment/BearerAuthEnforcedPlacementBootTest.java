@@ -57,7 +57,8 @@ class BearerAuthEnforcedPlacementBootTest {
                     RepeatingResource.class, WithDefault.class, DefaultResource.class, StaticResource.class,
                     Contract.class, RepeatingContractResource.class, ClassLevelContractResource.class,
                     SecuredBase.class, RepeatingBaseClassResource.class, LocatorResource.class, SubResource.class,
-                    ObjectMethodsResource.class))
+                    ObjectMethodsResource.class, AdminDefault.class, KeepingDefault.class,
+                    KeepingDefaultResource.class, DroppingResource.class))
             .withConfigurationResource("application-integration.properties")
             .overrideConfigKey("quarkus.http.test-port", "0");
 
@@ -66,7 +67,7 @@ class BearerAuthEnforcedPlacementBootTest {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"inheriting", "repeating", "default", "static", "contract-method", "contract-class",
-            "base-class", "locator/sub", "object-methods"})
+            "base-class", "locator/sub", "object-methods", "keeping-default", "dropping"})
     @DisplayName("Should answer 401")
     void shouldRefuseRequestWithoutToken(String path) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(base.toString()).resolve(path)).timeout(TIMEOUT)
@@ -117,6 +118,42 @@ class BearerAuthEnforcedPlacementBootTest {
 
     @Path("/default")
     public static class DefaultResource implements WithDefault {
+    }
+
+    public interface AdminDefault {
+
+        @GET
+        @BearerAuth(requiredRoles = "admin")
+        default String get() {
+            return "admin default";
+        }
+    }
+
+    /** Overrides the default method and keeps the role it asks for. */
+    public interface KeepingDefault extends AdminDefault {
+
+        @Override
+        @GET
+        @BearerAuth(requiredRoles = "admin")
+        default String get() {
+            return "keeping default";
+        }
+    }
+
+    @Path("/keeping-default")
+    public static class KeepingDefaultResource implements KeepingDefault {
+    }
+
+    /** Creates an annotated class and drops the instance at once: nothing reaches a caller. */
+    @Path("/dropping")
+    public static class DroppingResource {
+
+        @GET
+        @BearerAuth
+        public Object get() {
+            new SubResource();
+            return "dropping";
+        }
     }
 
     @Path("/static")

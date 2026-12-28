@@ -73,6 +73,11 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
                     "a private static method is not intercepted"),
             new Expected("method " + name(PlainContract.class) + "#read is never enforced for class "
                     + name(PlainImplementor.class) + ":", "Give the class a scope annotation"),
+            new Expected("method " + name(AdminDefault.class) + "#get declares requiredRoles that bean class "
+                    + name(WeakerDefaultResource.class) + " does not require at its method get: admin.",
+                    "Repeat every requirement there."),
+            new Expected("method " + name(PrivateBase.class) + "#guarded" + NOT_ENFORCED
+                    + name(ShadowingResource.class) + ":", "ArC intercepts no private method"),
             new Expected("method " + name(RoleContract.class) + "#get declares requiredRoles that bean class "
                     + name(WeakerResource.class) + " does not require at its method get: admin.",
                     "Repeat every requirement there."));
@@ -83,7 +88,8 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
                     BaseClassResource.class, MethodBase.class, OverridingResource.class, PrivateResource.class,
                     CallbackResource.class, LocatorResource.class, SubResource.class, NoBean.class,
                     RoleContract.class, WeakerResource.class, PrivateStaticResource.class, PlainContract.class,
-                    PlainImplementor.class))
+                    PlainImplementor.class, AdminDefault.class, WeakerDefault.class, WeakerDefaultResource.class,
+                    PrivateBase.class, ShadowingResource.class))
             .withConfigurationResource("application-integration.properties")
             // With the default, ArC itself refuses the private method; with false it only warns
             .overrideConfigKey("quarkus.arc.fail-on-intercepted-private-method", "false")
@@ -277,6 +283,55 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
         @Override
         public String read() {
             return "open";
+        }
+    }
+
+    public interface AdminDefault {
+
+        @GET
+        @BearerAuth(requiredRoles = "admin")
+        default String get() {
+            return "admin default";
+        }
+    }
+
+    /** Overrides the default method and drops the role it asks for. */
+    public interface WeakerDefault extends AdminDefault {
+
+        @Override
+        @GET
+        @BearerAuth
+        default String get() {
+            return "open to every token";
+        }
+    }
+
+    @Path("/weaker-default")
+    public static class WeakerDefaultResource implements WeakerDefault {
+    }
+
+    public abstract static class PrivateBase {
+
+        @GET
+        @Path("/helper")
+        public String helper() {
+            return guarded();
+        }
+
+        @BearerAuth
+        private String guarded() {
+            return "open";
+        }
+    }
+
+    /** Declares a public method with the name of the private one of its base class: another method. */
+    @Path("/shadowing")
+    public static class ShadowingResource extends PrivateBase {
+
+        @GET
+        @BearerAuth
+        public String guarded() {
+            return "guarded";
         }
     }
 

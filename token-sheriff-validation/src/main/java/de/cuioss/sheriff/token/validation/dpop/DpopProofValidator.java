@@ -138,12 +138,13 @@ public class DpopProofValidator {
      * @throws TokenValidationException if DPoP validation fails
      */
     public void validate(AccessTokenRequest request, DecodedJwt accessTokenJwt, String rawAccessToken) {
-        String dpopProofString = extractDpopHeader(request);
         Optional<String> cnfJkt = extractCnfJkt(accessTokenJwt);
 
-        // RFC 9449 §7.1 and §7.2: the scheme is judged before the proof, so a refused request leaves
-        // no jti in the replay cache
+        // RFC 9449 §7.1 and §7.2: the scheme is judged before the proof header is read, so a request
+        // with the wrong scheme is reported as that, whatever its proof, and leaves no jti in the
+        // replay cache
         DpopSchemeRule.judge(request, rawAccessToken, cnfJkt.isPresent(), securityEventCounter);
+        String dpopProofString = extractDpopHeader(request);
 
         if (dpopProofString == null) {
             if (config.isRequired()) {

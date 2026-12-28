@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.quarkus.producer;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.quarkus.servlet.HttpRequestResolver;
 import de.cuioss.sheriff.token.quarkus.servlet.HttpRequestResolverMock;
+import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
@@ -91,9 +92,14 @@ class BearerTokenProducerTest {
     @Test
     @DisplayName("Should reject invalid token header configuration at construction time")
     void invalidTokenHeaderConfiguration() {
+        BearerTokenRequestState state = new BearerTokenRequestState();
+        List<IssuerConfig> noIssuers = List.of();
+        BearerTokenProducer.Settings settings =
+                new BearerTokenProducer.Settings("X-Custom-Header", "Bearer", Optional.empty());
+
         IllegalStateException exception = assertThrows(IllegalStateException.class,
                 () -> new BearerTokenProducer(tokenValidator, servletResolverMock,
-                        () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("X-Custom-Header", "Bearer", Optional.empty())),
+                        () -> EmptyJsonWebToken.INSTANCE, state, noIssuers, settings),
                 "Unsupported token.header values must fail fast at startup");
         assertTrue(exception.getMessage().contains("X-Custom-Header"),
                 "Exception should name the invalid value: " + exception.getMessage());

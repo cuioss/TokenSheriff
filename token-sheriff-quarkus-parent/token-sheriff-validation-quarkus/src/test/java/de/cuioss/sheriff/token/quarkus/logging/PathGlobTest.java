@@ -84,4 +84,11 @@ class PathGlobTest {
 
         assertFalse(assertTimeoutPreemptively(Duration.ofSeconds(1), () -> glob.matches(path)));
     }
+
+    @ParameterizedTest(name = "{0} against a path of one supplementary character: {1}")
+    @CsvSource({"/api/?, true", "/api/??, false", "/api/*, true", "/api/?x, false"})
+    @DisplayName("Should take a character outside the basic plane as one character")
+    void shouldMatchSupplementaryCharacterAsOne(String glob, boolean expected) {
+        assertEquals(expected, PathGlob.compile(glob).matches("/api/\uD83D\uDE00"));
+    }
 }

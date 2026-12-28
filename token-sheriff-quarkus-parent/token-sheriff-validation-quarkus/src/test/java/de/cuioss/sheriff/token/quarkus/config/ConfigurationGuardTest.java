@@ -190,7 +190,7 @@ class ConfigurationGuardTest {
 
     @ParameterizedTest(name = "public-origin={0}")
     @ValueSource(strings = {"https://api.example.com/app", "https://user:secret@api.example.com", "ftp://api.example.com",
-            "host.invalid", "https://api.example.com?x=1", "https://api.example.com#top", "https://exa mple.com"})
+            "host.invalid", "https://api.example.com:65536", "https://api.example.com?x=1", "https://api.example.com#top", "https://exa mple.com"})
     @DisplayName("Should refuse a public origin that is no origin, without repeating the value")
     void shouldRefuseInvalidPublicOrigin(String value) {
         Config config = config(Map.of(JwtPropertyKeys.DPOP.PUBLIC_ORIGIN, value));
@@ -210,6 +210,8 @@ class ConfigurationGuardTest {
                 () -> assertEquals(Optional.of("https://api.example.com:8443"),
                         ConfigurationGuard.checkedPublicOrigin(" https://api.example.com:8443/ ")),
                 () -> assertEquals(Optional.empty(), ConfigurationGuard.checkedPublicOrigin("  ")),
+                () -> assertEquals(Optional.of("https://api.example.com:65535"),
+                        ConfigurationGuard.checkedPublicOrigin("https://api.example.com:65535")),
                 () -> assertDoesNotThrow(() -> ConfigurationGuard
                         .check(config(Map.of(JwtPropertyKeys.DPOP.PUBLIC_ORIGIN, "http://[::1]:8080")))));
     }

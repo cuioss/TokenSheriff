@@ -28,9 +28,10 @@ import java.util.List;
  * <p>
  * The path is chosen by the caller of the application, so the cost of a match must not depend on its
  * content. The matcher keeps, for each element of the pattern, the set of path positions that are reachable
- * and never steps back: one match costs at most the length of the pattern times the length of the path. The
- * path is cut to {@value #MAX_PATH_LENGTH} characters before it is matched, so a pattern is compared with the
- * start of a longer path.
+ * and never steps back: one match costs at most the length of the pattern times the length of the path. A
+ * path is matched over at most {@value #MAX_PATH_LENGTH} characters, which bounds that cost.
+ * {@link CustomAccessLogFilter} asks for no longer path: it logs such a request whatever the patterns say,
+ * because the start of a path alone could be given the ending of an excluded pattern.
  *
  * @since 1.0
  */
@@ -106,8 +107,12 @@ final class PathGlob {
                 }
             }
             case ONE_IN_SEGMENT -> {
+                // One character is one code point: a pair of surrogates is taken as a whole
                 for (int i = 0; i < length; i++) {
-                    next[i + 1] = reachable[i] && path.charAt(i) != SEPARATOR;
+                    int width = Character.charCount(path.codePointAt(i));
+                    if (reachable[i] && path.charAt(i) != SEPARATOR && i + width <= length) {
+                        next[i + width] = true;
+                    }
                 }
             }
             case ANY_IN_SEGMENT -> {

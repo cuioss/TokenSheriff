@@ -236,7 +236,8 @@ public final class ConfigurationGuard {
         }
         boolean web = "https".equalsIgnoreCase(parsed.getScheme()) || "http".equalsIgnoreCase(parsed.getScheme());
         boolean pathless = parsed.getRawPath() == null || parsed.getRawPath().isEmpty();
-        return web && parsed.getHost() != null && parsed.getRawUserInfo() == null && pathless
+        boolean portInRange = parsed.getPort() <= 65_535;
+        return web && parsed.getHost() != null && portInRange && parsed.getRawUserInfo() == null && pathless
                 && parsed.getRawQuery() == null && parsed.getRawFragment() == null;
     }
 

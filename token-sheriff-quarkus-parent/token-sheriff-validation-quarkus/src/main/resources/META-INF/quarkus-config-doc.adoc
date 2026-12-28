@@ -43,6 +43,7 @@ A boolean is `true` or `false`, in any letter case.
 An empty value counts as not set, as everywhere in MicroProfile Config, and the default applies: `dpop.required=${DPOP_REQUIRED:}` with the variable unset reads as `false`.
 Any other text, such as `ture`, `yes`, `1` or a quoted `"true"`, fails the start with `Property '...' must be 'true' or 'false', but was '...'`.
 This holds for every boolean of this reference, `cui.http.access-log.filter.enabled` included.
+The settings of an issuer are read when it is enabled: for an issuer with `enabled=false` only the key names and `enabled` itself are checked, and the same holds for the key sources below.
 
 One source of keys::
 An issuer names exactly one of `jwks.http.well-known-url`, `jwks.http.url`, `jwks.file-path` and `jwks.content`.
@@ -343,7 +344,8 @@ Without these settings the entry shows the address of the proxy.
 Path patterns::
 `**` stands for any characters across path segments, `*` for any characters within one segment, and `?` for one character within a segment.
 A pattern has to cover the whole path, and a line break in the path is a character like any other.
-A path is matched up to its first 2048 characters, so a pattern is compared with the start of a longer path.
+A path of more than 2048 characters is compared with no pattern: its request is logged whatever the include and exclude patterns say, as far as the status filter allows.
+Compared by its first characters alone, such a path could be given the ending of an excluded pattern.
 One match costs at most the length of the pattern times the length of the path.
 
 Failures::

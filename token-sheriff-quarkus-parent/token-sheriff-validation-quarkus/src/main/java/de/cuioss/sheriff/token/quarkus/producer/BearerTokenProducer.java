@@ -249,13 +249,13 @@ public class BearerTokenProducer {
                 requiredScopes, requiredRoles, requiredGroups);
 
         return switch (requestState.resolve(this::validateRequest)) {
-            case Outcome.Verified verified ->
-                applyRequirements(verified.content(), requiredScopes, requiredRoles, requiredGroups);
+            case Outcome.Verified(var content) ->
+                applyRequirements(content, requiredScopes, requiredRoles, requiredGroups);
             case Outcome.NoToken _ ->
                 withChallenge(BearerTokenResult.noTokenGiven(requiredScopes, requiredRoles, requiredGroups));
-            case Outcome.InvalidRequest invalid -> BearerTokenResult.invalidRequest(invalid.reason(),
+            case Outcome.InvalidRequest(var reason) -> BearerTokenResult.invalidRequest(reason,
                     requiredScopes, requiredRoles, requiredGroups);
-            case Outcome.Refused refused -> withChallenge(BearerTokenResult.parsingError(refused.failure(),
+            case Outcome.Refused(var failure) -> withChallenge(BearerTokenResult.parsingError(failure,
                     requiredScopes, requiredRoles, requiredGroups));
         };
     }

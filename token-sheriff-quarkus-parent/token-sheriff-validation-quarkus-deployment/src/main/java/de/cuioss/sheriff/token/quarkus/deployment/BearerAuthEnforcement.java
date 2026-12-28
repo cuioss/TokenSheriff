@@ -32,6 +32,7 @@ import org.jboss.jandex.Type;
 
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeElement;
+import java.lang.classfile.Instruction;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.InvokeInstruction;
@@ -95,12 +96,15 @@ public final class BearerAuthEnforcement {
     private static final List<DotName> LIFECYCLE_CALLBACKS = List.of(
             DotName.createSimple(PostConstruct.class.getName()), DotName.createSimple(PreDestroy.class.getName()));
 
-    private static final List<String> REQUIREMENT_MEMBERS = List.of("requiredScopes", "requiredRoles",
+    static final List<String> REQUIREMENT_MEMBERS = List.of("requiredScopes", "requiredRoles",
             "requiredGroups");
 
     private static final String METHOD = "method ";
 
-    /** Methods of {@code Object} a class may override: no caller reaches a protected operation through them. */
+    /**
+     * Methods of {@code Object} a class may override. One without any annotation is no operation a caller
+     * reaches; one that carries an annotation, as a resource method does, is checked like every other.
+     */
     private static final Set<String> OBJECT_METHODS = Set.of("toString()", "hashCode()", "equals(java.lang.Object)",
             "clone()", "finalize()");
 
@@ -200,8 +204,11 @@ public final class BearerAuthEnforcement {
         }
         ClassInfo declaring = method.declaringClass();
         refuseClassesThatAreNoBean(declaring, place);
+        boolean privateMethod = Modifier.isPrivate(method.flags());
         for (ClassInfo beanClass : keptBeanClasses(declaring)) {
-            if (!isIntercepted(beanClass, method)) {
+            // A private method is never the one a signature of the bean stands for: a method of that
+            // name in a subclass is another method and does not guard this one
+            if (privateMethod || !isIntercepted(beanClass, method)) {
                 violations.add(BEARER_AUTH_ON + place + " is not enforced in bean class "
                         + beanClass.name() + ": " + whyNotIntercepted(method, beanClass)
                         + " Repeat @BearerAuth with the same requirements on the method that runs in "
@@ -290,9 +297,10 @@ public final class BearerAuthEnforcement {
         }
         DotName returnType = DotName.createSimple(returned.descriptorString()
                 .substring(1, returned.descriptorString().length() - 1).replace('/', '.'));
-        for (CodeElement element : method.code().get()) {
-            if (element instanceof InvokeInstruction invoke && invoke.opcode() == Opcode.INVOKESPECIAL
-                    && invoke.name().equalsString("<init>")) {
+        List<CodeElement> code = method.code().get().elementList();
+        for (int position = 0; position < code.size(); position++) {
+            if (code.get(position) instanceof InvokeInstruction invoke && invoke.opcode() == Opcode.INVOKESPECIAL
+                    && invoke.name().equalsString("<init>") && !isDroppedAt(code, position + 1)) {
                 DotName created = DotName.createSimple(invoke.owner().asInternalName().replace('/', '.'));
                 String place = annotatedClasses.get(created);
                 if (place != null && isSupertype(returnType, created)) {
@@ -304,6 +312,20 @@ public final class BearerAuthEnforcement {
                 }
             }
         }
+    }
+
+    /**
+     * Whether the next instruction drops the value on the stack: an instance that is created and thrown
+     * away at once reaches no caller. An instance that is kept, in a variable or a field, counts as one
+     * that can be returned; its way through the method is not followed.
+     */
+    private static boolean isDroppedAt(List<CodeElement> code, int position) {
+        for (int next = position; next < code.size(); next++) {
+            if (code.get(next) instanceof Instruction instruction) {
+                return instruction.opcode() == Opcode.POP;
+            }
+        }
+        return false;
     }
 
     /** Whether a value of the created class can be returned as the given type. */
@@ -359,7 +381,10 @@ public final class BearerAuthEnforcement {
         return beanClass.name() + ", or a class between the two, overrides the method without the annotation.";
     }
 
-    /** The method of that signature the bean runs: the first one its class or a superclass declares. */
+    /**
+     * The method of that signature the bean runs: the first one its class or a superclass declares, else
+     * the default method of the nearest interface.
+     */
     private Optional<MethodInfo> runMethod(ClassInfo beanClass, MethodInfo method) {
         ClassInfo current = beanClass;
         while (current != null) {
@@ -369,7 +394,10 @@ public final class BearerAuthEnforcement {
             }
             current = superclass(current);
         }
-        return Optional.empty();
+        // No class declares it: the bean runs a default method of an interface, the nearest one first
+        String wanted = signature(method);
+        return businessMethods(beanClass).stream().filter(candidate -> signature(candidate).equals(wanted))
+                .findFirst();
     }
 
     private ClassInfo superclass(ClassInfo current) {
@@ -406,7 +434,7 @@ public final class BearerAuthEnforcement {
     private static boolean isBusinessMethod(MethodInfo method) {
         return !method.isConstructor() && !method.isStaticInitializer() && !method.isSynthetic()
                 && !Modifier.isStatic(method.flags()) && !Modifier.isPrivate(method.flags())
-                && !OBJECT_METHODS.contains(signature(method))
+                && !(OBJECT_METHODS.contains(signature(method)) && method.annotations().isEmpty())
                 && LIFECYCLE_CALLBACKS.stream().noneMatch(method::hasDeclaredAnnotation);
     }
 
