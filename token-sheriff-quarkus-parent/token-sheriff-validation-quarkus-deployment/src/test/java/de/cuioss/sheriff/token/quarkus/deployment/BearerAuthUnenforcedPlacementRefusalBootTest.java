@@ -76,6 +76,9 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
             new Expected("method " + name(AdminDefault.class) + "#get declares requiredRoles that bean class "
                     + name(WeakerDefaultResource.class) + " does not require at its method get: admin.",
                     "Repeat every requirement there."),
+            new Expected("method " + name(AdminDefault.class) + "#get declares requiredRoles that bean class "
+                    + name(BothDefaultsResource.class) + " does not require at its method get: admin.",
+                    "Repeat every requirement there."),
             new Expected("method " + name(PrivateBase.class) + "#guarded" + NOT_ENFORCED
                     + name(ShadowingResource.class) + ":", "ArC intercepts no private method"),
             new Expected("method " + name(RoleContract.class) + "#get declares requiredRoles that bean class "
@@ -98,6 +101,7 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
                     CallbackResource.class, LocatorResource.class, SubResource.class, NoBean.class,
                     RoleContract.class, WeakerResource.class, PrivateStaticResource.class, PlainContract.class,
                     PlainImplementor.class, AdminDefault.class, WeakerDefault.class, WeakerDefaultResource.class,
+                    BothDefaultsResource.class,
                     PrivateBase.class, ShadowingResource.class))
             .withConfigurationResource("application-integration.properties")
             // With the default, ArC itself refuses the private method; with false it only warns
@@ -318,6 +322,11 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
 
     @Path("/weaker-default")
     public static class WeakerDefaultResource implements WeakerDefault {
+    }
+
+    /** Names the parent interface before the child: the method that runs is still the child's. */
+    @Path("/both-defaults")
+    public static class BothDefaultsResource implements AdminDefault, WeakerDefault {
     }
 
     public abstract static class PrivateBase {

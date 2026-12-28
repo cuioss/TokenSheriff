@@ -99,34 +99,40 @@ final class PathGlob {
     }
 
     private static boolean[] advance(Element element, String path, int length, boolean[] reachable) {
+        return switch (element.kind()) {
+            case LITERAL -> afterLiteral(element.literal(), path, length, reachable);
+            case ONE_IN_SEGMENT -> afterOneInSegment(path, length, reachable);
+            case ANY_IN_SEGMENT -> afterAny(path, length, reachable, true);
+            case ANY -> afterAny(path, length, reachable, false);
+        };
+    }
+
+    private static boolean[] afterLiteral(char literal, String path, int length, boolean[] reachable) {
         boolean[] next = new boolean[length + 1];
-        switch (element.kind()) {
-            case LITERAL -> {
-                for (int i = 0; i < length; i++) {
-                    next[i + 1] = reachable[i] && path.charAt(i) == element.literal();
-                }
+        for (int i = 0; i < length; i++) {
+            next[i + 1] = reachable[i] && path.charAt(i) == literal;
+        }
+        return next;
+    }
+
+    /** One character is one code point: a pair of surrogates is taken as a whole. */
+    private static boolean[] afterOneInSegment(String path, int length, boolean[] reachable) {
+        boolean[] next = new boolean[length + 1];
+        for (int i = 0; i < length; i++) {
+            int width = Character.charCount(path.codePointAt(i));
+            if (reachable[i] && path.charAt(i) != SEPARATOR && i + width <= length) {
+                next[i + width] = true;
             }
-            case ONE_IN_SEGMENT -> {
-                // One character is one code point: a pair of surrogates is taken as a whole
-                for (int i = 0; i < length; i++) {
-                    int width = Character.charCount(path.codePointAt(i));
-                    if (reachable[i] && path.charAt(i) != SEPARATOR && i + width <= length) {
-                        next[i + width] = true;
-                    }
-                }
-            }
-            case ANY_IN_SEGMENT -> {
-                next[0] = reachable[0];
-                for (int i = 1; i <= length; i++) {
-                    next[i] = reachable[i] || (next[i - 1] && path.charAt(i - 1) != SEPARATOR);
-                }
-            }
-            case ANY -> {
-                next[0] = reachable[0];
-                for (int i = 1; i <= length; i++) {
-                    next[i] = reachable[i] || next[i - 1];
-                }
-            }
+        }
+        return next;
+    }
+
+    private static boolean[] afterAny(String path, int length, boolean[] reachable, boolean withinSegment) {
+        boolean[] next = new boolean[length + 1];
+        next[0] = reachable[0];
+        for (int i = 1; i <= length; i++) {
+            boolean extended = next[i - 1] && !(withinSegment && path.charAt(i - 1) == SEPARATOR);
+            next[i] = reachable[i] || extended;
         }
         return next;
     }

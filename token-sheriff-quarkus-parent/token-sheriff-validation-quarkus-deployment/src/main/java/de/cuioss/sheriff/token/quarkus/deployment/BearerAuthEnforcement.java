@@ -407,7 +407,7 @@ public final class BearerAuthEnforcement {
 
     /**
      * The methods of the bean a class-level binding applies to: those its class and its superclasses declare,
-     * then the default methods of their interfaces that no class overrides. A supertype that is in no index
+     * then the default methods of their interfaces that no class overrides, of each signature the most specific one. A supertype that is in no index
      * is not read.
      */
     private List<MethodInfo> businessMethods(ClassInfo beanClass) {
@@ -424,11 +424,23 @@ public final class BearerAuthEnforcement {
             if (current != null && visited.add(current.name())) {
                 current.methods().stream()
                         .filter(method -> isBusinessMethod(method) && !Modifier.isAbstract(method.flags()))
-                        .forEach(method -> methods.putIfAbsent(signature(method), method));
+                        .forEach(method -> methods.merge(signature(method), method, this::moreSpecific));
                 interfaces.addAll(current.interfaceNames());
             }
         }
         return new ArrayList<>(methods.values());
+    }
+
+    /**
+     * Of two methods of one signature the one the bean runs: a method of a class before a default method,
+     * and of two default methods the one of the interface that extends the other, in whatever order the
+     * bean names the two.
+     */
+    private MethodInfo moreSpecific(MethodInfo known, MethodInfo candidate) {
+        boolean candidateOverrides = known.declaringClass().isInterface()
+                && !known.declaringClass().name().equals(candidate.declaringClass().name())
+                && isSupertype(known.declaringClass().name(), candidate.declaringClass().name());
+        return candidateOverrides ? candidate : known;
     }
 
     private static boolean isBusinessMethod(MethodInfo method) {
