@@ -56,15 +56,7 @@ class AuthorizationRequestBuilderTest {
     }
 
     private static ClientConfiguration config(String clientId) {
-        return ClientConfiguration.builder()
-                .issuer("https://issuer.example.com")
-                .clientId(clientId)
-                .clientSecret(Generators.nonBlankStrings().next())
-                .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
-                .scope("openid")
-                .scope("profile")
-                .redirectUri(REDIRECT_URI)
-                .build();
+        return ClientFixtures.confidentialClient().clientId(clientId).scope("profile").build();
     }
 
     private static ProviderMetadata metadataWithS256(String authorizationEndpoint) {
@@ -372,7 +364,7 @@ class AuthorizationRequestBuilderTest {
     class Routing {
 
         private static ClientConfiguration fixedConfig() {
-            return config("client-1");
+            return config(ClientFixtures.GOLDEN_CLIENT_ID);
         }
 
         private static AuthorizationCodeFlow flow(ClientConfiguration configuration,
@@ -390,16 +382,7 @@ class AuthorizationRequestBuilderTest {
             var configuration = fixedConfig();
             var metadata = metadataWithS256(AUTH_ENDPOINT);
             var context = FlowContext.create(REDIRECT_URI);
-            String expected = AUTH_ENDPOINT
-                    + "?scope=openid+profile"
-                    + "&response_type=code"
-                    + "&redirect_uri=https%3A%2F%2Frp.example.com%2Fcallback"
-                    + "&state=" + context.state()
-                    + "&code_challenge_method=S256"
-                    + "&nonce=" + context.nonce()
-                    + "&client_id=client-1"
-                    + "&code_challenge=" + context.pkceChallenge().codeChallenge()
-                    + "&response_mode=" + RESPONSE_MODE_FORM_POST;
+            String expected = ClientFixtures.defaultAuthorizationUrl(context);
 
             String threeArgument = builder.build(configuration, metadata, context);
 

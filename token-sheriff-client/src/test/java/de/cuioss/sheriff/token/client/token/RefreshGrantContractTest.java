@@ -15,7 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.token;
 
-import de.cuioss.sheriff.token.client.ClientFixtures;
+import de.cuioss.sheriff.token.client.flow.ClientFixtures;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;

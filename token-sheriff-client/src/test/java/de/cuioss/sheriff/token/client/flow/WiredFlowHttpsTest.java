@@ -15,9 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
-import de.cuioss.sheriff.token.client.ClientFixtures;
 import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
-import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
@@ -61,13 +59,16 @@ import static org.junit.jupiter.api.Assertions.*;
  * drives the {@code authorization_code} exchange over a TLS-enabled {@link mockwebserver3.MockWebServer}
  * with a client that does <em>not</em> permit cleartext.
  * <p>
- * The client transport composes {@code cui-http}, which builds its own {@link javax.net.ssl.SSLContext}
- * from the JVM default trust store — there is no client-side {@code SSLContext} injection seam. To make
- * the loopback handshake real (rather than disabling verification), this class serves a self-signed
- * certificate it controls (via {@link TestProvidedCertificate}) and, for the positive case, installs a
- * matching client trust store through the {@code javax.net.ssl.trustStore} system properties the
- * {@code cui-http} handler honors. The negative case installs a trust store that trusts an
- * <em>unrelated</em> certificate, so the TLS material is mismatched and the handshake is refused.
+ * A client can be given its own trust material through {@code ClientConfiguration.sslContext}
+ * ({@code CLIENT-15}); {@code BackChannelHttpTlsTrustTest} and {@code DiscoveryAdversarialTest} cover that
+ * setting. This class deliberately sets none: it covers the default, a client without the setting, whose
+ * transport builds its {@link javax.net.ssl.SSLContext} from the trust store of the JVM. That store can be
+ * changed for a test only through the {@code javax.net.ssl.trustStore} system properties, which hold for
+ * the whole JVM, so this is the one class that sets them. To make the loopback handshake real (rather
+ * than disabling verification), it serves a self-signed certificate it controls (via
+ * {@link TestProvidedCertificate}) and, for the positive case, installs a matching trust store through
+ * those properties. The negative case installs a trust store that trusts an <em>unrelated</em>
+ * certificate, so the TLS material is mismatched and the handshake is refused.
  */
 @EnableTestLogger
 @EnableGeneratorController
@@ -77,8 +78,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @Isolated
 class WiredFlowHttpsTest {
 
-    private static final String ISSUER = "https://issuer.example.com";
-    private static final String REDIRECT_URI = "https://rp.example.com/callback";
+    private static final String ISSUER = ClientFixtures.ISSUER;
+    private static final String REDIRECT_URI = ClientFixtures.REDIRECT_URI;
     private static final char[] TRUST_STORE_PASSWORD = "changeit".toCharArray();
 
     /**
@@ -188,13 +189,7 @@ class WiredFlowHttpsTest {
     }
 
     private static ClientConfiguration tlsConfig() {
-        return ClientConfiguration.builder()
-                .issuer(ISSUER)
-                .clientId(Generators.nonBlankStrings().next())
-                .clientSecret(Generators.nonBlankStrings().next())
-                .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
-                .scope("openid")
-                .redirectUri(REDIRECT_URI)
+        return ClientFixtures.confidentialClient()
                 // Deliberately NOT allowInsecureHttp(true): this exercises the real TLS branch.
                 // Loopback is admitted so the TLS handshake, not the egress policy, decides the outcome.
                 .allowLoopbackEgress(true)

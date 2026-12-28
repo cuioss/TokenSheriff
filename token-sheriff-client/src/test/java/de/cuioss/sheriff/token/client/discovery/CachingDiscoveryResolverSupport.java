@@ -87,17 +87,6 @@ final class CachingDiscoveryResolverSupport {
         return new Caller(thread, task);
     }
 
-    /** Waits until the thread parks, which a joined caller does inside its wait for the refresh. */
-    static void awaitParked(Thread thread) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(AWAIT_SECONDS);
-        while (thread.getState() != Thread.State.WAITING) {
-            if (System.nanoTime() > deadline) {
-                fail("the joining caller never waited for the in-flight refresh, state " + thread.getState());
-            }
-            Thread.onSpinWait();
-        }
-    }
-
     /**
      * Waits until the thread parks inside {@code CachingDiscoveryResolver.join}, the wait on the
      * in-flight refresh, and not in any other wait.

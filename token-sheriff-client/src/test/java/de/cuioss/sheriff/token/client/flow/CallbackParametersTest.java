@@ -15,10 +15,13 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -97,6 +100,54 @@ class CallbackParametersTest {
                 () -> assertThrows(IllegalArgumentException.class,
                         () -> CallbackParameters.parse("code=abc&code=def"),
                         "a duplicated code must be rejected"));
+    }
+
+    @Test
+    @DisplayName("Should reject a duplicate whose second name is percent-encoded (RFC 9700 section 4.7.3)")
+    void shouldRejectDuplicateWithEncodedName() {
+        String first = Generators.letterStrings(5, 12).next();
+        String second = Generators.letterStrings(5, 12).next();
+        // 'st%61te' decodes to 'state'. Names are compared after decoding, as a server reads them:
+        // compared raw, the two would pass as different parameters and the second would win.
+        String query = "state=" + first + "&st%61te=" + second;
+
+        assertThrows(IllegalArgumentException.class, () -> CallbackParameters.parse(query),
+                "an encoded spelling of a name already present is the same parameter");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"st%zzte=value", "state=val%zzue", "state=value%", "state=value%4"})
+    @DisplayName("Should refuse a malformed percent escape in a name or a value")
+    void shouldRefuseMalformedPercentEncoding(String query) {
+        assertThrows(IllegalArgumentException.class, () -> CallbackParameters.parse(query),
+                "a callback that cannot be decoded is refused, not read half");
+    }
+
+    @ParameterizedTest(name = "error=[{0}]")
+    @ValueSource(strings = {"", "%20", "+", "%09"})
+    @DisplayName("Should not read a blank 'error' as an authorization error")
+    void shouldNotTreatBlankErrorAsError(String encodedError) {
+        var parsed = CallbackParameters.parse("error=" + encodedError + "&state=" + Generators.letterStrings(5, 12).next());
+
+        // RFC 6749 section 4.1.2.1: 'error' is one of a fixed set of codes. A blank value names none, so
+        // the callback is not an error response; without a code it is refused further on for that.
+        assertFalse(parsed.hasError(), "a blank error value signals no error");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"iss", "iss="})
+    @DisplayName("Should read a valueless 'iss' as an empty string, not as absent")
+    void shouldReadValuelessIssuerAsEmpty(String issuerPair) {
+        String state = Generators.letterStrings(5, 12).next();
+
+        var withEmpty = CallbackParameters.parse("state=" + state + "&" + issuerPair);
+        var without = CallbackParameters.parse("state=" + state);
+
+        // RFC 9207 section 2.4: an 'iss' that is present must equal the issuer, and an empty one never
+        // does, while an absent 'iss' may be accepted. The two must therefore stay apart.
+        assertAll("empty is not absent",
+                () -> assertEquals(Optional.of(""), withEmpty.getIssuer(), "a valueless 'iss' is present and empty"),
+                () -> assertEquals(Optional.empty(), without.getIssuer(), "no 'iss' pair means absent"));
     }
 
     @Test

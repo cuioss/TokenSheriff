@@ -59,15 +59,7 @@ class AuthorizationRequestBuilderParametersTest {
     private final AuthorizationRequestBuilder builder = new AuthorizationRequestBuilder();
 
     private static ClientConfiguration config(String clientId) {
-        return ClientConfiguration.builder()
-                .issuer(ISSUER)
-                .clientId(clientId)
-                .clientSecret(Generators.nonBlankStrings().next())
-                .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
-                .scope("openid")
-                .scope("profile")
-                .redirectUri(REDIRECT_URI)
-                .build();
+        return ClientFixtures.confidentialClient().clientId(clientId).scope("profile").build();
     }
 
     private static ClientConfiguration config() {
@@ -160,18 +152,9 @@ class AuthorizationRequestBuilderParametersTest {
         @DisplayName("Should build the default URL from the defaults with the documented parameter order and encoding")
         void shouldBuildDefaultUrlFromDefaults() {
             var context = FlowContext.create(REDIRECT_URI);
-            String expected = AUTH_ENDPOINT
-                    + "?scope=openid+profile"
-                    + "&response_type=code"
-                    + "&redirect_uri=https%3A%2F%2Frp.example.com%2Fcallback"
-                    + "&state=" + context.state()
-                    + "&code_challenge_method=S256"
-                    + "&nonce=" + context.nonce()
-                    + "&client_id=client-1"
-                    + "&code_challenge=" + context.pkceChallenge().codeChallenge()
-                    + "&response_mode=form_post";
+            String expected = ClientFixtures.defaultAuthorizationUrl(context);
 
-            assertEquals(expected, builder.build(config("client-1"), metadata(), context),
+            assertEquals(expected, builder.build(config(ClientFixtures.GOLDEN_CLIENT_ID), metadata(), context),
                     "the default request carries the documented parameter order and encoding");
         }
 
@@ -192,7 +175,7 @@ class AuthorizationRequestBuilderParametersTest {
                     + "&code_challenge=" + context.pkceChallenge().codeChallenge()
                     + "&response_mode=form_post";
 
-            assertEquals(expected, builder.build(config("client-1"), metadata(), context),
+            assertEquals(expected, builder.build(config(ClientFixtures.GOLDEN_CLIENT_ID), metadata(), context),
                     "max_age leads and acr_values follows scope, in the documented order");
         }
     }

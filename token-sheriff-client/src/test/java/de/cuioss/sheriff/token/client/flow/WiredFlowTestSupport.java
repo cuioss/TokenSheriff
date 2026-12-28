@@ -15,19 +15,15 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
-import de.cuioss.sheriff.token.client.ClientFixtures;
 import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
-import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.dpop.DpopProofGenerator;
-import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
 import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
-import de.cuioss.test.generator.Generators;
 import de.cuioss.test.mockwebserver.URIBuilder;
 import de.cuioss.test.mockwebserver.dispatcher.HttpMethodMapper;
 import de.cuioss.test.mockwebserver.dispatcher.ModuleDispatcherElement;
@@ -74,10 +70,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 abstract class WiredFlowTestSupport {
 
     /** The issuer the assembled configuration and provider metadata are bound to. */
-    protected static final String ISSUER = "https://issuer.example.com";
+    protected static final String ISSUER = ClientFixtures.ISSUER;
 
     /** The single, exact redirect URI the interactive flow is registered with. */
-    protected static final String REDIRECT_URI = "https://rp.example.com/callback";
+    protected static final String REDIRECT_URI = ClientFixtures.REDIRECT_URI;
 
     /** Cached 2048-bit RSA key pair, generated once for the whole test suite (DPoP proof material). */
     private static final KeyPair RSA_KEY_PAIR;
@@ -126,13 +122,7 @@ abstract class WiredFlowTestSupport {
      *         issuer, cleartext-permitted and loopback-egress-permitted for the mock server
      */
     protected static ClientConfiguration config() {
-        return ClientConfiguration.builder()
-                .issuer(ISSUER)
-                .clientId(Generators.nonBlankStrings().next())
-                .clientSecret(Generators.nonBlankStrings().next())
-                .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
-                .scope("openid")
-                .redirectUri(REDIRECT_URI)
+        return ClientFixtures.confidentialClient()
                 .allowInsecureHttp(true)
                 .allowLoopbackEgress(true)
                 .build();
@@ -161,42 +151,11 @@ abstract class WiredFlowTestSupport {
     }
 
     /**
-     * Assembles a DPoP-constrained {@code authorization_code} flow, so a wired test can prove the code
-     * redemption attaches a DPoP proof (mirrors the sender-constrained assembly a caller performs when
-     * the client is configured for DPoP-bound tokens).
-     *
-     * @param config the client configuration
-     * @return the wired, DPoP-constrained authorization-code flow
-     */
-    protected AuthorizationCodeFlow dpopAuthorizationCodeFlow(ClientConfiguration config) {
-        SenderConstraint constraint = SenderConstraint.dpop(dpopProofGenerator());
-        return new AuthorizationCodeFlow(config, new TokenEndpointClient(config), accessBridge, idBridge,
-                new IssValidator(), constraint);
-    }
-
-    /**
      * @return a DPoP proof generator over the suite-wide cached RSA key pair; its {@code jkt()} is the
      *         thumbprint a conformant DPoP token response binds the access token to
      */
     protected static DpopProofGenerator dpopProofGenerator() {
         return new DpopProofGenerator(RSA_KEY_PAIR, "RS256");
-    }
-
-    /**
-     * Assembles the {@code refresh_token} flow exactly as the CDI producer does.
-     *
-     * @param config the client configuration
-     * @return the wired refresh flow
-     */
-    protected RefreshFlow refreshFlow(ClientConfiguration config) {
-        return new RefreshFlow(config, new TokenEndpointClient(config), accessBridge, clientAuth(config));
-    }
-
-    /**
-     * @return a step-up handler with its default authorization-request builder
-     */
-    protected StepUpHandler stepUpHandler() {
-        return new StepUpHandler();
     }
 
     /**
