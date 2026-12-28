@@ -168,7 +168,7 @@ class ProviderAnswerNestingTest {
     @ParameterizedTest(name = "a limit of {0} characters")
     @ValueSource(ints = {8, 57, 64, 100, 128, 32_768})
     @DisplayName("Should read every string up to the limit, whatever its last character")
-    void shouldReadAStringUpToTheLimit(int limit) throws IOException {
+    void shouldReadAStringUpToTheLimit(int limit) throws Exception {
         ProviderAnswerLimits limits = ProviderAnswerLimits.of(builder("https://provider.example.com")
                 .backChannelStringMaxLength(limit).build());
         // A letter, an escape, a two-byte character and a four-byte one, which is two characters.
