@@ -139,7 +139,8 @@ class ProviderAnswerHandlingTest {
     @DisplayName("Should not quote a token answer it cannot read")
     void shouldNotQuoteTheTokenAnswer(URIBuilder uriBuilder) {
         String marker = marker();
-        moduleDispatcher.answer(200, brokenBody("access_token", marker));
+        // The member walk of the client passes this body; the parser refuses the string where a number is due.
+        moduleDispatcher.answer(200, "{\"expires_in\":\"" + marker + "\",\"access_token\":\"a\"}");
         var client = new TokenEndpointClient(config(uriBuilder));
         String endpoint = endpoint(uriBuilder, "token");
         Map<String, String> form = Map.of("grant_type", "refresh_token");
@@ -153,7 +154,8 @@ class ProviderAnswerHandlingTest {
     @DisplayName("Should not quote the error answer of the token endpoint it cannot read")
     void shouldNotQuoteTheTokenErrorAnswer(URIBuilder uriBuilder) {
         String marker = marker();
-        moduleDispatcher.answer(400, brokenBody("error", marker));
+        // The member walk of the client passes this body; the parser refuses the number where a string is due.
+        moduleDispatcher.answer(400, "{\"error\":5,\"" + marker + "\":1}");
         var client = new TokenEndpointClient(config(uriBuilder));
         String endpoint = endpoint(uriBuilder, "token");
         Map<String, String> form = Map.of("grant_type", "refresh_token");
@@ -338,8 +340,7 @@ class ProviderAnswerHandlingTest {
 
         @Override
         public Optional<MockResponse> handlePost(RecordedRequest request) {
-            requests.incrementAndGet();
-            return Optional.of(answer);
+            return handleGet(request);
         }
     }
 }

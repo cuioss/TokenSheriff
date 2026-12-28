@@ -74,14 +74,16 @@ class ClientConfigurationUrlAndSecretTest {
     @ParameterizedTest(name = "[{0}]")
     @ValueSource(strings = {" ", "/callback", "rp.example.com/callback", "https://rp.example.com/callback#state",
             "javascript:alert(1)", "https://rp.example.com/call\nback", "https://rp.example.com/call\u0000back",
-            "https:///callback", "http://rp.example.com/callback"})
+            "https:///callback", "http://rp.example.com/callback", "https://user:pw@rp.example.com/callback"})
     @DisplayName("Should refuse a redirect URI that is no absolute https URL without fragment (RFC 6749 section 3.1.2)")
     void shouldRefuseUnusableRedirectUri(String redirectUri) {
         var builder = builder().redirectUri(redirectUri);
 
         var thrown = assertThrows(IllegalArgumentException.class, builder::build);
 
-        assertTrue(thrown.getMessage().startsWith("redirectUri must "), thrown.getMessage());
+        assertAll("the refusal names the field and not the value",
+                () -> assertTrue(thrown.getMessage().startsWith("redirectUri must "), thrown.getMessage()),
+                () -> assertFalse(thrown.getMessage().contains("rp.example.com"), thrown.getMessage()));
     }
 
     @Test

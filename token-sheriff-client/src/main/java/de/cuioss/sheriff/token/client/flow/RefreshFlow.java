@@ -250,9 +250,9 @@ public class RefreshFlow {
      * @throws ClientProtocolException if the granted scope is broader than {@code scopes} and
      *         {@code ClientConfiguration.strictScopeReconciliation} is enabled — thrown as the
      *         {@link RedeemedScopeRefusalException} subtype
-     * @since 1.0
      * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
      *         built without one, since discovery refuses such a document; raised before any request
+     * @since 1.0
      */
     public RotationResult refresh(ProviderMetadata metadata, String refreshToken, List<String> scopes) {
         return redeem(metadata, refreshToken, perCallScopes(scopes), configuration.getResources());
@@ -294,9 +294,9 @@ public class RefreshFlow {
      * @throws ClientProtocolException if the granted scope is broader than {@code scopes} and
      *         {@code ClientConfiguration.strictScopeReconciliation} is enabled — thrown as the
      *         {@link RedeemedScopeRefusalException} subtype
-     * @since 1.0
      * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
      *         built without one, since discovery refuses such a document; raised before any request
+     * @since 1.0
      */
     public RotationResult refresh(ProviderMetadata metadata, String refreshToken, List<String> scopes,
             List<String> resources) {
@@ -335,9 +335,9 @@ public class RefreshFlow {
      * @throws de.cuioss.sheriff.token.validation.exception.TokenValidationException if the returned
      *         token fails validation
      * @throws ClientProtocolException as for {@link #refresh(ProviderMetadata, String)}
-     * @since 1.0
      * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
      *         built without one, since discovery refuses such a document; raised before any request
+     * @since 1.0
      */
     public RotationResult refreshForResources(ProviderMetadata metadata, String refreshToken,
             List<String> resources) {

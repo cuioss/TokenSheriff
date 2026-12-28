@@ -89,6 +89,20 @@ public final class FlowContext {
         this.consumed = new AtomicBoolean(false);
     }
 
+    /** The copy of {@code origin} with other resources; it keeps the provider and shares the single use. */
+    private FlowContext(FlowContext origin, List<String> resources) {
+        this.state = origin.state;
+        this.nonce = origin.nonce;
+        this.redirectUri = origin.redirectUri;
+        this.pkceChallenge = origin.pkceChallenge;
+        this.acrValues = origin.acrValues;
+        this.maxAge = origin.maxAge;
+        this.resources = resources;
+        this.issuer = origin.issuer;
+        this.issuerRequired = origin.issuerRequired;
+        this.consumed = origin.consumed;
+    }
+
     /** The view of {@code origin} that names a provider; both share the single use. */
     private FlowContext(FlowContext origin, String issuer, boolean issuerRequired) {
         this.state = origin.state;
@@ -156,8 +170,7 @@ public final class FlowContext {
      */
     FlowContext withResources(List<String> effectiveResources) {
         Objects.requireNonNull(effectiveResources, "effectiveResources must not be null");
-        return new FlowContext(state, nonce, redirectUri, pkceChallenge, acrValues, maxAge,
-                List.copyOf(effectiveResources));
+        return new FlowContext(this, List.copyOf(effectiveResources));
     }
 
     /**

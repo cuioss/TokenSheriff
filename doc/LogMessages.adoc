@@ -218,7 +218,7 @@ The runtime emits the client INFO identifiers without leading zeros, in the form
 |TokenSheriffClient-4 |DISCOVERY |Discovery cache for issuer '%s' recovered: the provider metadata was refreshed successfully after a failed refresh |Logged by the opt-in `CachingDiscoveryResolver` on the first successful refresh after one or more failed refresh attempts, ending a failure episode; logged once per episode. The cache logs no INFO record of its own for an ordinary successful refresh, but every refresh runs through the delegate `DiscoveryResolver`, so its INFO line TokenSheriffClient-1 appears once per successful refresh, this one included
 |===
 
-=== Client WARN Level (100-120)
+=== Client WARN Level (100-125)
 
 [cols="1,1,2,2", options="header"]
 |===

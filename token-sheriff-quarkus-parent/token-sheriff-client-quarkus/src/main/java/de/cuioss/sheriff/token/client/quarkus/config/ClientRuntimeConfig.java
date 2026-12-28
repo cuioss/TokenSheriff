@@ -157,6 +157,16 @@ public final class ClientRuntimeConfig {
     public static final String STRICT_SCOPE_RECONCILIATION = PREFIX + ".strict-scope-reconciliation";
 
     /**
+     * Whether an authorization response without the RFC 9207 {@code iss} parameter is refused, also when
+     * the provider's metadata does not announce it ({@code CLIENT-40}). Property:
+     * {@code sheriff.client.require-issuer-in-callback}. Defaults to {@code false}.
+     * <p>
+     * An application that offers several providers, all of which send {@code iss}, sets it for each.
+     * Against a provider that does not send {@code iss} it refuses every login.
+     */
+    public static final String REQUIRE_ISSUER_IN_CALLBACK = PREFIX + ".require-issuer-in-callback";
+
+    /**
      * The origin ({@code scheme://host[:port]}) under which this client reaches the authorization server
      * on the back channel, for split-horizon deployments where the issuer is a public URL the
      * application cannot reach. Property: {@code sheriff.client.back-channel-origin}. Optional; absent

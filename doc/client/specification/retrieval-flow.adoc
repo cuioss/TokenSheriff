@@ -529,7 +529,8 @@ Every answer is read under three limits (xref:../requirements.adoc#CLIENT-41[CLI
 |===
 
 The body limit applies while the answer is read, so a larger answer is not buffered. The nesting is counted
-before the parser runs. A refusal names the limit and its setting. A token answer above a limit was redeemed
+before the parser runs; a text with a quote where no string can start is refused with it, because the
+parser would descend into brackets a count that skipped a string there would miss. A refusal names the limit and its setting. A token answer above a limit was redeemed
 all the same and is reported as `RedeemedResponseException`.
 
 An answer the engine cannot read is reported with a fixed text, "not valid JSON, or it holds a string

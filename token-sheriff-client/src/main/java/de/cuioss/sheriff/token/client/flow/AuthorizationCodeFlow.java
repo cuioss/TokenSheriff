@@ -482,10 +482,8 @@ public class AuthorizationCodeFlow {
      *         request, and without using up the context), if the callback is
      *         invalid (checked in this order: missing or mismatched {@code state}, an RFC 9207
      *         {@code iss} that detects a mix-up or is absent although required, an error response,
-     *         a missing code), or the ID token's {@code nonce} or
-     *         {@code at_hash} does not bind this flow
-     * @throws de.cuioss.sheriff.token.commons.error.ClientProtocolException also if the token response
-     *         carries no ID token
+     *         a missing code), if the token response carries no ID token, or the ID token's
+     *         {@code nonce} or {@code at_hash} does not bind this flow
      * @throws IllegalStateException if the provider metadata carries no token endpoint: a document the
      *         caller built without one, since discovery refuses such a document; raised after the
      *         callback checks, which have used up the context by then, and before any request

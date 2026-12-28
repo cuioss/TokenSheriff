@@ -180,7 +180,7 @@ wildcard, prefix or substring matching. The engine sends a single, exact, pre-re
 
 *The configured value is usable.* A `ClientConfiguration` whose redirect URI is set MUST be refused
 when it is built (`IllegalArgumentException`) unless the value is an absolute URL with a host,
-without a fragment (RFC 6749 §3.1.2) and without a control character, with the scheme `https`, or
+without a fragment (RFC 6749 §3.1.2), without user information and without a control character, with the scheme `https`, or
 `http` when `allowInsecureHttp` is set. The message does not repeat the value. A configuration
 without a redirect URI stays valid for a client that runs no interactive flow.
 
@@ -1402,7 +1402,8 @@ the failure latch.
 
 `ClientConfiguration` MUST offer the setting `requireIssuerInCallback`, off by default. When it is on, an
 authorization response without the RFC 9207 `iss` parameter MUST be refused (xref:#CLIENT-8[]), also when
-the provider metadata does not announce `authorization_response_iss_parameter_supported`.
+the provider metadata does not announce `authorization_response_iss_parameter_supported`. The Quarkus
+extension maps it from `sheriff.client.require-issuer-in-callback`.
 
 Without the setting, whether an absent `iss` is refused follows from the metadata of the provider the
 engine asks, which in a mix-up attack is the hostile one. An application that offers several providers, all
@@ -1429,7 +1430,10 @@ nest.
 * The nesting depth MUST be checked before the parser runs, against the depth limit of the parser
   configuration, for the token, pushed authorization, userinfo and discovery answers, for an error body, and
   for the payload of a JWT access token whose `cnf` claim is read. The refusal MUST be a
-  `TransportException`, so a discovery cache keeps its last good document.
+  `TransportException`, so a discovery cache keeps its last good document. The check MUST count every
+  level the parser descends into: a string starts only after `{`, `[`, `,` or `:`, and a text with a
+  quote anywhere else MUST be refused the same way, since the parser does not read that quote as the
+  start of a string.
 * A refusal of an answer the engine cannot read MUST NOT quote the answer: its message is a fixed text, no
   parser exception is attached to it, and no log record holds the parser's message.
 

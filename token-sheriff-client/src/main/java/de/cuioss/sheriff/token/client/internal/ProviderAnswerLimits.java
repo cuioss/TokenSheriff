@@ -94,32 +94,38 @@ public final class ProviderAnswerLimits {
 
     /** @return the fixed text for an answer {@link #nestsTooDeep(byte[])} refused */
     public String tooDeep() {
-        return "nests objects and arrays deeper than " + parserConfig.getMaxNestingDepth() + " levels";
+        return "nests objects and arrays deeper than " + parserConfig.getMaxNestingDepth()
+                + " levels, or holds a quote where no string can start";
     }
 
     /**
-     * Whether the objects and arrays of a JSON text nest deeper than the limit. The scan reads every byte
-     * once, keeps no state but the depth, and skips the content of strings, so a bracket inside a string
-     * does not count. It does not validate the text: that is left to the parser.
+     * Whether a JSON text is unsafe to hand to the parser: its objects and arrays nest deeper than the
+     * limit, or it holds a quote where no string can start. The parser descends once per level, so a text
+     * nested deep enough ends in a {@link StackOverflowError} instead of a refusal.
+     * <p>
+     * The scan reads every byte once, keeps no state but the depth, and skips the content of strings, so
+     * a bracket inside a string does not count. A string starts only where JSON allows one: after
+     * <code>{</code>, <code>[</code>, {@code ,} or {@code :} and the whitespace of RFC 8259 section 2.
+     * A quote anywhere else is refused. The parser does not read it as the start of a string, so a scan
+     * that did would stop counting the brackets the parser still descends into. The scan validates nothing
+     * else: that is left to the parser.
      *
      * @param json the JSON text as UTF-8 bytes
-     * @return {@code true} when the text opens more objects and arrays inside each other than the limit
+     * @return {@code true} when the text must not reach the parser
      */
     public boolean nestsTooDeep(byte[] json) {
         int limit = parserConfig.getMaxNestingDepth();
         int depth = 0;
-        boolean inString = false;
+        // What a text starts with is a value, as after a colon.
+        byte previous = ':';
         int index = 0;
         while (index < json.length) {
             byte current = json[index];
-            if (inString) {
-                if (current == '\\') {
-                    index++;
-                } else if (current == '"') {
-                    inString = false;
+            if (current == '"') {
+                if (!opensString(previous)) {
+                    return true;
                 }
-            } else if (current == '"') {
-                inString = true;
+                index = endOfString(json, index + 1);
             } else if (current == '{' || current == '[') {
                 depth++;
                 if (depth > limit) {
@@ -128,8 +134,28 @@ public final class ProviderAnswerLimits {
             } else if ((current == '}' || current == ']') && depth > 0) {
                 depth--;
             }
+            if (!isWhitespace(current)) {
+                previous = current;
+            }
             index++;
         }
         return false;
+    }
+
+    private static boolean opensString(byte previous) {
+        return previous == '{' || previous == '[' || previous == ',' || previous == ':';
+    }
+
+    private static boolean isWhitespace(byte value) {
+        return value == ' ' || value == '\t' || value == '\n' || value == '\r';
+    }
+
+    /** @return the index of the quote that ends the string whose content starts at {@code from}, or the length */
+    private static int endOfString(byte[] json, int from) {
+        int index = from;
+        while (index < json.length && json[index] != '"') {
+            index += json[index] == '\\' ? 2 : 1;
+        }
+        return Math.min(index, json.length);
     }
 }

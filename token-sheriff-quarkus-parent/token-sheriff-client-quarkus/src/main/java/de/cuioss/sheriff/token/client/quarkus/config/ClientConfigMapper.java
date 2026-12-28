@@ -111,6 +111,9 @@ public final class ClientConfigMapper {
                 .strictScopeReconciliation(
                         config.getOptionalValue(ClientRuntimeConfig.STRICT_SCOPE_RECONCILIATION, Boolean.class)
                                 .orElse(Boolean.FALSE))
+                .requireIssuerInCallback(
+                        config.getOptionalValue(ClientRuntimeConfig.REQUIRE_ISSUER_IN_CALLBACK, Boolean.class)
+                                .orElse(Boolean.FALSE))
                 // Secure-by-default: absent means the host-address egress policy keeps refusing loopback.
                 .allowLoopbackEgress(config.getOptionalValue(ClientRuntimeConfig.ALLOW_LOOPBACK_EGRESS, Boolean.class)
                         .orElse(Boolean.FALSE));

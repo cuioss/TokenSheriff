@@ -259,6 +259,13 @@ class ProviderBindingTest {
         assertThrows(ClientProtocolException.class, () -> flow.exchange(foreign, context, callback, clientAuth));
 
         assertEquals(0, server.getRequestCount(), "code, verifier and credential stay with the client");
+
+        // The refusal came before the callback was looked at, so the login can still be completed.
+        moduleDispatcher.respondWith(TokenDispatcher.tokenResponse(accessToken(ISSUER_A).getRawToken(),
+                null, idToken(ISSUER_A, context.nonce()).getRawToken(), 300));
+        var completed = flow.exchange(metadata(ISSUER_A, uriBuilder), context, callback, clientAuth);
+
+        assertEquals(ISSUER_A, completed.accessToken().getIssuer(), "the context was not used up");
     }
 
     @Test

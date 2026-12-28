@@ -103,7 +103,7 @@ class RefusalRecordsTest {
     }
 
     @Test
-    @DisplayName("Should record a wrong 'state' once a minute and at DEBUG in between, without the value")
+    @DisplayName("Should record a wrong 'state' once a minute and at DEBUG in between")
     void shouldRecordTheWrongStateOnceAMinute() {
         presentWrongState();
         presentWrongState();

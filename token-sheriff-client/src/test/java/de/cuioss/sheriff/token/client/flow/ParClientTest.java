@@ -244,10 +244,8 @@ class ParClientTest {
 
     @Test
     @DisplayName("Should report a malformed body with a fixed text and quote no part of it (M8)")
-    void shouldSanitizeParseErrorFragment(URIBuilder uriBuilder) {
-        // The PAR response body is AS-controlled; a malformed value with an embedded CR/LF must not
-        // forge a log line — the parse-error fragment must be routed through LogSanitizer before it is
-        // exposed on the exception message or the log appender.
+    void shouldNotQuoteAMalformedBody(URIBuilder uriBuilder) {
+        // The PAR response body is AS-controlled: no part of it reaches the message or the log.
         moduleDispatcher.returnMalformedJson("{\"request_uri\":\"urn:x\",\"expires_in\":9\r\nINJECTED9}");
         var auth = new ClientSecretBasicAuth(Generators.nonBlankStrings().next(), Generators.nonBlankStrings().next());
         var endpoint = parEndpoint(uriBuilder);

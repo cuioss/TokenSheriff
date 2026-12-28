@@ -161,9 +161,11 @@ public class ClientConfiguration {
      * prefix or pattern.
      * <p>
      * A value that is given must be an absolute URL with a host, without a fragment (RFC 6749 section
-     * 3.1.2) and without a control character, and {@code https} unless {@link #allowInsecureHttp} is
-     * set. A refusal is an {@link IllegalArgumentException} whose message starts with
-     * {@code redirectUri} and does not repeat the value.
+     * 3.1.2), without user information and without a control character, and {@code https} unless
+     * {@link #allowInsecureHttp} is set, which allows {@code http} to any host. A refusal is an
+     * {@link IllegalArgumentException} whose message starts with {@code redirectUri} and does not
+     * repeat the value. The host is read as {@link java.net.URI} reads it, so a host name with an
+     * underscore counts as no host; the same holds for the {@link #issuer}.
      */
     @Nullable
     String redirectUri;
@@ -453,7 +455,11 @@ public class ClientConfiguration {
      * All-args constructor invoked by the Lombok-generated builder. It validates the configuration at
      * construction so a malformed client can never be built and later fail obscurely on the wire:
      * {@code issuer} and {@code clientId} must be non-blank, {@code issuer} must be a well-formed
-     * absolute {@code http}/{@code https} URL with a host, every {@code scope} must be a single
+     * absolute {@code http}/{@code https} URL with a host and without a query, a fragment or user
+     * information, a shared-secret {@code authMethod} must come with a {@code clientSecret}, a
+     * {@code redirectUri} that is given must be an absolute {@code https} URL with a host and without
+     * a fragment, user information or a control character ({@code http} only with
+     * {@link #allowInsecureHttp}), the size limits must be positive, every {@code scope} must be a single
      * RFC 6749 §3.3 scope-token (see {@link #validateScopes(List)}; a {@code null} scope would otherwise
      * serialise as the literal {@code "null"} in the {@code scope} request parameter), every
      * {@code resources} entry must be an RFC 8707 resource indicator accepted by
@@ -628,8 +634,8 @@ public class ClientConfiguration {
 
     /**
      * Checks a redirect URI that is given: an absolute URL with a host, without a fragment (RFC 6749
-     * section 3.1.2) and without a control character, and {@code https} unless
-     * {@code allowInsecureHttp} is set. No message repeats the value.
+     * section 3.1.2), without user information and without a control character, and {@code https}
+     * unless {@code allowInsecureHttp} is set. No message repeats the value.
      *
      * @return the value unchanged, or {@code null} when none is configured
      */
@@ -655,6 +661,10 @@ public class ClientConfiguration {
         }
         if (uri.getRawFragment() != null) {
             throw new IllegalArgumentException("redirectUri must not hold a fragment (RFC 6749 section 3.1.2)");
+        }
+        // A password here would go to the provider, into the browser history and into toString().
+        if (uri.getRawUserInfo() != null) {
+            throw new IllegalArgumentException("redirectUri must not hold user information");
         }
         return redirectUri;
     }

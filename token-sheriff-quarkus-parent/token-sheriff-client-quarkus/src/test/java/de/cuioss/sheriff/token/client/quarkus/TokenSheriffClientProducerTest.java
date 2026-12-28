@@ -169,6 +169,22 @@ class TokenSheriffClientProducerTest {
                     "sheriff.client.strict-scope-reconciliation=true must reach the engine configuration");
         }
 
+        @Test
+        @DisplayName("Should map the refusal of a callback without iss, and leave it off by default (CLIENT-40)")
+        void shouldMapRequireIssuerInCallback() {
+            Map<String, String> properties = minimalClientProperties();
+            properties.put(ClientRuntimeConfig.REQUIRE_ISSUER_IN_CALLBACK, "true");
+
+            ClientConfiguration required =
+                    new TokenSheriffClientProducer(configOf(properties)).clientConfiguration();
+            ClientConfiguration defaulted =
+                    new TokenSheriffClientProducer(configOf(minimalClientProperties())).clientConfiguration();
+
+            assertAll("sheriff.client.require-issuer-in-callback",
+                    () -> assertTrue(required.isRequireIssuerInCallback(), "true reaches the engine configuration"),
+                    () -> assertFalse(defaulted.isRequireIssuerInCallback(), "absent leaves the default"));
+        }
+
         // Hostname verification is a matched pair for the same reason, with one addition: its secure
         // default is TRUE, inverted relative to every neighbouring boolean on this surface
         // (allow-insecure-http, strict-scope-reconciliation) whose secure default is FALSE. A mapper
