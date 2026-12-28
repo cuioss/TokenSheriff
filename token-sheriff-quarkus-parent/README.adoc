@@ -264,8 +264,8 @@ public class InstanceEndpoint {
 
 Four rules apply to this injection:
 
-* Call `get()` once per request and keep the result in a local variable. Each call validates the request again, and with DPoP a second validation of the same proof is refused as a replay. For the same reason, do not combine it with `@BearerAuth`, neither on the method nor on its class: a `@BearerAuth` on the class covers every method in it.
-* When you change a method from `@BearerAuth` to this injection, repeat all its requirements in `@BearerToken`, including those of a `@BearerAuth` on the class. If other methods still need the annotation on the class, move the changed method to a class of its own.
+* A request is validated once. Every `get()` of a request, the interceptor of `@BearerAuth` and an injected `JsonWebToken` or `Principal` share the outcome, and each applies its own scopes, roles and groups to it. A DPoP proof is therefore checked once per request, and the same proof in a second request is refused as a replay.
+* A `@BearerAuth` on the method or on its class stays in force beside this injection: the requirements of `@BearerToken` are added to it, they do not replace it.
 * Do not inject `BearerTokenResult` itself, and do not keep a result in a field. A resource class without a scope annotation is a singleton, so it would keep the result of its first caller for every later caller, also for one without a token. The build fails for such an injection unless the bean is `@RequestScoped`.
 * `@BearerToken` has no effect on a parameter of a resource method, because CDI does not inject such a parameter.
 

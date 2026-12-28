@@ -965,6 +965,30 @@ public final class JwtPropertyKeys {
     }
 
     /**
+     * DPoP settings of the application, as opposed to those of an issuer.
+     * <p>
+     * All properties are prefixed with "sheriff.token.dpop".
+     * </p>
+     *
+     * @since 1.0
+     */
+    @UtilityClass
+    public static final class DPOP {
+        private static final String BASE = PREFIX + ".dpop";
+
+        /**
+         * The origin under which clients reach the application, as {@code scheme://host[:port]}.
+         * Property: "sheriff.token.dpop.public-origin"
+         * <p>
+         * When set, the {@code htu} claim of a DPoP proof is compared with this origin followed by
+         * the path of the request, so the host name a client sends plays no part. Without it, the
+         * {@code htu} claim is compared with the address the server derives from the request.
+         * </p>
+         */
+        public static final String PUBLIC_ORIGIN = BASE + ".public-origin";
+    }
+
+    /**
      * Global Keycloak mapper configuration properties.
      * <p>
      * These properties control the activation of built-in Keycloak claim mappers

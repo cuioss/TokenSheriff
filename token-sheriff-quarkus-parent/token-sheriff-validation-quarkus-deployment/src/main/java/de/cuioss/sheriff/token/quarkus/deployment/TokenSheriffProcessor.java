@@ -33,6 +33,7 @@ import de.cuioss.sheriff.token.quarkus.mapper.keycloak.KeycloakRolesMapperBean;
 import de.cuioss.sheriff.token.quarkus.metrics.JwtMetricsCollector;
 import de.cuioss.sheriff.token.quarkus.observability.ObservedValidatorResolver;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenProducer;
+import de.cuioss.sheriff.token.quarkus.producer.BearerTokenRequestState;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenResponseFactory;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenResult;
 import de.cuioss.sheriff.token.quarkus.producer.JsonWebTokenAdapter;
@@ -302,6 +303,8 @@ public class TokenSheriffProcessor {
                         // injects it, so it relies on the unremovable flag below to survive bean removal.
                         TokenValidatorStartupInitializer.class,
                         BearerTokenProducer.class,
+                        // Keeps the outcome of the one token validation of a request
+                        BearerTokenRequestState.class,
                         VertxServletObjectsResolver.class,
                         // Observation target resolution for the metrics, health and DevUI beans
                         ObservedValidatorResolver.class,
@@ -510,7 +513,7 @@ public class TokenSheriffProcessor {
         return "BearerTokenResult is injected directly into " + injectionPoint.getTargetInfo() + ", which belongs to a @"
                 + holder.getScope().getDotName().withoutPackagePrefix() + " bean. That bean would keep the result of its"
                 + " first caller for every later caller, also for one without a token. Inject"
-                + " Provider<BearerTokenResult> and call get() once per request, or declare the bean @RequestScoped.";
+                + " Provider<BearerTokenResult> and call get() in each request, or declare the bean @RequestScoped.";
     }
 
     private static void refuseDeployment(Collection<String> violations,

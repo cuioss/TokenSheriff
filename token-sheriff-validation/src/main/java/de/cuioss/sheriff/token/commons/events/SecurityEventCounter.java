@@ -98,6 +98,7 @@ public class SecurityEventCounter {
         DPOP_CNF_MISSING(EventCategory.SEMANTIC_ISSUES),
         DPOP_HTU_MISMATCH(EventCategory.SEMANTIC_ISSUES),
         DPOP_HTM_MISMATCH(EventCategory.SEMANTIC_ISSUES),
+        DPOP_SCHEME_MISMATCH(EventCategory.SEMANTIC_ISSUES),
 
         // Custom validation rule issues
         CUSTOM_RULE_REJECTED(EventCategory.SEMANTIC_ISSUES),

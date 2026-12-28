@@ -115,15 +115,14 @@ import java.lang.annotation.Target;
  * and it does not see what a {@code @Vetoed} class is used for.
  *
  * <h2>Accessing Validated Token:</h2>
- * The interceptor does not hand its result to the method. A method that needs the token content uses
- * {@link BearerToken} instead of this annotation, see <em>Comparison with Producer Pattern</em>. Use one of the two
- * for a method, not both: each validates the request, and with DPoP the second validation of the same proof is
- * refused as a replay.
+ * The method reads the token of the caller from an injected {@code JsonWebToken} or {@code Principal}, or from a
+ * {@code Provider<BearerTokenResult>} with {@link BearerToken}. A request is validated once: the interceptor and
+ * these injections share the outcome, also for a DPoP-bound token, whose proof is checked once per request. A
+ * bean method with this annotation may call another one.
  * <p>
  * An annotation on the class covers every method of the bean that is neither private nor static (see <em>Where
- * the Annotation Is Enforced</em>), also one that uses {@link BearerToken}. To change a single
- * method, move it to a class without this annotation and repeat all its requirements in {@link BearerToken},
- * including those of the class. The other methods keep the protection of the class.
+ * the Annotation Is Enforced</em>). A {@link BearerToken} injection adds its own requirements to those of the
+ * annotation; it does not replace them.
  *
  * <h2>Error Handling:</h2>
  * A failed validation throws a {@link jakarta.ws.rs.WebApplicationException} that carries the error response of

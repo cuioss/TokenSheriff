@@ -64,6 +64,7 @@ public final class ConfigurationGuard {
             JwtPropertyKeys.PARSER.MAX_STRING_LENGTH,
             JwtPropertyKeys.TOKEN.HEADER,
             JwtPropertyKeys.TOKEN.COOKIE_NAME,
+            JwtPropertyKeys.DPOP.PUBLIC_ORIGIN,
             JwtPropertyKeys.KEYCLOAK.DEFAULT_ROLES_MAPPER_ENABLED,
             JwtPropertyKeys.KEYCLOAK.DEFAULT_GROUPS_MAPPER_ENABLED,
             JwtPropertyKeys.HEALTH.JWKS.CACHE_SECONDS,

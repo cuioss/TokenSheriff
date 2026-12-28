@@ -462,6 +462,13 @@ The library must support optional per-issuer validation of DPoP (Demonstrating P
 * When `dpop.required=false` (default), tokens without a `cnf.jkt` claim pass normally (bearer mode)
 * DPoP validation includes: JWT format and signature verification, JWK Thumbprint (https://datatracker.ietf.org/doc/html/rfc7638[RFC 7638]) binding against `cnf.jkt`, access token hash (`ath`) verification, `iat` freshness check, and `jti` replay prevention
 * Only asymmetric algorithms are permitted in DPoP proofs (HMAC and "none" are rejected)
+* The authorization scheme is judged when the `Authorization` header of the request carries the token under validation (https://datatracker.ietf.org/doc/html/rfc9449#section-7.1[RFC 9449 §7.1] and https://datatracker.ietf.org/doc/html/rfc9449#section-7.2[§7.2]):
+** the `DPoP` scheme needs a token with a `cnf.jkt` claim, a proof, and an issuer with `dpop.enabled=true`; for an issuer without DPoP it is refused, because nobody would check the proof
+** for an issuer with `dpop.enabled=true`, a token with a `cnf.jkt` claim sent with the `Bearer` scheme is refused
+** a token without a `cnf.jkt` claim is accepted with the `Bearer` scheme as before, unless `dpop.required=true`
+** a token read from another place, such as a cookie, has no scheme and is not judged by one
+* A refusal for the scheme counts the security event `DPOP_SCHEME_MISMATCH` and is made before the proof is read, so it stores no `jti`
+* The Quarkus extension reads both schemes, validates a request once, so one request stores one `jti`, and adds `WWW-Authenticate: DPoP` with the accepted algorithms (`algs`) to a 401 answer when an issuer has DPoP enabled
 
 _See specification: xref:architecture.adoc#token-validation-pipeline[Token Validation Pipeline]_
 
@@ -706,7 +713,9 @@ Key requirements:
 * The value is scanned once; no token size limit is imposed, since token size limits stay with xref:#VALIDATION-8.1[VALIDATION-8.1]
 * A result never prints the token or a refused value
 
-The Quarkus producer answers `MALFORMED` with `INVALID_REQUEST` (HTTP 400) without consulting the cookie fallback.
+`BearerCredentials.extractBearerOrDpop` reads the `DPoP` scheme of https://datatracker.ietf.org/doc/html/rfc9449#section-7.1[RFC 9449 §7.1] by the same rules and reports which of the two schemes the value names. `extract` reads `Bearer` alone; a `DPoP` value is `ABSENT` for it.
+
+The Quarkus producer reads both schemes and answers `MALFORMED` with `INVALID_REQUEST` (HTTP 400) without consulting the cookie fallback.
 
 _See specification: xref:../adr/0031-Bearer_extraction_scope_challenge_sanitiser_escape_and_bounded_body_reads_are_public_commons_helpers.adoc[ADR-0031]_
 
@@ -759,6 +768,16 @@ The Quarkus extension shall stop the start of the application for a configuratio
 
 The error names the properties.
 A valid key that is given as an environment variable is not refused.
+
+[#VALIDATION-11.5]
+==== VALIDATION-11.5: The `htu` of a DPoP Proof Can Be Compared with a Configured Origin
+
+The Quarkus extension shall offer the optional property `sheriff.token.dpop.public-origin`, the origin under which clients reach the application (`scheme://host[:port]`).
+
+* When it is set, the `htu` claim of a DPoP proof is compared with this origin followed by the path of the request. The host name the client sends plays no part, so a proof made for another server is refused
+* When it is not set, the `htu` claim is compared with the address the server derives from the request, whose host the client chooses
+* A value that is no origin (another scheme than `http` or `https`, no host, user information, a path, a query or a fragment) stops the start of the application
+* A request whose address cannot be read is refused when a proof is present
 
 [#VALIDATION-12]
 === VALIDATION-12: Performance

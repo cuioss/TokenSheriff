@@ -65,13 +65,16 @@ import java.util.Optional;
  * }
  * }
  *
+ * <p>
+ * {@link #extractBearerOrDpop(String)} reads the {@code DPoP} scheme of RFC 9449 §7.1 by the same rules
+ * and reports in {@link Result#scheme()} which of the two the value names. {@link #extract(String)} reads
+ * {@code Bearer} alone, and a {@code DPoP} value is {@link State#ABSENT} for it.
+ *
  * @since 1.0
  * @see <a href="https://www.rfc-editor.org/rfc/rfc6750#section-2.1">RFC 6750 §2.1</a>
  */
 public final class BearerCredentials {
 
-    /** The authentication scheme name, matched case-insensitively. */
-    private static final String SCHEME = "Bearer";
 
     /** The lower-case HTTP field name the header-map lookup tries first. */
     private static final String AUTHORIZATION = "authorization";
@@ -86,11 +89,7 @@ public final class BearerCredentials {
     /** U+009F APPLICATION PROGRAM COMMAND, the last C1 control character. */
     private static final char LAST_C1_CONTROL = 0x009F;
 
-    private static final Result ABSENT_RESULT = new Result(State.ABSENT, false, null);
-
-    private static final Result MALFORMED_EMPTY_RESULT = new Result(State.MALFORMED, true, null);
-
-    private static final Result MALFORMED_CHARACTER_RESULT = new Result(State.MALFORMED, false, null);
+    private static final Result ABSENT_RESULT = new Result(State.ABSENT, false, null, null);
 
     private BearerCredentials() {
         // utility class - never instantiated
@@ -114,8 +113,41 @@ public final class BearerCredentials {
     }
 
     /**
-     * The immutable result of an extraction: its {@link State} and, for {@link State#PRESENT} only, the
-     * token.
+     * An authentication scheme whose credentials are one token.
+     *
+     * @since 1.0
+     */
+    public enum Scheme {
+
+        /** The {@code Bearer} scheme of RFC 6750 §2.1. */
+        BEARER("Bearer"),
+
+        /** The {@code DPoP} scheme of RFC 9449 §7.1, which carries a sender-constrained token. */
+        DPOP("DPoP");
+
+        private final String schemeName;
+
+        private final Result malformedEmpty;
+
+        private final Result malformedCharacter;
+
+        Scheme(String schemeName) {
+            this.schemeName = schemeName;
+            malformedEmpty = new Result(State.MALFORMED, true, null, this);
+            malformedCharacter = new Result(State.MALFORMED, false, null, this);
+        }
+
+        /**
+         * @return the name of the scheme as the RFC writes it, {@code Bearer} or {@code DPoP}
+         */
+        public String schemeName() {
+            return schemeName;
+        }
+    }
+
+    /**
+     * The immutable result of an extraction: its {@link State}, the {@link Scheme} the value names and,
+     * for {@link State#PRESENT} only, the token.
      *
      * @since 1.0
      */
@@ -127,10 +159,21 @@ public final class BearerCredentials {
 
         private final @Nullable String token;
 
-        private Result(State state, boolean tokenEmpty, @Nullable String token) {
+        private final @Nullable Scheme scheme;
+
+        private Result(State state, boolean tokenEmpty, @Nullable String token, @Nullable Scheme scheme) {
             this.state = state;
             this.tokenEmpty = tokenEmpty;
             this.token = token;
+            this.scheme = scheme;
+        }
+
+        /**
+         * @return the scheme the value names, for {@link State#PRESENT} and {@link State#MALFORMED};
+         *         empty for {@link State#ABSENT}
+         */
+        public Optional<Scheme> scheme() {
+            return Optional.ofNullable(scheme);
         }
 
         /**
@@ -177,17 +220,36 @@ public final class BearerCredentials {
      * @return the result, never {@code null}
      */
     public static Result extract(@Nullable String authorizationValue) {
+        return extract(authorizationValue, Scheme.BEARER);
+    }
+
+    /**
+     * Extracts the credentials of the {@code Bearer} or of the {@code DPoP} scheme from one
+     * {@code Authorization} field value. Both schemes are read by the rules of this class;
+     * {@link Result#scheme()} says which one the value names.
+     *
+     * @param authorizationValue the field value, may be {@code null} when the field is missing
+     * @return the result, never {@code null}; {@link State#ABSENT} when the value names neither scheme
+     * @see <a href="https://www.rfc-editor.org/rfc/rfc9449#section-7.1">RFC 9449 §7.1</a>
+     */
+    public static Result extractBearerOrDpop(@Nullable String authorizationValue) {
+        Result bearer = extract(authorizationValue, Scheme.BEARER);
+        return bearer.state() == State.ABSENT ? extract(authorizationValue, Scheme.DPOP) : bearer;
+    }
+
+    private static Result extract(@Nullable String authorizationValue, Scheme scheme) {
         if (authorizationValue == null) {
             return ABSENT_RESULT;
         }
+        String schemeName = scheme.schemeName;
         int length = authorizationValue.length();
         int start = 0;
         while (start < length && isOptionalWhitespace(authorizationValue.charAt(start))) {
             start++;
         }
-        int afterScheme = start + SCHEME.length();
+        int afterScheme = start + schemeName.length();
         if (afterScheme >= length
-                || !authorizationValue.regionMatches(true, start, SCHEME, 0, SCHEME.length())
+                || !authorizationValue.regionMatches(true, start, schemeName, 0, schemeName.length())
                 || authorizationValue.charAt(afterScheme) != SPACE) {
             return ABSENT_RESULT;
         }
@@ -200,14 +262,14 @@ public final class BearerCredentials {
             tokenEnd--;
         }
         if (tokenStart == tokenEnd) {
-            return MALFORMED_EMPTY_RESULT;
+            return scheme.malformedEmpty;
         }
         for (int i = tokenStart; i < tokenEnd; i++) {
             if (isRefusedInToken(authorizationValue.charAt(i))) {
-                return MALFORMED_CHARACTER_RESULT;
+                return scheme.malformedCharacter;
             }
         }
-        return new Result(State.PRESENT, false, authorizationValue.substring(tokenStart, tokenEnd));
+        return new Result(State.PRESENT, false, authorizationValue.substring(tokenStart, tokenEnd), scheme);
     }
 
     /**
@@ -223,15 +285,30 @@ public final class BearerCredentials {
      * @return the result, never {@code null}
      */
     public static Result extract(Map<String, List<String>> headers) {
+        return extract(firstAuthorizationValue(headers));
+    }
+
+    /**
+     * Extracts the credentials of the {@code Bearer} or of the {@code DPoP} scheme from the first
+     * {@code Authorization} value of a header map. The map is read as {@link #extract(Map)} reads it.
+     *
+     * @param headers the request header map, field name to its values
+     * @return the result, never {@code null}; {@link State#ABSENT} when the value names neither scheme
+     */
+    public static Result extractBearerOrDpop(Map<String, List<String>> headers) {
+        return extractBearerOrDpop(firstAuthorizationValue(headers));
+    }
+
+    private static @Nullable String firstAuthorizationValue(Map<String, List<String>> headers) {
         Objects.requireNonNull(headers, "headers");
         List<String> values = headers.get(AUTHORIZATION);
         if (values == null) {
             values = findCaseVariant(headers);
         }
         if (values == null || values.isEmpty()) {
-            return ABSENT_RESULT;
+            return null;
         }
-        return extract(values.getFirst());
+        return values.getFirst();
     }
 
     private static @Nullable List<String> findCaseVariant(Map<String, List<String>> headers) {

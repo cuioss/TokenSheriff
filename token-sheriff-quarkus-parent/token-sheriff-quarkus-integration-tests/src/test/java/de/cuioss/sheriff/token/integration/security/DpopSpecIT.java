@@ -26,8 +26,12 @@ import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static de.cuioss.sheriff.token.integration.TestConstants.*;
@@ -47,6 +51,10 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class DpopSpecIT extends BaseIntegrationTest {
 
+    /** RFC 9449 section 7.1: a DPoP-bound token is sent with the DPoP scheme. */
+    private static final String DPOP_PREFIX = "DPoP ";
+
+    private static final String CALLER_PATH = "/jwt/caller";
 
     private static String resourceUri() {
         return RestAssured.baseURI + ":" + RestAssured.port + JWT_VALIDATE_PATH;
@@ -81,7 +89,7 @@ class DpopSpecIT extends BaseIntegrationTest {
 
         given()
                 .contentType("application/json")
-                .header(AUTHORIZATION, BEARER_PREFIX + accessToken)
+                .header(AUTHORIZATION, DPOP_PREFIX + accessToken)
                 .header("DPoP", resourceProof)
                 .when()
                 .post(JWT_VALIDATE_PATH)
@@ -104,7 +112,7 @@ class DpopSpecIT extends BaseIntegrationTest {
             String freshProof = dpopHelper.createResourceProof(accessToken, "POST", resourceUri());
             given()
                     .contentType("application/json")
-                    .header(AUTHORIZATION, BEARER_PREFIX + accessToken)
+                    .header(AUTHORIZATION, DPOP_PREFIX + accessToken)
                     .header("DPoP", freshProof)
                     .when()
                     .post(JWT_VALIDATE_PATH)
@@ -112,6 +120,49 @@ class DpopSpecIT extends BaseIntegrationTest {
                     .statusCode(200)
                     .body("valid", equalTo(true));
         }
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @MethodSource("dpopProviders")
+    @Order(4)
+    @DisplayName("Should show the caller to a method behind @BearerAuth that reads JsonWebToken and calls a bean behind @BearerAuth")
+    void shouldShowCallerBehindBearerAuth(TestRealm realm) {
+        var dpopHelper = new DpopProofHelper();
+        String accessToken = realm.obtainDpopBoundToken(dpopHelper).accessToken();
+        String subject = subjectOf(accessToken);
+        double replaysBefore = errorCount("DPOP_REPLAY_DETECTED");
+
+        given()
+                .header(AUTHORIZATION, DPOP_PREFIX + accessToken)
+                .header("DPoP", dpopHelper.createResourceProof(accessToken, "GET",
+                        RestAssured.baseURI + ":" + RestAssured.port + CALLER_PATH))
+                .when()
+                .get(CALLER_PATH)
+                .then()
+                .statusCode(200)
+                .body("message", equalTo(subject))
+                .body("data.nestedSubject", equalTo(subject));
+
+        // The interceptor, the nested interceptor and both injected tokens read one validation
+        assertEquals(replaysBefore, errorCount("DPOP_REPLAY_DETECTED"),
+                "one request must check its proof once and count no replay");
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @MethodSource("dpopProviders")
+    @Order(5)
+    @DisplayName("Should accept a token that is not bound as Bearer, as before")
+    void shouldAcceptPlainBearerToken(TestRealm realm) {
+        String plainToken = TestRealm.createIntegrationRealm().obtainValidToken().accessToken();
+
+        given()
+                .contentType("application/json")
+                .header(AUTHORIZATION, BEARER_PREFIX + plainToken)
+                .when()
+                .post(JWT_VALIDATE_PATH)
+                .then()
+                .statusCode(200)
+                .body("valid", equalTo(true));
     }
 
     // === Negative Tests ===
@@ -155,7 +206,7 @@ class DpopSpecIT extends BaseIntegrationTest {
         // First request — should succeed
         given()
                 .contentType("application/json")
-                .header(AUTHORIZATION, BEARER_PREFIX + accessToken)
+                .header(AUTHORIZATION, DPOP_PREFIX + accessToken)
                 .header("DPoP", proof)
                 .when()
                 .post(JWT_VALIDATE_PATH)
@@ -221,15 +272,68 @@ class DpopSpecIT extends BaseIntegrationTest {
                         dpopHelper.createResourceProof(accessToken, "POST", RestAssured.baseURI + JWT_VALIDATE_PATH)));
     }
 
-    /**
-     * Sends the token to the validation endpoint, with the proof if there is one, and asserts that the
-     * request is answered with 401 and that the security event of the reason is counted.
-     */
+    @ParameterizedTest(name = "[{0}]")
+    @MethodSource("dpopProviders")
+    @Order(20)
+    @DisplayName("Should reject a bound token sent as Bearer, with a valid proof (RFC 9449 section 7.2)")
+    void shouldRejectBoundTokenAsBearer(TestRealm realm) {
+        var dpopHelper = new DpopProofHelper();
+        String accessToken = realm.obtainDpopBoundToken(dpopHelper).accessToken();
+
+        assertRefusedWith("DPOP_SCHEME_MISMATCH", BEARER_PREFIX, accessToken,
+                dpopHelper.createResourceProof(accessToken, "POST", resourceUri()));
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @MethodSource("dpopProviders")
+    @Order(21)
+    @DisplayName("Should reject the DPoP scheme with a token that is not bound (RFC 9449 section 7.1)")
+    void shouldRejectDpopSchemeWithPlainToken(TestRealm realm) {
+        String plainToken = TestRealm.createIntegrationRealm().obtainValidToken().accessToken();
+
+        assertRefusedWith("DPOP_SCHEME_MISMATCH", DPOP_PREFIX, plainToken, null);
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @MethodSource("dpopProviders")
+    @Order(22)
+    @DisplayName("Should name the DPoP scheme and its algorithms in a 401 (RFC 9449 section 7.1)")
+    void shouldChallengeWithDpopScheme(TestRealm realm) {
+        var challenges = given().when().get(CALLER_PATH).then().statusCode(401)
+                .extract().headers().getValues("WWW-Authenticate");
+
+        assertAll(
+                () -> assertTrue(challenges.stream().anyMatch(value -> value.startsWith("Bearer realm=")),
+                        "the Bearer challenge stays: " + challenges),
+                () -> assertTrue(challenges.stream()
+                        .anyMatch(value -> value.startsWith("DPoP realm=") && value.contains("algs=\"")),
+                        "an application with a DPoP issuer names the DPoP scheme and its algorithms: "
+                                + challenges));
+    }
+
+    /** The {@code sub} claim of a token, read from its payload without any validation. */
+    private static String subjectOf(String accessToken) {
+        String payload = new String(Base64.getUrlDecoder().decode(accessToken.split("\\.")[1]),
+                StandardCharsets.UTF_8);
+        Matcher sub = Pattern.compile("\"sub\"\\s*:\\s*\"([^\"]+)\"").matcher(payload);
+        assertTrue(sub.find(), "the access token must carry a sub claim");
+        return sub.group(1);
+    }
+
     private static void assertRefusedWith(String eventType, String accessToken, String proof) {
+        assertRefusedWith(eventType, DPOP_PREFIX, accessToken, proof);
+    }
+
+    /**
+     * Sends the token to the validation endpoint with the given scheme, with the proof if there is one,
+     * and asserts that the request is answered with 401 and that the security event of the reason is
+     * counted.
+     */
+    private static void assertRefusedWith(String eventType, String scheme, String accessToken, String proof) {
         double before = errorCount(eventType);
         var request = given()
                 .contentType("application/json")
-                .header(AUTHORIZATION, BEARER_PREFIX + accessToken);
+                .header(AUTHORIZATION, scheme + accessToken);
         if (proof != null) {
             request = request.header("DPoP", proof);
         }

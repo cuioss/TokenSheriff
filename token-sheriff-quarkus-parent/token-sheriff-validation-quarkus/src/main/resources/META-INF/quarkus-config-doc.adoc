@@ -168,6 +168,40 @@ xref:../../../../../../doc/adr/0032-An_unknown-kid_refresh_installs_a_key_set_th
 NOTE: All `dpop.*` sub-properties require `dpop.enabled=true`. Configuring any of them
 without enabling DPoP fails at application startup to prevent silently disabled DPoP validation.
 
+A sender-constrained token is sent as `Authorization: DPoP <token>` with the proof in the `DPoP` header (RFC 9449 §7.1).
+For an issuer with `dpop.enabled=true`, a token with a `cnf.jkt` claim that is sent as `Bearer` is refused (RFC 9449 §7.2); a token without that claim is accepted as `Bearer` unless `dpop.required=true`.
+The `DPoP` scheme is refused for a token without `cnf.jkt` and for an issuer without `dpop.enabled=true`.
+A request is validated once, so its proof is checked once, whatever reads the token: `@BearerAuth`, `JsonWebToken`, `Principal` or `BearerTokenResult`.
+
+==== The Address a Proof Is Made For
+
+One setting belongs to the application, not to an issuer:
+
+[cols="2,1,1,3", options="header"]
+|===
+|Property |Type |Default |Description
+|`sheriff.token.dpop.public-origin` |String |— (not set) |The origin under which clients reach the application, as `scheme://host[:port]`, for example `https://api.example.com`. When set, the `htu` claim of a proof is compared with this origin followed by the path of the request. A value with a path, a query, a fragment, user information or another scheme than `http` or `https` fails the start
+|===
+
+Without the setting, `htu` is compared with the address the server derives from the request.
+Its host comes from the `Host` header or the HTTP/2 authority, which the client chooses: a proof and token captured at one service pass at another service that accepts the same token, when the path is the same and the proof is still fresh and unused there.
+Set `sheriff.token.dpop.public-origin` to close this.
+
+Behind a proxy that ends TLS, the server sees `http` and its own host, so without further settings every proof is refused for its `htu`.
+Either set `sheriff.token.dpop.public-origin`, or let Quarkus take the address from the proxy:
+
+[source,properties]
+----
+quarkus.http.proxy.proxy-address-forwarding=true
+# for a proxy that sends the standard Forwarded header
+quarkus.http.proxy.allow-forwarded=true
+# or, for X-Forwarded-Proto and X-Forwarded-Host
+quarkus.http.proxy.allow-x-forwarded=true
+quarkus.http.proxy.enable-forwarded-host=true
+----
+
+Switch forwarding on only when every request passes the proxy and the proxy overwrites these headers: otherwise a client sets them, and with them the address `htu` is compared with.
+
 == Parser
 
 [cols="2,1,1,3", options="header"]
@@ -192,7 +226,7 @@ without enabling DPoP fails at application startup to prevent silently disabled 
 [cols="2,1,1,3", options="header"]
 |===
 |Property |Type |Default |Description
-|`sheriff.token.token.header` |String |`Authorization` |Token source: `Authorization` (Bearer header) or `Cookie`
+|`sheriff.token.token.header` |String |`Authorization` |Token source: `Authorization` (the `Bearer` and the `DPoP` scheme of that header) or `Cookie`
 |`sheriff.token.token.cookie-name` |String |`Bearer` |Cookie name when `sheriff.token.token.header=Cookie`
 |===
 
@@ -330,6 +364,9 @@ Error responses created via `BearerTokenResult.createErrorResponse()` follow RFC
 |Missing required roles/groups |`403` |`insufficient_privileges`
 |Required scope set the challenge cannot represent (invalid scope name, more than 64 distinct scopes or a challenge over 8192 characters) |`500` |— (no `WWW-Authenticate` header; generic `SERVER_MISCONFIGURATION` body, one `TokenSheriff_Q-201` ERROR log)
 |===
+
+When at least one issuer has `dpop.enabled=true`, every `401` answer carries a second `WWW-Authenticate` value for the `DPoP` scheme (RFC 9449 §7.1).
+It names the signature algorithms a proof may use, for example `DPoP realm="protected-resource", algs="ES256 PS256"`, and `error="invalid_token"` for a refused token.
 
 *Deviation from RFC 6750:* RFC 6750 Section 3.1 specifies `403 Forbidden` for
 `insufficient_scope`. This extension deliberately returns `401 Unauthorized` instead,

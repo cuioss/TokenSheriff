@@ -301,4 +301,80 @@ class BearerCredentialsTest {
                     () -> assertFalse(malformed.contains("Injected"), "a refused value is never printed"));
         }
     }
+
+    @Nested
+    @DisplayName("The DPoP scheme of RFC 9449 §7.1")
+    class DpopScheme {
+
+        @ParameterizedTest(name = "\"{0}\"")
+        @ValueSource(strings = {"DPoP ", "dpop ", "DPOP ", "  DPoP   "})
+        @DisplayName("is read by extractBearerOrDpop, and its scheme is reported")
+        void shouldReadDpopScheme(String prefix) {
+            Result result = BearerCredentials.extractBearerOrDpop(prefix + TOKEN);
+
+            assertAll(
+                    () -> assertPresent(TOKEN, result, "the DPoP scheme carries a token"),
+                    () -> assertEquals(Optional.of(BearerCredentials.Scheme.DPOP), result.scheme()));
+        }
+
+        @Test
+        @DisplayName("is no Bearer credentials for extract, which keeps reading Bearer alone")
+        void shouldStayAbsentForTheBearerReader() {
+            Result result = BearerCredentials.extract("DPoP " + TOKEN);
+
+            assertAll(
+                    () -> assertEquals(State.ABSENT, result.state()),
+                    () -> assertEquals(Optional.empty(), result.scheme()));
+        }
+
+        @Test
+        @DisplayName("leaves the Bearer scheme readable, with its scheme reported")
+        void shouldReadBearerScheme() {
+            Result result = BearerCredentials.extractBearerOrDpop("Bearer " + TOKEN);
+
+            assertAll(
+                    () -> assertPresent(TOKEN, result, "the Bearer scheme carries a token"),
+                    () -> assertEquals(Optional.of(BearerCredentials.Scheme.BEARER), result.scheme()),
+                    () -> assertEquals(Optional.of(BearerCredentials.Scheme.BEARER),
+                            BearerCredentials.extract("Bearer " + TOKEN).scheme()));
+        }
+
+        @Test
+        @DisplayName("is malformed with an empty token or a refused character, and names its scheme")
+        void shouldReportMalformedDpopCredentials() {
+            Result empty = BearerCredentials.extractBearerOrDpop("DPoP  ");
+            Result twoTokens = BearerCredentials.extractBearerOrDpop("DPoP one two");
+
+            assertAll(
+                    () -> assertEquals(State.MALFORMED, empty.state()),
+                    () -> assertTrue(empty.isTokenEmpty()),
+                    () -> assertEquals(Optional.of(BearerCredentials.Scheme.DPOP), empty.scheme()),
+                    () -> assertEquals(State.MALFORMED, twoTokens.state()),
+                    () -> assertFalse(twoTokens.isTokenEmpty()),
+                    () -> assertEquals(Optional.empty(), twoTokens.token()));
+        }
+
+        @ParameterizedTest(name = "\"{0}\"")
+        @ValueSource(strings = {"DPoP", "DPoPx " + TOKEN, "DPoP\t" + TOKEN, "Basic dXNlcjpwYXNz", ""})
+        @DisplayName("is absent for the bare scheme, a longer scheme, a tab after it and another scheme")
+        void shouldBeAbsent(String value) {
+            assertEquals(State.ABSENT, BearerCredentials.extractBearerOrDpop(value).state());
+        }
+
+        @Test
+        @DisplayName("is read from a header map under a key of any case, and a missing field is absent")
+        void shouldReadFromHeaderMap() {
+            assertAll(
+                    () -> assertEquals(Optional.of(BearerCredentials.Scheme.DPOP), BearerCredentials
+                            .extractBearerOrDpop(Map.of("Authorization", List.of("DPoP " + TOKEN))).scheme()),
+                    () -> assertEquals(Optional.of(TOKEN), BearerCredentials
+                            .extractBearerOrDpop(Map.of("authorization", List.of("DPoP " + TOKEN))).token()),
+                    () -> assertEquals(State.ABSENT,
+                            BearerCredentials.extractBearerOrDpop(Map.of()).state()),
+                    () -> assertEquals(State.ABSENT,
+                            BearerCredentials.extractBearerOrDpop((String) null).state()),
+                    () -> assertEquals("DPoP", BearerCredentials.Scheme.DPOP.schemeName()),
+                    () -> assertEquals("Bearer", BearerCredentials.Scheme.BEARER.schemeName()));
+        }
+    }
 }

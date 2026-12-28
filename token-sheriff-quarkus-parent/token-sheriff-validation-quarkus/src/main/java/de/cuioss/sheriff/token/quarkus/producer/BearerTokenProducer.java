@@ -22,6 +22,8 @@ import de.cuioss.sheriff.token.quarkus.annotation.BearerToken;
 import de.cuioss.sheriff.token.quarkus.annotation.ServletObjectsResolver;
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.sheriff.token.quarkus.servlet.HttpRequestResolver;
+import de.cuioss.sheriff.token.quarkus.producer.BearerTokenRequestState.Outcome;
+import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
@@ -38,12 +40,17 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.jwt.JsonWebToken;
+import org.jspecify.annotations.Nullable;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.security.Principal;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.WARN.*;
 
@@ -65,12 +72,23 @@ import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.WAR
  * The {@code Authorization} value is read by {@link BearerCredentials}, which applies the RFC rules: the
  * scheme name matches case-insensitively ({@code Bearer}, {@code bearer} and {@code BEARER} all name it),
  * leading and trailing whitespace of the field value is ignored, and the scheme must be followed by one
- * or more spaces. A value naming another scheme, the bare scheme {@code "Bearer"} (a server or proxy may
- * strip the trailing space of {@code "Bearer "}), or the scheme followed by a tab carries no
- * {@code Bearer} credentials and is treated as no token at all (with {@code Cookie} configured, the cookie
+ * or more spaces. Two schemes are read: {@code Bearer} (RFC 6750) and {@code DPoP} (RFC 9449 §7.1), the
+ * scheme of a sender-constrained token. A value naming another scheme, the bare scheme {@code "Bearer"}
+ * (a server or proxy may strip the trailing space of {@code "Bearer "}), or the scheme followed by a tab
+ * carries no credentials and is treated as no token at all (with {@code Cookie} configured, the cookie
  * fallback applies). When the scheme is presented but the token is empty, whitespace-only, or holds a
  * space, a tab or a control character, the result is {@link BearerTokenStatus#INVALID_REQUEST} (HTTP 400)
  * and the cookie is not consulted.
+ * <p>
+ * The validation judges the scheme: the {@code DPoP} scheme needs a bound token, a proof and an issuer
+ * with DPoP, and an issuer with DPoP refuses a bound token sent as {@code Bearer} (RFC 9449 §7.2). A
+ * token read from the cookie has no scheme and is not judged by one.
+ * <p>
+ * A request is validated once. The outcome is kept for the request in {@link BearerTokenRequestState},
+ * and each caller's scopes, roles and groups are applied to it: the interceptor of {@code @BearerAuth},
+ * an injected {@code JsonWebToken} or {@code Principal} and every {@code get()} of a
+ * {@code Provider<BearerTokenResult>} see the same token. A DPoP proof is therefore checked once per
+ * request.
  * <p>
  * The producer provides both service methods that return {@link BearerTokenResult} with comprehensive
  * validation information and a CDI producer method that returns {@link BearerTokenResult} directly for injection.
@@ -99,7 +117,7 @@ import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.WAR
  * }</pre>
  * <p>
  * <strong>Important:</strong> The produced result is {@code @Dependent} and holds the outcome of one request.
- * Inject {@link jakarta.inject.Provider} and call {@code get()} once per request. A direct injection of
+ * Inject {@link jakarta.inject.Provider} and call {@code get()} in each request. A direct injection of
  * {@link BearerTokenResult} fails the deployment unless the bean is {@code @RequestScoped}, because any other bean
  * may keep the result of its first caller for later callers. {@link BearerToken} gives the details.
  *
@@ -114,19 +132,29 @@ public class BearerTokenProducer {
     static final String COOKIE_HEADER_VALUE = "Cookie";
     static final String EMPTY_TOKEN_MESSAGE = "Bearer token is empty";
     static final String MALFORMED_TOKEN_MESSAGE = "Bearer token holds a space or control character";
+    static final String EMPTY_DPOP_TOKEN_MESSAGE = "Access token of the DPoP scheme is empty";
+    static final String MALFORMED_DPOP_TOKEN_MESSAGE =
+            "Access token of the DPoP scheme holds a space or control character";
 
     private final TokenValidator tokenValidator;
     private final HttpRequestResolver servletObjectsResolver;
     private final Provider<JsonWebToken> jsonWebTokenProvider;
+    private final BearerTokenRequestState requestState;
+    private final List<IssuerConfig> issuerConfigs;
+    private final AtomicReference<List<String>> dpopAlgorithms = new AtomicReference<>();
     private final String tokenHeader;
     private final String tokenCookieName;
+    private final @Nullable String publicOrigin;
 
     @Inject
     public BearerTokenProducer(TokenValidator tokenValidator,
             @ServletObjectsResolver HttpRequestResolver servletObjectsResolver,
             Provider<JsonWebToken> jsonWebTokenProvider,
+            BearerTokenRequestState requestState,
+            List<IssuerConfig> issuerConfigs,
             @ConfigProperty(name = JwtPropertyKeys.TOKEN.HEADER, defaultValue = AUTHORIZATION_HEADER_VALUE) String tokenHeader,
-            @ConfigProperty(name = JwtPropertyKeys.TOKEN.COOKIE_NAME, defaultValue = "Bearer") String tokenCookieName) {
+            @ConfigProperty(name = JwtPropertyKeys.TOKEN.COOKIE_NAME, defaultValue = "Bearer") String tokenCookieName,
+            @ConfigProperty(name = JwtPropertyKeys.DPOP.PUBLIC_ORIGIN) Optional<String> publicOrigin) {
         // Property values may carry accidental surrounding whitespace — trim before validating
         String trimmedHeader = tokenHeader.trim();
         if (!AUTHORIZATION_HEADER_VALUE.equalsIgnoreCase(trimmedHeader)
@@ -139,8 +167,44 @@ public class BearerTokenProducer {
         this.tokenValidator = tokenValidator;
         this.servletObjectsResolver = servletObjectsResolver;
         this.jsonWebTokenProvider = jsonWebTokenProvider;
+        this.requestState = requestState;
+        this.issuerConfigs = issuerConfigs;
         this.tokenHeader = trimmedHeader;
         this.tokenCookieName = tokenCookieName.trim();
+        this.publicOrigin = publicOrigin.map(String::trim).filter(origin -> !origin.isEmpty())
+                .map(BearerTokenProducer::checkedOrigin).orElse(null);
+    }
+
+    /**
+     * Checks the configured public origin: {@code http} or {@code https}, a host, an optional port, and
+     * nothing else. A trailing slash is accepted and dropped.
+     *
+     * @param configured the trimmed, non-empty value of the property
+     * @return the origin without a trailing slash
+     * @throws IllegalStateException if the value is no origin
+     */
+    static String checkedOrigin(String configured) {
+        String origin = configured.endsWith("/") ? configured.substring(0, configured.length() - 1) : configured;
+        URI parsed;
+        try {
+            parsed = new URI(origin);
+        } catch (URISyntaxException e) {
+            throw invalidOrigin(configured, e);
+        }
+        boolean web = "https".equalsIgnoreCase(parsed.getScheme()) || "http".equalsIgnoreCase(parsed.getScheme());
+        boolean hostOnly = parsed.getHost() != null && parsed.getRawUserInfo() == null
+                && (parsed.getRawPath() == null || parsed.getRawPath().isEmpty())
+                && parsed.getRawQuery() == null && parsed.getRawFragment() == null;
+        if (!web || !hostOnly) {
+            throw invalidOrigin(configured, null);
+        }
+        return origin;
+    }
+
+    private static IllegalStateException invalidOrigin(String configured, @Nullable Exception cause) {
+        return new IllegalStateException(
+                "Invalid value '%s' for property '%s'. Expected an origin such as 'https://api.example.com' or 'https://api.example.com:8443', without path, query or fragment."
+                        .formatted(configured, JwtPropertyKeys.DPOP.PUBLIC_ORIGIN), cause);
     }
 
     /**
@@ -155,6 +219,10 @@ public class BearerTokenProducer {
 
     /**
      * Gets comprehensive bearer token validation result with detailed status information.
+     * <p>
+     * The token of the request is validated on the first call of a request. A later call of the same
+     * request applies its requirements to the outcome of that validation and validates nothing again.
+     * </p>
      * <p>
      * The three requirement sets are copied on entry, so the returned result never shares a set with the
      * caller: a later change to a caller's set, such as a {@code clear()}, does not change the result.
@@ -177,16 +245,58 @@ public class BearerTokenProducer {
         LOGGER.debug("Validating bearer token with required scopes: %s, roles: %s, groups: %s",
                 requiredScopes, requiredRoles, requiredGroups);
 
+        return switch (requestState.resolve(this::validateRequest)) {
+            case Outcome.Verified verified ->
+                applyRequirements(verified.content(), requiredScopes, requiredRoles, requiredGroups);
+            case Outcome.NoToken _ ->
+                withChallenge(BearerTokenResult.noTokenGiven(requiredScopes, requiredRoles, requiredGroups));
+            case Outcome.InvalidRequest invalid -> BearerTokenResult.invalidRequest(invalid.reason(),
+                    requiredScopes, requiredRoles, requiredGroups);
+            case Outcome.Refused refused -> withChallenge(BearerTokenResult.parsingError(refused.failure(),
+                    requiredScopes, requiredRoles, requiredGroups));
+        };
+    }
+
+    private BearerTokenResult applyRequirements(AccessTokenContent tokenContent,
+            Set<String> requiredScopes, Set<String> requiredRoles, Set<String> requiredGroups) {
+        Set<String> missingScopes = tokenContent.determineMissingScopes(requiredScopes);
+        Set<String> missingRoles = tokenContent.determineMissingRoles(requiredRoles);
+        Set<String> missingGroups = tokenContent.determineMissingGroups(requiredGroups);
+
+        if (missingScopes.isEmpty() && missingRoles.isEmpty() && missingGroups.isEmpty()) {
+            LOGGER.debug("Bearer token validation successful");
+            return BearerTokenResult.builder()
+                    .status(BearerTokenStatus.FULLY_VERIFIED)
+                    .accessTokenContent(tokenContent)
+                    .build();
+        }
+        LOGGER.warn(BEARER_TOKEN_REQUIREMENTS_NOT_MET_DETAILED, missingScopes, missingRoles, missingGroups);
+        return withChallenge(BearerTokenResult.builder()
+                .status(BearerTokenStatus.CONSTRAINT_VIOLATION)
+                .requiredScopes(requiredScopes)
+                .requiredRoles(requiredRoles)
+                .requiredGroups(requiredGroups)
+                .missingScopes(missingScopes)
+                .missingRoles(missingRoles)
+                .missingGroups(missingGroups)
+                .build());
+    }
+
+    /**
+     * Validates the token of the current request. Called once per request, through
+     * {@link BearerTokenRequestState}.
+     */
+    private Outcome validateRequest() {
         // Resolve headers once and reuse for both extraction and validation request
         Map<String, List<String>> headerMap = servletObjectsResolver.resolveHeaderMap();
 
-        BearerCredentials.Result credentials = BearerCredentials.extract(headerMap);
+        BearerCredentials.Result credentials = BearerCredentials.extractBearerOrDpop(headerMap);
         if (credentials.state() == BearerCredentials.State.MALFORMED) {
             // RFC 6750 §3.1: presented but unusable credentials are a malformed request (400); the
             // cookie is not consulted, because the client did present Authorization credentials
-            String reason = credentials.isTokenEmpty() ? EMPTY_TOKEN_MESSAGE : MALFORMED_TOKEN_MESSAGE;
+            String reason = malformedReason(credentials);
             LOGGER.debug("%s - invalid request per RFC 6750", reason);
-            return BearerTokenResult.invalidRequest(reason, requiredScopes, requiredRoles, requiredGroups);
+            return new Outcome.InvalidRequest(reason);
         }
 
         Optional<String> tokenResult = credentials.token();
@@ -202,7 +312,7 @@ public class BearerTokenProducer {
             } else {
                 LOGGER.debug("Bearer token missing or invalid in Authorization header");
             }
-            return BearerTokenResult.noTokenGiven(requiredScopes, requiredRoles, requiredGroups);
+            return new Outcome.NoToken();
         }
 
         // Both sources yield a non-blank token: BearerCredentials refuses an empty one as MALFORMED
@@ -210,42 +320,54 @@ public class BearerTokenProducer {
         String bearerToken = tokenResult.get();
 
         try {
-            // Pass HTTP headers and request context through for DPoP htu/htm validation (RFC 9449)
+            // The headers go with the request: the pipeline reads the DPoP proof from them and judges
+            // the authorization scheme by them (RFC 9449 §7.1, §7.2); URI and method are for htu/htm
             RequestContext requestContext = resolveRequestContext();
-            AccessTokenContent tokenContent = tokenValidator.createAccessToken(
-                    new AccessTokenRequest(bearerToken, headerMap, requestContext.uri(), requestContext.method()));
-
-            // Determine missing scopes, roles, and groups
-            Set<String> missingScopes = tokenContent.determineMissingScopes(requiredScopes);
-            Set<String> missingRoles = tokenContent.determineMissingRoles(requiredRoles);
-            Set<String> missingGroups = tokenContent.determineMissingGroups(requiredGroups);
-
-            if (missingScopes.isEmpty() && missingRoles.isEmpty() && missingGroups.isEmpty()) {
-                LOGGER.debug("Bearer token validation successful");
-                return BearerTokenResult.builder()
-                        .status(BearerTokenStatus.FULLY_VERIFIED)
-                        .accessTokenContent(tokenContent)
-                        .build();
-            } else {
-                LOGGER.warn(BEARER_TOKEN_REQUIREMENTS_NOT_MET_DETAILED, missingScopes, missingRoles, missingGroups);
-                return BearerTokenResult.builder()
-                        .status(BearerTokenStatus.CONSTRAINT_VIOLATION)
-                        .requiredScopes(requiredScopes)
-                        .requiredRoles(requiredRoles)
-                        .requiredGroups(requiredGroups)
-                        .missingScopes(missingScopes)
-                        .missingRoles(missingRoles)
-                        .missingGroups(missingGroups)
-                        .build();
-            }
+            return new Outcome.Verified(tokenValidator.createAccessToken(
+                    new AccessTokenRequest(bearerToken, headerMap, requestContext.uri(), requestContext.method())));
         } catch (TokenValidationException e) {
             // The message of a validation failure can quote token-header text (a kid, an alg) that the
             // pipeline interpolates into it verbatim, so it is escaped and bounded before it is logged and
             // the exception object, whose stack trace would print the same message raw, is not attached
             // (CWE-117, ADR-0022). The exception stays in the returned result for callers.
             LOGGER.warn(BEARER_TOKEN_VALIDATION_FAILED, ErrorTextSanitizer.sanitize(e.getMessage()), e.getEventType());
-            return BearerTokenResult.parsingError(e, requiredScopes, requiredRoles, requiredGroups);
+            return new Outcome.Refused(e);
         }
+    }
+
+    private static String malformedReason(BearerCredentials.Result credentials) {
+        boolean dpop = credentials.scheme().filter(BearerCredentials.Scheme.DPOP::equals).isPresent();
+        if (credentials.isTokenEmpty()) {
+            return dpop ? EMPTY_DPOP_TOKEN_MESSAGE : EMPTY_TOKEN_MESSAGE;
+        }
+        return dpop ? MALFORMED_DPOP_TOKEN_MESSAGE : MALFORMED_TOKEN_MESSAGE;
+    }
+
+    /**
+     * Adds the algorithms of the {@code DPoP} challenge to a refusal, where an issuer accepts DPoP.
+     */
+    private BearerTokenResult withChallenge(BearerTokenResult refusal) {
+        List<String> algorithms = dpopAlgorithms();
+        return algorithms.isEmpty() ? refusal : refusal.withDpopAlgorithms(algorithms);
+    }
+
+    /**
+     * The signature algorithms a DPoP proof may use, over all issuers with DPoP. Read on first use, since
+     * the issuer list is built when the validator is.
+     */
+    private List<String> dpopAlgorithms() {
+        List<String> known = dpopAlgorithms.get();
+        if (known == null) {
+            Set<String> algorithms = new LinkedHashSet<>();
+            for (IssuerConfig issuerConfig : issuerConfigs) {
+                if (issuerConfig.getDpopConfig() != null) {
+                    algorithms.addAll(issuerConfig.getAlgorithmPreferences().getPreferredAlgorithms());
+                }
+            }
+            known = List.copyOf(algorithms);
+            dpopAlgorithms.set(known);
+        }
+        return known;
     }
 
 
@@ -264,13 +386,37 @@ public class BearerTokenProducer {
     private RequestContext resolveRequestContext() {
         try {
             return new RequestContext(
-                    servletObjectsResolver.resolveRequestUri(),
+                    htuAddress(servletObjectsResolver.resolveRequestUri()),
                     servletObjectsResolver.resolveRequestMethod()
             );
         }
         catch (IllegalStateException | UnsupportedOperationException | CreationException e) {
             LOGGER.debug("Could not resolve request URI/method for DPoP htu/htm validation: %s", e.getMessage());
             return new RequestContext(null, null);
+        }
+    }
+
+    /**
+     * The address the {@code htu} claim of a DPoP proof is compared with.
+     * <p>
+     * The address the server derives from a request takes its host from the {@code Host} header or the
+     * HTTP/2 authority, which the client chooses. With {@link JwtPropertyKeys.DPOP#PUBLIC_ORIGIN} set, the
+     * configured origin replaces scheme, host and port, and only the path is taken from the request. A
+     * request address that cannot be read then yields no address, and the pipeline refuses the proof.
+     *
+     * @param requestUri the absolute address of the request as the server sees it, may be {@code null}
+     * @return the address for the comparison, or {@code null} when none can be given
+     */
+    private @Nullable String htuAddress(@Nullable String requestUri) {
+        if (publicOrigin == null || requestUri == null) {
+            return requestUri;
+        }
+        try {
+            String path = new URI(requestUri).getRawPath();
+            return publicOrigin + (path == null || path.isEmpty() ? "/" : path);
+        } catch (URISyntaxException e) {
+            LOGGER.debug("Request address is no URI, no htu comparison possible: %s", e.getMessage());
+            return null;
         }
     }
 
