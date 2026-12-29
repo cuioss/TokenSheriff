@@ -218,7 +218,8 @@ in the same change here, in the disposition table (xref:#_refresh_disposition[])
   unsupported or missing `token_type`, a missing access token, a token not bound to the DPoP proof key)
   is such a successor, also when it repeats the presented token; a response that was parsed and refused
   and names no refresh token is treated as rotation unknown, and a clear is attempted. A clear leaves a
-  grant in place that was stored while the refresh was under way. Redeemed
+  bundle in place that it reads from the store with a refresh token other than the presented one, which
+  is a grant stored while the refresh was under way; when that read fails, the entry is removed. Redeemed
   without rotation, which only a refusal after the token endpoint client accepted the response can be:
   nothing revoked or cleared.
 |===
