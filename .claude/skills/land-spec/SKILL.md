@@ -19,7 +19,7 @@ deliverables with `Skills:` and `Persona:` lines, "Done when", claim labels and 
 ## Run on your own
 
 Work until the pull request is merged and the landing message is filed. Do not ask for confirmation, not before
-merging either (`CLAUDE.md`, _Git Workflow_ 7). An approval the spec records counts; do not ask for it again. Decide
+merging either (`CLAUDE.md`). An approval the spec records counts; do not ask for it again. Decide
 what you can, and put each such decision in the landing.
 
 Pause and ask the user only for a real problem:
@@ -35,27 +35,26 @@ Pause and ask the user only for a real problem:
 Run the inbox read command before you ask: the answer may be there already.
 
 Ask about a "Done when" as soon as you know that it cannot be met as written, at the latest when the findings of gate 2
-are in, and submit a build first, so that it runs while the question waits. One run knew it before its pull request was
-open and asked only when every gate was green: five merges landed on `main` before the answer, and every gate was passed
-again.
+are in, and submit a build first, so that it runs while the question waits. A late question lets `main` move, and every
+gate is then passed again.
 
 ## Tooling
 
 Every script call is `python3 .plan/execute-script.py <notation> …`, from the main checkout. A verb's flags: `--help`.
 Start every command with an explicit `cd`: the working directory of the shell moves between the main checkout and the
 worktree from one call to the next. A note of the harness that the working directory is now the worktree changes nothing
-of this: `resolve` and the cleanup of _After the merge_ run in the main checkout (`resolve`, run in the worktree, has
-answered `spec_outside_orchestrator`). The call that removes the worktree can end with an error about its directory
+of this: `resolve` and the cleanup of _After the merge_ run in the main checkout (run in the worktree, `resolve`
+answers `spec_outside_orchestrator`). The call that removes the worktree can end with an error about its directory
 although every step succeeded, and the command after it is then not run: read the output and issue that command again.
 
-- CI and pull requests: `plan-marshall:tools-integration-ci:ci`, not the `gh` commands `CLAUDE.md` shows (same merge
+- CI and pull requests: `plan-marshall:tools-integration-ci:ci`, not the `gh` commands `AGENTS.md`, _Git Workflow_ shows (same merge
   queue). Bodies: `ci pr prepare-body` (`--for create|edit`) / `prepare-comment` (`--for reply|thread-reply`) with
   `--plan-id NO_PLAN --slot <body_slot>`, write the file it returns, then the consuming verb with the same flags. The
   consuming verb removes the file. An update of the body starts from the body `ci pr view` returns right before you
   prepare it, not from a copy you kept: a reviewer may have appended a section of its own (CodeRabbit's summary), which
   an older copy deletes. `ci pr view` gives the body as a block of indented lines below `body: |`, not on one line. Read
-  the answer of the consuming verb before the next step: an update that failed, with the enqueue issued after it
-  unchecked, has merged a pull request with a stale body.
+  the answer of the consuming verb before the next step: a failed update that you do not notice before the enqueue
+  merges a pull request with a stale body.
 - The one read `ci` cannot do is a workflow run that is not a pull-request check (the Release run): read it with
   `gh run list` and `gh run view`, read-only. `gh run watch <id>` waits for one, and `ci checks rerun --run-id <id>`
   starts such a run again too.
@@ -78,21 +77,21 @@ although every step succeeded, and the command after it is then not run: read th
    when the estimate passes it, plan the split now (code, tests and every document with new text first; the files whose
    only change is a version or a citation second). Count again before you add anything to an open pull request, and
    count what it draws in, as an index or the documents that link to a file you delete; when that passes the limit,
-   leave it to a follow-up and name it under Residue. Leave the first part room: the fixes of a review add files, and a
-   first part at 100 files has reached 108 after one review and needed a second split. A split runs like this:
+   leave it to a follow-up and name it under Residue. Leave the first part room, since the fixes of a review add files.
+   A split runs like this:
    - Do the whole work on the first branch. Then one commit returns the files of the second part to the state of
      `main`; keep their list and their diff in the progress directory.
-   - Cut along commits, one per deliverable, and not along files when the parts share classes: parts cut by file did not
+   - Cut along commits, one per deliverable, and not along files when the parts share classes: parts cut by file do not
      compile on their own. Compile the first part with its tests before the push.
    - Before the first push, search the first part for what only the second one brings: links to its new files and its
-     rows in a register or a traceability table. Two such leftovers have cost a commit of their own.
+     rows in a register or a traceability table.
    - The first pull request passes every gate and merges. Its body says which "Done when" waits for the second.
    - The second part is a new branch from `origin/main` in the same worktree, with the same body slot: apply the kept
      diff, pass every gate, merge.
    - The landing is filed once, after the last part. _After the merge_ prunes every branch of the plan.
 2. `plan-marshall:runbook-lane:runbook_lane executor-skew`. `skew` means the executor is behind the lane. When
    `executor_version` and `lane_version` differ in their last number only, by at most 10, continue and name both
-   versions in the landing (owner's decision of 2026-12-22). A larger distance, or a difference in another number:
+   versions in the landing (owner's decision). A larger distance, or a difference in another number:
    stop and tell the user.
 3. `plan-marshall:runbook-lane:runbook_lane resolve --spec <spec>`. Take every value from it: plan id, worktree, body
    slot, progress file, landing file, reviewers and trigger comments, commit trailer, inbox commands, Sonar project key
@@ -110,96 +109,10 @@ although every step succeeded, and the command after it is then not run: read th
 
 ## Builds
 
-`plan-marshall:build-maven:maven run --command-args "<goals>" --project-dir <worktree>`, with a Bash timeout of 600000.
-
-- Before the first build, record both:
-  `plan-marshall:build-server-client:build_server preflight --project-path <worktree>` (`ready|disabled|down`) and
-  `plan-marshall:runbook-lane:runbook_lane build-routing --worktree <worktree>`.
-- Pass no `--execution-mode`: the default sends the build to the build server when it is `ready`, else runs it
-  in-process. Only if `build-routing` answers `in_process`, pass `--execution-mode in_process`.
-- Pass no `--timeout` but where this section names one. The build then runs under the bound the project has learned for
-  that command (the measured duration with a margin, kept for all worktrees in the run configuration of the main
-  checkout), which fits the long `verify -Ppre-commit` as well as a short one. An explicit `--timeout` replaces the
-  learned bound, also with a lower one: the one number `resolve` gives is below the duration of `verify -Ppre-commit`
-  and ends it as `timeout`.
-- `running` or `queued` with a `job_id` is the normal answer for a build longer than 300 s, not a failure: the call is
-  a bounded wait. Re-attach with `plan-marshall:build-server-client:build_server wait --job-id <id> --bound 540`, again
-  until `job_status` is terminal. Never background a routed build and never start it a second time.
-- Keep the line `job_id` in what you print of a build call. A filter (`grep`, `tail`) that drops it leaves a queued
-  build you can neither wait for nor start a second time. One run lost the id that way; it is then the newest file in
-  `~/.plan-marshall/marshalld/journal/` whose content names the worktree.
-- A terminal `timeout` means the build ran past its bound. That happens for a command the project has not measured (the
-  default is 300 s), for a measured one the plan has made longer, as a new module does, and for any command while other
-  builds load the machine, as a second session does: the bound comes from a measured duration, which a loaded machine
-  exceeds. Run it once more with an explicit higher `--timeout`; the end of the log says whether a test had failed by
-  then: a failed test is a failure to fix before the retry, never one a green retry passes over. Never blindly retry a
-  `killed` one.
-- One wait per Bash call: a build, a `build_server wait`, a `ci checks wait` or a `wait-for-queue-settle` is the only
-  waiting command of its call. Two of them in one call run past the Bash timeout of 600000, and the call goes to the
-  background.
-- Every full build can wait in the queue behind builds of other sessions: ten of them waited up to 15 minutes each in
-  one run, over an hour together. So make each one count: collect the fixes you already know of into one commit before
-  you submit it, and use the tests of one module (below) in between. The client has no verb to cancel a build, queued or
-  running. Do not edit the worktree while one runs: its result would belong to no commit, and the gate's rewrites would
-  mix with your edits. Reading, and a reviewing agent that edits nothing, can go on beside it.
-- The build server orders every build of the machine, of all repositories, routed or in process: agree no order of
-  builds by message, and watch neither processes nor the free memory. Before a long build, and before you wait for one,
-  read `plan-marshall:build-server-client:build_server queue`. It lists every build with its `state`, `waiting_reason`
-  and `waiting_on`, its `eta` and its expected and latest end (`expected_end_at`, `latest_end_at`); `no_parallel_state`
-  says whether a build that runs alone runs or goes next. The answer of a build call, of `submit` and of a `wait` that
-  returns `running` or `queued` holds the same fields for your own build. `n/a` means that nothing is known, never zero.
-  A build started outside `maven run`, by hand or by a script, takes no part in that order: start every build through
-  it. Never stop a build you did not start.
-- Pass `--no-parallel` to `maven run` for every native-image build, the integration-test command and every build with
-  `-Pintegration-tests`, `-Pjfr` or `-Pbenchmark` among them: it then starts only when no other build runs, and no other
-  build starts while it runs, over all repositories and both routes. Parallel heavy builds have exhausted the memory of
-  the machine, and the kernel then killed one. While it waits it holds no slot, and the wait does not count against
-  `--timeout`; in process it waits at most 30 minutes and then reports `run_alone_wait_expired`. Its result reads
-  `no_parallel: true` when the flag applied. In process, run such a build as a background command of Bash, since its
-  wait and its build pass the Bash timeout of 600000; a routed one returns within its bound.
-- When `queue` lists builds that run beside yours, give `"verify -Ppre-commit"` `--timeout 1800` at once: the learned
-  bound comes from a quieter machine and has ended such a build as `timeout` with no test failed, at 597 s, which cost
-  the whole build once more.
-- `timeout_source: floor` in a result says that the measured duration was short and the least bound applied, 300 s for
-  Maven: a `verify -Ppre-commit` measured at 80 s ended there at a load of 58. An in-process retry with a bound above
-  540 runs as a background command of Bash, because the Bash timeout of 600000 ends it in the foreground; a routed build
-  is never backgrounded.
-- A run of the tests of one module takes a `--timeout` from the start too:
-  `"test -pl <module> -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<pattern>" --timeout 900`. Without `-am` the
-  modules below come from `~/.m2`, stale or missing, and the build does not compile; with it, the surefire flag lets
-  their tests pass without a match. `-Dtest` applies to every module of the reactor: name the classes of this module by
-  its package (`<package as path>/**/*Test`), not by a bare class name a module below may match too. The flag also lets
-  the module itself pass without a match: read the test count at the end of the log, and a run that ran no test of the
-  module tested nothing. The command is not measured, so the default bound of 300 s ends it as `timeout`. In-process,
-  the Bash timeout of 600000 ends it first: give it `--timeout 540` there. Before a commit, name the module's whole base
-  package, not only the package you work on: tests that check the whole module, as of assertion messages, builders or
-  test doubles, can lie in another package, and tests green in their own package have failed there, which cost three
-  more runs. When a green log shows no count, read it in `<module>/target/surefire-reports/`. Several patterns are
-  separated by commas; a list separated otherwise ran no test.
-- The exit code of a build call is no result. A call whose output goes through a filter (`| grep …`) ends with the
-  exit code of the filter, and the note of the harness on a background command then reads "exit code 0" for a build
-  that was killed or that Maven ended with `BUILD FAILURE`: both were seen in one run. The result is `status`, or
-  `job_status` for a routed build, and the lines `BUILD SUCCESS` and `Tests run:` at the end of the log.
-- Read `status` in process or `job_status` for a routed build, `errors` and `log_file`, of every result. The answer of
-  `build_server wait` holds no test count: it is at the end of the log `log_file` names. There, `status: success` says
-  only that the wait worked: the result of the build is `job_status`. Wait for a build by its job id and take the log
-  from its own answer, not the newest log of the directory: while a build is queued, that one belongs to the build
-  before it, and was taken for the result twice.
-- Indent a wrapped line of Java as the gate does, 8 columns from the start of its statement and no deeper. The two lines
-  it moved in one run stood deeper: the `:` of a wrapped conditional, and a chained call inside an argument. Each cost a
-  commit of its own and a gate run whose result belonged to the commit before.
-- Write static imports as the gate leaves them in the module you work in (`AGENTS.md`, _Code Standards_): in
-  `token-sheriff-validation`, three or more of members of one type are one star import
-  (`import static org.junit.jupiter.api.Assertions.*;`). The explicit imports of four new test classes were rewritten in
-  one run, which cost a commit and a build of the module.
-- The integration stack is one per machine (`AGENTS.md`, _One integration stack per machine_). Start every build with
-  `-Pintegration-tests`, `-Pjfr` or `-Pbenchmark` with `--no-parallel` (above): no other build, and so no other stack,
-  runs beside it. Before a start of the stack by hand, look for containers of the project (`docker ps`). Stop a build of
-  your own before its `clean` removes a stack another session is running.
-- Start the integration-test command with the memory limits of `AGENTS.md`, _One integration stack per machine_, in
-  the environment of the call: `QUARKUS_NATIVE_NATIVE_IMAGE_XMX=4g MAVEN_OPTS=-Xmx1g python3 .plan/execute-script.py …`.
-  Without them the kernel killed the native-image build of one run (exit code 137, no test failed), alone on the
-  machine: 12 minutes lost, and the whole command once more.
+Read `references/builds.md` before the first build: how builds are routed, waited for, bounded and read. The hard
+points: run every build through `maven run`, never `./mvnw`; never start a routed build a second time or in the
+background; pass `--no-parallel` for every native-image, `-Pintegration-tests`, `-Pjfr` and `-Pbenchmark` build; the
+exit code of a build call is no result, `status` or `job_status` with the log is.
 
 ## Rules
 
@@ -208,9 +121,8 @@ although every step succeeded, and the command after it is then not run: read th
   corrected in your work and named in the landing; it is not a reason to stop.
 - A hypothesis about what the JDK or a library does is confirmed by a run, not by reading, and by a run on every Java
   version the CI builds, not on the local one alone. The same holds for a test that asserts such behaviour. A test of
-  the module that runs on each version is such a run. The request timeout of the JDK client bounds a stalled response
-  body from Java 26 and not on Java 25: a run found that before the fix was written. A second such difference was found
-  only by a later Java version in CI, which cost a push and a round of the gates.
+  the module that runs on each version is such a run. Versions differ: the request timeout of the JDK client bounds a
+  stalled response body from Java 26 and not on Java 25.
 - Evidence is something you ran and read. Where a fix needs a test, see the test fail without it first: write the test
   and run it before the fix. When the fix is there already and you disable it for that run, note in the progress file
   which files you are about to put in that state before you change them, and remove the note when they are restored:
@@ -219,22 +131,21 @@ although every step succeeded, and the command after it is then not run: read th
   call that returned `running` has a build behind it that may still wait in the queue, and it then tests the restored
   sources. One such run proved nothing and was made again.
 - When a "Done when" compares durations, measure the base and the head one after the other, on the same machine under
-  the same load, and not the base at the start of the run and the head at its end: the same build of the same commit
-  took 131 s in the afternoon and 91 s in the evening, so the base had to be measured again.
+  the same load, and not the base at the start of the run and the head at its end: the load alone changes the duration
+  of the same build by half.
 - A test that asserts that something does not happen (no further retry, no second request) waits for a signal that comes
   after the point where it would have happened, tied to the code under test. A log record is no such signal for what the
   code does after it: the record of a retry is written before its pause is scheduled, and a test that took it as the
-  proof could pass too early. It cost a commit and another round of builds and checks. To test the signal, put a stall
+  proof could pass too early. To test the signal, put a stall
   between the two steps, remove the guard and see the test fail.
 - When a test stays green although you disabled or changed what it guards, check first that the change alters the
-  behaviour at all, before you call the test too weak: a first change of the code under test had no effect, which cost a
-  run of the tests. A guard whose removal changes nothing a caller can see is named as such in the landing.
+  behaviour at all, before you call the test too weak. A guard whose removal changes nothing a caller can see is named as such in the landing.
 - Read why a test fails before the fix: only the assertion the fix is to meet counts, not an error of the test itself (a
   wrong cast, a wrong literal), which is corrected and run again before the fix. This holds for every test a "Done when"
   names, a browser test included.
 - A value a test expects from a library or a tool, such as the class of an exception or the number of calls it makes, is
   read from a run before it is asserted: write the assertion, run the test, and take the value the run shows when it is
-  the right behaviour. Two guessed values have cost a run of the tests each.
+  the right behaviour.
 - Evidence holds for the pull request body and for every reply too: check a commit id against `git log` and a statement
   about behaviour against the code before you post it, one about a tool outside the repository against a run of that
   tool, and bring the body up to date after every push. A count is such a statement: take the number of keys, routes or
@@ -248,16 +159,13 @@ although every step succeeded, and the command after it is then not run: read th
 - A result shape the spec fixes is closed: when a reviewer asks for a member it does not have, do not add it. Answer the
   finding with that reason and name it in the landing's Residue; the shape changes in the specification first.
 - A lock order, stated by the spec, an ADR or you, is checked against every place that takes one of the locks, also in
-  the classes called while a lock is held. A deadlock fix and its ADR rested on an order another class broke at every
-  start: it cost a major review finding, a second design and another round of all gates.
+  the classes called while a lock is held: one class that breaks the order defeats a deadlock fix.
 - A fix that adds a path of its own is new code: test it as you test the first version, with a repeated call, a write
-  that stopped half way and a neighbour it cannot read. A lookup added for one finding answered a half-written entry as
-  complete and failed on an unreadable one: it cost a further review and another round of all gates.
+  that stopped half way and a neighbour it cannot read.
 - A fix for a review finding is held against the sentences of the spec and the specification that govern the lines it
   changes, before it is committed, with a test for the case they name. When it changes behaviour, search the Javadoc,
   the ADRs, the developer documentation and the specification for the old rule and correct every place in the same
-  commit. One fix broke a rule of the spec, and another left the old order in a Javadoc comment and an ADR: each cost a
-  further push with all gates.
+  commit.
 - Keep the progress file current: decisions, evidence, what is done. After a restart or a compaction, read it.
 - Before a deliverable, load the skills and the persona its `Skills:` and `Persona:` lines name
   (`plan-marshall:persona-<name>`). Note in the progress file which are loaded and which are still to load: after a
@@ -272,8 +180,7 @@ although every step succeeded, and the command after it is then not run: read th
    that and build with `"verify"`: OpenRewrite runs after the compiler (phase `process-test-classes`), so the rewritten
    sources were not compiled or tested. Commit your change before each run, so that `git status` shows only what the
    gate rewrote. Whether it rewrote one is read from `git status` in the worktree, after every run of this gate and
-   before the push: a green run has reindented a single wrapped line of a test, and a head pushed without that rewrite
-   costs one more push and one more run of the checks. In both cases build with the integration-test command of
+   before the push: a green run can reindent a single wrapped line. In both cases build with the integration-test command of
    `AGENTS.md`, _Pre-Commit Validation_ 3. All green at the head. Before every run of this gate, `git fetch origin main`
    and merge it when it moved as gate 6 says, so that one run of the builds covers your change and the merge.
    - A rewrite of whitespace alone needs no further build: when `git diff -w` shows nothing and no changed line lies in
@@ -283,37 +190,35 @@ although every step succeeded, and the command after it is then not run: read th
      run of that command: no script, image or integration test reads them. The build with `"verify -Ppre-commit"`
      stays, since unit tests check the documents. Name both commits in the pull request body. A `.adoc` file elsewhere,
      as under `src/main/resources`, does not count.
-   - Look at rewritten comparisons of floating-point numbers: `!(x > 0.0)` became `x <= 0.0`, which lets NaN through, in
-     two classes. Write `Double.isNaN(x) || x <= 0.0`, which keeps the meaning of the original, with a test for NaN.
+   - Look at rewritten comparisons of floating-point numbers: `!(x > 0.0)` becomes `x <= 0.0`, which lets NaN
+     through. Write `Double.isNaN(x) || x <= 0.0`, which keeps the meaning of the original, with a test for NaN.
    - Fetch and read `git log --oneline HEAD..origin/main` in a call of its own, merge it when it moved, and submit the
-     build in a later call: a call that fetched, counted and built in one chain started a build of 11 minutes on a head
-     already behind.
+     build in a later call: one chain of all three starts the build on a head that is already behind.
 2. Have one fresh agent, with `plan-marshall:persona-code-reviewer` loaded, check the diff against every "Done when" and
-   against the Sonar rules gate 5 lists as shown by no local build. When the change adds state that is kept from one
+   against the rules of `references/sonar-rules.md`. When the change adds state that is kept from one
    call to the next, ask it also for every place that state is dropped or rebuilt, and for what each leaves behind when
    a call ends early. It reports and does not edit. Fix what holds.
    - Run this review before the first full build of gate 1, on a commit whose module tests are green: its findings
      change the head, and a build made before them is spent.
    - A further review the spec asks for before the merge, as one by a security expert, runs here too, by an agent of its
      own. When its findings change code, the same agent reads the changed lines once more before the pull request
-     opens: the fixes are new code that no such review has seen. One run made that second reading at the final head
-     only; its three notes on wording cost a commit and a further round of all gates, about 50 minutes.
+     opens: the fixes are new code that no such review has seen, and a second reading made only at the final head costs
+     a further round of all gates.
    - When the change adds a rule that refuses something (lint, an architecture test, a validation), ask the agent also
      for inputs that mean the same and pass: another case or unit, an escape, a computed value. Each is planted in a
      test, and seen to pass the rule before the fix.
 3. Open the pull request (`ci pr create`). The body lists each "Done when" with its evidence. Wait for the checks
    (`ci checks wait --timeout 540`; an answer of `deadline_exceeded` with `last_status: pending` is no failure, the
-   checks take longer than one wait: call it again). A check that failed for a reason outside the change, as a download
-   from Maven Central did on an HTTP 429, is run again once (`ci checks rerun --run-id <id>`) and named in the landing;
+   checks take longer than one wait: call it again). A check that failed for a reason outside the change, such as a
+   Maven Central download answered with HTTP 429, is run again once (`ci checks rerun --run-id <id>`) and named in the landing;
    a second failure has a cause to find. A required reviewer may start on its own when the pull request opens: post its
    trigger comment (`ci pr reply`) only when neither `ci pr reviews` nor its status comment shows a review by the time
-   the checks are done and the fixes of the first Sonar read (below) are pushed. A trigger on top of a review that had
-   already started was answered with the rate limit. Make the first Sonar read of gate 5 as soon as the checks are done
-   and fix what it lists before you trigger a reviewer: the first analysis has listed findings on a head whose local
+   the checks are done and the fixes of the first Sonar read (below) are pushed. A trigger on top of a running review is
+   answered with the rate limit. Make the first Sonar read of gate 5 as soon as the checks are done
+   and fix what it lists before you trigger a reviewer: the first analysis can list findings on a head whose local
    builds were clean, and a review of a head that then changes is spent.
    - Before that one rerun, read the answer of the service in the log of the job, and ask the service itself whether it
-     answers again (`curl -s -o /dev/null -w '%{http_code}' <the URL from the log>`) or read its status page: during an
-     outage of the JDK provider (HTTP 403 in `setup-java`) a rerun was spent for nothing. While it reports an outage, do
+     answers again (`curl -s -o /dev/null -w '%{http_code}' <the URL from the log>`) or read its status page. While it reports an outage, do
      not rerun, never in a loop, and do not change the build or the CI matrix to get around it. Finish the other gates
      and look at `main` for a pull request that brought a way around it, then ask the user with the options and what
      each costs. The merge queue builds the same checks, so it is no way around a red one.
@@ -323,36 +228,33 @@ although every step succeeded, and the command after it is then not run: read th
      effect, force it (`gh api -X POST repos/cuioss/TokenSheriff/actions/runs/<id>/force-cancel`), then use the one
      rerun. Before it, read the log of the job, and in it the gaps between the times, before you look for a deadlock:
      `gh api --allow-escape-sequences repos/cuioss/TokenSheriff/actions/jobs/<job id>/logs`, a 404 until the job has
-     ended, which took five minutes after a cancel. One job cancelled at 41 minutes, which takes 12 as a rule, had lost
-     the time where Maven resolves dependencies; another ignored the cancel and left no log.
+     ended, which can take minutes after a cancel.
    - When the reviewer did start on its own, fix its findings and those of the first Sonar read in one push.
    - The label `skip-bot-review` stops the automatic review of a required reviewer too, and it does not lift the
      required review: a spec that asks for the label still needs it. CodeRabbit then reads as `SKIPPED` in
      `ci checks status` and never starts on its own. Post its trigger comment as soon as the checks are done and the
      findings of gate 2 and of the first Sonar read are fixed and pushed, without waiting for a review to appear, unless
-     its status comment shows a review of that head running already; a trigger that met the rate limit has cost 40
-     minutes.
+     its status comment shows a review of that head running already.
    - When a test fails that your change does not touch, look first whether other branches and the merge queue fail in it
      too (`gh run list --limit 25`). If they do, the cause most likely lies outside every one of them, in what they
      share, and a rerun alone rarely helps. Look first for a new build of a `SNAPSHOT` dependency from outside this
-     repository, and compare its time with the first failed run. One such build stopped every branch within two minutes
-     and held a finished pull request for about an hour. A local gate that was green shortly before proves nothing here,
+     repository, and compare its time with the first failed run. A local gate that was green shortly before proves nothing here,
      because it can have run with the build before: run the tests of the failing module again.
    - A broken `main` stops every session, so several may repair it at once. Before you write a fix, look through the
      open pull requests and ask the running sessions (`ListAgents`, `SendMessage`) whether one of them has it, and say
-     that you take it when none does. Look again before each further step: one run made a pull request of its own and
-     waited for its review while another session merged the same repair. Where the fix lies outside the surface of the
+     that you take it when none does. Look again before each further step, since another session may have merged the
+     repair meanwhile. Where the fix lies outside the surface of the
      spec, ask the user first, and name both choices, the fix and the wait.
 4. Reviews: read `ci pr comments` and `ci pr reviews` after every push. Fix or answer, then resolve, every comment
    (`ci pr thread-reply` before `ci pr resolve-thread`). **Read every review body yourself**: `review-gate` counts
-   inline threads and some findings, not every kind; it has reported 0 for review bodies that held findings. A body is
+   inline threads and some findings, not every kind; it can report 0 for review bodies that hold findings. A body is
    the entry of the kind `review_body` in `ci pr comments`; `ci pr reviews` lists reviewer, state and time only. Answer
    each body finding in a comment on the pull request (`ci pr reply`). Take the landing's `review_body_findings_total`
    from your own count, and say in the landing where the gate's figure differs. A `--disposition` of `review-gate`
    (`"{reviewer} {section} {id} — {sha|reason}"`) attaches to a finding the gate parsed, and only under the section and
    the id the gate gave it (`minor minor-1`): run the gate once without a disposition and take both from its list
    `undisposed`. For a finding it did not parse, the comment is the record. The `unresolved` of `ci pr comments` is no
-   count of threads: it counts the review bodies and the comments on the pull request too, and has read 6 with every
+   count of threads: it counts the review bodies and the comments on the pull request too, and can be above 0 with every
    thread resolved. The open threads are `unresolved_review_threads` of `review-gate`.
    - After a push, trigger a required reviewer again if its last review predates the head, unless `resolve` marks it
      `review_complete_after_handling` and its review is on record. When you merge on such a review, name in the landing
@@ -375,20 +277,19 @@ although every step succeeded, and the command after it is then not run: read th
      pushed. Answer a repeated finding by naming the earlier answer.
    - A finding that a guide or a recipe leaves out a step is searched for in the whole document, before the fix is
      committed: have a fresh agent compare every step with the code that does the same, and check the corrected text
-     once more. Two reviews in a row named one gap each, and each cost a round of all gates; the comparison then
-     found 24.
+     once more. A review names one gap at a time, and each costs a round of all gates.
    - Fix the findings of one review round in one commit and run gate 1 once for it. Where the fix is in a file only
      the integration-test command exercises, as a script of the integration module is, every commit costs a run of
      that command and the machine's one stack for about 15 minutes, and a run with the `jfr` profile when the script
      treats that image differently.
-   - Post the replies one after the other, each after the answer of the one before: replies sent in parallel ended in a
-     pending review nobody else sees, and one was lost. The error names its id; `ci pr submit-review --review-id <id>`
+   - Post the replies one after the other, each after the answer of the one before: replies sent in parallel can end in a
+     pending review nobody else sees, and be lost. The error names its id; `ci pr submit-review --review-id <id>`
      publishes it. Afterwards check that `ci pr reviews` lists none of yours as `PENDING`.
-   - Resolve a thread only after the reviewer has answered your reply, and read that answer: three fixes in threads
-     resolved right after the reply were incomplete, which cost another round of the gates. When no answer has come by
+   - Resolve a thread only after the reviewer has answered your reply, and read that answer: a fix can turn out
+     incomplete. When no answer has come by
      the end of one `ci pr wait-for-comments`, resolve the thread, and read a later answer all the same.
    - A reviewer also answers in a thread you have resolved, often within a minute, and `review-gate` counts that thread
-     as handled: it has reported `all_handled` while such a reply said, rightly, that a fix was incomplete. After every
+     as handled: it can report `all_handled` while such a reply says, rightly, that a fix is incomplete. After every
      push and once more right before `ci pr merge-queue`, list `ci pr comments` without `--unresolved-only` and read
      every reply of a reviewer that is newer than your last answer in its thread. A reply that holds is a finding like
      any other.
@@ -398,8 +299,8 @@ although every step succeeded, and the command after it is then not run: read th
    - Before you follow a comment that asks for another wording or behaviour, look for the place in the sources the plan
      implements: the spec, the design documents and the finding itself in the assessment or report the spec cites, not
      the spec alone. Where they ask for what the change does, keep it and answer with the place. A comment followed
-     without that look undid a finding of the plan and cost a pull request of its own.
-   - CodeRabbit's review body holds findings that `review-gate` has counted as 0 in its sections "Architecture Findings"
+     without that look can undo a finding of the plan.
+   - CodeRabbit's review body holds findings that `review-gate` can count as 0 in its sections "Architecture Findings"
      and "Additional comments", the second within "Inline Comments" although no thread exists.
    - A review of CodeRabbit without a finding leaves no entry in `ci pr reviews`. Its status comment shows it: the line
      "Last reviewed commit" names the head, and the check `CodeRabbit` reads as passed and not as skipped. Look there
@@ -407,11 +308,10 @@ although every step succeeded, and the command after it is then not run: read th
    - Collect every fix of a review, wording included, into one push. With a limit of one review per hour (CodeRabbit)
      and a spec that asks for the review of the final head, each further push can cost up to an hour.
    - CodeRabbit's rate limit holds for the whole account, one included review per hour, so a review of another session's
-     pull request uses it up too: two refused triggers cost about two hours.
+     pull request uses it up too.
    - The fixes of a review are new code that nobody has read as a whole. When they change behaviour in more than a few
      lines, have one fresh agent review the commits since the last full review, as in gate 2, once the tests of their
-     modules are green and before the build of gate 1. Eight hundred lines of fixes, reviewed only after that build had
-     started, held three major findings: they cost another round of all gates.
+     modules are green and before the build of gate 1.
 5. At the final head, with all checks green:
    - `runbook_lane review-gate --pr-number <N> --required-reviewer <bot>` (once per required bot, one `--disposition`
      per review-body finding) reports `merge_allowed: true`.
@@ -428,7 +328,7 @@ although every step succeeded, and the command after it is then not run: read th
    - Sonar can report a rule on a line the pull request did not change, in any file it touches, and it counts a
      renamed line as new code. So look before you push, not after:
      - An unused `catch` parameter, try-with-resources variable, pattern variable or lambda parameter is `java:S7467`
-       or `java:S1481` and is fixed with the unnamed variable `_` (the owner's decision of 2026-12-21; no question
+       or `java:S1481` and is fixed with the unnamed variable `_` (owner's decision; no question
        needed). The fix has follow-on rules: an unnamed resource is declared with `var` (`java:S7466`; a method
        reference then takes its type from a cast), and an unnamed record component names no type (`java:S7475`). Fix
        all of them in the touched files before the first push.
@@ -438,57 +338,9 @@ although every step succeeded, and the command after it is then not run: read th
        of the main sources with the report `target/site/jacoco/jacoco.xml` of each module. Without the property the
        build ends at `benchmarking-common`, which is below the bundle rule of the profile, before it reaches the client.
      - A file you touch later, a test file for the coverage included, brings its own findings into the pull request.
-     - So does a fix: hold the lines you write for a review or a Sonar finding against the list below as well. Two new
-       findings, one of them of the type bug, came from such fixes and turned the quality gate red.
-     - No local build shows these:
-       - `java:S5778`, a lambda of `assertThrows` with more than one call that can throw: build the arguments before
-         the lambda, so that it holds the one call.
-       - `java:S3776`, cognitive complexity, and `java:S1141`, a `try` within a `try`: give the part a method of its
-         own.
-       - `java:S107`, more than seven parameters: give those that belong together a record.
-       - `java:S1845`, two members whose names differ in case only, such as a constant `ID` beside a component `id`.
-       - `java:S2583`, of the type bug, a null check on a value whose type says it is never null: read a value that
-         comes from outside the module through a function typed `@Nullable`.
-       - `java:S8491`, a Javadoc comment with no declaration below it, which a method or a constant inserted between a
-         comment and its declaration leaves.
-       - `java:S1192`, a string literal repeated in one file: give it a constant.
-       - `java:S4144`, two methods with the same body, also two parameterized tests that differ in their values only:
-         make them one test, or give each the shape its case needs.
-       - `java:S9068`, `@Singleton` on a bean or a producer: use `@ApplicationScoped`, or, where the type takes no
-         client proxy (a record, a final class) or must exist at start, keep `@Singleton` and give the reason in a
-         `//` comment on the line above the annotation.
-       - `java:S5738`, a use of an API that is deprecated for removal, as `io.quarkus.arc.DefaultBean` is (`AGENTS.md`,
-         _CDI and Quarkus Standards_).
-       - `java:S5998`, of the type bug, a regular expression that repeats a group: check the form with a character
-         class and plain string tests.
-       - `java:S6916`, an `if` inside a `case` of a `switch`: a guard (`case … when`), or the conditions without a
-         `switch`.
-       - `java:S1130`, a `throws` clause for an exception the method cannot throw, as `throws Exception` on a test.
-       - `java:S2637`, of the type bug, a `@Nullable` value that reaches a non-null type, also through `Optional.map`
-         over a nullable accessor or an accessor read twice: read it once into a local variable and branch on that.
-       - `java:S4449`, a value that can be null passed to a parameter that is not `@Nullable`: check the value before,
-         or declare `@Nullable` where null is meant.
-       - `java:S6213`, a lambda parameter or local variable named `record` or another restricted identifier: rename it.
-       - `java:S1871`, two branches of an `if` or a `switch` with the same body: join their conditions.
-       - `java:S6126`, a concatenated string of several lines: write a text block.
-       - `java:S6885`, `Math.max` around `Math.min`: use `Math.clamp`. Its first parameter is a `long`, so an `int`
-         subtraction passed there is `java:S2184`, of the type bug: cast one operand,
-         `Math.clamp((long) a - b, low, high)`.
-       - `java:S135`, more than one `break` or `continue` in a loop: give the body a method of its own that answers
-         whether to go on.
-       - `java:S3457`, a `\n` in a format string: where the text needs `\n` on every platform, join the lines
-         (`String.join("\n", …)`) instead of formatting them.
-       - `java:S8786`, a regular expression that backtracks, such as `\s*(.*)`, where both parts match the same
-         characters: drop the first and strip the group in code.
-       - `java:S3077`, `volatile` on a field that holds an object: keep the object in an `AtomicReference`.
-       - `java:S1117`, a local variable with the name of a field: rename the variable.
-       - `java:S127`, a loop counter changed in the body of its `for`: use a `while` loop.
-       - `java:S1643`, a string put together with `+=` in a loop: use a `StringBuilder` or a joining collector.
-       - `java:S2677`, a `read` whose result is not used: use the result.
-       - `java:S2692`, `indexOf(…) > 0`, which leaves out a match at the start: compare with `>= 0` or `== -1`, or say
-         with another method that the start is meant to be left out.
-       - `java:S6218`, of the type bug, a record with an array component: give it a list, or `equals`, `hashCode` and
-         `toString` of its own.
+     - So does a fix: hold the lines you write for a review or a Sonar finding against these rules too.
+     - `references/sonar-rules.md` lists the rules no local build shows. Read it before you write code, and give it
+       to the agent of gate 2.
 6. If `origin/main` moved, or the pull request reports a conflict, merge it into the branch and pass gates 1 and 3 to 5
    again. A move confined to these paths needs no merge: `.plan/orchestrator/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`
    and `.github/workflows/`. No local build reads them, and the merge queue builds the merge with the workflows that
@@ -496,22 +348,19 @@ although every step succeeded, and the command after it is then not run: read th
    that trigger, as `dependency-review.yml`, is not run again when `main` changes it: its last run for your pull
    request stands. After a merge, read what it changed in the main sources of the modules your change calls, also when
    it merged without a conflict and every test stays green: a default or a contract that changed there can take the
-   reason from a decision of the plan, as a new measure for `max_age=0` in the session module did from a clock-skew
-   default. Then
+   reason from a decision of the plan. Then
    `ci pr merge-queue --pr-number <N>` and `ci pr wait-for-queue-settle --pr-number <N> --timeout 540`, until it
    settles `merged`. A `settle: timeout` with the pull request still in the queue is no failure, another pull request
    may be ahead of it: call it again. Confirm with `ci pr view` that the state reads `merged` with a merge commit. If
    the queue drops it, find out why, fix it, pass the gates again and enqueue again.
    - Gate 1 after such a merge is the same as before it, with the builds the rules add: a green quality-gate run that
      rewrote nothing takes no plain `verify` on top.
-   - `main` can move faster than a full round of local builds: it moved three times in one run, and each time the builds
-     started again. So when the head before the merge had passed gate 1, push the merge as soon as the tests of the
+   - `main` can move faster than a full round of local builds, and each move starts the builds again. So when the head before the merge had passed gate 1, push the merge as soon as the tests of the
      modules it touches are green, and run gate 1 beside the checks and the review. Enqueue only when gate 1, the checks
      and gate 5 are all met at that same head; a file gate 1 rewrites or a failure it finds is a new head.
    - Before the last integration-test run, ask the sessions that merge into this repository (`ListAgents`,
      `SendMessage`) to merge nothing outside the exempt paths, nor a change to a file of yours, until your pull request
      is merged. Say how long it takes, let an urgent change of theirs go first, and write to them when yours is merged.
-     Three merges in one evening each cost a round of the gates.
    - After every merge of `main`, look for an ADR number taken twice: git reports no conflict for two files of different
      names. This lists them:
      `git ls-files | grep -E 'doc/adr/[0-9]{3,4}-[^/]*$' | sed -E 's#^doc/adr/([0-9]{3,4})-.*#\1#' | sort | uniq -d`.

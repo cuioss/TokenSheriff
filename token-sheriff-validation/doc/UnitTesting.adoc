@@ -17,6 +17,22 @@ The project provides a test artifact with the classifier `generators` containing
 
 See xref:../README.adoc#test-artifact[Test Artifact Dependencies] in the main module documentation.
 
+=== Consuming the Artifact Inside the Reactor
+
+The fixtures are published through the `maven-jar-plugin` `test-jar` goal with the `generators` classifier.
+`token-sheriff-client`, `token-sheriff-validation-quarkus` and `token-sheriff-quarkus-integration-tests`
+consume them in `test` scope, and `benchmarking/benchmark-core` in `compile` scope. Every consumer declares
+the dependency with `<type>test-jar</type>` and the `generators` classifier. That type lets a reactor build
+resolve the fixtures from `token-sheriff-validation/target/test-classes`, so a reactor `./mvnw clean
+test-compile`, and `./mvnw test-compile -pl <module> -am`, compile without the jar having been built.
+Declare a new consumer the same way: as a plain `jar`, the dependency resolves only after `package`, and a
+build stopping before it fails with "package `de.cuioss.sheriff.token.validation.test.generator` does not
+exist" or the like.
+
+`-DskipTests` does not skip every test: `benchmarking/benchmark-integration-wrk` sets the Surefire
+`skipTests` parameter to `false` in its plugin configuration, which overrides the user property, so a
+reactor `package -DskipTests` still runs that module's WRK parser unit tests.
+
 === Contents
 
 * `de.cuioss.sheriff.token.validation.test` - Core test utilities

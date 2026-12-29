@@ -1,0 +1,199 @@
+= OpenRewrite Markers and Suppressions
+:toc: left
+:toclevels: 3
+:sectnums:
+:source-highlighter: highlight.js
+
+How to act on what the `-Ppre-commit` recipes report in this repository, and the suppressions that are sanctioned.
+link:../../AGENTS.md[AGENTS.md] holds the short rules.
+
+== What a marker is
+
+Pre-commit builds run OpenRewrite recipes that add markers to flag violations.
+
+*Marker pattern*: `/*~~(TODO: INFO needs LogRecord)~~>*/` or `/*~~(TODO: [message])~~>*/`
+
+*What markers indicate*:
+A marker usually flags a real defect (a few are demonstrated recipe mis-fires, described below):
+
+* Placeholder/parameter count mismatches: `"value: %s"` with 0 parameters
+* Wrong format specifiers: Using `%.2f`, `{:.2f}`, `{}`, `%d` instead of `%s`
+* Missing LogRecord definitions for production INFO/WARN/ERROR logs
+* Generic Exception usage instead of specific types
+* RuntimeException catches that should be specific exceptions
+
+== Rewrite OUTPUT vs rewrite REQUEST-TO-ACT
+
+A rewrite run produces two categorically different things, and conflating them is how markers end
+up committed:
+
+* A rewrite *output* is a transformation the recipe already applied — formatted whitespace,
+  ordered imports, a removed unused import. It is finished work, and it is committed as-is.
+* A rewrite *request-to-act* is an injected `/*~~(TODO: … Suppress: …)~~>*/` marker. The recipe
+  could not fix the code itself, so it is asking a human to act. It is an open work item, never a
+  result. Committing it verbatim ships the request instead of the response.
+
+Acting on a request-to-act does not always mean changing the flagged code — sometimes the correct
+answer is that the recipe is wrong, and the act is to record that fact in the sanctioned
+suppression form (see below).
+
+*Never commit code with markers present.*
+
+== Handling strategy
+
+Production code violations:
+
+* Fix the actual bug (add missing placeholders, change format to %s)
+* Create LogRecord constant for INFO/WARN/ERROR messages
+* Replace generic Exception with specific types (IOException, IllegalStateException, etc.)
+* Never catch or throw RuntimeException - use specific exception types
+
+Test code violations:
+
+* For diagnostic/performance logging: Add suppression comment at class level:
++
+[source,java]
+----
+// cui-rewrite:disable CuiLogRecordPatternRecipe
+// This is a test/utility class that outputs diagnostic information for analysis
+----
+
+* For exception handling: Replace RuntimeException with AssertionError in test failures
+* For format bugs: Fix placeholder mismatches even in tests (change to %s)
+
+== `InvalidExceptionUsageRecipe`: narrow the catch, do not suppress
+
+Suppression is *not* a valid strategy for an unsanctioned `InvalidExceptionUsageRecipe` finding.
+The standing remedy is to narrow the caught exception type against the *throwers the callee
+actually declares*. A broad catch is sanctioned only where there is no declared thrower that would
+make the catch complete, and only in one of the forms below. A site in one of these forms carries the
+`// cui-rewrite:disable InvalidExceptionUsageRecipe` directive together with a comment recording why
+its broad catch is deliberate, and these are all the forms the tree holds:
+
+* *An open set of SPI implementations that declare no `throws`.* `TokenBuilder`, where custom SPI
+  claim mappers are translated into `TokenValidationException`, is the reference example.
+  `TokenLifecycleManager` reads the `TokenStore` SPI before a fail-closed clear the same way: an
+  unreadable store is treated as no newer grant, so the clear is attempted.
+* *A callee whose own declared type is already the broad one*, so there is nothing narrower to
+  name: `TokenValidator` closes its JWKS loaders through `AutoCloseable.close()`, which declares
+  `Exception`.
+* *A library that signals unreadable input with unchecked exceptions outside its contract.*
+  `OAuthErrorReader`, which reads the JSON of the token endpoint for `TokenEndpointClient`, catches what
+  DSL-JSON throws at its two JSON-reading sites and folds it into the `IOException` its callers already
+  handle. Its third JSON read, `errorDescription`, is no such fold: it catches the one
+  `ArrayIndexOutOfBoundsException` by name beside `IOException` and drops the optional description. `PemKeyPairLoader` catches what a key factory of a registered
+  security provider throws for a block it cannot read, and refuses the block with its own exception.
+* *A boundary that must not propagate an exception of an open unchecked set.*
+  `TokenValidatorHealthCheck` catches `RuntimeException` and reports a liveness probe whose failure
+  sources (CDI resolution, configuration access) are an open set of unchecked exceptions as a fixed
+  status; an `Error` still propagates. `HttpJwksLoader` catches `Exception` around a background
+  refresh cycle and logs it, because the `ScheduledExecutorService` cancels the refresh task on an
+  uncaught exception; an `Error` is not caught there either. `CachingDiscoveryResolver` catches
+  `RuntimeException` around its delegate's `DiscoveryResolver.resolve()`, which is public on a
+  non-final class, so a subclass can throw any unchecked exception; each one is recorded as a failed
+  refresh instead of escaping with no state written, and an `Error` still propagates. A refresh
+  aborted by an interrupt is the one exception: it is not recorded as a failed refresh, it writes no
+  state and keeps the interrupt flag.
+  `CustomAccessLogFilter` catches `RuntimeException` around the writing of an access log entry: the request
+  and response objects of the JAX-RS implementation declare no failure, and a log filter must never turn an
+  answer into an error. The first failure is logged at WARN, and the response stays as it was.
+  `ErrorTextSanitizer.renderCauseChain` catches `RuntimeException` around `getMessage()` and `getCause()`,
+  which any `Throwable` may override: a placeholder is rendered, so a failing override does not hide the
+  failure being reported.
+* *Release steps that must all run.* `TokenValidator` catches `Throwable` around the `Runnable`
+  release steps of `close()`, so every step runs after any failure, and rethrows the last failure
+  unwrapped once they have run, with each earlier distinct failure attached as suppressed. An earlier
+  failure that is the same instance as the propagated one is not attached to itself. One unit-test
+  fixture follows the same rule: `RawHttpServer.closeRecordingFailure` catches
+  `IOException | RuntimeException` around each `Closeable.close()` release step of the fixture's
+  `close()`, so an unchecked failure of one close is recorded instead of skipping the next step.
+* *A test that funnels an unanticipated failure into its own report*: the integration tests
+  `RefreshProductionPathSpecIT` and `RefreshConcurrentRedemptionSpecIT`, whose engine failure mode is
+  not known in advance, and one unit-test fixture, `CachingDiscoveryResolverSupport`, whose caller
+  thread hands whatever `CachingDiscoveryResolver.resolve()` throws back to the test as its outcome.
+
+A callee that declares no `throws` but documents the unchecked failure it raises is *not* such a
+boundary — narrow to the documented type. `TokenValidatorProducer.destroy()` is the worked instance:
+`TokenValidator.close()` declares nothing, its executor shutdowns document a `SecurityException`,
+and the producer catches exactly that. Everywhere else, narrow.
+
+Two practical notes from the sites already narrowed:
+
+* Narrow against the *declared* throwers, not against what a test double happens to throw. When a
+  test double throws a type the API does not declare, the double is what is wrong.
+* Where a `catch` was load-bearing for an invariant — completing a future, releasing a latch —
+  make the `finally` block satisfy that invariant unconditionally *before* narrowing the catch.
+  Narrowing first opens a window in which an unnamed throwable escapes with the invariant broken.
+
+== `CuiLogRecordPatternRecipe`: demonstrated false positives are suppressible in production code
+
+The class-level suppression form above is sanctioned in *production* code too, not only in test
+and utility classes — but only for a *demonstrated* recipe mis-fire on a call that is already
+correct, and only when the suppression is accompanied by a comment recording the specific mis-fire.
+The demonstration is required: this sanction is for proven false positives, never for silencing an
+inconvenient finding.
+
+*Known mis-fire.* The recipe can flag a correct `warn(Throwable, LogRecord, Object...)` call by
+taking the leading `Throwable` for the format argument, although the `LogRecord` template's `%s`
+placeholders match the arguments. That is the shape of a demonstrated mis-fire.
+
+*Corollary: never contort a correct logging call to satisfy a buggy recipe.*
+
+== `CuiLoggerStandardsRecipe` rewriting `%n` to `%s` is semantic damage
+
+`CuiLoggerStandardsRecipe` misreads the argument-less `%n` line-separator conversion as a value
+placeholder and rewrites it to `%s`, adding a format placeholder with no matching argument and
+corrupting the format string. This is semantic damage, not cosmetic churn.
+
+The sanctioned remedy is a `// cui-rewrite:disable CuiLoggerStandardsRecipe` at the affected site
+with a comment citing the upstream defect `cuioss/cui-open-rewrite#135` — the form both live sites
+already use (`JfrVarianceAnalyzer.printSummary()` and `TokenValidatorMetricsTest`). A format string
+carrying `%n` must *never* be "fixed" by accepting the rewrite.
+
+== What is known about suppression placement, and what is not
+
+The *catch-position* placement — a `// cui-rewrite:disable InvalidExceptionUsageRecipe` line
+comment on the line directly before the `catch` — has been observed to hold: a `-Ppre-commit` run
+(`rewrite:run` with `InvalidExceptionUsageRecipe` active) against `TokenLifecycleManager`, after its
+committed marker was replaced by that comment, re-injected no marker anywhere in the tree. Use that
+adjacent placement for new sites. `TokenLifecycleManager`, `TokenValidatorHealthCheck` and both
+`OAuthErrorReader` sites use it; the other catch-position instances (`TokenBuilder`,
+`HttpJwksLoader` and both `TokenValidator` sites) place explanatory comment lines between the
+directive and the `catch`, and whether the recipe honors that form is not recorded. Class-level and method-level suppression of
+`InvalidExceptionUsageRecipe` were never tested, so they are *untested, not refuted*. Treat that
+as a known gap for a future investigation, not as a finding. Two live markers already sit in those
+untested positions, both in integration-test code: `RefreshProductionPathSpecIT` carries one at
+class level (between the class Javadoc and the class declaration, covering the catch in
+`drive(...)`), and `RefreshConcurrentRedemptionSpecIT` carries one at method level (before
+`attemptRefresh(...)`). Their presence is not evidence that the recipe honours those placements.
+
+Adjacent evidence exists but must not be over-read: this tree relies on *method-level*
+suppression of a *different* recipe (`CuiLoggerStandardsRecipe`, at the two `%n` sites), and a
+`rewrite:dryRun` against the clean tree confirmed those suppressions do take effect at that
+placement. That result speaks to the *placement mechanism* only. It says nothing about whether
+`InvalidExceptionUsageRecipe` honours the same placements.
+
+== `-Ppre-commit` auto-fixes
+
+`-Ppre-commit` rewrites your files. That is intended: the quality gate auto-fixes, in every
+language and every cuioss repo. Review what it changed and commit it.
+
+The profile inherited from `cui-java-parent` binds two mutating executions —
+`format-license-headers` (`license:format`, phase `process-sources`) and `rewrite` (`rewrite:run`,
+no declared phase, so the descriptor default `process-test-classes`). Both run ahead of `verify`.
+Strip a license header, run the gate, and it exits *zero* with the header silently restored and
+`git status` clean.
+
+Do not override these two executions to make the profile a non-mutating verify gate: the org-wide
+decision is that the gate auto-fixes, and an override that matches the parent's execution ids stops
+working without any signal when the parent renames one.
+
+The local `pre-commit` profile holds only something unrelated to formatting: a parent-drift guard
+(`dump-effective-pom-for-recipe-audit` + `assert-javautilapis-excluded`, both
+`<inherited>false</inherited>`) asserting the parent has not silently re-activated
+`org.openrewrite.java.migrate.util.JavaUtilAPIs`, whose transitive `UseMapOf` recipe emits
+non-compiling output (see PR #577). Keep it.
+
+The gate still fails on things it cannot fix — `check-javadocs-pre-commit` runs with
+`failOnError=true`/`doclint=html`. It has no *formatting* assertion. Never
+redeclare `activeRecipes` locally: the parent's recipe list is the single source of truth.

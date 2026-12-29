@@ -27,8 +27,6 @@ Parameters can be passed as positional arguments (`/semantic-code-analysis <scop
 When `scope=all`, the analysis covers every production module. To keep analysis tractable:
 - For multi-module projects, launch parallel analysis agents (one per module). Each agent receives the loaded pattern catalogs and reports findings independently. The main agent then merges results and runs Phase 5.
 - For projects with more than ~10 modules, prioritize modules that define the public API surface. Internal/utility modules can be analyzed in a second pass.
-- After completing each module, provide a brief progress update.
-- If the user wants to stop early, findings so far are still valid.
 
 ### Phase 1: Inventory and Reference Loading
 
@@ -162,10 +160,7 @@ For duplication findings, the Location column should reference both locations: `
 - **Concrete locations**: Every finding must reference `ClassName:line-range`.
 - **Concrete recommendations**: Every finding must have a specific, actionable fix.
 - **No false positives**: Only report findings confirmed by reading the code. Consult `references/output-examples.md` for calibration.
-- **Production code only** (unless `include-tests=true`): Do not analyze test code, generated code, or build scripts by default.
+- **Production code only**: do not analyze generated code or build scripts, and analyze test code only with `include-tests=true`.
 - **Exclude framework boilerplate**: Do not flag standard framework patterns unless they contain actual issues.
 - **Semantic duplication only**: Do not flag duplication that CPD or SonarQube would catch. Focus on structurally equivalent code with different names, types, or control flow.
-- **Test code only when opted in**: Do not analyze test code for duplication unless `include-tests=true`.
-- **Check deployment/build modules**: Before recommending deletion, verify types are not referenced by build/deployment modules.
-- **Verify naming claims**: Trace the complete code path before claiming a name is misleading.
 - **Respect design decisions**: If a pattern has an explicit design decision comment, evaluate whether the rationale is still valid rather than flagging it.
