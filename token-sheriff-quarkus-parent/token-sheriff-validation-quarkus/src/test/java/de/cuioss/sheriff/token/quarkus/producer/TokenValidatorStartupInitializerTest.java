@@ -18,6 +18,8 @@ package de.cuioss.sheriff.token.quarkus.producer;
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.sheriff.token.quarkus.test.TestConfig;
 import de.cuioss.sheriff.token.validation.TokenValidator;
+import de.cuioss.test.juli.LogAsserts;
+import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.inject.Instance;
@@ -135,6 +137,53 @@ class TokenValidatorStartupInitializerTest {
      * {@code verify} after the observer ran proves the handle was never resolved.
      */
     @SuppressWarnings("unchecked")
+    @Nested
+    @DisplayName("Token cookie name")
+    class TokenCookieName {
+
+        private static final String WARNING = "TokenSheriff_Q-106";
+
+        @Test
+        @DisplayName("should warn when the token is read from a cookie whose name has no __Host- prefix")
+        void shouldWarnAboutNameWithoutHostPrefix() {
+            startWith(Map.of(JwtPropertyKeys.TOKEN.HEADER, "Cookie",
+                    JwtPropertyKeys.TOKEN.COOKIE_NAME, "access_token"));
+
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, WARNING);
+            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "access_token");
+        }
+
+        @Test
+        @DisplayName("should not warn about the default cookie name")
+        void shouldAcceptDefaultName() {
+            startWith(Map.of(JwtPropertyKeys.TOKEN.HEADER, "cookie"));
+
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, WARNING);
+        }
+
+        @Test
+        @DisplayName("should not warn about a configured name that carries the prefix")
+        void shouldAcceptPrefixedName() {
+            startWith(Map.of(JwtPropertyKeys.TOKEN.HEADER, "Cookie",
+                    JwtPropertyKeys.TOKEN.COOKIE_NAME, "__Host-token"));
+
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, WARNING);
+        }
+
+        @Test
+        @DisplayName("should not warn when the token is read from a header, whatever the cookie name is")
+        void shouldIgnoreNameWithoutCookieMode() {
+            startWith(Map.of(JwtPropertyKeys.TOKEN.COOKIE_NAME, "access_token"));
+
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, WARNING);
+        }
+
+        private void startWith(Map<String, String> properties) {
+            new TokenValidatorStartupInitializer(new TestConfig(properties), untouchedHandle())
+                    .onStartup(new StartupEvent());
+        }
+    }
+
     private static Instance<TokenValidator> untouchedHandle() {
         Instance<TokenValidator> handle = createMock(Instance.class);
         replay(handle);

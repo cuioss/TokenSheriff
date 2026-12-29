@@ -53,7 +53,7 @@ The adapter bridges between Token-Sheriff's clean API and the MP-JWT spec signat
 
 |`getName()`
 |`getClaimOption(UPN)` / `getSubject()`
-|UPN fallback: `upn` -> `preferred_username` -> `sub`
+|UPN fallback: `upn` -> `preferred_username` -> `sub`. For display only: a user can change `preferred_username` with many identity providers, so stored data is keyed by issuer and `sub`
 
 |`getSubject()`
 |`getSubject()` -> `Optional<String>`
@@ -61,11 +61,11 @@ The adapter bridges between Token-Sheriff's clean API and the MP-JWT spec signat
 
 |`getExpirationTime()`
 |`getExpirationDateTime()` -> `OffsetDateTime`
-|Adapter returns epoch seconds; core returns rich type
+|Adapter returns epoch seconds; core returns rich type. The empty token returns `0`
 
 |`getIssuedAtTime()`
 |`getIssuedAtDateTime()` -> `OffsetDateTime`
-|Adapter returns epoch seconds; core returns rich type
+|Adapter returns epoch seconds; core returns rich type. The empty token returns `0`
 
 |`getGroups()`
 |`AccessTokenContent.getGroups()`
@@ -81,8 +81,10 @@ The adapter bridges between Token-Sheriff's clean API and the MP-JWT spec signat
 
 |`getClaim(String)`
 |`getClaimOption(ClaimName)`
-|Adapter provides typed conversion
+|A claim the library knows (the constants of `ClaimName`) is returned in the type MP-JWT gives it: a time claim (`exp`, `nbf`, `iat`) as a `Long` of epoch seconds, a list claim (`aud`, `scope`, `roles`, `groups`) as a `Set<String>`, and a text claim (`iss`, `sub`, `email` and the others) as a `String`. Any other claim is returned as the JSON value the token holds: a `Boolean`, a `Number`, a `String`, a `Map` for an object or a `List` for an array, so `Boolean verified = jwt.getClaim("email_verified")` works. A claim the token does not hold is `null`
 |===
+
+The empty token, which is injected when the request carries no valid token, answers every method of the interface without an exception: `null` for a text or a claim and for `getGroups()` and `getAudience()`, an empty set for `getClaimNames()`, `0` for the two time methods, which return a primitive `long` and so have no `null`, and `false` for `containsClaim`.
 
 === `upn` Claim (User Principal Name)
 
@@ -118,14 +120,29 @@ When no valid token is present, an empty `JsonWebToken` is injected (per MP-JWT 
 
 === Cookie-Based Token Extraction (`mp.jwt.token.header` / `mp.jwt.token.cookie`)
 
-Alternative token extraction from HTTP cookies instead of the `Authorization` header. Useful for browser-based SPAs using SameSite cookie protection.
+Alternative token extraction from HTTP cookies instead of the `Authorization` header, for browser-based applications.
 
 Configuration:
 
 * `sheriff.token.token.header` — `Authorization` (default) or `Cookie`
-* `sheriff.token.token.cookie-name` — cookie name (default: `Bearer`)
+* `sheriff.token.token.cookie-name` — cookie name (default: `__Host-Bearer`)
 
 When `sheriff.token.token.header=Cookie`, the token is extracted from the named cookie in the `Cookie` HTTP header. If a valid `Authorization: Bearer <token>` header is also present, it takes precedence.
+
+A browser sends a cookie with every request to the application, also with a request another site started. A token in a cookie therefore needs protection a token in the `Authorization` header does not need (xref:../requirements.adoc#VALIDATION-11.6[VALIDATION-11.6]). The extension does this part:
+
+* A token from the cookie is accepted for the methods `GET`, `HEAD`, `OPTIONS` and `TRACE`. For any other method it is accepted only when the request is shown to come from the application's own origin: by `Sec-Fetch-Site: same-origin`, or by an `Origin` header equal to `sheriff.token.dpop.public-origin` or, without that setting, to the origin of the request address as the server derives it. Any other such request is answered with HTTP 400. There is no setting that switches this off. An application must therefore change no state in answer to a `GET`
+* A request that holds the cookie more than once is answered with HTTP 400
+* A cookie name without the `__Host-` prefix is reported at startup (`TokenSheriff_Q-106`)
+
+The application that sets the cookie does the other part. The extension does not set the cookie and cannot check its attributes, which a browser does not send back:
+
+* `__Host-` as the prefix of the name: the browser then accepts the cookie only with `Secure`, with `Path=/` and without `Domain`, so that no other host of the site can set or overwrite it
+* `Secure`: the cookie is sent over HTTPS only
+* `HttpOnly`: a script of the page cannot read the token
+* `SameSite=Lax` or `SameSite=Strict`: the browser does not send the cookie with a cross-site `POST`. The check of the extension holds also for a browser or a request to which `SameSite` does not apply
+
+Behind a proxy that ends TLS, set `sheriff.token.dpop.public-origin` or let Quarkus take the address from the proxy, as the xref:../../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[configuration reference] describes for DPoP: otherwise the `Origin` a browser sends differs from the address the server derives, and a request without `Sec-Fetch-Site` is refused.
 
 == Not Adopted (By Design)
 

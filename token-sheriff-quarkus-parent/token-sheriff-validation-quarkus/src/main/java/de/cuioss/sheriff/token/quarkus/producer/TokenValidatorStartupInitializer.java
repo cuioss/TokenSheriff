@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.quarkus.producer;
 
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.quarkus.config.ConfigurationGuard;
 import de.cuioss.sheriff.token.quarkus.config.IssuerConfigResolver;
 import de.cuioss.sheriff.token.validation.TokenValidator;
@@ -25,6 +26,8 @@ import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.Config;
+
+import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.WARN.TOKEN_COOKIE_WITHOUT_HOST_PREFIX;
 
 /**
  * Forces the property-configured {@link TokenValidator} to be built while the application starts.
@@ -89,11 +92,21 @@ public class TokenValidatorStartupInitializer {
      */
     void onStartup(@Observes StartupEvent event) {
         ConfigurationGuard.check(config);
+        warnAboutCookieName();
         if (!IssuerConfigResolver.hasEnabledIssuers(config)) {
             LOGGER.debug("No enabled issuer configured, leaving the TokenValidator uninitialized at startup");
             return;
         }
         LOGGER.debug("Enabled issuer configured, forcing TokenValidator initialization at startup");
         tokenValidator.get().getSecurityEventCounter();
+    }
+
+    /** A cookie name without the {@code __Host-} prefix can be set by a sibling host of the same site. */
+    private void warnAboutCookieName() {
+        BearerTokenProducer.Settings settings = BearerTokenProducer.Settings.from(config);
+        if (BearerTokenProducer.COOKIE_HEADER_VALUE.equalsIgnoreCase(settings.tokenHeader().trim())
+                && !settings.tokenCookieName().trim().startsWith(TokenCookieGuard.HOST_PREFIX)) {
+            LOGGER.warn(TOKEN_COOKIE_WITHOUT_HOST_PREFIX, ErrorTextSanitizer.sanitize(settings.tokenCookieName()));
+        }
     }
 }

@@ -190,7 +190,7 @@ public final class TokenSheriffQuarkusLogMessages {
     }
 
     /**
-     * WARN level log messages (100-105).
+     * WARN level log messages (100-108).
      */
     @UtilityClass
     public static final class WARN {
@@ -229,6 +229,24 @@ public final class TokenSheriffQuarkusLogMessages {
                 .template("Access log entry could not be written (%s); the response is unchanged. Further failures are logged at DEBUG")
                 .prefix(PREFIX)
                 .identifier(105)
+                .build();
+
+        public static final LogRecord TOKEN_COOKIE_WITHOUT_HOST_PREFIX = LogRecordModel.builder()
+                .template("The token cookie name '%s' has no __Host- prefix: a sibling host or an insecure page of the same site can set a cookie of that name. Use a name with the prefix")
+                .prefix(PREFIX)
+                .identifier(106)
+                .build();
+
+        public static final LogRecord TOKEN_COOKIE_CROSS_SITE_REFUSED = LogRecordModel.builder()
+                .template("Token cookie refused for a %s request that is not shown to come from the application's own origin (Sec-Fetch-Site and Origin)")
+                .prefix(PREFIX)
+                .identifier(107)
+                .build();
+
+        public static final LogRecord TOKEN_COOKIE_DOUBLED = LogRecordModel.builder()
+                .template("Request refused: it holds the token cookie %s times")
+                .prefix(PREFIX)
+                .identifier(108)
                 .build();
 
     }

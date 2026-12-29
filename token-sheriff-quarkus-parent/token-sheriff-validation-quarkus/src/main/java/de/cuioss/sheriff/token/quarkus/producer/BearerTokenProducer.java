@@ -62,9 +62,18 @@ import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.WAR
  *       header's {@code Bearer} credentials</li>
  *   <li>{@code Cookie} - the {@code Authorization} header stays the primary source and is tried first;
  *       the HTTP cookie named by {@link JwtPropertyKeys.TOKEN#COOKIE_NAME}
- *       ({@code sheriff.token.token.cookie-name}, default {@code Bearer}) is the fallback, read only
- *       when the {@code Authorization} header carries no {@code Bearer} credentials</li>
+ *       ({@code sheriff.token.token.cookie-name}, default {@code __Host-Bearer}) is the fallback, read
+ *       only when the {@code Authorization} header carries no {@code Bearer} credentials</li>
  * </ul>
+ * <p>
+ * A browser sends a cookie with every request to the application, also with one another site started.
+ * A token from the cookie is therefore accepted for the methods GET, HEAD, OPTIONS and TRACE, and for
+ * every other method only when the request is shown to come from the application's own origin: by
+ * {@code Sec-Fetch-Site: same-origin}, or by an {@code Origin} header equal to the configured public
+ * origin ({@link JwtPropertyKeys.DPOP#PUBLIC_ORIGIN}) or, without that setting, to the origin of the
+ * request URL. Any other such request, and a request that holds the cookie more than once, is answered
+ * with {@link BearerTokenStatus#INVALID_REQUEST}. A token from the {@code Authorization} header is not
+ * subject to this rule.
  * <p>
  * The {@code Authorization} value is read by {@link BearerCredentials}, which applies the RFC rules: the
  * scheme name matches case-insensitively ({@code Bearer}, {@code bearer} and {@code BEARER} all name it),
@@ -127,6 +136,11 @@ public class BearerTokenProducer {
     private static final CuiLogger LOGGER = new CuiLogger(BearerTokenProducer.class);
     static final String AUTHORIZATION_HEADER_VALUE = "Authorization";
     static final String COOKIE_HEADER_VALUE = "Cookie";
+    /** The default name of the token cookie; the prefix binds it to this host and a secure connection. */
+    static final String DEFAULT_COOKIE_NAME = TokenCookieGuard.HOST_PREFIX + "Bearer";
+    static final String DOUBLED_COOKIE_MESSAGE = "The token cookie is present more than once";
+    static final String CROSS_SITE_COOKIE_MESSAGE =
+            "The token cookie is not accepted for a request that can change state and is not shown to come from the application's own origin";
     static final String EMPTY_TOKEN_MESSAGE = "Bearer token is empty";
     static final String MALFORMED_TOKEN_MESSAGE = "Bearer token holds a space or control character";
     static final String EMPTY_DPOP_TOKEN_MESSAGE = "Access token of the DPoP scheme is empty";
@@ -157,7 +171,8 @@ public class BearerTokenProducer {
             return new Settings(
                     config.getOptionalValue(JwtPropertyKeys.TOKEN.HEADER, String.class)
                             .orElse(AUTHORIZATION_HEADER_VALUE),
-                    config.getOptionalValue(JwtPropertyKeys.TOKEN.COOKIE_NAME, String.class).orElse("Bearer"),
+                    config.getOptionalValue(JwtPropertyKeys.TOKEN.COOKIE_NAME, String.class)
+                            .orElse(DEFAULT_COOKIE_NAME),
                     config.getOptionalValue(JwtPropertyKeys.DPOP.PUBLIC_ORIGIN, String.class));
         }
     }
@@ -306,7 +321,16 @@ public class BearerTokenProducer {
 
         // When token.header=Cookie, fall back to cookie extraction if no Authorization token
         if (tokenResult.isEmpty() && COOKIE_HEADER_VALUE.equalsIgnoreCase(tokenHeader)) {
+            int cookies = TokenCookieGuard.count(headerMap, tokenCookieName);
+            if (cookies > 1) {
+                // Which of them the browser put first depends on path and age, not on who set it
+                LOGGER.warn(TOKEN_COOKIE_DOUBLED, cookies);
+                return new Outcome.InvalidRequest(DOUBLED_COOKIE_MESSAGE);
+            }
             tokenResult = extractTokenFromCookieHeader(headerMap);
+            if (tokenResult.isPresent() && !isCookieRequestAccepted(headerMap)) {
+                return new Outcome.InvalidRequest(CROSS_SITE_COOKIE_MESSAGE);
+            }
         }
 
         if (tokenResult.isEmpty()) {
@@ -336,6 +360,27 @@ public class BearerTokenProducer {
             LOGGER.warn(BEARER_TOKEN_VALIDATION_FAILED, ErrorTextSanitizer.sanitize(e.getMessage()), e.getEventType());
             return new Outcome.Refused(e);
         }
+    }
+
+    /**
+     * A browser sends the cookie with a request another site started. Such a request is accepted when its
+     * method changes no state; any other one must be shown to come from the application's own origin.
+     */
+    private boolean isCookieRequestAccepted(Map<String, List<String>> headerMap) {
+        String method = null;
+        String address = null;
+        try {
+            method = servletObjectsResolver.resolveRequestMethod();
+            address = publicOrigin != null ? publicOrigin : servletObjectsResolver.resolveRequestUri();
+        } catch (IllegalStateException | UnsupportedOperationException | CreationException e) {
+            LOGGER.debug("Could not resolve method or address of the request for the token cookie (%s)",
+                    e.getClass().getSimpleName());
+        }
+        if (TokenCookieGuard.isSafeMethod(method) || TokenCookieGuard.isFromOwnOrigin(headerMap, address)) {
+            return true;
+        }
+        LOGGER.warn(TOKEN_COOKIE_CROSS_SITE_REFUSED, method == null ? "unreadable" : ErrorTextSanitizer.sanitize(method));
+        return false;
     }
 
     private static String malformedReason(BearerCredentials.Result credentials) {
@@ -565,7 +610,8 @@ public class BearerTokenProducer {
     @Typed(JsonWebToken.class)
     public JsonWebToken produceJsonWebToken() {
         return getAccessTokenContent()
-                .<JsonWebToken>map(JsonWebTokenAdapter::new)
+                .<JsonWebToken>map(content -> new JsonWebTokenAdapter(content,
+                        () -> tokenValidator.getRawClaims(content)))
                 .orElse(EmptyJsonWebToken.INSTANCE);
     }
 

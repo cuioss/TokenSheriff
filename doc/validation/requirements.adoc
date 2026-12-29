@@ -780,6 +780,21 @@ The Quarkus extension shall offer the optional property `sheriff.token.dpop.publ
 * A value that is no origin (another scheme than `http` or `https`, no host, user information, a path, a query or a fragment) stops the start of the application
 * A request whose address cannot be read is refused when a proof is present
 
+[#VALIDATION-11.6]
+==== VALIDATION-11.6: A Token from a Cookie Is Accepted Only from the Application's Own Origin
+
+A browser sends a cookie with every request to the application, also with a request another site started. When the Quarkus extension reads the token from a cookie (`sheriff.token.token.header=Cookie`), it shall therefore:
+
+* accept a token from the cookie for the methods `GET`, `HEAD`, `OPTIONS` and `TRACE`
+* accept it for any other method only when the request carries `Sec-Fetch-Site: same-origin`, or an `Origin` header equal to the application's origin: `sheriff.token.dpop.public-origin` when it is set, else the origin of the request address as the server derives it. Any other such request, also one whose method or address cannot be read, is answered with `INVALID_REQUEST` (HTTP 400) before the token is validated. No setting switches this off
+* answer a request that holds the cookie more than once with `INVALID_REQUEST` (HTTP 400)
+* use `__Host-Bearer` as the default cookie name, and report at startup a configured name without the `__Host-` prefix
+* leave a token from the `Authorization` header untouched by these rules
+
+The attributes of the cookie (`Secure`, `HttpOnly`, `SameSite`) are set by the application that sets it.
+
+_See specification: xref:specification/microprofile-jwt-compatibility.adoc[MicroProfile JWT Compatibility], threat-model row E10_
+
 [#VALIDATION-12]
 === VALIDATION-12: Performance
 

@@ -122,7 +122,9 @@ JsonWebToken callerPrincipal;  // MP-JWT standard
 @GET
 @BearerAuth(requiredScopes = {"read"})
 public Response getData() {
-    String userName = callerPrincipal.getName();  // UPN fallback: upn → preferred_username → sub
+    // UPN fallback: upn → preferred_username → sub. For display only: key stored data by
+    // issuer and subject (getIssuer() and getSubject()), since a user can change preferred_username
+    String userName = callerPrincipal.getName();
     Set<String> groups = callerPrincipal.getGroups();
     return Response.ok("Hello " + userName).build();
 }

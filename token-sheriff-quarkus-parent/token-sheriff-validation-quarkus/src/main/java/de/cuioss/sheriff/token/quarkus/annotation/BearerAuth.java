@@ -161,7 +161,7 @@ import java.lang.annotation.Target;
  *       ({@code sheriff.token.token.header}) is {@code Cookie} and no Authorization token is present
  *       (the Authorization header is always tried first), from the cookie named by
  *       {@link de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys.TOKEN#COOKIE_NAME}
- *       ({@code sheriff.token.token.cookie-name}, default {@code Bearer})</li>
+ *       ({@code sheriff.token.token.cookie-name}, default {@code __Host-Bearer})</li>
  *   <li>Validates JWT signature and claims using configured TokenValidator</li>
  *   <li>Checks all required scopes, roles, and groups are present</li>
  *   <li>Returns automatic error response if validation fails</li>

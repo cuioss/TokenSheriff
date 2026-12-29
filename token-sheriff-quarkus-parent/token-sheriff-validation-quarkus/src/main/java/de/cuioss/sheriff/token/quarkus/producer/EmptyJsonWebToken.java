@@ -26,6 +26,10 @@ import java.util.Set;
  * Per the MicroProfile JWT Auth specification: "If there is no JWT in the request,
  * an empty JsonWebToken is injected, which means all method calls to this token return null."
  * <p>
+ * The two methods that return a primitive cannot return {@code null}: {@link #getExpirationTime()} and
+ * {@link #getIssuedAtTime()} return {@code 0}. The interface's own versions read the claim and unbox it,
+ * which throws for a claim that is absent.
+ * <p>
  * This is a singleton — use {@link #INSTANCE}.
  *
  * @since 1.0
@@ -41,6 +45,22 @@ final class EmptyJsonWebToken implements JsonWebToken {
     @Override
     public String getName() {
         return null;
+    }
+
+    /**
+     * @return {@code 0}: there is no token, and the return type has no {@code null}
+     */
+    @Override
+    public long getExpirationTime() {
+        return 0;
+    }
+
+    /**
+     * @return {@code 0}: there is no token, and the return type has no {@code null}
+     */
+    @Override
+    public long getIssuedAtTime() {
+        return 0;
     }
 
     @Override

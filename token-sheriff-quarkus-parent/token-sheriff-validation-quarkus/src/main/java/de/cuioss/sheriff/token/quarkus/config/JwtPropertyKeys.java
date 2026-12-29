@@ -948,7 +948,11 @@ public final class JwtPropertyKeys {
          * <ul>
          *   <li>{@code Authorization} (default) - standard Bearer token from Authorization header</li>
          *   <li>{@code Cookie} - try the Authorization header first and fall back to the named HTTP
-         *       cookie ({@link #COOKIE_NAME}) when the Authorization header carries no Bearer token</li>
+         *       cookie ({@link #COOKIE_NAME}) when the Authorization header carries no Bearer token. A
+         *       token from the cookie is accepted for GET, HEAD, OPTIONS and TRACE; for every other
+         *       method only when the request is shown to come from the application's own origin
+         *       ({@code Sec-Fetch-Site: same-origin} or a matching {@code Origin}). A request that holds
+         *       the cookie more than once is refused</li>
          * </ul>
          */
         public static final String HEADER = BASE + ".header";
@@ -958,7 +962,9 @@ public final class JwtPropertyKeys {
          * header carries no Bearer token.
          * Property: "sheriff.token.token.cookie-name"
          * <p>
-         * Default value is {@code Bearer}.
+         * Default value is {@code __Host-Bearer}. A browser accepts a cookie of a name with the
+         * {@code __Host-} prefix only with {@code Secure}, with {@code Path=/} and without {@code Domain},
+         * so that no other host of the site can set it. A name without the prefix is reported at startup.
          * </p>
          */
         public static final String COOKIE_NAME = BASE + ".cookie-name";
@@ -983,6 +989,10 @@ public final class JwtPropertyKeys {
          * When set, the {@code htu} claim of a DPoP proof is compared with this origin followed by
          * the path of the request, so the host name a client sends plays no part. Without it, the
          * {@code htu} claim is compared with the address the server derives from the request.
+         * </p>
+         * <p>
+         * In cookie mode ({@link TOKEN#HEADER}) it is also the origin the {@code Origin} header of a
+         * request must name, when the token came from the cookie and the method can change state.
          * </p>
          */
         public static final String PUBLIC_ORIGIN = BASE + ".public-origin";
