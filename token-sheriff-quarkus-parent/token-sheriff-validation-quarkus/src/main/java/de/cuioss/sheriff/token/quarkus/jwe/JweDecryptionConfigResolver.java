@@ -63,6 +63,30 @@ public class JweDecryptionConfigResolver {
     }
 
     /**
+     * Fails fast when more than one source of decryption keys is configured. The single PEM file, the
+     * keystore and the list of keys by id are alternatives: together, the key of the later one replaced
+     * the default key of the earlier one without a word.
+     *
+     * @throws IllegalStateException naming every source that is set, when more than one is
+     */
+    private static void refuseSeveralKeySources(boolean hasSingleKey, boolean hasKeystore,
+            Map<String, String> multiKeyPaths) {
+        List<String> configured = new ArrayList<>();
+        if (hasSingleKey) {
+            configured.add(JwtPropertyKeys.JWE.DECRYPTION_KEY_PATH);
+        }
+        if (hasKeystore) {
+            configured.add(JwtPropertyKeys.JWE.KEYSTORE_PATH);
+        }
+        multiKeyPaths.keySet().forEach(kid -> configured.add(JwtPropertyKeys.JWE.MULTI_KEY_PREFIX + kid + ".path"));
+        if (configured.size() > 1 && (hasSingleKey || hasKeystore)) {
+            throw new IllegalStateException(
+                    "More than one source of JWE decryption keys is configured: %s. Keep the single key file, the keystore, or the keys by id."
+                            .formatted(configured));
+        }
+    }
+
+    /**
      * Resolves JWE decryption configuration from properties.
      *
      * @return the resolved config, or {@code null} if no JWE property is configured. Multi-key
@@ -84,6 +108,8 @@ public class JweDecryptionConfigResolver {
         Map<String, String> multiKeyPaths = discoverMultiKeyPaths();
 
         LOGGER.info(INFO.JWE_CONFIG_CHECK, singleKeyPath, keystorePath, multiKeyPaths);
+
+        refuseSeveralKeySources(singleKeyPath.isPresent(), keystorePath.isPresent(), multiKeyPaths);
 
         validateNoOrphanedJweProperties(singleKeyPath.isPresent(), keystorePath.isPresent(),
                 !multiKeyPaths.isEmpty());

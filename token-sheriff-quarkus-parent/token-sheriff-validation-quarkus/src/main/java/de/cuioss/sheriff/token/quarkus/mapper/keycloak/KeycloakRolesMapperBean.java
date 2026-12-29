@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.quarkus.mapper.keycloak;
 
+import de.cuioss.sheriff.token.quarkus.config.ConfigValueParser;
 import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.sheriff.token.quarkus.mapper.DiscoverableClaimMapper;
 import de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper;
@@ -52,9 +53,7 @@ public class KeycloakRolesMapperBean implements DiscoverableClaimMapper {
      * @param config the MicroProfile configuration instance
      */
     public KeycloakRolesMapperBean(Config config) {
-        this.enabled = config.getOptionalValue(
-                JwtPropertyKeys.KEYCLOAK.DEFAULT_ROLES_MAPPER_ENABLED, Boolean.class
-        ).orElse(false);
+        this.enabled = ConfigValueParser.readBoolean(config, JwtPropertyKeys.KEYCLOAK.DEFAULT_ROLES_MAPPER_ENABLED).orElse(false);
     }
 
     @Override

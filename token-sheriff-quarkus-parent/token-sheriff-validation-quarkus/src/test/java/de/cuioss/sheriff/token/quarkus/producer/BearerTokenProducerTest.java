@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.quarkus.producer;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.quarkus.servlet.HttpRequestResolver;
 import de.cuioss.sheriff.token.quarkus.servlet.HttpRequestResolverMock;
+import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
@@ -31,7 +32,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static de.cuioss.sheriff.token.quarkus.producer.ProducerTestTokens.createAccessToken;
@@ -61,14 +64,14 @@ class BearerTokenProducerTest {
         servletResolverMock = new HttpRequestResolverMock();
         HttpRequestResolver servletResolver = servletResolverMock;
         producer = new BearerTokenProducer(tokenValidator, servletResolver,
-                () -> EmptyJsonWebToken.INSTANCE, "Authorization", "Bearer");
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("Authorization", "Bearer", Optional.empty()));
     }
 
     @Test
     @DisplayName("Authorization 'Bearer ' with an empty token yields INVALID_REQUEST without the cookie fallback")
     void emptyBearerTokenDoesNotFallBackToCookie() {
         BearerTokenProducer cookieProducer = new BearerTokenProducer(tokenValidator, servletResolverMock,
-                () -> EmptyJsonWebToken.INSTANCE, "Cookie", "Bearer");
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("Cookie", "Bearer", Optional.empty()));
         servletResolverMock.setHeader("Authorization", "Bearer ");
         servletResolverMock.setHeader("Cookie", "Bearer=eyJhbGciOiJSUzI1NiJ9.e30.c2ln");
         replay(tokenValidator);
@@ -89,9 +92,14 @@ class BearerTokenProducerTest {
     @Test
     @DisplayName("Should reject invalid token header configuration at construction time")
     void invalidTokenHeaderConfiguration() {
+        BearerTokenRequestState state = new BearerTokenRequestState();
+        List<IssuerConfig> noIssuers = List.of();
+        BearerTokenProducer.Settings settings =
+                new BearerTokenProducer.Settings("X-Custom-Header", "Bearer", Optional.empty());
+
         IllegalStateException exception = assertThrows(IllegalStateException.class,
                 () -> new BearerTokenProducer(tokenValidator, servletResolverMock,
-                        () -> EmptyJsonWebToken.INSTANCE, "X-Custom-Header", "Bearer"),
+                        () -> EmptyJsonWebToken.INSTANCE, state, noIssuers, settings),
                 "Unsupported token.header values must fail fast at startup");
         assertTrue(exception.getMessage().contains("X-Custom-Header"),
                 "Exception should name the invalid value: " + exception.getMessage());
@@ -106,9 +114,9 @@ class BearerTokenProducerTest {
     @DisplayName("Should accept supported token header values case-insensitively")
     void supportedTokenHeaderValuesCaseInsensitive() {
         assertDoesNotThrow(() -> new BearerTokenProducer(tokenValidator, servletResolverMock,
-                () -> EmptyJsonWebToken.INSTANCE, "authorization", "Bearer"));
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("authorization", "Bearer", Optional.empty())));
         assertDoesNotThrow(() -> new BearerTokenProducer(tokenValidator, servletResolverMock,
-                () -> EmptyJsonWebToken.INSTANCE, "COOKIE", "Bearer"));
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("COOKIE", "Bearer", Optional.empty())));
     }
 
     @Test

@@ -462,6 +462,13 @@ The library must support optional per-issuer validation of DPoP (Demonstrating P
 * When `dpop.required=false` (default), tokens without a `cnf.jkt` claim pass normally (bearer mode)
 * DPoP validation includes: JWT format and signature verification, JWK Thumbprint (https://datatracker.ietf.org/doc/html/rfc7638[RFC 7638]) binding against `cnf.jkt`, access token hash (`ath`) verification, `iat` freshness check, and `jti` replay prevention
 * Only asymmetric algorithms are permitted in DPoP proofs (HMAC and "none" are rejected)
+* The authorization scheme is judged when the `Authorization` header of the request carries the token under validation (https://datatracker.ietf.org/doc/html/rfc9449#section-7.1[RFC 9449 §7.1] and https://datatracker.ietf.org/doc/html/rfc9449#section-7.2[§7.2]):
+** the `DPoP` scheme needs a token with a `cnf.jkt` claim, a proof, and an issuer with `dpop.enabled=true`; for an issuer without DPoP it is refused, because nobody would check the proof
+** for an issuer with `dpop.enabled=true`, a token with a `cnf.jkt` claim sent with the `Bearer` scheme is refused
+** a token without a `cnf.jkt` claim is accepted with the `Bearer` scheme as before, unless `dpop.required=true`
+** a token read from another place, such as a cookie, has no scheme and is not judged by one
+* A refusal for the scheme counts the security event `DPOP_SCHEME_MISMATCH` and is made before the proof is read, so it stores no `jti`
+* The Quarkus extension reads both schemes, validates a request once, so one request stores one `jti`, and adds `WWW-Authenticate: DPoP` with the accepted algorithms (`algs`) to a 401 answer when an issuer has DPoP enabled
 
 _See specification: xref:architecture.adoc#token-validation-pipeline[Token Validation Pipeline]_
 
@@ -706,7 +713,9 @@ Key requirements:
 * The value is scanned once; no token size limit is imposed, since token size limits stay with xref:#VALIDATION-8.1[VALIDATION-8.1]
 * A result never prints the token or a refused value
 
-The Quarkus producer answers `MALFORMED` with `INVALID_REQUEST` (HTTP 400) without consulting the cookie fallback.
+`BearerCredentials.extractBearerOrDpop` reads the `DPoP` scheme of https://datatracker.ietf.org/doc/html/rfc9449#section-7.1[RFC 9449 §7.1] by the same rules and reports which of the two schemes the value names. `extract` reads `Bearer` alone; a `DPoP` value is `ABSENT` for it.
+
+The Quarkus producer reads both schemes and answers `MALFORMED` with `INVALID_REQUEST` (HTTP 400) without consulting the cookie fallback.
 
 _See specification: xref:../adr/0031-Bearer_extraction_scope_challenge_sanitiser_escape_and_bounded_body_reads_are_public_commons_helpers.adoc[ADR-0031]_
 
@@ -727,7 +736,49 @@ Key requirements:
 
 _See specification: xref:../adr/0031-Bearer_extraction_scope_challenge_sanitiser_escape_and_bounded_body_reads_are_public_commons_helpers.adoc[ADR-0031] (amendment: an invalid annotation scope fails the deployment)_
 
+[#VALIDATION-11.3]
+==== VALIDATION-11.3: Enforced Placement of `@BearerAuth`
+
+In the Quarkus extension, a `@BearerAuth` annotation must either protect the methods it stands for or fail the build. It must never be ignored without a message.
+
+Key requirements:
+
+* The interceptor runs where ArC finds the binding in the bean: at the method that runs or at the bean class. Enforced are a method of the bean class (also a static one), a method the bean inherits without overriding it, the default method of an interface, and a class-level annotation on the bean class for every method that is neither private nor static nor a callback of the life cycle
+* The build fails for an annotation on the abstract method of an interface, on a superclass of the bean at class level and on a superclass method the bean overrides, unless the bean repeats the annotation at the method that runs or at its class
+* The build fails for an annotation on a private method and on a callback of the life cycle. No repetition helps there: the annotation belongs on a method the container intercepts
+* A repeated annotation that names fewer scopes, roles or groups than the one it repeats fails the build as well
+* The build fails for an annotated class that is no bean, and for a bean method that creates an annotated class with `new` and can return it, as the locator of a JAX-RS sub-resource does. A sub-resource has to be a bean that the locator takes from the container
+* Each error names the annotated element, the bean and the fix
+* Two limits are accepted: an instance that is created elsewhere and handed on is not seen, and a `@Vetoed` class is not refused for being no bean
+
+_See specification: xref:../adr/0024-The_bearer-token_interceptor_reads_its_class-level_binding_from_the_bean_class_not_the_ArC_subclass.adoc[ADR-0024] (amendment: an annotation that is not enforced fails the build)_
+
 == Non-Functional Requirements
+
+[#VALIDATION-11.4]
+==== VALIDATION-11.4: A Configuration Is Read as Written or Refused
+
+The Quarkus extension shall stop the start of the application for a configuration it would read differently from what was written:
+
+* a property below `sheriff.token.` that names no key of the extension;
+* a quoted name segment of an issuer or of a decryption key;
+* a boolean that is neither `true` nor `false`;
+* more than one source of the keys of an issuer, or of the JWE decryption keys;
+* `expected-client-id` without a client;
+* `expected-audience` together with `audience-validation-disabled=true`.
+
+The error names the properties.
+A valid key that is given as an environment variable is not refused; a variable below `SHERIFF_TOKEN_` that names no key is.
+
+[#VALIDATION-11.5]
+==== VALIDATION-11.5: The `htu` of a DPoP Proof Can Be Compared with a Configured Origin
+
+The Quarkus extension shall offer the optional property `sheriff.token.dpop.public-origin`, the origin under which clients reach the application (`scheme://host[:port]`).
+
+* When it is set, the `htu` claim of a DPoP proof is compared with this origin followed by the path of the request. The host name the client sends plays no part, so a proof made for another server is refused
+* When it is not set, the `htu` claim is compared with the address the server derives from the request, whose host the client chooses
+* A value that is no origin (another scheme than `http` or `https`, no host, user information, a path, a query or a fragment) stops the start of the application
+* A request whose address cannot be read is refused when a proof is present
 
 [#VALIDATION-12]
 === VALIDATION-12: Performance

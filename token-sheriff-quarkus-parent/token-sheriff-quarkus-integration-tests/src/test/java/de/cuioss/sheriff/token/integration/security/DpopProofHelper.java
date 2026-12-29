@@ -98,26 +98,39 @@ public class DpopProofHelper {
     }
 
     /**
-     * Creates a DPoP proof with a custom {@code iat} timestamp (for stale proof testing).
+     * Creates a DPoP proof with a custom {@code iat} timestamp (for stale proof testing). Method and
+     * address are the ones of the request, so the time is the only reason to refuse the proof.
+     *
+     * @param rawAccessToken the raw access token string for ath computation
+     * @param iatSeconds     the time the proof claims to be issued at
+     * @param htm            the HTTP method of the request
+     * @param htu            the address of the request
      */
-    public String createResourceProofWithIat(String rawAccessToken, long iatSeconds) {
+    public String createResourceProofWithIat(String rawAccessToken, long iatSeconds, String htm, String htu) {
         String bodyJson = """
-                {"jti":"%s","iat":%d,"ath":"%s","htm":"POST","htu":"https://localhost/jwt/validate"}""".formatted(
+                {"jti":"%s","iat":%d,"ath":"%s","htm":"%s","htu":"%s"}""".formatted(
                 UUID.randomUUID().toString(),
                 iatSeconds,
-                computeAth(rawAccessToken));
+                computeAth(rawAccessToken),
+                htm, htu);
         return buildSignedProof(bodyJson);
     }
 
     /**
-     * Creates a DPoP proof with a wrong {@code ath} value (for ath mismatch testing).
+     * Creates a DPoP proof with a wrong {@code ath} value (for ath mismatch testing). Method and address
+     * are the ones of the request, so the token hash is the only reason to refuse the proof.
+     *
+     * @param wrongAth the token hash to write
+     * @param htm      the HTTP method of the request
+     * @param htu      the address of the request
      */
-    public String createResourceProofWithAth(String wrongAth) {
+    public String createResourceProofWithAth(String wrongAth, String htm, String htu) {
         String bodyJson = """
-                {"jti":"%s","iat":%d,"ath":"%s","htm":"POST","htu":"https://localhost/jwt/validate"}""".formatted(
+                {"jti":"%s","iat":%d,"ath":"%s","htm":"%s","htu":"%s"}""".formatted(
                 UUID.randomUUID().toString(),
                 System.currentTimeMillis() / 1000,
-                wrongAth);
+                wrongAth,
+                htm, htu);
         return buildSignedProof(bodyJson);
     }
 

@@ -190,7 +190,7 @@ public final class TokenSheriffQuarkusLogMessages {
     }
 
     /**
-     * WARN level log messages (100-104).
+     * WARN level log messages (100-105).
      */
     @UtilityClass
     public static final class WARN {
@@ -223,6 +223,12 @@ public final class TokenSheriffQuarkusLogMessages {
                 .template("Multiple external TokenValidator beans found (%s) - unable to select one, reporting NOT_CONFIGURED")
                 .prefix(PREFIX)
                 .identifier(104)
+                .build();
+
+        public static final LogRecord ACCESS_LOG_ENTRY_FAILED = LogRecordModel.builder()
+                .template("Access log entry could not be written (%s); the response is unchanged. Further failures are logged at DEBUG")
+                .prefix(PREFIX)
+                .identifier(105)
                 .build();
 
     }

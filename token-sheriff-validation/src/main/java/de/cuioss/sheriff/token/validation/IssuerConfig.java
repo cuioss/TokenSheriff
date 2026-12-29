@@ -1245,10 +1245,11 @@ public class IssuerConfig implements LoadingStatusProvider {
          *
          * // Relative path (relative to application working directory)
          * builder.jwksFilePath("config/jwks.json");
-         *
-         * // Classpath resource (if using resource loading utilities)
-         * builder.jwksFilePath("classpath:jwks/public-keys.json");
          * </pre>
+         * <p>
+         * The value is a path of the file system. A {@code classpath:} prefix is not supported: it would
+         * be taken for a part of the file name.
+         * </p>
          * <p>
          * <strong>Required:</strong> When using file-based JWKS loading, the {@link #issuerIdentifier(String)}
          * must be explicitly provided as it cannot be determined from the file content.

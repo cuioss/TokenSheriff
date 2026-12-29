@@ -23,9 +23,11 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.ws.rs.core.Response;
 import lombok.Builder;
 import lombok.Value;
+import lombok.With;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -118,6 +120,14 @@ public class BearerTokenResult implements Serializable {
      */
     @Builder.Default
     Set<String> missingGroups = Set.of();
+
+    /**
+     * The signature algorithms of the {@code DPoP} challenge (RFC 9449 §7.1) a refusal is answered with;
+     * empty when no issuer accepts DPoP, and for a successful result.
+     */
+    @With
+    @Builder.Default
+    List<String> dpopAlgorithms = List.of();
 
     AccessTokenContent accessTokenContent;
 

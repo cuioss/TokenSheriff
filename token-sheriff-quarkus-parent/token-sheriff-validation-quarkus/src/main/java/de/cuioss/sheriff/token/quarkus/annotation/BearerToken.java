@@ -70,10 +70,9 @@ import java.lang.annotation.Target;
  *     }
  * }
  * }</pre>
- * Call {@code get()} once per request and keep the result in a local variable. Each call validates the current
- * request again, and with DPoP a second validation of the same proof is refused as a replay. For the same reason
- * do not combine this pattern with {@link BearerAuth}, neither on the method nor on its class. The
- * {@link BearerAuth} documentation describes how to change a method from one to the other.
+ * A request is validated once. Every {@code get()} of a request, the interceptor of {@link BearerAuth} and an
+ * injected {@code JsonWebToken} share the outcome, and each applies its own scopes, roles and groups to it. Do
+ * not keep a result beyond its request.
  *
  * <h2>Constructor Injection:</h2>
  * <pre>{@code

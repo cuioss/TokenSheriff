@@ -22,6 +22,7 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.TreeSet;
@@ -72,6 +73,7 @@ public class BearerTokenResponseFactory {
     private static final String PROTECTED_RESOURCE_REALM = "protected-resource";
     private static final String BEARER_REALM = "Bearer realm=\"" + PROTECTED_RESOURCE_REALM + "\"";
     private static final String BEARER_SCHEME = "Bearer";
+    private static final String DPOP_SCHEME = "DPoP";
     private static final String REALM_PARAMETER = "realm=\"" + PROTECTED_RESOURCE_REALM + "\"";
 
     // OAuth Error Codes
@@ -148,8 +150,8 @@ public class BearerTokenResponseFactory {
         return switch (result.getStatus()) {
             case FULLY_VERIFIED -> throw new IllegalStateException(
                     "FULLY_VERIFIED is handled by BearerTokenResult directly, not the error response factory");
-            case NO_TOKEN_GIVEN -> createNoTokenResponse();
-            case PARSING_ERROR -> createParsingErrorResponse();
+            case NO_TOKEN_GIVEN -> createNoTokenResponse(result);
+            case PARSING_ERROR -> createParsingErrorResponse(result);
             case CONSTRAINT_VIOLATION -> createConstraintViolationResponse(result);
             case INVALID_REQUEST -> createInvalidRequestResponse(result);
         };
@@ -158,8 +160,8 @@ public class BearerTokenResponseFactory {
     /**
      * Creates an unauthorized response when no token is provided.
      */
-    private static Response createNoTokenResponse() {
-        return Response.status(Response.Status.UNAUTHORIZED)
+    private static Response createNoTokenResponse(BearerTokenResult result) {
+        return withDpopChallenge(Response.status(Response.Status.UNAUTHORIZED), result, null)
                 .type(MediaType.APPLICATION_JSON)
                 .header(HEADER_WWW_AUTHENTICATE, BEARER_REALM)
                 .header(HEADER_CACHE_CONTROL, CACHE_CONTROL_VALUE)
@@ -171,9 +173,9 @@ public class BearerTokenResponseFactory {
     /**
      * Creates an unauthorized response for token parsing errors.
      */
-    private static Response createParsingErrorResponse() {
+    private static Response createParsingErrorResponse(BearerTokenResult result) {
         String wwwAuthenticate = buildInvalidTokenHeader();
-        return Response.status(Response.Status.UNAUTHORIZED)
+        return withDpopChallenge(Response.status(Response.Status.UNAUTHORIZED), result, ERROR_INVALID_TOKEN)
                 .type(MediaType.APPLICATION_JSON)
                 .header(HEADER_WWW_AUTHENTICATE, wwwAuthenticate)
                 .header(HEADER_CACHE_CONTROL, CACHE_CONTROL_VALUE)
@@ -220,7 +222,7 @@ public class BearerTokenResponseFactory {
             // OAuth Step-Up Authentication Challenge for insufficient scope (RFC 9470)
             // RFC 6750 Section 3.1: scope parameter contains the full scope necessary for access
             String wwwAuthenticate = insufficientScopeChallenge(result.getRequiredScopes());
-            return Response.status(Response.Status.UNAUTHORIZED)
+            return withDpopChallenge(Response.status(Response.Status.UNAUTHORIZED), result, null)
                     .type(MediaType.APPLICATION_JSON)
                     .header(HEADER_WWW_AUTHENTICATE, wwwAuthenticate)
                     .header(HEADER_CACHE_CONTROL, CACHE_CONTROL_VALUE)
@@ -265,6 +267,29 @@ public class BearerTokenResponseFactory {
                 .errorDescription(ERROR_MSG_HIGHER_PRIVILEGES)
                 .scopes(requiredScopes)
                 .build();
+    }
+
+    /**
+     * Adds the {@code DPoP} challenge of RFC 9449 §7.1 to a 401 response, where an issuer accepts DPoP.
+     * It is a second {@code WWW-Authenticate} value beside the {@code Bearer} one and names the signature
+     * algorithms a proof may use.
+     *
+     * @param response the response under construction
+     * @param result   the refusal; its algorithm list is empty when no issuer accepts DPoP
+     * @param error    the error code of the challenge, or {@code null} for none
+     * @return the given builder
+     */
+    private static Response.ResponseBuilder withDpopChallenge(Response.ResponseBuilder response,
+            BearerTokenResult result, @Nullable String error) {
+        if (result.getDpopAlgorithms().isEmpty()) {
+            return response;
+        }
+        StringBuilder challenge = new StringBuilder(DPOP_SCHEME).append(' ').append(REALM_PARAMETER);
+        if (error != null) {
+            challenge.append(", ").append(PARAM_ERROR).append("=\"").append(error).append('"');
+        }
+        challenge.append(", algs=\"").append(joinAndEscape(result.getDpopAlgorithms())).append('"');
+        return response.header(HEADER_WWW_AUTHENTICATE, challenge.toString());
     }
 
     /**

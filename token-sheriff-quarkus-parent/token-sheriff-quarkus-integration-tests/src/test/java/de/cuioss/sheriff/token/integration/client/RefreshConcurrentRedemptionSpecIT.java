@@ -17,6 +17,8 @@ package de.cuioss.sheriff.token.integration.client;
 
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
+import de.cuioss.sheriff.token.client.flow.CredentialRejectedException;
+import de.cuioss.sheriff.token.client.flow.RefreshFailureClassification;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;
 import de.cuioss.sheriff.token.client.token.RotationResult;
 import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
@@ -29,7 +31,6 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.*;
 
@@ -64,7 +65,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * sequential replay. Asserting "exactly one wins" would therefore pin realm configuration and turn a
  * fixture change into a false engine regression. What the engine genuinely owes under a race is
  * asserted instead: every call <em>terminates</em> (bounded wait — a hang fails the test), each outcome
- * is either a well-formed {@link RotationResult} or a typed refusal raised from a production frame, no
+ * is either a well-formed {@link RotationResult} or the typed refusal of the credential
+ * ({@code CredentialRejectedException}, classified as {@code CREDENTIAL_REJECTED}), at least one caller
+ * rotates, no
  * successful rotation carries a corrupted or duplicated credential, and every returned access token is
  * validated and subject bound.
  */
@@ -106,6 +109,10 @@ class RefreshConcurrentRedemptionSpecIT extends BaseIntegrationTest {
         assertAll("engine behaviour under a real concurrent redemption",
                 () -> assertAll("each outcome is well formed",
                         outcomes.stream().map(outcome -> () -> assertWellFormed(outcome))),
+                // The token is valid and unused when the callers start, so the request that reaches
+                // Keycloak first is answered with a rotation, whatever happens to the other
+                () -> assertTrue(outcomes.stream().anyMatch(outcome -> outcome.failure() == null),
+                        "at least one caller must rotate; all refused: " + outcomes),
                 () -> assertDistinctRotatedTokens(outcomes, refreshToken));
     }
 
@@ -181,15 +188,20 @@ class RefreshConcurrentRedemptionSpecIT extends BaseIntegrationTest {
 
     /**
      * Asserts one caller's outcome is one of the two the engine is allowed to produce: a fully formed
-     * rotation, or a refusal raised from inside the production engine.
+     * rotation, or the typed refusal of the credential. An exception of any other type fails the spec.
      */
     private static void assertWellFormed(Outcome outcome) {
         if (outcome.failure() != null) {
-            Optional<String> frame = RefreshEngineSupport.productionFrame(outcome.failure());
-            assertTrue(frame.isPresent(),
-                    "a refused redemption must be raised from a " + RefreshEngineSupport.PRODUCTION_PACKAGE
-                            + "* frame, not from transport code outside the engine; was: "
-                            + outcome.failure());
+            // The only refusal this race can end in: Keycloak has seen the token redeemed and answers
+            // invalid_grant. Any other exception, a NullPointerException of the engine included, is a defect.
+            CredentialRejectedException refusal = assertInstanceOf(CredentialRejectedException.class,
+                    outcome.failure(), "a refused redemption must be the refusal of the credential");
+            RefreshFailureClassification classification = RefreshFlow.classify(refusal);
+            assertAll("typed refusal",
+                    () -> assertEquals(RefreshFailureClassification.Kind.CREDENTIAL_REJECTED, classification.kind(),
+                            "the refusal must be classified as a credential the server declared dead"),
+                    () -> assertNull(classification.redemption(),
+                            "a refused redemption has no successor to revoke"));
             return;
         }
         RotationResult rotation = outcome.rotation();

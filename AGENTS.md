@@ -376,6 +376,9 @@ its broad catch is deliberate, and these are all the forms the tree holds:
   refresh instead of escaping with no state written, and an `Error` still propagates. A refresh
   aborted by an interrupt is the one exception: it is not recorded as a failed refresh, it writes no
   state and keeps the interrupt flag.
+  `CustomAccessLogFilter` catches `RuntimeException` around the writing of an access log entry: the request
+  and response objects of the JAX-RS implementation declare no failure, and a log filter must never turn an
+  answer into an error. The first failure is logged at WARN, and the response stays as it was.
   `ErrorTextSanitizer.renderCauseChain` catches `RuntimeException` around `getMessage()` and `getCause()`,
   which any `Throwable` may override: a placeholder is rendered, so a failing override does not hide the
   failure being reported.

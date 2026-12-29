@@ -28,10 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.WARN;
 import static de.cuioss.sheriff.token.quarkus.producer.ProducerTestTokens.createAccessToken;
@@ -57,7 +54,7 @@ class BearerTokenProducerRequirementsTest {
         servletResolverMock = new HttpRequestResolverMock();
         HttpRequestResolver servletResolver = servletResolverMock;
         producer = new BearerTokenProducer(tokenValidator, servletResolver,
-                () -> EmptyJsonWebToken.INSTANCE, "Authorization", "Bearer");
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("Authorization", "Bearer", Optional.empty()));
     }
 
     @Test

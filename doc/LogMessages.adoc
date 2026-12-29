@@ -129,6 +129,7 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-173 |JWKS |Unknown-kid JWKS refresh for issuer %s discarded, the installed keys stay in place: %s |Logged when the background fetch scheduled for an unknown key id (`TokenSheriff-10`) is discarded: the fetch failed, it yields no usable key, it yields no key id, it adds no key id the installed and retired-in-grace key sets lack, the installed key set was replaced meanwhile, or the loader was closed meanwhile. The no-key-id reason applies when every usable key carries a blank `kid`: a JWK without a `kid` member is dropped by the key parser (`TokenSheriff-160`), so such a JWKS is discarded earlier as yielding no usable key. The replaced-meanwhile reason applies when the initial load, which does not take the in-flight guard the periodic refresh and the unknown-kid fetch share, replaced the key set captured when the window was claimed (ADR-0032). The key id that triggered the fetch plays no part in the decision. A fetch whose content is unchanged is discarded the same way but logged at DEBUG, not with this message. Nothing is installed, keys, retired key sets, status and endpoint stay unchanged, and the outcome is not counted as a failed refresh cycle. The second parameter is a fixed reason text; no remote content is logged
 |TokenSheriff-174 |Audience |IssuerConfig for issuer '%s' has sharedTokenAudienceAllowed=true: an audience value expected of access tokens and of ID tokens alike is accepted, so the audience does not tell the two kinds apart. Shared values: %s |Logged each time an `IssuerConfig` with `sharedTokenAudienceAllowed(true)` is built, with the audience values both kinds are checked against (xref:validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8])
 |TokenSheriff-175 |TOKEN |Access token is missing the claim(s) %s required by accessTokenRequiredClaims |Logged when an access token lacks a claim the issuer names in `accessTokenRequiredClaims`; the token is refused (xref:validation/requirements.adoc#VALIDATION-8.9[VALIDATION-8.9])
+|TokenSheriff-177 |DPOP |Authorization scheme does not fit the access token: %s |Logged when a DPoP-bound access token is sent with the `Bearer` scheme to an issuer with DPoP, or when the `DPoP` scheme carries a token that is not bound or belongs to an issuer without DPoP. The request is refused (RFC 9449 §7.1 and §7.2)
 |TokenSheriff-176 |Audience |IssuerConfig for issuer '%s' has audienceValidationDisabled=true and expects no audience of %s: their audience is not checked, although %s is set for the other kind |Logged each time an `IssuerConfig` is built with `audienceValidationDisabled(true)`, the audience list of one kind of token and neither a list of the other kind nor `expectedAudience`. The second parameter names the kind whose audience is not checked, `access tokens` or `ID tokens`, the third the list that is set (xref:validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8])
 |===
 
@@ -180,7 +181,7 @@ This section documents log messages specific to the Quarkus integration module (
 |TokenSheriff_Q-25 |OBSERVABILITY |Observed TokenValidator resolution: %s |Shows which TokenValidator the observability beans (health checks, metrics, DevUI) report against: the extension's property-configured validator, a single external validator bean, or none
 |===
 
-=== Quarkus WARN Level (100-104)
+=== Quarkus WARN Level (100-105)
 
 [cols="1,1,2,2", options="header"]
 |===
@@ -190,6 +191,7 @@ This section documents log messages specific to the Quarkus integration module (
 |TokenSheriff_Q-102 |BEARER |Bearer token validation failed: %s (eventType=%s) |Token validation failed with a specific event type (e.g., expired, invalid signature)
 |TokenSheriff_Q-103 |METRICS |No Micrometer counter found for event type %s, delta %s lost |Indicates that a metrics counter was not found and a delta value was lost
 |TokenSheriff_Q-104 |OBSERVABILITY |Multiple external TokenValidator beans found (%s) - unable to select one, reporting NOT_CONFIGURED |Indicates that the issuer property namespace is unpopulated and several external TokenValidator beans are present, so the observability beans cannot select one and report NOT_CONFIGURED
+|TokenSheriff_Q-105 |ACCESS_LOG |Access log entry could not be written (%s); the response is unchanged. Further failures are logged at DEBUG |The access log filter failed while it wrote an entry, for the reason named by the exception class. The request is answered as before: the filter never changes a status or a body. Only the first failure is logged at WARN, so a failure that repeats with every request does not flood the log
 |===
 
 === Quarkus ERROR Level (200-201)

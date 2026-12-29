@@ -138,8 +138,13 @@ public class DpopProofValidator {
      * @throws TokenValidationException if DPoP validation fails
      */
     public void validate(AccessTokenRequest request, DecodedJwt accessTokenJwt, String rawAccessToken) {
-        String dpopProofString = extractDpopHeader(request);
         Optional<String> cnfJkt = extractCnfJkt(accessTokenJwt);
+
+        // RFC 9449 §7.1 and §7.2: the scheme is judged before the proof header is read, so a request
+        // with the wrong scheme is reported as that, whatever its proof, and leaves no jti in the
+        // replay cache
+        DpopSchemeRule.judge(request, rawAccessToken, cnfJkt.isPresent(), securityEventCounter);
+        String dpopProofString = extractDpopHeader(request);
 
         if (dpopProofString == null) {
             if (config.isRequired()) {
@@ -485,23 +490,92 @@ public class DpopProofValidator {
         try {
             var parsed = new URI(uri).normalize();
             String host = parsed.getHost();
+            if (host == null && parsed.getRawAuthority() == null) {
+                // No authority at all: nothing to normalise, the comparison is on the text as given
+                return uri;
+            }
             if (host == null) {
                 // Opaque or registry-based authority — cannot safely decompose host/port;
                 // fall back to scheme/authority/path with query and fragment stripped.
-                return new URI(lowerCaseOrNull(parsed.getScheme()), parsed.getAuthority(),
-                        parsed.getPath(), null, null).toString();
+                return lowerCaseOrNull(parsed.getScheme()) + "://" + parsed.getRawAuthority()
+                        + rawPathOf(parsed);
             }
             String scheme = lowerCaseOrNull(parsed.getScheme());
             int port = parsed.getPort();
             if (("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443)) {
                 port = -1;
             }
-            return new URI(scheme, parsed.getUserInfo(), host.toLowerCase(Locale.ROOT), port,
-                    parsed.getPath(), null, null).toString();
+            // The path is compared as it was written, not decoded: "/a%2Fb" and "/a/b" name two
+            // resources, and a proof for one must not pass for the other
+            String userInfo = parsed.getRawUserInfo();
+            return scheme + "://" + (userInfo == null ? "" : userInfo + "@") + host.toLowerCase(Locale.ROOT)
+                    + (port == -1 ? "" : ":" + port) + rawPathOf(parsed);
         } catch (URISyntaxException e) {
             // If URI is malformed, return as-is and let comparison fail
             return uri;
         }
+    }
+
+    /**
+     * The path as it was written, in the one spelling RFC 3986 §6.2.2 gives equivalent paths: the hex digits
+     * of an escape in upper case, the escape of an unreserved character replaced by that character, and a
+     * character outside ASCII escaped. An escaped reserved character, as {@code %2F}, stays escaped: it
+     * does not mean the same as the character.
+     */
+    private static String rawPathOf(URI uri) {
+        String rawPath = uri.getRawPath();
+        if (rawPath == null) {
+            return "";
+        }
+        StringBuilder normalised = new StringBuilder(rawPath.length());
+        int index = 0;
+        while (index < rawPath.length()) {
+            int codePoint = rawPath.codePointAt(index);
+            int escaped = codePoint == '%' ? escapedValue(rawPath, index) : -1;
+            if (escaped >= 0) {
+                appendEscapedOrUnreserved(normalised, escaped);
+                index += 3;
+            } else {
+                appendCharacter(normalised, codePoint);
+                index += Character.charCount(codePoint);
+            }
+        }
+        return normalised.toString();
+    }
+
+    /** The value of the escape at the index, or -1 when no two hex digits follow the percent sign. */
+    private static int escapedValue(String path, int index) {
+        if (index + 2 >= path.length()) {
+            return -1;
+        }
+        int high = Character.digit(path.charAt(index + 1), 16);
+        int low = Character.digit(path.charAt(index + 2), 16);
+        return high < 0 || low < 0 ? -1 : high * 16 + low;
+    }
+
+    private static void appendEscapedOrUnreserved(StringBuilder target, int value) {
+        boolean unreserved = value < 0x80 && (Character.isLetterOrDigit(value) || value == '-' || value == '.'
+                || value == '_' || value == '~');
+        if (unreserved) {
+            target.append((char) value);
+        } else {
+            appendEscape(target, value);
+        }
+    }
+
+    private static void appendCharacter(StringBuilder target, int codePoint) {
+        if (codePoint < 0x80) {
+            target.append((char) codePoint);
+        } else {
+            for (byte octet : Character.toString(codePoint).getBytes(StandardCharsets.UTF_8)) {
+                appendEscape(target, octet & 0xFF);
+            }
+        }
+    }
+
+    private static void appendEscape(StringBuilder target, int octet) {
+        target.append('%').append(Character.toUpperCase(Character.forDigit(octet >> 4, 16)))
+                .append(Character.toUpperCase(Character.forDigit(octet & 0xF, 16)));
     }
 
     private static String lowerCaseOrNull(String value) {

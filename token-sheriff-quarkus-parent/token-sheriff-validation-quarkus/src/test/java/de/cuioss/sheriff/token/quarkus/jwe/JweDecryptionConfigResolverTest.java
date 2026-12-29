@@ -419,4 +419,47 @@ class JweDecryptionConfigResolverTest {
         Files.writeString(pemFile, pem);
         return pemFile;
     }
+
+    @Test
+    @DisplayName("Should refuse the single key file beside the keystore, naming both")
+    void shouldRefuseKeyFileBesideKeystore() {
+        Map<String, String> props = new HashMap<>();
+        props.put(JwtPropertyKeys.JWE.DECRYPTION_KEY_PATH, "/etc/keys/key.pem");
+        props.put(JwtPropertyKeys.JWE.KEYSTORE_PATH, "/etc/keys/store.p12");
+        props.put(JwtPropertyKeys.JWE.KEY_ALIAS, "alias");
+
+        assertSeveralSourcesRefused(props, JwtPropertyKeys.JWE.DECRYPTION_KEY_PATH, JwtPropertyKeys.JWE.KEYSTORE_PATH);
+    }
+
+    @Test
+    @DisplayName("Should refuse the single key file beside keys by id, naming both")
+    void shouldRefuseKeyFileBesideKeysById() {
+        Map<String, String> props = new HashMap<>();
+        props.put(JwtPropertyKeys.JWE.DECRYPTION_KEY_PATH, "/etc/keys/key.pem");
+        props.put(JwtPropertyKeys.JWE.MULTI_KEY_PREFIX + "key-1.path", "/etc/keys/key-1.pem");
+
+        assertSeveralSourcesRefused(props, JwtPropertyKeys.JWE.DECRYPTION_KEY_PATH,
+                JwtPropertyKeys.JWE.MULTI_KEY_PREFIX + "key-1.path");
+    }
+
+    @Test
+    @DisplayName("Should refuse the keystore beside keys by id, naming both")
+    void shouldRefuseKeystoreBesideKeysById() {
+        Map<String, String> props = new HashMap<>();
+        props.put(JwtPropertyKeys.JWE.KEYSTORE_PATH, "/etc/keys/store.p12");
+        props.put(JwtPropertyKeys.JWE.KEY_ALIAS, "alias");
+        props.put(JwtPropertyKeys.JWE.MULTI_KEY_PREFIX + "key-1.path", "/etc/keys/key-1.pem");
+
+        assertSeveralSourcesRefused(props, JwtPropertyKeys.JWE.KEYSTORE_PATH,
+                JwtPropertyKeys.JWE.MULTI_KEY_PREFIX + "key-1.path");
+    }
+
+    private static void assertSeveralSourcesRefused(Map<String, String> props, String first, String second) {
+        JweDecryptionConfigResolver resolver = new JweDecryptionConfigResolver(new TestConfig(props));
+
+        var refusal = assertThrows(IllegalStateException.class, resolver::resolveJweDecryptionConfig);
+
+        assertEquals("More than one source of JWE decryption keys is configured: [" + first + ", " + second
+                + "]. Keep the single key file, the keystore, or the keys by id.", refusal.getMessage());
+    }
 }

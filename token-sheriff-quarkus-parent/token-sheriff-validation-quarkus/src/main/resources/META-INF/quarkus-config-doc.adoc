@@ -23,6 +23,33 @@ sheriff.token.issuers.keycloak.expected-audience=https://api.example.com
 
 An application that validates ID tokens as well gives each kind of token an audience of its own, see xref:../../../../../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart].
 
+== Strict Reading
+
+The extension refuses, when the application starts, a configuration it would read differently from what was written.
+Each refusal names the properties.
+
+Unknown key::
+A property below `sheriff.token.` that names no key of this reference fails the start: `Unknown Token-Sheriff property [sheriff.token.issuers.keycloak.dpop.requird]. The extension knows no such key, so the value would be ignored. Correct the spelling or remove it.`
+A list is written as one comma-separated value; an indexed spelling such as `expected-audience[0]` is an unknown key.
+A key given as an environment variable (`SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS`) is accepted when it names a known key. A variable below `SHERIFF_TOKEN_` that names no key stops the start as well.
+
+Names::
+The name of an issuer (`sheriff.token.issuers.<name>.*`) and the id of a decryption key (`sheriff.token.jwe.decryption-keys.<kid>.path`) are one segment of the property name.
+They hold no dot and are not quoted: `sheriff.token.issuers."idp.example".enabled` fails the start.
+The name of an issuer is a label of the configuration; the identifier the tokens carry is set with `issuer-identifier`.
+
+Booleans::
+A boolean is `true` or `false`, in any letter case.
+An empty value counts as not set, as everywhere in MicroProfile Config, and the default applies: `dpop.required=${DPOP_REQUIRED:}` with the variable unset reads as `false`.
+Any other text, such as `ture`, `yes`, `1` or a quoted `"true"`, fails the start with `Property '...' must be 'true' or 'false', but was '...'`.
+This holds for every boolean of this reference, `cui.http.access-log.filter.enabled` included.
+The settings of an issuer are read when it is enabled: for an issuer with `enabled=false` only the key names and `enabled` itself are checked, and the same holds for the key sources below.
+
+One source of keys::
+An issuer names exactly one of `jwks.http.well-known-url`, `jwks.http.url`, `jwks.file-path` and `jwks.content`.
+JWE decryption names the single key file (`decryption-key-path`), the keystore (`keystore-path`) or keys by id (`decryption-keys.<kid>.path`).
+More than one fails the start.
+
 == Issuer Configuration
 
 Properties under `sheriff.token.issuers.<name>.*` — one block per issuer.
@@ -37,17 +64,17 @@ Properties under `sheriff.token.issuers.<name>.*` — one block per issuer.
 |`expected-id-token-audience` |String (csv) |— |Expected `aud` claim values of ID tokens, the client id. When set, ID tokens are checked against it only, not against `expected-audience`. The BFF extension sets it for the issuer of its login
 |`shared-token-audience-allowed` |boolean |`false` |Accept an audience value that access tokens and ID tokens are both checked against. Without it such an issuer fails the start, once a list per kind is set. Logged at WARN (`TokenSheriff-174`) at start
 |`access-token-required-claims` |String (csv) |— (none) |Claims an access token must carry, such as `scope`. An access token without one is refused (`ACCESS_TOKEN_REQUIRED_CLAIM_MISSING`, WARN `TokenSheriff-175`). ID tokens are not compared with it
-|`expected-client-id` |String (csv) |— |Expected `azp` claim values. When set, a token without `azp` is refused, also when its `client_id` matches
+|`expected-client-id` |String (csv) |— |Expected `azp` claim values. When set, a token without `azp` is refused, also when its `client_id` matches. A value that names no client, such as `,`, fails the start
 |`algorithm-preferences` |String (csv) |— |Allowed signature algorithms (default: all supported)
 |`claim-sub-optional` |boolean |`false` |Allow missing `sub` claim
 |`expected-token-type` |String |— (no type demanded) |Expected `typ` header value of access tokens; ID tokens of the issuer are not compared with it. Set to `at+jwt` for RFC 9068-compliant IdPs; `application/at+jwt` is accepted alike. Most IdPs (Keycloak, Zitadel, Dex) do *not* set `at+jwt` — verify before enabling. With or without it, a `typ` that names another kind of token is refused: `logout+jwt`, `dpop+jwt`, `secevent+jwt` and `token-introspection+jwt` for an access token, these four and `at+jwt` for an ID token. A value that names one of these other kinds, or that holds a media type parameter, whitespace within it or a character that is not printed, fails the start: no access token would pass it.
-|`audience-validation-disabled` |boolean |`false` |Let a kind of token have no expected audience; its `aud` is then not checked. A list that is set is applied all the same
+|`audience-validation-disabled` |boolean |`false` |Let a kind of token have no expected audience; its `aud` is then not checked. A list per kind of token that is set is applied all the same. Together with `expected-audience` the value `true` fails the start, because the two say the opposite of each other
 |`access-token-audience-optional` |boolean |`false` |Allow access tokens without an `aud` claim
 |`clock-skew-seconds` |int |`60` |Clock skew tolerance for `exp` / `nbf` validation
 |`max-token-age-seconds` |int |— (disabled) |Max token age based on `iat`; rejects when `now - iat > max-token-age-seconds + clock-skew-seconds`
 |===
 
-A list of `expected-access-token-audience`, `expected-id-token-audience` or `access-token-required-claims` that is set and names no value, such as `, ,`, fails the start with `Property '...' is set and names no value. Name at least one value, or remove the property.`. An empty value counts as not set, as for every property of MicroProfile Config: leave the property out, or empty, to leave the check off.
+A list of `expected-client-id`, `expected-access-token-audience`, `expected-id-token-audience` or `access-token-required-claims` that is set and names no value, such as `, ,`, fails the start with `Property '...' is set and names no value. Name at least one value, or remove the property.`. An empty value counts as not set, as for every property of MicroProfile Config: leave the property out, or empty, to leave the check off.
 
 Every kind of token needs an expected audience: `expected-audience`, or the list of that kind. An issuer that sets `expected-access-token-audience` alone therefore fails the start: set `expected-id-token-audience` as well. A resource server that validates access tokens only names the audience of its API in `expected-audience` alone. With `audience-validation-disabled=true` the start passes and the audience of the kind without a list is not checked, which is logged at WARN (`TokenSheriff-176`). Which of the settings tells access tokens from ID tokens for a given identity provider is described in xref:../../../../../../token-sheriff-validation/doc/configuration/security-settings.adoc#telling-the-kinds-of-tokens-apart[Telling the Kinds of Tokens Apart].
 
@@ -64,9 +91,11 @@ as `dpop.enabled` of the issuer `my` — configure such an issuer in dotted form
 |Property |Type |Description
 |`jwks.http.well-known-url` |String |OpenID Connect discovery endpoint (recommended)
 |`jwks.http.url` |String |Direct JWKS endpoint URL
-|`jwks.file-path` |String |Local JWKS file path
+|`jwks.file-path` |String |Path of a JWKS file on the file system, absolute or relative to the working directory. A `classpath:` prefix is not supported
 |`jwks.content` |String |Inline JWKS JSON
 |===
+
+An issuer that sets more than one of them fails the start with `Issuer '<name>' names more than one source of its keys: [...]. Keep exactly one of them.`
 
 === HTTP JWKS Options
 
@@ -141,6 +170,40 @@ xref:../../../../../../doc/adr/0032-An_unknown-kid_refresh_installs_a_key_set_th
 NOTE: All `dpop.*` sub-properties require `dpop.enabled=true`. Configuring any of them
 without enabling DPoP fails at application startup to prevent silently disabled DPoP validation.
 
+A sender-constrained token is sent as `Authorization: DPoP <token>` with the proof in the `DPoP` header (RFC 9449 §7.1).
+For an issuer with `dpop.enabled=true`, a token with a `cnf.jkt` claim that is sent as `Bearer` is refused (RFC 9449 §7.2); a token without that claim is accepted as `Bearer` unless `dpop.required=true`.
+The `DPoP` scheme is refused for a token without `cnf.jkt` and for an issuer without `dpop.enabled=true`.
+A request is validated once, so its proof is checked once, whatever reads the token: `@BearerAuth`, `JsonWebToken`, `Principal` or `BearerTokenResult`.
+
+==== The Address a Proof Is Made For
+
+One setting belongs to the application, not to an issuer:
+
+[cols="2,1,1,3", options="header"]
+|===
+|Property |Type |Default |Description
+|`sheriff.token.dpop.public-origin` |String |— (not set) |The origin under which clients reach the application, as `scheme://host[:port]`, for example `https://api.example.com`. When set, the `htu` claim of a proof is compared with this origin followed by the path of the request. A value with a path, a query, a fragment, user information or another scheme than `http` or `https` fails the start
+|===
+
+Without the setting, `htu` is compared with the address the server derives from the request.
+Its host comes from the `Host` header or the HTTP/2 authority, which the client chooses: a proof and token captured at one service pass at another service that accepts the same token, when the path is the same and the proof is still fresh and unused there.
+Set `sheriff.token.dpop.public-origin` to close this.
+
+Behind a proxy that ends TLS, the server sees `http` and its own host, so without further settings every proof is refused for its `htu`.
+Either set `sheriff.token.dpop.public-origin`, or let Quarkus take the address from the proxy:
+
+[source,properties]
+----
+quarkus.http.proxy.proxy-address-forwarding=true
+# for a proxy that sends the standard Forwarded header
+quarkus.http.proxy.allow-forwarded=true
+# or, for X-Forwarded-Proto and X-Forwarded-Host
+quarkus.http.proxy.allow-x-forwarded=true
+quarkus.http.proxy.enable-forwarded-host=true
+----
+
+Switch forwarding on only when every request passes the proxy and the proxy overwrites these headers: otherwise a client sets them, and with them the address `htu` is compared with.
+
 == Parser
 
 [cols="2,1,1,3", options="header"]
@@ -165,7 +228,7 @@ without enabling DPoP fails at application startup to prevent silently disabled 
 [cols="2,1,1,3", options="header"]
 |===
 |Property |Type |Default |Description
-|`sheriff.token.token.header` |String |`Authorization` |Token source: `Authorization` (Bearer header) or `Cookie`
+|`sheriff.token.token.header` |String |`Authorization` |Token source: `Authorization` (the `Bearer` and the `DPoP` scheme of that header) or `Cookie`
 |`sheriff.token.token.cookie-name` |String |`Bearer` |Cookie name when `sheriff.token.token.header=Cookie`
 |===
 
@@ -181,7 +244,7 @@ belongs to this Resource Server.
 |`sheriff.token.jwe.decryption-key-id` |String |— |Key ID (`kid`) associated with the PEM key
 |`sheriff.token.jwe.decryption-keys.<kid>.path` |String |— |Path to the PEM key for the given `kid` (multi-key, rotation); `.path` is required for every `<kid>` entry
 |`sheriff.token.jwe.default-key-id` |String |— |Default key ID when multiple `decryption-keys.<kid>.path` keys are configured; must name one of the loaded `<kid>` entries
-|`sheriff.token.jwe.keystore-path` |String |— |Keystore-based key configuration (alternative to PEM)
+|`sheriff.token.jwe.keystore-path` |String |— |Keystore-based key configuration (alternative to PEM). Together with `decryption-key-path` or a `decryption-keys.<kid>.path` it fails the start, as `decryption-key-path` does together with a `decryption-keys.<kid>.path`
 |`sheriff.token.jwe.keystore-password` |String |— |Keystore password
 |`sheriff.token.jwe.key-alias` |String |— |Keystore key alias
 |`sheriff.token.jwe.key-password` |String |— |Key password (defaults to keystore password)
@@ -254,6 +317,41 @@ The retry settings apply to the JWKS fetches and, for an issuer configured with 
 |`cui.http.access-log.filter.pattern` |String |`+{remoteAddr} {method} {path} -> {status} ({duration}ms)+` |Log format
 |===
 
+The placeholders of the pattern are `+{remoteAddr}+`, `+{method}+`, `+{path}+`, `+{status}+`, `+{duration}+` and `+{userAgent}+`.
+They are filled in one pass: a value that holds the text of a placeholder is written as it is.
+
+Values of the caller::
+The method, the path, the `User-Agent` and the client address are escaped before they are written.
+A line break or another control character appears as an escape such as `\n`, and a value longer than 256 characters is cut and marked `...[truncated]`.
+A value the request does not carry is written as `-`.
+
+Client address::
+`+{remoteAddr}+` is the remote address of the connection as Quarkus reports it.
+The filter reads no request header for it, neither `X-Forwarded-For` nor `Forwarded` nor a vendor header, because a direct client can set each of them.
+Behind a reverse proxy, let Quarkus take the address from the forwarding header of that proxy:
++
+[source,properties]
+----
+quarkus.http.proxy.proxy-address-forwarding=true
+# for X-Forwarded-For; use allow-forwarded=true for the Forwarded header instead
+quarkus.http.proxy.allow-x-forwarded=true
+# the addresses that may set the header; without it every client may
+quarkus.http.proxy.trusted-proxies=10.0.0.5
+----
++
+Without these settings the entry shows the address of the proxy.
+
+Path patterns::
+`**` stands for any characters across path segments, `*` for any characters within one segment, and `?` for one character within a segment.
+A pattern has to cover the whole path, and a line break in the path is a character like any other.
+A path of more than 2048 characters is compared with no pattern: its request is logged whatever the include and exclude patterns say, as far as the status filter allows.
+Compared by its first characters alone, such a path could be given the ending of an excluded pattern.
+One match costs at most the length of the pattern times the length of the path.
+
+Failures::
+The filter never changes a response.
+If an entry cannot be written, the first failure is logged at WARN (`TokenSheriff_Q-105`) and later ones at DEBUG.
+
 == Bearer Token Error Responses
 
 Error responses created via `BearerTokenResult.createErrorResponse()` follow RFC 6750
@@ -269,6 +367,9 @@ Error responses created via `BearerTokenResult.createErrorResponse()` follow RFC
 |Missing required roles/groups |`403` |`insufficient_privileges`
 |Required scope set the challenge cannot represent (invalid scope name, more than 64 distinct scopes or a challenge over 8192 characters) |`500` |— (no `WWW-Authenticate` header; generic `SERVER_MISCONFIGURATION` body, one `TokenSheriff_Q-201` ERROR log)
 |===
+
+When at least one issuer has `dpop.enabled=true`, each `401` answer of this table carries a second `WWW-Authenticate` value for the `DPoP` scheme (RFC 9449 §7.1).
+It names the signature algorithms a proof may use, for example `DPoP realm="protected-resource", algs="ES256 PS256"`, and `error="invalid_token"` for a refused token.
 
 *Deviation from RFC 6750:* RFC 6750 Section 3.1 specifies `403 Forbidden` for
 `insufficient_scope`. This extension deliberately returns `401 Unauthorized` instead,
