@@ -198,3 +198,9 @@ Rules of the epic, set by the operator on 2026-12-25:
 - Dependabot alert 146 (`jjwt-impl` up to 0.13.0, high): no fixed version existed on 2026-12-27. PLAN-03 raises it if
   one exists when it starts — re-check at every `next`.
 <!-- end-condense-generation: 1 -->
+
+## Defects closed by PLAN-11 on 2026-12-29
+
+- Closed on 2026-12-29: the three major defects of PLAN-02 (L3-1 inherited locator, L3-2 generic supertypes, L3-3 names from a
+  `.env` file) are fixed by #1098 (`ca321818`: `BeanClassFiles`, `BeanMethodSignatures`, `ConfigurationGuard.check`).
+  `landings/PLAN-11.md` has the record and the minors that stay.
