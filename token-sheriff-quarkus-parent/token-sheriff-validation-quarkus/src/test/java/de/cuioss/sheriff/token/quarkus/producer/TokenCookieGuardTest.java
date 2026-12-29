@@ -133,7 +133,7 @@ class TokenCookieGuardTest {
     @ParameterizedTest
     @ValueSource(strings = {"https://evil.example.com", "http://app.example.com", "https://app.example.com:8443",
             "https://app.example.com.evil.test", "https://sub.app.example.com", "null", "", "app.example.com",
-            "https://"})
+            "https://", "https://user@app.example.com", "https://app.example.com:443@app.example.com"})
     @DisplayName("an Origin header that names another origin, or none, is refused")
     void shouldRefuseOtherOrigin(String origin) {
         assertFalse(TokenCookieGuard.isFromOwnOrigin(Map.of("origin", List.of(origin)), APPLICATION));
@@ -147,7 +147,7 @@ class TokenCookieGuardTest {
                 () -> assertFalse(TokenCookieGuard.isFromOwnOrigin(
                         Map.of("origin", List.of(APPLICATION, APPLICATION)), APPLICATION), "two Origin values"),
                 () -> assertFalse(TokenCookieGuard.isFromOwnOrigin(
-                        Map.of("sec-fetch-site", List.of("same-origin", "same-origin")), APPLICATION),
+                                Map.of("sec-fetch-site", List.of("same-origin", "same-origin")), APPLICATION),
                         "two Sec-Fetch-Site values"),
                 () -> assertFalse(TokenCookieGuard.isFromOwnOrigin(Map.of("origin", List.of(APPLICATION)), null),
                         "application origin unknown"),

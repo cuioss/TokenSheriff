@@ -35,7 +35,8 @@ import java.util.Set;
 
 import static de.cuioss.sheriff.token.quarkus.producer.ProducerTestTokens.createAccessToken;
 import static org.easymock.EasyMock.*;
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * A token cookie is sent by the browser with a request another site started, so the producer accepts it

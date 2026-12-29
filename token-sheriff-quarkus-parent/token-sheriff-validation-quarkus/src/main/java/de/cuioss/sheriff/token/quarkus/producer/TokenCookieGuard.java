@@ -19,11 +19,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
 /**
  * The checks a token needs when it comes from a cookie and not from the {@code Authorization} header.
@@ -120,7 +116,8 @@ final class TokenCookieGuard {
      * @param address an absolute address or an origin, may be {@code null}
      * @return scheme, host and port of the address in one spelling: lower case, without the default port.
      *         Path, query and fragment are cut off before the address is parsed, so a character there
-     *         that is no part of a URI does not hide the origin
+     *         that is no part of a URI does not hide the origin. Empty for an address without scheme or
+     *         host, and for one with user information
      */
     static Optional<String> originOf(@Nullable String address) {
         if (address == null) {
@@ -130,7 +127,8 @@ final class TokenCookieGuard {
             URI uri = new URI(schemeAndAuthority(address.trim()));
             String scheme = uri.getScheme();
             String host = uri.getHost();
-            if (scheme == null || host == null) {
+            if (scheme == null || host == null || uri.getRawUserInfo() != null) {
+                // An origin has no user information; an address with it names no origin here
                 return Optional.empty();
             }
             scheme = scheme.toLowerCase(Locale.ROOT);
@@ -143,7 +141,7 @@ final class TokenCookieGuard {
         }
     }
 
-    /** The value of a header that is present exactly once; two values state nothing. */
+    /** The address up to the end of its authority: without path, query and fragment. */
     private static String schemeAndAuthority(String address) {
         int authority = address.indexOf("://");
         if (authority < 0) {
@@ -156,6 +154,7 @@ final class TokenCookieGuard {
         return address.substring(0, end);
     }
 
+    /** The value of a header that is present exactly once; two values state nothing. */
     private static Optional<String> single(Map<String, List<String>> headerMap, String name) {
         List<String> values = headerMap.getOrDefault(name, List.of());
         return values.size() == 1 ? Optional.ofNullable(values.getFirst()).map(String::trim) : Optional.empty();

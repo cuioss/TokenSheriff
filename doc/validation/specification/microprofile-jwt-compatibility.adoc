@@ -146,7 +146,8 @@ Behind a proxy that ends TLS, set `sheriff.token.dpop.public-origin` or let Quar
 
 What the rule means for clients, and what it does not cover:
 
-* A client that is no browser and sends the cookie with a `POST` and neither `Sec-Fetch-Site` nor `Origin`, such as a script or a test tool, is refused. Such a client sends the token in the `Authorization` header
+* A client that is no browser and sends the cookie with a `POST` and neither `Sec-Fetch-Site` nor `Origin`, such as a script or a test tool, is refused. Such a client sends the token in the `Authorization` header. The same holds for a `GET` with any `Upgrade` header, as a client sends it to change to HTTP/2 over a plain connection (`Upgrade: h2c`)
+* A browser may send no `Sec-Fetch-Site` with the handshake of a WebSocket. Such a handshake of the application's own page is then accepted by its `Origin`, so an application that opens a WebSocket with the cookie needs the right address: behind a TLS proxy `sheriff.token.dpop.public-origin` or the proxy settings
 * A front end on another origin that calls the application with credentials (CORS) is refused for every method other than the four above. Cookie mode is for an application whose pages come from its own origin
 * An application must change no state in answer to a `GET`, also not through a parameter or a header that replaces the method, such as `X-HTTP-Method-Override`: the extension judges the method of the request as it arrives
 * `same-origin` means the origin, not the application: another application under another path of the same origin passes the check, as does a script injected into a page of the origin
