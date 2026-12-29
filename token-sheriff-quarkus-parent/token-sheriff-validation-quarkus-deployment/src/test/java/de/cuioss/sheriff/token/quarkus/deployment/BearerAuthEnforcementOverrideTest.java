@@ -17,6 +17,8 @@ package de.cuioss.sheriff.token.quarkus.deployment;
 
 import de.cuioss.sheriff.token.quarkus.annotation.BearerAuth;
 import de.cuioss.sheriff.token.quarkus.deployment.otherpackage.PackageVisibleBase;
+import de.cuioss.sheriff.token.quarkus.deployment.otherpackage.PlainPackageBase;
+import de.cuioss.sheriff.token.quarkus.deployment.otherpackage.WideningMid;
 import jakarta.annotation.PostConstruct;
 import org.jboss.jandex.DotName;
 import org.jboss.jandex.Index;
@@ -88,6 +90,25 @@ class BearerAuthEnforcementOverrideTest {
                 () -> assertEquals(1, refusals.size(), refusals::toString),
                 () -> assertTrue(refusals.getFirst().contains(PackageVisibleBase.class.getName() + "#handle"),
                         refusals::toString));
+    }
+
+    @Test
+    @DisplayName("Should not take a method of the bean for one of another package that only its package sees")
+    void shouldNotJoinPackageVisibleMethodWithoutBridge() throws Exception {
+        List<String> refusals = refusals(PlainHandlerBean.class, Set.of("handle(java.lang.Object)"),
+                PlainPackageBase.class);
+
+        assertAll(
+                () -> assertEquals(1, refusals.size(), refusals::toString),
+                () -> assertTrue(refusals.getFirst().contains(PlainPackageBase.class.getName() + "#handle"),
+                        refusals::toString));
+    }
+
+    @Test
+    @DisplayName("Should take the override of the bean for a package-visible method that a class of its package made public")
+    void shouldJoinPackageVisibleMethodThroughWideningOverride() throws Exception {
+        assertEquals(List.of(), refusals(WidenedBean.class, Set.of("handle(java.lang.String)"),
+                PackageVisibleBase.class, WideningMid.class));
     }
 
     @Test
@@ -165,6 +186,25 @@ class BearerAuthEnforcementOverrideTest {
      * bridge method does not override the method of the superclass, which only the other package sees.
      */
     public static class HandlerBean extends PackageVisibleBase<String> implements Handler<String> {
+
+        @BearerAuth
+        @Override
+        public String handle(String value) {
+            return "bean " + value;
+        }
+    }
+
+    /** Declares a method of the name and parameters of the one its superclass keeps to its package. */
+    public static class PlainHandlerBean extends PlainPackageBase {
+
+        @BearerAuth
+        public String handle(Object value) {
+            return "bean " + value;
+        }
+    }
+
+    /** Overrides the method its superclass made public, and with it the one of the class above. */
+    public static class WidenedBean extends WideningMid<String> {
 
         @BearerAuth
         @Override

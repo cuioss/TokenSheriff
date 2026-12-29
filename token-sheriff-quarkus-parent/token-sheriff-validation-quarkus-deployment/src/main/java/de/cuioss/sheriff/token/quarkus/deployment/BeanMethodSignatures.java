@@ -47,8 +47,10 @@ import java.util.stream.Collectors;
  * the signature it has with the type arguments of the bean in place of the type variables of its class,
  * {@code create(User)}, which is the signature of the override.
  * <p>
- * A bridge method stands only for a method its class can override: a method that only its package sees is
- * not overridden from another package and keeps its own signature, since it still runs.
+ * A method that only its package sees is overridden in that package alone. Unless a subtype in its package
+ * declares it again, it runs whatever a class of another package declares, with or without a bridge method,
+ * and has a signature of its own that names its class. Where such a subtype makes it public, the methods are
+ * joined as any others.
  * <p>
  * Without a bridge method nothing is joined. Two overloads that only get the same parameter types through a
  * type argument, as {@code put(T)} and {@code put(List<Integer>)} in a bean that extends
@@ -92,29 +94,58 @@ public final class BeanMethodSignatures {
      *         of a subtype stands for, and else its name and its erased declared parameter types
      */
     public String of(ClassInfo beanClass, MethodInfo method) {
-        String declared = declared(method);
         BeanTypes types = typesByBean.computeIfAbsent(beanClass.name(), _ -> read(beanClass));
+        if (!isPackageVisible(method)) {
+            return joined(types, method);
+        }
+        List<MethodInfo> overriding = overridingInPackage(types, method);
+        if (overriding.isEmpty()) {
+            // Nothing overrides it for this bean: it runs, beside any method of its name in another package
+            return method.declaringClass().name() + "#" + declared(method);
+        }
+        return overriding.stream().filter(override -> !isPackageVisible(override)).findFirst()
+                .map(_ -> joined(types, method)).orElseGet(() -> of(beanClass, overriding.getFirst()));
+    }
+
+    /** The signature a bridge method of a subtype gives the method, else its declared one. */
+    private String joined(BeanTypes types, MethodInfo method) {
+        String declared = declared(method);
         DotName declaring = method.declaringClass().name();
-        boolean bridged = !method.isSynthetic() && types.bridges().getOrDefault(declared, Set.of()).stream()
-                .anyMatch(bridging -> !bridging.equals(declaring) && canOverride(bridging, method)
-                        && isSubtype(bridging, declaring));
+        boolean bridged = isOverridable(method) && types.bridges().getOrDefault(declared, Set.of()).stream()
+                .anyMatch(bridging -> !bridging.equals(declaring) && isSubtype(bridging, declaring));
         return bridged
                 ? render(method, withoutVariablesOf(method, types.arguments().getOrDefault(declaring, Map.of())))
                 : declared;
     }
 
     /**
-     * Whether a method of that type can override the method at all. A private or a static method is never
-     * overridden, and a method only its package sees is overridden in that package alone: a bridge method of
-     * another package stands for another method, and the method goes on to run.
+     * The methods that override a method only its package sees: those of its signature that a subtype in that
+     * package declares, among the types of the bean. A class of another package cannot override it.
      */
-    private static boolean canOverride(DotName overriding, MethodInfo method) {
-        int flags = method.flags();
-        if (Modifier.isPrivate(flags) || Modifier.isStatic(flags)) {
-            return false;
+    private List<MethodInfo> overridingInPackage(BeanTypes types, MethodInfo method) {
+        DotName declaring = method.declaringClass().name();
+        String wanted = joined(types, method);
+        List<MethodInfo> overriding = new ArrayList<>();
+        for (DotName candidate : types.arguments().keySet()) {
+            ClassInfo type = candidate.equals(declaring)
+                    || !Objects.equals(candidate.packagePrefix(), declaring.packagePrefix())
+                    || !isSubtype(candidate, declaring) ? null : index.getClassByName(candidate);
+            if (type != null) {
+                type.methods().stream().filter(BeanMethodSignatures::isOverridable)
+                        .filter(other -> wanted.equals(joined(types, other))).forEach(overriding::add);
+            }
         }
-        return Modifier.isPublic(flags) || Modifier.isProtected(flags)
-                || Objects.equals(overriding.packagePrefix(), method.declaringClass().name().packagePrefix());
+        return overriding;
+    }
+
+    /** A method an instance dispatches to and the author wrote: a private or a static one is never overridden. */
+    private static boolean isOverridable(MethodInfo method) {
+        return !method.isSynthetic() && !method.isConstructor() && !method.isStaticInitializer()
+                && !Modifier.isPrivate(method.flags()) && !Modifier.isStatic(method.flags());
+    }
+
+    private static boolean isPackageVisible(MethodInfo method) {
+        return isOverridable(method) && !Modifier.isPublic(method.flags()) && !Modifier.isProtected(method.flags());
     }
 
     /**
