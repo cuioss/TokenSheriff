@@ -53,7 +53,7 @@ class BearerAuthEnforcementOverrideTest {
 
     @Test
     @DisplayName("Should keep two overloads apart that get the same parameter types only through a type argument")
-    void shouldKeepOverloadsWithoutBridgeApart() throws IOException {
+    void shouldKeepOverloadsWithoutBridgeApart() throws Exception {
         List<String> refusals = refusals(ListStoreBean.class, Set.of("put(java.lang.Object)"), Store.class);
 
         assertAll(
@@ -64,45 +64,45 @@ class BearerAuthEnforcementOverrideTest {
 
     @Test
     @DisplayName("Should accept those two overloads once the container intercepts both")
-    void shouldAcceptOverloadsThatAreBothIntercepted() throws IOException {
+    void shouldAcceptOverloadsThatAreBothIntercepted() throws Exception {
         assertEquals(List.of(), refusals(ListStoreBean.class,
                 Set.of("put(java.lang.Object)", "put(java.util.List)"), Store.class));
     }
 
     @Test
     @DisplayName("Should take an override for the method that runs when its type variable is bounded by a type argument")
-    void shouldResolveMethodVariableBoundedByClassVariable() throws IOException {
+    void shouldResolveMethodVariableBoundedByClassVariable() throws Exception {
         assertEquals(List.of(), refusals(NumberRepositoryBean.class, Set.of("save(java.lang.Number)"),
                 Repository.class));
     }
 
     @Test
     @DisplayName("Should refuse an overriding callback of the life cycle that asks for fewer scopes")
-    void shouldCompareRequirementsOfOverridingCallback() throws IOException {
+    void shouldCompareRequirementsOfOverridingCallback() throws Exception {
         List<String> refusals = refusals(CallbackBean.class, Set.of("init()"), ScopedBase.class);
 
         assertAll(
                 () -> assertEquals(1, refusals.size(), refusals::toString),
                 () -> assertTrue(refusals.getFirst().contains("#init declares requiredScopes that bean class "
-                        + CallbackBean.class.getName() + " does not require at its method init: read."),
+                                + CallbackBean.class.getName() + " does not require at its method init: read."),
                         refusals::toString));
     }
 
     @Test
     @DisplayName("Should name the private method when the class-level annotation of the bean is not enforced for a default method")
-    void shouldNameHidingPrivateMethodForClassLevelAnnotation() throws IOException {
+    void shouldNameHidingPrivateMethodForClassLevelAnnotation() throws Exception {
         List<String> refusals = refusals(HiddenDefaultBean.class, Set.of(), PrivateGetBase.class, PlainDefault.class);
 
         assertAll(
                 () -> assertEquals(1, refusals.size(), refusals::toString),
                 () -> assertTrue(refusals.getFirst().contains("the private method get of "
-                        + PrivateGetBase.class.getName() + " has the same name and parameters"),
+                                + PrivateGetBase.class.getName() + " has the same name and parameters"),
                         refusals::toString));
     }
 
     @Test
     @DisplayName("Should check a synthetic method that is no bridge: the container does not intercept it")
-    void shouldCheckSyntheticMethodThatIsNoBridge() throws IOException {
+    void shouldCheckSyntheticMethodThatIsNoBridge() throws Exception {
         String beanName = "generated.SyntheticBean";
         byte[] bean = ClassFile.of().build(ClassDesc.of(beanName), type -> type.withFlags(ClassFile.ACC_PUBLIC)
                 .withMethod("secret", MethodTypeDesc.of(ConstantDescs.CD_void),

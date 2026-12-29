@@ -64,7 +64,7 @@ class ConfigurationGuardEnvironmentSourceTest {
 
         @Test
         @DisplayName("Should accept a dashed key and an issuer identifier that only the .env file gives")
-        void shouldAcceptKeysOfEnvFile() throws IOException {
+        void shouldAcceptKeysOfEnvFile() throws Exception {
             Config config = envFile(null, "SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS=7",
                     "SHERIFF_TOKEN_ISSUERS_DEFAULT_ISSUER_IDENTIFIER=https://issuer.example.org");
 
@@ -77,7 +77,7 @@ class ConfigurationGuardEnvironmentSourceTest {
 
         @Test
         @DisplayName("Should refuse a name in the .env file that names no key")
-        void shouldRefuseUnknownNameOfEnvFile() throws IOException {
+        void shouldRefuseUnknownNameOfEnvFile() throws Exception {
             Config config = envFile(null, "SHERIFF_TOKEN_RETRY_MAX_ATEMPTS=7");
 
             IllegalStateException refusal = assertThrows(IllegalStateException.class,
@@ -91,7 +91,7 @@ class ConfigurationGuardEnvironmentSourceTest {
 
         @Test
         @DisplayName("Should accept a dashed key the .env file gives for the active profile")
-        void shouldAcceptProfileKeyOfEnvFile() throws IOException {
+        void shouldAcceptProfileKeyOfEnvFile() throws Exception {
             Config config = envFile("prod", "_PROD_SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS=7");
 
             assertAll(

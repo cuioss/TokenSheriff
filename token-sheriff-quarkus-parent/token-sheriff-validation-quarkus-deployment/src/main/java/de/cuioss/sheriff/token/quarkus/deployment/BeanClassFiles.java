@@ -209,7 +209,7 @@ public final class BeanClassFiles {
             DotName candidate = other.getKey();
             boolean nearer = isSubtype(candidate, type, hierarchy)
                     || declaredByInterface && other.getValue().model().isPresent()
-                            && !other.getValue().isInterface();
+                    && !other.getValue().isInterface();
             boolean reaches = !packageVisible || Objects.equals(candidate.packagePrefix(), type.packagePrefix());
             if (!candidate.equals(type) && nearer && reaches && other.getValue().methods().stream()
                     .anyMatch(declared -> isVirtual(declared) && key(declared).equals(wanted))) {

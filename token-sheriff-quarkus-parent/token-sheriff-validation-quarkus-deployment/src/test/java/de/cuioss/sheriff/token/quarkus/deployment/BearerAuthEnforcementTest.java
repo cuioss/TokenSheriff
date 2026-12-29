@@ -50,27 +50,27 @@ class BearerAuthEnforcementTest {
 
         @Test
         @DisplayName("Should check a toString() that is a resource method through the annotation of an interface")
-        void shouldCheckObjectMethodAnnotatedInInterface() throws IOException {
+        void shouldCheckObjectMethodAnnotatedInInterface() throws Exception {
             List<String> refusals = refusals(Map.of(DescribedBean.class, Set.of("get()")), CLASS_FILES,
                     Described.class);
 
             assertAll(
                     () -> assertEquals(1, refusals.size(), refusals::toString),
                     () -> assertTrue(refusals.getFirst().contains(
-                            "the container does not intercept the method toString of that bean"),
+                                    "the container does not intercept the method toString of that bean"),
                             refusals::toString));
         }
 
         @Test
         @DisplayName("Should accept that toString() once the container intercepts it")
-        void shouldAcceptInterceptedObjectMethod() throws IOException {
+        void shouldAcceptInterceptedObjectMethod() throws Exception {
             assertEquals(List.of(), refusals(Map.of(DescribedBean.class, Set.of("get()", "toString()")),
                     CLASS_FILES, Described.class));
         }
 
         @Test
         @DisplayName("Should leave a toString() without any annotation alone: no caller of the application reaches it")
-        void shouldSkipPlainObjectMethod() throws IOException {
+        void shouldSkipPlainObjectMethod() throws Exception {
             assertEquals(List.of(), refusals(Map.of(PlainBean.class, Set.of("get()")), CLASS_FILES));
         }
     }
@@ -81,21 +81,21 @@ class BearerAuthEnforcementTest {
 
         @Test
         @DisplayName("Should take the default method for the one that runs when the container intercepts it")
-        void shouldTakeDefaultMethodForTheOneThatRuns() throws IOException {
+        void shouldTakeDefaultMethodForTheOneThatRuns() throws Exception {
             assertEquals(List.of(), refusals(Map.of(HiddenDefaultBean.class, Set.of("get()")), CLASS_FILES,
                     PrivateGetBase.class, AdminDefault.class));
         }
 
         @Test
         @DisplayName("Should refuse and name the private method when the container does not intercept the default method")
-        void shouldNameThePrivateMethodThatKeepsTheContainerFromIntercepting() throws IOException {
+        void shouldNameThePrivateMethodThatKeepsTheContainerFromIntercepting() throws Exception {
             List<String> refusals = refusals(Map.of(HiddenDefaultBean.class, Set.of()), CLASS_FILES,
                     PrivateGetBase.class, AdminDefault.class);
 
             assertAll(
                     () -> assertEquals(1, refusals.size(), refusals::toString),
                     () -> assertTrue(refusals.getFirst().contains("the private method get of "
-                            + PrivateGetBase.class.getName() + " has the same name and parameters"),
+                                    + PrivateGetBase.class.getName() + " has the same name and parameters"),
                             refusals::toString));
         }
     }
@@ -106,28 +106,28 @@ class BearerAuthEnforcementTest {
 
         @Test
         @DisplayName("Should take the override of a bean with type arguments for the one method that runs")
-        void shouldTakeOverrideForTheMethodThatRuns() throws IOException {
+        void shouldTakeOverrideForTheMethodThatRuns() throws Exception {
             assertEquals(List.of(), refusals(Map.of(StringFinderBean.class, Set.of("find(java.lang.String)")),
                     CLASS_FILES, Finder.class));
         }
 
         @Test
         @DisplayName("Should take the array of a type argument for the parameter of the override")
-        void shouldResolveArrayOfTypeArgument() throws IOException {
+        void shouldResolveArrayOfTypeArgument() throws Exception {
             assertEquals(List.of(), refusals(Map.of(ArrayFinderBean.class, Set.of("all(java.lang.String[])")),
                     CLASS_FILES, ArrayFinder.class));
         }
 
         @Test
         @DisplayName("Should resolve a type argument through a generic class between the bean and the declaration")
-        void shouldResolveThroughIntermediateClass() throws IOException {
+        void shouldResolveThroughIntermediateClass() throws Exception {
             assertEquals(List.of(), refusals(Map.of(NarrowedFinderBean.class, Set.of("find(java.lang.Integer)")),
                     CLASS_FILES, Finder.class, NumberFinder.class));
         }
 
         @Test
         @DisplayName("Should refuse a raw supertype whose method the bean overloads and does not override")
-        void shouldKeepBothMethodsBelowRawSupertype() throws IOException {
+        void shouldKeepBothMethodsBelowRawSupertype() throws Exception {
             List<String> refusals = refusals(Map.of(RawFinderBean.class, Set.of("find(java.lang.String)")),
                     CLASS_FILES, Finder.class);
 
@@ -139,14 +139,14 @@ class BearerAuthEnforcementTest {
 
         @Test
         @DisplayName("Should accept the raw supertype once the container intercepts both methods")
-        void shouldAcceptRawSupertypeWithBothIntercepted() throws IOException {
+        void shouldAcceptRawSupertypeWithBothIntercepted() throws Exception {
             assertEquals(List.of(), refusals(Map.of(RawFinderBean.class,
                     Set.of("find(java.lang.String)", "find(java.lang.Object)")), CLASS_FILES, Finder.class));
         }
 
         @Test
         @DisplayName("Should keep the type variable of a method apart from the one of its class")
-        void shouldNotResolveTypeVariableOfMethod() throws IOException {
+        void shouldNotResolveTypeVariableOfMethod() throws Exception {
             List<String> refusals = refusals(Map.of(ShadowingBean.class, Set.of("pick(java.lang.String)")),
                     CLASS_FILES, Shadowing.class);
 
@@ -170,25 +170,25 @@ class BearerAuthEnforcementTest {
 
         @Test
         @DisplayName("Should refuse the method of a superclass and name the bean and the declaring class")
-        void shouldRefuseInheritedMethod() throws IOException {
+        void shouldRefuseInheritedMethod() throws Exception {
             List<String> refusals = refusals(beans(InheritingLocator.class), CLASS_FILES, LocatorBase.class);
 
             assertAll(
                     () -> assertEquals(1, refusals.size(), refusals::toString),
                     () -> assertTrue(refusals.getFirst().contains(CREATED_BY_BASE
-                            + InheritingLocator.class.getName() + " inherits, creates with new"),
+                                    + InheritingLocator.class.getName() + " inherits, creates with new"),
                             refusals::toString));
         }
 
         @Test
         @DisplayName("Should not refuse for a method the bean overrides without calling it")
-        void shouldNotRefuseOverriddenMethod() throws IOException {
+        void shouldNotRefuseOverriddenMethod() throws Exception {
             assertEquals(List.of(), refusals(beans(OverridingLocator.class), CLASS_FILES, LocatorBase.class));
         }
 
         @Test
         @DisplayName("Should refuse for an overridden method the override calls")
-        void shouldRefuseOverriddenMethodTheOverrideCalls() throws IOException {
+        void shouldRefuseOverriddenMethodTheOverrideCalls() throws Exception {
             List<String> refusals = refusals(beans(SuperCallingLocator.class), CLASS_FILES, LocatorBase.class);
 
             assertEquals(1, refusals.size(), refusals::toString);
@@ -196,7 +196,7 @@ class BearerAuthEnforcementTest {
 
         @Test
         @DisplayName("Should refuse for a method that an override with another return type replaces only by name")
-        void shouldRefuseMethodOverloadedInBean() throws IOException {
+        void shouldRefuseMethodOverloadedInBean() throws Exception {
             List<String> refusals = refusals(beans(OverloadingLocator.class), CLASS_FILES, LocatorBase.class);
 
             assertEquals(1, refusals.size(), refusals::toString);
@@ -204,7 +204,7 @@ class BearerAuthEnforcementTest {
 
         @Test
         @DisplayName("Should refuse for a private and a static method of a superclass: its other methods call them")
-        void shouldRefusePrivateAndStaticMethodOfSuperclass() throws IOException {
+        void shouldRefusePrivateAndStaticMethodOfSuperclass() throws Exception {
             List<String> refusals = refusals(beans(HelperLocator.class), CLASS_FILES, HelperBase.class);
 
             assertAll(
@@ -217,20 +217,20 @@ class BearerAuthEnforcementTest {
 
         @Test
         @DisplayName("Should refuse the default method of an interface that an interface of the bean extends")
-        void shouldRefuseDefaultMethodOfSuperinterface() throws IOException {
+        void shouldRefuseDefaultMethodOfSuperinterface() throws Exception {
             List<String> refusals = refusals(beans(ContractLocator.class), CLASS_FILES, LocatorContract.class,
                     ExtendedContract.class);
 
             assertAll(
                     () -> assertEquals(1, refusals.size(), refusals::toString),
                     () -> assertTrue(refusals.getFirst().contains("that method " + LocatorContract.class.getName()
-                            + "#sub, which bean class " + ContractLocator.class.getName() + " inherits,"),
+                                    + "#sub, which bean class " + ContractLocator.class.getName() + " inherits,"),
                             refusals::toString));
         }
 
         @Test
         @DisplayName("Should not refuse for a default method that a nearer interface or a class overrides")
-        void shouldNotRefuseOverriddenDefaultMethod() throws IOException {
+        void shouldNotRefuseOverriddenDefaultMethod() throws Exception {
             assertAll(
                     () -> assertEquals(List.of(), refusals(beans(NarrowedContractLocator.class), CLASS_FILES,
                             LocatorContract.class, NarrowedContract.class)),
@@ -240,10 +240,10 @@ class BearerAuthEnforcementTest {
 
         @Test
         @DisplayName("Should read the superclass of a bean whose own class file cannot be read")
-        void shouldReadSuperclassOfBeanWithoutClassFile() throws IOException {
+        void shouldReadSuperclassOfBeanWithoutClassFile() throws Exception {
             Function<DotName, byte[]> withoutBean = type -> type
                     .equals(BearerAuthRefusals.name(InheritingLocator.class)) ? new byte[0]
-                            : BearerAuthRefusals.classFile(type);
+                    : BearerAuthRefusals.classFile(type);
 
             List<String> refusals = refusals(beans(InheritingLocator.class), withoutBean, LocatorBase.class);
 
@@ -252,7 +252,7 @@ class BearerAuthEnforcementTest {
 
         @Test
         @DisplayName("Should see nothing in a supertype whose class file cannot be read: the limit of the scan")
-        void shouldNotSeeSupertypeWithoutClassFile() throws IOException {
+        void shouldNotSeeSupertypeWithoutClassFile() throws Exception {
             Function<DotName, byte[]> withoutBase = type -> type.equals(BearerAuthRefusals.name(LocatorBase.class))
                     ? new byte[0]
                     : BearerAuthRefusals.classFile(type);
