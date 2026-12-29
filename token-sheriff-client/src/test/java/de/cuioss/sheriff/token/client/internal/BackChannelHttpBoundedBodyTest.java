@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.client.internal;
 
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
+import de.cuioss.test.generator.Generators;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -44,16 +45,20 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("BackChannelHttp bounded body reads")
 class BackChannelHttpBoundedBodyTest {
 
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
+
     private static final int MAX_CONTENT_SIZE = 64;
 
     private static final String EXPECTED_MESSAGE = "Response body exceeds maximum allowed size of 64 bytes ("
-            + BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN + ")";
+            + ProviderAnswerLimits.BODY_ORIGIN + ")";
 
     private final HttpResponse.BodyHandler<String> handler = new BackChannelHttp(ClientConfiguration.builder()
+            .clientSecret(FIXTURE_SECRET)
             .issuer("https://idp.example.com/realms/demo")
             .clientId("test-client")
             .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
-            .build(), MAX_CONTENT_SIZE, BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN).bodyHandler();
+            .build(), MAX_CONTENT_SIZE, ProviderAnswerLimits.BODY_ORIGIN).bodyHandler();
 
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private final AtomicBoolean requested = new AtomicBoolean(false);

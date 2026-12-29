@@ -24,7 +24,6 @@ import de.cuioss.sheriff.token.client.flow.TokenEndpointClient;
 import de.cuioss.sheriff.token.client.token.TokenResponse;
 import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.error.TransportException;
-import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.validation.test.dispatcher.TokenDispatcher;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -66,6 +65,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnableMockWebServer
 @DisplayName("TokenEndpointClient against valid-JSON hostile token responses (TC-7)")
 class TokenResponseAdversarialTest {
+
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
 
     private static final String VALID_PREFIX = "{\"access_token\":\"token\",\"token_type\":\"Bearer\"";
     private static final String DUPLICATE_MEMBER_REFUSAL = "Token endpoint response repeats the top-level member ";
@@ -186,15 +188,15 @@ class TokenResponseAdversarialTest {
     @Test
     @DisplayName("Should refuse an access_token longer than the parser string bound")
     void shouldRefuseOversizeAccessToken(URIBuilder uriBuilder) {
-        String oversizeToken = "a".repeat(ParserConfig.DEFAULT_MAX_STRING_LENGTH + 1);
+        String oversizeToken = "a".repeat(ClientConfiguration.DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH + 1);
 
         assertRedeemedFailure("{\"access_token\":\"" + oversizeToken + "\",\"token_type\":\"Bearer\"}", uriBuilder);
     }
 
     @Test
-    @DisplayName("Should refuse a body larger than the maximum payload size")
+    @DisplayName("Should refuse a body larger than the configured answer size")
     void shouldRefuseOversizeBody(URIBuilder uriBuilder) {
-        String padding = "p".repeat(ParserConfig.DEFAULT_MAX_PAYLOAD_SIZE);
+        String padding = "p".repeat(ClientConfiguration.DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE);
 
         assertRedeemedFailure(VALID_PREFIX + ",\"padding\":\"" + padding + "\"}", uriBuilder);
     }
@@ -260,13 +262,13 @@ class TokenResponseAdversarialTest {
     @Test
     @DisplayName("Should not read an oversize 4xx invalid_scope body as a scope refusal")
     void shouldNotRefuseScopeOnOversizeBody(URIBuilder uriBuilder) {
-        String padding = "p".repeat(ParserConfig.DEFAULT_MAX_PAYLOAD_SIZE);
+        String padding = "p".repeat(ClientConfiguration.DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE);
 
         TransportException thrown = requestFailing(400,
                 "{\"error\":\"invalid_scope\",\"padding\":\"" + padding + "\"}", uriBuilder);
 
         assertFalse(thrown instanceof InvalidScopeException,
-                "a body past the payload bound is an unknown, never a scope refusal");
+                "a body past the answer size limit is an unknown, never a scope refusal");
     }
 
     @Test
@@ -346,7 +348,7 @@ class TokenResponseAdversarialTest {
     }
 
     private static ClientConfiguration config() {
-        return ClientConfiguration.builder()
+        return ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
                 .clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

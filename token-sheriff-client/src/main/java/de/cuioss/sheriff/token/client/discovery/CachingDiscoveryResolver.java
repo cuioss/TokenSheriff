@@ -110,11 +110,13 @@ import java.util.concurrent.atomic.AtomicReference;
  * line: a malformed issuer URL, a content type other than {@code application/json}, an interrupt, an
  * empty body, a body the size check after the read refuses, a document that parses to nothing, a
  * non-{@code https} endpoint in an {@code https} issuer's document and a missing
- * {@code token_endpoint}. A body the bounded read stops is an I/O failure and is logged as one. The
- * refusals of the shared back-channel transport — a malformed endpoint URL, a path that fails the
- * egress validation, a host the egress policy refuses, an endpoint the HTTP handler refuses and a
- * response the HTTP client refuses as malformed, which {@code BackChannelHttp.send} maps to its fixed
- * malformed-response text — log at most a {@code DEBUG} line of the transport. A request the HTTP
+ * {@code token_endpoint}. A body the bounded read stops is an I/O failure and is logged as one. Of
+ * the refusals of the shared back-channel transport, two log at {@code WARN}: a path that fails the
+ * egress validation ({@link ClientLogMessages.WARN#EGRESS_PATH_REFUSED}) and an address the egress
+ * policy refuses ({@link ClientLogMessages.WARN#EGRESS_ADDRESS_REFUSED}). The others — a malformed
+ * endpoint URL, an endpoint the HTTP handler refuses and a response the HTTP client refuses as
+ * malformed, which {@code BackChannelHttp.send} maps to its fixed malformed-response text — log at
+ * most a {@code DEBUG} line of the transport. A request the HTTP
  * client refuses before sending is not such a refusal: its {@link IllegalArgumentException} propagates
  * unchanged. The cache adds a {@code DEBUG} line per recorded
  * failed refresh and per successful refresh, except that the first successful refresh after a

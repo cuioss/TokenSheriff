@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.client.token;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
+import de.cuioss.sheriff.token.client.flow.ClientFixtures;
 import de.cuioss.sheriff.token.client.flow.JoinedRefreshException;
 import de.cuioss.sheriff.token.client.flow.RefreshFailureClassification;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;
@@ -76,7 +77,7 @@ class RefreshGrantContractTest extends RefreshTestSupport {
 
     private static ClientConfiguration configWith(List<String> resources, String... scopes) {
         ClientConfiguration.ClientConfigurationBuilder builder = ClientConfiguration.builder()
-                .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
+                .issuer(ClientFixtures.ISSUER)
                 .clientId(Generators.letterStrings(5, 12).next())
                 .clientSecret(Generators.letterStrings(8, 20).next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

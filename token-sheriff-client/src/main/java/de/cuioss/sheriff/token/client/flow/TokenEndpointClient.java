@@ -26,9 +26,9 @@ import de.cuioss.sheriff.token.client.internal.FormEncoder;
 import de.cuioss.sheriff.token.client.internal.HeaderValues;
 import de.cuioss.sheriff.token.client.internal.JsonResponseMediaType;
 import de.cuioss.sheriff.token.client.internal.LogSanitizer;
+import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
 import de.cuioss.sheriff.token.client.token.TokenResponse;
 import de.cuioss.sheriff.token.commons.error.TransportException;
-import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
@@ -51,8 +51,8 @@ import java.util.function.Function;
  * <p>
  * The client composes the commons-blessed cui-http {@link HttpHandler} (design fork 1) to perform
  * the authenticated, form-encoded {@code POST} to the token endpoint over TLS, then normalizes the
- * JSON response into a {@link TokenResponse}. It adds no transport hardening of its own — TLS/SSRF
- * posture is inherited from {@code HttpHandler}. Client authentication is decorated onto the request
+ * JSON response into a {@link TokenResponse}. The request goes through {@code BackChannelHttp}, which
+ * applies the egress policy, the timeouts and the size bound of the answer. Client authentication is decorated onto the request
  * by the caller (headers and/or form parameters); this class is auth-agnostic transport only.
  * <p>
  * <strong>A transport failure is never classified as a rejected credential, by construction rather
@@ -81,6 +81,7 @@ public class TokenEndpointClient {
     private static final String FORM_URLENCODED = "application/x-www-form-urlencoded";
     private static final String HTTP_POST = "POST";
     private static final String DPOP_NONCE_HEADER = "DPoP-Nonce";
+    private static final String ERROR_USE_DPOP_NONCE = "use_dpop_nonce";
     private static final String FAILURE_CONTEXT = "Token endpoint request failed";
     private static final String PARAM_RESOURCE = "resource";
 
@@ -93,7 +94,7 @@ public class TokenEndpointClient {
      */
     private static final String ERROR_INVALID_GRANT = "invalid_grant";
 
-    private final int maxContentSize;
+    private final ProviderAnswerLimits limits;
     private final BackChannelHttp backChannel;
     private final OAuthErrorReader errorReader;
     private final Function<HttpHandler, HttpClient> clientSource;
@@ -117,11 +118,10 @@ public class TokenEndpointClient {
     TokenEndpointClient(ClientConfiguration configuration,
             @Nullable Function<HttpHandler, HttpClient> clientSource) {
         Objects.requireNonNull(configuration, "configuration must not be null");
-        ParserConfig parserConfig = ParserConfig.builder().build();
-        this.maxContentSize = parserConfig.getMaxPayloadSize();
-        this.errorReader = new OAuthErrorReader("Token endpoint", parserConfig.getDslJson(), maxContentSize);
-        this.backChannel = new BackChannelHttp(configuration, maxContentSize,
-                BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        this.limits = ProviderAnswerLimits.of(configuration);
+        this.errorReader = new OAuthErrorReader("Token endpoint", limits);
+        this.backChannel = new BackChannelHttp(configuration, limits.maxBodySize(),
+                ProviderAnswerLimits.BODY_ORIGIN);
         this.clientSource = clientSource == null ? backChannel::sharedClient : clientSource;
     }
 
@@ -161,11 +161,12 @@ public class TokenEndpointClient {
      * the URL actually contacted, which is {@code tokenEndpoint} itself or, when
      * {@link ClientConfiguration#backChannelOrigin} applied, its back-channel rewrite. If the
      * authorization server rejects the first attempt with a {@code use_dpop_nonce} challenge — a
-     * non-success status carrying a {@code DPoP-Nonce} response header (RFC 9449 §8) — the nonce is
-     * echoed into a fresh proof and the request is retried once, rather than surfacing the recoverable
-     * challenge as an opaque transport failure. An {@code invalid_scope} or {@code invalid_target} answer
-     * is terminal and is never retried with a nonce, whatever headers it carries. mTLS constraints add no header (the binding is
-     * transport-level) and never trigger a nonce retry.
+     * {@code 4xx} status whose error code is {@code use_dpop_nonce}, with the nonce in the
+     * {@code DPoP-Nonce} response header (RFC 9449 §8) — the nonce is echoed into a fresh proof and the
+     * request is sent once more. No other answer is sent again, whatever headers it carries: not a
+     * {@code 5xx}, and not an {@code invalid_grant}, {@code invalid_client}, {@code invalid_scope} or
+     * {@code invalid_target} answer. After such an answer the server may have redeemed the grant already.
+     * mTLS constraints add no header (the binding is transport-level) and never trigger a nonce retry.
      *
      * @param tokenEndpoint    the absolute token endpoint URL (from discovery); must be TLS unless
      *                         {@link ClientConfiguration#allowInsecureHttp} is set
@@ -268,7 +269,7 @@ public class TokenEndpointClient {
         Objects.requireNonNull(resources, "resources must not be null");
         Objects.requireNonNull(requestHeaders, "requestHeaders must not be null");
 
-        HttpHandler handler = backChannel.validatedHandler(tokenEndpoint, FAILURE_CONTEXT);
+        HttpHandler handler = backChannel.validatedHandler(tokenEndpoint, FAILURE_CONTEXT, "token endpoint");
         HttpClient client = clientSource.apply(handler);
         String body = FormEncoder.encode(formParameters, PARAM_RESOURCE, resources);
         String targetUri = handler.getUri().toString();
@@ -276,9 +277,8 @@ public class TokenEndpointClient {
         HttpResponse<String> response = send(handler, client, body,
                 proofHeaders(targetUri, requestHeaders, senderConstraint, null));
         if (!HttpStatusFamily.isSuccess(response.statusCode())) {
-            // An invalid_scope or invalid_target answer is terminal and is classified before any nonce
-            // retry: the nonce retry exists for use_dpop_nonce only, and retrying a request refusal could
-            // turn it into a transport failure of the retry, which would be reported as PRE_REDEMPTION.
+            // An invalid_scope or invalid_target answer is terminal and is raised here, before the nonce
+            // retry is looked at. The retry itself is for a 4xx use_dpop_nonce answer only.
             if (scopeRefused(response)) {
                 throw scopeRefusal(response);
             }
@@ -410,6 +410,9 @@ public class TokenEndpointClient {
      *         opaque token, a JWE, a value with the wrong part count, an empty or non-base64url payload
      *         part, or a payload that is not a JSON object) — only then is the {@code cnf.jkt}
      *         comparison skipped
+     * @throws RedeemedResponseException when the payload nests too deep, or begins as a JSON object does
+     *                                   but is not well-formed JSON: a token that claims to be a JWT and
+     *                                   cannot be read is refused, never skipped
      */
     private Optional<byte[]> jwtPayload(String accessToken) {
         String[] parts = accessToken.split("\\.", -1);
@@ -419,8 +422,25 @@ public class TokenEndpointClient {
         byte[] payload;
         try {
             payload = Base64.getUrlDecoder().decode(parts[1]);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             LOGGER.debug("Access token payload is not base64url; skipping the cnf.jkt comparison");
+            return Optional.empty();
+        }
+        if (limits.nestsTooDeep(payload)) {
+            // Fails closed: skipping the comparison here would accept a token whose binding nobody read.
+            throw new RedeemedResponseException("Token endpoint issued a JWT access token whose payload "
+                    + limits.tooDeep());
+        }
+        try {
+            limits.requireWellFormed(payload);
+        } catch (IOException _) {
+            if (opensAnObject(payload)) {
+                // Fails closed: a lenient reader, as the one that validates the token, can read this
+                // payload as an object, so skipping would accept a token whose binding nobody read.
+                throw new RedeemedResponseException("Token endpoint issued a JWT access token whose payload is "
+                        + limits.unreadable());
+            }
+            LOGGER.debug("Access token payload is not JSON; skipping the cnf.jkt comparison");
             return Optional.empty();
         }
         try {
@@ -428,12 +448,27 @@ public class TokenEndpointClient {
                 LOGGER.debug("Access token payload is JSON null; skipping the cnf.jkt comparison");
                 return Optional.empty();
             }
-        } catch (IOException e) {
-            LOGGER.debug("Access token payload is not a JSON object; skipping the cnf.jkt comparison: %s",
-                    LogSanitizer.sanitize(e.getMessage()));
+        } catch (IOException _) {
+            // No parser message: it quotes the claims of the token.
+            LOGGER.debug("Access token payload is not a JSON object; skipping the cnf.jkt comparison");
             return Optional.empty();
         }
         return Optional.of(payload);
+    }
+
+    /**
+     * Whether a payload that is not well-formed JSON begins as a JSON object does: its first byte of
+     * printable ASCII is an opening brace. Bytes outside printable ASCII in front of it are passed over,
+     * since a lenient reader takes some of them for whitespace. Nothing behind the brace is read: where a
+     * member name ends is for the parser to say, and it must not read a text that is not well-formed.
+     */
+    private static boolean opensAnObject(byte[] payload) {
+        for (byte value : payload) {
+            if (value > ' ' && value <= '~') {
+                return value == '{';
+            }
+        }
+        return false;
     }
 
     /**
@@ -451,11 +486,10 @@ public class TokenEndpointClient {
         try {
             AccessTokenConfirmation confirmation = errorReader.deserialize(AccessTokenConfirmation.class, payload);
             return confirmation == null ? new AccessTokenConfirmation() : confirmation;
-        } catch (IOException e) {
-            LOGGER.debug("Access token cnf claim is malformed: %s", LogSanitizer.sanitize(e.getMessage()));
+        } catch (IOException _) {
+            // No parser message and no parser exception: both quote the claims of the token.
             throw new RedeemedResponseException(
-                    "Token endpoint issued a DPoP JWT access token whose cnf claim is not an object with a string jkt",
-                    e);
+                    "Token endpoint issued a DPoP JWT access token whose cnf claim is not an object with a string jkt");
         }
     }
 
@@ -530,9 +564,16 @@ public class TokenEndpointClient {
      *         carrying {@code CR}, {@code LF} or {@code NUL} is no challenge: it is never echoed, no
      *         retry is made, and the refusal stays the original non-success status
      */
-    private static Optional<String> dpopNonceChallenge(HttpResponse<String> response,
+    private Optional<String> dpopNonceChallenge(HttpResponse<String> response,
             @Nullable SenderConstraint senderConstraint) {
         if (senderConstraint == null || senderConstraint.method() != ConstraintBinding.Method.DPOP) {
+            return Optional.empty();
+        }
+        // RFC 9449 section 8: the challenge is a 4xx whose error is use_dpop_nonce. A DPoP-Nonce header
+        // on any other answer (a 5xx, invalid_grant, invalid_client) only announces the next nonce. After
+        // such an answer the server may have redeemed the grant already, so the request is not sent again.
+        if (!HttpStatusFamily.isClientError(response.statusCode())
+                || !ERROR_USE_DPOP_NONCE.equals(errorReader.errorCode(response))) {
             return Optional.empty();
         }
         return response.headers().firstValue(DPOP_NONCE_HEADER)
@@ -627,11 +668,15 @@ public class TokenEndpointClient {
             throw new RedeemedResponseException("Empty token endpoint response");
         }
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length > maxContentSize) {
+        if (bytes.length > limits.maxBodySize()) {
             throw new RedeemedResponseException("Token endpoint response exceeds maximum allowed size of "
-                    + maxContentSize + " bytes (" + BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN + ")");
+                    + limits.maxBodySize() + " bytes (" + ProviderAnswerLimits.BODY_ORIGIN + ")");
+        }
+        if (limits.nestsTooDeep(bytes)) {
+            throw new RedeemedResponseException("Token endpoint response " + limits.tooDeep());
         }
         try {
+            limits.requireWellFormed(bytes);
             Optional<String> duplicateMember = errorReader.duplicateTopLevelMember(bytes);
             if (duplicateMember.isPresent()) {
                 // A repeated member leaves the effective value to the parser's last-wins or first-wins
@@ -652,12 +697,10 @@ public class TokenEndpointClient {
                         + LogSanitizer.sanitize(tokenResponse.tokenType));
             }
             return tokenResponse;
-        } catch (IOException e) {
-            // The parse-error message can echo an AS-controlled JSON fragment; sanitize it (CWE-117)
-            // before it reaches the log appender or the exception message, matching the token_type site.
-            String sanitizedError = LogSanitizer.sanitize(e.getMessage());
-            LOGGER.debug("Failed to parse token endpoint response: %s", sanitizedError);
-            throw new RedeemedResponseException("Failed to parse token endpoint response: " + sanitizedError, e);
+        } catch (IOException _) {
+            // The parser's message quotes the body around the place of the error, which can be a part
+            // of a token: the failure carries a fixed text and no parser exception.
+            throw new RedeemedResponseException("Failed to parse token endpoint response: " + limits.unreadable());
         }
     }
 

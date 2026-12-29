@@ -52,13 +52,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @DisplayName("TokenEndpointClient back-channel transport controls (M9, L13)")
 class TokenEndpointTransportControlTest {
 
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
+
     @Getter
     private final RecordingTokenDispatcher moduleDispatcher = new RecordingTokenDispatcher();
 
     @Test
     @DisplayName("Should refuse a non-TLS token endpoint as a TransportException (M9)")
     void shouldRefuseNonTlsTokenEndpoint(URIBuilder uriBuilder) {
-        var config = ClientConfiguration.builder()
+        var config = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
                 .clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
@@ -80,7 +83,7 @@ class TokenEndpointTransportControlTest {
     @Test
     @DisplayName("Should replace, not duplicate, a caller-supplied Content-Type header (L13)")
     void shouldReplaceNotDuplicateHeader(URIBuilder uriBuilder) {
-        var config = ClientConfiguration.builder()
+        var config = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
                 .clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

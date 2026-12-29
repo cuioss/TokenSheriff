@@ -33,7 +33,6 @@ import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.dispatcher.TokenDispatcher;
-import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -80,8 +79,8 @@ class AuthorizationCodeFlowTest {
 
     @BeforeEach
     void setUp() {
-        accessHolder = TestTokenGenerators.accessTokens().next();
-        idHolder = TestTokenGenerators.idTokens().next();
+        accessHolder = ClientFixtures.accessToken();
+        idHolder = ClientFixtures.idToken();
         TokenValidator validator = TokenValidator.builder().issuerConfig(accessHolder.getIssuerConfig()).build();
         accessBridge = new TokenValidationBridge(validator);
         idBridge = new IdTokenValidationBridge(validator);
@@ -406,7 +405,9 @@ class AuthorizationCodeFlowTest {
         var flow = flow(config);
         var clientAuth = auth(config);
 
-        var thrown = assertThrows(IllegalStateException.class,
+        // A token response without an ID token is an answer of the provider the client cannot use: a typed
+        // protocol refusal (CLIENT-25), not the IllegalStateException of a broken call.
+        var thrown = assertThrows(ClientProtocolException.class,
                 () -> flow.exchange(metadata, context, callback, clientAuth));
         assertTrue(thrown.getMessage().contains("ID token"), "the failure must name the missing ID token");
     }

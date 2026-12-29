@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class CodeInjectionTest {
 
     private static final String REDIRECT_URI = "https://rp.example.com/callback";
+    private static final String FULL_LENGTH = "[A-Za-z0-9_-]{43}";
 
     private final CallbackHandler handler = new CallbackHandler();
 
@@ -56,7 +57,7 @@ class CodeInjectionTest {
     }
 
     @Test
-    @DisplayName("Should bind every concurrent flow to a distinct state and PKCE verifier so codes are not interchangeable")
+    @DisplayName("Should bind every concurrent flow to a distinct state, nonce and PKCE verifier so codes are not interchangeable")
     void shouldBindDistinctVerifiersPerFlow() {
         var first = FlowContext.create(REDIRECT_URI);
         var second = FlowContext.create(REDIRECT_URI);
@@ -64,7 +65,25 @@ class CodeInjectionTest {
         assertAll("per-flow uniqueness",
                 () -> assertNotEquals(first.state(), second.state(),
                         "distinct flows must never share the CSRF state"),
+                () -> assertNotEquals(first.nonce(), second.nonce(),
+                        "distinct flows must never share the ID-token nonce"),
                 () -> assertNotEquals(first.pkceChallenge().codeVerifier(), second.pkceChallenge().codeVerifier(),
                         "distinct flows must never share the PKCE verifier"));
+    }
+
+    @Test
+    @DisplayName("Should give state, nonce and PKCE verifier 32 random bytes each: 43 URL-safe characters")
+    void shouldMintValuesOfFullLength() {
+        var context = FlowContext.create(REDIRECT_URI);
+
+        // 32 bytes are 256 bits (RFC 7636 section 4.1 recommends them for the verifier; RFC 6749 section
+        // 10.10 asks for at least 128 bits for a value an attacker must not guess). Base64url without
+        // padding writes them as exactly 43 characters, so the length pins the entropy the pattern
+        // alone does not: a value of 4 random bytes matches the alphabet too.
+        assertAll("length and alphabet",
+                () -> assertTrue(context.state().matches(FULL_LENGTH), "state: " + context.state().length()),
+                () -> assertTrue(context.nonce().matches(FULL_LENGTH), "nonce: " + context.nonce().length()),
+                () -> assertTrue(context.pkceChallenge().codeVerifier().matches(FULL_LENGTH),
+                        "code verifier: " + context.pkceChallenge().codeVerifier().length()));
     }
 }

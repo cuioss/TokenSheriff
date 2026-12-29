@@ -266,8 +266,8 @@ retry/backoff. No unbounded buffering of response bodies.
 
 | Response-size limit
 | `BoundedBodyHandler`: `ParserConfig.maxHttpResponseSize` for the validation-side discovery and JWKS
-  reads, `ClientConfiguration.discoveryDocumentMaxSize` for the client's discovery, the JWT payload ceiling
-  `ParserConfig.maxPayloadSize` for the client's token, PAR, userinfo and revocation calls
+  reads, `ClientConfiguration.discoveryDocumentMaxSize` for the client's discovery,
+  `ClientConfiguration.backChannelResponseMaxSize` for the client's token, PAR, userinfo and revocation calls
 | The body read, in size, on every JDK
 
 | Retry/backoff
@@ -339,8 +339,8 @@ total would exceed the ceiling, so the full body is never materialised first.
 | The read completes exceptionally with an `IOException` reading
   `Response body exceeds maximum allowed size of N bytes (boundOrigin)`. The `boundOrigin` names the setting
   that produced the ceiling and whether it is settable, for example
-  `ParserConfig.maxHttpResponseSize` on the validation side and the client's fixed `ParserConfig.maxPayloadSize`
-  bound, so a reader of the failure can tell a tunable bound from a fixed one.
+  `ParserConfig.maxHttpResponseSize` on the validation side and
+  `ClientConfiguration.backChannelResponseMaxSize` for the client, so a reader of the failure finds the setting.
 
 | Logging and threading
 | The handler logs nothing. It is immutable and may be shared across requests; each response gets a fresh

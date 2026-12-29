@@ -19,6 +19,8 @@ import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
+import de.cuioss.sheriff.token.client.internal.EndpointQuery;
+import de.cuioss.sheriff.token.client.internal.ProviderBinding;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 
@@ -109,7 +111,8 @@ public class StepUpHandler {
      * @param metadata      the resolved provider metadata; must not be {@code null}
      * @param challenge     the parsed step-up challenge; must not be {@code null}
      * @return the elevated authorization request (URL + fresh flow context)
-     * @throws IllegalArgumentException if the client declares no redirect URI
+     * @throws IllegalArgumentException if the client declares no redirect URI or the request does
+     *                                  not ask for the scope {@code openid}
      * @throws ClientProtocolException if the AS advertises no authorization endpoint or no PKCE
      *                                  {@code S256}
      */
@@ -135,7 +138,8 @@ public class StepUpHandler {
      * @param challenge     the parsed step-up challenge; must not be {@code null}
      * @param options       the per-call options; must not be {@code null}
      * @return the elevated authorization request (URL + fresh flow context)
-     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     * @throws IllegalArgumentException if the client declares no redirect URI or the request does
+     *                                  not ask for the scope {@code openid}, or a per-call resource is
      *                                  {@code http} and the configuration does not allow insecure http
      * @throws ClientProtocolException if the AS advertises no authorization endpoint, the endpoint is
      *                                  not a TLS URL, or the AS advertises no PKCE {@code S256}
@@ -178,7 +182,8 @@ public class StepUpHandler {
      *         {@code request_uri} + fresh flow context)
      * @throws PushedAuthorizationEndpointMissingException if the AS advertises no PAR endpoint; raised
      *                                  before any HTTP request
-     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     * @throws IllegalArgumentException if the client declares no redirect URI or the request does
+     *                                  not ask for the scope {@code openid}, or a per-call resource is
      *                                  {@code http} and the configuration does not allow insecure http
      * @throws ClientProtocolException  if the AS advertises no authorization endpoint, a non-TLS
      *                                  authorization endpoint, or no PKCE {@code S256}
@@ -210,18 +215,24 @@ public class StepUpHandler {
     /**
      * Applies the shared null guards and the redirect-URI check, and mints the fresh step-up context
      * carrying the challenge's {@code acr_values} and {@code max_age} and recording the effective
-     * RFC 8707 resource indicators, so the elevated code exchange names the same resources.
+     * RFC 8707 resource indicators, so the elevated code exchange names the same resources, and the
+     * provider the step-up is started at. A provider document of another issuer than the configuration is
+     * refused first.
      */
     private FlowContext stepUpContext(ClientConfiguration configuration, ProviderMetadata metadata,
             StepUpChallenge challenge, AuthorizationRequestOptions options) {
         Objects.requireNonNull(configuration, "configuration must not be null");
         Objects.requireNonNull(metadata, "metadata must not be null");
         Objects.requireNonNull(challenge, "challenge must not be null");
+        ProviderBinding.requireDocumentOf(configuration, metadata.issuer);
         String redirectUri = AuthorizationCodeFlow.requireRedirectUri(configuration);
+        AuthorizationCodeFlow.requireOpenidScope(configuration, options);
         List<String> resources = authorizationRequestBuilder.resources(configuration, options);
         return FlowContext.create(redirectUri,
                 challenge.getAcrValues().orElse(null), challenge.getMaxAge().orElse(null))
-                .withResources(resources);
+                .withResources(resources)
+                .boundTo(configuration.getIssuer(),
+                        AuthorizationCodeFlow.requiresIssuerInCallback(configuration, metadata));
     }
 
     /**
@@ -285,6 +296,18 @@ public class StepUpHandler {
         public StepUpRequest {
             Objects.requireNonNull(authorizationUrl, "authorizationUrl must not be null");
             Objects.requireNonNull(context, "context must not be null");
+        }
+
+        /**
+         * Renders the request without its secrets, as
+         * {@link AuthorizationCodeFlow.AuthorizationRedirect#toString()} does: only the endpoint is shown.
+         *
+         * @return the authorization endpoint, with the query and the context left out
+         */
+        @Override
+        public String toString() {
+            return "StepUpRequest[authorizationUrl=" + EndpointQuery.withoutQuery(authorizationUrl)
+                    + ", context=<redacted>]";
         }
     }
 }

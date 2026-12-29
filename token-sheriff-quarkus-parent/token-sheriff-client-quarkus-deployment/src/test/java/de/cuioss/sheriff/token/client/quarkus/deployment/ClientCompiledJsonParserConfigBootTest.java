@@ -74,7 +74,8 @@ class ClientCompiledJsonParserConfigBootTest {
     static final QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
             .withEmptyApplication()
             .overrideConfigKey(ClientRuntimeConfig.ISSUER, "https://issuer.example.com/realms/demo")
-            .overrideConfigKey(ClientRuntimeConfig.CLIENT_ID, "demo-client");
+            .overrideConfigKey(ClientRuntimeConfig.CLIENT_ID, "demo-client")
+            .overrideConfigKey(ClientRuntimeConfig.CLIENT_SECRET, "demo-secret");
 
     @Test
     @DisplayName("Should parse a client TokenResponse and a JWKS when the DslJson instance is first built under a foreign context class loader")

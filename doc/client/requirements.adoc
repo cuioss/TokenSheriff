@@ -131,6 +131,10 @@ strong client-authentication route. DPoP (RFC 9449) is the sender-constraining d
 `COMMONS-2`) and via `client_secret_basic` / `client_secret_post` — never in a URL. Client
 credentials MUST be protected at rest and MUST NOT be logged.
 
+*A secret method has a secret.* A `ClientConfiguration` that names `client_secret_basic` or
+`client_secret_post` without a client secret MUST be refused when it is built
+(`IllegalArgumentException`). The key-based methods take no secret.
+
 *The signing key fits the algorithm.* `PrivateKeyJwtAuth` MUST refuse, when it is constructed, a private key
 that cannot sign with the configured algorithm: `ES256`, `ES384` and `ES512` need an EC key on P-256, P-384
 and P-521, the `RS` and `PS` algorithms an RSA key of at least 2048 bits, and a key restricted to RSASSA-PSS
@@ -174,18 +178,75 @@ authorization server and MUST be matched by *exact string comparison* — no pat
 wildcard, prefix or substring matching. The engine sends a single, exact, pre-registered
 `redirect_uri`.
 
+*The configured value is usable.* A `ClientConfiguration` whose redirect URI is set MUST be refused
+when it is built (`IllegalArgumentException`) unless the value is an absolute URL with a host,
+without a fragment (RFC 6749 §3.1.2), without user information and without a control character, with the scheme `https`, or
+`http` when `allowInsecureHttp` is set. The message does not repeat the value. A configuration
+without a redirect URI stays valid for a client that runs no interactive flow.
+
+*The issuer is a plain URL.* The configured issuer MUST be an absolute `http(s)` URL with a host and
+without a query, a fragment or user information (RFC 8414 §2): the well-known suffix is appended to
+it. Any other value MUST be refused when the configuration is built, with a message that does not
+repeat the value, since it can hold a password.
+
 * Source: https://www.rfc-editor.org/rfc/rfc9700#section-4.1[RFC 9700 §4.1], https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1[OAuth 2.1] (exact redirect-URI matching).
 
 [#CLIENT-8]
 === CLIENT-8: Issuer identification / mix-up defence (`iss`)
 
-When more than one authorization server is configured, the engine MUST defend against
-mix-up attacks: it MUST validate the `iss` authorization-response parameter (RFC 9207)
-against the issuer it initiated the flow with, and/or use a distinct `redirect_uri` per
-authorization server. A response whose `iss` does not match the initiating issuer MUST be
-rejected before the code is exchanged.
+The engine MUST defend against mix-up attacks in every configuration. A client configuration names one
+authorization server, and the engine cannot tell whether the application uses several, so no part of the
+defence depends on a count of providers.
 
-* Source: https://www.rfc-editor.org/rfc/rfc9207[RFC 9207], https://www.rfc-editor.org/rfc/rfc9700#section-4.4[RFC 9700 §4.4] (mix-up).
+*The login is bound to its provider.* A flow context the authorization-code flow or the step-up handler
+mints MUST record the configured issuer, and MUST offer it to the caller (`FlowContext.issuer()`), so an
+application with several providers finds the flow that completes a login. `AuthorizationCodeFlow.exchange`
+MUST refuse a context that records another issuer than its configuration, before it looks at the callback
+and before any request, and without using up the context. A context an application created itself through
+`FlowContext.create` records no issuer and is accepted; the exchange treats it as a login of its own
+provider.
+
+*The `iss` response parameter.* An `iss` authorization-response parameter (RFC 9207) that is present MUST
+equal the issuer the login was started with, compared character by character, else the callback MUST be
+rejected before the code is exchanged. An absent `iss` MUST be rejected when the provider metadata announces
+`authorization_response_iss_parameter_supported`, at the start of the login or at the exchange, or when
+the configuration demands the parameter (xref:#CLIENT-40[]). Otherwise an absent `iss` is accepted
+(RFC 9207 §2.4).
+
+*Order.* The callback checks run in this order: `state`, `iss`, `error`. The issuer is checked before an
+error is reported, also for an error callback, because a client must not assume that an error comes from the
+intended authorization server (RFC 9207 §2.4). `CallbackHandler.handle` applies the `iss` check itself for a
+context that records an issuer; for a context from `FlowContext.create` it has no issuer to compare with,
+and the check is made by `AuthorizationCodeFlow.exchange`.
+
+*The tokens name the provider.* The access token of every grant — `authorization_code`, `refresh_token`
+and `client_credentials` — and the ID token of the code exchange MUST name the configured issuer in `iss`,
+compared exactly, also when the validator behind the engine trusts further issuers. A token of another
+issuer is refused as a `TokenValidationException` with `ISSUER_MISMATCH`; on a refresh the refusal is
+reported as redeemed, because the authorization server has rotated the refresh token by then
+(xref:#CLIENT-38[]).
+
+*Nothing is sent to another provider.* Before the first request of an operation the engine MUST compare
+the `issuer` of the provider metadata it was handed with the configured issuer, exactly, and refuse a
+difference with a `ClientProtocolException`: the code exchange, the pushed authorization request of the
+flow and of the step-up handler, the refresh, the client-credentials grant and
+`RevocationClient.revokeIfSupported`. No code, token or client credential then reaches the endpoints of the
+other document. Metadata that names no issuer is built by hand — discovery never returns it — and is
+accepted. A refusal at a refresh is classified `PRE_REDEMPTION`: nothing was redeemed, and the session
+keeps its tokens. A refusal at the revocation of a logout is reported like any failed revocation
+(xref:#CLIENT-39[]): the session is already destroyed locally and the logout continues.
+
+*Discovery compares exactly.* The `issuer` of a discovery document MUST equal the configured issuer
+character by character. A trailing slash too many or too few is a difference; the refusal names it, so the
+operator corrects the configuration.
+
+*The integrator's part.* `iss` protects only against a provider that sends it. An application that offers
+several providers MUST register a distinct redirect URI for each provider and MUST compare the address a
+callback arrived at with `FlowContext.redirectUri()` of the login the `state` names, before it calls
+`exchange` (RFC 9700 §4.4.2). The engine never sees the address a callback arrived at and cannot make
+that comparison.
+
+* Source: https://www.rfc-editor.org/rfc/rfc9207[RFC 9207] (§2.4 validation and order), https://www.rfc-editor.org/rfc/rfc9700#section-4.4[RFC 9700 §4.4] (mix-up; §4.4.2 countermeasures), https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[OpenID Connect Core 1.0 §3.1.3.7] (the token `iss`), https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationValidation[OpenID Connect Discovery 1.0 §4.3] (identical `issuer`), xref:threat-model.adoc#T-MIXUP[T-MIXUP].
 
 [#CLIENT-9]
 === CLIENT-9: Authorization-code injection defence
@@ -1100,14 +1161,15 @@ endpoint whose RFC 6749 §5.2 body names exactly `invalid_target` MUST be raised
 `TransportException` subtype
 (xref:../adr/0006-A_cross-cutting_signal_on_a_public_subclassable_method_rides_subtype_exceptions_never_a_preferred_overload.adoc[ADR-0006]),
 carrying the sanitised `error_description`. The codes with typed mappings of their own keep them:
-`invalid_scope` raises `InvalidScopeException` and, like `invalid_target`, is recognised before the
-DPoP nonce retry; `invalid_grant` raises `CredentialRejectedException`, and the client-authentication
+`invalid_scope` raises `InvalidScopeException` and, like `invalid_target`, is never sent again: a token
+request with a DPoP proof is sent a second time only for a `4xx` answer whose error is `use_dpop_nonce`
+(RFC 9449 §8); `invalid_grant` raises `CredentialRejectedException`, and the client-authentication
 refusals (`invalid_client`, or `unauthorized_client` on HTTP 401) raise
 `ClientAuthenticationFailedException`, both judged on the final answer, the one left after any DPoP
 nonce retry. A final `5xx`, any otherwise unrecognised code and an unparseable body stay a plain
 `TransportException`. On the PAR endpoint only `invalid_target` and the client-authentication refusals are typed: the
-request presents no grant. In an error callback, `invalid_target` is a registered code. An `invalid_target` answer of the token endpoint MUST be recognised before the DPoP nonce retry, so it
-is never retried, and a refused refresh MUST classify as scope-refused: the session is kept and no
+request presents no grant. In an error callback, `invalid_target` is a registered code. An `invalid_target` answer of the token endpoint MUST NOT be answered with the DPoP nonce retry, whatever
+header it carries, and a refused refresh MUST classify as scope-refused: the session is kept and no
 retry is owed
 (xref:../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010]).
 
@@ -1335,6 +1397,56 @@ failure names the token type hint and the exception class only. The step is thre
 the failure latch.
 
 * Source: https://www.rfc-editor.org/rfc/rfc7009[RFC 7009], https://openid.net/specs/openid-connect-rpinitiated-1_0.html[OpenID Connect RP-Initiated Logout 1.0], xref:../adr/0033-Session_and_BFF_layers_above_the_confidential-client_engine.adoc[ADR-0033] (Q2), xref:../adr/0010-A_refresh_token_the_authorization_server_declares_invalid_is_a_third_classification_state.adoc[ADR-0010] (the engine's refresh-token handling the step ends), xref:threat-model.adoc#T-LOGOUT[T-LOGOUT].
+[#CLIENT-40]
+=== CLIENT-40: Demanding the `iss` response parameter
+
+`ClientConfiguration` MUST offer the setting `requireIssuerInCallback`, off by default. When it is on, an
+authorization response without the RFC 9207 `iss` parameter MUST be refused (xref:#CLIENT-8[]), also when
+the provider metadata does not announce `authorization_response_iss_parameter_supported`. The Quarkus
+extension maps it from `sheriff.client.require-issuer-in-callback`.
+
+Without the setting, whether an absent `iss` is refused follows from the metadata of the provider the
+engine asks, which in a mix-up attack is the hostile one. An application that offers several providers, all
+of which send `iss`, sets it on each configuration. Set for a provider that does not send `iss`, it
+refuses every login.
+
+* Source: https://www.rfc-editor.org/rfc/rfc9207#section-2.4[RFC 9207 §2.4] (a client that knows the server sends `iss` rejects a response without it), https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2[RFC 9700 §4.4.2], xref:threat-model.adoc#T-MIXUP[T-MIXUP].
+
+[#CLIENT-41]
+=== CLIENT-41: Bounds on an answer of the provider
+
+Every JSON answer the engine reads from the provider MUST be bounded in three ways before or while it is
+parsed: the size of the body, the length of one JSON string, and the depth to which objects and arrays
+nest.
+
+* `ClientConfiguration` MUST offer `backChannelResponseMaxSize`, the body limit of a token, pushed
+  authorization, userinfo or revocation answer in bytes (default 128 KiB), and
+  `backChannelStringMaxLength`, the limit of one JSON string of such an answer in characters (default
+  32 KiB, the size of the largest token the validation module reads). The string limit MUST hold for
+  every string of the answer, a member name and the value of a member the engine does not read included,
+  and for every value of the setting. The discovery document keeps its own body limit,
+  `discoveryDocumentMaxSize`; its strings are bound for the members the engine reads, since a document
+  may hold a long member it does not read (the `signed_metadata` of RFC 8414).
+* An answer above a limit MUST be refused, and the refusal MUST name the limit and its setting. A token
+  answer refused this way was redeemed.
+* The nesting depth MUST be checked before the parser runs, against the depth limit of the parser
+  configuration, for the token, pushed authorization, userinfo and discovery answers, for an error body, and
+  for the payload of a JWT access token whose `cnf` claim is read. The refusal MUST be a
+  `TransportException`, so a discovery cache keeps its last good document.
+* A text that is not well-formed JSON (RFC 8259) MUST be refused before the parser runs, in the same
+  places. The parser is lenient, and on a broken text it descends into brackets that a count of the levels
+  takes for the content of a string, so the depth is counted over well-formed texts only.
+* A JWT access token whose payload begins with an opening brace but is not well-formed JSON MUST be
+  refused where its `cnf` claim is to be read. Skipping the comparison there would accept a token whose
+  binding nobody read, while a lenient reader takes the same payload for a JWT.
+* A refusal of an answer the engine cannot read MUST NOT quote the answer: its message is a fixed text, no
+  parser exception is attached to it, and no log record holds the parser's message.
+
+Without settings, an access token above the former fixed string limit of 4096 characters could never be
+read: a login failed and a refresh ended the session. The JSON library's own message holds up to twenty
+characters before and after the place of an error, which can be a part of a token.
+
+* Source: https://www.rfc-editor.org/rfc/rfc8259#section-9[RFC 8259 §9] (a parser may set limits on size, depth and string length), https://www.rfc-editor.org/rfc/rfc9700#section-2.6[RFC 9700 §2.6], xref:../commons/threat-model.adoc#T-DOS[T-DOS], xref:../commons/threat-model.adoc#T-LEAK[T-LEAK].
 
 == Traceability
 
@@ -1383,6 +1495,8 @@ sourced xref:best-practices.adoc[best-practices] checklist, and realized in a sp
 | CLIENT-37 | T-PENDING-EXHAUSTION (per-source own-oldest eviction, visible refusal at the total bound), T-LOGIN-CSRF (record bound to the starting browser) | xref:specification/retrieval-flow.adoc#_pending_authorization_store[retrieval-flow (pending-authorization store)]
 | CLIENT-38 | T-REFRESH-REFUSAL (one published row per refusal kind and write outcome, exhaustive dispatch), T-REFRESH-THEFT (the live successor revoked when the session ends) | xref:specification/token-handling.adoc#_refresh_disposition[token-handling (refresh disposition table)]
 | CLIENT-39 | T-LOGOUT (session destroyed locally first, refresh then access token revoked best effort, no token logged) | xref:specification/step-up-and-logout.adoc#_logout_step[step-up-and-logout (logout step)]
+| CLIENT-40 | T-MIXUP (an absent `iss` refused whatever the provider announces) | retrieval-flow
+| CLIENT-41 | T-DOS (body, string and nesting bounds of every answer), T-LEAK (no answer quoted in a refusal) | xref:specification/retrieval-flow.adoc#_answer_limits[retrieval-flow (answer limits)]
 |===
 
 [#former-identifiers]

@@ -44,12 +44,15 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("ClientConfiguration transport settings")
 class ClientConfigurationTransportTest {
 
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
+
     private static String issuer() {
         return "https://" + Generators.letterStrings(3, 12).next() + ".example.com";
     }
 
     private static ClientConfiguration.ClientConfigurationBuilder minimalBuilder() {
-        return ClientConfiguration.builder()
+        return ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer())
                 .clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC);
@@ -129,13 +132,13 @@ class ClientConfigurationTransportTest {
         void shouldIgnoreSslContextForEquality() {
             var issuer = issuer();
             var clientId = Generators.nonBlankStrings().next();
-            var withDefaultTrust = ClientConfiguration.builder()
+            var withDefaultTrust = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer(issuer).clientId(clientId).authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                     .sslContext(defaultSslContext()).build();
-            var withPrivateTrust = ClientConfiguration.builder()
+            var withPrivateTrust = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer(issuer).clientId(clientId).authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                     .sslContext(freshSslContext()).build();
-            var withoutTrust = ClientConfiguration.builder()
+            var withoutTrust = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer(issuer).clientId(clientId).authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).build();
 
             // An SSLContext has identity semantics and no value form, so it is deliberately excluded
@@ -188,7 +191,7 @@ class ClientConfigurationTransportTest {
         void shouldKeepConfiguredIssuerBesideBackChannelOrigin() {
             var issuer = issuer() + "/realms/demo";
 
-            var config = ClientConfiguration.builder()
+            var config = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer(issuer).clientId(Generators.nonBlankStrings().next())
                     .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                     .backChannelOrigin("http://keycloak:8080")
@@ -263,10 +266,10 @@ class ClientConfigurationTransportTest {
         void shouldIncludeOriginInEquality() {
             var issuer = issuer();
             var clientId = Generators.nonBlankStrings().next();
-            var withOrigin = ClientConfiguration.builder()
+            var withOrigin = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer(issuer).clientId(clientId).authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                     .backChannelOrigin("http://keycloak:8080").build();
-            var withoutOrigin = ClientConfiguration.builder()
+            var withoutOrigin = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer(issuer).clientId(clientId).authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).build();
 
             assertNotEquals(withOrigin, withoutOrigin,
@@ -412,15 +415,15 @@ class ClientConfigurationTransportTest {
         void shouldIncludeRelaxationsInEquality() {
             var issuer = issuer();
             var clientId = Generators.nonBlankStrings().next();
-            var secure = ClientConfiguration.builder()
+            var secure = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer(issuer).clientId(clientId).authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).build();
-            var loopback = ClientConfiguration.builder()
+            var loopback = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer(issuer).clientId(clientId).authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                     .allowLoopbackEgress(true).build();
-            var allowListed = ClientConfiguration.builder()
+            var allowListed = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer(issuer).clientId(clientId).authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                     .allowedEgressHost("keycloak").build();
-            var withResolver = ClientConfiguration.builder()
+            var withResolver = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer(issuer).clientId(clientId).authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                     .egressHostResolver(InetAddress::getAllByName).build();
 

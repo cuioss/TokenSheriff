@@ -73,7 +73,10 @@ class CachingDiscoveryResolverAdversarialTest {
     private static final Instant START = Instant.parse("2026-01-01T00:00:00Z");
     private static final Duration TTL = Duration.ofMinutes(5);
     private static final Duration GRACE = Duration.ofMinutes(10);
-    private static final int MAX_DOCUMENT_SIZE = 4 * 1024;
+    private static final int MAX_DOCUMENT_SIZE = 64 * 1024;
+
+    /** Deep enough that a parser descending recursively overflows the stack, and still below the size bound. */
+    private static final int NESTING = 15_000;
     private static final String CONTENT_TYPE = "Content-Type";
     private static final String JSON = "application/json";
     private static final int STAMPEDE_THREADS = 16;
@@ -101,6 +104,8 @@ class CachingDiscoveryResolverAdversarialTest {
         ENDPOINT_DOWNGRADED(issuer -> json(document(issuer, issuer, "token_endpoint", 0))),
         /** The document exceeds the configured size bound. */
         OVERSIZED(issuer -> json(document(issuer, issuer, null, 2 * MAX_DOCUMENT_SIZE))),
+        /** A member nests arrays far deeper than the parser limit; without a bound it overflows the stack. */
+        NESTED(issuer -> json(nested(document(issuer, issuer, null, 0)))),
         /** The document is served with a non-JSON media type. */
         WRONG_MEDIA_TYPE(issuer -> new MockResponse(200, Headers.of(CONTENT_TYPE, "text/html"),
                 document(issuer, issuer, null, 0)));
@@ -349,6 +354,12 @@ class CachingDiscoveryResolverAdversarialTest {
         return json.append(",\"code_challenge_methods_supported\":[\"S256\"]}").toString();
     }
 
+    /** Adds a member whose value nests {@link #NESTING} arrays to a document. */
+    private static String nested(String document) {
+        return document.substring(0, document.length() - 1) + ",\"nested\":" + "[".repeat(NESTING)
+                + "]".repeat(NESTING) + "}";
+    }
+
     /**
      * Serves a good document until a hostile one is scripted, counts every request thread-safely and,
      * on demand, holds a response until the test releases it.
@@ -396,7 +407,7 @@ class CachingDiscoveryResolverAdversarialTest {
                 heldRequest.countDown();
                 try {
                     latch.await(10, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
             }

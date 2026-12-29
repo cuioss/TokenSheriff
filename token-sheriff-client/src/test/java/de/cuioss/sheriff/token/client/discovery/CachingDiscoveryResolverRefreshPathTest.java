@@ -122,7 +122,7 @@ class CachingDiscoveryResolverRefreshPathTest {
             var winner = startCatchingErrors(resolver::resolve);
             held.awaitEntered();
             var joiner = startCatchingErrors(resolver::resolve);
-            awaitParked(joiner.thread());
+            awaitJoined(joiner.thread());
             held.release();
 
             var winnerOutcome = winner.outcome();
@@ -150,7 +150,7 @@ class CachingDiscoveryResolverRefreshPathTest {
             var winner = startCatchingErrors(resolver::resolve);
             held.awaitEntered();
             var joiner = startCatchingErrors(resolver::resolve);
-            awaitParked(joiner.thread());
+            awaitJoined(joiner.thread());
             held.release();
 
             var winnerOutcome = winner.outcome();
@@ -206,7 +206,7 @@ class CachingDiscoveryResolverRefreshPathTest {
             var winner = startCatchingErrors(resolver::resolve);
             held.awaitEntered();
             var joiner = startCatchingErrors(resolver::resolve);
-            awaitParked(joiner.thread());
+            awaitJoined(joiner.thread());
             held.release();
 
             var winnerOutcome = winner.outcome();

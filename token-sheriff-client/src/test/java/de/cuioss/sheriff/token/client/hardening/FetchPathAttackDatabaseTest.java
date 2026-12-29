@@ -60,6 +60,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @DisplayName("Fetch-path fail-closed against http.security attack corpora")
 class FetchPathAttackDatabaseTest {
 
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
+
     @Getter
     private final AttackBodyDispatcher moduleDispatcher = new AttackBodyDispatcher();
 
@@ -98,7 +101,7 @@ class FetchPathAttackDatabaseTest {
     }
 
     private static ClientConfiguration config() {
-        return ClientConfiguration.builder()
+        return ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
                 .clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

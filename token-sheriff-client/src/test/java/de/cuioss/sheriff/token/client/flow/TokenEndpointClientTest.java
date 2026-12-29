@@ -44,10 +44,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * retry.
  * <p>
  * <strong>M8:</strong> the token endpoint response body is authorization-server-controlled. When it is
- * malformed, DSL-JSON raises a parse error whose message echoes the offending fragment verbatim —
- * including any raw {@code CR}/{@code LF} the AS embedded. {@link TokenEndpointClient} must route that
- * fragment through {@code LogSanitizer.sanitize} (CWE-117) before it reaches the log appender or the
- * {@link TransportException} message, so the AS cannot forge a log line.
+ * malformed, DSL-JSON raises a parse error whose message quotes the body around the place of the error.
+ * {@link TokenEndpointClient} reports a fixed text instead and attaches no parser exception, so no part
+ * of the body, and no line break in it, reaches a log line or the {@link TransportException} message.
  * <p>
  * <strong>Nonce retry:</strong> a {@code use_dpop_nonce} challenge is retried exactly <em>once</em>, and
  * only when the challenge is genuine. The three cases below pin the boundaries the happy-path retry
@@ -118,7 +117,7 @@ class TokenEndpointClientTest {
     }
 
     @Test
-    @DisplayName("a malformed response with an embedded CR/LF is sanitized in the TransportException")
+    @DisplayName("a malformed response with an embedded CR/LF is reported with a fixed text, not quoted")
     void shouldSanitizeParseErrorFragment(URIBuilder uriBuilder) {
         var config = config();
         var client = new TokenEndpointClient(config);
@@ -131,13 +130,15 @@ class TokenEndpointClientTest {
                 "a malformed token response must surface as a TransportException");
 
         String message = thrown.getMessage();
-        assertAll("sanitized parse-error fragment",
+        assertAll("fixed text, nothing quoted",
                 () -> assertFalse(message.indexOf('\r') >= 0,
                         "a raw CR from the AS-controlled body must not reach the exception message"),
                 () -> assertFalse(message.indexOf('\n') >= 0,
                         "a raw LF from the AS-controlled body must not reach the exception message"),
-                () -> assertTrue(message.contains("\\r") && message.contains("\\n"),
-                        "the injected CR/LF must survive in escaped form, proving the fragment was carried and sanitized"));
+                () -> assertFalse(message.contains("INJECTED"),
+                        "no part of the body is quoted: the parser's message holds the text around the error"),
+                () -> assertTrue(message.contains("not valid JSON"), message),
+                () -> assertNull(thrown.getCause(), "the parser's exception quotes the body and is not attached"));
     }
 
     @Test

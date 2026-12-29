@@ -25,7 +25,6 @@ import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.dispatcher.TokenDispatcher;
-import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -85,7 +84,7 @@ class ResourceIndicatorInjectionAttackDatabaseTest {
 
     @BeforeEach
     void setUp() {
-        holder = TestTokenGenerators.accessTokens().next();
+        holder = ClientFixtures.accessToken();
         validator = TokenValidator.builder().issuerConfig(holder.getIssuerConfig()).build();
         bridge = new TokenValidationBridge(validator);
         moduleDispatcher.reset();

@@ -49,6 +49,7 @@ class TokenSheriffClientProducerEgressTest {
 
     private static final String ISSUER = "https://issuer.example.com/realms/demo";
     private static final String CLIENT_ID = "demo-client";
+    private static final String CLIENT_SECRET = "demo-secret";
 
     private static Config configOf(Map<String, String> properties) {
         return new SmallRyeConfigBuilder().withDefaultValues(properties).build();
@@ -57,7 +58,8 @@ class TokenSheriffClientProducerEgressTest {
     private static Map<String, String> minimalClientProperties() {
         return new HashMap<>(Map.of(
                 ClientRuntimeConfig.ISSUER, ISSUER,
-                ClientRuntimeConfig.CLIENT_ID, CLIENT_ID));
+                ClientRuntimeConfig.CLIENT_ID, CLIENT_ID,
+                ClientRuntimeConfig.CLIENT_SECRET, CLIENT_SECRET));
     }
 
     @Nested

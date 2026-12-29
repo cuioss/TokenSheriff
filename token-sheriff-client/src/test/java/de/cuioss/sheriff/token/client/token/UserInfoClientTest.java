@@ -42,7 +42,6 @@ import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -188,7 +187,7 @@ class UserInfoClientTest {
     }
 
     @Test
-    @DisplayName("Should sanitize an AS-controlled parse-error fragment carrying CR/LF (M8)")
+    @DisplayName("Should report a malformed body with a fixed text and quote no part of it (M8)")
     void shouldSanitizeParseErrorFragment(URIBuilder uriBuilder) {
         // The userinfo body is AS-controlled; a malformed value with an embedded CR/LF must not forge a
         // log line — the parse-error fragment must be routed through LogSanitizer before it is exposed.
@@ -202,13 +201,15 @@ class UserInfoClientTest {
                 "a malformed userinfo response must surface as a TransportException");
 
         String message = thrown.getMessage();
-        assertAll("sanitized parse-error fragment",
+        assertAll("fixed text, nothing quoted",
                 () -> assertFalse(message.indexOf('\r') >= 0,
                         "a raw CR from the AS-controlled body must not reach the exception message"),
                 () -> assertFalse(message.indexOf('\n') >= 0,
                         "a raw LF from the AS-controlled body must not reach the exception message"),
-                () -> assertTrue(message.contains("\\r") && message.contains("\\n"),
-                        "the injected CR/LF must survive in escaped form, proving the fragment was carried and sanitized"));
+                () -> assertFalse(message.contains("INJECTED"),
+                        "no part of the body is quoted: the parser's message holds the text around the error"),
+                () -> assertTrue(message.contains("not valid JSON"), message),
+                () -> assertNull(thrown.getCause(), "the parser's exception quotes the body and is not attached"));
     }
 
     @ParameterizedTest
@@ -230,8 +231,7 @@ class UserInfoClientTest {
         assertAll("declared parse failure",
                 () -> assertTrue(thrown.getMessage().startsWith("Failed to parse userinfo endpoint response"),
                         thrown.getMessage()),
-                () -> assertInstanceOf(IOException.class, thrown.getCause(),
-                        "the truncated-escape parse failure must be carried as the cause"));
+                () -> assertNull(thrown.getCause(), "the parser's exception quotes the body and is not attached"));
     }
 
     @ParameterizedTest
