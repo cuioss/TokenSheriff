@@ -76,8 +76,9 @@ retries a non-success answer exactly once, and only when all of these hold:
 
 A `DPoP-Nonce` header on any other answer starts no retry: RFC 9449 §8.2 lets a server send the header on
 every response to announce the next nonce, so the header alone is no challenge. The client keeps such a
-nonce and sends it in the first proof of its next request to that endpoint. The retry applies the client
-authentication again, so a `private_key_jwt` assertion is never sent twice. A `5xx`, an `invalid_grant`
+nonce and sends it in the first proof of its next request to that endpoint; it forgets the nonce when a
+request that carried it is refused and the answer names no new one. The retry applies the client
+authentication the caller handed in again, so that `private_key_jwt` assertion is never sent twice. A `5xx`, an `invalid_grant`
 and an `invalid_client` are therefore classified as they stand. After a `5xx` the server may have rotated the
 refresh token already, and a second request would present the old one. A bearer-only client and an
 mTLS-constrained client get no retry. Without a retry the first answer is classified as it stands, and an

@@ -348,7 +348,11 @@ class RefreshInFlightFailureTest extends RefreshTestSupport {
         int current;
         while (matched < 4 && (current = in.read()) != -1) {
             boolean expected = current == (matched % 2 == 0 ? '\r' : '\n');
-            matched = expected ? matched + 1 : (current == '\r' ? 1 : 0);
+            if (expected) {
+                matched++;
+            } else {
+                matched = current == '\r' ? 1 : 0;
+            }
         }
     }
 

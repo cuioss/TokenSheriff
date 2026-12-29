@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.DiscoveryResolver;
+import de.cuioss.sheriff.token.client.internal.BackChannelHttp;
 import de.cuioss.sheriff.token.client.internal.RawHttpServer;
 import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
 import de.cuioss.sheriff.token.client.token.UserInfoClient;
@@ -37,6 +38,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -356,5 +359,40 @@ class BackChannelClientExchangeFailureTest {
     @FunctionalInterface
     interface CallSite {
         Object call(ClientConfiguration configuration);
+    }
+
+    @Nested
+    @DisplayName("The replacement of a failed exchange")
+    class SanitisedReplacement {
+
+        static Stream<Arguments> failures() {
+            return Stream.of(
+                    Arguments.of(new IOException("plain"), IOException.class, "plain"),
+                    Arguments.of(new HttpTimeoutException("slow"), HttpTimeoutException.class, "slow"),
+                    Arguments.of(new HttpConnectTimeoutException("no connection"),
+                            HttpConnectTimeoutException.class, "no connection"),
+                    Arguments.of(new IOException((String) null), IOException.class, "IOException"),
+                    Arguments.of(new IOException("a\u001b[31mb", new IllegalStateException("raw\u001b")),
+                            IOException.class, null));
+        }
+
+        @ParameterizedTest(name = "[{index}] {1}")
+        @MethodSource("failures")
+        @DisplayName("keeps the timeout type and the stack trace, and drops the cause and every control character")
+        void shouldKeepTypeAndDropCause(IOException failure, Class<? extends IOException> type,
+                @Nullable String message) {
+            IOException replacement = BackChannelHttp.sanitised(failure);
+
+            assertAll(
+                    () -> assertEquals(type, replacement.getClass(), "a timeout stays a timeout by type"),
+                    () -> assertNull(replacement.getCause(), "the replacement has no cause"),
+                    () -> assertArrayEquals(failure.getStackTrace(), replacement.getStackTrace(),
+                            "the replacement shows where the failure was raised"),
+                    () -> assertFalse(replacement.getMessage().contains("\u001b"),
+                            "no escape character reaches the message"));
+            if (message != null) {
+                assertEquals(message, replacement.getMessage());
+            }
+        }
     }
 }

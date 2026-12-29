@@ -23,8 +23,15 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.security.InvalidKeyException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.PrivateKey;
+import java.security.Provider;
+import java.security.ProviderException;
+import java.security.PublicKey;
+import java.security.Security;
+import java.security.SignatureSpi;
 import java.security.spec.ECGenParameterSpec;
 import java.util.stream.Stream;
 
@@ -109,6 +116,104 @@ class DpopProofGeneratorKeyCheckTest {
                 Arguments.of("EdDSA, two Ed25519 pairs", mixed(okp, otherOkp), "EdDSA"),
                 Arguments.of("RS256, RSA public and EC private key", mixed(rsa, ec), "RS256"),
                 Arguments.of("ES256, EC public and RSA private key", mixed(ec, rsa), "ES256"));
+    }
+
+    @Test
+    @DisplayName("Should refuse a key whose provider fails while signing, without the text of the provider")
+    void shouldRefuseKeyWhoseProviderFailsWithFixedText() {
+        var provider = new FailingProvider();
+        Security.insertProviderAt(provider, 1);
+        try {
+            var providerHeld = new KeyPair(rsa.getPublic(), new ProviderHeldKey());
+
+            var refusal = assertThrows(IllegalArgumentException.class,
+                    () -> new DpopProofGenerator(providerHeld, "RS256"),
+                    "a provider that fails while signing must end in the fixed refusal");
+
+            assertEquals(NOT_ONE_KEY_PAIR, refusal.getMessage(), "nothing the provider says reaches the caller");
+        } finally {
+            Security.removeProvider(provider.getName());
+        }
+    }
+
+    /** A private key whose material stays with {@link FailingProvider}. */
+    private static final class ProviderHeldKey implements PrivateKey {
+
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public String getAlgorithm() {
+            return "RSA";
+        }
+
+        @Override
+        public String getFormat() {
+            return null;
+        }
+
+        @Override
+        public byte[] getEncoded() {
+            return null;
+        }
+    }
+
+    /** Offers {@code SHA256withRSA} for a {@link ProviderHeldKey} only; every other key goes to the next provider. */
+    private static final class FailingProvider extends Provider {
+
+        private static final long serialVersionUID = 1L;
+
+        FailingProvider() {
+            super("DpopKeyCheckFailing", "1.0", "fails while signing with a ProviderHeldKey");
+            put("Signature.SHA256withRSA", FailingSignature.class.getName());
+        }
+    }
+
+    /** The signature of {@link FailingProvider}: it accepts a {@link ProviderHeldKey} and fails when asked to sign. */
+    public static final class FailingSignature extends SignatureSpi {
+
+        @Override
+        protected void engineInitVerify(PublicKey publicKey) throws InvalidKeyException {
+            throw new InvalidKeyException("not a key of this provider");
+        }
+
+        @Override
+        protected void engineInitSign(PrivateKey privateKey) throws InvalidKeyException {
+            if (!(privateKey instanceof ProviderHeldKey)) {
+                throw new InvalidKeyException("not a key of this provider");
+            }
+        }
+
+        @Override
+        protected void engineUpdate(byte b) {
+            // the content is not needed: signing fails
+        }
+
+        @Override
+        protected void engineUpdate(byte[] b, int off, int len) {
+            // the content is not needed: signing fails
+        }
+
+        @Override
+        protected byte[] engineSign() {
+            throw new ProviderException("slot 3: key label 'dpop-signing' is not logged in");
+        }
+
+        @Override
+        protected boolean engineVerify(byte[] sigBytes) {
+            return false;
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        protected void engineSetParameter(String param, Object value) {
+            // no parameter
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        protected Object engineGetParameter(String param) {
+            return null;
+        }
     }
 
     static Stream<Arguments> matchingPairs() {

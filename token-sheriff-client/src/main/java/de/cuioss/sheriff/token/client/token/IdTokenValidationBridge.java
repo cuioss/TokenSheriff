@@ -34,7 +34,6 @@ import java.security.MessageDigest;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.regex.Pattern;
 
 /**
  * Bridges an OpenID Connect ID token into the {@code token-sheriff-validation} pipeline and binds it

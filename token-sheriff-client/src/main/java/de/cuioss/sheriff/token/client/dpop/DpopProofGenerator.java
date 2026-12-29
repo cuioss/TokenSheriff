@@ -29,6 +29,7 @@ import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
+import java.security.ProviderException;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.security.interfaces.RSAKey;
@@ -290,7 +291,8 @@ public class DpopProofGenerator {
     /**
      * Signs a fixed text with the private key, by the algorithm of the proofs, and verifies the signature with
      * the public key. A private key the algorithm cannot sign with is refused with the same text; the failure of
-     * the provider is not handed on, so that nothing a provider says of a key reaches the caller.
+     * the provider, a {@link GeneralSecurityException} or a {@link ProviderException}, is not handed on, so
+     * that nothing a provider says of a key reaches the caller.
      *
      * @param privateKey the private half of the proof key
      * @param publicKey  the public half of the proof key
@@ -304,7 +306,7 @@ public class DpopProofGenerator {
             verifier.initVerify(publicKey);
             verifier.update(KEY_PAIR_CHALLENGE);
             verified = verifier.verify(signature);
-        } catch (GeneralSecurityException _) {
+        } catch (GeneralSecurityException | ProviderException _) {
             verified = false;
         }
         if (!verified) {

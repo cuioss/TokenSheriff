@@ -23,6 +23,7 @@ import de.cuioss.sheriff.token.client.dpop.DpopProofGenerator;
 import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
 import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
+import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
@@ -211,13 +212,51 @@ class TokenEndpointAssertionRetryTest {
                 "each request must carry the nonce the answer before it supplied, and none is sent twice");
     }
 
+    @Test
+    @DisplayName("the nonce of a challenge is sent first on the next request, and a new challenge replaces it")
+    void shouldSendTheNonceOfAnErrorAnswerFirstAndReplaceItThroughAChallenge(URIBuilder uriBuilder) {
+        moduleDispatcher.succeedWith(dpopTokenResponse(null, null));
+        var flow = new ClientCredentialsFlow(config, new TokenEndpointClient(config), accessBridge,
+                privateKeyJwt(), SenderConstraint.dpop(proofGenerator));
+        ProviderMetadata metadata = metadata(uriBuilder);
+
+        flow.obtainToken(metadata);
+        flow.obtainToken(metadata);
+        moduleDispatcher.expectNonce("server-nonce-2");
+        flow.obtainToken(metadata);
+        flow.obtainToken(metadata);
+
+        assertEquals(List.of("", "server-nonce-1", "server-nonce-1", "server-nonce-1", "server-nonce-2",
+                "server-nonce-2"), moduleDispatcher.proofNonces(),
+                "the nonce of the challenge serves the next request, and a stale one costs one challenge");
+    }
+
+    @Test
+    @DisplayName("a kept nonce that is refused without a new one is forgotten")
+    void shouldForgetAKeptNonceThatIsRefusedWithoutANewOne(URIBuilder uriBuilder) {
+        moduleDispatcher.succeedWith(dpopTokenResponse(null, null));
+        moduleDispatcher.supplyWithEachSuccess("stale-nonce");
+        moduleDispatcher.refuseNonce("stale-nonce");
+        var flow = new ClientCredentialsFlow(config, new TokenEndpointClient(config), accessBridge,
+                privateKeyJwt(), SenderConstraint.dpop(proofGenerator));
+        ProviderMetadata metadata = metadata(uriBuilder);
+
+        flow.obtainToken(metadata);
+        assertThrows(TransportException.class, () -> flow.obtainToken(metadata),
+                "the request that carries the refused nonce fails");
+        assertDoesNotThrow(() -> flow.obtainToken(metadata),
+                "the request after the refusal must not carry the refused nonce again");
+
+        assertEquals(List.of("", "stale-nonce", ""), moduleDispatcher.proofNonces(),
+                "a nonce the server refused without naming a new one is sent once only");
+    }
+
     /**
      * A token endpoint that records the {@code jti} of each client assertion first, refuses a repeated one
      * with {@code invalid_client}, then asks once for a DPoP nonce and serves the request that carries it.
      */
     static final class JtiRecordingDispatcher implements ModuleDispatcherElement {
 
-        private static final String SERVER_NONCE = "server-nonce-1";
         private static final Pattern JTI = Pattern.compile("\"jti\":\"([^\"]+)\"");
         private static final Pattern NONCE = Pattern.compile("\"nonce\":\"([^\"]+)\"");
         private static final Headers JSON = Headers.of("Content-Type", "application/json");
@@ -230,6 +269,8 @@ class TokenEndpointAssertionRetryTest {
         private final Queue<String> successNonces = new ConcurrentLinkedQueue<>();
         private volatile String successBody = "";
         private volatile boolean challenging = true;
+        private volatile String expectedNonce = "server-nonce-1";
+        private volatile String refusedNonce = "";
 
         void succeedWith(String body) {
             this.successBody = body;
@@ -239,6 +280,17 @@ class TokenEndpointAssertionRetryTest {
         void supplyWithEachSuccess(String... nonces) {
             challenging = false;
             successNonces.addAll(List.of(nonces));
+        }
+
+        /** Asks from now on for {@code nonce}, with one new challenge. */
+        void expectNonce(String nonce) {
+            expectedNonce = nonce;
+            challenges.set(0);
+        }
+
+        /** Refuses a proof with {@code nonce} with {@code invalid_dpop_proof} and names no new nonce. */
+        void refuseNonce(String nonce) {
+            refusedNonce = nonce;
         }
 
         /** @return the nonce of the proof of each request, the empty string for a proof without one */
@@ -263,6 +315,8 @@ class TokenEndpointAssertionRetryTest {
             successNonces.clear();
             successBody = "";
             challenging = true;
+            expectedNonce = "server-nonce-1";
+            refusedNonce = "";
         }
 
         @Override
@@ -287,17 +341,20 @@ class TokenEndpointAssertionRetryTest {
             String proof = request.getHeaders().get("DPoP");
             String proofNonce = proof == null ? "" : claim(NONCE, proof);
             proofNonces.add(proofNonce);
+            if (!refusedNonce.isEmpty() && refusedNonce.equals(proofNonce)) {
+                return Optional.of(new MockResponse(400, JSON, "{\"error\":\"invalid_dpop_proof\"}"));
+            }
             if (!challenging) {
                 String supplied = successNonces.poll();
                 return Optional.of(new MockResponse(200, supplied == null ? JSON
                         : Headers.of("Content-Type", "application/json", "DPoP-Nonce", supplied), successBody));
             }
-            if (!SERVER_NONCE.equals(proofNonce)) {
+            if (!expectedNonce.equals(proofNonce)) {
                 if (challenges.incrementAndGet() > 1) {
                     return Optional.of(new MockResponse(400, JSON, "{\"error\":\"invalid_dpop_proof\"}"));
                 }
                 return Optional.of(new MockResponse(400,
-                        Headers.of("Content-Type", "application/json", "DPoP-Nonce", SERVER_NONCE),
+                        Headers.of("Content-Type", "application/json", "DPoP-Nonce", expectedNonce),
                         "{\"error\":\"use_dpop_nonce\"}"));
             }
             return Optional.of(new MockResponse(200, JSON, successBody));

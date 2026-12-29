@@ -50,7 +50,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * The contract of {@link RefreshResultVerifier}: the four ordered steps (ID-token validation, OIDC Core
- * §12.2 consistency, subject binding), the raw ID token it hands back, and the redemption every refusal
+ * §12.2 consistency, {@code at_hash}, subject binding), the raw ID token it hands back, and the redemption every refusal
  * carries.
  * <p>
  * Every refusal is pinned twice — once over a rotated result and once over a non-rotated one — because
@@ -230,7 +230,7 @@ class RefreshResultVerifierTest {
         RotationResult rotation = rotation(false, idHolder.getRawToken());
 
         assertEquals(idHolder.getRawToken(), RefreshResultVerifier.verify(rotation, idBridge, subject),
-                "the matched control of the binding refusals: the same subject passes all three steps");
+                "the matched control of the binding refusals: the same subject passes every step");
     }
 
     @ParameterizedTest

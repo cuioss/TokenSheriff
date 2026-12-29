@@ -356,8 +356,9 @@ class TokenStoreTest {
         manager.store(sessionId, login);
         String replayedAccess = Generators.letterStrings(20, 40).next();
         String replayedRefresh = Generators.letterStrings(20, 40).next();
+        String supersededRefresh = login.refreshToken();
         assertThrows(RefreshTokenFamilyRevokedException.class,
-                () -> manager.applyRefresh(sessionId, login.refreshToken(), replayedAccess, replayedRefresh, null,
+                () -> manager.applyRefresh(sessionId, supersededRefresh, replayedAccess, replayedRefresh, null,
                         null, null),
                 "the login's rotation family was stored with its bundle and outlived the logout");
     }

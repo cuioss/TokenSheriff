@@ -1688,7 +1688,9 @@ public class TokenLifecycleManager {
      * The removal of the bundle and the removal of the session's rotation family run under the session's
      * grant lock, the one {@link #store} holds around its two writes. A login stored under the same session
      * id therefore lands wholly before the logout, and is cleared by it, or wholly after it, and keeps its
-     * bundle and its family together. No HTTP call is made while the lock is held.
+     * bundle and its family together. No HTTP call is made while the lock is held. A {@link TokenStore}
+     * must not call this method from within one of its own operations: the lock is taken before the store
+     * is called, never after.
      * <p>
      * This call is also how an entry leaves the default {@link InMemoryTokenStore}: that store has no bound
      * and no expiry, so the caller must call this method, or remove the entry itself, for every session

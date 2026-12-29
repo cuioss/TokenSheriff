@@ -27,13 +27,15 @@ import java.util.function.UnaryOperator;
  * Backed by a {@link ConcurrentHashMap}, so per-session {@code store} / {@code retrieve} /
  * {@code remove} are individually atomic and there is no cross-session interference
  * ({@code CLIENT-29}). It suits a single application instance; a horizontally-scaled BFF that needs a
- * shared, persistent store provides its own {@link TokenStore} implementation instead.
+ * shared, persistent store provides its own {@link TokenStore} implementation instead, which must encrypt
+ * what it writes (see {@link TokenStore}).
  * <p>
  * Tokens live only in process memory; nothing is written to disk here.
  * <p>
  * <strong>The caller removes the entries of ended sessions.</strong> The store has no bound and no expiry:
  * an entry leaves it only through {@link #remove(String)}, which
- * {@link TokenLifecycleManager#revokeAndClear(String)} calls. An application that only calls {@code store}
+ * {@link TokenLifecycleManager#revokeAndClear(String)} calls, and which the manager calls itself where it
+ * ends a session after a refused refresh. An application that only calls {@code store}
  * keeps every access token and refresh token until the process ends, also of users who closed the browser
  * and never logged out. The application must therefore remove the entry of every session that ends,
  * whether by logout, by a timeout or by its own bound on the number of sessions. The module

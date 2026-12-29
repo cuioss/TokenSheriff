@@ -83,6 +83,22 @@ public final class DpopNonceStore {
     }
 
     /**
+     * Drops {@code nonce} when it is still the one kept for {@code endpoint}. The caller does so when the
+     * endpoint refused a request that carried the nonce and named no new one: a nonce that is sent again
+     * and again after such a refusal would fail every later request. A newer nonce kept meanwhile stays.
+     *
+     * @param endpoint the URL the request was sent to; must not be {@code null}
+     * @param nonce    the nonce the refused request carried; must not be {@code null}
+     */
+    public void forget(String endpoint, String nonce) {
+        Objects.requireNonNull(endpoint, "endpoint must not be null");
+        Objects.requireNonNull(nonce, "nonce must not be null");
+        synchronized (this) {
+            nonces.remove(endpoint, nonce);
+        }
+    }
+
+    /**
      * @param endpoint the URL the next request is sent to; must not be {@code null}
      * @return the last nonce {@code endpoint} supplied, or empty when it supplied none or it was dropped
      */

@@ -500,7 +500,9 @@ each `jti` accepts. The second answer is final, whatever it is; a
 The engine keeps the last nonce a token endpoint supplied, from success and error answers alike, and sends it
 in the first proof of the next request to that endpoint (RFC 9449 §8.2). A `TokenEndpointClient` keeps the
 nonces of at most 16 endpoints, in memory; a value that is blank, longer than 512 characters or carries `CR`,
-`LF` or `NUL` is not kept. A nonce that is missing or no longer valid costs one refused request.
+`LF` or `NUL` is not kept. A nonce that is missing or no longer valid costs one refused request. A kept
+nonce is forgotten when a request that carried it is refused and the answer names no new one, so the
+next request starts without a nonce.
 
 Verifying the binding when the token is *presented* to a resource
 server stays with the validation module (`VALIDATION-8.7`). The binding is then preserved through

@@ -64,6 +64,22 @@ class DpopNonceStoreTest {
     }
 
     @Test
+    @DisplayName("should forget a nonce only while it is the one kept for the endpoint")
+    void shouldForgetOnlyTheKeptNonce() {
+        var store = new DpopNonceStore();
+        store.remember(ENDPOINT, "nonce-2");
+
+        store.forget(ENDPOINT, "nonce-1");
+        Optional<String> afterForgettingAnEarlierOne = store.lastNonce(ENDPOINT);
+        store.forget(ENDPOINT, "nonce-2");
+
+        assertAll(
+                () -> assertEquals(Optional.of("nonce-2"), afterForgettingAnEarlierOne,
+                        "a newer nonce is not dropped for the refusal of an earlier one"),
+                () -> assertEquals(Optional.empty(), store.lastNonce(ENDPOINT), "the refused nonce is dropped"));
+    }
+
+    @Test
     @DisplayName("should keep a nonce of the longest length and ignore a longer one")
     void shouldBoundTheLengthOfANonce() {
         var store = new DpopNonceStore();

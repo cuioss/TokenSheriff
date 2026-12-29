@@ -123,17 +123,18 @@ class RefreshDispositionManagerTest extends RefreshDispositionTestSupport {
 
     static Stream<Arguments> refusedSuccessResponses() {
         return Stream.of(
-                Arguments.of("Bearer in answer to a DPoP request", true, "\"token_type\":\"Bearer\","),
-                Arguments.of("no token_type", false, ""),
-                Arguments.of("an unknown token_type", false, "\"token_type\":\"mac\","),
-                Arguments.of("a DPoP JWT access token without cnf.jkt", true, "\"token_type\":\"DPoP\","));
+                Arguments.of("Bearer in answer to a DPoP request", true, "\"token_type\":\"Bearer\",", true),
+                Arguments.of("no token_type", false, "", true),
+                Arguments.of("an unknown token_type", false, "\"token_type\":\"mac\",", true),
+                Arguments.of("a DPoP JWT access token without cnf.jkt", true, "\"token_type\":\"DPoP\",", true),
+                Arguments.of("no access token", false, "\"token_type\":\"Bearer\",", false));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("refusedSuccessResponses")
     @DisplayName("REDEEMED by a response that was read and refused: the session is cleared and its refresh token revoked")
     void refusedSuccessResponseClearsAndRevokesItsRefreshToken(String description, boolean dpop,
-            String tokenTypeMember) throws NoSuchAlgorithmException {
+            String tokenTypeMember, boolean withAccessToken) throws NoSuchAlgorithmException {
         TokenLifecycleManager manager = managerHolding(new ScriptedTokenStore());
         if (dpop) {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
@@ -141,9 +142,10 @@ class RefreshDispositionManagerTest extends RefreshDispositionTestSupport {
             flow = new RefreshFlow(config, new TokenEndpointClient(config), accessBridge, clientAuth(config),
                     SenderConstraint.dpop(new DpopProofGenerator(generator.generateKeyPair(), "RS256")));
         }
-        getModuleDispatcher().respondWith(TokenDispatcher
-                .tokenResponse(accessHolder.getRawToken(), successor, null, 300)
-                .replace("\"token_type\":\"Bearer\",", tokenTypeMember));
+        String answer = TokenDispatcher.tokenResponse(accessHolder.getRawToken(), successor, null, 300)
+                .replace("\"token_type\":\"Bearer\",", tokenTypeMember);
+        getModuleDispatcher().respondWith(withAccessToken ? answer
+                : answer.replace("\"access_token\":", "\"another_member\":"));
 
         var refusal = assertThrows(RedeemedResponseException.class, () -> refresh(manager), description);
 

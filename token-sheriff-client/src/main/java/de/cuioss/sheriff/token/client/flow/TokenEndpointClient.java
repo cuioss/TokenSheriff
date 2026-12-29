@@ -602,7 +602,8 @@ public class TokenEndpointClient {
      * authentication is applied first, then the form is encoded, then a DPoP constraint adds a fresh
      * single-use proof whose {@code htu} is the URL actually contacted and which echoes {@code nonce}
      * when one is given. The {@code DPoP-Nonce} of the answer to a DPoP request is kept for the next
-     * request to that URL.
+     * request to that URL. A non-success answer to a request that carried a nonce, which names no new
+     * one, makes the client forget that nonce, so the next request starts without one.
      *
      * @param exchange the request to send
      * @param nonce    the DPoP nonce the proof echoes, or {@code null} when the server supplied none yet
@@ -622,8 +623,14 @@ public class TokenEndpointClient {
         }
         HttpResponse<String> response = send(exchange.handler(), exchange.client(), body, headers);
         if (exchange.usesDpop()) {
-            response.headers().firstValue(DPOP_NONCE_HEADER)
-                    .ifPresent(supplied -> dpopNonces.remember(exchange.targetUri(), supplied));
+            Optional<String> supplied = response.headers().firstValue(DPOP_NONCE_HEADER)
+                    .filter(DpopNonceStore::isEchoable);
+            if (supplied.isPresent()) {
+                dpopNonces.remember(exchange.targetUri(), supplied.get());
+            } else if (nonce != null && !HttpStatusFamily.isSuccess(response.statusCode())) {
+                // Refused with this nonce and no new one named: sending it again would fail every request.
+                dpopNonces.forget(exchange.targetUri(), nonce);
+            }
         }
         return response;
     }
