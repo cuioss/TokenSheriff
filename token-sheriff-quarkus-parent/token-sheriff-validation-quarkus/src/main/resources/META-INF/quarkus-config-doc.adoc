@@ -232,9 +232,9 @@ Switch forwarding on only when every request passes the proxy and the proxy over
 |`sheriff.token.token.cookie-name` |String |`__Host-Bearer` |Cookie name when `sheriff.token.token.header=Cookie`. A name without the `__Host-` prefix is reported at startup (`TokenSheriff_Q-106`)
 |===
 
-A token from the cookie is accepted for `GET`, `HEAD`, `OPTIONS` and `TRACE`. For any other method it is accepted only when the request carries `Sec-Fetch-Site: same-origin` or an `Origin` header equal to the application's origin, which is `sheriff.token.dpop.public-origin` when that is set and else the origin of the request address as the server derives it. Any other such request, and a request that holds the cookie more than once, is answered with HTTP 400. No setting switches this off (`VALIDATION-11.6`).
+A token from the cookie is accepted for `GET`, `HEAD`, `OPTIONS` and `TRACE`. For any other method, and for a request with an `Upgrade` header, it is accepted only when the request carries `Sec-Fetch-Site: same-origin` or, without a `Sec-Fetch-Site` header, an `Origin` header equal to the application's origin, which is `sheriff.token.dpop.public-origin` when that is set and else the origin of the request address as the server derives it. Any other such request, and a request that holds the cookie more than once, is answered with HTTP 400. No setting switches this off (`VALIDATION-11.6`).
 
-The application that sets the cookie gives it the name with the `__Host-` prefix and the attributes `Secure`, `HttpOnly`, `Path=/` and `SameSite=Lax` or `Strict`. Behind a proxy that ends TLS, set `sheriff.token.dpop.public-origin` or the proxy settings named under DPoP, so that the `Origin` of a browser equals the application's origin.
+The application that sets the cookie gives it the name with the `__Host-` prefix and the attributes `Secure`, `HttpOnly`, `Path=/` and `SameSite=Lax` or `Strict`. Behind a proxy that ends TLS, set `sheriff.token.dpop.public-origin` or the proxy settings named under DPoP, so that the `Origin` of a browser equals the application's origin. A client that is no browser and sends neither header with a `POST` is refused: it sends the token in the `Authorization` header.
 
 == JWE Decryption
 

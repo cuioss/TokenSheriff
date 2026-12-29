@@ -81,7 +81,7 @@ The adapter bridges between Token-Sheriff's clean API and the MP-JWT spec signat
 
 |`getClaim(String)`
 |`getClaimOption(ClaimName)`
-|A claim the library knows (the constants of `ClaimName`) is returned in the type MP-JWT gives it: a time claim (`exp`, `nbf`, `iat`) as a `Long` of epoch seconds, a list claim (`aud`, `scope`, `roles`, `groups`) as a `Set<String>`, and a text claim (`iss`, `sub`, `email` and the others) as a `String`. Any other claim is returned as the JSON value the token holds: a `Boolean`, a `Number`, a `String`, a `Map` for an object or a `List` for an array, so `Boolean verified = jwt.getClaim("email_verified")` works. A claim the token does not hold is `null`
+|A claim the library knows (the constants of `ClaimName`) is returned in the type MP-JWT gives it: a time claim (`exp`, `nbf`, `iat`) as a `Long` of epoch seconds, a list claim (`aud`, `scope`, `roles`, `groups`) as a `Set<String>`, and a text claim (`iss`, `sub`, `email` and the others) as a `String`. Any other claim is returned as the JSON value the token holds: a `Boolean`, a `Number`, a `String`, a `Map` for an object or a `List` for an array, so `Boolean verified = jwt.getClaim("email_verified")` works, and `String verified = jwt.getClaim("email_verified")` is a `ClassCastException`. A claim the token does not hold is `null`. A claim mapper of the application changes the token content, not this value: for a claim outside `ClaimName` that the token holds, `getClaim` returns the JSON value of the token also when a mapper gave the claim another value, while `containsClaim` and `getClaimNames` follow the token content. A mapped claim is read from the token content
 |===
 
 The empty token, which is injected when the request carries no valid token, answers every method of the interface without an exception: `null` for a text or a claim and for `getGroups()` and `getAudience()`, an empty set for `getClaimNames()`, `0` for the two time methods, which return a primitive `long` and so have no `null`, and `false` for `containsClaim`.
@@ -131,7 +131,7 @@ When `sheriff.token.token.header=Cookie`, the token is extracted from the named 
 
 A browser sends a cookie with every request to the application, also with a request another site started. A token in a cookie therefore needs protection a token in the `Authorization` header does not need (xref:../requirements.adoc#VALIDATION-11.6[VALIDATION-11.6]). The extension does this part:
 
-* A token from the cookie is accepted for the methods `GET`, `HEAD`, `OPTIONS` and `TRACE`. For any other method it is accepted only when the request is shown to come from the application's own origin: by `Sec-Fetch-Site: same-origin`, or by an `Origin` header equal to `sheriff.token.dpop.public-origin` or, without that setting, to the origin of the request address as the server derives it. Any other such request is answered with HTTP 400. There is no setting that switches this off. An application must therefore change no state in answer to a `GET`
+* A token from the cookie is accepted for the methods `GET`, `HEAD`, `OPTIONS` and `TRACE`. For any other method, and for a request with an `Upgrade` header such as the handshake of a WebSocket, it is accepted only when the request is shown to come from the application's own origin: by `Sec-Fetch-Site: same-origin`, or, where the request has no `Sec-Fetch-Site` header, by an `Origin` header equal to `sheriff.token.dpop.public-origin` or, without that setting, to the origin of the request address as the server derives it. A `Sec-Fetch-Site` with any other value is not overruled by a matching `Origin`. Any other such request is answered with HTTP 400. There is no setting that switches this off
 * A request that holds the cookie more than once is answered with HTTP 400
 * A cookie name without the `__Host-` prefix is reported at startup (`TokenSheriff_Q-106`)
 
@@ -142,7 +142,15 @@ The application that sets the cookie does the other part. The extension does not
 * `HttpOnly`: a script of the page cannot read the token
 * `SameSite=Lax` or `SameSite=Strict`: the browser does not send the cookie with a cross-site `POST`. The check of the extension holds also for a browser or a request to which `SameSite` does not apply
 
-Behind a proxy that ends TLS, set `sheriff.token.dpop.public-origin` or let Quarkus take the address from the proxy, as the xref:../../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[configuration reference] describes for DPoP: otherwise the `Origin` a browser sends differs from the address the server derives, and a request without `Sec-Fetch-Site` is refused.
+Behind a proxy that ends TLS, set `sheriff.token.dpop.public-origin` or let Quarkus take the address from the proxy, as the xref:../../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc[configuration reference] describes for DPoP. This is a condition of the protection, not only of availability: a server that derives its own address as `http://` behind such a proxy compares the `Origin` of a client without `Sec-Fetch-Site` with the wrong scheme, so it refuses the application's own pages and would accept a page served over plain HTTP under the same host name.
+
+What the rule means for clients, and what it does not cover:
+
+* A client that is no browser and sends the cookie with a `POST` and neither `Sec-Fetch-Site` nor `Origin`, such as a script or a test tool, is refused. Such a client sends the token in the `Authorization` header
+* A front end on another origin that calls the application with credentials (CORS) is refused for every method other than the four above. Cookie mode is for an application whose pages come from its own origin
+* An application must change no state in answer to a `GET`, also not through a parameter or a header that replaces the method, such as `X-HTTP-Method-Override`: the extension judges the method of the request as it arrives
+* `same-origin` means the origin, not the application: another application under another path of the same origin passes the check, as does a script injected into a page of the origin
+* The check for a doubled cookie finds two cookies. A single cookie that another host of the site planted while the user had none is used as it is, and the user then acts with the planted token. A second planted cookie makes every request of the user fail until the cookie is removed. Only the `__Host-` prefix keeps another host from setting the cookie, which is why a name without it is reported
 
 == Not Adopted (By Design)
 

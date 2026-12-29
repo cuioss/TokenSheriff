@@ -160,6 +160,17 @@ class BearerTokenResponseFactoryProblemDocumentTest {
     }
 
     @Test
+    @DisplayName("RFC 6750 §3: the error_description of the challenge holds no quote, backslash, control or non-ASCII character")
+    void shouldKeepReasonInsideTheChallengeParameter() {
+        Response response = BearerTokenResponseFactory.createResponse(BearerTokenResult.invalidRequest(
+                "x\", error=\"invalid_token\" \\ a\r\nSet-Cookie: b=c \u00e9\u2028", Set.of(), Set.of(), Set.of()));
+
+        assertEquals("Bearer realm=\"protected-resource\", error=\"invalid_request\","
+                + " error_description=\"x?, error=?invalid_token? ? a??Set-Cookie: b=c ??\"",
+                response.getHeaderString("WWW-Authenticate"));
+    }
+
+    @Test
     @DisplayName("a scope the challenge cannot carry: 500 internal-error")
     void shouldDescribeServerMisconfiguration() {
         Response response = BearerTokenResponseFactory

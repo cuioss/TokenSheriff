@@ -260,7 +260,7 @@ class BearerTokenProducerTest {
         }
 
         @Test
-        @DisplayName("Should extract token from cookie with default cookie name")
+        @DisplayName("Should extract token from the cookie of the configured name")
         void extractTokenFromCookieDefaultName() {
             String token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test.signature";
             servletResolverMock.setHeader("Cookie", "Bearer=" + token);

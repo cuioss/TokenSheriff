@@ -68,8 +68,10 @@ import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.WAR
  * <p>
  * A browser sends a cookie with every request to the application, also with one another site started.
  * A token from the cookie is therefore accepted for the methods GET, HEAD, OPTIONS and TRACE, and for
- * every other method only when the request is shown to come from the application's own origin: by
- * {@code Sec-Fetch-Site: same-origin}, or by an {@code Origin} header equal to the configured public
+ * every other method, and for a request with an {@code Upgrade} header such as the handshake of a
+ * WebSocket, only when the request is shown to come from the application's own origin: by
+ * {@code Sec-Fetch-Site: same-origin}, or, where the request has no such header, by an {@code Origin}
+ * header equal to the configured public
  * origin ({@link JwtPropertyKeys.DPOP#PUBLIC_ORIGIN}) or, without that setting, to the origin of the
  * request URL. Any other such request, and a request that holds the cookie more than once, is answered
  * with {@link BearerTokenStatus#INVALID_REQUEST}. A token from the {@code Authorization} header is not
@@ -376,7 +378,7 @@ public class BearerTokenProducer {
             LOGGER.debug("Could not resolve method or address of the request for the token cookie (%s)",
                     e.getClass().getSimpleName());
         }
-        if (TokenCookieGuard.isSafeMethod(method) || TokenCookieGuard.isFromOwnOrigin(headerMap, address)) {
+        if (TokenCookieGuard.isSafeRequest(method, headerMap) || TokenCookieGuard.isFromOwnOrigin(headerMap, address)) {
             return true;
         }
         LOGGER.warn(TOKEN_COOKIE_CROSS_SITE_REFUSED, method == null ? "unreadable" : ErrorTextSanitizer.sanitize(method));
@@ -593,9 +595,10 @@ public class BearerTokenProducer {
      * @Inject JsonWebToken callerPrincipal;
      * }</pre>
      * <p>
-     * The produced token is the validated {@link AccessTokenContent} (which implements
-     * {@link JsonWebToken}) from the current HTTP request. If no valid token is present,
-     * returns an empty {@link JsonWebToken} where all method calls return null/empty
+     * The produced token wraps the validated {@link AccessTokenContent} of the current HTTP request in
+     * a {@link JsonWebTokenAdapter}, which reads a claim without a known type from the payload of that
+     * token. If no valid token is present, the bean is an empty {@link JsonWebToken} whose methods return
+     * {@code null} or an empty set, and {@code 0} for the two time methods
      * (per MP-JWT spec: "an empty JsonWebToken is injected").
      *
      * <p>

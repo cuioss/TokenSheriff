@@ -67,8 +67,9 @@ public final class JsonWebTokenAdapter implements JsonWebToken {
      *
      * @param delegate      the validated token
      * @param payloadSource gives the payload of that token as native JSON values, as
-     *                      {@code TokenValidator#getRawClaims} does; it is asked at most once, and only when
-     *                      such a claim is read
+     *                      {@code TokenValidator#getRawClaims} does; it is asked when such a claim is
+     *                      first read, and its answer is kept. Two threads that read at the same moment
+     *                      may both ask it
      */
     public JsonWebTokenAdapter(TokenContent delegate, Supplier<Map<String, Object>> payloadSource) {
         this.delegate = Objects.requireNonNull(delegate);
@@ -156,6 +157,11 @@ public final class JsonWebTokenAdapter implements JsonWebToken {
      * for an object and an unmodifiable {@code List<Object>} for an array. These are plain Java values,
      * not the {@code jakarta.json} types. Where the payload does not hold the claim, as for one a claim
      * mapper added, or cannot be read, the claim is returned as text.
+     * <p>
+     * A claim mapper of the application changes what {@code TokenContent} holds, not what this method
+     * returns for a claim without a known type: where the token holds a claim of that name, its JSON
+     * value is returned, also when a mapper gave the claim another value. {@link #containsClaim} and
+     * {@link #getClaimNames} follow the token content. Read a mapped claim from the token content.
      *
      * @param claimName the name of the claim
      * @return the value, or {@code null} when the token has no such claim

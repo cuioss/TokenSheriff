@@ -100,7 +100,8 @@ challenge of each says (`insufficient_scope`, `insufficient_privileges`); both h
 and differ in `status` and `detail`. Neither names the missing right in the body.
 
 Every 401 carries a `WWW-Authenticate` challenge (RFC 6750 §3), from the exception mapper as from the bearer-token
-rejection, and every answer of the two carries `Cache-Control: no-store, no-cache, must-revalidate` and
+rejection. Where an issuer accepts DPoP, the bearer-token rejection adds a `DPoP` challenge; the exception mapper,
+which sees an exception and no configuration, sends the `Bearer` challenge alone. Every answer of the two carries `Cache-Control: no-store, no-cache, must-revalidate` and
 `Pragma: no-cache`.
 
 A problem document carries `type`, `title`, `status`, and a *safe* `detail`. It MUST NOT
@@ -111,9 +112,11 @@ The `validation-quarkus` edge writes the document as a finished string (`Problem
 application needs no JSON provider for JAX-RS to send it. `type`, `title` and `status` are constants
 per case, and so is `detail` in every case but one: the `detail` of `invalid-request` is the reason of
 the refusal, which is one of the constant texts of the extension, or the text an application gives to
-`BearerTokenResult.invalidRequest`. `ProblemDocument` therefore escapes every text member as a JSON
+`BearerTokenResult.invalidRequest`. The same reason is the `error_description` of the challenge, where every
+character RFC 6750 §3 does not allow there is replaced by a question mark. `ProblemDocument` therefore escapes every text member as a JSON
 string: the quotation mark and the backslash with a backslash, and every character outside printable
-ASCII as a backslash-`u` escape of four upper-case hexadecimal digits. No exception message and no
+ASCII as a backslash-`u` escape of four upper-case hexadecimal digits, a surrogate without its partner as
+the escape of U+FFFD. No exception message and no
 part of a token is ever written into a document.
 *If a future edge needs a `detail` made of request-derived text*, it MUST escape it in the same way
 or switch to a serialized DTO, and never concatenate it unescaped.

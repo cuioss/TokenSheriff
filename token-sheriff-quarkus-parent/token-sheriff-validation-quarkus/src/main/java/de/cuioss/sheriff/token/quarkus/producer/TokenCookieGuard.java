@@ -46,6 +46,7 @@ final class TokenCookieGuard {
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
 
     private static final String SAME_ORIGIN = "same-origin";
+    private static final String SEC_FETCH_SITE = "sec-fetch-site";
 
     private TokenCookieGuard() {
     }
@@ -75,24 +76,41 @@ final class TokenCookieGuard {
 
     /**
      * @param method the method of the request, {@code null} when it cannot be read
-     * @return whether the method is one that does not change state; a method that cannot be read is not
+     * @return whether the method is one that does not change state; a method that cannot be read is not,
+     *         nor is one in another case, since a method name is case-sensitive (RFC 9110 §9.1)
      */
     static boolean isSafeMethod(@Nullable String method) {
-        return method != null && SAFE_METHODS.contains(method.toUpperCase(Locale.ROOT));
+        return method != null && SAFE_METHODS.contains(method);
+    }
+
+    /**
+     * @param method    the method of the request, {@code null} when it cannot be read
+     * @param headerMap the headers of the request, keys in lower case
+     * @return whether the request changes no state: a safe method without an {@code Upgrade} header. A
+     *         request that asks for another protocol, as the handshake of a WebSocket does with a
+     *         {@code GET}, opens a channel that a page of another site could then use
+     */
+    static boolean isSafeRequest(@Nullable String method, Map<String, List<String>> headerMap) {
+        return isSafeMethod(method) && !headerMap.containsKey("upgrade");
     }
 
     /**
      * Whether the browser states that the application's own origin sent the request: either
      * {@code Sec-Fetch-Site: same-origin}, which a page cannot set, or an {@code Origin} header that names
      * the origin of the application. A request with neither is not shown to come from there.
+     * <p>
+     * Where the request has a {@code Sec-Fetch-Site} header, that header alone decides: a browser that
+     * says {@code cross-site} or {@code same-site} is not overruled by an {@code Origin} that matches,
+     * which happens when the server derives its own address with the wrong scheme behind a proxy.
+     * The {@code Origin} header is the evidence of a client that sends no {@code Sec-Fetch-Site}.
      *
      * @param headerMap         the headers of the request, keys in lower case
      * @param applicationOrigin the origin of the application, {@code null} when it is not known
      * @return whether the request is shown to come from the application's own origin
      */
     static boolean isFromOwnOrigin(Map<String, List<String>> headerMap, @Nullable String applicationOrigin) {
-        if (single(headerMap, "sec-fetch-site").filter(SAME_ORIGIN::equalsIgnoreCase).isPresent()) {
-            return true;
+        if (headerMap.containsKey(SEC_FETCH_SITE)) {
+            return single(headerMap, SEC_FETCH_SITE).filter(SAME_ORIGIN::equalsIgnoreCase).isPresent();
         }
         Optional<String> expected = originOf(applicationOrigin);
         return expected.isPresent() && single(headerMap, "origin").flatMap(TokenCookieGuard::originOf).equals(expected);
@@ -100,14 +118,16 @@ final class TokenCookieGuard {
 
     /**
      * @param address an absolute address or an origin, may be {@code null}
-     * @return scheme, host and port of the address in one spelling: lower case, without the default port
+     * @return scheme, host and port of the address in one spelling: lower case, without the default port.
+     *         Path, query and fragment are cut off before the address is parsed, so a character there
+     *         that is no part of a URI does not hide the origin
      */
     static Optional<String> originOf(@Nullable String address) {
         if (address == null) {
             return Optional.empty();
         }
         try {
-            URI uri = new URI(address.trim());
+            URI uri = new URI(schemeAndAuthority(address.trim()));
             String scheme = uri.getScheme();
             String host = uri.getHost();
             if (scheme == null || host == null) {
@@ -124,6 +144,18 @@ final class TokenCookieGuard {
     }
 
     /** The value of a header that is present exactly once; two values state nothing. */
+    private static String schemeAndAuthority(String address) {
+        int authority = address.indexOf("://");
+        if (authority < 0) {
+            return address;
+        }
+        int end = authority + 3;
+        while (end < address.length() && "/?#".indexOf(address.charAt(end)) < 0) {
+            end++;
+        }
+        return address.substring(0, end);
+    }
+
     private static Optional<String> single(Map<String, List<String>> headerMap, String name) {
         List<String> values = headerMap.getOrDefault(name, List.of());
         return values.size() == 1 ? Optional.ofNullable(values.getFirst()).map(String::trim) : Optional.empty();

@@ -42,6 +42,8 @@ import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.ERR
  *   <li>NO_TOKEN_GIVEN: 401 (Unauthorized) - Missing Bearer token</li>
  *   <li>PARSING_ERROR: 401 (Unauthorized) - Invalid or expired token</li>
  *   <li>CONSTRAINT_VIOLATION: 401 (Unauthorized) for required scopes, 403 (Forbidden) for required roles/groups</li>
+ *   <li>INVALID_REQUEST: 400 (Bad Request) - malformed credentials; in cookie mode also a doubled token
+ *       cookie and a state-changing request that is not shown to come from the application's own origin</li>
  *   <li>CONSTRAINT_VIOLATION whose required scopes no {@code insufficient_scope} challenge can carry:
  *       500 (Internal Server Error) without a {@code WWW-Authenticate} header - a server-side
  *       misconfiguration, see {@link #createErrorResponse(BearerTokenResult)}</li>
@@ -117,8 +119,8 @@ public class BearerTokenResponseFactory {
      * challenge longer than {@value BearerChallenge#MAX_LENGTH} characters. The deployment check of
      * {@code @BearerAuth} and {@code @BearerToken} refuses most such sets at build time, but not every one (see
      * the {@code requiredScopes} Javadoc of both annotations). A set it misses is a server-side
-     * misconfiguration, so this method answers it with 500 (Internal Server Error), the generic body
-     * {@value #SERVER_MISCONFIGURATION}, the cache headers of every other error response and no
+     * misconfiguration, so this method answers it with 500 (Internal Server Error), a problem document
+     * with the detail {@value #SERVER_MISCONFIGURATION}, the cache headers of every other error response and no
      * {@code WWW-Authenticate} header, and logs {@code TokenSheriff_Q-201} once at ERROR, naming the sanitised
      * scopes. The token is not logged.
      *
@@ -326,13 +328,30 @@ public class BearerTokenResponseFactory {
      * Builds a WWW-Authenticate header for invalid request errors (RFC 6750).
      * Used when the bearer token format is invalid (e.g., empty token).
      *
-     * @param errorDescription The error description
+     * @param errorDescription The error description; it may be a text an application gave to
+     *                         {@link BearerTokenResult#invalidRequest}, so it is reduced to the characters
+     *                         RFC 6750 §3 allows in {@code error_description}
      * @return Formatted WWW-Authenticate header value for invalid requests
      */
     private static String buildInvalidRequestHeader(String errorDescription) {
         return "%s %s, %s=\"%s\", %s=\"%s\"".formatted(
                 BEARER_SCHEME, REALM_PARAMETER, PARAM_ERROR, "invalid_request",
-                PARAM_ERROR_DESCRIPTION, errorDescription);
+                PARAM_ERROR_DESCRIPTION, descriptionText(errorDescription));
+    }
+
+    /**
+     * RFC 6750 §3: {@code error_description} holds printable ASCII without the quotation mark and the
+     * backslash. Every other character becomes a question mark, so that no text ends the parameter, adds
+     * another one or starts a new header line.
+     */
+    private static String descriptionText(String text) {
+        StringBuilder allowed = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char character = text.charAt(i);
+            boolean printable = character >= 0x20 && character <= 0x7E;
+            allowed.append(printable && character != '"' && character != '\\' ? character : '?');
+        }
+        return allowed.toString();
     }
 
     /**

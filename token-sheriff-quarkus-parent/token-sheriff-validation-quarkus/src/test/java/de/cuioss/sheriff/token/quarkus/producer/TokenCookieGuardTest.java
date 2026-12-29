@@ -55,17 +55,51 @@ class TokenCookieGuardTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"GET", "HEAD", "OPTIONS", "TRACE", "get", "Head"})
+    @ValueSource(strings = {"GET", "HEAD", "OPTIONS", "TRACE"})
     @DisplayName("RFC 9110 §9.2.1: the safe methods change no state")
     void shouldKnowSafeMethods(String method) {
         assertTrue(TokenCookieGuard.isSafeMethod(method));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"POST", "PUT", "PATCH", "DELETE", "CONNECT", "", "GETX"})
-    @DisplayName("every other method can change state")
+    @ValueSource(strings = {"POST", "PUT", "PATCH", "DELETE", "CONNECT", "", "GETX", "get", "Head"})
+    @DisplayName("every other method can change state; RFC 9110 §9.1: a method name is case-sensitive")
     void shouldTreatOtherMethodsAsUnsafe(String method) {
         assertFalse(TokenCookieGuard.isSafeMethod(method));
+    }
+
+    @Test
+    @DisplayName("a request that asks for another protocol (a WebSocket handshake) is not safe, whatever its method")
+    void shouldTreatUpgradeAsUnsafe() {
+        assertAll(
+                () -> assertTrue(TokenCookieGuard.isSafeRequest("GET", Map.of())),
+                () -> assertFalse(TokenCookieGuard.isSafeRequest("GET", Map.of("upgrade", List.of("websocket")))),
+                () -> assertFalse(TokenCookieGuard.isSafeRequest("GET", Map.of("upgrade", List.of("")))),
+                () -> assertFalse(TokenCookieGuard.isSafeRequest("POST", Map.of())),
+                () -> assertFalse(TokenCookieGuard.isSafeRequest(null, Map.of())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"same-site", "cross-site", "none", "", "same-origin, cross-site"})
+    @DisplayName("a Sec-Fetch-Site that does not say same-origin is not overruled by a matching Origin")
+    void shouldNotLetOriginOverruleFetchSite(String value) {
+        assertFalse(TokenCookieGuard.isFromOwnOrigin(
+                Map.of("sec-fetch-site", List.of(value), "origin", List.of(APPLICATION)), APPLICATION));
+    }
+
+    @Test
+    @DisplayName("two Sec-Fetch-Site values are not overruled by a matching Origin either")
+    void shouldNotLetOriginOverruleDoubledFetchSite() {
+        assertFalse(TokenCookieGuard.isFromOwnOrigin(Map.of("sec-fetch-site",
+                List.of("same-origin", "same-origin"), "origin", List.of(APPLICATION)), APPLICATION));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://app.example.com/api?q=a|b", "https://app.example.com/a b/{x}^",
+            "https://app.example.com?x=[1]", "https://app.example.com#frag ment", "https://app.example.com"})
+    @DisplayName("the application's origin is read from scheme and authority: the rest of the address plays no part")
+    void shouldReadOriginWhateverPathAndQuery(String address) {
+        assertTrue(TokenCookieGuard.isFromOwnOrigin(Map.of("origin", List.of(APPLICATION)), address));
     }
 
     @Test

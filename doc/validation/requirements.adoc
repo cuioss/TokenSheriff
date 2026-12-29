@@ -786,7 +786,7 @@ The Quarkus extension shall offer the optional property `sheriff.token.dpop.publ
 A browser sends a cookie with every request to the application, also with a request another site started. When the Quarkus extension reads the token from a cookie (`sheriff.token.token.header=Cookie`), it shall therefore:
 
 * accept a token from the cookie for the methods `GET`, `HEAD`, `OPTIONS` and `TRACE`
-* accept it for any other method only when the request carries `Sec-Fetch-Site: same-origin`, or an `Origin` header equal to the application's origin: `sheriff.token.dpop.public-origin` when it is set, else the origin of the request address as the server derives it. Any other such request, also one whose method or address cannot be read, is answered with `INVALID_REQUEST` (HTTP 400) before the token is validated. No setting switches this off
+* accept it for any other method, and for a request with an `Upgrade` header, only when the request carries `Sec-Fetch-Site: same-origin`, or carries no `Sec-Fetch-Site` header and an `Origin` header equal to the application's origin: `sheriff.token.dpop.public-origin` when it is set, else the origin of the request address as the server derives it. Any other such request, also one whose method cannot be read, one with another `Sec-Fetch-Site` value beside a matching `Origin`, and one of a client that sends neither header, is answered with `INVALID_REQUEST` (HTTP 400) before the token is validated. No setting switches this off
 * answer a request that holds the cookie more than once with `INVALID_REQUEST` (HTTP 400)
 * use `__Host-Bearer` as the default cookie name, and report at startup a configured name without the `__Host-` prefix
 * leave a token from the `Authorization` header untouched by these rules

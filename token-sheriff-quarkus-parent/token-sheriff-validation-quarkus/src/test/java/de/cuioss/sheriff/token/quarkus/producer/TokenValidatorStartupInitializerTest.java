@@ -132,11 +132,6 @@ class TokenValidatorStartupInitializerTest {
         }
     }
 
-    /**
-     * A strict handle with no recorded expectations: any {@code get()} call fails the test, so
-     * {@code verify} after the observer ran proves the handle was never resolved.
-     */
-    @SuppressWarnings("unchecked")
     @Nested
     @DisplayName("Token cookie name")
     class TokenCookieName {
@@ -184,6 +179,11 @@ class TokenValidatorStartupInitializerTest {
         }
     }
 
+    /**
+     * A strict handle with no recorded expectations: any {@code get()} call fails the test, so
+     * {@code verify} after the observer ran proves the handle was never resolved.
+     */
+    @SuppressWarnings("unchecked")
     private static Instance<TokenValidator> untouchedHandle() {
         Instance<TokenValidator> handle = createMock(Instance.class);
         replay(handle);

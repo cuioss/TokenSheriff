@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.quarkus.producer;
 
 import de.cuioss.sheriff.token.quarkus.servlet.HttpRequestResolverMock;
+import de.cuioss.sheriff.token.quarkus.test.TestConfig;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.test.juli.LogAsserts;
@@ -28,6 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -163,6 +165,79 @@ class BearerTokenProducerCookieTest {
         verify(tokenValidator);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"cross-site", "same-site", "none"})
+    @DisplayName("refuses a POST whose Origin matches when the browser says it is not same-origin")
+    void shouldRefuseWhenFetchSiteContradictsOrigin(String fetchSite) {
+        request.setMethod("POST").setRequestURI("http://app.example.com/api/orders")
+                .setHeader("Cookie", COOKIE + "=" + TOKEN).setHeader("Origin", "http://app.example.com")
+                .setHeader("Sec-Fetch-Site", fetchSite);
+
+        assertRefusedWithoutValidation(BearerTokenProducer.CROSS_SITE_COOKIE_MESSAGE);
+    }
+
+    @Test
+    @DisplayName("refuses the WebSocket handshake of another site: it is a GET that opens a channel")
+    void shouldRefuseCrossSiteWebSocketHandshake() {
+        request.setMethod("GET").setRequestURI(ADDRESS).setHeader("Cookie", COOKIE + "=" + TOKEN)
+                .setHeader("Upgrade", "websocket").setHeader("Origin", "https://evil.example.com")
+                .setHeader("Sec-Fetch-Site", "same-site");
+
+        assertRefusedWithoutValidation(BearerTokenProducer.CROSS_SITE_COOKIE_MESSAGE);
+    }
+
+    @Test
+    @DisplayName("accepts the WebSocket handshake of the application's own page")
+    void shouldAcceptOwnWebSocketHandshake() {
+        request.setMethod("GET").setRequestURI(ADDRESS).setHeader("Cookie", COOKIE + "=" + TOKEN)
+                .setHeader("Upgrade", "websocket").setHeader("Origin", "https://app.example.com");
+        expectValidation();
+
+        assertEquals(BearerTokenStatus.FULLY_VERIFIED, result().getStatus());
+        verify(tokenValidator);
+    }
+
+    @Test
+    @DisplayName("refuses the cookie when the method of the request cannot be read, and says so in the log")
+    void shouldRefuseWhenMethodIsUnreadable() {
+        request = new HttpRequestResolverMock() {
+            @Override
+            public String resolveRequestMethod() {
+                throw new IllegalStateException("no request");
+            }
+        };
+        request.setRequestURI(ADDRESS).setHeader("Cookie", COOKIE + "=" + TOKEN)
+                .setHeader("Origin", "https://evil.example.net");
+        producer = producer(Optional.empty());
+
+        assertRefusedWithoutValidation(BearerTokenProducer.CROSS_SITE_COOKIE_MESSAGE);
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "for a unreadable request");
+    }
+
+    @Test
+    @DisplayName("when the address cannot be read, only Sec-Fetch-Site can show the own origin")
+    void shouldRefuseOriginWhenAddressIsUnreadable() {
+        request = new HttpRequestResolverMock() {
+            @Override
+            public String resolveRequestUri() {
+                throw new IllegalStateException("no request");
+            }
+        };
+        request.setMethod("POST").setHeader("Cookie", COOKIE + "=" + TOKEN)
+                .setHeader("Origin", "https://app.example.com");
+        producer = producer(Optional.empty());
+
+        assertRefusedWithoutValidation(BearerTokenProducer.CROSS_SITE_COOKIE_MESSAGE);
+    }
+
+    @Test
+    @DisplayName("without the property the cookie name is the one with the __Host- prefix")
+    void shouldReadDefaultNameFromConfiguration() {
+        var settings = BearerTokenProducer.Settings.from(new TestConfig(Map.of()));
+
+        assertEquals("__Host-Bearer", settings.tokenCookieName());
+    }
+
     @Test
     @DisplayName("refuses a request that holds the cookie twice, also for a safe method")
     void shouldRefuseDoubledCookie() {
@@ -202,11 +277,5 @@ class BearerTokenProducerCookieTest {
         replay(tokenValidator);
 
         assertEquals(BearerTokenStatus.NO_TOKEN_GIVEN, result().getStatus());
-    }
-
-    @Test
-    @DisplayName("the default cookie name carries the __Host- prefix")
-    void shouldDefaultToHostPrefixedName() {
-        assertEquals("__Host-Bearer", BearerTokenProducer.DEFAULT_COOKIE_NAME);
     }
 }

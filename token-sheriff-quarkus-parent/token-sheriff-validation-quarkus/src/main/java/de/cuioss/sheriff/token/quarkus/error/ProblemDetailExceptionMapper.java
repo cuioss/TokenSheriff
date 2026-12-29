@@ -42,8 +42,11 @@ public class ProblemDetailExceptionMapper implements ExceptionMapper<TokenSherif
     public static final String PROBLEM_JSON = ProblemDocument.MEDIA_TYPE;
 
     /**
-     * The headers of the bearer-token rejections of this module, which the 401 of this mapper carries as
-     * well. A test compares them with the answer of {@code BearerTokenResponseFactory} for a refused token.
+     * The {@code Bearer} challenge and the cache headers of the bearer-token rejections of this module,
+     * which the 401 of this mapper carries as well. A test compares them with the answer of
+     * {@code BearerTokenResponseFactory} for a refused token. The mapper sees an exception and no
+     * configuration, so it does not add the {@code DPoP} challenge a rejection carries where an issuer
+     * accepts DPoP.
      */
     static final String INVALID_TOKEN_CHALLENGE = "Bearer realm=\"protected-resource\", error=\"invalid_token\","
             + " error_description=\"The access token is invalid\"";
