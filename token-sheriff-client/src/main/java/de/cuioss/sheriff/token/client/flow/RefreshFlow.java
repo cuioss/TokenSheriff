@@ -452,7 +452,7 @@ public class RefreshFlow {
      * body could not be read, no {@link de.cuioss.sheriff.token.client.token.TokenResponse} is ever
      * constructed and rotation is therefore not computable even in principle, so it is mapped to
      * {@link RefreshRedemption#rotationUnknown()} and the presented token is presumed burned with no
-     * successor to revoke; where the body was read and then refused (an unsupported or missing
+     * successor to revoke; where the body was parsed and then refused (an unsupported or missing
      * {@code token_type}, a missing access token, a token not bound to the DPoP proof key) and names a
      * refresh token, it is mapped to {@link RefreshRedemption#rotated(String)} with that token, which
      * the server issued and the caller revokes, also when the server returned the presented token
@@ -505,7 +505,7 @@ public class RefreshFlow {
             return RefreshFailureClassification.redeemed(redeemed.redemption());
         }
         if (failure instanceof RedeemedResponseException refusedResponse) {
-            // A response that was read and then refused names its refresh token: the server issued it,
+            // A response that was parsed and then refused names its refresh token: the server issued it,
             // so it is the one to revoke. A body that could not be read names none.
             return RefreshFailureClassification.redeemed(refusedResponse.issuedRefreshToken()
                     .map(RefreshRedemption::rotated)

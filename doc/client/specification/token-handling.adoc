@@ -49,8 +49,9 @@ For OpenID Connect (xref:../requirements.adoc#CLIENT-21[CLIENT-21],
 xref:../threat-model.adoc#T-IDTOKEN-INTEGRITY[T-IDTOKEN-INTEGRITY]):
 
 * the *ID token* is validated for signature (via the pipeline) and claims — `iss`, `aud`,
-  `azp`, `exp`, the session-bound `nonce` (xref:retrieval-flow.adoc[Retrieval & flow],
-  `CLIENT-6`), and `at_hash` where present, at a login and at a refresh. The hash of `at_hash` is the one of
+  `azp`, `exp`, at a login the session-bound `nonce` (xref:retrieval-flow.adoc[Retrieval & flow],
+  `CLIENT-6`), which a refresh has none of and does not check, and `at_hash` where present, at a login
+  and at a refresh. The hash of `at_hash` is the one of
   the algorithm the pipeline verified the signature with (`IdTokenContent.getSignatureAlgorithm()`), never one
   read from the token text, so an encrypted ID token and an `EdDSA` token with an Ed25519 key (SHA-512) get the
   right one; an `at_hash` on a token signed with an Ed448 key or an unknown algorithm is refused by the name of
@@ -208,14 +209,16 @@ in the same change here, in the disposition table (xref:#_refresh_disposition[])
 | `REDEEMED`
 | The server consumed the grant before a client-side check refused the result (`RedeemedRefreshFailure`,
   carrying a `RefreshRedemption`); a success status whose response the token endpoint client did not
-  accept (`RedeemedResponseException`), which carries the refresh token of a response that was read and
-  then refused and none for a body that could not be read; or a family refusal raised while feeding a rotation into the family,
+  accept (`RedeemedResponseException`), which carries the refresh token of a response that was parsed
+  and then refused, and none for a response refused before it was parsed (a body that could not be read,
+  a media type other than JSON, a body that is no token response); or a family refusal raised while feeding a rotation into the family,
   which carries the successor (rotation unknown after deserialization)
 | Burned presented token (rotated, or unparseable response presumed rotated): known successor revoked
-  best-effort, clear attempted. The refresh token of a response that was read and then refused (an
+  best-effort, clear attempted. The refresh token of a response that was parsed and then refused (an
   unsupported or missing `token_type`, a missing access token, a token not bound to the DPoP proof key)
-  is such a successor, also when it repeats the presented token; a response that was read and refused
-  and names no refresh token is treated as rotation unknown, and the session is cleared. Redeemed
+  is such a successor, also when it repeats the presented token; a response that was parsed and refused
+  and names no refresh token is treated as rotation unknown, and a clear is attempted. A clear leaves a
+  grant in place that was stored while the refresh was under way. Redeemed
   without rotation, which only a refusal after the token endpoint client accepted the response can be:
   nothing revoked or cleared.
 |===

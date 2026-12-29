@@ -47,11 +47,12 @@ import java.util.Optional;
  * <ul>
  *   <li>{@link #rotated(String)} — the response names a refresh token to revoke: the successor the server
  *       issued, with the presented token burned, or the refresh token of a success response the token
- *       endpoint client read and refused, which can be the presented token itself.</li>
+ *       endpoint client parsed and refused, which can be the presented token itself.</li>
  *   <li>{@link #notRotated()} — the server reused the presented token (RFC 6749 §6 permits omitting
  *       a new one); the response names no successor, so the client keeps using it.</li>
  *   <li>{@link #rotationUnknown()} — the server answered {@code 2xx} but the response could not be
- *       read or parsed, or was read and refused and names no refresh token, so no successor is known <em>and rotation is not computable even in principle</em>.
+ *       read or parsed, or was parsed and refused and names no refresh token, so no successor is known
+ *       <em>and rotation is not computable even in principle</em>.
  *       This is the fail-closed state: the presented token is treated as burned, but there is no
  *       successor to revoke.</li>
  * </ul>

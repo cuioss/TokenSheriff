@@ -38,7 +38,7 @@ import java.util.Optional;
  * <p>
  * Two cases differ in what the client knows. A body that could not be read names no successor, so
  * whether the token was rotated is not computable from the client at all, and the classification
- * carries {@link RefreshRedemption#rotationUnknown()}. A body that was read and then refused — an
+ * carries {@link RefreshRedemption#rotationUnknown()}. A body that was parsed and then refused — an
  * unsupported or missing {@code token_type}, a missing access token, or a token that is not bound to
  * the DPoP proof key — may name a refresh token. The exception then carries it, and the classification
  * carries {@link RefreshRedemption#rotated(String)}, so the caller can revoke the token the server
@@ -97,7 +97,7 @@ public class RedeemedResponseException extends TransportException {
     }
 
     /**
-     * Gives the refusal of a response that was read the refresh token that response named.
+     * Gives the refusal of a response that was parsed the refresh token that response named.
      *
      * @param refreshToken the {@code refresh_token} of the refused response, or {@code null} or blank
      *                     when it named none
