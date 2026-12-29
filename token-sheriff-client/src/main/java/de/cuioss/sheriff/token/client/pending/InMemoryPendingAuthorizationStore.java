@@ -80,8 +80,10 @@ import java.util.function.Supplier;
  * at {@code DEBUG} otherwise, so the number of records does not follow the traffic. No log record
  * names a reference, binding value or source key.
  * <p>
- * The store lives in process memory; an application running several instances needs a shared
- * implementation of its own.
+ * <strong>One process.</strong> The store lives in process memory, and a started login cannot leave
+ * the process: a {@link FlowContext} has no public constructor and cannot be built again from stored
+ * values. An application running several instances routes the callback to the instance that started
+ * the login (sticky routing). A restart ends the logins started before it.
  *
  * @since 1.0
  */

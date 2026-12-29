@@ -60,6 +60,10 @@ The client engine:
   victim's session (or vice-versa) to have it redeemed under the wrong context.
 | Bind the code to the requesting session: PKCE `S256` binds it to the `code_verifier`; for
   OIDC the session-bound `nonce` binds the ID token. Redeem only with the matching verifier.
+  The code is not bound to the DPoP proof key in addition: the engine does not send `dpop_jkt`
+  (RFC 9449 section 10). PKCE, the client authentication and the `nonce` protect the code, and
+  `dpop_jkt` adds something only with a proof key per login, while the engine uses one key for all
+  logins of a flow (xref:requirements.adoc#CLIENT-11[CLIENT-11]).
 | https://www.rfc-editor.org/rfc/rfc9700#section-4.5[RFC 9700 §4.5], https://www.rfc-editor.org/rfc/rfc7636[RFC 7636]
 | xref:requirements.adoc#CLIENT-2[CLIENT-2], xref:requirements.adoc#CLIENT-6[CLIENT-6], xref:requirements.adoc#CLIENT-9[CLIENT-9]
 
@@ -123,7 +127,8 @@ The client engine:
 | *Weak or leaked client credentials.* A shared `client_secret` is guessed, leaked from
   config/logs, or intercepted, letting an attacker impersonate the client.
 | Prefer `private_key_jwt` over `client_secret`; send secrets only over TLS and never in a
-  URL; protect credentials at rest; never log them; restrict grants to the secure subset. mTLS
+  URL; never log them; restrict grants to the secure subset. The engine does not protect stored
+  credentials: the application protects the secret and the key file at their source. mTLS
   (`tls_client_auth`) is alpha — declared, never selected — so it is not a mitigation route
   here, leaving `private_key_jwt` as the supported strong client-authentication route.
 | https://www.rfc-editor.org/rfc/rfc7523[RFC 7523], https://www.rfc-editor.org/rfc/rfc8705[RFC 8705], https://www.rfc-editor.org/rfc/rfc9700#section-2.2[RFC 9700 §2.2]
@@ -351,7 +356,10 @@ cost: the engine does not guess how to read a response that does not follow its 
   `applyRefresh` clears the session but revokes nothing and leaves the successor to the caller;
   when a refresh ends a session, revoke the refresh token still live at the authorization server —
   the successor after a rotation — as the published refresh disposition table names it;
-  sender-constrain where available; protect the at-rest store; minimal storage.
+  sender-constrain where available; minimal storage. The engine keeps tokens in memory only and
+  encrypts none: the shipped `InMemoryTokenStore` holds them as plain strings. A `TokenStore` that
+  writes tokens outside the memory of its process must encrypt them, and the application protects
+  the key; that protection is not the engine's.
 | https://www.rfc-editor.org/rfc/rfc9700#section-4.14[RFC 9700 §4.14]
 | xref:requirements.adoc#CLIENT-22[CLIENT-22], xref:requirements.adoc#CLIENT-23[CLIENT-23], xref:requirements.adoc#CLIENT-38[CLIENT-38]
 

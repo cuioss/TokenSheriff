@@ -129,7 +129,13 @@ strong client-authentication route. DPoP (RFC 9449) is the sender-constraining d
 (xref:#CLIENT-11[]) and is not itself a client-authentication method. When a
 `client_secret` is used it MUST be sent only over TLS (xref:#CLIENT-14[], transport TLS is
 `COMMONS-2`) and via `client_secret_basic` / `client_secret_post` — never in a URL. Client
-credentials MUST be protected at rest and MUST NOT be logged.
+credentials MUST NOT be logged.
+
+*Stored credentials are the application's to protect.* The engine does not protect client credentials
+where they are stored. It holds the client secret as a plain string of the `ClientConfiguration` and the
+key of `private_key_jwt` as a key object in memory, and `PemKeyPairLoader` reads an unencrypted PKCS#8
+file only (xref:#CLIENT-27[]). The application and its deployment protect the secret and the key file at
+their source: a secret store, file permissions or an encrypted volume.
 
 *A secret method has a secret.* A `ClientConfiguration` that names `client_secret_basic` or
 `client_secret_post` without a client secret MUST be refused when it is built
@@ -317,6 +323,15 @@ closed (xref:#CLIENT-14[]). Verifying the binding when the token
 is *presented* to a resource server is inherited from the validation module (`VALIDATION-8.7`);
 this requirement is the client-side delta of asking for the constraint, checking that it was
 issued, and preserving it (xref:#CLIENT-23[]).
+
+*The authorization code is not bound to the proof key.* The engine does not send the authorization
+request parameter `dpop_jkt` (RFC 9449 section 10), neither in the front-channel request nor in a pushed
+one, and a pushed authorization request carries no DPoP proof. The code is protected by PKCE
+(xref:#CLIENT-2[]), by the client authentication at the token endpoint (xref:#CLIENT-4[]) and by the `nonce`
+(xref:#CLIENT-6[]). `dpop_jkt` adds a protection only when every login has a proof key of its own. The
+engine signs the proofs of all logins of one flow with the one key of its `SenderConstraint`, so every
+login would name the same thumbprint, and a code injected into another login of the same application
+would still be redeemed.
 
 * Source: https://www.rfc-editor.org/rfc/rfc9449[RFC 9449], https://www.rfc-editor.org/rfc/rfc8705[RFC 8705], https://www.rfc-editor.org/rfc/rfc9700#section-4.10[RFC 9700 §4.10], https://openid.net/specs/fapi-2_0-security-profile.html[FAPI 2.0].
 
@@ -652,8 +667,15 @@ Retrieved tokens are held *server-side* and never returned to the browser in usa
 (the BFF binding — server-side store or encrypted cookie — is the application's choice,
 xref:#CLIENT-24[]). The engine MUST: refresh access tokens with `refresh_token`, applying
 *refresh-token rotation* and *revoking on detected misuse / reuse*; revoke held tokens at
-logout (xref:#CLIENT-13[]) through the engine's own revocation back-channel call (RFC 7009); protect tokens at
-rest; and prefer short-lived access tokens.
+logout (xref:#CLIENT-13[]) through the engine's own revocation back-channel call (RFC 7009); and prefer
+short-lived access tokens.
+
+*Protection of stored tokens.* The engine keeps tokens in memory only. `InMemoryTokenStore`, the one
+`TokenStore` it ships, holds each bundle as plain strings in the memory of its process and writes nothing
+to a disk or to another system, and the engine encrypts no token. A `TokenStore` that writes tokens outside
+the memory of its process (a database, a cache server, a file) MUST encrypt them before it writes them, and
+the application supplies and protects the key. The Javadoc of `TokenStore` states this duty. Access to the
+memory of the process, to its dumps and to its swap space is for the deployment to restrict.
 
 *Storing a new grant hands back the replaced one.* `TokenLifecycleManager.store` MUST return the bundle of
 the grant it replaced, and nothing when none was held or when the held bundle belongs to the same grant (the
