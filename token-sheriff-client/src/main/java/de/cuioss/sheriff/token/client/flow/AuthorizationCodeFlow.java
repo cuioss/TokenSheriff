@@ -520,8 +520,8 @@ public class AuthorizationCodeFlow {
                 PARAM_REDIRECT_URI, context.redirectUri(),
                 PARAM_CODE_VERIFIER, context.pkceChallenge().codeVerifier()));
 
-        Map<String, String> headers = new HashMap<>();
-        clientAuthentication.decorate(form, headers);
+        // The token endpoint client applies the client authentication to each request it sends.
+        Map<String, String> headers = Map.of();
 
         // The code exchange names the resources the authorization request was built with (RFC 8707
         // §2.2), or the configured ones for a context no flow of this engine minted.
@@ -529,13 +529,15 @@ public class AuthorizationCodeFlow {
 
         // Route through the constraint-bearing overload so a DPoP/mTLS-requiring AS can bind the
         // initial code redemption; a null senderConstraint preserves the plain-bearer exchange.
-        // The one-shot use_dpop_nonce retry the 4-arg overload implements applies only when a DPoP
+        // The one-shot use_dpop_nonce retry that overload implements applies only when a DPoP
         // senderConstraint is supplied — it never fires for the null-senderConstraint plain-bearer path.
-        // With no resource the existing 4-arg overload is the one called, so the default request is
+        // With no resource the overload without a resource list is the one called, so the default request is
         // byte-identical and an override of it still governs it.
         TokenResponse tokenResponse = resources.isEmpty()
-                ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, senderConstraint)
-                : tokenEndpointClient.requestToken(tokenEndpoint, form, resources, headers, senderConstraint);
+                ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, clientAuthentication,
+                senderConstraint)
+                : tokenEndpointClient.requestToken(tokenEndpoint, form, resources, headers, clientAuthentication,
+                senderConstraint);
         AccessTokenContent accessToken = accessTokenBridge.validateAccessToken(tokenResponse.accessToken);
         // The validator behind the bridges may trust several issuers: both tokens must name the
         // configured one, whichever bridge constructor was used (OIDC Core section 3.1.3.7, CLIENT-16).

@@ -33,6 +33,7 @@ import java.io.IOException;
 import java.net.ProtocolException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
@@ -660,6 +661,36 @@ public final class BackChannelHttp {
         LOGGER.debug("The HTTP exchange failed with a failure of type %s",
                 cause == null ? "none" : cause.getClass().getName());
         return new IOException(EXCHANGE_FAILED);
+    }
+
+    /**
+     * Replaces the failure of an exchange by one that is safe to log and to chain. The message of an
+     * {@link IOException} the HTTP client raises can quote what the peer sent, a broken status line for
+     * example, so it is remote content: the replacement carries it through
+     * {@link LogSanitizer#sanitize(String)}, the one sanitiser of untrusted text (ADR-0022), which escapes
+     * control and format characters and bounds the length. It has the stack trace of {@code failure} and
+     * no cause, and it is an {@link HttpConnectTimeoutException} or an {@link HttpTimeoutException} when
+     * {@code failure} is one, so a caller still tells a timeout by type. A caller that reports the
+     * failure logs and chains the replacement and never {@code failure} itself, whose message and causes
+     * would print the raw text.
+     *
+     * @param failure the failure {@link #exchange} or {@link #send} raised; must not be {@code null}
+     * @return the replacement; its message is the sanitised message of {@code failure}, or the simple
+     *         class name of {@code failure} when it has none
+     */
+    public static IOException sanitised(IOException failure) {
+        String sanitisedMessage = LogSanitizer.sanitize(failure.getMessage());
+        String message = sanitisedMessage == null ? failure.getClass().getSimpleName() : sanitisedMessage;
+        IOException replacement;
+        if (failure instanceof HttpConnectTimeoutException) {
+            replacement = new HttpConnectTimeoutException(message);
+        } else if (failure instanceof HttpTimeoutException) {
+            replacement = new HttpTimeoutException(message);
+        } else {
+            replacement = new IOException(message);
+        }
+        replacement.setStackTrace(failure.getStackTrace());
+        return replacement;
     }
 
     private static boolean isWrapper(@Nullable Throwable failure) {

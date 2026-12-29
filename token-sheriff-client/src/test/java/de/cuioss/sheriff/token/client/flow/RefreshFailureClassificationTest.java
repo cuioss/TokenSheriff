@@ -439,7 +439,7 @@ class RefreshFailureClassificationTest {
         Map<String, String> form = refreshForm();
         Map<String, String> headers = Map.of();
         TransportException thrown = assertThrows(TransportException.class,
-                () -> client.requestToken(refusedEndpoint, form, headers, null));
+                () -> client.requestToken(refusedEndpoint, form, headers, null, null));
 
         assertAll("a target the egress control refused was never presented to the server",
                 () -> assertEquals(Kind.PRE_REDEMPTION, RefreshFlow.classify(thrown).kind()),
@@ -473,7 +473,7 @@ class RefreshFailureClassificationTest {
         var client = new TokenEndpointClient(config());
 
         var response = assertDoesNotThrow(() -> client.requestToken(
-                tokenEndpoint(uriBuilder), refreshForm(), Map.of(), dpopConstraint()));
+                tokenEndpoint(uriBuilder), refreshForm(), Map.of(), null, dpopConstraint()));
 
         assertAll("a recoverable challenge must not surface as a failure at all",
                 () -> assertEquals("a", response.accessToken),
@@ -491,7 +491,7 @@ class RefreshFailureClassificationTest {
         var constraint = dpopConstraint();
 
         var thrown = assertThrows(RedeemedResponseException.class,
-                () -> client.requestToken(endpoint, form, Map.of(), constraint),
+                () -> client.requestToken(endpoint, form, Map.of(), null, constraint),
                 "the retry's answer goes through the same binding check as a first answer");
 
         assertAll("the downgrade is refused after exactly one retry",
@@ -514,7 +514,7 @@ class RefreshFailureClassificationTest {
         var constraint = dpopConstraint();
 
         var thrown = assertThrows(RedeemedResponseException.class,
-                () -> client.requestToken(endpoint, form, Map.of(), constraint),
+                () -> client.requestToken(endpoint, form, Map.of(), null, constraint),
                 "the retry's answer goes through the same cnf.jkt comparison as a first answer");
 
         assertAll("the foreign binding is refused after exactly one retry",
@@ -532,7 +532,7 @@ class RefreshFailureClassificationTest {
         Map<String, String> form = refreshForm();
 
         TransportException thrown = assertThrows(TransportException.class,
-                () -> client.requestToken(endpoint, form, Map.of(), constraint),
+                () -> client.requestToken(endpoint, form, Map.of(), null, constraint),
                 "the exchange must be refused, otherwise there is nothing to classify");
 
         return RefreshFlow.classify(thrown);

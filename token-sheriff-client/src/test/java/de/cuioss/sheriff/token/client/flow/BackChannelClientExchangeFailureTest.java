@@ -23,18 +23,25 @@ import de.cuioss.sheriff.token.client.internal.RawHttpServer;
 import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
 import de.cuioss.sheriff.token.client.token.UserInfoClient;
 import de.cuioss.sheriff.token.commons.error.TransportException;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeoutException;
+import java.util.logging.LogRecord;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -46,20 +53,27 @@ import static org.junit.jupiter.api.Assertions.*;
  * The token endpoint client is driven through its package-private constructor with
  * {@link FailingAfterStatusHttpClient}, whose body handler call records the status before the exchange fails
  * with an injected cause: after a success status a checked or runtime cause is a
- * {@link RedeemedResponseException} whose cause is the fixed-text {@link IOException} of the back channel,
- * with no chained cause and no part of the injected message. The positive controls show that the same failure
- * after an error status, or with no status recorded, is a pre-redemption {@link TransportException}.
+ * {@link RedeemedResponseException} whose cause carries the fixed text of the back channel's
+ * {@link IOException}, with no chained cause and no part of the injected message. The positive controls show that the same failure
+ * after an error status, or with no status recorded, is a pre-redemption {@link TransportException}. An
+ * interrupt of the calling thread is classified by the recorded status in the same way (CL-5), and the
+ * interrupt status of the thread stays set.
  * <p>
  * The discovery, PAR, revocation and userinfo clients are built through their public constructors and sent
  * to a {@link RawHttpServer} that answers {@code 200} with a {@code Content-Length} larger than the body it
  * sends before closing the connection. That case is a characterisation of the JDK: the exchange fails with the
  * JDK's own premature-EOF {@link IOException} after the status, which the back channel passes on as it is, and
- * each client reports a {@link TransportException} with its failure context and that {@link IOException}, not
- * the back channel's fixed text, as cause. It does not exercise the fixed-text mapping of the back channel,
+ * each client reports a {@link TransportException} with its failure context and, as cause, an
+ * {@link IOException} with the text of the JDK's, not the back channel's fixed text.
+ * <p>
+ * The last group answers all five clients with a status line that holds an escape character (CL-15): the
+ * JDK quotes the line in its failure, and no escape character may reach the message, the cause chain or a
+ * log record. It does not exercise the fixed-text mapping of the back channel,
  * which the token endpoint cases above and the {@code BackChannelHttp} exchange tests pin. The positive control
  * is the same server answering a complete body, which gives the client's normal result. Every client reaches the loopback server through the configured back-channel origin, so the
  * advertised URLs and the discovery document name a fixed issuer.
  */
+@EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 @DisplayName("Back-channel client treatment of a failed exchange")
 class BackChannelClientExchangeFailureTest {
 
@@ -113,7 +127,7 @@ class BackChannelClientExchangeFailureTest {
                     () -> assertEquals("Token endpoint response body could not be read after HTTP 200: "
                             + EXCHANGE_FAILED, failure.getMessage(), "The message ends with the fixed text"),
                     () -> assertInstanceOf(IOException.class, failure.getCause(),
-                            "The cause is the back channel's IOException"),
+                            "The cause stands for the back channel's IOException"),
                     () -> assertEquals(EXCHANGE_FAILED, failure.getCause().getMessage(),
                             "The IOException carries the fixed text"),
                     () -> assertNull(failure.getCause().getCause(), "The injected cause is not chained"),
@@ -139,6 +153,47 @@ class BackChannelClientExchangeFailureTest {
                     () -> assertEquals("Token endpoint request failed: " + EXCHANGE_FAILED, failure.getMessage(),
                             "The pre-redemption failure carries the fixed text"),
                     () -> assertNull(failure.getCause().getCause(), "The injected cause is not chained"));
+        }
+
+        private TransportException requestInterruptedAfter(@Nullable Integer status) {
+            TokenEndpointClient client = new TokenEndpointClient(configuration(TOKEN_ENDPOINT).build(),
+                    handler -> FailingAfterStatusHttpClient.interruptedAfter(status));
+            try {
+                return assertThrows(TransportException.class,
+                        () -> client.requestToken(TOKEN_ENDPOINT, FORM, Map.of()));
+            } finally {
+                // Read and clear the flag for the assertion, so that it cannot reach a later test.
+                interruptFlagAfterCall = Thread.interrupted();
+            }
+        }
+
+        private boolean interruptFlagAfterCall;
+
+        @Test
+        @DisplayName("should report an interrupt after HTTP 200 as redeemed and keep the interrupt flag")
+        void shouldReportInterruptAfterSuccessStatusAsRedeemed() {
+            TransportException failure = requestInterruptedAfter(200);
+
+            assertAll(
+                    () -> assertInstanceOf(RedeemedResponseException.class, failure,
+                            "A success status was recorded before the interrupt: the grant was redeemed"),
+                    () -> assertEquals("Token endpoint response body could not be read after HTTP 200: "
+                            + "the request was interrupted", failure.getMessage()),
+                    () -> assertTrue(interruptFlagAfterCall, "The interrupt flag of the thread stays set"));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("preRedemptionStatuses")
+        @DisplayName("positive control: an interrupt without a success status is a pre-redemption failure")
+        void shouldReportInterruptWithoutSuccessStatusAsPreRedemption(String description,
+                @Nullable Integer status) {
+            TransportException failure = requestInterruptedAfter(status);
+
+            assertAll(description,
+                    () -> assertFalse(failure instanceof RedeemedResponseException,
+                            "No success status was recorded: nothing was redeemed"),
+                    () -> assertEquals("Token endpoint request interrupted", failure.getMessage()),
+                    () -> assertTrue(interruptFlagAfterCall, "The interrupt flag of the thread stays set"));
         }
     }
 
@@ -212,7 +267,7 @@ class BackChannelClientExchangeFailureTest {
                     () -> assertTrue(failure.getMessage().contains(failureContext),
                             "The failure carries the client's failure context: " + failure.getMessage()),
                     () -> assertInstanceOf(IOException.class, failure.getCause(),
-                            "The JDK's IOException of the exchange is the cause"),
+                            "An IOException with the text of the JDK's is the cause"),
                     () -> assertNotEquals(EXCHANGE_FAILED, failure.getCause().getMessage(),
                             "The cause is the JDK's own premature-EOF failure, not the back channel's fixed text"));
         }
@@ -233,6 +288,67 @@ class BackChannelClientExchangeFailureTest {
 
         private static ClientSecretBasicAuth basicAuth(ClientConfiguration configuration) {
             return new ClientSecretBasicAuth(configuration.getClientId(), configuration.getClientSecret());
+        }
+    }
+
+    @Nested
+    @DisplayName("All five clients after a status line that holds an escape character")
+    class BrokenStatusLine {
+
+        private static final char ESCAPE = '\u001b';
+
+        /** A status line the JDK refuses and quotes in its failure; it holds an escape sequence. */
+        private static final String BROKEN_ANSWER = "HTP/1.1 200 " + ESCAPE + "[31mforged" + ESCAPE + "[0m\r\n"
+                + "Content-Length: 0\r\n"
+                + "Connection: close\r\n"
+                + "\r\n";
+
+        private RawHttpServer server;
+
+        @AfterEach
+        void tearDown() throws IOException {
+            if (server != null) {
+                server.close();
+            }
+        }
+
+        static Stream<Arguments> clients() {
+            return Stream.concat(
+                    Stream.of(Arguments.of("TokenEndpointClient",
+                            (CallSite) configuration -> new TokenEndpointClient(configuration).requestToken(
+                                    ISSUER + "/token", Map.of("grant_type", "client_credentials"), Map.of()))),
+                    OtherClients.clients().map(Arguments::get)
+                            .map(arguments -> Arguments.of(arguments[0], arguments[3])));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("clients")
+        @DisplayName("should let no escape character reach the message, the cause chain or a log record")
+        void shouldSanitiseTheQuotedStatusLine(String clientName, CallSite callSite) throws Exception {
+            server = RawHttpServer.answering(BROKEN_ANSWER);
+            URI serverUri = URI.create(server.url());
+            ClientConfiguration configuration = configuration(ISSUER)
+                    .backChannelOrigin(serverUri.getScheme() + "://" + serverUri.getRawAuthority())
+                    .build();
+
+            TransportException failure = assertThrows(TransportException.class, () -> callSite.call(configuration));
+
+            List<String> texts = new ArrayList<>();
+            for (Throwable link = failure; link != null; link = link.getCause()) {
+                texts.add(String.valueOf(link.getMessage()));
+            }
+            for (LogRecord logRecord : List.copyOf(TestLoggerFactory.getTestHandler().getRecords())) {
+                texts.add(String.valueOf(logRecord.getMessage()));
+                for (Throwable link = logRecord.getThrown(); link != null; link = link.getCause()) {
+                    texts.add(String.valueOf(link.getMessage()));
+                }
+            }
+            assertAll(clientName,
+                    () -> assertTrue(failure.getMessage().contains("forged"),
+                            "The JDK quotes the status line, so the case reaches the sanitiser: "
+                                    + failure.getMessage()),
+                    () -> assertTrue(texts.stream().noneMatch(text -> text.indexOf(ESCAPE) >= 0),
+                            "No escape character may reach a message, a cause or a log record"));
         }
     }
 

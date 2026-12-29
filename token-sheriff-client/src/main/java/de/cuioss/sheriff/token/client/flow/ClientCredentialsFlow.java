@@ -26,7 +26,6 @@ import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -140,15 +139,17 @@ public class ClientCredentialsFlow {
             form.put(PARAM_SCOPE, String.join(" ", configuration.getScopes()));
         }
 
-        Map<String, String> headers = new HashMap<>();
-        clientAuthentication.decorate(form, headers);
+        // The token endpoint client applies the client authentication to each request it sends.
+        Map<String, String> headers = Map.of();
 
-        // With no configured resource the existing four-argument call is the one made, so the default
+        // With no configured resource the call without a resource list is the one made, so the default
         // request is byte-identical and an override of it still governs it.
         List<String> resources = configuration.getResources();
         TokenResponse tokenResponse = resources.isEmpty()
-                ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, senderConstraint)
-                : tokenEndpointClient.requestToken(tokenEndpoint, form, resources, headers, senderConstraint);
+                ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, clientAuthentication,
+                senderConstraint)
+                : tokenEndpointClient.requestToken(tokenEndpoint, form, resources, headers, clientAuthentication,
+                senderConstraint);
         LOGGER.debug("Obtained client_credentials token for client '%s'", configuration.getClientId());
 
         AccessTokenContent accessToken = validationBridge.validateAccessToken(tokenResponse.accessToken);

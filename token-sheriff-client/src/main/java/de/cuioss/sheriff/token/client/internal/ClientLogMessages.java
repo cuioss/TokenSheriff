@@ -204,8 +204,11 @@ public final class ClientLogMessages {
          * sender-constraint binding check rejects the refresh; or, when the refusal is raised inside
          * the token exchange after the AS issued a rotated successor, the freshly issued access token
          * fails client-side validation or {@code strictScopeReconciliation} rejects a broader granted
-         * scope. A refusal inside the exchange whose success response could not be parsed is logged as
-         * {@link #REFRESH_REDEMPTION_UNVERIFIABLE_QUARANTINE} instead, and one that names no rotated
+         * scope; or the token endpoint client read the success response and refused it (an unsupported
+         * or missing {@code token_type}, a missing access token, an access token not bound to the DPoP
+         * proof key) and that response names a refresh token. A refusal inside the exchange whose
+         * success response could not be parsed, or was read and refused and names no refresh token, is
+         * logged as {@link #REFRESH_REDEMPTION_UNVERIFIABLE_QUARANTINE} instead, and one that names no rotated
          * successor does not log this record. Revocation of the rotated token is attempted
          * (best-effort: only when the provider advertises a revocation endpoint, and a request that is
          * made may fail), together with a fail-closed clear of the session.
@@ -217,8 +220,9 @@ public final class ClientLogMessages {
                 .build();
 
         /**
-         * The authorization server accepted the refresh request but its response could not be parsed,
-         * so whether it rotated the presented refresh token is unrecoverable. The session is
+         * The authorization server accepted the refresh request but its response could not be read or
+         * parsed, or was read and refused without naming a refresh token, so whether it rotated the
+         * presented refresh token is unrecoverable. The session is
          * quarantined fail-closed on the presumption that the presented token is burned; no
          * revocation is attempted because no successor token is known.
          */

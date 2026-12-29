@@ -212,7 +212,7 @@ class MixUpSpecIT extends BaseIntegrationTest {
 
     /**
      * Production token-endpoint transport that counts how often a code redemption was attempted. It
-     * overrides the four-argument overload, which is the one {@link AuthorizationCodeFlow#exchange}
+     * overrides the overload without a resource list, which is the one {@link AuthorizationCodeFlow#exchange}
      * calls, and delegates every attempt to the real transport.
      */
     private static final class CountingTokenEndpointClient extends TokenEndpointClient {
@@ -225,9 +225,11 @@ class MixUpSpecIT extends BaseIntegrationTest {
 
         @Override
         public TokenResponse requestToken(String tokenEndpoint, Map<String, String> formParameters,
-                Map<String, String> requestHeaders, @Nullable SenderConstraint senderConstraint) {
+                Map<String, String> requestHeaders, @Nullable ClientAuthentication clientAuthentication,
+                @Nullable SenderConstraint senderConstraint) {
             calls.incrementAndGet();
-            return super.requestToken(tokenEndpoint, formParameters, requestHeaders, senderConstraint);
+            return super.requestToken(tokenEndpoint, formParameters, requestHeaders, clientAuthentication,
+                    senderConstraint);
         }
 
         int calls() {

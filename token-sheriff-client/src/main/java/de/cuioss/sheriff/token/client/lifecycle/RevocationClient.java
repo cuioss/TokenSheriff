@@ -117,8 +117,10 @@ public class RevocationClient {
                         "Revocation endpoint returned unexpected HTTP status " + response.statusCode());
             }
         } catch (IOException e) {
-            LOGGER.debug(e, "Revocation request failed: %s", e.getMessage());
-            throw new TransportException("Revocation request failed: " + e.getMessage(), e);
+            // Remote content: the sanitised replacement is logged and chained, never e itself (ADR-0022).
+            IOException failure = BackChannelHttp.sanitised(e);
+            LOGGER.debug(failure, "Revocation request failed: %s", failure.getMessage());
+            throw new TransportException("Revocation request failed: " + failure.getMessage(), failure);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new TransportException("Revocation request interrupted", e);
