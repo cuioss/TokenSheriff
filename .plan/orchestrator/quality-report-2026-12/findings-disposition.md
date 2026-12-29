@@ -124,7 +124,7 @@ epic: quality-report-2026-12
 | Finding | Severity | Verdict | Owner | Evidence |
 |---------|----------|---------|-------|----------|
 | QK-1 | critical | fixed | — | Closed by #1054 (ff89a36d): TokenSheriffProcessor.java:384-397 refuses the direct injection, BearerTokenResultInjectionBootTest covers the request sequence, and parent README.adoc:161-195 and the Javadocs use Provider. |
-| QK-2 | major | fixed | — | e0f5e886 (#1094), PLAN-02 #1; two defects of the new check are open (landings/PLAN-02.md, L3-1 and L3-2; PLAN-11). Was: TokenSheriffProcessor.java:357-397 checks scope names and result injection only, so nothing refuses an annotation that is never intercepted. |
+| QK-2 | major | fixed | — | e0f5e886 (#1094), PLAN-02 #1; two defects of the new check fixed by ca321818 (#1098), PLAN-11 #1 and #2. Was: TokenSheriffProcessor.java:357-397 checks scope names and result injection only, so nothing refuses an annotation that is never intercepted. |
 | QK-3 | major | fixed | — | e0f5e886 (#1094), PLAN-02 #8. Was: IssuerConfigResolver.java:395-410 and 753-756 still read booleans with Boolean.class. |
 | QK-4 | major | fixed | — | e0f5e886 (#1094), PLAN-02 #4. Was: CustomAccessLogFilter.java:178-193 chains replace calls with the raw path and User-Agent and sanitises nothing. |
 | QK-5 | major | fixed | — | Closed by #1054 (ff89a36d): parent README.adoc:161-195, the extension README and BearerAuth use a Provider field, and a search found no resource-method parameter sample. |
@@ -351,7 +351,7 @@ epic: quality-report-2026-12
 | SD-7 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #11. Was: BackChannelHttp.java:368-376 and CallbackHandler.java:78-81 log at DEBUG; IdTokenValidationBridge.java:138-139,184 log nothing. |
 | SD-8 | info | open | PLAN-08 #2 | DpopProofValidator.java:435-437 counts and throws without a log record. |
 | SX-2 | major | open | PLAN-03 #26 | No profile skips npm for release; validation-quarkus-deployment/pom.xml:138-186 runs npm during the build. |
-| SX-3 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #11; the new check has an open defect (landings/PLAN-02.md, L3-3; PLAN-11). Was: No unknown-key check exists, and quarkus-integration.adoc:81 lists a misspelt name as not covered. |
+| SX-3 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #11; a defect of the new check fixed by ca321818 (#1098), PLAN-11 #4. Was: No unknown-key check exists, and quarkus-integration.adoc:81 lists a misspelt name as not covered. |
 | SX-5 | minor | partly | PLAN-04 #19 | WARN records 174 and 176 now cover a shared audience and a kind of token that is not checked (read at a0e00357); left: audienceValidationDisabled alone, loopback egress and an allowed host log nothing. |
 | SX-6 | minor | open | PLAN-04 #11 | IssuerConfig.java:719-723 refuses negative skew only. |
 | SX-7 | minor | open | PLAN-03 #30 | release.yml:4-18 has no branch filter and no ref condition. |

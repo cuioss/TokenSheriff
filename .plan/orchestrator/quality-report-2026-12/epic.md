@@ -38,17 +38,17 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 ## Queue annotations
 
-- 11 plans, all on the `runbook` lane. PLAN-01 and PLAN-02 have shipped; PLAN-03 to PLAN-11 are staged with 235
-  deliverables. A plan is one pull request for one topic of one artifact. Its spec lists parts, one per topic, and numbers
+- 11 plans, all on the `runbook` lane. PLAN-01, PLAN-02 and PLAN-11 have shipped, PLAN-05 is running, the other seven are
+  staged. A plan is one pull request for one topic of one artifact. Its spec lists parts, one per topic, and numbers
   the deliverables through all parts.
-- Every staged spec was read again at `3d3ae043` on 2026-12-29 where a cited file had changed. Its section "Re-Grounding
+- Every staged spec was read again on 2026-12-29 at `3d3ae043` and at `ca321818` where a cited file had changed. Its section "Re-Grounding
   Notes" corrects its deliverables; where a note and a deliverable differ, the note counts.
 - Order. PLAN-03 (build, benchmarks, release) names whole source trees, shares 6 to 39 files with every other plan and is
   emitted beside another plan only on the operator's word. PLAN-04 and PLAN-06 are the code plans of the validation library
   and share 32 files; PLAN-05 is the second code plan of the client; PLAN-07 holds the tests and guides of the extension.
-  PLAN-08 follows PLAN-04 and PLAN-06, PLAN-09 follows PLAN-05. PLAN-10 has its dependencies. PLAN-11 (five fixes in the
-  checks of the extension) goes before PLAN-07.
-- PLAN-05 has a part G since 2026-12-29 (deliverables 25 to 28): the former part F of PLAN-01.
+  PLAN-08 follows PLAN-04 and PLAN-06, PLAN-09 follows PLAN-05. PLAN-10 has its dependencies.
+- PLAN-05 has a part G since 2026-12-29 (deliverables 25 to 28): the former part F of PLAN-01. Its run splits: #1100 holds
+  parts A to E (deliverables 1 to 20), a second pull request follows with F and G. It files one landing after the second.
 - Size. Files per plan, estimated from the declared surface: PLAN-03 89, PLAN-04 76, PLAN-05 76, PLAN-06 67, PLAN-07 95,
   PLAN-08 70, PLAN-09 81, PLAN-10 86. PLAN-01 was estimated at 71 and stopped at 98 without its last part; PLAN-02 was
   estimated at 80 and took 124 in two pull requests. Expect PLAN-03, PLAN-07 and PLAN-10 to need a second one. Every spec
@@ -140,23 +140,23 @@ Rules of the epic, set by the operator on 2026-12-25:
   changed.
 - 2026-12-29 — The operator: stage the fix plan with the residue of the two classes (PLAN-11), and emit PLAN-11 and PLAN-05
   next. The eleventh plan goes past the "five to ten" of 2026-12-26 on that word.
+- 2026-12-29 — PLAN-11 landed as #1098 (`ca321818`): four of five deliverables, one half of the third dropped because its
+  premise was refuted by a booted application. `landings/PLAN-11.md`.
+- 2026-12-29 — Inbox `rb-11-quarkus-check-gaps-001.md`: reconciled. Residue folded as notes: PLAN-10 (environment names;
+  a test that can fail by chance), every staged spec (how the memory limits reach the build). No file surface added.
+- 2026-12-29 — `handle-open`, decided by the orchestrator above the threshold of 90: the limits of CLIENT-41 stay as
+  built (93). 32 KiB per string is the size of the largest token the validation module reads
+  (`JweDecryptionConfig.java:51`), 128 KiB holds three such tokens and the rest of the answer
+  (`ClientConfiguration.java:81, 88`), and both are settings. The entry on `SECURITY.md` is accepted as it is (95). The three
+  defects of PLAN-02 are closed (95).
 
 ## Open Defects
 
 - `SECURITY.md` (PLAN-03) is a new file in the repository root. The surface reader cannot resolve a bare file name that
   does not exist yet, so the entry is reported `unresolved` and takes no part in the overlap check. No other plan names
-  the file.
-- Three major defects of PLAN-02 are on `main`, found by reading on 2026-12-29 and not yet reproduced by a test
-  (`landings/PLAN-02.md`, Layer 3). PLAN-11 owns them, with the residue in the
-  same two classes (the operator's word of 2026-12-29).
-  - L3-1: a sub-resource with `@BearerAuth` that an inherited locator creates with `new` passes the build and answers
-    without a token (`BearerAuthEnforcement.java:285`).
-  - L3-2: a class with `@BearerAuth` that overrides a method of a generic superclass does not build
-    (`BearerAuthEnforcement.java:190`, `:415`).
-  - L3-3: a setting with a dash given only in a `.env` file stops the start as an unknown property
-    (`ConfigurationGuard.java:156`, `:179`).
-  - The smaller residue of the same two classes is in the "Minors" table of that record and belongs to the same fix.
-  [keep: open_item — the defects are on `main` until PLAN-11 has landed]
+  the file. [decided 2026-12-29: accepted as it is; closes when PLAN-03 lands]
+> ↪ Archived to history.md § "Defects closed by PLAN-11 on 2026-12-29" — L3-1 to L3-3 are fixed by #1098
+
 - Closed: two landing messages carry no token figure; the lane does not observe it
   (`history.md:181-182`).
 
@@ -168,13 +168,19 @@ Rules of the epic, set by the operator on 2026-12-25:
   `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/`, of its deployment module, or `doc/bff/`: ask the operator before it is
   emitted — re-check at every `next`.
   [keep: open_item — the operator has not decided on SC-2, and the watch gates the emission of PLAN-10]
-- Sonar, handed over on 2026-12-27: 49 code smells were open on `main`. Every spec tells its run to fix the ones in the
+- Sonar, handed over on 2026-12-27: 49 code smells were open on `main`. On 2026-12-29 the read shows 103: 89 are
+  `java:S7467` (use `_` for an unused exception), 46 of them in `token-sheriff-validation`, where Java 21 rules `_` out.
+  Why the number doubled is not established. Every spec tells its run to fix the ones in the
   files it changes. After the last plan of a module has landed, read what is left and stage a small plan for it, or
   record why it stays — re-check at every landing.
-- For the operator, not work of a plan (handed over on 2026-12-27): issue #358 is done by #375 and can be closed after
-  one check; issue #182 names the old prefix `sheriff.oauth.*` and is a limit of the IDE, update or close it; the
-  Dependabot pull request #1050 (`eslint-plugin-unicorn`, development only) is open and mergeable, merge or close it.
+- For the operator, not work of a plan (handed over on 2026-12-27): issue #358 is done by #375 and can be closed (checked
+  2026-12-29: no Java file on `main` names the adapter or `HttpServletRequest`); issue #182 names the old prefix `sheriff.oauth.*` and is a limit of the IDE, update or close it; the
+  Dependabot pull request #1050 (`eslint-plugin-unicorn`, development only) is open with all checks green, merge or close it.
 - Dependabot alert 146 (`jjwt-impl` up to 0.13.0, high): no fixed version existed on 2026-12-27. PLAN-03 raises it if
-  one exists when it starts — re-check at every `next`.
+  one exists when it starts — re-check at every `next`. Last read 2026-12-29: 0.13.0 is still the newest release.
+- The runbook (`land-spec`) and `AGENTS.md` say to give the memory limits of the native build in the environment of the
+  call. They do not reach a routed build, so the kernel kills it. The staged specs carry the way that works; the runbook
+  itself is a file of the repository, is being rewritten in #1099, and has copies in other repositories.
+  [keep: open_item — the runbook still gives the command that fails]
 
 <!-- condensed: history.md -->
