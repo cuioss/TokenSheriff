@@ -154,6 +154,10 @@ Rules of the epic, set by the operator on 2026-12-25:
 - 2026-12-29 — `handle-open`, answer of the operator on the memory limits: fix the cause in plan-marshall. Filed as a finding
   in the inbox of its epic `live-blockers`: `maven run` gets the `--env` option the other build tools have. Until then the
   staged specs keep the in-process command.
+- 2026-12-29 — `handle-open`, answer of the operator on SD-7: count both cases (a refused address, a login callback with the
+  wrong `state`) as security events, beside the warnings. No staged plan covers it. Follow-up to stage on the operator's word
+  after PLAN-05 has landed: a public way to hand a counter to the client engine, the event types, the metrics in the client
+  extension, a requirement id and the documents.
 
 ## Open Defects
 

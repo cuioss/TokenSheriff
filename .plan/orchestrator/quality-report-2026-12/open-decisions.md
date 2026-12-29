@@ -10,11 +10,7 @@ epic: quality-report-2026-12
 
 ## After the landings of PLAN-01 and PLAN-02
 
-The rows of both plans were built to their defaults or answered by the operator (`epic.md` § Decisions, 2026-12-29). Open:
-
-| From | Finding | As built | Alternative |
-|------|---------|----------|-------------|
-| PLAN-01 | SD-7 | A blocked address and a forged login are logged at WARN | also count them in `SecurityEventCounter` |
+Nothing is open. The answers are in `epic.md` § Decisions (2026-12-29).
 
 ## PLAN-03 build-benchmark-release
 
