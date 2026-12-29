@@ -20,7 +20,7 @@ Owns the validation extension for Quarkus: what it does at build time and per re
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-02-quarkus-request-handling | staged | Validation extension for Quarkus: build enforcement, configuration and request handling |
+| PLAN-02-quarkus-request-handling | shipped | Validation extension for Quarkus: build enforcement, configuration and request handling (three major defects open, see `epic.md`) |
 | PLAN-07-quarkus-dev-ui-tests-guides | staged | Validation extension for Quarkus: Dev UI, tests, metrics, guides and the test stack |
 
 ## Sequencing and Surface Notes

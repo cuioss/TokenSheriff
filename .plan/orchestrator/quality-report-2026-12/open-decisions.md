@@ -8,41 +8,14 @@ epic: quality-report-2026-12
 > To choose differently, say so before the plan is launched, and the orchestrator changes the spec. An answered row moves to
 > `epic.md` § Decisions.
 
-## PLAN-01 client-login-flow
+## After the landings of PLAN-01 and PLAN-02
 
-| Part | Finding | Default in the spec | Alternative |
-|------|---------|---------------------|-------------|
-| A | CF-1, SB-1 | Compare the access-token `iss` in all three grants | only where an ID token exists |
-| A | CF-1 | A hand-built provider document without an issuer, and a `FlowContext` from the public `create`, stay accepted | refuse (touches about 35 test files) |
-| A | CF-15, SB-3 | A new setting that demands `iss`, on `ClientConfiguration` only | also a key for Quarkus |
-| A | CF-15 | The check of the arrival address stays a documented duty of the application | an API |
-| A | CF-8 | Exact comparison of the issuer; a configuration that works with discovery today through a trailing slash is refused | tolerance on both checks |
-| C | CF-14 | Refuse a login without `openid` (changed behaviour) | document |
-| C | CF-13 | A missing ID token throws `ClientProtocolException` (changed type) | keep the type |
-| C | SD-7 | Correct COMMONS-15 | count security events |
-| C | CF-16 | WARN on a wrong `state` with a bounded rate; the BFF warning stays unchanged | no WARN |
-| D | CF-2 | Two size settings, 32 KiB per string and 128 KiB per body; exposure in Quarkus and the BFF as the spec names | other names or defaults |
-| D | CF-7 | Resend only on `use_dpop_nonce` | keep the wide rule and document it |
-| D | SD-3 | The depth scan stays inside the client | move it to commons |
-| E | CF-9, CF-10 | Check the redirect URI and the secret; a loopback `http` redirect then needs `allowInsecureHttp`, which also relaxes the back channel | narrow the Javadoc |
-| F | CF-11 | Read `DPoP` challenges | state the limit |
-| F | CF-12 | Refuse an empty challenge in the `verify` methods, which changes CLIENT-34 | keep |
+The rows of both plans were built to their defaults or answered by the operator (`epic.md` § Decisions, 2026-12-29). Open:
 
-## PLAN-02 quarkus-request-handling
-
-| Part | Finding | Default in the spec | Alternative |
-|------|---------|---------------------|-------------|
-| B | QK-8 | Drop the proxy and vendor headers and use `remoteAddress()` only | a header-name setting with no default |
-| D | QK-12 | Refuse an unknown key below `sheriff.token.` | WARN (then this plan follows the access-log plan) |
-| E | TQ-19 | Keep relaxed TLS in the integration tests (the recorded TC-9 choice) and correct the texts | validate certificates in all client specs |
-| F | SA-4 | Where the DPoP scheme is judged: in the library (reaches every pipeline consumer, API Sheriff included) or only in the extension — no default, the run asks | — |
-| F | SA-4 | Refuse a bound token sent as `Bearer` at once | keep the present form behind a setting |
-| F | QK-13 | A new optional public-origin setting with a requirement id | — |
-| G | SC-1 | Change the default cookie name to a `__Host-` name, and refuse cross-site requests with no opt-out | keep the name; an opt-out |
-| G | SC-4 | A live session plus a bearer token on BFF paths: refuse | only document |
-| G | SC-5 | `Principal` in a BFF application follows `SecurityIdentity` | name the bearer token |
-| G | QK-16 | `getClaim` returns JSON values | document the limit |
-| H | DV-7 | Render rejections as problem documents | write a limit into COMMONS-11 |
+| From | Finding | As built | Alternative |
+|------|---------|----------|-------------|
+| PLAN-01 | CF-2 (CLIENT-41) | 128 KiB per provider answer, 32 KiB per string; the run chose them and asks for a confirmation | other values |
+| PLAN-01 | SD-7 | A blocked address and a forged login are logged at WARN | also count them in `SecurityEventCounter` |
 
 ## PLAN-03 build-benchmark-release
 
@@ -104,6 +77,8 @@ epic: quality-report-2026-12
 | E | CL-7 | Document that the caller removes ended sessions | give the default store a bound and a maximum age |
 | F | CL-12 | Fix the parsing only | also an optional accessor (new public API) |
 | F | CL-13 | Retry once on the userinfo nonce | document the limit |
+| G | CF-11 | Read `DPoP` challenges (moved from PLAN-01) | state the limit |
+| G | CF-12 | Refuse an empty challenge in the `verify` methods, which changes CLIENT-34 (moved from PLAN-01) | keep |
 
 ## PLAN-06 validation-keys-dpop-jwe
 
@@ -157,6 +132,8 @@ epic: quality-report-2026-12
 | I | SE-2 | Refuse an explicit per-user bound that equals the total, lower a defaulted one and log; totals too small to split stay accepted. Decide together with BF-27 (PLAN-10 (part D)), so both use one rule | lower and log in every case |
 | K | TS-7 | Remove the callback exemption for methods other than `GET` | keep it |
 | K | BF-5 | Keep 401 for an anonymous request with another method, as BFF-5 requires; answer 405 with `Allow` where a route is reached (added 2026-12-27: the report's baseline was wrong for anonymous requests) | answer 405 and `HEAD` to anonymous requests too, which changes `GetOnlyPolicy`, BFF-5, the contract test and the guide |
+| L | SC-4 | A live session plus a bearer token on BFF paths: refuse (moved from PLAN-02) | only document |
+| L | SC-5 | `Principal` in a BFF application follows `SecurityIdentity` (moved from PLAN-02) | name the bearer token |
 
 ## Not in any plan
 

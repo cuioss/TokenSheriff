@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-01",
+  "slug": "client-login-flow",
+  "workstream": "WS-02",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "01-client-login-flow",
+  "pr": "#1095",
+  "landing": "landings/PLAN-01.md",
+  "seq": 1
+}

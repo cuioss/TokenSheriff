@@ -20,7 +20,7 @@ Owns `token-sheriff-client`: the login (authorization request, callback, discove
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-01-client-login-flow | staged | Client login flow: provider binding, refusals, answer limits and step-up |
+| PLAN-01-client-login-flow | shipped | Client login flow: provider binding, refusals, answer limits and step-up (without part F, which is part G of PLAN-05) |
 | PLAN-05-client-token-endpoint-and-store | staged | Client: token endpoint, client keys, ID token checks, token store and userinfo |
 | PLAN-09-client-tests-documents-javadoc | staged | Client: test gaps, refusal tests, texts and Javadoc references |
 

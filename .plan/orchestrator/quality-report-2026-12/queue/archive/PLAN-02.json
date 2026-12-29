@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-02",
+  "slug": "quarkus-request-handling",
+  "workstream": "WS-04",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "02-quarkus-request-handling",
+  "pr": "#1096 (part 1: #1094)",
+  "landing": "landings/PLAN-02.md",
+  "seq": 2
+}
