@@ -116,8 +116,10 @@ the refusal, which is one of the constant texts of the extension, or the text an
 character RFC 6750 §3 does not allow there is replaced by a question mark. `ProblemDocument` therefore escapes every text member as a JSON
 string: the quotation mark and the backslash with a backslash, and every character outside printable
 ASCII as a backslash-`u` escape of four upper-case hexadecimal digits, a surrogate without its partner as
-the escape of U+FFFD. No exception message and no
-part of a token is ever written into a document.
+the escape of U+FFFD. The extension writes no exception message and no part of a token into a
+document. Escaping does not remove what a text says: an application that passes its own reason to
+`BearerTokenResult.invalidRequest` must pass one without a credential, a part of a token or an exception
+message, since its caller reads it.
 *If a future edge needs a `detail` made of request-derived text*, it MUST escape it in the same way
 or switch to a serialized DTO, and never concatenate it unescaped.
 

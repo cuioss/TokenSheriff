@@ -378,7 +378,9 @@ public class BearerTokenProducer {
             LOGGER.debug("Could not resolve method or address of the request for the token cookie (%s)",
                     e.getClass().getSimpleName());
         }
-        if (TokenCookieGuard.isSafeRequest(method, headerMap) || TokenCookieGuard.isFromOwnOrigin(headerMap, address)) {
+        // A method that cannot be read is refused whatever the request says about its origin
+        if (method != null && (TokenCookieGuard.isSafeRequest(method, headerMap)
+                || TokenCookieGuard.isFromOwnOrigin(headerMap, address))) {
             return true;
         }
         LOGGER.warn(TOKEN_COOKIE_CROSS_SITE_REFUSED, method == null ? "unreadable" : ErrorTextSanitizer.sanitize(method));

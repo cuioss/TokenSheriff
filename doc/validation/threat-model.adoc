@@ -300,7 +300,7 @@ _See Requirement xref:requirements.adoc#VALIDATION-8.4[VALIDATION-8.4: Claims Va
 
 |E9
 |Mutable claims as identity
-|Partly mitigated. The `sub` claim is mandatory and validated (configurable opt-out via `claim-sub-optional`). The library cannot keep an application from using another claim as the key of a user: `JsonWebToken.getName()` and `Principal.getName()` of the Quarkus extension return `upn`, then `preferred_username`, then `sub`, as MicroProfile JWT defines, and a user can change `preferred_username` with many identity providers. The documents and the Javadoc say to key stored data by issuer and `sub` and to use `getName()` for display only; nothing enforces it
+|Partly mitigated. The `sub` claim is mandatory and validated (configurable opt-out via `claim-sub-optional`). The library cannot keep an application from using another claim as the key of a user: `JsonWebToken.getName()` and `Principal.getName()` of the Quarkus extension return `upn`, then `preferred_username`, then `sub`, as MicroProfile JWT defines, and a user can change `preferred_username` with many identity providers. The documents and the Javadoc say to key stored data by issuer and `sub`, to refuse a token without `sub` before that key is used (an issuer with `claim-sub-optional` accepts one), and to use `getName()` for display only; nothing enforces it
 |link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenClaimValidatorTest.java[TokenClaimValidatorTest]
 
 |E10

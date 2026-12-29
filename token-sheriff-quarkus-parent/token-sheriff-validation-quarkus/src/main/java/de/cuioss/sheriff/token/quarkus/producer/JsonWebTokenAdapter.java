@@ -41,6 +41,9 @@ import java.util.function.Supplier;
  * {@code sub}. With many identity providers a user can change {@code preferred_username}, and a name
  * given up by one user can be taken by another. Use {@code getName()} for display only, and key stored
  * data by the issuer ({@link #getIssuer()}) together with the subject ({@link #getSubject()}).
+ * {@code getSubject()} is {@code null} for a token without {@code sub}, which an issuer configured with
+ * {@code claim-sub-optional} accepts: refuse such a token before the key is used, or two users of that
+ * issuer share one key.
  *
  * @since 1.0
  */

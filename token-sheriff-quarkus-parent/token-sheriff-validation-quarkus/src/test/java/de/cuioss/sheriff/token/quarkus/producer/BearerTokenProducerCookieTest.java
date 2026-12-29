@@ -216,6 +216,22 @@ class BearerTokenProducerCookieTest {
     }
 
     @Test
+    @DisplayName("VALIDATION-11.6: an unreadable method is refused also when the request says same-origin")
+    void shouldRefuseUnreadableMethodFromOwnOrigin() {
+        request = new HttpRequestResolverMock() {
+            @Override
+            public String resolveRequestMethod() {
+                throw new IllegalStateException("no request");
+            }
+        };
+        request.setRequestURI(ADDRESS).setHeader("Cookie", COOKIE + "=" + TOKEN)
+                .setHeader("Sec-Fetch-Site", "same-origin").setHeader("Origin", "https://app.example.com");
+        producer = producer(Optional.empty());
+
+        assertRefusedWithoutValidation(BearerTokenProducer.CROSS_SITE_COOKIE_MESSAGE);
+    }
+
+    @Test
     @DisplayName("when the address cannot be read, only Sec-Fetch-Site can show the own origin")
     void shouldRefuseOriginWhenAddressIsUnreadable() {
         request = new HttpRequestResolverMock() {

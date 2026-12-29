@@ -93,7 +93,8 @@ public class MyResource {
     public Response getData() {
         // getName() uses MP-JWT UPN fallback chain: upn → preferred_username → sub.
         // For display only: a user can change preferred_username with many identity providers.
-        // Key stored data by issuer and subject (getIssuer() and getSubject()).
+        // Key stored data by issuer and subject (getIssuer() and getSubject()); refuse a token
+        // without a subject first, which an issuer with claim-sub-optional accepts.
         String userName = callerPrincipal.getName();
 
         // Standard JsonWebToken methods
