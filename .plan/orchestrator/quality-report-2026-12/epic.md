@@ -166,6 +166,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   the spec. One caller may hold at most half of the total. An explicit bound above that is refused at start, a defaulted one is
   lowered and logged, a total too small to split stays accepted. A step-up counts twice (stored and in flight), so its bound per
   user is at most a quarter of the total. PLAN-10 deliverables 13 and 27 are rewritten to that.
+- 2026-12-29 — `handle-open`, answer of the operator on the chores: Dependabot pull request #1050 is merged (`0f1c2327`), issues #358
+  and #182 stay open. With this every item of the run is put to the operator.
 
 ## Open Defects
 
@@ -191,9 +193,9 @@ Rules of the epic, set by the operator on 2026-12-25:
   Why the number doubled is not established. Every spec tells its run to fix the ones in the
   files it changes. After the last plan of a module has landed, read what is left and stage a small plan for it, or
   record why it stays — re-check at every landing.
-- For the operator, not work of a plan (handed over on 2026-12-27): issue #358 is done by #375 and can be closed (checked
-  2026-12-29: no Java file on `main` names the adapter or `HttpServletRequest`); issue #182 names the old prefix `sheriff.oauth.*` and is a limit of the IDE, update or close it; the
-  Dependabot pull request #1050 (`eslint-plugin-unicorn`, development only) is open with all checks green, merge or close it.
+- Not work of a plan, decided by the operator on 2026-12-29: issues #358 (done by #375, no Java file on `main` names the
+  adapter or `HttpServletRequest`) and #182 (a limit of the IDE, names the old prefix `sheriff.oauth.*`) stay open on GitHub.
+  Do not ask again.
 - Dependabot alert 146 (`jjwt-impl` up to 0.13.0, high): no fixed version existed on 2026-12-27. PLAN-03 raises it if
   one exists when it starts — re-check at every `next`. Last read 2026-12-29: 0.13.0 is still the newest release.
 - The runbook (`land-spec`) and `AGENTS.md` say to give the memory limits of the native build in the environment of the
