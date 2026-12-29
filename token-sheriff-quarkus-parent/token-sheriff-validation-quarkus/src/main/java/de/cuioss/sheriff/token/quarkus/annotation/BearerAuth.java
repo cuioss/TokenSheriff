@@ -99,20 +99,33 @@ import java.lang.annotation.Target;
  *       repeats the annotation at the method that implements it or at its class;</li>
  *   <li>a superclass of the bean, at class level, unless the bean class repeats it or every method of the bean
  *       carries it;</li>
- *   <li>a method of a superclass that the bean overrides, unless the override or the bean class repeats it;</li>
+ *   <li>a method of a superclass that the bean overrides, unless the override or the bean class repeats it;
+ *       this holds for a generic method as well, such as {@code create(T)} of {@code Crud<T>} that a bean
+ *       extending {@code Crud<User>} overrides with {@code create(User)};</li>
  *   <li>a private method, static or not, and a callback of the life cycle;</li>
+ *   <li>the default method of an interface, when a superclass of the bean declares a private method of the
+ *       same name and parameters: ArC does not intercept the default method there;</li>
  *   <li>a class that is no bean, unless it is {@code @Vetoed}, also when it only implements an interface that
- *       carries the annotation, and an instance a bean method creates with {@code new} and can return;</li>
+ *       carries the annotation, and an instance a method of the bean creates with {@code new} and can return,
+ *       also a method the bean inherits from a superclass or as the default method of an interface;</li>
  *   <li>the bean class itself, when the container cannot intercept one of its methods.</li>
  * </ul>
  * A repeated annotation has to name every scope, role and group of the one it repeats: the interceptor requires
  * what the method that runs and the bean class declare, nothing else, so a repetition that asks for less is
  * refused as well.
  * <p>
+ * The override of a generic method is the one method that runs: a bean that extends {@code Crud<User>} and
+ * declares {@code create(User)} runs no second method {@code create(T)}, and the build does not ask for one.
+ * A method of {@code Object}, such as {@code toString()}, counts as a method of the bean when it or a
+ * declaration of it in a superclass or an interface carries an annotation, as a resource method does.
+ * <p>
  * A JAX-RS sub-resource has to be a bean that its locator takes from the container, by injection or by a lookup.
  * An instance the locator creates with {@code new} is never intercepted, also when its class is a bean. The
- * build sees a bean method that creates an annotated class and can return it. It does not see an instance that
+ * build sees a method that creates an annotated class and can return it, in the bean class and in every
+ * superclass and interface of it whose class file it can read; a method the bean overrides is read only when
+ * a method of the bean or of a supertype calls it as {@code super}. It does not see an instance that
  * is created elsewhere and handed on, as in a constructor, in a field initializer or by a class that is no bean,
+ * it does not see the methods of a supertype whose class file it cannot read, as that of a generated class,
  * and it does not see what a {@code @Vetoed} class is used for.
  *
  * <h2>Accessing Validated Token:</h2>

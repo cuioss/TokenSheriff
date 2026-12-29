@@ -28,9 +28,7 @@ import org.jboss.jandex.ClassInfo;
 import org.jboss.jandex.DotName;
 import org.jboss.jandex.IndexView;
 import org.jboss.jandex.MethodInfo;
-import org.jboss.jandex.Type;
 
-import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeElement;
 import java.lang.classfile.Instruction;
 import java.lang.classfile.MethodModel;
@@ -69,13 +67,22 @@ import java.util.stream.Collectors;
  *   <li>a base method, for a bean that overrides it;</li>
  *   <li>a private method, where {@code quarkus.arc.fail-on-intercepted-private-method=false} lets the build
  *       pass, and a callback of the life cycle;</li>
- *   <li>a class that is no bean, and an instance a bean method creates with {@code new} and can return, as
- *       the locator of a JAX-RS sub-resource does.</li>
+ *   <li>a class that is no bean, and an instance a method creates with {@code new} and can return, as the
+ *       locator of a JAX-RS sub-resource does: a method of the bean class, or one the bean inherits from a
+ *       superclass or as the default method of an interface.</li>
  * </ul>
  * Enforced, and left alone, are the method of the bean class itself, a method the bean inherits without
  * overriding it, the default method of an interface, a static method, and each of the placements above when
  * the bean repeats the annotation with at least the same requirements, at the method that runs or at its
  * class.
+ * <p>
+ * Which method of a bean runs is decided by one rule, {@link BeanMethodSignatures}: two methods that have the
+ * same name and parameter types in the bean, with its type arguments in place of the type variables of a
+ * generic supertype, are one method, and the one nearer to the bean runs. So {@code create(User)} of a bean
+ * that extends {@code Crud<User>} is the method that runs for {@code create(T)}, and the generic declaration
+ * is no second method. The bridge method the compiler adds for it is left out, here as in ArC: it calls the
+ * override and carries a copy of its annotations. A private method is nobody's override and never the
+ * method that runs for another one.
  * <p>
  * What is intercepted is not derived here. It is read from the beans ArC registered, after it has resolved
  * their interceptors.
@@ -103,11 +110,11 @@ public final class BearerAuthEnforcement {
 
     /**
      * Methods of {@code Object} a class may override. One without any annotation is no operation a caller
-     * reaches; one that carries an annotation, as a resource method does, is checked like every other.
+     * reaches. One that carries an annotation, at the method that runs or at a declaration of that method in
+     * a superclass or an interface, as a resource method does, is checked like every other.
      */
     private static final Set<String> OBJECT_METHODS = Set.of("toString()", "hashCode()", "equals(java.lang.Object)",
             "clone()", "finalize()");
-
 
     private static final String BEARER_AUTH_ON = "@BearerAuth on ";
 
@@ -127,11 +134,17 @@ public final class BearerAuthEnforcement {
 
     private final Set<String> violations = new TreeSet<>();
 
+    private final BeanMethodSignatures signatures;
+
+    /** For each bean class: the methods a class-level binding applies to, by their signature in the bean. */
+    private final Map<DotName, Map<String, MethodInfo>> businessMethodsByBeanClass = new HashMap<>();
+
     private BearerAuthEnforcement(IndexView index, Map<DotName, Set<String>> interceptedByBeanClass,
             Set<DotName> beanClasses) {
         this.index = index;
         this.interceptedByBeanClass = interceptedByBeanClass;
         this.beanClasses = beanClasses;
+        this.signatures = new BeanMethodSignatures(index);
     }
 
     /**
@@ -145,14 +158,17 @@ public final class BearerAuthEnforcement {
      */
     public static List<String> findUnenforced(IndexView index, Collection<BeanInfo> beans,
             Collection<BeanInfo> removed, Function<DotName, byte[]> classBytes) {
+        BeanMethodSignatures signatures = new BeanMethodSignatures(index);
         Map<DotName, Set<String>> intercepted = new HashMap<>();
         Set<DotName> beanClasses = new HashSet<>();
         for (BeanInfo bean : beans) {
             beanClasses.add(bean.getBeanClass());
-            Set<String> signatures = intercepted.computeIfAbsent(bean.getBeanClass(), _ -> new HashSet<>());
+            ClassInfo beanClass = index.getClassByName(bean.getBeanClass());
+            Set<String> ofBean = intercepted.computeIfAbsent(bean.getBeanClass(), _ -> new HashSet<>());
             bean.getInterceptedMethodsBindings().forEach((method, bindings) -> {
                 if (bindings.stream().anyMatch(binding -> BEARER_AUTH.equals(binding.name()))) {
-                    signatures.add(signature(method));
+                    ofBean.add(beanClass == null ? BeanMethodSignatures.declared(method)
+                            : signatures.of(beanClass, method));
                 }
             });
         }
@@ -164,8 +180,9 @@ public final class BearerAuthEnforcement {
      * Lists the annotations that are not enforced, from what ArC intercepts.
      *
      * @param index                  the index the annotations are read from
-     * @param interceptedByBeanClass for each bean class ArC keeps, the signatures ({@link #signature}) of the
-     *                               methods it runs a {@code @BearerAuth} interceptor for
+     * @param interceptedByBeanClass for each bean class ArC keeps, the signatures
+     *                               ({@link BeanMethodSignatures#of}) of the methods it runs a
+     *                               {@code @BearerAuth} interceptor for
      * @param beanClasses            the classes of all class-based beans
      * @param classBytes             gives the class file of a class, empty where there is none to read
      * @return one message per annotation and bean, sorted and each once
@@ -176,20 +193,17 @@ public final class BearerAuthEnforcement {
         for (AnnotationInstance bearerAuth : index.getAnnotations(BEARER_AUTH)) {
             AnnotationTarget target = bearerAuth.target();
             if (target.kind() == AnnotationTarget.Kind.METHOD) {
-                check.checkMethodLevel(bearerAuth, target.asMethod());
+                // A bridge method carries a copy of the annotation of the override it calls, which is checked itself
+                if (!target.asMethod().isSynthetic()) {
+                    check.checkMethodLevel(bearerAuth, target.asMethod());
+                }
             } else if (target.kind() == AnnotationTarget.Kind.CLASS
                     && target.asClass().declaredAnnotation(INTERCEPTOR) == null) {
                 check.checkClassLevel(bearerAuth, target.asClass());
             }
         }
-        check.refuseInstancesCreatedByBeans(classBytes);
+        check.refuseInstancesCreatedByBeans(new BeanClassFiles(classBytes));
         return new ArrayList<>(check.violations);
-    }
-
-    /** The name and the erased parameter types: what an override shares with the method it overrides. */
-    static String signature(MethodInfo method) {
-        return method.name() + method.parameterTypes().stream().map(Type::name).map(DotName::toString)
-                .collect(Collectors.joining(",", "(", ")"));
     }
 
     private void checkMethodLevel(AnnotationInstance bearerAuth, MethodInfo method) {
@@ -225,7 +239,7 @@ public final class BearerAuthEnforcement {
         refuseClassesThatAreNoBean(annotated, place);
         for (ClassInfo beanClass : keptBeanClasses(annotated)) {
             boolean annotatedItself = beanClass.name().equals(annotated.name());
-            for (MethodInfo run : businessMethods(beanClass)) {
+            for (MethodInfo run : businessMethods(beanClass).values()) {
                 if (!isIntercepted(beanClass, run)) {
                     violations.add(BEARER_AUTH_ON + place + " is not enforced in bean class " + beanClass.name()
                             + (annotatedItself ? ": the container does not intercept the method " + run.name()
@@ -270,33 +284,35 @@ public final class BearerAuthEnforcement {
     }
 
     /**
-     * A bean method that creates an annotated class with {@code new} and can return it, as the locator of a
+     * A method that creates an annotated class with {@code new} and can return it, as the locator of a
      * JAX-RS sub-resource and a producer method do: the container did not create that instance, so no
      * interceptor runs for it, also when the class is a bean. RESTEasy can register a class with
      * resource methods as a bean on its own, so the missing bean alone does not always show this case.
      * <p>
-     * Read are the class files of the bean classes. Not seen is an instance that is created elsewhere and
-     * handed on: in a constructor, in a field initializer, or by a class that is no bean.
+     * Read are the methods a bean can run ({@link BeanClassFiles}): those of its class, and those it
+     * inherits from a superclass or an interface and does not override, or overrides and calls. Not seen is
+     * an instance that is created elsewhere and handed on: in a constructor, in a field initializer, by a
+     * class that is no bean, or by a supertype whose class file cannot be read.
      */
-    private void refuseInstancesCreatedByBeans(Function<DotName, byte[]> classBytes) {
+    private void refuseInstancesCreatedByBeans(BeanClassFiles classFiles) {
         if (annotatedClasses.isEmpty()) {
             return;
         }
         for (DotName beanClass : new TreeSet<>(beanClasses)) {
-            byte[] bytes = classBytes.apply(beanClass);
-            if (bytes.length > 0) {
-                ClassFile.of().parse(bytes).methods().forEach(method -> refuseCreatedInstances(beanClass, method));
-            }
+            classFiles.methodsRunBy(beanClass).forEach(run -> refuseCreatedInstances(beanClass, run));
         }
     }
 
-    private void refuseCreatedInstances(DotName beanClass, MethodModel method) {
+    private void refuseCreatedInstances(DotName beanClass, BeanClassFiles.RunMethod run) {
+        MethodModel method = run.method();
         ClassDesc returned = method.methodTypeSymbol().returnType();
         if (!returned.isClassOrInterface() || method.code().isEmpty()) {
             return;
         }
         DotName returnType = DotName.createSimple(returned.descriptorString()
                 .substring(1, returned.descriptorString().length() - 1).replace('/', '.'));
+        String creator = run.declaringClass() + "#" + method.methodName().stringValue()
+                + (run.declaringClass().equals(beanClass) ? "" : ", which bean class " + beanClass + " inherits,");
         List<CodeElement> code = method.code().get().elementList();
         for (int position = 0; position < code.size(); position++) {
             if (code.get(position) instanceof InvokeInstruction invoke && invoke.opcode() == Opcode.INVOKESPECIAL
@@ -305,10 +321,9 @@ public final class BearerAuthEnforcement {
                 String place = annotatedClasses.get(created);
                 if (place != null && isSupertype(returnType, created)) {
                     violations.add(BEARER_AUTH_ON + place + " is not enforced for the instance of " + created
-                            + " that method " + beanClass + "#" + method.methodName().stringValue()
-                            + " creates with new: no interceptor runs for an instance the container did not"
-                            + " create. Make the class a bean and take the instance from the container."
-                            + NEVER_NEW);
+                            + " that method " + creator + " creates with new: no interceptor runs for an"
+                            + " instance the container did not create. Make the class a bean and take the"
+                            + " instance from the container." + NEVER_NEW);
                 }
             }
         }
@@ -367,10 +382,11 @@ public final class BearerAuthEnforcement {
     }
 
     private boolean isIntercepted(ClassInfo beanClass, MethodInfo method) {
-        return interceptedByBeanClass.getOrDefault(beanClass.name(), Set.of()).contains(signature(method));
+        return interceptedByBeanClass.getOrDefault(beanClass.name(), Set.of())
+                .contains(signatures.of(beanClass, method));
     }
 
-    private static String whyNotIntercepted(MethodInfo method, ClassInfo beanClass) {
+    private String whyNotIntercepted(MethodInfo method, ClassInfo beanClass) {
         if (Modifier.isPrivate(method.flags())) {
             return "ArC intercepts no private method.";
         }
@@ -380,26 +396,38 @@ public final class BearerAuthEnforcement {
         if (method.declaringClass().isInterface() && Modifier.isAbstract(method.flags())) {
             return "the annotation of an abstract interface method does not reach the method that implements it.";
         }
+        Optional<MethodInfo> hiding = privateMethodOfSuperclass(beanClass, method);
+        if (hiding.isPresent()) {
+            return "the private method " + hiding.get().name() + " of " + hiding.get().declaringClass().name()
+                    + " has the same name and parameters, and ArC then does not intercept the method the bean"
+                    + " inherits. Rename the private method.";
+        }
         return beanClass.name() + ", or a class between the two, overrides the method without the annotation.";
     }
 
     /**
+     * A private method of that signature in the bean class or a superclass, where the method itself is
+     * declared elsewhere: it overrides nothing, and the bean still runs the method it inherits.
+     */
+    private Optional<MethodInfo> privateMethodOfSuperclass(ClassInfo beanClass, MethodInfo method) {
+        String wanted = signatures.of(beanClass, method);
+        for (ClassInfo current = beanClass; current != null; current = superclass(current)) {
+            for (MethodInfo declared : current.methods()) {
+                if (Modifier.isPrivate(declared.flags()) && !declared.equals(method)
+                        && wanted.equals(signatures.of(beanClass, declared))) {
+                    return Optional.of(declared);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
      * The method of that signature the bean runs: the first one its class or a superclass declares, else
-     * the default method of the nearest interface.
+     * the default method of the nearest interface. A private method is none of them.
      */
     private Optional<MethodInfo> runMethod(ClassInfo beanClass, MethodInfo method) {
-        ClassInfo current = beanClass;
-        while (current != null) {
-            MethodInfo declared = current.method(method.name(), method.parameterTypes());
-            if (declared != null) {
-                return Optional.of(declared);
-            }
-            current = superclass(current);
-        }
-        // No class declares it: the bean runs a default method of an interface, the nearest one first
-        String wanted = signature(method);
-        return businessMethods(beanClass).stream().filter(candidate -> signature(candidate).equals(wanted))
-                .findFirst();
+        return Optional.ofNullable(businessMethods(beanClass).get(signatures.of(beanClass, method)));
     }
 
     private ClassInfo superclass(ClassInfo current) {
@@ -408,29 +436,53 @@ public final class BearerAuthEnforcement {
     }
 
     /**
-     * The methods of the bean a class-level binding applies to: those its class and its superclasses declare,
-     * then the default methods of their interfaces that no class overrides, of each signature the most specific one. A supertype that is in no index
-     * is not read.
+     * The methods of the bean a class-level binding applies to, by their signature in the bean
+     * ({@link BeanMethodSignatures}): those its class and its superclasses declare, then the default methods
+     * of their interfaces that no class overrides, of each signature the most specific one. A supertype that
+     * is in no index is not read.
      */
-    private List<MethodInfo> businessMethods(ClassInfo beanClass) {
+    private Map<String, MethodInfo> businessMethods(ClassInfo beanClass) {
+        return businessMethodsByBeanClass.computeIfAbsent(beanClass.name(), _ -> collectBusinessMethods(beanClass));
+    }
+
+    private Map<String, MethodInfo> collectBusinessMethods(ClassInfo beanClass) {
         Map<String, MethodInfo> methods = new LinkedHashMap<>();
+        Set<String> annotated = new HashSet<>();
         Deque<DotName> interfaces = new ArrayDeque<>();
         for (ClassInfo current = beanClass; current != null; current = superclass(current)) {
-            current.methods().stream().filter(BearerAuthEnforcement::isBusinessMethod)
-                    .forEach(method -> methods.putIfAbsent(signature(method), method));
+            for (MethodInfo method : current.methods()) {
+                if (isBusinessMethod(method)) {
+                    methods.putIfAbsent(noted(beanClass, method, annotated), method);
+                }
+            }
             interfaces.addAll(current.interfaceNames());
         }
         Set<DotName> visited = new HashSet<>();
         while (!interfaces.isEmpty()) {
             ClassInfo current = index.getClassByName(interfaces.poll());
             if (current != null && visited.add(current.name())) {
-                current.methods().stream()
-                        .filter(method -> isBusinessMethod(method) && !Modifier.isAbstract(method.flags()))
-                        .forEach(method -> methods.merge(signature(method), method, this::moreSpecific));
+                for (MethodInfo method : current.methods()) {
+                    if (isBusinessMethod(method)) {
+                        String signature = noted(beanClass, method, annotated);
+                        if (!Modifier.isAbstract(method.flags())) {
+                            methods.merge(signature, method, this::moreSpecific);
+                        }
+                    }
+                }
                 interfaces.addAll(current.interfaceNames());
             }
         }
-        return new ArrayList<>(methods.values());
+        methods.keySet().removeIf(signature -> OBJECT_METHODS.contains(signature) && !annotated.contains(signature));
+        return methods;
+    }
+
+    /** The signature of the method in the bean, noted when a declaration of it carries an annotation. */
+    private String noted(ClassInfo beanClass, MethodInfo method, Set<String> annotated) {
+        String signature = signatures.of(beanClass, method);
+        if (!method.annotations().isEmpty()) {
+            annotated.add(signature);
+        }
+        return signature;
     }
 
     /**
@@ -445,10 +497,13 @@ public final class BearerAuthEnforcement {
         return candidateOverrides ? candidate : known;
     }
 
+    /**
+     * A method an instance of the bean dispatches to. Whether a method of {@code Object} is one is decided
+     * for the whole bean, in {@link #collectBusinessMethods}.
+     */
     private static boolean isBusinessMethod(MethodInfo method) {
         return !method.isConstructor() && !method.isStaticInitializer() && !method.isSynthetic()
                 && !Modifier.isStatic(method.flags()) && !Modifier.isPrivate(method.flags())
-                && !(OBJECT_METHODS.contains(signature(method)) && method.annotations().isEmpty())
                 && LIFECYCLE_CALLBACKS.stream().noneMatch(method::hasDeclaredAnnotation);
     }
 

@@ -16,9 +16,9 @@
 package de.cuioss.sheriff.token.quarkus.deployment;
 
 import de.cuioss.sheriff.token.quarkus.annotation.BearerAuth;
+import de.cuioss.sheriff.token.quarkus.deployment.BearerAuthRefusals.Expected;
 import io.quarkus.test.QuarkusExtensionTest;
 import jakarta.annotation.PostConstruct;
-import jakarta.enterprise.inject.spi.DeploymentException;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import org.junit.jupiter.api.DisplayName;
@@ -26,13 +26,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Deque;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,8 +42,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("quarkus-boot")
 @DisplayName("An application with a @BearerAuth annotation that is not enforced fails augmentation")
 class BearerAuthUnenforcedPlacementRefusalBootTest {
-
-    private static final String PREFIX = "@BearerAuth on ";
 
     private static final String NOT_ENFORCED = " is not enforced in bean class ";
 
@@ -108,49 +101,17 @@ class BearerAuthUnenforcedPlacementRefusalBootTest {
             .overrideConfigKey("quarkus.arc.fail-on-intercepted-private-method", "false")
             .assertException(BearerAuthUnenforcedPlacementRefusalBootTest::assertRefusals);
 
-    private record Expected(String start, String part) {
-
-        boolean matches(String message) {
-            return message.startsWith(PREFIX + start) && message.contains(part);
-        }
-    }
-
     private static String name(Class<?> type) {
         return type.getName();
     }
 
     private static void assertRefusals(Throwable thrown) {
-        List<String> refusals = new ArrayList<>(refusals(thrown));
+        List<String> refusals = new ArrayList<>(BearerAuthRefusals.refusals(thrown));
         refusals.removeIf(SUB_RESOURCE_IS_NO_BEAN::matches);
         assertAll("refusals: " + refusals + " of " + thrown,
                 () -> assertAll(EXPECTED.stream().map(expected -> () -> assertEquals(1,
                         refusals.stream().filter(expected::matches).count(), "one refusal must be " + expected))),
                 () -> assertEquals(EXPECTED.size(), refusals.size(), "nothing else may be refused"));
-    }
-
-    /** Collects the refusals from the cause chain and the suppressed exceptions Quarkus attaches. */
-    private static List<String> refusals(Throwable thrown) {
-        List<String> refusals = new ArrayList<>();
-        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        Deque<Throwable> pending = new ArrayDeque<>();
-        pending.push(thrown);
-        while (!pending.isEmpty()) {
-            Throwable current = pending.pop();
-            if (!seen.add(current)) {
-                continue;
-            }
-            if (current instanceof DeploymentException && current.getMessage() != null
-                    && current.getMessage().startsWith(PREFIX)) {
-                refusals.add(current.getMessage());
-            }
-            if (current.getCause() != null) {
-                pending.push(current.getCause());
-            }
-            for (Throwable suppressed : current.getSuppressed()) {
-                pending.push(suppressed);
-            }
-        }
-        return refusals;
     }
 
     @Test

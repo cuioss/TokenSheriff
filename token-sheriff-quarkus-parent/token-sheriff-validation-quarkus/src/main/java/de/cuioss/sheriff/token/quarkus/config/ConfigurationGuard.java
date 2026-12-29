@@ -15,8 +15,10 @@
  */
 package de.cuioss.sheriff.token.quarkus.config;
 
+import io.smallrye.config.EnvConfigSource;
 import lombok.experimental.UtilityClass;
 import org.eclipse.microprofile.config.Config;
+import org.eclipse.microprofile.config.spi.ConfigSource;
 
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -43,9 +45,16 @@ import java.util.*;
  * <p>
  * A key given as an environment variable ({@code SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS}) can reach the list of
  * property names with a dot in place of every dash ({@code sheriff.token.retry.max.attempts}). Such a name
- * is accepted when the environment holds a variable of that spelling and the name, read that way, is a
- * known key. A variable below {@code SHERIFF_TOKEN_} that names no key is refused like any other unknown
- * key.
+ * is accepted when a variable of that spelling exists and the name, read that way, is a known key. The
+ * variables are those of the process and those of every configuration source that spells its names like
+ * the environment ({@link EnvConfigSource}): SmallRye reads a {@code .env} file with such a source. A
+ * variable of a profile ({@code _PROD_SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS}) is listed without the profile
+ * while that profile is active, and is accepted in the same way. A variable below {@code SHERIFF_TOKEN_}
+ * that names no key is refused like any other unknown key, wherever it is set.
+ * </p>
+ * <p>
+ * A source that keeps the names of its entries as they are, as the one for a directory of secret files
+ * does, lists no dotted name: nothing of it is refused wrongly, and nothing of it is checked.
  * </p>
  *
  * @since 1.0
@@ -153,19 +162,32 @@ public final class ConfigurationGuard {
      *                               a boolean that is neither {@code true} nor {@code false}
      */
     public static void check(Config config) {
-        check(config, System.getenv().keySet());
+        Set<String> variables = new TreeSet<>(System.getenv().keySet());
+        for (ConfigSource source : config.getConfigSources()) {
+            if (source instanceof EnvConfigSource) {
+                variables.addAll(source.getPropertyNames());
+            }
+        }
+        check(config, variables);
     }
 
     /**
      * {@link #check(Config)} with the names of the environment variables given.
      *
      * @param config               the configuration of the application
-     * @param environmentVariables the names of the variables of the environment
+     * @param environmentVariables the names of the variables of the environment, and of every other source
+     *                             that spells its names like the environment
      */
     static void check(Config config, Set<String> environmentVariables) {
         Set<String> environmentSpellings = new TreeSet<>();
         for (String variable : environmentVariables) {
-            environmentSpellings.add(canonical(variable));
+            String spelling = canonical(variable);
+            environmentSpellings.add(spelling);
+            // A variable of a profile, _PROD_SHERIFF_TOKEN_..., is listed without the profile while it is active
+            int profiled = spelling.startsWith(".") ? spelling.indexOf("." + NAMESPACE) : -1;
+            if (profiled >= 0) {
+                environmentSpellings.add(spelling.substring(profiled + 1));
+            }
         }
         Set<String> quoted = new TreeSet<>();
         Set<String> unknown = new TreeSet<>();
@@ -202,7 +224,7 @@ public final class ConfigurationGuard {
 
     /**
      * Checks a value of {@link JwtPropertyKeys.DPOP#PUBLIC_ORIGIN}: {@code http} or {@code https}, a host,
-     * an optional port, and nothing else. Surrounding blanks and one trailing slash are dropped.
+     * an optional port from 1 to 65535, and nothing else. Surrounding blanks and one trailing slash are dropped.
      *
      * @param configured the value of the property
      * @return the origin without a trailing slash, or empty for a blank value
@@ -232,7 +254,8 @@ public final class ConfigurationGuard {
         }
         boolean web = "https".equalsIgnoreCase(parsed.getScheme()) || "http".equalsIgnoreCase(parsed.getScheme());
         boolean pathless = parsed.getRawPath() == null || parsed.getRawPath().isEmpty();
-        boolean portInRange = parsed.getPort() <= 65_535;
+        // -1 stands for no port; port 0 is one no request arrives at, so no proof could match it
+        boolean portInRange = parsed.getPort() == -1 || parsed.getPort() >= 1 && parsed.getPort() <= 65_535;
         return web && parsed.getHost() != null && portInRange && parsed.getRawUserInfo() == null && pathless
                 && parsed.getRawQuery() == null && parsed.getRawFragment() == null;
     }

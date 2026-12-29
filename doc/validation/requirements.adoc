@@ -747,9 +747,12 @@ Key requirements:
 * The build fails for an annotation on the abstract method of an interface, on a superclass of the bean at class level and on a superclass method the bean overrides, unless the bean repeats the annotation at the method that runs or at its class
 * The build fails for an annotation on a private method and on a callback of the life cycle. No repetition helps there: the annotation belongs on a method the container intercepts
 * A repeated annotation that names fewer scopes, roles or groups than the one it repeats fails the build as well
-* The build fails for an annotated class that is no bean, and for a bean method that creates an annotated class with `new` and can return it, as the locator of a JAX-RS sub-resource does. A sub-resource has to be a bean that the locator takes from the container
-* Each error names the annotated element, the bean and the fix
-* Two limits are accepted: an instance that is created elsewhere and handed on is not seen, and a `@Vetoed` class is not refused for being no bean
+* Which method of a bean runs is decided with the type arguments of the bean: `create(User)` of a bean that extends `Crud<User>` is the method that runs for `create(T)`, and the generic declaration is no second method the bean would have to protect. An override that asks for less than the generic declaration fails the build like any other
+* A method of `Object`, such as `toString()`, counts as a method of the bean when it or a declaration of it in a superclass or an interface carries an annotation, as a resource method does
+* The build fails for the default method of an interface when a superclass of the bean declares a private method of the same name and parameters: ArC does not intercept the default method there
+* The build fails for an annotated class that is no bean, and for a method that creates an annotated class with `new` and can return it, as the locator of a JAX-RS sub-resource does: a method of the bean class, and a method the bean inherits from a superclass or as the default method of an interface. An inherited method the bean overrides counts only when a method of the bean or of a supertype calls it as `super`. A sub-resource has to be a bean that the locator takes from the container
+* Each error names the annotated element, the bean and the fix; for an inherited method that creates an instance, the bean and the class that declares the method
+* Three limits are accepted: an instance that is created elsewhere and handed on is not seen; the methods of a supertype whose class file the build cannot read, as that of a generated class, are not read; and a `@Vetoed` class is not refused for being no bean
 
 _See specification: xref:../adr/0024-The_bearer-token_interceptor_reads_its_class-level_binding_from_the_bean_class_not_the_ArC_subclass.adoc[ADR-0024] (amendment: an annotation that is not enforced fails the build)_
 
@@ -769,6 +772,7 @@ The Quarkus extension shall stop the start of the application for a configuratio
 
 The error names the properties.
 A valid key that is given as an environment variable is not refused; a variable below `SHERIFF_TOKEN_` that names no key is.
+The same holds for a variable in a `.env` file, which is read like the environment, and for a variable of the active profile (`_PROD_SHERIFF_TOKEN_...`).
 
 [#VALIDATION-11.5]
 ==== VALIDATION-11.5: The `htu` of a DPoP Proof Can Be Compared with a Configured Origin
@@ -777,7 +781,7 @@ The Quarkus extension shall offer the optional property `sheriff.token.dpop.publ
 
 * When it is set, the `htu` claim of a DPoP proof is compared with this origin followed by the path of the request. The host name the client sends plays no part, so a proof made for another server is refused
 * When it is not set, the `htu` claim is compared with the address the server derives from the request, whose host the client chooses
-* A value that is no origin (another scheme than `http` or `https`, no host, user information, a path, a query or a fragment) stops the start of the application
+* A value that is no origin (another scheme than `http` or `https`, no host, a port outside 1 to 65535, user information, a path, a query or a fragment) stops the start of the application
 * A request whose address cannot be read is refused when a proof is present
 
 [#VALIDATION-11.6]
