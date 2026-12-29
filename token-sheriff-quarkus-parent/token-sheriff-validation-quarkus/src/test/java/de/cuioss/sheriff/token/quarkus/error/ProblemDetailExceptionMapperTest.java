@@ -46,6 +46,27 @@ class ProblemDetailExceptionMapperTest {
     }
 
     @Test
+    @DisplayName("RFC 6750 §3: the 401 carries the invalid_token challenge and is not stored")
+    void sendsChallengeAndCacheHeadersWithThe401() {
+        var response = mapper.toResponse(new TokenValidationException(EventType.TOKEN_EXPIRED, "expired"));
+
+        assertEquals(401, response.getStatus());
+        assertEquals("Bearer realm=\"protected-resource\", error=\"invalid_token\","
+                + " error_description=\"The access token is invalid\"", response.getHeaderString("WWW-Authenticate"));
+        assertEquals("no-store, no-cache, must-revalidate", response.getHeaderString("Cache-Control"));
+        assertEquals("no-cache", response.getHeaderString("Pragma"));
+    }
+
+    @Test
+    @DisplayName("a 502 or a 500 carries no challenge: the caller's token is not the cause")
+    void sendsNoChallengeWithOtherStatuses() {
+        var response = mapper.toResponse(new TransportException("boom"));
+
+        assertNull(response.getHeaderString("WWW-Authenticate"));
+        assertEquals("no-store, no-cache, must-revalidate", response.getHeaderString("Cache-Control"));
+    }
+
+    @Test
     @DisplayName("Transport failure maps to 502 problem+json")
     void mapsTransportFailure() {
         var response = mapper.toResponse(new TransportException("connect timeout to https://internal.host"));

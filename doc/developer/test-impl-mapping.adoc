@@ -596,7 +596,9 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 `BearerTokenProducerRequirementsTest`, `BearerTokenProducerSchemeRuleTest`,
 `BearerTokenProducerTest`, `BearerTokenProducerOncePerRequestTest` (one validation per request),
 `BearerTokenProducerDpopTest` (the `DPoP` scheme and the public origin, `VALIDATION-11.5`),
+`BearerTokenProducerCookieTest` and `TokenCookieGuardTest` (a token from a cookie, `VALIDATION-11.6`),
 `BearerTokenResponseFactoryTest`,
+`BearerTokenResponseFactoryProblemDocumentTest` (the rejections as problem documents, `COMMONS-11`),
 `BearerTokenResponseFactoryUnrepresentableScopesTest`, `BearerTokenResultTest`,
 `EmptyJsonWebTokenTest`, `JsonWebTokenAdapterTest`, `NativeTokenValidatorProducerIT`,
 `QuarkusTokenValidatorProducerTest`, `TokenValidatorProducerUnitTest`,
@@ -640,6 +642,8 @@ but an inherited default method; `BFF-12`),
 `VALIDATION-11.3`), `UnknownPropertyStartupTest`, `QuotedIssuerNameStartupTest`, `MistypedBooleanStartupTest`
 and `InvalidPublicOriginStartupTest` (a configuration that stops the start, `VALIDATION-11.4`,
 `VALIDATION-11.5`),
+`BearerAuthRejectionWithoutJsonProviderBootTest` (status, challenge and problem document of a rejection in an
+application without a JSON provider, `COMMONS-11`),
 `BearerScopeValidationBootTest`, `BearerScopeValidationBuildStepTest`,
 `BearerScopeValidationCombinedIndexBuildStepTest`,
 `BearerScopeValidationDefaultMethodBuildStepTest`,

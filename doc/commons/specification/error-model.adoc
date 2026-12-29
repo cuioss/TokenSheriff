@@ -48,26 +48,75 @@ A small, stable hierarchy that library code throws and edges map:
 
 == RFC 9457 mapping at the edge
 
-Each edge maps the typed exception to a problem document:
+Each edge maps the typed exception to a problem document. The `validation-quarkus` edge answers in two places:
+the exception mapper renders an exception a resource method lets through, and the bearer-token rejection
+(`@BearerAuth`, `BearerTokenResult.createErrorResponse()`) renders a request that is refused before the method
+runs. Both send the same document for the same case. The `type` is
+`https://cuioss.github.io/TokenSheriff/problems/` followed by the name in the table.
 
-[cols="1,1,2", options="header"]
+[cols="3,1,2,2", options="header"]
 |===
-| Category | HTTP status | `type` / `title`
+| Case | HTTP status | `type` / `title` | Rendered by
 
-| Transport (SSRF blocked, TLS rejected, unreachable, timeout) | 502 / 503 as appropriate | Stable `type` URI + generic title
-| Structure / signature / semantic (token rejection) | 401 | Stable `type` URI + generic title
-| Bad request (malformed input) | 400 | Stable `type` URI + generic title
+| Transport (SSRF blocked, TLS rejected, unreachable, timeout): `TransportException`
+| 502
+| `idp-communication` / Upstream identity provider error
+| Exception mapper
+
+| Structure / signature / semantic (token rejection): `TokenValidationException`
+| 401
+| `token-invalid` / Token validation failed
+| Exception mapper, bearer-token rejection
+
+| No token in the request
+| 401
+| `token-missing` / Bearer token required
+| Bearer-token rejection
+
+| A required scope is missing
+| 401
+| `insufficient-rights` / Insufficient rights
+| Bearer-token rejection
+
+| A required role or group is missing
+| 403
+| `insufficient-rights` / Insufficient rights
+| Bearer-token rejection
+
+| Bad request (malformed credentials; in cookie mode a doubled token cookie or a state-changing request not shown to come from the application's own origin)
+| 400
+| `invalid-request` / Malformed request
+| Bearer-token rejection
+
+| Any other `TokenSheriffException`, and a requirement of the application that cannot be written into a challenge
+| 500
+| `internal-error` / Request could not be processed
+| Exception mapper, bearer-token rejection
 |===
+
+A transport failure is always answered with 502: the edge does not tell a gateway that is down for a while from
+one that answered wrongly, so it sends no 503. A missing scope is a 401 and a missing role or group a 403, as the
+challenge of each says (`insufficient_scope`, `insufficient_privileges`); both have the type `insufficient-rights`
+and differ in `status` and `detail`. Neither names the missing right in the body.
+
+Every 401 carries a `WWW-Authenticate` challenge (RFC 6750 §3), from the exception mapper as from the bearer-token
+rejection, and every answer of the two carries `Cache-Control: no-store, no-cache, must-revalidate` and
+`Pragma: no-cache`.
 
 A problem document carries `type`, `title`, `status`, and a *safe* `detail`. It MUST NOT
 carry stack traces, internal identifiers, upstream URLs, or credential material
 (xref:../requirements.adoc#COMMONS-13[COMMONS-13], mitigating xref:../threat-model.adoc#T-LEAK[T-LEAK]).
 
-Because every rendered member is a fixed, per-category constant (no request or exception
-data is interpolated), the `validation-quarkus` edge builds the document from constant
-strings — guaranteeing the exact `application/problem+json` bytes with no escaping surface.
-*If a future edge needs a dynamic `detail`* (interpolating request-derived text), it MUST
-switch to a serialized DTO with proper JSON escaping rather than string concatenation.
+The `validation-quarkus` edge writes the document as a finished string (`ProblemDocument`), so an
+application needs no JSON provider for JAX-RS to send it. `type`, `title` and `status` are constants
+per case, and so is `detail` in every case but one: the `detail` of `invalid-request` is the reason of
+the refusal, which is one of the constant texts of the extension, or the text an application gives to
+`BearerTokenResult.invalidRequest`. `ProblemDocument` therefore escapes every text member as a JSON
+string: the quotation mark and the backslash with a backslash, and every character outside printable
+ASCII as a backslash-`u` escape of four upper-case hexadecimal digits. No exception message and no
+part of a token is ever written into a document.
+*If a future edge needs a `detail` made of request-derived text*, it MUST escape it in the same way
+or switch to a serialized DTO, and never concatenate it unescaped.
 
 .Example problem document
 [source,json]

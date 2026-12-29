@@ -28,6 +28,7 @@ import static de.cuioss.sheriff.token.integration.TestConstants.AUTHORIZATION;
 import static de.cuioss.sheriff.token.integration.TestConstants.BEARER_PREFIX;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -39,6 +40,10 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("Bearer Auth Spec")
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class BearerAuthSpecIT extends BaseIntegrationTest {
+
+    private static final String PROBLEM_JSON = "application/problem+json";
+    /** The base of the published problem types (doc/commons/specification/error-model.adoc). */
+    private static final String PROBLEM_TYPE_BASE = "https://cuioss.github.io/TokenSheriff/problems/";
 
 
     // === Bearer Token Producer Tests ===
@@ -263,25 +268,35 @@ class BearerAuthSpecIT extends BaseIntegrationTest {
 
     @Test
     @Order(40)
-    @DisplayName("Interceptor — missing token returns 401")
+    @DisplayName("Interceptor — missing token returns 401 as a problem document (COMMONS-11)")
     void interceptorMissingToken() {
         given()
                 .when()
                 .get("/jwt/interceptor/basic")
                 .then()
-                .statusCode(401);
+                .statusCode(401)
+                .contentType(startsWith(PROBLEM_JSON))
+                .body("type", equalTo(PROBLEM_TYPE_BASE + "token-missing"))
+                .body("title", equalTo("Bearer token required"))
+                .body("status", equalTo(401))
+                .body("detail", equalTo("The request carries no bearer token."));
     }
 
     @Test
     @Order(41)
-    @DisplayName("Interceptor — invalid token returns 401")
+    @DisplayName("Interceptor — invalid token returns 401 as a problem document (COMMONS-11)")
     void interceptorInvalidToken() {
         given()
                 .header(AUTHORIZATION, BEARER_PREFIX + "invalid.token.here")
                 .when()
                 .get("/jwt/interceptor/basic")
                 .then()
-                .statusCode(401);
+                .statusCode(401)
+                .contentType(startsWith(PROBLEM_JSON))
+                .body("type", equalTo(PROBLEM_TYPE_BASE + "token-invalid"))
+                .body("title", equalTo("Token validation failed"))
+                .body("status", equalTo(401))
+                .body("detail", equalTo("The presented token could not be validated."));
     }
 
     @Test
@@ -379,7 +394,12 @@ class BearerAuthSpecIT extends BaseIntegrationTest {
                 .when()
                 .get("/jwt/class-level-unsatisfied/union")
                 .then()
-                .statusCode(403);
+                .statusCode(403)
+                .contentType(startsWith(PROBLEM_JSON))
+                .body("type", equalTo(PROBLEM_TYPE_BASE + "insufficient-rights"))
+                .body("title", equalTo("Insufficient rights"))
+                .body("status", equalTo(403))
+                .body("detail", equalTo("The token does not carry a role or group this request requires."));
     }
 
     @ParameterizedTest(name = "[{0}]")

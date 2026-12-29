@@ -24,6 +24,7 @@ import java.util.Map;
 
 import static de.cuioss.sheriff.token.integration.TestConstants.*;
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -46,7 +47,7 @@ class ProblemDetailMappingIT extends BaseIntegrationTest {
     private static final String TOKEN_INVALID_TYPE = "https://cuioss.github.io/TokenSheriff/problems/token-invalid";
 
     @Test
-    @DisplayName("Unhandled TokenValidationException is mapped to 401 application/problem+json without leaking the message")
+    @DisplayName("Unhandled TokenValidationException is mapped to 401 application/problem+json with the challenge, uncacheable and without leaking the message")
     void shouldMapUnhandledTokenValidationExceptionToProblemJson() {
         String exceptionMessage = exceptionMessageFor(MALFORMED_TOKEN);
 
@@ -59,6 +60,10 @@ class ProblemDetailMappingIT extends BaseIntegrationTest {
         response.then()
                 .statusCode(401)
                 .contentType(startsWith(PROBLEM_JSON))
+                .header("WWW-Authenticate", equalTo("Bearer realm=\"protected-resource\", error=\"invalid_token\","
+                        + " error_description=\"The access token is invalid\""))
+                .header("Cache-Control", containsString("no-store"))
+                .header("Pragma", equalTo("no-cache"))
                 .body("type", equalTo(TOKEN_INVALID_TYPE))
                 .body("status", equalTo(401));
 
