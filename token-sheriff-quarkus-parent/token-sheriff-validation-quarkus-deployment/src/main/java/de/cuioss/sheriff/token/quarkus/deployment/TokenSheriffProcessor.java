@@ -428,7 +428,8 @@ public class TokenSheriffProcessor {
      * <p>
      * The intercepted methods are read in the validation phase, in which ArC has resolved the interceptors of
      * every bean. A bean ArC removed as unused counts as a bean and runs no method. The class files of the bean
-     * classes are read for the methods that create an annotated class with {@code new}.
+     * classes, and of their superclasses and interfaces, are read for the methods that create an annotated class
+     * with {@code new}.
      *
      * @param validationPhase  gives access to the beans and their intercepted methods
      * @param beanArchiveIndex the bean-archive Jandex index, generated beans included
@@ -446,7 +447,7 @@ public class TokenSheriffProcessor {
                 TokenSheriffProcessor::classBytes), validationErrors);
     }
 
-    /** The class file of an application class, as the class loader of the build sees it; empty for a generated class. */
+    /** The class file of a class, as the class loader of the build sees it; empty for a generated class. */
     private static byte[] classBytes(DotName className) {
         String resource = className.toString().replace('.', '/') + ".class";
         try (InputStream stream = Thread.currentThread().getContextClassLoader().getResourceAsStream(resource)) {

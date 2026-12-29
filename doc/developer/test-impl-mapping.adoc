@@ -558,6 +558,7 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 `IssuerConfigResolverOrphanedDpopTest`, `IssuerConfigResolverStrictSettingsTest` and
 `StrictBooleanSettingsTest` (settings that stop the start, `VALIDATION-11.4`), `ConfigurationGuardTest`
 (unknown keys, quoted names, the public origin; `VALIDATION-11.4`, `VALIDATION-11.5`),
+`ConfigurationGuardEnvironmentSourceTest` (keys of a `.env` file and of a profile variable, `VALIDATION-11.4`),
 `IssuerConfigResolverTest`,
 `IssuerConfigResolverTokenKindTest` (the properties of `VALIDATION-8.8` and `VALIDATION-8.9`),
 `JwtPropertyKeysDerivationGuardTest`, `JwtPropertyKeysTest`, `ParserConfigResolverTest`,
@@ -641,9 +642,12 @@ no `Principal` an application producer supplies; `BFF-12`),
 but an inherited default method; `BFF-12`),
 `BearerAuthEnforcedPlacementBootTest`, `BearerAuthUnenforcedPlacementRefusalBootTest` and
 `BearerAuthRequirementMembersTest` (where `@BearerAuth` is enforced and where the build fails,
-`VALIDATION-11.3`), `UnknownPropertyStartupTest`, `QuotedIssuerNameStartupTest`, `MistypedBooleanStartupTest`
-and `InvalidPublicOriginStartupTest` (a configuration that stops the start, `VALIDATION-11.4`,
-`VALIDATION-11.5`),
+`VALIDATION-11.3`), `BearerAuthGenericSupertypeBootTest`, `BearerAuthGenericSupertypeRefusalBootTest`,
+`BearerAuthEnforcementTest` and `BearerAuthEnforcementOverrideTest` (generic supertypes, inherited locators, a hidden default method and an annotated
+method of `Object`, `VALIDATION-11.3`), `UnknownPropertyStartupTest`, `QuotedIssuerNameStartupTest`,
+`MistypedBooleanStartupTest` and `InvalidPublicOriginStartupTest` (a configuration that stops the start,
+`VALIDATION-11.4`, `VALIDATION-11.5`), `EnvFileStartupTest` (a start with keys that only a `.env` file gives,
+`VALIDATION-11.4`),
 `BearerAuthRejectionWithoutJsonProviderBootTest` (status, challenge and problem document of a rejection in an
 application without a JSON provider, `COMMONS-11`),
 `BearerScopeValidationBootTest`, `BearerScopeValidationBuildStepTest`,
@@ -671,7 +675,10 @@ Fixtures that are not test classes: `VetoedPackageEndpoint` (test package `quark
 whose `package-info` declares `@Vetoed`), `VetoedSubpackageEndpoint` (test package
 `quarkus.deployment.vetoed.sub`, a subpackage of it with no `package-info`) and
 `DependencyPackageEndpoint` (test package `quarkus.deployment.vetoeddep`, whose `package-info`
-declares `@Vetoed` and which the boot test adds as a dependency archive).
+declares `@Vetoed` and which the boot test adds as a dependency archive), `BearerAuthRefusals` (the refusals of
+`BearerAuthEnforcement` for a set of fixture classes, and what the boot tests expect of them) and
+`PackageVisibleBase`, `PlainPackageBase` and `WideningMid` (test package `quarkus.deployment.otherpackage`:
+superclasses whose method only that package sees, and one that makes it public).
 
 [#client-quarkus]
 == token-sheriff-client-quarkus
