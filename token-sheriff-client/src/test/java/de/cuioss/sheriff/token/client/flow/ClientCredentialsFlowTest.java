@@ -123,7 +123,7 @@ class ClientCredentialsFlowTest {
         // append another "/token" segment and point the request at the wrong path.
         ProviderMetadata metadata = metadata(uriBuilder);
         var privateKeyJwt = new PrivateKeyJwtAuth(config.getClientId(),
-                metadata.getTokenEndpoint().orElseThrow(), keyPair.getPrivate(),
+                config.getIssuer(), keyPair.getPrivate(),
                 Generators.letterStrings(3, 8).next(), "RS256");
 
         AccessTokenContent content = flow(config, privateKeyJwt).obtainToken(metadata);

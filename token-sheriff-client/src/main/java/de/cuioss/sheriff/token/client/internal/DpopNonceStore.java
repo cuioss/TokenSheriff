@@ -47,6 +47,8 @@ public final class DpopNonceStore {
     /** The longest nonce that is kept, in characters. */
     public static final int MAX_NONCE_LENGTH = 512;
 
+    private static final String ENDPOINT_REQUIRED = "endpoint must not be null";
+
     private final Map<String, String> nonces = new LinkedHashMap<>(MAX_ENDPOINTS, 0.75f, true) {
 
         @Override
@@ -72,7 +74,7 @@ public final class DpopNonceStore {
      * @param nonce    the value of the {@code DPoP-Nonce} response header; must not be {@code null}
      */
     public void remember(String endpoint, String nonce) {
-        Objects.requireNonNull(endpoint, "endpoint must not be null");
+        Objects.requireNonNull(endpoint, ENDPOINT_REQUIRED);
         Objects.requireNonNull(nonce, "nonce must not be null");
         if (!isEchoable(nonce)) {
             return;
@@ -91,7 +93,7 @@ public final class DpopNonceStore {
      * @param nonce    the nonce the refused request carried; must not be {@code null}
      */
     public void forget(String endpoint, String nonce) {
-        Objects.requireNonNull(endpoint, "endpoint must not be null");
+        Objects.requireNonNull(endpoint, ENDPOINT_REQUIRED);
         Objects.requireNonNull(nonce, "nonce must not be null");
         synchronized (this) {
             nonces.remove(endpoint, nonce);
@@ -103,7 +105,7 @@ public final class DpopNonceStore {
      * @return the last nonce {@code endpoint} supplied, or empty when it supplied none or it was dropped
      */
     public Optional<String> lastNonce(String endpoint) {
-        Objects.requireNonNull(endpoint, "endpoint must not be null");
+        Objects.requireNonNull(endpoint, ENDPOINT_REQUIRED);
         synchronized (this) {
             return Optional.ofNullable(nonces.get(endpoint));
         }

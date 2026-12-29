@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -603,7 +604,8 @@ public class TokenEndpointClient {
      * single-use proof whose {@code htu} is the URL actually contacted and which echoes {@code nonce}
      * when one is given. The {@code DPoP-Nonce} of the answer to a DPoP request is kept for the next
      * request to that URL. A non-success answer to a request that carried a nonce, which names no new
-     * one, makes the client forget that nonce, so the next request starts without one.
+     * one, makes the client forget that nonce, so the next request starts without one. Both happen when
+     * the status and the headers of the answer arrive, also for an answer whose body cannot be read.
      *
      * @param exchange the request to send
      * @param nonce    the DPoP nonce the proof echoes, or {@code null} when the server supplied none yet
@@ -621,18 +623,32 @@ public class TokenEndpointClient {
         if (senderConstraint != null) {
             senderConstraint.apply(HTTP_POST, exchange.targetUri(), nonce, headers);
         }
-        HttpResponse<String> response = send(exchange.handler(), exchange.client(), body, headers);
-        if (exchange.usesDpop()) {
-            Optional<String> supplied = response.headers().firstValue(DPOP_NONCE_HEADER)
-                    .filter(DpopNonceStore::isEchoable);
-            if (supplied.isPresent()) {
-                dpopNonces.remember(exchange.targetUri(), supplied.get());
-            } else if (nonce != null && !HttpStatusFamily.isSuccess(response.statusCode())) {
-                // Refused with this nonce and no new one named: sending it again would fail every request.
-                dpopNonces.forget(exchange.targetUri(), nonce);
-            }
+        return send(exchange.handler(), exchange.client(), body, headers,
+                answer -> keepOrForgetNonce(exchange, nonce, answer));
+    }
+
+    /**
+     * Brings the kept DPoP nonce of the contacted URL up to date from the status and the headers of an
+     * answer. It runs when they arrive, before the body is read, so an answer whose body cannot be read
+     * counts as well.
+     *
+     * @param exchange the request that was sent
+     * @param nonce    the nonce its proof carried, or {@code null}
+     * @param answer   the status and the headers of the answer
+     */
+    private void keepOrForgetNonce(TokenExchange exchange, @Nullable String nonce,
+            HttpResponse.ResponseInfo answer) {
+        if (!exchange.usesDpop()) {
+            return;
         }
-        return response;
+        Optional<String> supplied = answer.headers().firstValue(DPOP_NONCE_HEADER)
+                .filter(DpopNonceStore::isEchoable);
+        if (supplied.isPresent()) {
+            dpopNonces.remember(exchange.targetUri(), supplied.get());
+        } else if (nonce != null && !HttpStatusFamily.isSuccess(answer.statusCode())) {
+            // Refused with this nonce and no new one named: sending it again would fail every request.
+            dpopNonces.forget(exchange.targetUri(), nonce);
+        }
     }
 
     /**
@@ -689,10 +705,11 @@ public class TokenEndpointClient {
      * fault: it is not caught here and reaches the caller of {@code requestToken} as thrown.
      * </p>
      *
+     * @param onAnswer called with the status and the headers of the answer before its body is read
      * @throws IllegalArgumentException if the HTTP client refuses the request before sending it
      */
     private HttpResponse<String> send(HttpHandler handler, HttpClient client, String body,
-            Map<String, String> requestHeaders) {
+            Map<String, String> requestHeaders, Consumer<HttpResponse.ResponseInfo> onAnswer) {
         HttpRequest.Builder requestBuilder = handler.requestBuilder()
                 .setHeader(CONTENT_TYPE, FORM_URLENCODED)
                 .POST(HttpRequest.BodyPublishers.ofString(body));
@@ -702,6 +719,7 @@ public class TokenEndpointClient {
         try {
             return BackChannelHttp.exchange(client, requestBuilder.build(), responseInfo -> {
                 observedStatus.set(responseInfo.statusCode());
+                onAnswer.accept(responseInfo);
                 return boundedBody.apply(responseInfo);
             }, () -> malformedResponse(observedStatus.get()));
         } catch (IOException e) {

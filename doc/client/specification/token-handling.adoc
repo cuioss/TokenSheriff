@@ -214,7 +214,10 @@ in the same change here, in the disposition table (xref:#_refresh_disposition[])
 | Burned presented token (rotated, or unparseable response presumed rotated): known successor revoked
   best-effort, clear attempted. The refresh token of a response that was read and then refused (an
   unsupported or missing `token_type`, a missing access token, a token not bound to the DPoP proof key)
-  is such a successor. Redeemed without rotation: nothing revoked or cleared.
+  is such a successor, also when it repeats the presented token; a response that was read and refused
+  and names no refresh token is treated as rotation unknown, and the session is cleared. Redeemed
+  without rotation, which only a refusal after the token endpoint client accepted the response can be:
+  nothing revoked or cleared.
 |===
 
 Recognition rules:

@@ -42,6 +42,8 @@ import okhttp3.Headers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -231,12 +233,13 @@ class TokenEndpointAssertionRetryTest {
                 "the nonce of the challenge serves the next request, and a stale one costs one challenge");
     }
 
-    @Test
-    @DisplayName("a kept nonce that is refused without a new one is forgotten")
-    void shouldForgetAKeptNonceThatIsRefusedWithoutANewOne(URIBuilder uriBuilder) {
+    @ParameterizedTest(name = "refusal body of {0} more characters")
+    @ValueSource(ints = {0, 2 * ClientConfiguration.DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE})
+    @DisplayName("a kept nonce that is refused without a new one is forgotten, also when the refusal cannot be read")
+    void shouldForgetAKeptNonceThatIsRefusedWithoutANewOne(int padding, URIBuilder uriBuilder) {
         moduleDispatcher.succeedWith(dpopTokenResponse(null, null));
         moduleDispatcher.supplyWithEachSuccess("stale-nonce");
-        moduleDispatcher.refuseNonce("stale-nonce");
+        moduleDispatcher.refuseNonce("stale-nonce", padding);
         var flow = new ClientCredentialsFlow(config, new TokenEndpointClient(config), accessBridge,
                 privateKeyJwt(), SenderConstraint.dpop(proofGenerator));
         ProviderMetadata metadata = metadata(uriBuilder);
@@ -271,6 +274,7 @@ class TokenEndpointAssertionRetryTest {
         private volatile boolean challenging = true;
         private volatile String expectedNonce = "server-nonce-1";
         private volatile String refusedNonce = "";
+        private volatile int refusalPadding;
 
         void succeedWith(String body) {
             this.successBody = body;
@@ -288,9 +292,13 @@ class TokenEndpointAssertionRetryTest {
             challenges.set(0);
         }
 
-        /** Refuses a proof with {@code nonce} with {@code invalid_dpop_proof} and names no new nonce. */
-        void refuseNonce(String nonce) {
+        /**
+         * Refuses a proof with {@code nonce} with {@code invalid_dpop_proof} and names no new nonce; the
+         * body of the refusal is {@code padding} characters longer.
+         */
+        void refuseNonce(String nonce, int padding) {
             refusedNonce = nonce;
+            refusalPadding = padding;
         }
 
         /** @return the nonce of the proof of each request, the empty string for a proof without one */
@@ -317,6 +325,7 @@ class TokenEndpointAssertionRetryTest {
             challenging = true;
             expectedNonce = "server-nonce-1";
             refusedNonce = "";
+            refusalPadding = 0;
         }
 
         @Override
@@ -342,7 +351,8 @@ class TokenEndpointAssertionRetryTest {
             String proofNonce = proof == null ? "" : claim(NONCE, proof);
             proofNonces.add(proofNonce);
             if (!refusedNonce.isEmpty() && refusedNonce.equals(proofNonce)) {
-                return Optional.of(new MockResponse(400, JSON, "{\"error\":\"invalid_dpop_proof\"}"));
+                return Optional.of(new MockResponse(400, JSON,
+                        "{\"error\":\"invalid_dpop_proof\",\"padding\":\"" + "p".repeat(refusalPadding) + "\"}"));
             }
             if (!challenging) {
                 String supplied = successNonces.poll();

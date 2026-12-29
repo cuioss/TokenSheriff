@@ -20,10 +20,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -116,26 +119,24 @@ class DpopNonceStoreTest {
         int threads = 8;
         int rounds = 2_000;
         CountDownLatch start = new CountDownLatch(1);
-        CountDownLatch done = new CountDownLatch(threads);
+        List<Future<Void>> workers = new ArrayList<>();
         try (ExecutorService executor = Executors.newFixedThreadPool(threads)) {
             for (int thread = 0; thread < threads; thread++) {
-                int id = thread;
-                executor.execute(() -> {
-                    try {
-                        start.await();
-                        for (int round = 0; round < rounds; round++) {
-                            store.remember(ENDPOINT + (round % (2 * DpopNonceStore.MAX_ENDPOINTS)), "n-" + id);
-                            store.lastNonce(ENDPOINT + (round % DpopNonceStore.MAX_ENDPOINTS));
-                        }
-                    } catch (InterruptedException _) {
-                        Thread.currentThread().interrupt();
-                    } finally {
-                        done.countDown();
+                String nonce = "n-" + thread;
+                workers.add(executor.submit(() -> {
+                    start.await();
+                    for (int round = 0; round < rounds; round++) {
+                        store.remember(ENDPOINT + (round % (2 * DpopNonceStore.MAX_ENDPOINTS)), nonce);
+                        store.lastNonce(ENDPOINT + (round % DpopNonceStore.MAX_ENDPOINTS));
                     }
-                });
+                    return null;
+                }));
             }
             start.countDown();
-            assertTrue(done.await(30, TimeUnit.SECONDS), "every writer ends");
+            // get hands a failure of a worker to this thread: a worker that ended early fails the test.
+            for (Future<Void> worker : workers) {
+                worker.get(30, TimeUnit.SECONDS);
+            }
         }
 
         long kept = 0;

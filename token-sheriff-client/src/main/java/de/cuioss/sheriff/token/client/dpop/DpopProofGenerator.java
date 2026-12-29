@@ -109,7 +109,8 @@ public class DpopProofGenerator {
     private static final int MAX_TRACKED_JTIS = 10_000;
 
     /** Refusal text for an RSA proof key below {@link JwkKeyHandler#MIN_RSA_KEY_SIZE_BITS}. */
-    static final String RSA_KEY_TOO_SHORT = "DPoP RSA proof key must have at least 2048 bits";
+    static final String RSA_KEY_TOO_SHORT =
+            "DPoP RSA proof key must have at least " + JwkKeyHandler.MIN_RSA_KEY_SIZE_BITS + " bits";
 
     /** Refusal text for a private key that gives no signature the public key verifies. */
     static final String NOT_ONE_KEY_PAIR =

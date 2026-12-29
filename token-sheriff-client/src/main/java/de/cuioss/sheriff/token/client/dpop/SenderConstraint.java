@@ -83,8 +83,10 @@ public final class SenderConstraint {
      * a plain {@code Bearer} token is, and {@link #binding()} still names the thumbprint. The recorded
      * binding is therefore what the caller stated, not what the authorization server confirmed. A caller
      * that needs the confirmation compares the {@code cnf."x5t#S256"} claim of the issued token itself.
-     * mTLS is an alpha capability of the engine (ADR-0012); DPoP ({@link #dpop(DpopProofGenerator)}) is
-     * the constraint whose binding is verified at issuance.
+     * mTLS is an alpha capability of the engine (ADR-0012). For DPoP ({@link #dpop(DpopProofGenerator)})
+     * the engine verifies the {@code token_type} at issuance and, for an access token it can read as a
+     * signed JWT, the {@code cnf.jkt} binding; an opaque or encrypted access token gets the
+     * {@code token_type} check only.
      *
      * @param certificateThumbprint the base64url-encoded SHA-256 certificate thumbprint; must not be
      *                              {@code null} or blank
