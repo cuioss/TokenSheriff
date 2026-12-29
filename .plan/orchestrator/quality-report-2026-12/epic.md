@@ -160,6 +160,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   extension, a requirement id and the documents.
 - 2026-12-29 — `handle-open`, answer of the operator on `jjwt`: it stays in the BOM. The published test generators need it, and
   the tests of API Sheriff take its version from there. PLAN-03 raises it when a fixed version exists (its default).
+- 2026-12-29 — `handle-open`, answer of the operator on BF-5: keep 401 for an anonymous request with another method, answer 405
+  with `Allow` where a route is reached. PLAN-10 (deliverable 34 with its note) is written to that.
 
 ## Open Defects
 

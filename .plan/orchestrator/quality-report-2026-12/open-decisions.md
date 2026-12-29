@@ -125,7 +125,6 @@ Nothing is open. The answers are in `epic.md` § Decisions (2026-12-29).
 | H | SB-2 | The issuer comes from the stored ID token, no new API; a mismatch sends nothing and logs | a new public `SessionBinding` API |
 | I | SE-2 | Refuse an explicit per-user bound that equals the total, lower a defaulted one and log; totals too small to split stay accepted. Decide together with BF-27 (PLAN-10 (part D)), so both use one rule | lower and log in every case |
 | K | TS-7 | Remove the callback exemption for methods other than `GET` | keep it |
-| K | BF-5 | Keep 401 for an anonymous request with another method, as BFF-5 requires; answer 405 with `Allow` where a route is reached (added 2026-12-27: the report's baseline was wrong for anonymous requests) | answer 405 and `HEAD` to anonymous requests too, which changes `GetOnlyPolicy`, BFF-5, the contract test and the guide |
 | L | SC-4 | A live session plus a bearer token on BFF paths: refuse (moved from PLAN-02) | only document |
 | L | SC-5 | `Principal` in a BFF application follows `SecurityIdentity` (moved from PLAN-02) | name the bearer token |
 

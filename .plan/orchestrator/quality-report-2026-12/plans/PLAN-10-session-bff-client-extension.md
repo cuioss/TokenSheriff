@@ -570,8 +570,8 @@ where a note and a deliverable differ, the note counts.
   `WholeApplicationProtectedContract` lines 84 to 95); BFF-5 (`doc/bff/requirements.adoc` lines 197 to 199) and the
   integrator guide (lines 363 to 368) require that 401. Only a request that carries another identity reaches a route
   of the application. Default: keep 401 for the anonymous request and answer 405 with `Allow` where a route is
-  reached. Answering 405 and `HEAD` to anonymous requests changes `GetOnlyPolicy`, BFF-5, the contract test and the
-  guide: ask the operator first (`open-decisions.md`). The Done-when reads accordingly: `POST /auth/login` with an
+  reached. The operator confirmed this default on 2026-12-29; `GetOnlyPolicy`, BFF-5, the contract test and the guide
+  stay as they are. The Done-when reads accordingly: `POST /auth/login` with an
   identity is answered 405 with `Allow`, and the anonymous case is pinned as decided.
 - Refuted, deliverable 38: the BFF extension needs no properties of its own. `BffConfigMapper` (line 309) builds its
   client with `ClientConfigMapper.map`, so the `sheriff.client.*` properties that PLAN-01 adds reach a BFF
