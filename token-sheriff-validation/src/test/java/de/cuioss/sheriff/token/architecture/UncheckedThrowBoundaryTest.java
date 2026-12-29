@@ -229,7 +229,7 @@ class UncheckedThrowBoundaryTest {
             // --- request path, already translated by an existing narrow catch ---
             Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.OffsetDateTimeMapper#map",
                     ALREADY_TRANSLATED + " — TokenBuilder.mapClaim, the module's single sanctioned"
-                            + " broad catch for claim mappers (AGENTS.md)"),
+                            + " broad catch for claim mappers (doc/developer/openrewrite-markers.adoc)"),
             Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.ScopeMapper#map",
                     ALREADY_TRANSLATED + " — TokenBuilder.mapClaim"),
             Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.StringSplitterMapper#map",

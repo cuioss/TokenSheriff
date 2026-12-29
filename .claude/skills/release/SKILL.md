@@ -110,12 +110,8 @@ Also confirm the working tree is clean (`git status --porcelain`) before branchi
 
 ### Step 2b — Confirm the smallrye/Quarkus alignment gate passed on main
 
-This check is **no longer run by hand here**. It lives in the shared reusable build workflow
-(`cuioss-organization`, v0.26.0+) as the `build / quarkus-alignment` job, so every PR and every
-push to `main` is gated continuously rather than once per release. `cuioss-parent-pom` gates its
-own two properties against each other as well, so a mismatch can no longer ship from upstream.
-
-Confirm the latest `main` build is green on that job before branching:
+The reusable build workflow of `cuioss-organization` checks this on every pull request and push to `main`,
+as the `build / quarkus-alignment` job. Confirm the latest `main` build is green on that job before branching:
 
 ```bash
 RUN=$(gh run list --repo cuioss/TokenSheriff --workflow "Maven Build" --branch main \
@@ -124,16 +120,14 @@ gh run view "$RUN" --repo cuioss/TokenSheriff --json jobs \
   --jq '.jobs[] | select(.name|test("quarkus-alignment")) | "\(.conclusion) \(.name)"'
 ```
 
-Anything other than `success` — including the job being **absent** — is a stop. Absent means
-this repo has fallen back to an org-workflow version predating v0.26.0, which leaves the release
-ungated; fix the org pin before releasing rather than proceeding uncovered.
+Anything other than `success`, including an absent job, is a stop. An absent job means the pinned
+organisation workflow does not run the check: fix the pin before releasing.
 
 #### Why this gate exists
 
 Quarkus' deployment classes are compiled against one specific smallrye-config release, so a
 newer version — even an internally coherent one — fails augmentation with
-`failed to access io.smallrye.config.ConfigMappingLoader$ConfigMappingImplementation`. That
-shipped twice through `cuioss-parent-pom` and cost five weeks of red builds the first time. The
+`failed to access io.smallrye.config.ConfigMappingLoader$ConfigMappingImplementation`. The
 `requireSameVersions` enforcer guard cannot catch it: nothing is split, so it stays correctly
 silent.
 
@@ -200,7 +194,6 @@ The mechanical release PR carries the `skip-bot-review` label so automated bot r
 skipped, matching the other cuioss release skills (the preceding `gh label create` ensures the
 label exists first).
 
-
 ### Step 8 — Wait for PR checks (~15–20 min)
 
 Watch the checks rather than blindly sleeping; the end-to-end suite is the long pole:
@@ -214,7 +207,7 @@ If using a scheduled/loop wait, poll roughly every few minutes up to ~20 min.
 
 - If a check fails, read the failing run's log (`gh run view <id> --log-failed`), fix the cause
   on the branch, push, and re-wait. **Never** merge a red PR.
-- If reviewers (Gemini/CI) leave comments
+- If reviewers (CodeRabbit, Sourcery) leave comments
   (`gh api repos/cuioss/TokenSheriff/pulls/<pr#>/comments`), address each: fix valid ones and
   reply, or reply explaining why not — every comment gets a reply and is resolved.
 - Re-run Step 8 after any push.
@@ -376,8 +369,7 @@ Tags are bare versions (`26.8.1`); the `@sha256:` digest is not part of the stat
    - `### Documentation`
    - `### Build & CI` — manually-authored CI/build improvements (e.g. adopting a new
      cuioss-organization workflow behaviour); **not** mechanical dependency bumps
-   Add release-specific themes when the cycle has a dominant thread (e.g. a
-   `### Rebrand: OAuth-Sheriff → Token-Sheriff` group). Adapt headings to the actual PRs;
+   Add release-specific themes when the cycle has a dominant thread. Adapt headings to the actual PRs;
    omit empty sections.
 4. **Dependency Updates** — group by type with `###` subheadings:
    - `### Java` — Java libraries (e.g. gson, commons-io, microprofile-jwt-auth-api).
@@ -385,8 +377,8 @@ Tags are bare versions (`26.8.1`); the `@sha256:` digest is not part of the stat
    - `### JavaScript` — npm deps under
      `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment` and
      `token-sheriff-quarkus-parent/e-2-e-playwright` (eslint, prettier, stylelint, jest, babel,
-     lit, …). Note older PR titles may still carry the pre-rebrand `oauth-sheriff-quarkus-*`
-     path — keep the path verbatim from each PR title.
+     lit, …). Keep each path verbatim from
+     the PR title.
    - `### Infra` — platform/build/CI: build plugins (e.g. frontend-maven-plugin), GitHub Action
      bumps (claude-code-action, harden-runner, actions/*), cui-java-parent, and
      cuioss-organization workflow bumps
@@ -445,7 +437,6 @@ Finally, confirm the Keycloak statement is present and names the derived version
 grep -F "Verified against **Keycloak ${KEYCLOAK_VERSION}**" ".plan/temp/release-${RELEASE_VERSION}.md" \
   || { echo "STOP - Keycloak line missing or wrong"; false; }
 ```
-
 
 ### Step 14 — Done
 

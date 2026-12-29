@@ -147,6 +147,7 @@ integration-test module (`Bff*SpecIT` in `token-sheriff-quarkus-integration-test
 
 * xref:LogMessages.adoc[Log Messages] - Global registry of all log messages
 * xref:developer/test-impl-mapping.adoc[Test-to-Implementation Mapping] - Which test classes exercise each production package, the cross-cutting guards, and the integration-test specifications per feature area
+* xref:developer/openrewrite-markers.adoc[OpenRewrite Markers and Suppressions] - How to act on the markers of the `pre-commit` profile, and the sanctioned suppressions
 
 == Module Documentation
 

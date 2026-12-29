@@ -239,7 +239,7 @@ cat target/benchmark-results/quarkus.log
 ----
 
 Build commands are owned by link:../../AGENTS.md[AGENTS.md] (Essential Build Commands), which
-explains why the `test` goal is not used in this reactor.
+also say not to use the `test` goal in this reactor.
 
 === Adding New Benchmarks
 
