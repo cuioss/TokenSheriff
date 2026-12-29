@@ -689,6 +689,18 @@ The guard is consulted last, so a token refused by any other check takes no guar
 
 _See specification: xref:security-reference.adoc#logout-replay-guard[Logout Replay Guard]_
 
+[#VALIDATION-10.6]
+==== VALIDATION-10.6: Verified Signature Algorithm of an ID Token
+
+A validated ID token must name the algorithm its signature was verified with, through `IdTokenContent.getSignatureAlgorithm()`, so a consumer can choose the hash of `at_hash` and `c_hash` (https://openid.net/specs/openid-connect-core-1_0.html#CodeIDToken[OpenID Connect Core 1.0, section 3.1.3.6]) without reading the token text.
+
+* The name is fully specified: the `alg` of the header of the signed token, and for `EdDSA`, which names two algorithms, the curve of the key that verified the signature, `Ed25519` or `Ed448` (https://www.rfc-editor.org/rfc/rfc9864[RFC 9864])
+* For a JWE it is the algorithm of the inner, signed token, not the key-encryption algorithm of the outer one
+* It is set by the validation pipeline after the signature check passed; a content that a caller constructs without it names none
+* The client module consumes it for the `at_hash` check (xref:../client/requirements.adoc#CLIENT-21[CLIENT-21])
+
+_See specification: xref:architecture.adoc#token-validator-seams[TokenValidator Public Seams]_
+
 [#VALIDATION-11]
 === VALIDATION-11: Framework-Neutral Bearer Helpers
 

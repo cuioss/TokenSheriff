@@ -50,7 +50,11 @@ xref:../threat-model.adoc#T-IDTOKEN-INTEGRITY[T-IDTOKEN-INTEGRITY]):
 
 * the *ID token* is validated for signature (via the pipeline) and claims — `iss`, `aud`,
   `azp`, `exp`, the session-bound `nonce` (xref:retrieval-flow.adoc[Retrieval & flow],
-  `CLIENT-6`), and `at_hash` where present. The validator also serves access tokens, so it may trust several
+  `CLIENT-6`), and `at_hash` where present, at a login and at a refresh. The hash of `at_hash` is the one of
+  the algorithm the pipeline verified the signature with (`IdTokenContent.getSignatureAlgorithm()`), never one
+  read from the token text, so an encrypted ID token and an `EdDSA` token with an Ed25519 key (SHA-512) get the
+  right one; an `at_hash` on a token signed with an Ed448 key or an unknown algorithm is refused by the name of
+  the algorithm (`TokenSheriffClient-126`), a wrong one as `TokenSheriffClient-125`. The validator also serves access tokens, so it may trust several
   issuers or check no audience. A bridge constructed with the `ClientConfiguration`, as the Quarkus extension
   produces it, therefore requires the configured issuer, the client id in `aud` and, where `azp` is present,
   the client id there, whatever the validator accepts;
@@ -381,9 +385,11 @@ its own binding, closing that asymmetry:
   adopted — the binding takes effect from the first refresh that names a principal.
 * Where the authorization server also returns a refreshed ID token, it is validated through the
   pipeline and cross-checked for `iss`/`sub` consistency against the refreshed access token by
-  `RefreshResultVerifier` (xref:#_refresh_result_verifier[]) before it is carried forward. A refreshed ID token is *not* checked for `nonce`: OIDC Core §12.2 states
+  `RefreshResultVerifier` (xref:#_refresh_result_verifier[]) before it is carried forward, and its `at_hash`,
+  where present, must bind the refreshed access token as at the login. A refreshed ID token is *not* checked for `nonce`: OIDC Core §12.2 states
   it SHOULD NOT carry one, and no fresh flow `nonce` exists to compare against. A refreshed ID token
-  that fails pipeline validation (a `TokenValidationException`) and one that is inconsistent are each
+  that fails pipeline validation (a `TokenValidationException`), one that is inconsistent and one whose
+  `at_hash` does not bind the access token are each
   refused on the same rotated-vs-not rule as a `sub` mismatch: the refusal attempts to revoke the
   rotated successor (as above) and attempts a clear only when the authorization server rotated the
   refresh token, and otherwise revokes nothing and leaves the session untouched. When the server did not rotate, no
@@ -404,16 +410,22 @@ xref:../threat-model.adoc#T-REFRESH-IDENTITY[T-REFRESH-IDENTITY]). The lifecycle
 and a gateway that drives `RefreshFlow` itself calls the same method rather than re-implementing
 the checks.
 
-`RefreshResultVerifier.verify(rotation, idTokenValidationBridge, boundSubject)` runs three steps,
+`RefreshResultVerifier.verify(rotation, idTokenValidationBridge, boundSubject)` runs four steps,
 in this order, and stops at the first refusal:
 
 . *ID-token validation.* When the exchange returned a raw ID token, it is validated through
   `IdTokenValidationBridge.validateRefreshedIdToken` — signature, `iss`, `aud`, `exp` / `iat`, and
-  no `nonce` (OIDC Core §12.2). An absent or blank ID token skips this step and the next.
+  no `nonce` (OIDC Core §12.2). An absent or blank ID token skips this step and the next two.
 . *§12.2 consistency.* The validated ID token is refused when its `iss` differs from the refreshed
   access token's issuer, or when the access token carries a `sub` that differs from the ID token's
   `sub`. An access token without a `sub` is not cross-checked, because `sub` is optional on an
   access token. The inconsistency is logged once at `WARN` as `TokenSheriffClient-109`.
+. *`at_hash`.* When the validated ID token carries `at_hash`, the claim must bind the refreshed access token
+  as it was received, with the hash of the algorithm the ID token is signed with — the rule of the login
+  (xref:../requirements.adoc#CLIENT-21[CLIENT-21]). A claim that does not bind is logged once at `WARN` as
+  `TokenSheriffClient-125`, one that cannot be checked for the algorithm as `TokenSheriffClient-126`. An ID
+  token without the claim passes. The step works on the content the bridge returned, so a subclass that
+  overrides `validateRefreshedIdToken` does not leave it out.
 . *Subject binding.* When `boundSubject` is not `null`, the refresh is refused unless the refreshed
   access token carries a `sub` equal to it. The comparison is constant-time over the UTF-8 octets,
   and an access token without a `sub` never matches. The refusal is logged at `DEBUG` only. A `null`
@@ -438,6 +450,10 @@ therefore carries the redemption of the exchange: `RefreshRedemption.rotated(suc
 | §12.2 inconsistency
 | `RedeemedIdentityRefusalException` (an `IllegalStateException`)
 | An `IllegalStateException` with the §12.2 message.
+
+| `at_hash` does not bind the access token, or cannot be checked
+| `RedeemedIdentityRefusalException`
+| An `IllegalStateException` with the message of the login refusal.
 
 | Bound subject not named
 | `RedeemedIdentityRefusalException`

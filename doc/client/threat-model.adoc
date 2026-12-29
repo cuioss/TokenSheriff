@@ -410,7 +410,8 @@ cost: the engine does not guess how to read a response that does not follow its 
   refresh token, typically a newer grant. Where the authorization server did not rotate, it named no
   successor: nothing is revoked, and the client keeps the presented token and its session. Where the authorization server also returns a
   refreshed ID token, it is validated and cross-checked for `iss`/`sub` consistency against the
-  refreshed access token before it is carried forward. These §12.2 checks are the public
+  refreshed access token, and its `at_hash`, where present, must bind that access token, before it is
+  carried forward. These §12.2 checks are the public
   `RefreshResultVerifier`, which the lifecycle manager calls with no bound subject (its binding stays
   in the store transform above); a caller that drives `RefreshFlow` itself — a gateway refreshing
   outside the lifecycle manager — calls the same verifier, passing the subject its session is bound

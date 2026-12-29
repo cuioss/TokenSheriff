@@ -124,13 +124,27 @@ public class TokenBuilder {
     }
 
     /**
-     * Creates an IdTokenContent from a decoded JWT.
+     * Creates an IdTokenContent from a decoded JWT that names no verified signature algorithm.
      *
      * @param decodedJwt the decoded JWT
      * @return an Optional containing the IdTokenContent if it could be created, empty otherwise
      * @throws TokenValidationException if a claim value is malformed and cannot be mapped
      */
     public Optional<IdTokenContent> createIdToken(DecodedJwt decodedJwt) {
+        return createIdToken(decodedJwt, null);
+    }
+
+    /**
+     * Creates an IdTokenContent from a decoded JWT whose signature was verified.
+     *
+     * @param decodedJwt         the decoded JWT
+     * @param signatureAlgorithm the fully specified name of the algorithm the signature was verified with,
+     *                           as {@code TokenSignatureValidator#validateSignature(DecodedJwt)} returns it;
+     *                           {@code null} when the signature was not verified
+     * @return an Optional containing the IdTokenContent if it could be created, empty otherwise
+     * @throws TokenValidationException if a claim value is malformed and cannot be mapped
+     */
+    public Optional<IdTokenContent> createIdToken(DecodedJwt decodedJwt, @Nullable String signatureAlgorithm) {
         MapRepresentation body = decodedJwt.body();
         if (body.isEmpty()) {
             return Optional.empty();
@@ -138,7 +152,7 @@ public class TokenBuilder {
 
         Map<String, ClaimValue> claims = extractClaims(body);
 
-        return Optional.of(new IdTokenContent(claims, decodedJwt.rawToken()));
+        return Optional.of(new IdTokenContent(claims, decodedJwt.rawToken(), signatureAlgorithm));
     }
 
     /**

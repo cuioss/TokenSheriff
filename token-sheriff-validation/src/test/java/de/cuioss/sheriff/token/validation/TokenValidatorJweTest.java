@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.context.IdTokenRequest;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.jwe.JweDecryptionConfig;
+import de.cuioss.sheriff.token.validation.test.InMemoryKeyMaterialHandler;
 import de.cuioss.sheriff.token.validation.test.JweTestTokenFactory;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
@@ -32,6 +33,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.security.KeyPair;
 import java.security.interfaces.ECPublicKey;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -193,6 +195,23 @@ class TokenValidatorJweTest {
             assertNotNull(result);
             assertNotNull(result.getClaims());
             assertFalse(result.getClaims().isEmpty());
+        }
+
+        @Test
+        @DisplayName("Should name the algorithm of the inner signature, not the key encryption of the JWE")
+        void shouldNameSignatureAlgorithmOfInnerToken() {
+            TestTokenHolder tokenHolder = TestTokenGenerators.idTokens().next()
+                    .withSigningAlgorithm(InMemoryKeyMaterialHandler.Algorithm.RS512);
+            String jweToken = JweTestTokenFactory.encryptAsJwe(
+                    tokenHolder.getRawToken(), encryptionKeyPair.getPublic(), "RSA-OAEP", "A256GCM", null);
+            TokenValidator validator = TokenValidator.builder()
+                    .issuerConfig(tokenHolder.getIssuerConfig())
+                    .jweDecryptionConfig(jweConfig)
+                    .build();
+
+            var result = validator.createIdToken(IdTokenRequest.of(jweToken));
+
+            assertEquals(Optional.of("RS512"), result.getSignatureAlgorithm());
         }
     }
 

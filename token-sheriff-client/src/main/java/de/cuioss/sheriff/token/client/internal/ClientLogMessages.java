@@ -371,6 +371,18 @@ public final class ClientLogMessages {
                 .identifier(125)
                 .template("Refused an ID token: its 'at_hash' does not bind the access token of the same response (token substitution)")
                 .build();
+
+        /**
+         * The {@code at_hash} of an ID token cannot be checked, because no hash is defined here for the
+         * algorithm the token was signed with ({@code Ed448}, or an algorithm the check does not know).
+         * The token is refused: no hash is assumed. The record carries the name of the algorithm and no
+         * value of the token.
+         */
+        public static final LogRecord ID_TOKEN_AT_HASH_UNCHECKABLE = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(126)
+                .template("Refused an ID token: its 'at_hash' cannot be checked, no hash is defined here for the signature algorithm '%s'")
+                .build();
     }
 
     /**

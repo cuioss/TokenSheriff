@@ -223,7 +223,7 @@ The runtime emits the client INFO identifiers without leading zeros, in the form
 |TokenSheriffClient-4 |DISCOVERY |Discovery cache for issuer '%s' recovered: the provider metadata was refreshed successfully after a failed refresh |Logged by the opt-in `CachingDiscoveryResolver` on the first successful refresh after one or more failed refresh attempts, ending a failure episode; logged once per episode. The cache logs no INFO record of its own for an ordinary successful refresh, but every refresh runs through the delegate `DiscoveryResolver`, so its INFO line TokenSheriffClient-1 appears once per successful refresh, this one included
 |===
 
-=== Client WARN Level (100-125)
+=== Client WARN Level (100-126)
 
 [cols="1,1,2,2", options="header"]
 |===
@@ -253,7 +253,8 @@ The runtime emits the client INFO identifiers without leading zeros, in the form
 |TokenSheriffClient-122 |TRANSPORT |Refused a back-channel request of the client for issuer '%s': the path of the %s failed the egress security validation (%s); nothing was sent |Logged when the path of an advertised endpoint fails the egress security validation. Names the configured issuer, the kind of endpoint and the failure type, never the URL or the path
 |TokenSheriffClient-123 |FLOW |Refused an authorization callback: its 'state' is missing or does not match the login (CSRF or a forged login); further such refusals log at DEBUG for a minute |Logged when a callback carries no `state` or one that is not the one of the login. At most once a minute for the whole JVM, because anyone can cause the refusal; carries no value
 |TokenSheriffClient-124 |TOKEN |Refused an ID token: its 'nonce' is missing or does not match the login (replay or code injection) |Logged when the ID token of a code exchange carries no `nonce` or not the one of the login; carries no value
-|TokenSheriffClient-125 |TOKEN |Refused an ID token: its 'at_hash' does not bind the access token of the same response (token substitution) |Logged when the `at_hash` of an ID token does not bind the access token of the same token response; carries no value
+|TokenSheriffClient-125 |TOKEN |Refused an ID token: its 'at_hash' does not bind the access token of the same response (token substitution) |Logged when the `at_hash` of an ID token does not bind the access token of the same token response, at a login or at a refresh; carries no value
+|TokenSheriffClient-126 |TOKEN |Refused an ID token: its 'at_hash' cannot be checked, no hash is defined here for the signature algorithm '%s' |Logged when an ID token carries `at_hash` and was signed with an algorithm the check has no hash for (`Ed448`, or an unknown one), at a login or at a refresh; the token is refused and no hash is assumed; carries the name of the algorithm and no value of the token
 |===
 
 === Client ERROR Level (200)

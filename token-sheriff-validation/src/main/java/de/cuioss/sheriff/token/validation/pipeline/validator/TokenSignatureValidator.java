@@ -31,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.PublicKey;
 import java.security.SignatureException;
+import java.security.interfaces.EdECPublicKey;
 import java.util.Set;
 
 /**
@@ -113,10 +114,14 @@ public class TokenSignatureValidator {
      * </ul>
      *
      * @param decodedJwt the decoded JWT Token to validate
+     * @return the fully specified name of the algorithm the signature was verified with: the {@code alg}
+     *         of the token header, except for {@code EdDSA}, which names two algorithms (RFC 8037) and is
+     *         returned as the curve of the verifying key, {@code Ed25519} or {@code Ed448} (the names of
+     *         RFC 9864)
      * @throws TokenValidationException if the signature is invalid
      */
     @SuppressWarnings("java:S3655") // owolff: False Positive: isPresent is checked before calling get()
-    public void validateSignature(DecodedJwt decodedJwt) {
+    public String validateSignature(DecodedJwt decodedJwt) {
         LOGGER.debug("Validating validation signature");
 
         // Get the kid from the validation header - precondition: already validated by TokenHeaderValidator.
@@ -161,6 +166,22 @@ public class TokenSignatureValidator {
         // exception translated inside verifySignature.
         LOGGER.debug("All checks passed, verifying signature");
         verifySignature(decodedJwt, keyInfo.get().key(), algorithm);
+        return fullySpecifiedAlgorithm(algorithm, keyInfo.get().key());
+    }
+
+    /**
+     * Names the verified algorithm without ambiguity. {@code EdDSA} is the one accepted {@code alg} that
+     * does not fix the algorithm: the curve of the key does, so the curve name stands in for it.
+     *
+     * @param algorithm the {@code alg} of the token header the signature was verified under
+     * @param publicKey the key that verified the signature
+     * @return the curve name for a signature verified by an Edwards-curve key, otherwise {@code algorithm}
+     */
+    private static String fullySpecifiedAlgorithm(String algorithm, PublicKey publicKey) {
+        if (publicKey instanceof EdECPublicKey edwardsKey) {
+            return edwardsKey.getParams().getName();
+        }
+        return algorithm;
     }
 
     /**

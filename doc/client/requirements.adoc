@@ -662,7 +662,17 @@ validated, not merely received.
 === CLIENT-21: ID-token and userinfo validation
 
 The ID token MUST be validated per OpenID Connect (signature via the validation pipeline;
-`iss`, `aud`, `azp`, `exp`, `nonce` (xref:#CLIENT-6[]) and, where present, `at_hash`). An
+`iss`, `aud`, `azp`, `exp`, `nonce` (xref:#CLIENT-6[]) and, where present, `at_hash`). `at_hash` MUST be
+checked at a login and at a refresh (xref:#CLIENT-26[]), against the access token of the same response, with
+the hash of the algorithm the validation pipeline verified the signature of the ID token with: SHA-256 for
+`RS256`, `PS256` and `ES256`, SHA-384 for `RS384`, `PS384` and `ES384`, SHA-512 for `RS512`, `PS512` and
+`ES512`, and SHA-512 for `EdDSA` with an Ed25519 key
+(https://openid.net/specs/openid-connect-token-hash-algorithms-1_0.html[OpenID Connect Token Hash Algorithm
+Implementer's Guide 1.0]). The algorithm MUST NOT be read from the token text: the first segment of an
+encrypted ID token names the key encryption, and `EdDSA` does not name the curve. An ID token that carries
+`at_hash` and is signed with an algorithm that has no hash here — `EdDSA` with an Ed448 key, whose hash is
+SHAKE256 with 114 octets of output, or an unknown algorithm — MUST be refused with a message that names the
+algorithm; no hash is assumed. An ID token without `at_hash` is not refused for it. An
 `IdTokenValidationBridge` constructed with the `ClientConfiguration` MUST refuse, at login and at a refresh,
 an ID token whose `iss` is not the configured issuer, whose `aud` does not contain the client id, or whose
 `azp` is present and is not the client id, whatever audience the validator accepts for an access token. When the
@@ -756,14 +766,16 @@ IdP error responses are normalized by commons (`COMMONS-12`), not passed through
 The engine MUST publish the checks a refresh result owes before it is stored as one public verifier
 (`RefreshResultVerifier`), so a caller that drives `RefreshFlow` itself — a gateway — applies the
 same checks as the lifecycle manager (xref:#CLIENT-22[]) instead of re-implementing them. The
-verifier MUST run three steps, in this order, and stop at the first refusal:
+verifier MUST run four steps, in this order, and stop at the first refusal:
 
 . *ID-token validation.* A refreshed ID token MUST be validated through the validation pipeline
   (signature, `iss`, `aud`, `exp` / `iat`; no `nonce`, OIDC Core §12.2). An absent or blank ID token
-  skips this step and the next.
+  skips this step and the next two.
 . *§12.2 consistency.* The validated ID token MUST be refused when its `iss` differs from the
   refreshed access token's issuer, or when the access token carries a `sub` that differs from the
   ID token's `sub` (xref:#CLIENT-21[]).
+. *`at_hash`.* When the validated ID token carries `at_hash`, it MUST bind the refreshed access token by
+  the rule of the login (xref:#CLIENT-21[]). An ID token without the claim passes.
 . *Subject binding.* When the caller names the subject its session is bound to, the refresh MUST be
   refused unless the refreshed access token carries a `sub` equal to it, compared in constant time.
   A caller that names no subject skips this step.
@@ -771,8 +783,8 @@ verifier MUST run three steps, in this order, and stop at the first refusal:
 The verifier MUST return the verified ID token, or none when the exchange issued none. Every refusal
 is raised after the authorization server answered, so it MUST carry the redemption state of the
 exchange — rotated with the successor, or not rotated — and MUST classify as redeemed through
-`RefreshFlow.classify`: a validation refusal as `RedeemedValidationRefusalException`, a consistency
-or binding refusal as `RedeemedIdentityRefusalException`. The verifier MUST NOT store, revoke or
+`RefreshFlow.classify`: a validation refusal as `RedeemedValidationRefusalException`, a consistency,
+`at_hash` or binding refusal as `RedeemedIdentityRefusalException`. The verifier MUST NOT store, revoke or
 clear anything, and MUST NOT log a token or a subject. The lifecycle manager MUST use it with no
 bound subject, keeping its own subject binding inside the atomic store transform.
 

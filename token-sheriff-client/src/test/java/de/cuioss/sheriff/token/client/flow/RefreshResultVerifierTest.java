@@ -40,10 +40,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.Base64;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The contract of {@link RefreshResultVerifier}: the three ordered steps (ID-token validation, OIDC Core
+ * The contract of {@link RefreshResultVerifier}: the four ordered steps (ID-token validation, OIDC Core
  * §12.2 consistency, subject binding), the raw ID token it hands back, and the redemption every refusal
  * carries.
  * <p>
@@ -57,6 +63,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class RefreshResultVerifierTest {
 
     private static final String INCONSISTENT_LOG_ID = "TokenSheriffClient-109";
+    private static final String AT_HASH_LOG_ID = "TokenSheriffClient-125";
+    private static final String AT_HASH_CLAIM = "at_hash";
+
+    /**
+     * A well-formed {@code at_hash} of another access token: the SHA-256 value of
+     * {@code jHkWEdUXMU1BwAsC4vtUsZwnNvTIxEl0z9K3vx5KF0Y}, computed outside this code base (Python
+     * {@code hashlib}).
+     */
+    private static final String FOREIGN_AT_HASH = "77QmUPtjPfzWtF2AnpK9RQ";
 
     private TestTokenHolder accessHolder;
     private TestTokenHolder idHolder;
@@ -216,6 +231,58 @@ class RefreshResultVerifierTest {
 
         assertEquals(idHolder.getRawToken(), RefreshResultVerifier.verify(rotation, idBridge, subject),
                 "the matched control of the binding refusals: the same subject passes all three steps");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("Should refuse a refreshed ID token whose at_hash does not bind the refreshed access token (CL-20)")
+    void shouldRefuseWrongAtHash(boolean rotated) {
+        withSameSubject();
+        idHolder.withClaim(AT_HASH_CLAIM, ClaimValue.forPlainString(FOREIGN_AT_HASH));
+        RotationResult rotation = rotation(rotated, idHolder.getRawToken());
+
+        var thrown = assertThrows(RedeemedIdentityRefusalException.class,
+                () -> RefreshResultVerifier.verify(rotation, idBridge, null));
+
+        assertAll("the at_hash refusal is an identity refusal with a cause",
+                () -> assertInstanceOf(IllegalStateException.class, thrown.getCause(),
+                        "the carried refusal is the cause"),
+                () -> assertEquals("ID token 'at_hash' does not bind the access token", thrown.getMessage(),
+                        "the message is the one of the login"));
+        assertClassifiedRedeemed(thrown, rotation);
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, AT_HASH_LOG_ID);
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, FOREIGN_AT_HASH);
+    }
+
+    @Test
+    @DisplayName("Should accept a refreshed ID token whose at_hash binds the refreshed access token (CL-20)")
+    void shouldAcceptBindingAtHash() throws NoSuchAlgorithmException {
+        String subject = withSameSubject();
+        // The fixture signs with RS256, so the hash is SHA-256 (OIDC Core §3.1.3.6); the access token is a
+        // signed token minted per run, so its at_hash cannot be a fixed value
+        assertEquals(InMemoryKeyMaterialHandler.Algorithm.RS256, idHolder.getSigningAlgorithm(),
+                "the hash below is the one of RS256");
+        byte[] hash = MessageDigest.getInstance("SHA-256")
+                .digest(accessHolder.getRawToken().getBytes(StandardCharsets.US_ASCII));
+        idHolder.withClaim(AT_HASH_CLAIM, ClaimValue.forPlainString(
+                Base64.getUrlEncoder().withoutPadding().encodeToString(Arrays.copyOf(hash, 16))));
+        RotationResult rotation = rotation(true, idHolder.getRawToken());
+
+        assertEquals(idHolder.getRawToken(), RefreshResultVerifier.verify(rotation, idBridge, subject),
+                "the matched control of the at_hash refusal: the right hash passes");
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, AT_HASH_LOG_ID);
+    }
+
+    @Test
+    @DisplayName("Should accept a refreshed ID token that carries no at_hash (CL-20)")
+    void shouldAcceptAbsentAtHash() {
+        String subject = withSameSubject();
+        idHolder.withoutClaim(AT_HASH_CLAIM);
+        RotationResult rotation = rotation(true, idHolder.getRawToken());
+
+        assertEquals(idHolder.getRawToken(), RefreshResultVerifier.verify(rotation, idBridge, subject),
+                "at_hash is optional on a refresh: without the claim there is nothing to bind");
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, AT_HASH_LOG_ID);
     }
 
     @Test

@@ -45,16 +45,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
-import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -67,7 +61,13 @@ class AuthorizationCodeFlowTest {
     private static final String REDIRECT_URI = "https://rp.example.com/callback";
     private static final String AUTH_ENDPOINT = "https://issuer.example.com/authorize";
     private static final String AT_HASH_CLAIM = "at_hash";
-    private static final Pattern JWS_ALG_PATTERN = Pattern.compile("\"alg\"\\s*:\\s*\"([^\"]+)\"");
+
+    /**
+     * A well-formed {@code at_hash} of another access token: the SHA-256 value of the access token
+     * {@code jHkWEdUXMU1BwAsC4vtUsZwnNvTIxEl0z9K3vx5KF0Y}, computed outside this code base (Python
+     * {@code hashlib}). The ID token of the fixture is signed with RS256.
+     */
+    private static final String FOREIGN_AT_HASH = "77QmUPtjPfzWtF2AnpK9RQ";
 
     @Getter
     private final TokenDispatcher moduleDispatcher = new TokenDispatcher();
@@ -530,9 +530,8 @@ class AuthorizationCodeFlowTest {
     void shouldRejectMismatchedAtHash(URIBuilder uriBuilder) {
         var config = config();
         var context = FlowContext.create(REDIRECT_URI);
-        String otherAccessToken = Generators.letterStrings(20, 40).next();
         idHolder.withClaim("nonce", ClaimValue.forPlainString(context.nonce()));
-        idHolder.withClaim(AT_HASH_CLAIM, ClaimValue.forPlainString(atHash(idHolder.getRawToken(), otherAccessToken)));
+        idHolder.withClaim(AT_HASH_CLAIM, ClaimValue.forPlainString(FOREIGN_AT_HASH));
         moduleDispatcher.respondWith(TokenDispatcher.tokenResponse(accessHolder.getRawToken(), null,
                 idHolder.getRawToken(), 300));
         var metadata = metadataWithTokenEndpoint(uriBuilder);
@@ -544,43 +543,6 @@ class AuthorizationCodeFlowTest {
                 () -> flow.exchange(metadata, context, callback, clientAuth),
                 "the token exchange must reject an ID token whose at_hash does not bind the access token"
                         + " returned in the same response");
-    }
-
-    /**
-     * Computes the OIDC {@code at_hash} for {@code accessToken} using the digest the raw ID token's JWS
-     * {@code alg} selects — mirroring the binding the production seam asserts (OIDC Core §3.1.3.6).
-     */
-    private static String atHash(String rawIdToken, String accessToken) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance(shaAlgorithm(rawIdToken));
-            byte[] hash = digest.digest(accessToken.getBytes(StandardCharsets.US_ASCII));
-            byte[] leftHalf = Arrays.copyOf(hash, hash.length / 2);
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(leftHalf);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static String shaAlgorithm(String rawIdToken) {
-        String alg = jwsAlgorithm(rawIdToken);
-        if (alg.endsWith("384")) {
-            return "SHA-384";
-        }
-        if (alg.endsWith("512")) {
-            return "SHA-512";
-        }
-        return "SHA-256";
-    }
-
-    private static String jwsAlgorithm(String rawIdToken) {
-        int dot = rawIdToken.indexOf('.');
-        if (dot <= 0) {
-            return "";
-        }
-        String header = new String(Base64.getUrlDecoder().decode(rawIdToken.substring(0, dot)),
-                StandardCharsets.UTF_8);
-        Matcher matcher = JWS_ALG_PATTERN.matcher(header);
-        return matcher.find() ? matcher.group(1) : "";
     }
 
     @Test

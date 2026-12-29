@@ -593,8 +593,9 @@ an isolated-component or server-capability test alone does not qualify the row a
 | `RefreshResultVerifierTest`: absent and blank ID token return `null`, a valid one is returned,
   a pipeline failure is carried by `RedeemedValidationRefusalException` with the original as cause,
   an `iss` mismatch logs `TokenSheriffClient-109` exactly once, a `sub` mismatch, an access token
-  without a `sub` (passes §12.2), a bound subject that differs or is absent, and a `null` bound
-  subject (step skipped); every refusal is classified `REDEEMED` with `rotated(successor)` for a
+  without a `sub` (passes §12.2), an `at_hash` that does not bind the access token (refused,
+  `TokenSheriffClient-125`), one that binds it and an ID token without the claim (both pass), a bound
+  subject that differs or is absent, and a `null` bound subject (step skipped); every refusal is classified `REDEEMED` with `rotated(successor)` for a
   rotated and `notRotated()` for an unrotated input. `RefreshResultVerifierAdversarialTest`: the
   attack cases of xref:#_adversarial_coverage[]. `RedeemedIdentityRefusalExceptionTest`: message and
   cause kept, the redemption carried, a serialization round trip degrades to `rotationUnknown()`
