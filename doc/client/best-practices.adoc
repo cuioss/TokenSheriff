@@ -47,7 +47,8 @@ record that boundary.
 | xref:requirements.adoc#CLIENT-3[CLIENT-3]
 
 | Use the *strongest client authentication the AS offers* — `private_key_jwt` (RFC 7523) over
-  `client_secret`; secrets only over TLS, never in a URL; protect at rest; never log. mTLS
+  `client_secret`; secrets only over TLS, never in a URL; never log. The application protects the
+  stored secret and key file; the engine does not. mTLS
   (`tls_client_auth`, RFC 8705) is alpha — declared, never selected — so `private_key_jwt` is
   the supported strong client-authentication route. DPoP (RFC 9449) is the sender-constraining
   direction and is not a client-authentication method; it constrains how an issued token may be
@@ -129,8 +130,10 @@ record that boundary.
 | https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[OIDC Core §3.1.3.7], https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse[OIDC Core §5.3.2]
 | xref:requirements.adoc#CLIENT-21[CLIENT-21] / xref:threat-model.adoc#T-IDTOKEN-INTEGRITY[T-IDTOKEN-INTEGRITY]
 
-| Hold tokens *server-side*; *rotate refresh tokens* and *revoke on misuse*; protect at rest;
-  prefer *short-lived access tokens*; revoke held tokens at logout.
+| Hold tokens *server-side*; *rotate refresh tokens* and *revoke on misuse*;
+  prefer *short-lived access tokens*; revoke held tokens at logout. The engine keeps tokens in memory
+  only: a `TokenStore` that writes them outside the memory of its process encrypts them, with a key
+  the application protects.
 | https://www.rfc-editor.org/rfc/rfc9700#section-4.14[RFC 9700 §4.14], https://www.rfc-editor.org/rfc/rfc7009[RFC 7009]
 | xref:requirements.adoc#CLIENT-22[CLIENT-22] / xref:threat-model.adoc#T-REFRESH-THEFT[T-REFRESH-THEFT]
 

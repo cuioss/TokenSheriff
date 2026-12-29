@@ -35,10 +35,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.interfaces.EdECPublicKey;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.Optional;
 
 // Replaced static import with constant
 import static org.junit.jupiter.api.Assertions.*;
@@ -186,5 +191,37 @@ class TokenSignatureValidatorAlgorithmTest {
 
         assertTrue(securityEventCounter.getCount(SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED) > initialCount,
                 "SIGNATURE_VALIDATION_FAILED event should be incremented");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = InMemoryKeyMaterialHandler.Algorithm.class, names = {"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"})
+    @DisplayName("Should return the alg of the header as the verified algorithm")
+    void shouldReturnHeaderAlgorithmAsVerifiedAlgorithm(InMemoryKeyMaterialHandler.Algorithm algorithm) {
+        DecodedJwt decodedJwt = jwtParser.decode(createToken(algorithm));
+
+        assertEquals(algorithm.name(), validator.validateSignature(decodedJwt),
+                "an alg that fixes the algorithm is returned as it is");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Ed25519", "Ed448"})
+    @DisplayName("Should return the curve of the verifying key for the alg EdDSA, which names two algorithms")
+    void shouldReturnCurveAsVerifiedAlgorithmForEdDsa(String curve) throws Exception {
+        KeyPair keys = KeyPairGenerator.getInstance(curve).generateKeyPair();
+        String jwks = "{\"keys\":[{\"kty\":\"OKP\",\"kid\":\"edwards\",\"crv\":\"%s\",\"x\":\"%s\",\"alg\":\"EdDSA\"}]}"
+                .formatted(curve, InMemoryKeyMaterialHandler.encodeEdECPublicKey((EdECPublicKey) keys.getPublic()));
+        JwksLoader jwksLoader = JwksLoaderFactory.createInMemoryLoader(jwks);
+        jwksLoader.initJWKSLoader(securityEventCounter);
+        var edwardsValidator = new TokenSignatureValidator(jwksLoader, securityEventCounter,
+                new SignatureTemplateManager(new SignatureAlgorithmPreferences()));
+        String token = Jwts.builder().subject("test-subject")
+                .header().add("kid", "edwards").and()
+                .signWith(keys.getPrivate(), Jwts.SIG.EdDSA)
+                .compact();
+        DecodedJwt decodedJwt = jwtParser.decode(token);
+        assertEquals(Optional.of("EdDSA"), decodedJwt.getAlg(), "the header does not name the curve");
+
+        assertEquals(curve, edwardsValidator.validateSignature(decodedJwt),
+                "RFC 9864 names the two algorithms of EdDSA by their curve");
     }
 }

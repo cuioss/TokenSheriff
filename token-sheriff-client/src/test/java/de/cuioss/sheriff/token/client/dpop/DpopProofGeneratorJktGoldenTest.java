@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.dpop;
 
+import de.cuioss.sheriff.token.validation.util.JwkThumbprintUtil;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,7 +24,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
-import java.security.KeyPair;
 import java.security.PublicKey;
 import java.security.interfaces.ECPublicKey;
 import java.security.spec.X509EncodedKeySpec;
@@ -42,8 +42,12 @@ import static org.junit.jupiter.api.Assertions.*;
  * encodings so the assertion is reproducible. The EC key is chosen so its {@code x} coordinate has
  * a leading zero byte, which exercises the RFC 7518 §6.2.1.2 left-padding.
  * <p>
- * The {@code jkt} depends on the public key alone, so each generator is built with a public-only
- * key pair; no proof is signed.
+ * The {@code jkt} depends on the public key alone, and the private keys of the fixtures were never kept. A
+ * generator is not built from a public key alone, because it proves its key pair by a signature when it is built.
+ * The test therefore derives the thumbprint by the two calls the generator makes,
+ * {@link JwkPublicMembers#of(PublicKey)} and {@link JwkThumbprintUtil#computeThumbprint(java.util.Map)};
+ * {@code DpopProofGeneratorTest} shows for generated keys of every algorithm that {@link DpopProofGenerator#jkt()}
+ * is that thumbprint.
  */
 @DisplayName("DpopProofGenerator golden jkt thumbprints")
 class DpopProofGeneratorJktGoldenTest {
@@ -69,15 +73,15 @@ class DpopProofGeneratorJktGoldenTest {
 
     @ParameterizedTest(name = "{0} with {2}")
     @MethodSource("goldenThumbprints")
-    @DisplayName("Should derive the captured jkt for every supported algorithm of each key type")
+    @DisplayName("Should derive the captured jkt for the key type of every supported algorithm")
     void shouldDeriveGoldenJkt(String keyAlgorithm, String x509, String jwsAlgorithm, String expectedJkt)
             throws Exception {
-        KeyPair publicOnly = new KeyPair(decodePublicKey(keyAlgorithm, x509), null);
+        PublicKey proofKey = decodePublicKey(keyAlgorithm, x509);
 
-        var generator = new DpopProofGenerator(publicOnly, jwsAlgorithm);
+        String jkt = JwkThumbprintUtil.computeThumbprint(JwkPublicMembers.of(proofKey));
 
-        assertEquals(expectedJkt, generator.jkt(),
-                "the jkt for a fixed %s key and %s must stay the captured golden value".formatted(
+        assertEquals(expectedJkt, jkt,
+                "the jkt for a fixed %s key, as %s uses it, must stay the captured golden value".formatted(
                         keyAlgorithm, jwsAlgorithm));
     }
 

@@ -98,7 +98,7 @@ class TokenEndpointClientErrorMappingTest {
         Map<String, String> requestHeaders = Map.of();
 
         return assertThrows(TransportException.class,
-                () -> client.requestToken(endpoint, requestParams, requestHeaders, constraint),
+                () -> client.requestToken(endpoint, requestParams, requestHeaders, null, constraint),
                 "an unrecoverable token-endpoint response must surface as a TransportException");
     }
 
@@ -409,7 +409,7 @@ class TokenEndpointClientErrorMappingTest {
     private TokenResponse redeem(URIBuilder uriBuilder, SenderConstraint constraint) {
         var client = new TokenEndpointClient(config());
         String endpoint = uriBuilder.addPathSegment("token").buildAsString();
-        return client.requestToken(endpoint, Map.of("grant_type", "authorization_code"), Map.of(), constraint);
+        return client.requestToken(endpoint, Map.of("grant_type", "authorization_code"), Map.of(), null, constraint);
     }
 
     private static String tokenResponse(String accessToken, String tokenType) {

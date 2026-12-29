@@ -129,7 +129,19 @@ strong client-authentication route. DPoP (RFC 9449) is the sender-constraining d
 (xref:#CLIENT-11[]) and is not itself a client-authentication method. When a
 `client_secret` is used it MUST be sent only over TLS (xref:#CLIENT-14[], transport TLS is
 `COMMONS-2`) and via `client_secret_basic` / `client_secret_post` — never in a URL. Client
-credentials MUST be protected at rest and MUST NOT be logged.
+credentials MUST NOT be logged.
+
+*Stored credentials are the application's to protect.* The engine does not protect client credentials
+where they are stored. It holds the client secret as a plain string of the `ClientConfiguration` and the
+key of `private_key_jwt` as a key object in memory, and `PemKeyPairLoader` reads an unencrypted PKCS#8
+file only (xref:#CLIENT-27[]). The application and its deployment protect the secret and the key file at
+their source: a secret store, file permissions or an encrypted volume.
+
+*The assertion names the issuer.* The audience of a `private_key_jwt` assertion is the issuer identifier of
+the authorization server and no other value; the URL of the token endpoint is no audience
+(https://www.rfc-editor.org/rfc/rfc10070#section-4[RFC 10070 §4], which updates RFC 7523). `PrivateKeyJwtAuth`
+writes the audience its caller gives it, so the caller passes the issuer of the `ClientConfiguration`; the BFF
+extension does.
 
 *A secret method has a secret.* A `ClientConfiguration` that names `client_secret_basic` or
 `client_secret_post` without a client secret MUST be refused when it is built
@@ -308,6 +320,9 @@ so client keys the caller puts in it are the caller's own configuration and are 
 *binding kind the server-side lifecycle preserves* where a token already carries one
 (xref:#CLIENT-23[]) — preserving a `cnf.x5t#S256` binding is a capability distinct from the alpha
 client-authentication method.
+The factory `SenderConstraint.mtls` records the certificate thumbprint its caller
+names; the engine does not compare it with the `cnf.x5t#S256` of an issued token, so that binding is stated
+by the caller and not verified.
 
 Having asked for the constraint, the engine MUST verify at issuance that it was granted, for
 every grant: under DPoP it MUST reject a token response whose `token_type` is not `DPoP`, and an
@@ -317,6 +332,21 @@ closed (xref:#CLIENT-14[]). Verifying the binding when the token
 is *presented* to a resource server is inherited from the validation module (`VALIDATION-8.7`);
 this requirement is the client-side delta of asking for the constraint, checking that it was
 issued, and preserving it (xref:#CLIENT-23[]).
+
+*The proof key is checked when it is configured.* `DpopProofGenerator` MUST refuse, when it is built, an RSA
+proof key of fewer than 2048 bits (RFC 7518 section 3.3) and a key pair whose private key gives no signature
+that its public key verifies. The second check is one signature over a fixed text with the algorithm of the
+proofs, so it holds for a private key whose material stays in its provider too. Both refusals carry a fixed
+text that names nothing of the key.
+
+*The authorization code is not bound to the proof key.* The engine does not send the authorization
+request parameter `dpop_jkt` (RFC 9449 section 10), neither in the front-channel request nor in a pushed
+one, and a pushed authorization request carries no DPoP proof. The code is protected by PKCE
+(xref:#CLIENT-2[]), by the client authentication at the token endpoint (xref:#CLIENT-4[]) and by the `nonce`
+(xref:#CLIENT-6[]). `dpop_jkt` adds a protection only when every login has a proof key of its own. The
+engine signs the proofs of all logins of one flow with the one key of its `SenderConstraint`, so every
+login would name the same thumbprint, and a code injected into another login of the same application
+would still be redeemed.
 
 * Source: https://www.rfc-editor.org/rfc/rfc9449[RFC 9449], https://www.rfc-editor.org/rfc/rfc8705[RFC 8705], https://www.rfc-editor.org/rfc/rfc9700#section-4.10[RFC 9700 §4.10], https://openid.net/specs/fapi-2_0-security-profile.html[FAPI 2.0].
 
@@ -632,7 +662,17 @@ validated, not merely received.
 === CLIENT-21: ID-token and userinfo validation
 
 The ID token MUST be validated per OpenID Connect (signature via the validation pipeline;
-`iss`, `aud`, `azp`, `exp`, `nonce` (xref:#CLIENT-6[]) and, where present, `at_hash`). An
+`iss`, `aud`, `azp`, `exp`, `nonce` (xref:#CLIENT-6[]) and, where present, `at_hash`). `at_hash` MUST be
+checked at a login and at a refresh (xref:#CLIENT-26[]), against the access token of the same response, with
+the hash of the algorithm the validation pipeline verified the signature of the ID token with: SHA-256 for
+`RS256`, `PS256` and `ES256`, SHA-384 for `RS384`, `PS384` and `ES384`, SHA-512 for `RS512`, `PS512` and
+`ES512`, and SHA-512 for `EdDSA` with an Ed25519 key
+(https://openid.net/specs/openid-connect-token-hash-algorithms-1_0.html[OpenID Connect Token Hash Algorithm
+Implementer's Guide 1.0]). The algorithm MUST NOT be read from the token text: the first segment of an
+encrypted ID token names the key encryption, and `EdDSA` does not name the curve. An ID token that carries
+`at_hash` and is signed with an algorithm that has no hash here — `EdDSA` with an Ed448 key, whose hash is
+SHAKE256 with 114 octets of output, or an unknown algorithm — MUST be refused with a message that names the
+algorithm; no hash is assumed. An ID token without `at_hash` is not refused for it. An
 `IdTokenValidationBridge` constructed with the `ClientConfiguration` MUST refuse, at login and at a refresh,
 an ID token whose `iss` is not the configured issuer, whose `aud` does not contain the client id, or whose
 `azp` is present and is not the client id, whatever audience the validator accepts for an access token. When the
@@ -652,8 +692,15 @@ Retrieved tokens are held *server-side* and never returned to the browser in usa
 (the BFF binding — server-side store or encrypted cookie — is the application's choice,
 xref:#CLIENT-24[]). The engine MUST: refresh access tokens with `refresh_token`, applying
 *refresh-token rotation* and *revoking on detected misuse / reuse*; revoke held tokens at
-logout (xref:#CLIENT-13[]) through the engine's own revocation back-channel call (RFC 7009); protect tokens at
-rest; and prefer short-lived access tokens.
+logout (xref:#CLIENT-13[]) through the engine's own revocation back-channel call (RFC 7009); and prefer
+short-lived access tokens.
+
+*Protection of stored tokens.* The engine keeps tokens in memory only. `InMemoryTokenStore`, the one
+`TokenStore` it ships, holds each bundle as plain strings in the memory of its process and writes nothing
+to a disk or to another system, and the engine encrypts no token. A `TokenStore` that writes tokens outside
+the memory of its process (a database, a cache server, a file) MUST encrypt them before it writes them, and
+the application supplies and protects the key. The Javadoc of `TokenStore` states this duty. Access to the
+memory of the process, to its dumps and to its swap space is for the deployment to restrict.
 
 *Storing a new grant hands back the replaced one.* `TokenLifecycleManager.store` MUST return the bundle of
 the grant it replaced, and nothing when none was held or when the held bundle belongs to the same grant (the
@@ -719,14 +766,16 @@ IdP error responses are normalized by commons (`COMMONS-12`), not passed through
 The engine MUST publish the checks a refresh result owes before it is stored as one public verifier
 (`RefreshResultVerifier`), so a caller that drives `RefreshFlow` itself — a gateway — applies the
 same checks as the lifecycle manager (xref:#CLIENT-22[]) instead of re-implementing them. The
-verifier MUST run three steps, in this order, and stop at the first refusal:
+verifier MUST run four steps, in this order, and stop at the first refusal:
 
 . *ID-token validation.* A refreshed ID token MUST be validated through the validation pipeline
   (signature, `iss`, `aud`, `exp` / `iat`; no `nonce`, OIDC Core §12.2). An absent or blank ID token
-  skips this step and the next.
+  skips this step and the next two.
 . *§12.2 consistency.* The validated ID token MUST be refused when its `iss` differs from the
   refreshed access token's issuer, or when the access token carries a `sub` that differs from the
   ID token's `sub` (xref:#CLIENT-21[]).
+. *`at_hash`.* When the validated ID token carries `at_hash`, it MUST bind the refreshed access token by
+  the rule of the login (xref:#CLIENT-21[]). An ID token without the claim passes.
 . *Subject binding.* When the caller names the subject its session is bound to, the refresh MUST be
   refused unless the refreshed access token carries a `sub` equal to it, compared in constant time.
   A caller that names no subject skips this step.
@@ -734,8 +783,8 @@ verifier MUST run three steps, in this order, and stop at the first refusal:
 The verifier MUST return the verified ID token, or none when the exchange issued none. Every refusal
 is raised after the authorization server answered, so it MUST carry the redemption state of the
 exchange — rotated with the successor, or not rotated — and MUST classify as redeemed through
-`RefreshFlow.classify`: a validation refusal as `RedeemedValidationRefusalException`, a consistency
-or binding refusal as `RedeemedIdentityRefusalException`. The verifier MUST NOT store, revoke or
+`RefreshFlow.classify`: a validation refusal as `RedeemedValidationRefusalException`, a consistency,
+`at_hash` or binding refusal as `RedeemedIdentityRefusalException`. The verifier MUST NOT store, revoke or
 clear anything, and MUST NOT log a token or a subject. The lifecycle manager MUST use it with no
 bound subject, keeping its own subject binding inside the atomic store transform.
 

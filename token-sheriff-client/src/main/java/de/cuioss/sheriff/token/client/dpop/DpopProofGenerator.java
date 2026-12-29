@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.client.dpop;
 
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
+import de.cuioss.sheriff.token.validation.jwks.key.JwkKeyHandler;
 import de.cuioss.sheriff.token.validation.security.JwsAlgorithm;
 import de.cuioss.sheriff.token.validation.util.EcdsaSignatureFormatConverter;
 import de.cuioss.sheriff.token.validation.util.JsonStringEscaper;
@@ -27,7 +28,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.MessageDigest;
+import java.security.PrivateKey;
+import java.security.ProviderException;
+import java.security.PublicKey;
 import java.security.Signature;
+import java.security.interfaces.RSAKey;
 import java.security.spec.PSSParameterSpec;
 import java.time.Instant;
 import java.util.Base64;
@@ -70,6 +75,14 @@ import java.util.function.Supplier;
  * the DPoP route. The algorithm and the proof key are checked against each other at construction
  * time, so a mismatch fails fast rather than surfacing later from the JCA layer.
  * <p>
+ * The proof key itself is checked at construction time too. An RSA key has at least
+ * {@value JwkKeyHandler#MIN_RSA_KEY_SIZE_BITS} bits (RFC 7518, section 3.3). The private key then signs one fixed
+ * text with the algorithm of the proofs, and the public key must verify that signature: a private and a public key
+ * of two pairs are refused, where every proof would be refused by the authorization server with an error that does
+ * not name the key. The check needs nothing of the private key but a signature, so a key whose material stays in
+ * its provider, as one of a hardware module may, is checked in the same way; such a provider is asked for one
+ * signature when the generator is built.
+ * <p>
  * <strong>Replay defence:</strong> every emitted proof carries a fresh, single-use {@code jti}. The
  * generator tracks the identifiers it has issued and fails closed if its {@code jti} source ever
  * repeats a value, so it can never emit two proofs sharing a {@code jti} that an attacker could
@@ -94,6 +107,18 @@ public class DpopProofGenerator {
      * memory; reuse is still detected fail-closed within this most-recent window.
      */
     private static final int MAX_TRACKED_JTIS = 10_000;
+
+    /** Refusal text for an RSA proof key below {@link JwkKeyHandler#MIN_RSA_KEY_SIZE_BITS}. */
+    static final String RSA_KEY_TOO_SHORT =
+            "DPoP RSA proof key must have at least " + JwkKeyHandler.MIN_RSA_KEY_SIZE_BITS + " bits";
+
+    /** Refusal text for a private key that gives no signature the public key verifies. */
+    static final String NOT_ONE_KEY_PAIR =
+            "DPoP proof key is refused: its private key gave no signature that its public key verifies";
+
+    /** The text the private key signs once when the generator is built; it is no proof and is sent nowhere. */
+    private static final byte[] KEY_PAIR_CHALLENGE =
+            "TokenSheriff DPoP proof key pair check".getBytes(StandardCharsets.US_ASCII);
 
     /**
      * The {@link JwsAlgorithm} subset this generator accepts. The shared catalog is deliberately
@@ -135,7 +160,10 @@ public class DpopProofGenerator {
      * @param algorithm the JWT signing algorithm ({@code RS256} / {@code RS384} / {@code RS512} /
      *                  {@code PS256} / {@code ES256} / {@code EdDSA})
      * @throws IllegalArgumentException if the algorithm is unsupported, the proof key is not an RSA,
-     *         EC P-256 or OKP Ed25519 key, or the algorithm does not match the proof-key type
+     *         EC P-256 or OKP Ed25519 key, the algorithm does not match the proof-key type, an RSA key has
+     *         fewer than {@value JwkKeyHandler#MIN_RSA_KEY_SIZE_BITS} bits, or the private key gives no
+     *         signature that the public key verifies
+     * @throws NullPointerException if an argument or a key of the pair is {@code null}
      */
     public DpopProofGenerator(KeyPair keyPair, String algorithm) {
         this(keyPair, algorithm, () -> UUID.randomUUID().toString());
@@ -151,7 +179,10 @@ public class DpopProofGenerator {
      *                  {@code PS256} / {@code ES256} / {@code EdDSA})
      * @param jtiSource the source of proof identifiers; must not be {@code null}
      * @throws IllegalArgumentException if the algorithm is unsupported, the proof key is not an RSA,
-     *         EC P-256 or OKP Ed25519 key, or the algorithm does not match the proof-key type
+     *         EC P-256 or OKP Ed25519 key, the algorithm does not match the proof-key type, an RSA key has
+     *         fewer than {@value JwkKeyHandler#MIN_RSA_KEY_SIZE_BITS} bits, or the private key gives no
+     *         signature that the public key verifies
+     * @throws NullPointerException if an argument or a key of the pair is {@code null}
      */
     public DpopProofGenerator(KeyPair keyPair, String algorithm, Supplier<String> jtiSource) {
         this(keyPair, algorithm, jtiSource, MAX_TRACKED_JTIS);
@@ -168,8 +199,11 @@ public class DpopProofGenerator {
      * @param maxTrackedJtis the number of recently-issued {@code jti} values tracked for reuse detection;
      *                       must be positive
      * @throws IllegalArgumentException if {@code maxTrackedJtis} is not positive, the algorithm is
-     *         unsupported, the proof key is not an RSA, EC P-256 or OKP Ed25519 key, or the algorithm
-     *         does not match the proof-key type
+     *         unsupported, the proof key is not an RSA, EC P-256 or OKP Ed25519 key, the algorithm
+     *         does not match the proof-key type, an RSA key has fewer than
+     *         {@value JwkKeyHandler#MIN_RSA_KEY_SIZE_BITS} bits, or the private key gives no signature that
+     *         the public key verifies
+     * @throws NullPointerException if an argument or a key of the pair is {@code null}
      */
     DpopProofGenerator(KeyPair keyPair, String algorithm, Supplier<String> jtiSource, int maxTrackedJtis) {
         if (maxTrackedJtis <= 0) {
@@ -177,6 +211,7 @@ public class DpopProofGenerator {
         }
         this.maxTrackedJtis = maxTrackedJtis;
         this.keyPair = Objects.requireNonNull(keyPair, "keyPair must not be null");
+        Objects.requireNonNull(keyPair.getPrivate(), "the private key of keyPair must not be null");
         Objects.requireNonNull(algorithm, "algorithm must not be null");
         this.jtiSource = Objects.requireNonNull(jtiSource, "jtiSource must not be null");
         this.algorithm = requireSupportedAlgorithm(algorithm);
@@ -187,6 +222,8 @@ public class DpopProofGenerator {
         // matched against the admitted key's type here, not inside the member builder (ADR-0009).
         Map<String, Object> jwk = JwkPublicMembers.of(keyPair.getPublic());
         requireKeyTypeMatches(this.algorithm, (String) jwk.get("kty"));
+        requireRsaKeySize(keyPair.getPublic());
+        requireOneKeyPair(keyPair.getPrivate(), keyPair.getPublic());
         this.jwkJson = JwkThumbprintUtil.canonicalJson(jwk);
         this.jkt = JwkThumbprintUtil.computeThumbprint(jwk);
     }
@@ -235,6 +272,46 @@ public class DpopProofGenerator {
             throw new IllegalArgumentException(
                     "DPoP signing algorithm %s requires a %s proof key, but the key pair is %s".formatted(
                             algorithm.getJwaName(), requiredKeyType, actualKeyType));
+        }
+    }
+
+    /**
+     * Refuses an RSA proof key below {@link JwkKeyHandler#MIN_RSA_KEY_SIZE_BITS}. The size is read from the
+     * public key, whose modulus {@link JwkPublicMembers} has published already.
+     *
+     * @param publicKey the public half of the proof key
+     * @throws IllegalArgumentException if the key is an RSA key with a shorter modulus
+     */
+    private static void requireRsaKeySize(PublicKey publicKey) {
+        if (publicKey instanceof RSAKey rsaKey
+                && rsaKey.getModulus().bitLength() < JwkKeyHandler.MIN_RSA_KEY_SIZE_BITS) {
+            throw new IllegalArgumentException(RSA_KEY_TOO_SHORT);
+        }
+    }
+
+    /**
+     * Signs a fixed text with the private key, by the algorithm of the proofs, and verifies the signature with
+     * the public key. A private key the algorithm cannot sign with is refused with the same text; the failure of
+     * the provider, a {@link GeneralSecurityException} or a {@link ProviderException}, is not handed on, so
+     * that nothing a provider says of a key reaches the caller.
+     *
+     * @param privateKey the private half of the proof key
+     * @param publicKey  the public half of the proof key
+     * @throws IllegalArgumentException if no signature is made or the public key does not verify it
+     */
+    private void requireOneKeyPair(PrivateKey privateKey, PublicKey publicKey) {
+        boolean verified;
+        try {
+            byte[] signature = signature(privateKey, KEY_PAIR_CHALLENGE);
+            Signature verifier = newSignature();
+            verifier.initVerify(publicKey);
+            verifier.update(KEY_PAIR_CHALLENGE);
+            verified = verifier.verify(signature);
+        } catch (GeneralSecurityException | ProviderException _) {
+            verified = false;
+        }
+        if (!verified) {
+            throw new IllegalArgumentException(NOT_ONE_KEY_PAIR);
         }
     }
 
@@ -342,15 +419,7 @@ public class DpopProofGenerator {
 
     private String sign(String signingInput) {
         try {
-            Signature signature = Signature.getInstance(jcaAlgorithm);
-            Optional<PSSParameterSpec> pssParameters = algorithm.getPssParameters();
-            if (pssParameters.isPresent()) {
-                // The JCA RSASSA-PSS instance carries no defaults — the parameters are explicit.
-                signature.setParameter(pssParameters.get());
-            }
-            signature.initSign(keyPair.getPrivate());
-            signature.update(signingInput.getBytes(StandardCharsets.UTF_8));
-            byte[] rawSignature = signature.sign();
+            byte[] rawSignature = signature(keyPair.getPrivate(), signingInput.getBytes(StandardCharsets.UTF_8));
             if (algorithm == JwsAlgorithm.ES256) {
                 // SHA256withECDSA emits ASN.1/DER; JOSE requires the IEEE P1363 R||S concatenation.
                 rawSignature = EcdsaSignatureFormatConverter.toJoseSignature(
@@ -360,6 +429,24 @@ public class DpopProofGenerator {
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("Failed to sign DPoP proof", e);
         }
+    }
+
+    /** Signs in the form the JCA algorithm gives: ASN.1/DER for {@code ES256}. */
+    private byte[] signature(PrivateKey privateKey, byte[] content) throws GeneralSecurityException {
+        Signature signer = newSignature();
+        signer.initSign(privateKey);
+        signer.update(content);
+        return signer.sign();
+    }
+
+    private Signature newSignature() throws GeneralSecurityException {
+        Signature signature = Signature.getInstance(jcaAlgorithm);
+        Optional<PSSParameterSpec> pssParameters = algorithm.getPssParameters();
+        if (pssParameters.isPresent()) {
+            // The JCA RSASSA-PSS instance carries no defaults — the parameters are explicit.
+            signature.setParameter(pssParameters.get());
+        }
+        return signature;
     }
 
     private static String encode(String json) {

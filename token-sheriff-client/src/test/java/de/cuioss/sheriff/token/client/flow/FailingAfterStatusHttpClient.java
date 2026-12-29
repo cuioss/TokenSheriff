@@ -40,11 +40,15 @@ import java.util.concurrent.Executor;
  * <p>
  * It opens no socket and starts no thread: the body handler runs on the calling thread and the returned
  * future is already completed.
+ * <p>
+ * {@link #interruptedAfter(Integer)} gives the variant for an interrupt while the response is read: the
+ * body handler observes the status, the calling thread is interrupted, and the returned future never
+ * completes, so the caller's wait ends with an {@link InterruptedException}.
  */
 final class FailingAfterStatusHttpClient extends HttpClient {
 
     private final @Nullable Integer status;
-    private final Throwable cause;
+    private final @Nullable Throwable cause;
 
     /**
      * @param status the status the body handler observes, or {@code null} for no status line
@@ -53,6 +57,20 @@ final class FailingAfterStatusHttpClient extends HttpClient {
     FailingAfterStatusHttpClient(@Nullable Integer status, Throwable cause) {
         this.status = status;
         this.cause = cause;
+    }
+
+    private FailingAfterStatusHttpClient(@Nullable Integer status) {
+        this.status = status;
+        this.cause = null;
+    }
+
+    /**
+     * @param status the status the body handler observes before the interrupt, or {@code null} for an
+     *               interrupt before any status line
+     * @return a client that interrupts the calling thread while it waits for the response
+     */
+    static FailingAfterStatusHttpClient interruptedAfter(@Nullable Integer status) {
+        return new FailingAfterStatusHttpClient(status);
     }
 
     @Override
@@ -112,6 +130,11 @@ final class FailingAfterStatusHttpClient extends HttpClient {
             responseBodyHandler.apply(new StatusOnly(status));
         }
         CompletableFuture<HttpResponse<T>> failed = new CompletableFuture<>();
+        if (cause == null) {
+            // The response is never completed: the wait of the caller ends with the interrupt.
+            Thread.currentThread().interrupt();
+            return failed;
+        }
         failed.completeExceptionally(cause);
         return failed;
     }

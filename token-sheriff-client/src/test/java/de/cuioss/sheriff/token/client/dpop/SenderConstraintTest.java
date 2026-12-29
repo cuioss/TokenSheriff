@@ -20,12 +20,15 @@ import de.cuioss.sheriff.token.client.hardening.HeaderLineBreakAttackDatabase.He
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import jakarta.json.Json;
+import jakarta.json.JsonObject;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -187,6 +190,41 @@ class SenderConstraintTest {
     }
 
     @Test
+    @DisplayName("Should write a nonce with a quotation mark and a backslash as one claim value")
+    void shouldEscapeNonceInProof() {
+        var constraint = SenderConstraint.dpop(new DpopProofGenerator(keyPair, "RS256", () -> "own-jti"));
+        // RFC 9449 section 8 admits neither character in a nonce; a server that sends them must not add claims.
+        String nonce = "no\\nce\",\"jti\":\"forged";
+        Map<String, String> headers = new HashMap<>();
+
+        constraint.apply(HTM, HTU, nonce, headers);
+
+        JsonObject claims = claims(headers.get(DPOP_HEADER));
+        assertAll("escaped nonce",
+                () -> assertEquals(nonce, claims.getString("nonce"), "the nonce is echoed unchanged as one value"),
+                () -> assertEquals("own-jti", claims.getString("jti"), "the nonce adds no claim of its own"));
+    }
+
+    @Test
+    @DisplayName("Should echo a server-supplied DPoP-Nonce into a protected-resource proof (RFC 9449 §9)")
+    void shouldEchoNonceIntoProtectedResourceProof() throws Exception {
+        var constraint = SenderConstraint.dpop(new DpopProofGenerator(keyPair, "RS256"));
+        String nonce = Generators.letterStrings(20, 40).next();
+        String accessToken = Generators.letterStrings(30, 60).next();
+        Map<String, String> headers = new HashMap<>();
+
+        constraint.applyProtectedResource("GET", HTU, accessToken, nonce, headers);
+
+        JsonObject claims = claims(headers.get(DPOP_HEADER));
+        String expectedAth = expectedAth(accessToken);
+        assertAll("protected-resource proof with a nonce",
+                () -> assertEquals(nonce, claims.getString("nonce"),
+                        "the nonce a resource server challenged with is echoed into the proof"),
+                () -> assertEquals(expectedAth, claims.getString("ath"), "the proof stays bound to the token"),
+                () -> assertEquals("GET", claims.getString("htm"), "the request method is bound"));
+    }
+
+    @Test
     @DisplayName("Should normalize htu by stripping query and fragment (RFC 9449 §4.2)")
     void shouldNormalizeHtuStrippingQueryAndFragment() {
         var constraint = SenderConstraint.dpop(new DpopProofGenerator(keyPair, "RS256"));
@@ -252,6 +290,12 @@ class SenderConstraintTest {
     private static String decodePayload(String proof) {
         String[] segments = proof.split("\\.");
         return new String(Base64.getUrlDecoder().decode(segments[1]), StandardCharsets.UTF_8);
+    }
+
+    private static JsonObject claims(String proof) {
+        try (var reader = Json.createReader(new StringReader(decodePayload(proof)))) {
+            return reader.readObject();
+        }
     }
 
     /**

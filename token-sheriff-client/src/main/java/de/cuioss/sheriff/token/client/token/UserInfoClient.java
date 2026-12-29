@@ -192,8 +192,10 @@ public class UserInfoClient {
             }
             return handleResponse(response, signedResponseValidator);
         } catch (IOException e) {
-            LOGGER.debug(e, "userinfo request failed: %s", e.getMessage());
-            throw new TransportException("userinfo request failed: " + e.getMessage(), e);
+            // Remote content: the sanitised replacement is logged and chained, never e itself (ADR-0022).
+            IOException failure = BackChannelHttp.sanitised(e);
+            LOGGER.debug(failure, "userinfo request failed: %s", failure.getMessage());
+            throw new TransportException("userinfo request failed: " + failure.getMessage(), failure);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new TransportException("userinfo request interrupted", e);

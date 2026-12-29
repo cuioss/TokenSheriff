@@ -195,7 +195,7 @@ class BackChannelOriginRoutingTest {
         var client = new TokenEndpointClient(configuration);
 
         client.requestToken(publicUrl(TOKEN_PATH), Map.of("grant_type", "client_credentials"), Map.of(),
-                dpopConstraint());
+                null, dpopConstraint());
 
         assertProofNamesBackChannelUrl(TOKEN_PATH);
     }
@@ -208,7 +208,7 @@ class BackChannelOriginRoutingTest {
         var client = new TokenEndpointClient(configuration);
 
         var response = client.requestToken(publicUrl(TOKEN_PATH), Map.of("grant_type", "client_credentials"),
-                Map.of(), dpopConstraint());
+                Map.of(), null, dpopConstraint());
 
         assertNotNull(response, "the retried request must succeed");
         assertEquals(List.of(TOKEN_PATH, TOKEN_PATH), moduleDispatcher.paths(),

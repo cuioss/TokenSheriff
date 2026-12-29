@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.client.internal.AccessTokenHash;
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
 import de.cuioss.sheriff.token.client.token.RotationResult;
@@ -39,17 +40,22 @@ import java.util.Optional;
  * {@link de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager} or a gateway driving the flow
  * itself — owes the same checks, so they are published here once rather than re-implemented per caller.
  * <p>
- * {@link #verify(RotationResult, IdTokenValidationBridge, String)} runs three steps, in this order, and
+ * {@link #verify(RotationResult, IdTokenValidationBridge, String)} runs four steps, in this order, and
  * stops at the first refusal:
  * <ol>
  *   <li><strong>ID-token validation.</strong> When the exchange returned a raw ID token, it is validated
  *       through {@link IdTokenValidationBridge#validateRefreshedIdToken(String)} (signature, {@code iss},
  *       {@code aud}, {@code exp} / {@code iat}; no {@code nonce}, per §12.2). An absent or blank ID token
- *       skips this step and step 2.</li>
+ *       skips this step and steps 2 and 3.</li>
  *   <li><strong>§12.2 consistency.</strong> The validated ID token is refused when its {@code iss}
  *       differs from the refreshed access token's issuer, or when the access token carries a
  *       {@code sub} that differs from the ID token's {@code sub}. An access token without a {@code sub}
  *       is not cross-checked, because {@code sub} is optional on an access token.</li>
+ *   <li><strong>{@code at_hash}.</strong> When the validated ID token carries {@code at_hash}, it must
+ *       bind the refreshed access token as it was received, with the hash of the algorithm the ID token
+ *       is signed with (OIDC Core §3.1.3.6, the rule of the login; {@code CLIENT-21}). An ID token
+ *       without the claim passes. The step runs here and not in the bridge, on whatever content the
+ *       bridge returned, so a subclass of the bridge cannot leave it out.</li>
  *   <li><strong>Subject binding.</strong> When the caller names the subject its session is bound to,
  *       the refresh is refused unless the refreshed access token carries a {@code sub} equal to it. The
  *       comparison is constant-time over the UTF-8 octets. A {@code null} bound subject skips this
@@ -61,17 +67,19 @@ import java.util.Optional;
  * {@link RefreshRedemption} of the exchange — {@link RefreshRedemption#rotated(String)} with the rotated
  * successor when {@link RotationResult#rotated()}, otherwise {@link RefreshRedemption#notRotated()} — as a
  * {@link RedeemedRefreshFailure}: a validation refusal as {@link RedeemedValidationRefusalException}
- * (a {@link TokenValidationException}, cause preserved), a consistency or binding refusal as
- * {@link RedeemedIdentityRefusalException} (an {@link IllegalStateException}). Callers route a refusal
+ * (a {@link TokenValidationException}, cause preserved), a consistency, {@code at_hash} or binding refusal
+ * as {@link RedeemedIdentityRefusalException} (an {@link IllegalStateException}). Callers route a refusal
  * through {@link RefreshFlow#classify(Throwable)}, which classifies both as
  * {@link RefreshFailureClassification.Kind#REDEEMED} by the redemption they carry, and decide from that
  * whether the session must be quarantined.
  * <p>
  * The verifier is a pure check. It never stores, revokes or clears anything, never touches a refresh
  * token's storage or its {@link de.cuioss.sheriff.token.client.token.RefreshTokenFamily}, and logs no
- * token and no subject: only the §12.2 inconsistency is logged, once, at {@code WARN}
- * ({@link ClientLogMessages.WARN#REFRESHED_ID_TOKEN_INCONSISTENT}); a binding refusal is logged at
- * {@code DEBUG} only.
+ * token and no subject: the §12.2 inconsistency is logged, once, at {@code WARN}
+ * ({@link ClientLogMessages.WARN#REFRESHED_ID_TOKEN_INCONSISTENT}), and so is an {@code at_hash} refusal
+ * ({@link ClientLogMessages.WARN#ID_TOKEN_AT_HASH_MISMATCH}, or
+ * {@link ClientLogMessages.WARN#ID_TOKEN_AT_HASH_UNCHECKABLE} with the name of the algorithm); a binding
+ * refusal is logged at {@code DEBUG} only.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -92,7 +100,7 @@ public final class RefreshResultVerifier {
     }
 
     /**
-     * Verifies a refresh result in the three steps documented on the class and returns the ID token to
+     * Verifies a refresh result in the four steps documented on the class and returns the ID token to
      * carry forward.
      *
      * @param rotation                the result of a successful refresh exchange; must not be
@@ -105,7 +113,9 @@ public final class RefreshResultVerifier {
      * @throws RedeemedValidationRefusalException if the refreshed ID token fails pipeline validation;
      *                                            carries the original refusal as its cause
      * @throws RedeemedIdentityRefusalException   if the refreshed ID token is inconsistent with the
-     *                                            refreshed access token (OIDC Core §12.2), or if
+     *                                            refreshed access token (OIDC Core §12.2), if it carries
+     *                                            an {@code at_hash} that does not bind the refreshed
+     *                                            access token or cannot be checked, or if
      *                                            {@code boundSubject} is non-{@code null} and the
      *                                            refreshed access token carries no {@code sub} or a
      *                                            different one
@@ -131,6 +141,11 @@ public final class RefreshResultVerifier {
                 LOGGER.warn(ClientLogMessages.WARN.REFRESHED_ID_TOKEN_INCONSISTENT);
                 throw new RedeemedIdentityRefusalException(
                         new IllegalStateException(INCONSISTENT_ID_TOKEN_MESSAGE), redemption);
+            }
+            Optional<String> unboundAccessToken = AccessTokenHash.refusal(idToken, accessToken.getRawToken());
+            if (unboundAccessToken.isPresent()) {
+                throw new RedeemedIdentityRefusalException(
+                        new IllegalStateException(unboundAccessToken.get()), redemption);
             }
         }
 

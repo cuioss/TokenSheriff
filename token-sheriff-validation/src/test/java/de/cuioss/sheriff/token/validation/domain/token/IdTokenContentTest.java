@@ -112,6 +112,25 @@ class IdTokenContentTest implements ShouldHandleObjectContracts<IdTokenContent> 
         assertTrue(name.isEmpty(), "Name should be empty");
     }
 
+    @Test
+    @DisplayName("Name no signature algorithm when built without one")
+    void shouldNameNoSignatureAlgorithmWhenBuiltWithoutOne() {
+        var idTokenContent = new IdTokenContent(new HashMap<>(), SAMPLE_TOKEN);
+
+        assertEquals(Optional.empty(), idTokenContent.getSignatureAlgorithm(),
+                "a content nobody verified names no algorithm");
+    }
+
+    @Test
+    @DisplayName("Return the signature algorithm it was built with, and tell contents of two algorithms apart")
+    void shouldReturnSignatureAlgorithm() {
+        var ed25519 = new IdTokenContent(new HashMap<>(), SAMPLE_TOKEN, "Ed25519");
+        var ed448 = new IdTokenContent(new HashMap<>(), SAMPLE_TOKEN, "Ed448");
+
+        assertEquals(Optional.of("Ed25519"), ed25519.getSignatureAlgorithm());
+        assertNotEquals(ed25519, ed448, "the algorithm is part of the value");
+    }
+
     @ParameterizedTest
     @TestTokenSource(value = TokenType.ID_TOKEN, count = 2)
     @DisplayName("Return email when present")

@@ -24,8 +24,18 @@ import java.util.function.UnaryOperator;
  * The engine keeps retrieved tokens server-side, off the browser, keyed by an opaque session
  * identifier. It does not force the stateful-vs-stateless choice on the relying party: the default
  * {@link InMemoryTokenStore} suffices for a single instance, while a BFF that needs a persistent,
- * shared store (Redis, a database, an encrypted cache) plugs its own implementation without changing
+ * shared store (Redis, a database, a cache server) plugs its own implementation without changing
  * the engine.
+ * <p>
+ * <strong>A persistent store MUST encrypt.</strong> The engine does not protect a stored bundle: it hands
+ * the access token, the refresh token and the ID token of a {@link StoredToken} to the store as plain
+ * strings, and {@link InMemoryTokenStore} keeps them so, in the memory of its process only. An
+ * implementation that writes a bundle outside the memory of its process (a database, a cache server, a
+ * file) MUST encrypt it before it writes it. The key is the application's: the implementation takes it
+ * from the application and does not keep it in the store that holds the bundles. The tokens are
+ * credentials: a
+ * party that reads an unencrypted store can present every access token in it that is not
+ * sender-constrained.
  * <p>
  * Implementations MUST be thread-safe — concurrent flows for different sessions, and concurrent
  * refresh/logout for the same session, operate on the store simultaneously ({@code CLIENT-29}).

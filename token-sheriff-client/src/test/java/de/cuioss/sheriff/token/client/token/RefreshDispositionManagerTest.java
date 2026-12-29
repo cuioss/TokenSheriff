@@ -16,7 +16,12 @@
 package de.cuioss.sheriff.token.client.token;
 
 import de.cuioss.sheriff.token.client.dpop.ConstraintBinding;
+import de.cuioss.sheriff.token.client.dpop.DpopProofGenerator;
+import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.flow.InvalidScopeException;
+import de.cuioss.sheriff.token.client.flow.RedeemedResponseException;
+import de.cuioss.sheriff.token.client.flow.RefreshFlow;
+import de.cuioss.sheriff.token.client.flow.TokenEndpointClient;
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition;
 import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
@@ -26,6 +31,7 @@ import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
+import de.cuioss.sheriff.token.validation.test.dispatcher.TokenDispatcher;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
@@ -37,11 +43,16 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.security.KeyPairGenerator;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -106,6 +117,46 @@ class RefreshDispositionManagerTest extends RefreshDispositionTestSupport {
                 () -> assertTrue(manager.get(session).isEmpty(), "the session is cleared"),
                 () -> assertFalse(revocationClient.revokedAny(), "no token is invented to revoke"));
         assertWarn(ClientLogMessages.WARN.REFRESH_REDEMPTION_UNVERIFIABLE_QUARANTINE.resolveIdentifierString());
+        assertNoTokenLogged();
+    }
+
+    static Stream<Arguments> refusedSuccessResponses() {
+        return Stream.of(
+                Arguments.of("Bearer in answer to a DPoP request", true, "\"token_type\":\"Bearer\",", true),
+                Arguments.of("no token_type", false, "", true),
+                Arguments.of("an unknown token_type", false, "\"token_type\":\"mac\",", true),
+                Arguments.of("a DPoP JWT access token without cnf.jkt", true, "\"token_type\":\"DPoP\",", true),
+                Arguments.of("no access token", false, "\"token_type\":\"Bearer\",", false));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("refusedSuccessResponses")
+    @DisplayName("REDEEMED by a response that was read and refused: the session is cleared and its refresh token revoked")
+    void refusedSuccessResponseClearsAndRevokesItsRefreshToken(String description, boolean dpop,
+            String tokenTypeMember, boolean withAccessToken) throws Exception {
+        TokenLifecycleManager manager = managerHolding(new ScriptedTokenStore());
+        if (dpop) {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(2048);
+            flow = new RefreshFlow(config, new TokenEndpointClient(config), accessBridge, clientAuth(config),
+                    SenderConstraint.dpop(new DpopProofGenerator(generator.generateKeyPair(), "RS256")));
+        }
+        String answer = TokenDispatcher.tokenResponse(accessHolder.getRawToken(), successor, null, 300)
+                .replace("\"token_type\":\"Bearer\",", tokenTypeMember);
+        getModuleDispatcher().respondWith(withAccessToken ? answer
+                : answer.replace("\"access_token\":", "\"another_member\":"));
+
+        var refusal = assertThrows(RedeemedResponseException.class, () -> refresh(manager), description);
+
+        assertAll(description,
+                () -> assertTrue(manager.get(session).isEmpty(), "the session is cleared"),
+                () -> assertTrue(revocationClient.revoked(successor),
+                        "the refresh token the refused response named is revoked"),
+                () -> assertFalse(revocationClient.revoked(presented), "the burned presented token is not"),
+                () -> assertFalse(refusal.toString().contains(successor),
+                        "the refusal must not show the token it carries"),
+                () -> assertNull(refusal.getCause(), "the refusal has no cause that could show the token"));
+        assertWarn(ClientLogMessages.WARN.REFRESH_IDENTITY_REJECTED_QUARANTINE.resolveIdentifierString());
         assertNoTokenLogged();
     }
 

@@ -81,11 +81,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * with {@code invalid_client} instead of silently passing against the wrong key.
  *
  * <h2>The {@code private_key_jwt} assertion audience</h2>
- * Keycloak matches the assertion's {@code aud} against the endpoint URL it derives from its static
- * public hostname ({@code KC_HOSTNAME}). That URL is the one the request is actually sent to, so the
- * assertion is audienced at the discovery-resolved
- * {@code token_endpoint} — the single URL that is both advertised and connected to. No second,
- * unreachable audience has to be reconciled here.
+ * The assertion names the issuer identifier of the realm as its only audience, as RFC 10070, section 4, asks of
+ * a client authentication assertion; the URL of the token endpoint is no audience. The value is the
+ * {@code issuer} of the realm's discovery document, which Keycloak derives from its static public hostname
+ * ({@code KC_HOSTNAME}), so the audience does not depend on the URL a request is sent to.
  */
 @DisplayName("RefreshFlow client authentication against real Keycloak")
 class RefreshClientAuthSpecIT extends BaseIntegrationTest {
@@ -244,19 +243,27 @@ class RefreshClientAuthSpecIT extends BaseIntegrationTest {
 
     /**
      * @return {@code private_key_jwt} authentication over the run-generated signing key registered by
-     *         {@link #registerAssertionSigningKey()}, audienced at the realm's discovery-advertised
-     *         token endpoint — see the class-level audience note
+     *         {@link #registerAssertionSigningKey()}, with the issuer identifier of the realm's discovery
+     *         document as audience — see the class-level audience note
      */
     private static PrivateKeyJwtAuth privateKeyJwtAuth() {
-        return new PrivateKeyJwtAuth(PRIVATE_KEY_JWT_CLIENT_ID, discoveredTokenEndpoint(),
+        return new PrivateKeyJwtAuth(PRIVATE_KEY_JWT_CLIENT_ID, discoveredIssuer(),
                 assertionSigningKey.getPrivate(), PRIVATE_KEY_JWT_KEY_ID, PRIVATE_KEY_JWT_ALGORITHM);
     }
 
     /**
      * @return the token endpoint the realm advertises in its discovery document — the URL the request is
-     *         sent to and, equally, the audience Keycloak matches the client assertion against
+     *         sent to
      */
     private static String discoveredTokenEndpoint() {
         return RefreshEngineSupport.discoveredProviderMetadata().tokenEndpoint;
+    }
+
+    /**
+     * @return the issuer identifier the realm advertises in its discovery document — the audience of the client
+     *         assertion
+     */
+    private static String discoveredIssuer() {
+        return RefreshEngineSupport.discoveredProviderMetadata().issuer;
     }
 }

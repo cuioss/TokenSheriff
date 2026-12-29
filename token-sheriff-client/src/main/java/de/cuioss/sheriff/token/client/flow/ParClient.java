@@ -154,8 +154,10 @@ public class ParClient {
             }
             return parse(response.body());
         } catch (IOException e) {
-            LOGGER.debug(e, "PAR request failed: %s", e.getMessage());
-            throw new TransportException("PAR request failed: " + e.getMessage(), e);
+            // Remote content: the sanitised replacement is logged and chained, never e itself (ADR-0022).
+            IOException failure = BackChannelHttp.sanitised(e);
+            LOGGER.debug(failure, "PAR request failed: %s", failure.getMessage());
+            throw new TransportException("PAR request failed: " + failure.getMessage(), failure);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new TransportException("PAR request interrupted", e);

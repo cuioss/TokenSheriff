@@ -46,6 +46,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -361,8 +362,11 @@ class RefreshFlowScopeOverrideTest {
         RotationResult result = flow(config).refresh(metadata(uriBuilder), presented);
 
         RecordedRequest request = server.takeRequest();
+        // RFC 6749 section 2.3.1: id and secret are form-encoded before they are joined and Base64-encoded.
         String expectedAuthorization = "Basic " + Base64.getEncoder().encodeToString(
-                (config.getClientId() + ":" + config.getClientSecret()).getBytes(StandardCharsets.UTF_8));
+                (URLEncoder.encode(config.getClientId(), StandardCharsets.UTF_8) + ":"
+                        + URLEncoder.encode(config.getClientSecret(), StandardCharsets.UTF_8))
+                        .getBytes(StandardCharsets.UTF_8));
         List<String> expectedPairs = new ArrayList<>(List.of(
                 "grant_type=refresh_token",
                 "refresh_token=" + presented,

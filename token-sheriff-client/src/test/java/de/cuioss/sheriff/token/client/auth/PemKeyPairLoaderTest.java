@@ -58,7 +58,7 @@ class PemKeyPairLoaderTest {
     static final String PRIVATE_KEY = "PRIVATE KEY";
     static final String PUBLIC_KEY = "PUBLIC KEY";
 
-    private static final String TOKEN_ENDPOINT = "https://as.example.com/token";
+    private static final String ISSUER = "https://as.example.com";
 
     private static KeyPair rsa2048;
     private static KeyPair rsa3072;
@@ -142,7 +142,7 @@ class PemKeyPairLoaderTest {
 
         var generator = new DpopProofGenerator(loaded, algorithm);
 
-        assertEquals(3, generator.generateProof("POST", TOKEN_ENDPOINT).split("\\.").length,
+        assertEquals(3, generator.generateProof("POST", ISSUER).split("\\.").length,
                 "the loaded %s pair must produce a three-part DPoP proof".formatted(algorithm));
     }
 
@@ -159,7 +159,7 @@ class PemKeyPairLoaderTest {
         KeyPairPolicy jwtPolicy = new KeyPairPolicy(EnumSet.of(KeyType.RSA, KeyType.EC_P256),
                 KeyPairPolicy.MINIMUM_RSA_MODULUS_BITS);
         KeyPair loaded = PemKeyPairLoader.load(write(tempDir, pemFile(source, LF)), jwtPolicy);
-        var auth = new PrivateKeyJwtAuth("client", TOKEN_ENDPOINT, loaded.getPrivate(), "kid-1", algorithm);
+        var auth = new PrivateKeyJwtAuth("client", ISSUER, loaded.getPrivate(), "kid-1", algorithm);
         Map<String, String> form = new HashMap<>();
 
         auth.decorate(form, new HashMap<>());

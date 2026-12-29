@@ -110,7 +110,7 @@ class TokenEndpointClientScopeNonceTest {
         SenderConstraint constraint = dpopConstraint();
 
         InvalidScopeException thrown = assertThrows(InvalidScopeException.class,
-                () -> client.requestToken(endpoint, requestParams, requestHeaders, constraint),
+                () -> client.requestToken(endpoint, requestParams, requestHeaders, null, constraint),
                 "an invalid_scope answer is terminal, whatever else the response carries");
 
         assertAll("scope refusal before the nonce retry",
@@ -131,7 +131,7 @@ class TokenEndpointClientScopeNonceTest {
         SenderConstraint constraint = dpopConstraint();
 
         InvalidTargetException thrown = assertThrows(InvalidTargetException.class,
-                () -> client.requestToken(endpoint, requestParams, resources, requestHeaders, constraint),
+                () -> client.requestToken(endpoint, requestParams, resources, requestHeaders, null, constraint),
                 "an invalid_target answer is terminal, whatever else the response carries");
 
         assertAll("resource refusal before the nonce retry",

@@ -112,7 +112,7 @@ class TokenEndpointClientTest {
         Map<String, String> requestHeaders = Map.of();
 
         return assertThrows(TransportException.class,
-                () -> client.requestToken(endpoint, requestParams, requestHeaders, constraint),
+                () -> client.requestToken(endpoint, requestParams, requestHeaders, null, constraint),
                 "an unrecoverable token-endpoint response must surface as a TransportException");
     }
 
