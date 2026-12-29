@@ -151,6 +151,9 @@ Rules of the epic, set by the operator on 2026-12-25:
   defects of PLAN-02 are closed (95).
 - 2026-12-29 — `handle-open`, answer of the operator on SC-2: keep waiting, and hold PLAN-10 until then. PLAN-04 and PLAN-06
   go before PLAN-10.
+- 2026-12-29 — `handle-open`, answer of the operator on the memory limits: fix the cause in plan-marshall. Filed as a finding
+  in the inbox of its epic `live-blockers`: `maven run` gets the `--env` option the other build tools have. Until then the
+  staged specs keep the in-process command.
 
 ## Open Defects
 
@@ -184,6 +187,7 @@ Rules of the epic, set by the operator on 2026-12-25:
 - The runbook (`land-spec`) and `AGENTS.md` say to give the memory limits of the native build in the environment of the
   call. They do not reach a routed build, so the kernel kills it. The staged specs carry the way that works; the runbook
   itself (`land-spec/references/builds.md` since #1099) is a file of the repository and has copies in other repositories.
-  [keep: open_item — the runbook still gives the command that fails]
+  [decided 2026-12-29: fixed at the cause, in plan-marshall; see Decisions. When `maven run --env` exists, change the notes of the
+  staged specs and the runbook]
 
 <!-- condensed: history.md -->
