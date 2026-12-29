@@ -44,7 +44,7 @@ The parts, in the order of the deliverables. In the text of a part, "this part" 
   attack strings, completes the status table and aligns the login's reading of `auth_time` with the refresh. Scope: This
   part closes BF-9, BF-23, BF-26, DC-13 and DC-20 of the quality report of December 2026. It leaves out the answer to a
   wrong method (`part K of this plan`).
-- **Part D, deliverable 13: A per-source pending-login bound equal to the total bound is refused.** One source address
+- **Part D, deliverable 13: One source address holds at most half of the pending logins.** One source address
   cannot fill the pending-login store because of a configuration that the application accepts without a message. The
   settings and their document say what is allowed. Scope: BF-27 of the quality report of December 2026. It leaves out
   SE-2, which has the same cause and which the session workstream owns.
