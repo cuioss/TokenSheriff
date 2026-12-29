@@ -20,6 +20,8 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.net.ssl.SSLContext;
 
@@ -34,6 +36,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnableGeneratorController
 @DisplayName("ClientConfiguration value object")
 class ClientConfigurationTest {
+
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
 
     private static String issuer() {
         return "https://" + Generators.letterStrings(3, 12).next() + ".example.com";
@@ -109,16 +114,16 @@ class ClientConfigurationTest {
     @Test
     @DisplayName("Should reject a non-positive connect or read timeout at construction")
     void shouldRejectNonPositiveTimeouts() {
-        var zeroConnect = ClientConfiguration.builder()
+        var zeroConnect = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).connectTimeoutSeconds(0);
-        var negativeConnect = ClientConfiguration.builder()
+        var negativeConnect = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).connectTimeoutSeconds(-1);
-        var zeroRead = ClientConfiguration.builder()
+        var zeroRead = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).readTimeoutSeconds(0);
-        var negativeRead = ClientConfiguration.builder()
+        var negativeRead = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).readTimeoutSeconds(-5);
 
@@ -141,7 +146,7 @@ class ClientConfigurationTest {
                 .clientSecret(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                 .connectTimeoutSeconds(7).readTimeoutSeconds(11).build();
-        var defaulted = ClientConfiguration.builder()
+        var defaulted = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).build();
 
@@ -157,10 +162,10 @@ class ClientConfigurationTest {
     @Test
     @DisplayName("Should enable hostname verification by default and retain an explicit opt-out")
     void shouldDefaultAndRetainVerifyHostname() {
-        var defaulted = ClientConfiguration.builder()
+        var defaulted = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).build();
-        var relaxed = ClientConfiguration.builder()
+        var relaxed = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                 .verifyHostname(false).build();
@@ -175,7 +180,7 @@ class ClientConfigurationTest {
     @Test
     @DisplayName("Should reject verifyHostname(false) combined with a caller-supplied sslContext at build time")
     void shouldRejectVerifyHostnameFalseWithSslContext() {
-        var conflicting = ClientConfiguration.builder()
+        var conflicting = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                 .verifyHostname(false)
@@ -191,7 +196,7 @@ class ClientConfigurationTest {
     @Test
     @DisplayName("Should accept a caller-supplied sslContext while hostname verification stays enabled")
     void shouldAcceptSslContextWithHostnameVerificationEnabled() {
-        var config = ClientConfiguration.builder()
+        var config = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                 .sslContext(assertDoesNotThrow(SSLContext::getDefault)).build();
@@ -204,10 +209,10 @@ class ClientConfigurationTest {
     @Test
     @DisplayName("Should default the discovery-document ceiling above the JWT payload ceiling and keep it settable")
     void shouldExposeDiscoveryDocumentMaxSize() {
-        var defaulted = ClientConfiguration.builder()
+        var defaulted = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).build();
-        var explicit = ClientConfiguration.builder()
+        var explicit = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                 .discoveryDocumentMaxSize(256 * 1024).build();
@@ -226,10 +231,10 @@ class ClientConfigurationTest {
     @Test
     @DisplayName("Should reject a non-positive discovery-document ceiling at construction")
     void shouldRejectNonPositiveDiscoveryDocumentMaxSize() {
-        var zero = ClientConfiguration.builder()
+        var zero = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).discoveryDocumentMaxSize(0);
-        var negative = ClientConfiguration.builder()
+        var negative = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).discoveryDocumentMaxSize(-1);
 
@@ -243,7 +248,7 @@ class ClientConfigurationTest {
     @Test
     @DisplayName("Should default strict scope reconciliation to false so a broadened grant is reported, not refused")
     void shouldDefaultStrictScopeReconciliationToFalse() {
-        var defaulted = ClientConfiguration.builder()
+        var defaulted = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC).build();
 
@@ -255,7 +260,7 @@ class ClientConfigurationTest {
     @Test
     @DisplayName("Should round-trip an explicitly enabled strict scope reconciliation")
     void shouldRoundTripExplicitStrictScopeReconciliation() {
-        var strict = ClientConfiguration.builder()
+        var strict = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                 .strictScopeReconciliation(true).build();
@@ -268,9 +273,9 @@ class ClientConfigurationTest {
     @DisplayName("Should reject a null issuer, client id or auth method")
     void shouldRejectNullRequiredFields() {
         var clientId = Generators.nonBlankStrings().next();
-        var missingIssuer = ClientConfiguration.builder()
+        var missingIssuer = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .clientId(clientId).authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC);
-        var missingClientId = ClientConfiguration.builder()
+        var missingClientId = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer()).authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC);
         var missingAuthMethod = ClientConfiguration.builder()
                 .issuer(issuer()).clientId(clientId);
@@ -283,7 +288,7 @@ class ClientConfigurationTest {
     @Test
     @DisplayName("Should keep the scopes list immutable")
     void shouldKeepScopesImmutable() {
-        var config = ClientConfiguration.builder()
+        var config = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer())
                 .clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
@@ -300,9 +305,9 @@ class ClientConfigurationTest {
         var issuer = issuer();
         var clientId = Generators.nonBlankStrings().next();
 
-        var first = ClientConfiguration.builder()
+        var first = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer).clientId(clientId).authMethod(ClientAuthMethod.CLIENT_SECRET_POST).build();
-        var second = ClientConfiguration.builder()
+        var second = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(issuer).clientId(clientId).authMethod(ClientAuthMethod.CLIENT_SECRET_POST).build();
         var different = ClientConfiguration.builder()
                 .issuer(issuer).clientId(clientId).authMethod(ClientAuthMethod.PRIVATE_KEY_JWT).build();
@@ -383,7 +388,7 @@ class ClientConfigurationTest {
         @DisplayName("Should reject a blank issuer or client id — a present-but-empty value is not a value")
         void shouldRejectBlankIssuerAndClientId() {
             var blankIssuer = builderWithIssuer("   ");
-            var blankClientId = ClientConfiguration.builder()
+            var blankClientId = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer(issuer()).clientId("  ")
                     .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC);
 
@@ -403,10 +408,11 @@ class ClientConfigurationTest {
                     "a relative reference cannot identify an authorization server");
         }
 
-        @Test
-        @DisplayName("Should reject an absolute issuer URI that carries no host")
-        void shouldRejectIssuerWithoutHost() {
-            var hostless = builderWithIssuer("urn:example:issuer");
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"https:///realms/x", "https:foo"})
+        @DisplayName("Should reject an https issuer URI that carries no host")
+        void shouldRejectIssuerWithoutHost(String issuer) {
+            var hostless = builderWithIssuer(issuer);
 
             assertThrows(IllegalArgumentException.class, hostless::build,
                     "an absolute URI without a host cannot be dereferenced for discovery");

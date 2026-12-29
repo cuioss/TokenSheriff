@@ -17,6 +17,9 @@ dependency, and are wired to Micrometer by each Quarkus extension.
 
 `SecurityEventCounter` and the security-event types live in `commons.events` so validation
 and the client share one event surface (xref:../requirements.adoc#COMMONS-15[COMMONS-15]).
+Only the validation module counts events with it. The client engine takes the event types for its typed
+exceptions and reports its own refusals as `WARN` records of the `TokenSheriffClient` catalogue
+(xref:../../LogMessages.adoc[Log Messages]); it increments no counter.
 
 * `SecurityEventCounter` — a thread-safe, highly concurrent counter keyed by event type; no
   Micrometer dependency (so the base layer stays dependency-light).

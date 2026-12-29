@@ -159,7 +159,7 @@ class CachingDiscoveryResolverFailureHandlingTest {
         var winner = start(resolver::resolve);
         held.awaitEntered();
         var joiner = start(resolver::resolve);
-        awaitParked(joiner.thread());
+        awaitJoined(joiner.thread());
         held.release();
 
         var winnerOutcome = winner.outcome();
@@ -351,7 +351,7 @@ class CachingDiscoveryResolverFailureHandlingTest {
         var winner = start(resolver::resolve);
         held.awaitEntered();
         var joiner = start(resolver::resolve);
-        awaitParked(joiner.thread());
+        awaitJoined(joiner.thread());
         held.release();
 
         var winnerOutcome = winner.outcome();

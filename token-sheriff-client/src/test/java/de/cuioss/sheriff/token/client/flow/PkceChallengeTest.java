@@ -62,7 +62,7 @@ class PkceChallengeTest {
         assertAll("url-safe encoding",
                 () -> assertFalse(challenge.codeVerifier().isBlank(), "verifier is non-blank"),
                 () -> assertFalse(challenge.codeChallenge().isBlank(), "challenge is non-blank"),
-                () -> assertTrue(challenge.codeVerifier().matches("[A-Za-z0-9_-]+"),
+                () -> assertTrue(challenge.codeVerifier().matches("[A-Za-z0-9_-]{43}"),
                         "verifier uses the URL-safe base64 alphabet without padding"),
                 () -> assertTrue(challenge.codeChallenge().matches("[A-Za-z0-9_-]+"),
                         "challenge uses the URL-safe base64 alphabet without padding"));

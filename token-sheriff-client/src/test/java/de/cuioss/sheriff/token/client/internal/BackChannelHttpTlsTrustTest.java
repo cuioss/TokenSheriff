@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.client.internal;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.commons.error.TransportException;
+import de.cuioss.test.generator.Generators;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -39,6 +40,9 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @DisplayName("BackChannelHttp per-client TLS trust and hostname verification")
 class BackChannelHttpTlsTrustTest {
+
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
 
     private static final int MAX_CONTENT_SIZE = 8192;
     private static final String ISSUER = "https://as.example.com";
@@ -119,7 +123,7 @@ class BackChannelHttpTlsTrustTest {
         var backChannel = new BackChannelHttp(configurationBuilder()
                 .sslContext(configured)
                 .allowInsecureHttp(true)
-                .build(), MAX_CONTENT_SIZE, BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+                .build(), MAX_CONTENT_SIZE, ProviderAnswerLimits.BODY_ORIGIN);
 
         // The cleartext endpoint is reached FIRST, so it is the one that would seed a single shared
         // client. cui-http's HTTP path installs no SSLContext and no TLS-version pinning, so a client
@@ -159,7 +163,7 @@ class BackChannelHttpTlsTrustTest {
         // used directly rather than backChannelWith(...).
         var backChannel = new BackChannelHttp(configurationBuilder()
                 .verifyHostname(false)
-                .build(), MAX_CONTENT_SIZE, BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+                .build(), MAX_CONTENT_SIZE, ProviderAnswerLimits.BODY_ORIGIN);
 
         var tokenHandler = backChannel.validatedHandler(TOKEN_ENDPOINT, FAILURE_CONTEXT);
         var userinfoHandler = backChannel.validatedHandler(USERINFO_ENDPOINT, FAILURE_CONTEXT);
@@ -177,7 +181,7 @@ class BackChannelHttpTlsTrustTest {
         var backChannel = new BackChannelHttp(configurationBuilder()
                 .verifyHostname(false)
                 .allowInsecureHttp(true)
-                .build(), MAX_CONTENT_SIZE, BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+                .build(), MAX_CONTENT_SIZE, ProviderAnswerLimits.BODY_ORIGIN);
 
         var cleartextHandler = assertDoesNotThrow(
                 () -> backChannel.validatedHandler("http://as.example.com/token", FAILURE_CONTEXT),
@@ -205,12 +209,12 @@ class BackChannelHttpTlsTrustTest {
 
     private static BackChannelHttp backChannelWith(SSLContext sslContext) {
         return new BackChannelHttp(configurationBuilder().sslContext(sslContext).build(), MAX_CONTENT_SIZE,
-                BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+                ProviderAnswerLimits.BODY_ORIGIN);
     }
 
     private static BackChannelHttp backChannelWithoutTrust() {
         return new BackChannelHttp(configurationBuilder().build(), MAX_CONTENT_SIZE,
-                BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+                ProviderAnswerLimits.BODY_ORIGIN);
     }
 
     /**
@@ -218,7 +222,7 @@ class BackChannelHttpTlsTrustTest {
      * either: every host resolves to a fixed public documentation address the policy admits.
      */
     private static ClientConfiguration.ClientConfigurationBuilder configurationBuilder() {
-        return ClientConfiguration.builder()
+        return ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer(ISSUER)
                 .clientId("test-client")
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

@@ -60,6 +60,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("Retrieval-parsing fail-closed against http.security attack corpora")
 class RetrievalParsingAttackDatabaseTest {
 
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
+
     @Getter
     private final AttackUserInfoDispatcher moduleDispatcher = new AttackUserInfoDispatcher();
 
@@ -85,12 +88,11 @@ class RetrievalParsingAttackDatabaseTest {
     }
 
     @Test
-    @DisplayName("Should declare the back-channel bound fixed when rejecting an over-limit userinfo body")
-    void shouldDeclareBackChannelBoundFixed(URIBuilder uriBuilder) {
-        // The back-channel clients build their own ParserConfig, so their payload ceiling is NOT
-        // reachable from ClientConfiguration nor from sheriff.token.parser.max-payload-size. The
-        // failure must say so rather than send a reader chasing a property that has no effect here.
-        moduleDispatcher.serve("{\"sub\": \"" + "x".repeat(9 * 1024) + "\"}");
+    @DisplayName("Should name the limit and its setting when rejecting an over-limit userinfo body")
+    void shouldNameTheBackChannelLimitAndItsSetting(URIBuilder uriBuilder) {
+        // The limit of a back-channel answer is a setting of the client configuration. The failure names
+        // it, so a reader does not look for it among the properties of the token parser.
+        moduleDispatcher.serve("{\"sub\": \"" + "x".repeat(ClientConfiguration.DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE) + "\"}");
         var client = new UserInfoClient(config());
         String userInfoEndpoint = uriBuilder.addPathSegment("userinfo").buildAsString();
         String accessToken = Generators.letterStrings(20, 40).next();
@@ -99,12 +101,11 @@ class RetrievalParsingAttackDatabaseTest {
                 () -> client.fetchUserInfo(userInfoEndpoint, accessToken),
                 "an over-limit userinfo response body must fail closed");
 
-        assertAll("bound origin is named and declared fixed",
-                () -> assertTrue(failure.getMessage().contains("ParserConfig.maxPayloadSize"),
-                        "failure must name the originating knob, but was: " + failure.getMessage()),
-                () -> assertTrue(
-                        failure.getMessage().contains("fixed on this path, not settable via ClientConfiguration"),
-                        "failure must declare the bound fixed on this path, but was: " + failure.getMessage()));
+        assertAll("the limit and its setting are named",
+                () -> assertTrue(failure.getMessage().contains(ClientConfiguration.DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE
+                        + " bytes"), "failure must name the limit, but was: " + failure.getMessage()),
+                () -> assertTrue(failure.getMessage().contains("ClientConfiguration.backChannelResponseMaxSize"),
+                        "failure must name the setting, but was: " + failure.getMessage()));
     }
 
     private void assertRetrievalFailsClosed(String attackBody, URIBuilder uriBuilder) {
@@ -119,7 +120,7 @@ class RetrievalParsingAttackDatabaseTest {
     }
 
     private static ClientConfiguration config() {
-        return ClientConfiguration.builder()
+        return ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
                 .clientId(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)

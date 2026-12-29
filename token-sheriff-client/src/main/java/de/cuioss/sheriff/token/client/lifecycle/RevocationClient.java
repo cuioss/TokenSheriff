@@ -22,8 +22,9 @@ import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.internal.BackChannelHttp;
 import de.cuioss.sheriff.token.client.internal.FormEncoder;
+import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
+import de.cuioss.sheriff.token.client.internal.ProviderBinding;
 import de.cuioss.sheriff.token.commons.error.TransportException;
-import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
@@ -43,8 +44,8 @@ import java.util.Optional;
  * A revocation POST carries the {@code token} and an optional {@code token_type_hint}, authenticated
  * with the configured {@link ClientAuthentication}. Per RFC 7009 §2.2 the AS returns {@code 200} for
  * a successful revocation <em>and</em> for a token it does not recognise, so any {@code 2xx} is
- * treated as success; a non-success status is a transport failure. The transport reuses the
- * commons-blessed cui-http {@link HttpHandler} and adds no transport hardening of its own.
+ * treated as success; a non-success status is a transport failure. The request goes through
+ * {@code BackChannelHttp}, which applies the egress policy, the timeouts and the size bound of the answer.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -60,15 +61,16 @@ public class RevocationClient {
     private static final String PARAM_TOKEN_TYPE_HINT = "token_type_hint";
     private static final String FAILURE_CONTEXT = "Revocation request failed";
 
+    private final ClientConfiguration configuration;
     private final BackChannelHttp backChannel;
 
     /**
      * @param configuration the client configuration carrying the TLS policy; must not be {@code null}
      */
     public RevocationClient(ClientConfiguration configuration) {
-        Objects.requireNonNull(configuration, "configuration must not be null");
-        this.backChannel = new BackChannelHttp(configuration, ParserConfig.builder().build().getMaxPayloadSize(),
-                BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        this.configuration = Objects.requireNonNull(configuration, "configuration must not be null");
+        this.backChannel = new BackChannelHttp(configuration, configuration.getBackChannelResponseMaxSize(),
+                ProviderAnswerLimits.BODY_ORIGIN);
     }
 
     /**
@@ -92,7 +94,7 @@ public class RevocationClient {
             throw new IllegalArgumentException("token must not be blank");
         }
 
-        HttpHandler handler = backChannel.validatedHandler(revocationEndpoint, FAILURE_CONTEXT);
+        HttpHandler handler = backChannel.validatedHandler(revocationEndpoint, FAILURE_CONTEXT, "revocation endpoint");
 
         Map<String, String> form = new HashMap<>();
         form.put(PARAM_TOKEN, token);
@@ -134,7 +136,8 @@ public class RevocationClient {
      * (ADR-0006), so a subclass that overrides {@code revoke} observes every revocation this method makes.
      * <p>
      * The arguments are checked up front, before the metadata is consulted, so the contract does not
-     * depend on whether the provider advertises an endpoint.
+     * depend on whether the provider advertises an endpoint. A document that names another issuer than
+     * the configuration is refused next, also when it advertises no endpoint.
      *
      * @param metadata             the resolved provider metadata; must not be {@code null}
      * @param token                the token to revoke; must not be {@code null} or blank
@@ -146,6 +149,8 @@ public class RevocationClient {
      *         successfully, {@code false} when no revocation endpoint is advertised and nothing was sent
      * @throws TransportException if the request fails or the response is not successful, exactly as
      *                            {@link #revoke(String, String, String, ClientAuthentication)} throws
+     * @throws de.cuioss.sheriff.token.commons.error.ClientProtocolException if {@code metadata} names
+     *                            another issuer than the configuration; nothing is sent
      * @see <a href="https://www.rfc-editor.org/rfc/rfc7009">RFC 7009 - OAuth 2.0 Token Revocation</a>
      */
     public boolean revokeIfSupported(ProviderMetadata metadata, String token, @Nullable String tokenTypeHint,
@@ -157,6 +162,8 @@ public class RevocationClient {
             throw new IllegalArgumentException("token must not be blank");
         }
 
+        // The token and the client credential go to the configured provider only (CLIENT-16).
+        ProviderBinding.requireDocumentOf(configuration, metadata.issuer);
         Optional<String> revocationEndpoint = metadata.getRevocationEndpoint();
         if (revocationEndpoint.isEmpty()) {
             LOGGER.debug("Provider advertises no revocation endpoint; skipping RFC 7009 revocation");

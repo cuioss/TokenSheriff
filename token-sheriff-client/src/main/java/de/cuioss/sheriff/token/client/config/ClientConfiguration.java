@@ -73,6 +73,20 @@ public class ClientConfiguration {
      */
     public static final int DEFAULT_DISCOVERY_DOCUMENT_MAX_SIZE = 64 * 1024;
 
+    /**
+     * Default byte ceiling for one token, pushed authorization, userinfo or revocation answer, when the
+     * caller does not override it: 128&nbsp;KiB. A token answer holds up to three tokens, each of which
+     * may reach {@link #DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH}.
+     */
+    public static final int DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE = 128 * 1024;
+
+    /**
+     * Default ceiling, in characters, for one JSON string of such an answer, when the caller does not
+     * override it: 32&nbsp;KiB, the size of the largest token the validation module reads, an encrypted
+     * one.
+     */
+    public static final int DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH = 32 * 1024;
+
     /** The prefix of every scope-token rejection message {@link #validateScopes(List)} raises. */
     private static final String SCOPE_TOKEN_MESSAGE_PREFIX =
             "scopes must hold one scope-token per entry (RFC 6749 section 3.3)";
@@ -81,21 +95,24 @@ public class ClientConfiguration {
      * The authorization server's issuer identifier URL (for example
      * {@code https://issuer.example.com/realms/demo}). Discovery is performed against
      * {@code {issuer}/.well-known/openid-configuration}. Must not be {@code null}.
+     * <p>
+     * It must be an absolute {@code http(s)} URL with a host and without a query, a fragment or user
+     * information (RFC 8414 section 2). A refusal is an {@link IllegalArgumentException} whose message
+     * does not repeat the value.
      */
-    @NonNull
     String issuer;
 
     /**
      * The OAuth 2.0 {@code client_id} registered for this client at the AS. Must not be {@code null}.
      */
-    @NonNull
     String clientId;
 
     /**
      * The client secret, used by the shared-secret authentication methods
      * ({@link ClientAuthMethod#CLIENT_SECRET_BASIC} / {@link ClientAuthMethod#CLIENT_SECRET_POST}).
      * {@code null} for the key-based methods ({@link ClientAuthMethod#PRIVATE_KEY_JWT} /
-     * {@link ClientAuthMethod#TLS_CLIENT_AUTH}), where no shared secret exists. The secret is
+     * {@link ClientAuthMethod#TLS_CLIENT_AUTH}), where no shared secret exists. A shared-secret method
+     * without a secret is refused at construction with an {@link IllegalArgumentException}. The secret is
      * never placed in a URL and never logged — excluded from the Lombok-generated
      * {@code toString()} so an incidental {@code toString()} of the whole configuration (a debug
      * log, an assertion failure message) can never leak it.
@@ -108,7 +125,6 @@ public class ClientConfiguration {
      * The client authentication method this client presents to the AS token endpoint. Must not
      * be {@code null}.
      */
-    @NonNull
     ClientAuthMethod authMethod;
 
     /**
@@ -143,6 +159,13 @@ public class ClientConfiguration {
      * {@code authorization_code} flow, or {@code null} for non-interactive clients (for example a
      * pure {@code client_credentials} client). When present it is matched exactly — never by
      * prefix or pattern.
+     * <p>
+     * A value that is given must be an absolute URL with a host, without a fragment (RFC 6749 section
+     * 3.1.2), without user information and without a control character, and {@code https} unless
+     * {@link #allowInsecureHttp} is set, which allows {@code http} to any host. A refusal is an
+     * {@link IllegalArgumentException} whose message starts with {@code redirectUri} and does not
+     * repeat the value. The host is read as {@link java.net.URI} reads it, so a host name with an
+     * underscore counts as no host; the same holds for the {@link #issuer}.
      */
     @Nullable
     String redirectUri;
@@ -203,9 +226,8 @@ public class ClientConfiguration {
      * to, so such a call ends with the request-timeout failure or with the JDK's own {@code IOException}
      * for the body it cut short. The code therefore does not rely on the JDK for the body read: a whole
      * call, headers and body, is ended and cancelled after twice this timeout, and the body has a size bound,
-     * the ceiling of the endpoint called — the JWT payload ceiling
-     * ({@code ParserConfig.getMaxPayloadSize()}) for the token, PAR, userinfo and revocation calls,
-     * {@link #discoveryDocumentMaxSize} for discovery. Defaults to
+     * the ceiling of the endpoint called — {@link #backChannelResponseMaxSize} for the token, PAR,
+     * userinfo and revocation calls, {@link #discoveryDocumentMaxSize} for discovery. Defaults to
      * {@value #DEFAULT_READ_TIMEOUT_SECONDS} seconds. Configurable for the same reason as
      * {@link #connectTimeoutSeconds} (L15).
      */
@@ -218,9 +240,8 @@ public class ClientConfiguration {
      * {@value #DEFAULT_DISCOVERY_DOCUMENT_MAX_SIZE} bytes.
      * <p>
      * A discovery document is an unrelated artifact to a JWT payload and has its own size profile, so
-     * it carries its own ceiling rather than borrowing the JWT payload ceiling
-     * ({@code ParserConfig.getMaxPayloadSize()}, 8&nbsp;KiB) — a bound an ordinary Keycloak realm
-     * already exceeds, which failed discovery outright. Exposing it here also gives an embedder facing
+     * it carries its own ceiling rather than borrowing the one of a JWT payload (8&nbsp;KiB), a bound an
+     * ordinary Keycloak realm already exceeds. Exposing it here also gives an embedder facing
      * an unusually large document a deployment-side route that does not require a release.
      * <p>
      * Must be positive. Raising it widens how much of an authorization-server response is buffered;
@@ -396,10 +417,49 @@ public class ClientConfiguration {
     HostResolver egressHostResolver;
 
     /**
+     * Whether an authorization response without the RFC 9207 {@code iss} parameter is refused, also when
+     * the provider's metadata does not announce {@code authorization_response_iss_parameter_supported}
+     * ({@code CLIENT-40}). Defaults to {@code false}.
+     * <p>
+     * Without it, whether a missing {@code iss} is refused is decided by the document of the provider that
+     * is asked, which in a mix-up attack is the hostile one. An application that offers several providers,
+     * all of which send {@code iss}, sets this on each of its configurations. Set against a provider that
+     * does not send {@code iss}, it refuses every login.
+     */
+    boolean requireIssuerInCallback;
+
+    /**
+     * The maximum size, in bytes, of one answer of the token, pushed authorization, userinfo or
+     * revocation endpoint, enforced during the read ({@code CLIENT-41}). Defaults to
+     * {@value #DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE} bytes. An answer above it is refused with this
+     * limit in the message; a token answer refused this way was already redeemed.
+     * <p>
+     * Must be positive. The value is the amount of memory one answer may take, so keep it as low as the
+     * tokens of the deployment allow.
+     */
+    @Builder.Default
+    int backChannelResponseMaxSize = DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE;
+
+    /**
+     * The maximum length, in characters, of one JSON string of such an answer: of one token, above all
+     * ({@code CLIENT-41}). Defaults to {@value #DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH} characters. Raise
+     * it for an authorization server whose access or ID tokens are longer, as with many roles or groups.
+     * <p>
+     * Must be positive. A value above {@link #backChannelResponseMaxSize} has no effect, since the body
+     * limit applies first.
+     */
+    @Builder.Default
+    int backChannelStringMaxLength = DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH;
+
+    /**
      * All-args constructor invoked by the Lombok-generated builder. It validates the configuration at
      * construction so a malformed client can never be built and later fail obscurely on the wire:
      * {@code issuer} and {@code clientId} must be non-blank, {@code issuer} must be a well-formed
-     * absolute {@code http}/{@code https} URL with a host, every {@code scope} must be a single
+     * absolute {@code http}/{@code https} URL with a host and without a query, a fragment or user
+     * information, a shared-secret {@code authMethod} must come with a {@code clientSecret}, a
+     * {@code redirectUri} that is given must be an absolute {@code https} URL with a host and without
+     * a fragment, user information or a control character ({@code http} only with
+     * {@link #allowInsecureHttp}), the size limits must be positive, every {@code scope} must be a single
      * RFC 6749 §3.3 scope-token (see {@link #validateScopes(List)}; a {@code null} scope would otherwise
      * serialise as the literal {@code "null"} in the {@code scope} request parameter), every
      * {@code resources} entry must be an RFC 8707 resource indicator accepted by
@@ -422,15 +482,16 @@ public class ClientConfiguration {
             boolean allowInsecureHttp, boolean verifyHostname, int connectTimeoutSeconds, int readTimeoutSeconds,
             int discoveryDocumentMaxSize, @Nullable SSLContext sslContext,
             boolean strictScopeReconciliation, @Nullable String backChannelOrigin, boolean allowLoopbackEgress,
-            List<String> allowedEgressHosts, @Nullable HostResolver egressHostResolver) {
+            List<String> allowedEgressHosts, @Nullable HostResolver egressHostResolver,
+            boolean requireIssuerInCallback, int backChannelResponseMaxSize, int backChannelStringMaxLength) {
         this.issuer = requireNonBlank(issuer, "issuer");
         validateIssuerUrl(this.issuer);
         this.clientId = requireNonBlank(clientId, "clientId");
-        this.clientSecret = validateClientSecret(clientSecret);
         this.authMethod = Objects.requireNonNull(authMethod, "authMethod must not be null");
+        this.clientSecret = validateClientSecret(clientSecret, this.authMethod);
         this.scopes = validateScopes(scopes);
         this.resources = ResourceIndicatorValidator.validateResources(resources, allowInsecureHttp);
-        this.redirectUri = redirectUri;
+        this.redirectUri = validateRedirectUri(redirectUri, allowInsecureHttp);
         this.allowInsecureHttp = allowInsecureHttp;
         this.connectTimeoutSeconds = requirePositive(connectTimeoutSeconds, "connectTimeoutSeconds");
         this.readTimeoutSeconds = requirePositive(readTimeoutSeconds, "readTimeoutSeconds");
@@ -458,6 +519,10 @@ public class ClientConfiguration {
         this.allowedEgressHosts = validateAllowedEgressHosts(allowedEgressHosts);
         // No validation: null selects the default resolver.
         this.egressHostResolver = egressHostResolver;
+        // No validation: a boolean has no invalid value.
+        this.requireIssuerInCallback = requireIssuerInCallback;
+        this.backChannelResponseMaxSize = requirePositive(backChannelResponseMaxSize, "backChannelResponseMaxSize");
+        this.backChannelStringMaxLength = requirePositive(backChannelStringMaxLength, "backChannelStringMaxLength");
     }
 
     /**
@@ -519,9 +584,13 @@ public class ClientConfiguration {
      * fail only later at the token endpoint. A blank secret is rejected; an absent ({@code null})
      * secret is preserved.
      */
-    private static @Nullable String validateClientSecret(@Nullable String clientSecret) {
+    private static @Nullable String validateClientSecret(@Nullable String clientSecret, ClientAuthMethod authMethod) {
         if (clientSecret != null && clientSecret.isBlank()) {
             throw new IllegalArgumentException("clientSecret must not be blank when provided");
+        }
+        if (clientSecret == null && authMethod.isSecretBased()) {
+            throw new IllegalArgumentException("clientSecret must be set for the authentication method "
+                    + authMethod.getMetadataValue());
         }
         return clientSecret;
     }
@@ -542,18 +611,62 @@ public class ClientConfiguration {
     }
 
     private static void validateIssuerUrl(String issuer) {
+        // No message repeats the value, and no URISyntaxException is attached: an issuer can hold a
+        // password in its user information, and the exception repeats its input.
         final URI uri;
         try {
             uri = new URI(issuer);
-        } catch (URISyntaxException e) {
-            throw new IllegalArgumentException("issuer must be a valid absolute URL, but was: " + issuer, e);
+        } catch (URISyntaxException _) {
+            throw new IllegalArgumentException("issuer must be a valid absolute URL");
         }
         String scheme = uri.getScheme();
         if (!uri.isAbsolute() || uri.getHost() == null
                 || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
-            throw new IllegalArgumentException(
-                    "issuer must be an absolute http(s) URL with a host, but was: " + issuer);
+            throw new IllegalArgumentException("issuer must be an absolute http(s) URL with a host");
         }
+        // RFC 8414 section 2: an issuer has no query and no fragment. The well-known suffix is appended
+        // to it, so either would end up in front of the suffix. User information would be sent along.
+        if (uri.getRawQuery() != null || uri.getRawFragment() != null || uri.getRawUserInfo() != null) {
+            throw new IllegalArgumentException(
+                    "issuer must not hold a query, a fragment or user information (RFC 8414 section 2)");
+        }
+    }
+
+    /**
+     * Checks a redirect URI that is given: an absolute URL with a host, without a fragment (RFC 6749
+     * section 3.1.2), without user information and without a control character, and {@code https}
+     * unless {@code allowInsecureHttp} is set. No message repeats the value.
+     *
+     * @return the value unchanged, or {@code null} when none is configured
+     */
+    private static @Nullable String validateRedirectUri(@Nullable String redirectUri, boolean allowInsecureHttp) {
+        if (redirectUri == null) {
+            return null;
+        }
+        if (redirectUri.isBlank() || redirectUri.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("redirectUri must not be blank or hold a control character");
+        }
+        final URI uri;
+        try {
+            uri = new URI(redirectUri);
+        } catch (URISyntaxException _) {
+            throw new IllegalArgumentException("redirectUri must be a valid absolute URL");
+        }
+        String scheme = uri.getScheme();
+        boolean https = "https".equalsIgnoreCase(scheme);
+        boolean allowedHttp = allowInsecureHttp && "http".equalsIgnoreCase(scheme);
+        if (!uri.isAbsolute() || uri.getHost() == null || !(https || allowedHttp)) {
+            throw new IllegalArgumentException("redirectUri must be an absolute https URL with a host"
+                    + " (http only with allowInsecureHttp)");
+        }
+        if (uri.getRawFragment() != null) {
+            throw new IllegalArgumentException("redirectUri must not hold a fragment (RFC 6749 section 3.1.2)");
+        }
+        // A password here would go to the provider, into the browser history and into toString().
+        if (uri.getRawUserInfo() != null) {
+            throw new IllegalArgumentException("redirectUri must not hold user information");
+        }
+        return redirectUri;
     }
 
     /**

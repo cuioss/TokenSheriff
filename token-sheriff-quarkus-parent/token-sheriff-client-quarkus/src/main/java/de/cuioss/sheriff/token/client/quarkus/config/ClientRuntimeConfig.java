@@ -130,6 +130,21 @@ public final class ClientRuntimeConfig {
     public static final String DISCOVERY_DOCUMENT_MAX_SIZE = PREFIX + ".discovery-document-max-size";
 
     /**
+     * The maximum size, in bytes, of one answer of the token, pushed authorization, userinfo or
+     * revocation endpoint. Property: {@code sheriff.client.back-channel-response-max-size}. Defaults to
+     * {@link de.cuioss.sheriff.token.client.config.ClientConfiguration#DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE}.
+     */
+    public static final String BACK_CHANNEL_RESPONSE_MAX_SIZE = PREFIX + ".back-channel-response-max-size";
+
+    /**
+     * The maximum length, in characters, of one JSON string of such an answer, which bounds the length of
+     * one token. Property: {@code sheriff.client.back-channel-string-max-length}. Defaults to
+     * {@link de.cuioss.sheriff.token.client.config.ClientConfiguration#DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH}.
+     * Raise it for an authorization server whose tokens are longer.
+     */
+    public static final String BACK_CHANNEL_STRING_MAX_LENGTH = PREFIX + ".back-channel-string-max-length";
+
+    /**
      * Whether a refresh whose granted scope is <em>broader</em> than the requested scope is refused.
      * Property: {@code sheriff.client.strict-scope-reconciliation}. Defaults to {@code false}.
      * <p>
@@ -140,6 +155,16 @@ public final class ClientRuntimeConfig {
      * opt-in carries.
      */
     public static final String STRICT_SCOPE_RECONCILIATION = PREFIX + ".strict-scope-reconciliation";
+
+    /**
+     * Whether an authorization response without the RFC 9207 {@code iss} parameter is refused, also when
+     * the provider's metadata does not announce it ({@code CLIENT-40}). Property:
+     * {@code sheriff.client.require-issuer-in-callback}. Defaults to {@code false}.
+     * <p>
+     * An application that offers several providers, all of which send {@code iss}, sets it for each.
+     * Against a provider that does not send {@code iss} it refuses every login.
+     */
+    public static final String REQUIRE_ISSUER_IN_CALLBACK = PREFIX + ".require-issuer-in-callback";
 
     /**
      * The origin ({@code scheme://host[:port]}) under which this client reaches the authorization server

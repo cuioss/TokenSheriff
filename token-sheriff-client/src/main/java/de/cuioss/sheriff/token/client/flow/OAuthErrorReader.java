@@ -20,6 +20,7 @@ import com.dslplatform.json.JsonReader;
 import de.cuioss.http.client.handler.HttpStatusFamily;
 import de.cuioss.sheriff.token.client.internal.JsonResponseMediaType;
 import de.cuioss.sheriff.token.client.internal.LogSanitizer;
+import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
 import de.cuioss.sheriff.token.client.token.TokenErrorResponse;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.tools.logging.CuiLogger;
@@ -58,18 +59,17 @@ final class OAuthErrorReader {
     private static final String MEMBER_ERROR_DESCRIPTION = "error_description";
 
     private final String endpoint;
+    private final ProviderAnswerLimits limits;
     private final DslJson<Object> dslJson;
-    private final int maxContentSize;
 
     /**
      * @param endpoint       what messages call the endpoint, at the start of a sentence
-     * @param dslJson        the JSON reader of the client
-     * @param maxContentSize the largest body that is read, in bytes
+     * @param limits   the limits an answer of the endpoint is read under
      */
-    OAuthErrorReader(String endpoint, DslJson<Object> dslJson, int maxContentSize) {
+    OAuthErrorReader(String endpoint, ProviderAnswerLimits limits) {
         this.endpoint = endpoint;
-        this.dslJson = dslJson;
-        this.maxContentSize = maxContentSize;
+        this.limits = limits;
+        this.dslJson = limits.dslJson();
     }
 
     /**
@@ -141,7 +141,7 @@ final class OAuthErrorReader {
      * @return the RFC 6749 §5.2 {@code error} code of an error response, or {@code null} when the
      *         response does not carry the {@code application/json} media type (see
      *         {@link JsonResponseMediaType}), or its body is absent, blank, larger than the configured
-     *         payload bound, unparseable, repeats a top-level member name, or carries no {@code error}
+     *         body limit, nested deeper than the parser limit, unparseable, repeats a top-level member name, or carries no {@code error}
      *         member. Every one of those is an "unknown", never a match — the allow-list above only
      *         ever fires on a positively recognized code. A repeated member (for example two
      *         {@code error} members) leaves the effective value to the parser's first-wins or last-wins
@@ -159,10 +159,11 @@ final class OAuthErrorReader {
             return null;
         }
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length > maxContentSize) {
+        if (bytes.length > limits.maxBodySize() || limits.nestsTooDeep(bytes)) {
             return null;
         }
         try {
+            limits.requireWellFormed(bytes);
             Optional<String> duplicateMember = duplicateTopLevelMember(bytes);
             if (duplicateMember.isPresent()) {
                 // The member name is AS-controlled, so sanitize it (CWE-117) before it reaches the log.
@@ -172,11 +173,10 @@ final class OAuthErrorReader {
             }
             TokenErrorResponse errorResponse = deserialize(TokenErrorResponse.class, bytes);
             return errorResponse == null ? null : errorResponse.error;
-        } catch (IOException e) {
-            // The parse-error message can echo an AS-controlled JSON fragment; sanitize it (CWE-117)
-            // before it reaches the log appender, matching the success-path parse() site.
-            LOGGER.debug("Failed to parse the error response (%s): %s", endpoint,
-                    LogSanitizer.sanitize(e.getMessage()));
+        } catch (IOException _) {
+            // The parser's message quotes the body around the place of the error, so only a fixed text
+            // is logged.
+            LOGGER.debug("Failed to parse the error response (%s): %s", endpoint, limits.unreadable());
             return null;
         }
     }
@@ -209,13 +209,12 @@ final class OAuthErrorReader {
                 }
                 reader.getNextToken();
             }
-        } catch (IOException | ArrayIndexOutOfBoundsException e) {
+        } catch (IOException | ArrayIndexOutOfBoundsException _) {
             // The catch also covers an ArrayIndexOutOfBoundsException, which is outside the library's
             // declared IOException contract. A body truncated inside a string escape is reported as a
             // ParsingException (an IOException). The description is optional, so an unreadable one is
-            // dropped; the message can echo an AS-controlled fragment, so it is sanitized (CWE-117).
-            LOGGER.debug("Failed to read the error_description (%s): %s", endpoint,
-                    LogSanitizer.sanitize(e.getMessage()));
+            // dropped; the parser's message quotes the body, so only a fixed text is logged.
+            LOGGER.debug("Failed to read the error_description (%s): %s", endpoint, limits.unreadable());
             return null;
         }
     }

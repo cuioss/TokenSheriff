@@ -39,7 +39,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   <li>an optional {@code acr_values} request for RFC 9470 step-up;</li>
  *   <li>for a context a flow minted, the RFC 8707 resource indicators the authorization request was
  *       built with, so the code exchange names the same resources. The list is immutable and not
- *       secret; a context created through a public {@code create(...)} factory records none.</li>
+ *       secret; a context created through a public {@code create(...)} factory records none;</li>
+ *   <li>for a context a flow minted, the issuer of the provider the login was started at
+ *       ({@link #issuer()}, RFC 9700 section 4.4.2), and whether that provider announced that it sends
+ *       {@code iss} with the authorization response. A context created through a public
+ *       {@code create(...)} factory records no issuer.</li>
  * </ul>
  * The secret fields — {@code state}, {@code nonce}, the PKCE verifier — and the request parameters
  * are immutable; the secrets are never logged.
@@ -67,7 +71,9 @@ public final class FlowContext {
     private final @Nullable String acrValues;
     private final @Nullable Integer maxAge;
     private final @Nullable List<String> resources;
-    private final AtomicBoolean consumed = new AtomicBoolean(false);
+    private final @Nullable String issuer;
+    private final boolean issuerRequired;
+    private final AtomicBoolean consumed;
 
     private FlowContext(String state, String nonce, String redirectUri, PkceChallenge pkceChallenge,
             @Nullable String acrValues, @Nullable Integer maxAge, @Nullable List<String> resources) {
@@ -78,6 +84,37 @@ public final class FlowContext {
         this.acrValues = acrValues;
         this.maxAge = maxAge;
         this.resources = resources;
+        this.issuer = null;
+        this.issuerRequired = false;
+        this.consumed = new AtomicBoolean(false);
+    }
+
+    /** The copy of {@code origin} with other resources; it keeps the provider and shares the single use. */
+    private FlowContext(FlowContext origin, List<String> resources) {
+        this.state = origin.state;
+        this.nonce = origin.nonce;
+        this.redirectUri = origin.redirectUri;
+        this.pkceChallenge = origin.pkceChallenge;
+        this.acrValues = origin.acrValues;
+        this.maxAge = origin.maxAge;
+        this.resources = resources;
+        this.issuer = origin.issuer;
+        this.issuerRequired = origin.issuerRequired;
+        this.consumed = origin.consumed;
+    }
+
+    /** The view of {@code origin} that names a provider; both share the single use. */
+    private FlowContext(FlowContext origin, String issuer, boolean issuerRequired) {
+        this.state = origin.state;
+        this.nonce = origin.nonce;
+        this.redirectUri = origin.redirectUri;
+        this.pkceChallenge = origin.pkceChallenge;
+        this.acrValues = origin.acrValues;
+        this.maxAge = origin.maxAge;
+        this.resources = origin.resources;
+        this.issuer = issuer;
+        this.issuerRequired = issuerRequired;
+        this.consumed = origin.consumed;
     }
 
     /**
@@ -133,8 +170,22 @@ public final class FlowContext {
      */
     FlowContext withResources(List<String> effectiveResources) {
         Objects.requireNonNull(effectiveResources, "effectiveResources must not be null");
-        return new FlowContext(state, nonce, redirectUri, pkceChallenge, acrValues, maxAge,
-                List.copyOf(effectiveResources));
+        return new FlowContext(this, List.copyOf(effectiveResources));
+    }
+
+    /**
+     * Returns a view of this context that names the provider the login belongs to. The view carries the
+     * same {@code state}, {@code nonce}, PKCE pair, redirect URI, step-up parameters and resources, and
+     * it shares the single use: the first {@link CallbackHandler#handle} call on either uses up both. A
+     * requirement this context already records is kept.
+     *
+     * @param provider       the issuer of the provider; must not be {@code null}
+     * @param requireIssuer whether a callback without {@code iss} is refused (RFC 9207)
+     * @return the view bound to {@code provider}
+     */
+    FlowContext boundTo(String provider, boolean requireIssuer) {
+        Objects.requireNonNull(provider, "provider must not be null");
+        return new FlowContext(this, provider, requireIssuer || issuerRequired);
     }
 
     /**
@@ -185,6 +236,28 @@ public final class FlowContext {
      */
     Optional<List<String>> resources() {
         return Optional.ofNullable(resources);
+    }
+
+    /**
+     * The issuer of the provider this login was started at (RFC 9700 section 4.4.2): the
+     * {@link de.cuioss.sheriff.token.client.config.ClientConfiguration#getIssuer() configured issuer} of the
+     * flow that minted the context. An application with several providers reads it to find the flow that
+     * completes the login; {@link AuthorizationCodeFlow#exchange} refuses a context of another provider
+     * before any request.
+     *
+     * @return the issuer, or empty for a context created through a public {@code create(...)} factory
+     */
+    public Optional<String> issuer() {
+        return Optional.ofNullable(issuer);
+    }
+
+    /**
+     * @return whether a callback without {@code iss} is refused for this login: the provider announced
+     *         {@code authorization_response_iss_parameter_supported} when the login started, or the
+     *         configuration demands {@code iss}
+     */
+    boolean issuerRequired() {
+        return issuerRequired;
     }
 
     /**

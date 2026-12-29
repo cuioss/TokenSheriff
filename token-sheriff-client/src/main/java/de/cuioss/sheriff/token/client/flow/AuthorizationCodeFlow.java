@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.internal.EndpointQuery;
 import de.cuioss.sheriff.token.client.internal.FormEncoder;
+import de.cuioss.sheriff.token.client.internal.ProviderBinding;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
 import de.cuioss.sheriff.token.client.token.TokenResponse;
 import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
@@ -92,6 +93,7 @@ public class AuthorizationCodeFlow {
     private static final String PARAM_CLIENT_ID = "client_id";
     private static final String PARAM_REQUEST_URI = "request_uri";
     private static final String MSG_METADATA_NULL = "metadata must not be null";
+    private static final String SCOPE_OPENID = "openid";
 
     private final ClientConfiguration configuration;
     private final TokenEndpointClient tokenEndpointClient;
@@ -139,7 +141,9 @@ public class AuthorizationCodeFlow {
             TokenValidationBridge accessTokenBridge, IdTokenValidationBridge idTokenBridge,
             IssValidator issValidator, @Nullable SenderConstraint senderConstraint) {
         this(configuration, tokenEndpointClient, accessTokenBridge, idTokenBridge, issValidator,
-                new AuthorizationRequestBuilder(), new CallbackHandler(), senderConstraint);
+                new AuthorizationRequestBuilder(),
+                new CallbackHandler(Objects.requireNonNull(issValidator, "issValidator must not be null")),
+                senderConstraint);
     }
 
     /**
@@ -180,13 +184,14 @@ public class AuthorizationCodeFlow {
      *
      * @param metadata the resolved provider metadata; must not be {@code null}
      * @return the authorization redirect (URL + flow context to persist)
-     * @throws IllegalArgumentException if the client declares no redirect URI
+     * @throws IllegalArgumentException if the client declares no redirect URI or the request does
+     *                                  not ask for the scope {@code openid}
      * @throws de.cuioss.sheriff.token.commons.error.ClientProtocolException if the AS advertises no
      *         authorization endpoint or no PKCE {@code S256}
      */
     public AuthorizationRedirect authorize(ProviderMetadata metadata) {
         Objects.requireNonNull(metadata, MSG_METADATA_NULL);
-        FlowContext context = mintContext(AuthorizationRequestOptions.DEFAULTS);
+        FlowContext context = mintContext(metadata, AuthorizationRequestOptions.DEFAULTS);
         String url = authorizationRequestBuilder.build(configuration, metadata, context);
         return new AuthorizationRedirect(url, context);
     }
@@ -203,7 +208,8 @@ public class AuthorizationCodeFlow {
      * @param metadata the resolved provider metadata; must not be {@code null}
      * @param options  the per-call options; must not be {@code null}
      * @return the authorization redirect (URL + flow context to persist)
-     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     * @throws IllegalArgumentException if the client declares no redirect URI or the request does
+     *                                  not ask for the scope {@code openid}, or a per-call resource is
      *                                  {@code http} and the configuration does not allow insecure http
      * @throws ClientProtocolException  if the AS advertises no authorization endpoint, the endpoint is
      *                                  not a TLS URL, or the AS advertises no PKCE {@code S256}
@@ -212,7 +218,7 @@ public class AuthorizationCodeFlow {
     public AuthorizationRedirect authorize(ProviderMetadata metadata, AuthorizationRequestOptions options) {
         Objects.requireNonNull(metadata, MSG_METADATA_NULL);
         Objects.requireNonNull(options, "options must not be null");
-        FlowContext context = mintContext(options);
+        FlowContext context = mintContext(metadata, options);
         String url = authorizationRequestBuilder.build(configuration, metadata, context, options);
         return new AuthorizationRedirect(url, context);
     }
@@ -235,7 +241,8 @@ public class AuthorizationCodeFlow {
      * @param options              the per-call options; must not be {@code null}
      * @return the authorization redirect (URL carrying {@code client_id} and {@code request_uri} + flow
      *         context to persist)
-     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     * @throws IllegalArgumentException if the client declares no redirect URI or the request does
+     *                                  not ask for the scope {@code openid}, or a per-call resource is
      *                                  {@code http} and the configuration does not allow insecure http
      * @throws PushedAuthorizationEndpointMissingException if the AS advertises no PAR endpoint; raised
      *                                  before any HTTP request
@@ -274,7 +281,8 @@ public class AuthorizationCodeFlow {
      *                             it and before the request is sent. The PAR endpoint's own address is checked
      *                             when the request is sent; must not be {@code null}
      * @return the authorization redirect, whose flow context is the one {@code beforePush} received
-     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     * @throws IllegalArgumentException if the client declares no redirect URI or the request does
+     *                                  not ask for the scope {@code openid}, or a per-call resource is
      *                                  {@code http} and the configuration does not allow insecure http
      * @throws PushedAuthorizationEndpointMissingException if the AS advertises no PAR endpoint; raised
      *                                  before {@code beforePush} is called
@@ -294,7 +302,7 @@ public class AuthorizationCodeFlow {
         Objects.requireNonNull(clientAuthentication, "clientAuthentication must not be null");
         Objects.requireNonNull(options, "options must not be null");
         Objects.requireNonNull(beforePush, "beforePush must not be null");
-        return pushAuthorizationRequest(configuration, metadata, () -> mintContext(options),
+        return pushAuthorizationRequest(configuration, metadata, () -> mintContext(metadata, options),
                 authorizationRequestBuilder, new Push(parClient, clientAuthentication, beforePush), options);
     }
 
@@ -337,6 +345,7 @@ public class AuthorizationCodeFlow {
     static AuthorizationRedirect pushAuthorizationRequest(ClientConfiguration configuration,
             ProviderMetadata metadata, Supplier<FlowContext> contextFactory,
             AuthorizationRequestBuilder authorizationRequestBuilder, Push push, AuthorizationRequestOptions options) {
+        ProviderBinding.requireDocumentOf(configuration, metadata.issuer);
         String parEndpoint = metadata.getPushedAuthorizationRequestEndpoint()
                 .orElseThrow(() -> new PushedAuthorizationEndpointMissingException(
                         "provider metadata is missing the pushed authorization request endpoint"));
@@ -384,15 +393,36 @@ public class AuthorizationCodeFlow {
      * Mints the flow context of an authorization request and records on it the resource indicators the
      * request names, so the code exchange later names the same resources.
      *
-     * @param options the per-call options of the request
+     * It also records the provider the login is started at, so that {@link #exchange} refuses a context
+     * of another provider (RFC 9700 section 4.4.2).
+     *
+     * @param metadata the provider document the request is built from
+     * @param options  the per-call options of the request
      * @return the new flow context
-     * @throws IllegalArgumentException if the client declares no redirect URI, or a per-call resource is
+     * @throws IllegalArgumentException if the client declares no redirect URI or the request does
+     *                                  not ask for the scope {@code openid}, or a per-call resource is
      *                                  {@code http} and the configuration does not allow insecure http
+     * @throws ClientProtocolException  if {@code metadata} names another issuer than the configuration
      */
-    private FlowContext mintContext(AuthorizationRequestOptions options) {
+    private FlowContext mintContext(ProviderMetadata metadata, AuthorizationRequestOptions options) {
+        ProviderBinding.requireDocumentOf(configuration, metadata.issuer);
         String redirectUri = requireRedirectUri(configuration);
+        requireOpenidScope(configuration, options);
         List<String> resources = authorizationRequestBuilder.resources(configuration, options);
-        return FlowContext.create(redirectUri).withResources(resources);
+        return FlowContext.create(redirectUri).withResources(resources)
+                .boundTo(configuration.getIssuer(), requiresIssuerInCallback(configuration, metadata));
+    }
+
+    /**
+     * Whether a callback without {@code iss} is refused (RFC 9207): the provider announces the parameter,
+     * or the configuration demands it whatever the provider announces.
+     *
+     * @param configuration the client configuration; must not be {@code null}
+     * @param metadata      the provider document; must not be {@code null}
+     * @return {@code true} when {@code iss} must be present
+     */
+    static boolean requiresIssuerInCallback(ClientConfiguration configuration, ProviderMetadata metadata) {
+        return metadata.supportsAuthorizationResponseIssParameter() || configuration.isRequireIssuerInCallback();
     }
 
     /**
@@ -405,10 +435,30 @@ public class AuthorizationCodeFlow {
      */
     static String requireRedirectUri(ClientConfiguration configuration) {
         String redirectUri = configuration.getRedirectUri();
-        if (redirectUri == null || redirectUri.isBlank()) {
+        // A value that is set was checked when the configuration was built, so only its absence is left.
+        if (redirectUri == null) {
             throw new IllegalArgumentException("client declares no redirect URI");
         }
         return redirectUri;
+    }
+
+    /**
+     * Refuses an interactive login that does not request the scope {@code openid}: without it the
+     * authorization server issues no ID token (OpenID Connect Core 1.0 section 3.1.2.1), so the user would
+     * log in, the code would be redeemed, and {@link #exchange} would then fail. The scopes checked are the
+     * ones the request sends: the per-call override when the options carry one, else the configured ones.
+     *
+     * @param configuration the client configuration; must not be {@code null}
+     * @param options       the per-call options; must not be {@code null}
+     * @throws IllegalArgumentException if the scopes of the request do not hold {@code openid}
+     */
+    static void requireOpenidScope(ClientConfiguration configuration, AuthorizationRequestOptions options) {
+        List<String> override = options.getScopes();
+        List<String> scopes = override != null ? override : configuration.getScopes();
+        if (!scopes.contains(SCOPE_OPENID)) {
+            throw new IllegalArgumentException(
+                    "an interactive login must request the scope 'openid': without it no ID token is issued");
+        }
     }
 
     /**
@@ -424,13 +474,19 @@ public class AuthorizationCodeFlow {
      *         authorization server issued alongside them (or {@code null} when it issued none)
      * @throws de.cuioss.sheriff.token.commons.error.TransportException if the token request fails
      * @throws de.cuioss.sheriff.token.validation.exception.TokenValidationException if a token fails
-     *         validation
-     * @throws de.cuioss.sheriff.token.commons.error.ClientProtocolException if the callback is
-     *         invalid (error response, missing or mismatched {@code state}, missing code), the
-     *         RFC 9207 {@code iss} check detects a mix-up, or the ID token's {@code nonce} or
-     *         {@code at_hash} does not bind this flow
-     * @throws IllegalStateException if the provider metadata carries no token endpoint or the
-     *         response carries no ID token
+     *         validation, or the access token or the ID token names another issuer than the configured
+     *         one ({@code ISSUER_MISMATCH}), also when the validator trusts that issuer
+     * @throws de.cuioss.sheriff.token.commons.error.ClientProtocolException if {@code metadata} names
+     *         another issuer than the configuration or {@code context} belongs to a login that was
+     *         started at another provider (both before the callback is looked at and before any
+     *         request, and without using up the context), if the callback is
+     *         invalid (checked in this order: missing or mismatched {@code state}, an RFC 9207
+     *         {@code iss} that detects a mix-up or is absent although required, an error response,
+     *         a missing code), if the token response carries no ID token, or the ID token's
+     *         {@code nonce} or {@code at_hash} does not bind this flow
+     * @throws IllegalStateException if the provider metadata carries no token endpoint: a document the
+     *         caller built without one, since discovery refuses such a document; raised after the
+     *         callback checks, which have used up the context by then, and before any request
      */
     public AuthenticationResult exchange(ProviderMetadata metadata, FlowContext context,
             CallbackParameters callback, ClientAuthentication clientAuthentication) {
@@ -439,14 +495,21 @@ public class AuthorizationCodeFlow {
         Objects.requireNonNull(callback, "callback must not be null");
         Objects.requireNonNull(clientAuthentication, "clientAuthentication must not be null");
 
-        String code = callbackHandler.handle(context, callback);
+        // Nothing is sent to a provider document of another issuer (CLIENT-16), and a login that was
+        // started at another provider is not completed here (RFC 9700 section 4.4.2). Both refusals come
+        // before the callback is looked at, so the context is not used up by them.
+        ProviderBinding.requireDocumentOf(configuration, metadata.issuer);
+        requireLoginOfThisProvider(context);
 
-        // RFC 9207 mix-up defence (CLIENT-8): after the state check and BEFORE redeeming the code,
-        // reject the callback when the returned 'iss' does not match the issuer this flow was started
-        // with. When the AS advertises authorization_response_iss_parameter_supported, an absent 'iss'
-        // is itself a mix-up signal, so the issuer is required — closing the omit-iss bypass.
-        boolean requireIssuer = metadata.supportsAuthorizationResponseIssParameter();
-        issValidator.validate(configuration.getIssuer(), callback, requireIssuer);
+        // RFC 9207 mix-up defence (CLIENT-8). The handler checks 'state', then 'iss', then 'error'
+        // (RFC 9207 section 2.4), against the issuer the context names. A context a caller created itself
+        // names none, so it is bound to the configured issuer here. An absent 'iss' is refused when the
+        // provider announces the parameter, now or when the login started, or the configuration demands it.
+        FlowContext bound = context.boundTo(configuration.getIssuer(),
+                requiresIssuerInCallback(configuration, metadata));
+        String code = callbackHandler.handle(bound, callback);
+        // The injected validator has the last word, also beside a handler that was replaced.
+        issValidator.validate(configuration.getIssuer(), callback, bound.issuerRequired());
 
         String tokenEndpoint = metadata.getTokenEndpoint()
                 .orElseThrow(() -> new IllegalStateException("provider metadata is missing the token endpoint"));
@@ -474,9 +537,12 @@ public class AuthorizationCodeFlow {
                 ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, senderConstraint)
                 : tokenEndpointClient.requestToken(tokenEndpoint, form, resources, headers, senderConstraint);
         AccessTokenContent accessToken = accessTokenBridge.validateAccessToken(tokenResponse.accessToken);
+        // The validator behind the bridges may trust several issuers: both tokens must name the
+        // configured one, whichever bridge constructor was used (OIDC Core section 3.1.3.7, CLIENT-16).
+        ProviderBinding.requireIssuedByConfiguredIssuer(configuration, accessToken, "access token");
 
         if (tokenResponse.idToken == null || tokenResponse.idToken.isBlank()) {
-            throw new IllegalStateException("authorization_code response is missing the ID token");
+            throw new ClientProtocolException("authorization_code response is missing the ID token");
         }
         // Bind the ID token to the access token issued in the same response via 'at_hash' (OIDC Core
         // §3.1.3.6, M4): both tokens were requested and validated together here, so this is the call
@@ -484,11 +550,21 @@ public class AuthorizationCodeFlow {
         // the two-arg overload (nonce only) would silently skip it.
         IdTokenContent idToken = idTokenBridge.validateIdToken(tokenResponse.idToken, context.nonce(),
                 tokenResponse.accessToken);
+        ProviderBinding.requireIssuedByConfiguredIssuer(configuration, idToken, "ID token");
         LOGGER.debug("Completed authorization_code exchange for client '%s'", configuration.getClientId());
 
         // The refresh token is opaque to this client and is carried through verbatim: it is a
         // pass-through of whatever the AS returned, never validated or normalized here.
         return new AuthenticationResult(accessToken, idToken, tokenResponse.refreshToken, resources);
+    }
+
+    private void requireLoginOfThisProvider(FlowContext context) {
+        String started = context.issuer().orElse(null);
+        if (started != null && !started.equals(configuration.getIssuer())) {
+            LOGGER.debug("Refusing the code exchange: the flow context belongs to a login of another provider");
+            throw new ClientProtocolException(
+                    "the flow context belongs to a login that was started at another provider; nothing was sent");
+        }
     }
 
     /**
@@ -507,6 +583,19 @@ public class AuthorizationCodeFlow {
         public AuthorizationRedirect {
             Objects.requireNonNull(authorizationUrl, "authorizationUrl must not be null");
             Objects.requireNonNull(context, "context must not be null");
+        }
+
+        /**
+         * Renders the redirect without its secrets: the query of the URL carries {@code state},
+         * {@code nonce} and the code challenge, or the {@code request_uri} of a pushed request, and the
+         * context carries them and the code verifier. Only the endpoint is shown.
+         *
+         * @return the authorization endpoint, with the query and the context left out
+         */
+        @Override
+        public String toString() {
+            return "AuthorizationRedirect[authorizationUrl=" + EndpointQuery.withoutQuery(authorizationUrl)
+                    + ", context=<redacted>]";
         }
     }
 

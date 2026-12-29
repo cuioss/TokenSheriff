@@ -112,6 +112,50 @@ class DiscoveryAdversarialTest {
         LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "does not match configured issuer");
     }
 
+    @Test
+    @DisplayName("Should refuse a document without an issuer (OpenID Connect Discovery 1.0 section 4.3)")
+    void shouldRefuseDocumentWithoutIssuer(URIBuilder uriBuilder, SSLContext sslContext) {
+        String issuer = issuer(uriBuilder);
+        moduleDispatcher.script(new MockResponse(200, Headers.of(CONTENT_TYPE, JSON),
+                discoveryDocument(issuer, null).replace("\"issuer\":\"" + issuer + "\",", "")));
+        var resolver = new DiscoveryResolver(tlsConfig(uriBuilder, sslContext, false));
+
+        var thrown = assertThrows(TransportException.class, resolver::resolve);
+
+        assertEquals(ClientLogMessages.WARN.ISSUER_MISMATCH.format("null", issuer), thrown.getMessage());
+    }
+
+    @Test
+    @DisplayName("Should refuse a document whose issuer is the configured one plus a suffix (section 4.3)")
+    void shouldRefuseIssuerWithSuffix(URIBuilder uriBuilder, SSLContext sslContext) {
+        String issuer = issuer(uriBuilder);
+        String suffixed = issuer + ".attacker.example";
+        moduleDispatcher.script(new MockResponse(200, Headers.of(CONTENT_TYPE, JSON),
+                discoveryDocument(issuer, null).replace("\"issuer\":\"" + issuer + "\"",
+                        "\"issuer\":\"" + suffixed + "\"")));
+        var resolver = new DiscoveryResolver(tlsConfig(uriBuilder, sslContext, false));
+
+        var thrown = assertThrows(TransportException.class, resolver::resolve,
+                "the issuer is compared as a whole, not by its start");
+
+        assertEquals(ClientLogMessages.WARN.ISSUER_MISMATCH.format(suffixed, issuer), thrown.getMessage());
+    }
+
+    @Test
+    @DisplayName("Should refuse a document without a token endpoint (RFC 8414 section 2)")
+    void shouldRefuseDocumentWithoutTokenEndpoint(URIBuilder uriBuilder, SSLContext sslContext) {
+        String issuer = issuer(uriBuilder);
+        moduleDispatcher.script(new MockResponse(200, Headers.of(CONTENT_TYPE, JSON),
+                discoveryDocument(issuer, null).replace(
+                        ",\"token_endpoint\":\"" + issuer + "/token_endpoint\"", "")));
+        var resolver = new DiscoveryResolver(tlsConfig(uriBuilder, sslContext, false));
+
+        var thrown = assertThrows(TransportException.class, resolver::resolve);
+
+        assertEquals(discoveryFailure(issuer, "discovery document is missing the token_endpoint"),
+                thrown.getMessage());
+    }
+
     @ParameterizedTest(name = "http {0}")
     @ValueSource(strings = {"authorization_endpoint", "token_endpoint", "userinfo_endpoint", "jwks_uri",
             "end_session_endpoint", "revocation_endpoint", "introspection_endpoint",

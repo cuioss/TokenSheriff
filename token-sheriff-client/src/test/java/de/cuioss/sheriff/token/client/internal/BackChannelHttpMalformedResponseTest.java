@@ -97,7 +97,7 @@ class BackChannelHttpMalformedResponseTest {
     @DisplayName("should map a Content-Length that is not a number to the fixed transport failure")
     void shouldMapMalformedContentLengthToFixedFailure() throws Exception {
         String url = serve(response(200, RAW_VALUE));
-        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, ProviderAnswerLimits.BODY_ORIGIN);
         HttpHandler handler = backChannel.validatedHandler(url, FAILURE_CONTEXT);
         HttpClient client = backChannel.sharedClient(handler);
         HttpRequest request = get(handler);
@@ -115,7 +115,7 @@ class BackChannelHttpMalformedResponseTest {
     @DisplayName("negative control: the same response sent directly surfaces the JDK exception with the raw value")
     void shouldSurfaceRawValueWhenSentWithoutTheMapping() throws Exception {
         String url = serve(response(200, RAW_VALUE));
-        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, ProviderAnswerLimits.BODY_ORIGIN);
         HttpHandler handler = backChannel.validatedHandler(url, FAILURE_CONTEXT);
         HttpClient client = backChannel.sharedClient(handler);
         HttpRequest request = get(handler);
@@ -180,7 +180,7 @@ class BackChannelHttpMalformedResponseTest {
     @DisplayName("positive control: a response with a valid Content-Length reaches the caller with its status and body")
     void shouldReadValidResponse() throws Exception {
         String url = serve(response(200, "2"));
-        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
+        BackChannelHttp backChannel = new BackChannelHttp(config(), 1024, ProviderAnswerLimits.BODY_ORIGIN);
         HttpHandler handler = backChannel.validatedHandler(url, FAILURE_CONTEXT);
 
         HttpResponse<String> answer = backChannel.send(backChannel.sharedClient(handler), get(handler),

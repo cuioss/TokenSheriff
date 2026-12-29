@@ -48,4 +48,24 @@ public final class EndpointQuery {
         String fragment = fragmentStart < 0 ? "" : endpoint.substring(fragmentStart);
         return base + (base.indexOf('?') < 0 ? '?' : '&') + encodedQuery + fragment;
     }
+
+    /**
+     * Cuts the query and the fragment off a front-channel URL, for a text that must not show them: the
+     * query of an authorization URL carries {@code state}, {@code nonce} and the code challenge. What is
+     * left is escaped and bounded like any value that reaches a log line.
+     *
+     * @param url the URL; must not be {@code null}
+     * @return the URL up to, and without, its first {@code ?} or {@code #}
+     */
+    public static String withoutQuery(String url) {
+        int end = url.length();
+        for (int i = 0; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c == '?' || c == '#') {
+                end = i;
+                break;
+            }
+        }
+        return String.valueOf(LogSanitizer.sanitize(url.substring(0, end)));
+    }
 }

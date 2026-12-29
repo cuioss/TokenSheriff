@@ -114,11 +114,16 @@ caller-supplied context leaves nothing to relax; `build()` rejects the pair with
 both.
 
 <2> Optional. The byte ceiling for the authorization server's discovery document, enforced during
-the read. Defaults to 64 KiB — a ceiling sized for a discovery document rather than borrowed from
-the 8 KiB JWT payload bound, which an ordinary Keycloak realm already exceeds. Raise it only for an
+the read. Defaults to 64 KiB, a ceiling sized for a discovery document: an ordinary Keycloak
+realm already exceeds 8 KiB. Raise it only for an
 authorization server whose `.well-known/openid-configuration` is larger still; it bounds how much
 of that response is buffered, so keep it as tight as the deployment's actual documents allow. Under
 Quarkus the same knob is `sheriff.client.discovery-document-max-size`.
++
+The answers of the token, pushed authorization, userinfo and revocation endpoints have limits of their own:
+`backChannelResponseMaxSize` for the body (128 KiB) and `backChannelStringMaxLength` for one JSON string,
+which bounds one token (32 KiB). Raise the second for an authorization server whose tokens are longer. Under
+Quarkus: `sheriff.client.back-channel-response-max-size` and `sheriff.client.back-channel-string-max-length`.
 
 === Relaxing hostname verification (local/dev only)
 

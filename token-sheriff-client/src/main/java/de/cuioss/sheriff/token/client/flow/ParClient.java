@@ -23,9 +23,8 @@ import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.internal.BackChannelHttp;
 import de.cuioss.sheriff.token.client.internal.FormEncoder;
 import de.cuioss.sheriff.token.client.internal.JsonResponseMediaType;
-import de.cuioss.sheriff.token.client.internal.LogSanitizer;
+import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
 import de.cuioss.sheriff.token.commons.error.TransportException;
-import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.tools.logging.CuiLogger;
 
 import java.io.IOException;
@@ -48,8 +47,8 @@ import java.util.Objects;
  * sends them directly to the AS over TLS with client authentication, and the AS returns a single-use
  * {@code request_uri}. The front-channel redirect then carries only {@code client_id} and that
  * {@code request_uri}, so the raw authorization parameters never traverse the browser
- * ({@code T-PARAM-INTEGRITY}). The transport reuses the commons-blessed cui-http {@link HttpHandler};
- * it adds no transport hardening of its own.
+ * ({@code T-PARAM-INTEGRITY}). The request goes through {@code BackChannelHttp}, which applies the
+ * egress policy, the timeouts and the size bound of the answer.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -64,8 +63,8 @@ public class ParClient {
     private static final String FAILURE_CONTEXT = "PAR request failed";
     private static final String PARAM_RESOURCE = "resource";
 
+    private final ProviderAnswerLimits limits;
     private final DslJson<Object> dslJson;
-    private final int maxContentSize;
     private final BackChannelHttp backChannel;
     private final OAuthErrorReader errorReader;
 
@@ -74,12 +73,11 @@ public class ParClient {
      */
     public ParClient(ClientConfiguration configuration) {
         Objects.requireNonNull(configuration, "configuration must not be null");
-        ParserConfig parserConfig = ParserConfig.builder().build();
-        this.dslJson = parserConfig.getDslJson();
-        this.maxContentSize = parserConfig.getMaxPayloadSize();
-        this.backChannel = new BackChannelHttp(configuration, maxContentSize,
-                BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN);
-        this.errorReader = new OAuthErrorReader("PAR endpoint", dslJson, maxContentSize);
+        this.limits = ProviderAnswerLimits.of(configuration);
+        this.dslJson = limits.dslJson();
+        this.backChannel = new BackChannelHttp(configuration, limits.maxBodySize(),
+                ProviderAnswerLimits.BODY_ORIGIN);
+        this.errorReader = new OAuthErrorReader("PAR endpoint", limits);
     }
 
     /**
@@ -134,7 +132,7 @@ public class ParClient {
         Objects.requireNonNull(resources, "resources must not be null");
         Objects.requireNonNull(clientAuthentication, "clientAuthentication must not be null");
 
-        HttpHandler handler = backChannel.validatedHandler(parEndpoint, FAILURE_CONTEXT);
+        HttpHandler handler = backChannel.validatedHandler(parEndpoint, FAILURE_CONTEXT, "pushed authorization request endpoint");
 
         Map<String, String> form = new HashMap<>(authorizationParameters);
         Map<String, String> headers = new HashMap<>();
@@ -188,26 +186,28 @@ public class ParClient {
             throw new TransportException("Empty PAR endpoint response");
         }
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length > maxContentSize) {
+        if (bytes.length > limits.maxBodySize()) {
             throw new TransportException("PAR endpoint response exceeds maximum allowed size of "
-                    + maxContentSize + " bytes (" + BackChannelHttp.FIXED_PARSER_CONFIG_ORIGIN + ")");
+                    + limits.maxBodySize() + " bytes (" + ProviderAnswerLimits.BODY_ORIGIN + ")");
+        }
+        if (limits.nestsTooDeep(bytes)) {
+            throw new TransportException("PAR endpoint response " + limits.tooDeep());
         }
         try {
+            limits.requireWellFormed(bytes);
             ParResponse parResponse = dslJson.deserialize(ParResponse.class, bytes, bytes.length);
             if (parResponse == null || parResponse.requestUri == null || parResponse.requestUri.isBlank()) {
                 throw new TransportException("PAR endpoint response is missing the request_uri");
             }
             return parResponse;
-        } catch (IOException | ArrayIndexOutOfBoundsException e) {
+        } catch (IOException | ArrayIndexOutOfBoundsException _) {
             // The catch also covers an ArrayIndexOutOfBoundsException, which is outside the library's
             // declared IOException contract. A body truncated inside a string escape is reported as a
             // ParsingException (an IOException). Both take the same TransportException, as in
             // OAuthErrorReader.deserialize.
-            // The parse-error message can echo an AS-controlled JSON fragment; sanitize it (CWE-117)
-            // before it reaches the log appender or the exception message.
-            String sanitizedError = LogSanitizer.sanitize(e.getMessage());
-            LOGGER.debug("Failed to parse PAR endpoint response: %s", sanitizedError);
-            throw new TransportException("Failed to parse PAR endpoint response: " + sanitizedError, e);
+            // The parser's message quotes the body around the place of the error: the failure carries a
+            // fixed text and no parser exception.
+            throw new TransportException("Failed to parse PAR endpoint response: " + limits.unreadable());
         }
     }
 

@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
+import de.cuioss.sheriff.token.client.internal.ProviderBinding;
 import de.cuioss.sheriff.token.client.token.TokenResponse;
 import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
@@ -120,10 +121,16 @@ public class ClientCredentialsFlow {
      * @return the validated access token content
      * @throws de.cuioss.sheriff.token.commons.error.TransportException if the token request fails
      * @throws de.cuioss.sheriff.token.validation.exception.TokenValidationException if the returned
-     *         token fails validation
+     *         token fails validation or names another issuer than the configured one
+     *         ({@code ISSUER_MISMATCH}), also when the validator trusts that issuer
+     * @throws de.cuioss.sheriff.token.commons.error.ClientProtocolException if {@code metadata} names
+     *         another issuer than the configuration; raised before any request
+     * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
+     *         built without one, since discovery refuses such a document; raised before any request
      */
     public AccessTokenContent obtainToken(ProviderMetadata metadata) {
         Objects.requireNonNull(metadata, "metadata must not be null");
+        ProviderBinding.requireDocumentOf(configuration, metadata.issuer);
         String tokenEndpoint = metadata.getTokenEndpoint()
                 .orElseThrow(() -> new IllegalStateException("provider metadata is missing the token endpoint"));
 
@@ -144,6 +151,9 @@ public class ClientCredentialsFlow {
                 : tokenEndpointClient.requestToken(tokenEndpoint, form, resources, headers, senderConstraint);
         LOGGER.debug("Obtained client_credentials token for client '%s'", configuration.getClientId());
 
-        return validationBridge.validateAccessToken(tokenResponse.accessToken);
+        AccessTokenContent accessToken = validationBridge.validateAccessToken(tokenResponse.accessToken);
+        // The validator may trust several issuers; the token must name the configured one (CLIENT-16).
+        ProviderBinding.requireIssuedByConfiguredIssuer(configuration, accessToken, "access token");
+        return accessToken;
     }
 }

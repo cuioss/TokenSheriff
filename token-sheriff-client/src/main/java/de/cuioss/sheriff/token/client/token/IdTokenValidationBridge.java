@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.client.token;
 
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
+import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter.EventType;
 import de.cuioss.sheriff.token.validation.TokenValidator;
@@ -24,6 +25,7 @@ import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.context.IdTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
+import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
@@ -51,6 +53,8 @@ import java.util.regex.Pattern;
  * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation">OIDC Core §3.1.3.7</a>
  */
 public class IdTokenValidationBridge {
+
+    private static final CuiLogger LOGGER = new CuiLogger(IdTokenValidationBridge.class);
 
     private static final String NONCE_CLAIM = "nonce";
     private static final String AT_HASH_CLAIM = "at_hash";
@@ -136,6 +140,7 @@ public class IdTokenValidationBridge {
         ClaimValue nonceClaim = content.getClaims().get(NONCE_CLAIM);
         String actualNonce = nonceClaim == null ? null : nonceClaim.getOriginalString();
         if (!noncesMatch(expectedNonce, actualNonce)) {
+            LOGGER.warn(ClientLogMessages.WARN.ID_TOKEN_NONCE_MISMATCH);
             throw new ClientProtocolException("ID token 'nonce' does not match the flow nonce");
         }
         return content;
@@ -181,6 +186,7 @@ public class IdTokenValidationBridge {
         String computed = computeAccessTokenHash(idToken, accessToken);
         if (expected == null || !MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
                 computed.getBytes(StandardCharsets.UTF_8))) {
+            LOGGER.warn(ClientLogMessages.WARN.ID_TOKEN_AT_HASH_MISMATCH);
             throw new ClientProtocolException("ID token 'at_hash' does not bind the access token");
         }
     }

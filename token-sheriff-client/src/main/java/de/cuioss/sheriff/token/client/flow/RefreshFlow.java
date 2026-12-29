@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.client.internal.LogSanitizer;
+import de.cuioss.sheriff.token.client.internal.ProviderBinding;
 import de.cuioss.sheriff.token.client.internal.ScopeTokens;
 import de.cuioss.sheriff.token.client.token.RefreshTokenFamilyRevokedException;
 import de.cuioss.sheriff.token.client.token.RotationResult;
@@ -204,10 +205,17 @@ public class RefreshFlow {
      *         subtype when it refused a requested resource indicator (RFC 8707 {@code invalid_target} on
      *         a {@code 4xx})
      * @throws de.cuioss.sheriff.token.validation.exception.TokenValidationException if the returned
-     *         token fails validation
-     * @throws ClientProtocolException if the granted scope is broader than the requested scope and
+     *         token fails validation or names another issuer than the configured one
+     *         ({@code ISSUER_MISMATCH}), also when the validator trusts that issuer — thrown as the
+     *         {@link RedeemedValidationRefusalException} subtype, because the grant was redeemed
+     * @throws ClientProtocolException if {@code metadata} names another issuer than the configuration,
+     *         raised before any request and classified
+     *         {@link RefreshFailureClassification.Kind#PRE_REDEMPTION}; or if the granted scope is
+     *         broader than the requested scope and
      *         {@code ClientConfiguration.strictScopeReconciliation} is enabled; never in the default
      *         lenient posture — thrown as the {@link RedeemedScopeRefusalException} subtype
+     * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
+     *         built without one, since discovery refuses such a document; raised before any request
      */
     public RotationResult refresh(ProviderMetadata metadata, String refreshToken) {
         return redeem(metadata, refreshToken, configuration.getScopes(), configuration.getResources());
@@ -242,6 +250,8 @@ public class RefreshFlow {
      * @throws ClientProtocolException if the granted scope is broader than {@code scopes} and
      *         {@code ClientConfiguration.strictScopeReconciliation} is enabled — thrown as the
      *         {@link RedeemedScopeRefusalException} subtype
+     * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
+     *         built without one, since discovery refuses such a document; raised before any request
      * @since 1.0
      */
     public RotationResult refresh(ProviderMetadata metadata, String refreshToken, List<String> scopes) {
@@ -284,6 +294,8 @@ public class RefreshFlow {
      * @throws ClientProtocolException if the granted scope is broader than {@code scopes} and
      *         {@code ClientConfiguration.strictScopeReconciliation} is enabled — thrown as the
      *         {@link RedeemedScopeRefusalException} subtype
+     * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
+     *         built without one, since discovery refuses such a document; raised before any request
      * @since 1.0
      */
     public RotationResult refresh(ProviderMetadata metadata, String refreshToken, List<String> scopes,
@@ -323,6 +335,8 @@ public class RefreshFlow {
      * @throws de.cuioss.sheriff.token.validation.exception.TokenValidationException if the returned
      *         token fails validation
      * @throws ClientProtocolException as for {@link #refresh(ProviderMetadata, String)}
+     * @throws IllegalStateException if {@code metadata} carries no token endpoint: a document the caller
+     *         built without one, since discovery refuses such a document; raised before any request
      * @since 1.0
      */
     public RotationResult refreshForResources(ProviderMetadata metadata, String refreshToken,
@@ -357,6 +371,9 @@ public class RefreshFlow {
         if (refreshToken.isBlank()) {
             throw new IllegalArgumentException("refreshToken must not be blank");
         }
+        // Before anything is sent: the refresh token and the client credential go to the configured
+        // provider only (CLIENT-16). The refusal carries no redemption, so it classifies as pre-redemption.
+        ProviderBinding.requireDocumentOf(configuration, metadata.issuer);
         String tokenEndpoint = metadata.getTokenEndpoint()
                 .orElseThrow(() -> new IllegalStateException("provider metadata is missing the token endpoint"));
 
@@ -392,6 +409,8 @@ public class RefreshFlow {
         AccessTokenContent accessToken;
         try {
             accessToken = validationBridge.validateAccessToken(tokenResponse.accessToken);
+            // The validator may trust several issuers; the refreshed token must name the configured one.
+            ProviderBinding.requireIssuedByConfiguredIssuer(configuration, accessToken, "refreshed access token");
         } catch (TokenValidationException refused) {
             throw new RedeemedValidationRefusalException(refused, redemption);
         }

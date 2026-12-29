@@ -74,15 +74,7 @@ class AuthorizationCodeFlowOptionsTest {
     }
 
     private static ClientConfiguration config(String clientId) {
-        return ClientConfiguration.builder()
-                .issuer(ISSUER)
-                .clientId(clientId)
-                .clientSecret(Generators.nonBlankStrings().next())
-                .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
-                .scope("openid")
-                .scope("profile")
-                .redirectUri(REDIRECT_URI)
-                .build();
+        return ClientFixtures.confidentialClient().clientId(clientId).scope("profile").build();
     }
 
     private static ClientConfiguration config() {
@@ -158,7 +150,7 @@ class AuthorizationCodeFlowOptionsTest {
         @Test
         @DisplayName("Should build the default flow URL from the defaults with the documented parameter order and encoding")
         void shouldBuildDefaultFlowUrlFromDefaults() {
-            var flow = flow(config("client-1"));
+            var flow = flow(config(ClientFixtures.GOLDEN_CLIENT_ID));
 
             var plain = flow.authorize(metadata());
             var withDefaults = flow.authorize(metadata(), AuthorizationRequestOptions.DEFAULTS);
@@ -171,16 +163,7 @@ class AuthorizationCodeFlowOptionsTest {
         }
 
         private static String golden(FlowContext context) {
-            return AUTH_ENDPOINT
-                    + "?scope=openid+profile"
-                    + "&response_type=code"
-                    + "&redirect_uri=https%3A%2F%2Frp.example.com%2Fcallback"
-                    + "&state=" + context.state()
-                    + "&code_challenge_method=S256"
-                    + "&nonce=" + context.nonce()
-                    + "&client_id=client-1"
-                    + "&code_challenge=" + context.pkceChallenge().codeChallenge()
-                    + "&response_mode=form_post";
+            return ClientFixtures.defaultAuthorizationUrl(context);
         }
     }
 

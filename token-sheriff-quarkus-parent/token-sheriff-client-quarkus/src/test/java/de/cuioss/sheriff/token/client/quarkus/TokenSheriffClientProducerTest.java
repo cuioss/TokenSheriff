@@ -77,7 +77,8 @@ class TokenSheriffClientProducerTest {
     private static Map<String, String> minimalClientProperties() {
         return new HashMap<>(Map.of(
                 ClientRuntimeConfig.ISSUER, ISSUER,
-                ClientRuntimeConfig.CLIENT_ID, CLIENT_ID));
+                ClientRuntimeConfig.CLIENT_ID, CLIENT_ID,
+                ClientRuntimeConfig.CLIENT_SECRET, CLIENT_SECRET));
     }
 
     @Nested
@@ -95,7 +96,9 @@ class TokenSheriffClientProducerTest {
                     ClientRuntimeConfig.SCOPES, "openid,profile,email",
                     ClientRuntimeConfig.REDIRECT_URI, REDIRECT_URI,
                     ClientRuntimeConfig.ALLOW_INSECURE_HTTP, "true",
-                    ClientRuntimeConfig.DISCOVERY_DOCUMENT_MAX_SIZE, "131072"));
+                    ClientRuntimeConfig.DISCOVERY_DOCUMENT_MAX_SIZE, "131072",
+                    ClientRuntimeConfig.BACK_CHANNEL_RESPONSE_MAX_SIZE, "262144",
+                    ClientRuntimeConfig.BACK_CHANNEL_STRING_MAX_LENGTH, "65536"));
 
             ClientConfiguration configuration = new TokenSheriffClientProducer(configOf(properties)).clientConfiguration();
 
@@ -110,7 +113,11 @@ class TokenSheriffClientProducerTest {
                     () -> assertEquals(REDIRECT_URI, configuration.getRedirectUri(), "redirectUri maps through"),
                     () -> assertTrue(configuration.isAllowInsecureHttp(), "allowInsecureHttp maps through"),
                     () -> assertEquals(131072, configuration.getDiscoveryDocumentMaxSize(),
-                            "discoveryDocumentMaxSize maps through, so a large document needs no release"));
+                            "discoveryDocumentMaxSize maps through, so a large document needs no release"),
+                    () -> assertEquals(262144, configuration.getBackChannelResponseMaxSize(),
+                            "backChannelResponseMaxSize maps through"),
+                    () -> assertEquals(65536, configuration.getBackChannelStringMaxLength(),
+                            "backChannelStringMaxLength maps through, so a long token needs no release"));
         }
 
         @Test
@@ -124,11 +131,14 @@ class TokenSheriffClientProducerTest {
                             "authMethod defaults to client_secret_basic"),
                     () -> assertFalse(configuration.isAllowInsecureHttp(), "allowInsecureHttp defaults to false"),
                     () -> assertTrue(configuration.getScopes().isEmpty(), "scopes default to empty"),
-                    () -> assertNull(configuration.getClientSecret(), "clientSecret is absent by default"),
                     () -> assertNull(configuration.getRedirectUri(), "redirectUri is absent by default"),
                     () -> assertEquals(ClientConfiguration.DEFAULT_DISCOVERY_DOCUMENT_MAX_SIZE,
                             configuration.getDiscoveryDocumentMaxSize(),
-                            "discoveryDocumentMaxSize defaults to the discovery-document ceiling"));
+                            "discoveryDocumentMaxSize defaults to the discovery-document ceiling"),
+                    () -> assertEquals(128 * 1024, configuration.getBackChannelResponseMaxSize(),
+                            "backChannelResponseMaxSize defaults to 128 KiB"),
+                    () -> assertEquals(32 * 1024, configuration.getBackChannelStringMaxLength(),
+                            "backChannelStringMaxLength defaults to 32 KiB"));
         }
 
         // The strict-scope flag is a matched pair rather than one assertion folded into the two tests
@@ -157,6 +167,22 @@ class TokenSheriffClientProducerTest {
 
             assertTrue(configuration.isStrictScopeReconciliation(),
                     "sheriff.client.strict-scope-reconciliation=true must reach the engine configuration");
+        }
+
+        @Test
+        @DisplayName("Should map the refusal of a callback without iss, and leave it off by default (CLIENT-40)")
+        void shouldMapRequireIssuerInCallback() {
+            Map<String, String> properties = minimalClientProperties();
+            properties.put(ClientRuntimeConfig.REQUIRE_ISSUER_IN_CALLBACK, "true");
+
+            ClientConfiguration required =
+                    new TokenSheriffClientProducer(configOf(properties)).clientConfiguration();
+            ClientConfiguration defaulted =
+                    new TokenSheriffClientProducer(configOf(minimalClientProperties())).clientConfiguration();
+
+            assertAll("sheriff.client.require-issuer-in-callback",
+                    () -> assertTrue(required.isRequireIssuerInCallback(), "true reaches the engine configuration"),
+                    () -> assertFalse(defaulted.isRequireIssuerInCallback(), "absent leaves the default"));
         }
 
         // Hostname verification is a matched pair for the same reason, with one addition: its secure
@@ -432,15 +458,15 @@ class TokenSheriffClientProducerTest {
             TokenSheriffClientProducer keyBased = producerFor(ClientAuthMethod.PRIVATE_KEY_JWT, false);
             ClientConfiguration keyBasedConfig = keyBased.clientConfiguration();
             TokenSheriffClientProducer secretless = producerFor(ClientAuthMethod.CLIENT_SECRET_BASIC, false);
-            ClientConfiguration secretlessConfig = secretless.clientConfiguration();
 
             assertAll("fail-closed client authentication",
                     () -> assertThrows(IllegalStateException.class,
                             () -> keyBased.clientAuthentication(keyBasedConfig),
                             "private_key_jwt is not plumbed into the produced graph, so it must fail closed, never downgrade"),
-                    () -> assertThrows(IllegalStateException.class,
-                            () -> secretless.clientAuthentication(secretlessConfig),
-                            "a shared-secret method without a secret must fail loud"));
+                    () -> assertTrue(assertThrows(IllegalArgumentException.class, secretless::clientConfiguration,
+                                    "a shared-secret method without a secret is refused when the configuration is mapped")
+                                    .getMessage().contains(ClientRuntimeConfig.CLIENT_SECRET),
+                            "the refusal names the property to set"));
         }
 
         @Test

@@ -205,8 +205,9 @@ overrides only the four-argument `requestToken` is not reached by a resource-bea
 *Refusal.* An `invalid_target` error from the token endpoint or the PAR endpoint, in a JSON body with a `4xx` status, is
 raised as `InvalidTargetException` and never retried (xref:token-handling.adoc#_refresh_refusal_classification[Token handling § Refresh-refusal classification]).
 The answer must carry the media type `application/json`: without it no error code is read, and a final answer of that
-kind is a plain `TransportException`. A token request with a DPoP proof whose answer also carries a usable `DPoP-Nonce`
-is sent once more first; the second answer is then the final one.
+kind is a plain `TransportException`. An `invalid_target` answer is never sent again, also when it carries a
+`DPoP-Nonce` header: only the error `use_dpop_nonce` asks for a second request
+(xref:#_sender_constrained_tokens[]).
 The engine performs no client-side audience check of the returned access token against the requested
 resources — the resource server owns that check — and keeps no per-resource token cache.
 
@@ -216,15 +217,32 @@ On the redirect callback (delivered by `form_post`, or in the redirect query und
 opt-in) the engine performs *ordered checks
 before it exchanges the code*:
 
+. The *provider*: the provider metadata names the configured issuer, and the flow context was not minted
+  for another provider — else reject, with the context still unused
+  (xref:../requirements.adoc#CLIENT-8[CLIENT-8]).
 . *`state`* matches the session-bound value — else reject (CSRF,
   xref:../threat-model.adoc#T-CSRF[T-CSRF]).
-. *`iss`* response parameter (RFC 9207) matches the issuer the flow was initiated with, when
-  more than one AS is configured — else reject before exchange (mix-up,
-  xref:../threat-model.adoc#T-MIXUP[T-MIXUP], xref:../requirements.adoc#CLIENT-8[CLIENT-8]).
+. *`iss`* response parameter (RFC 9207), when present, equals the issuer the flow was initiated with; it
+  must be present when the provider announces `authorization_response_iss_parameter_supported` or the
+  configuration sets `requireIssuerInCallback` — else reject before exchange (mix-up,
+  xref:../threat-model.adoc#T-MIXUP[T-MIXUP], xref:../requirements.adoc#CLIENT-8[CLIENT-8],
+  xref:../requirements.adoc#CLIENT-40[CLIENT-40]). The check does not depend on how many providers the
+  application uses.
+. An *`error`* the callback carries is reported, with the code and description of the authorization server
+  normalized. It comes after `iss`, so the error of another server is not reported as one of this
+  provider (RFC 9207 §2.4).
 . The authorization *code* is exchanged at the token endpoint with the matching
   `code_verifier` — a code without it cannot be redeemed
   (xref:../threat-model.adoc#T-CODE-INJECTION[T-CODE-INJECTION],
   xref:../requirements.adoc#CLIENT-9[CLIENT-9]).
+
+After the exchange the access token and the ID token must name the configured issuer in `iss`, also when
+the validator trusts further issuers (xref:../requirements.adoc#CLIENT-8[CLIENT-8]).
+
+An application with several providers has a part of its own: it registers a distinct redirect URI per
+provider, finds the login by `state`, reads its provider from `FlowContext.issuer()`, and compares the
+address the callback arrived at with `FlowContext.redirectUri()` before it calls `exchange`. Against a
+provider that sends no `iss`, this comparison is the defence (RFC 9700 §4.4.2).
 
 The exchange is a back-channel `POST` to the token endpoint (`grant_type=authorization_code`,
 `code`, `code_verifier`, `redirect_uri`), authenticated per xref:#_client_authentication[], over
@@ -452,7 +470,14 @@ Asking for the constraint is not trusted on its own: under DPoP the engine check
 that the authorization server actually bound the token to the proof key
 (xref:#_token_response_validation[]), and rejects a response that is not bound. The check runs at the
 single token-endpoint seam, so every grant — `authorization_code`, `client_credentials` and
-`refresh_token` — shares it. Verifying the binding when the token is *presented* to a resource
+`refresh_token` — shares it.
+
+A token endpoint can ask for a nonce in the proof (RFC 9449 §8): it refuses the request with a `4xx` status
+and the error `use_dpop_nonce`, and names the nonce in the `DPoP-Nonce` header. The engine then sends the
+request once more, with a new proof that carries the nonce. The second answer is final, whatever it is; a
+`DPoP-Nonce` header on any other answer starts no second request.
+
+Verifying the binding when the token is *presented* to a resource
 server stays with the validation module (`VALIDATION-8.7`). The binding is then preserved through
 storage and refresh (xref:token-handling.adoc[token handling],
 xref:../requirements.adoc#CLIENT-23[CLIENT-23]).
@@ -477,6 +502,43 @@ Before any token is used (xref:../requirements.adoc#CLIENT-14[CLIENT-14]):
 * where the AS supports it, the *issuer identity* of the response is confirmed (RFC 9207);
 * every token is then validated through the validation pipeline
   (xref:token-handling.adoc[token handling], xref:../requirements.adoc#CLIENT-20[CLIENT-20]).
+
+=== [[_answer_limits]] Limits of an answer
+
+Every answer is read under three limits (xref:../requirements.adoc#CLIENT-41[CLIENT-41]):
+
+[cols="2,3,2", options="header"]
+|===
+| Limit | Setting | Default
+
+| Body of a token, pushed authorization, userinfo or revocation answer, in bytes
+| `ClientConfiguration.backChannelResponseMaxSize`; Quarkus: `sheriff.client.back-channel-response-max-size`
+| 128 KiB
+
+| One JSON string of such an answer, in characters. It bounds the length of one token
+| `ClientConfiguration.backChannelStringMaxLength`; Quarkus: `sheriff.client.back-channel-string-max-length`
+| 32 KiB
+
+| Body of the discovery document, in bytes
+| `ClientConfiguration.discoveryDocumentMaxSize`; Quarkus: `sheriff.client.discovery-document-max-size`
+| 64 KiB
+
+| Nesting of objects and arrays
+| None: the depth limit of the parser configuration
+| 10 levels
+|===
+
+The body limit applies while the answer is read, so a larger answer is not buffered. The nesting is counted
+before the parser runs. A text that is not well-formed JSON (RFC 8259) is refused there too: the parser is
+lenient, and on a broken text it descends into brackets that the count took for the content of a string. A refusal names the limit and its setting. A token answer above a limit was redeemed
+all the same and is reported as `RedeemedResponseException`.
+
+An answer the engine cannot read is reported with a fixed text, "not valid JSON, or it holds a string
+above N characters". For a token, pushed authorization or userinfo answer the check in front of the parser
+counts the characters of every string, a member name and the value of a member the engine does not read
+included; in a discovery document the parser bounds the strings the engine reads. Both failures take this
+one text. No part of the answer is quoted, in the message, in an attached exception or in a log
+record.
 
 Tokens are never transmitted in URL query or fragment components, and by default neither are
 codes — the engine emits `response_mode=form_post` on the authorization request unless the caller
@@ -587,10 +649,11 @@ line first: a non-TLS issuer (`TokenSheriffClient-100`), an unexpected HTTP stat
 thrown without a delegate line: a malformed issuer URL, a content type other than
 `application/json`, an interrupt, an empty body, a body the size check after the read refuses, a
 document that parses to nothing, a non-`https` endpoint in an `https` issuer's document and a missing
-`token_endpoint`. A body the bounded read stops is an I/O failure and is logged as one. The refusals
-of the shared back-channel transport — a malformed endpoint URL, a path that fails the egress
-validation, a host the egress policy refuses and an endpoint the HTTP handler refuses — log at most a
-`DEBUG` line of the transport. With the default `minRefreshInterval` of `PT0S` a failed refresh is
+`token_endpoint`. A body the bounded read stops is an I/O failure and is logged as one. Of the refusals
+of the shared back-channel transport, two log at `WARN`: a path that fails the egress validation
+(`TokenSheriffClient-122`) and an address the egress policy refuses (`TokenSheriffClient-121`). The
+others — a malformed endpoint URL and an endpoint the HTTP handler refuses — log at most a `DEBUG` line
+of the transport. With the default `minRefreshInterval` of `PT0S` a failed refresh is
 retried on the next call, so a provider failing with a logged refusal produces one delegate line per
 call.
 

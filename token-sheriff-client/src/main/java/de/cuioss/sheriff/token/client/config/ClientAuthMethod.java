@@ -86,6 +86,14 @@ public enum ClientAuthMethod {
      */
     private final int strength;
 
+    /**
+     * @return {@code true} for the two methods that present the client secret,
+     *         {@link #CLIENT_SECRET_BASIC} and {@link #CLIENT_SECRET_POST}
+     */
+    public boolean isSecretBased() {
+        return this == CLIENT_SECRET_BASIC || this == CLIENT_SECRET_POST;
+    }
+
     ClientAuthMethod(String metadataValue, int strength) {
         this.metadataValue = metadataValue;
         this.strength = strength;

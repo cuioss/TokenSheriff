@@ -88,11 +88,19 @@ public final class ClientConfigMapper {
     public static ClientConfiguration map(Config config) {
         String issuer = requiredValue(config, ClientRuntimeConfig.ISSUER);
         String clientId = requiredValue(config, ClientRuntimeConfig.CLIENT_ID);
+        ClientAuthMethod authMethod = resolveAuthMethod(config);
+        // The engine refuses this too; said here, the refusal names the property to set.
+        if (authMethod.isSecretBased()
+                && config.getOptionalValue(ClientRuntimeConfig.CLIENT_SECRET, String.class).isEmpty()) {
+            throw new IllegalArgumentException("'" + ClientRuntimeConfig.AUTH_METHOD + "' is "
+                    + authMethod.getMetadataValue() + ", which needs a client secret, but '"
+                    + ClientRuntimeConfig.CLIENT_SECRET + "' is not set");
+        }
 
         ClientConfiguration.ClientConfigurationBuilder builder = ClientConfiguration.builder()
                 .issuer(issuer)
                 .clientId(clientId)
-                .authMethod(resolveAuthMethod(config))
+                .authMethod(authMethod)
                 .allowInsecureHttp(config.getOptionalValue(ClientRuntimeConfig.ALLOW_INSECURE_HTTP, Boolean.class)
                         .orElse(Boolean.FALSE))
                 // Secure-by-default: absent property means hostname verification stays ON, mirroring
@@ -103,12 +111,19 @@ public final class ClientConfigMapper {
                 .strictScopeReconciliation(
                         config.getOptionalValue(ClientRuntimeConfig.STRICT_SCOPE_RECONCILIATION, Boolean.class)
                                 .orElse(Boolean.FALSE))
+                .requireIssuerInCallback(
+                        config.getOptionalValue(ClientRuntimeConfig.REQUIRE_ISSUER_IN_CALLBACK, Boolean.class)
+                                .orElse(Boolean.FALSE))
                 // Secure-by-default: absent means the host-address egress policy keeps refusing loopback.
                 .allowLoopbackEgress(config.getOptionalValue(ClientRuntimeConfig.ALLOW_LOOPBACK_EGRESS, Boolean.class)
                         .orElse(Boolean.FALSE));
 
         config.getOptionalValue(ClientRuntimeConfig.DISCOVERY_DOCUMENT_MAX_SIZE, Integer.class)
                 .ifPresent(builder::discoveryDocumentMaxSize);
+        config.getOptionalValue(ClientRuntimeConfig.BACK_CHANNEL_RESPONSE_MAX_SIZE, Integer.class)
+                .ifPresent(builder::backChannelResponseMaxSize);
+        config.getOptionalValue(ClientRuntimeConfig.BACK_CHANNEL_STRING_MAX_LENGTH, Integer.class)
+                .ifPresent(builder::backChannelStringMaxLength);
         config.getOptionalValue(ClientRuntimeConfig.CLIENT_SECRET, String.class).ifPresent(builder::clientSecret);
         config.getOptionalValue(ClientRuntimeConfig.REDIRECT_URI, String.class).ifPresent(builder::redirectUri);
         config.getOptionalValue(ClientRuntimeConfig.BACK_CHANNEL_ORIGIN, String.class)

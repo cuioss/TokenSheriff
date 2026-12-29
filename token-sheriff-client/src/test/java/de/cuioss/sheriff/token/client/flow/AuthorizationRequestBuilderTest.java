@@ -45,6 +45,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("AuthorizationRequestBuilder authorization_code + PKCE S256 request")
 class AuthorizationRequestBuilderTest {
 
+    /** The secret of every fixture that names a shared-secret method; its value plays no part. */
+    private static final String FIXTURE_SECRET = Generators.letterStrings(12, 24).next();
+
     private static final String REDIRECT_URI = "https://rp.example.com/callback";
     private static final String AUTH_ENDPOINT = "https://issuer.example.com/authorize";
     private static final String RESPONSE_MODE_FORM_POST = "form_post";
@@ -56,15 +59,7 @@ class AuthorizationRequestBuilderTest {
     }
 
     private static ClientConfiguration config(String clientId) {
-        return ClientConfiguration.builder()
-                .issuer("https://issuer.example.com")
-                .clientId(clientId)
-                .clientSecret(Generators.nonBlankStrings().next())
-                .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
-                .scope("openid")
-                .scope("profile")
-                .redirectUri(REDIRECT_URI)
-                .build();
+        return ClientFixtures.confidentialClient().clientId(clientId).scope("profile").build();
     }
 
     private static ProviderMetadata metadataWithS256(String authorizationEndpoint) {
@@ -160,7 +155,7 @@ class AuthorizationRequestBuilderTest {
         @Test
         @DisplayName("Should omit scope when no scopes are configured")
         void shouldOmitScopeWhenEmpty() {
-            var configuration = ClientConfiguration.builder()
+            var configuration = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                     .issuer("https://issuer.example.com")
                     .clientId(Generators.nonBlankStrings().next())
                     .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
@@ -372,7 +367,7 @@ class AuthorizationRequestBuilderTest {
     class Routing {
 
         private static ClientConfiguration fixedConfig() {
-            return config("client-1");
+            return config(ClientFixtures.GOLDEN_CLIENT_ID);
         }
 
         private static AuthorizationCodeFlow flow(ClientConfiguration configuration,
@@ -390,16 +385,7 @@ class AuthorizationRequestBuilderTest {
             var configuration = fixedConfig();
             var metadata = metadataWithS256(AUTH_ENDPOINT);
             var context = FlowContext.create(REDIRECT_URI);
-            String expected = AUTH_ENDPOINT
-                    + "?scope=openid+profile"
-                    + "&response_type=code"
-                    + "&redirect_uri=https%3A%2F%2Frp.example.com%2Fcallback"
-                    + "&state=" + context.state()
-                    + "&code_challenge_method=S256"
-                    + "&nonce=" + context.nonce()
-                    + "&client_id=client-1"
-                    + "&code_challenge=" + context.pkceChallenge().codeChallenge()
-                    + "&response_mode=" + RESPONSE_MODE_FORM_POST;
+            String expected = ClientFixtures.defaultAuthorizationUrl(context);
 
             String threeArgument = builder.build(configuration, metadata, context);
 

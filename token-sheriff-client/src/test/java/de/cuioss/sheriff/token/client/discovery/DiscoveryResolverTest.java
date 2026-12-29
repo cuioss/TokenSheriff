@@ -39,9 +39,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.IOException;
 import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
@@ -105,21 +105,43 @@ class DiscoveryResolverTest {
     }
 
     @Test
-    @DisplayName("Should accept a spec-compliant issuer configured with a trailing slash (M10)")
-    void shouldAcceptTrailingSlashIssuer(URIBuilder uriBuilder) {
-        // A configured issuer with a trailing slash (e.g. .../realms/x/) has its slash stripped when
-        // the .well-known URL is built, so a spec-compliant AS echoes the stripped issuer (OIDC
-        // Discovery §4.3). Discovery must normalize both sides symmetrically rather than fail every
-        // such realm with an issuer mismatch (M10).
+    @DisplayName("Should refuse a document whose issuer differs by a trailing slash, and name the slash (CLIENT-16)")
+    void shouldRefuseTrailingSlashIssuer(URIBuilder uriBuilder) {
+        // OpenID Connect Discovery 1.0 section 4.3: the document issuer must be identical to the configured
+        // one. The callback 'iss' (RFC 9207 section 2.4) and the token 'iss' are compared exactly as well, so
+        // a slash discovery tolerated would refuse every login later. The well-known URL is still built
+        // without the slash, so the request reaches the provider and the document is the one compared.
         var base = uriBuilder.buildAsString();
-        var issuerWithSlash = base.endsWith("/") ? base : base + "/";
+        var resolver = new DiscoveryResolver(configFor(base.endsWith("/") ? base : base + "/"));
 
-        var metadata = new DiscoveryResolver(configFor(issuerWithSlash)).resolve();
+        var refusal = assertThrows(TransportException.class, resolver::resolve,
+                "an issuer that differs by a trailing slash is another issuer");
 
-        assertAll("trailing-slash issuer accepted",
-                () -> assertTrue(metadata.getIssuer().isPresent(), "issuer resolved"),
-                () -> assertTrue(metadata.getTokenEndpoint().isPresent(), "token endpoint"));
+        assertAll("the refusal names the slash",
+                () -> assertTrue(refusal.getMessage().contains("TokenSheriffClient-103"),
+                        "the issuer-mismatch record: " + refusal.getMessage()),
+                () -> assertTrue(refusal.getMessage().contains("differ by a trailing slash only"),
+                        "the operator is told what to correct: " + refusal.getMessage()));
         assertEquals(1, moduleDispatcher.getCallCounter(), "well-known endpoint should be called once");
+    }
+
+    @ParameterizedTest(name = "document member: [{0}] -> announced {1}")
+    @CsvSource(delimiter = '|', value = {
+            ", \"authorization_response_iss_parameter_supported\": true | true",
+            ", \"authorization_response_iss_parameter_supported\": false | false",
+            "'' | false"})
+    @DisplayName("Should read whether the provider sends 'iss' with the authorization response (RFC 9207 section 3)")
+    void shouldReadTheIssParameterFlag(String member, boolean announced, URIBuilder uriBuilder) {
+        var issuer = uriBuilder.buildAsString();
+        moduleDispatcher.returnBody("{\"issuer\": \"%s\", \"authorization_endpoint\": \"%s/authorize\","
+                .formatted(issuer, issuer)
+                + " \"token_endpoint\": \"%s/token\", \"jwks_uri\": \"%s/jwks\"%s}"
+                .formatted(issuer, issuer, member));
+
+        var metadata = new DiscoveryResolver(configFor(issuer)).resolve();
+
+        assertEquals(announced, metadata.supportsAuthorizationResponseIssParameter(),
+                "an absent member means the provider announces nothing, so a callback without 'iss' is accepted");
     }
 
     @Test
@@ -161,8 +183,8 @@ class DiscoveryResolverTest {
 
         assertAll("declared discovery failure",
                 () -> assertEquals(1, moduleDispatcher.getCallCounter(), "the document must have been fetched"),
-                () -> assertInstanceOf(IOException.class, failure.getCause(),
-                        "the truncated-escape parse failure must be carried as the cause"));
+                () -> assertTrue(failure.getMessage().contains("not valid JSON"), failure.getMessage()),
+                () -> assertNull(failure.getCause(), "the parser's exception quotes the document and is not attached"));
     }
 
     @Test

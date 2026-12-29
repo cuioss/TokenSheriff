@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.flow.AuthorizationCodeFlow;
 import de.cuioss.sheriff.token.client.flow.CallbackParameters;
+import de.cuioss.sheriff.token.client.flow.ClientFixtures;
 import de.cuioss.sheriff.token.client.flow.FlowContext;
 import de.cuioss.sheriff.token.client.flow.TokenEndpointClient;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
@@ -30,7 +31,6 @@ import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.dispatcher.TokenDispatcher;
-import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -126,8 +126,8 @@ class BackChannelHostnameVerificationTest {
 
     @BeforeEach
     void setUp(URIBuilder uriBuilder) {
-        accessHolder = TestTokenGenerators.accessTokens().next();
-        idHolder = TestTokenGenerators.idTokens().next();
+        accessHolder = ClientFixtures.accessToken();
+        idHolder = ClientFixtures.idToken();
         TokenValidator validator = TokenValidator.builder().issuerConfig(accessHolder.getIssuerConfig()).build();
         accessBridge = new TokenValidationBridge(validator);
         idBridge = new IdTokenValidationBridge(validator);
@@ -154,7 +154,7 @@ class BackChannelHostnameVerificationTest {
                 context.state(), null, null, null);
         try {
             flow(config).exchange(metadataWithTokenEndpoint(uriBuilder), context, callback, auth(config));
-        } catch (TransportException ignored) {
+        } catch (TransportException _) {
             // No trust store is installed, so the handshake is expected to fail. Warming the stack is the
             // whole point; the outcome carries no information and is deliberately discarded.
         }
