@@ -1,11 +1,11 @@
 {
-  "id": "PLAN-02",
-  "slug": "quarkus-request-handling",
+  "id": "PLAN-11",
+  "slug": "quarkus-check-gaps",
   "workstream": "WS-04",
-  "status": "running",
+  "status": "staged",
   "lane": "runbook",
   "plan_marshall_plan_id": "",
   "pr": "",
   "landing": "",
-  "seq": 2
+  "seq": 11
 }

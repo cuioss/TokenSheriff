@@ -20,9 +20,10 @@ Owns the validation extension for Quarkus: what it does at build time and per re
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-02-quarkus-request-handling | staged | Validation extension for Quarkus: build enforcement, configuration and request handling |
+| PLAN-02-quarkus-request-handling | shipped | Validation extension for Quarkus: build enforcement, configuration and request handling (three major defects open, see `epic.md`) |
 | PLAN-07-quarkus-dev-ui-tests-guides | staged | Validation extension for Quarkus: Dev UI, tests, metrics, guides and the test stack |
+| PLAN-11-quarkus-check-gaps | staged | Closes the gaps of the build and start checks PLAN-02 added |
 
 ## Sequencing and Surface Notes
 
-- Two plans. PLAN-02 changes runtime code, PLAN-07 mostly tests, guides and scripts. They share files of the extension and of the integration-test module, so they are not emitted together unless the operator says so.
+- Three plans. PLAN-11 goes before PLAN-07. PLAN-02 changes runtime code, PLAN-07 mostly tests, guides and scripts. They share files of the extension and of the integration-test module, so they are not emitted together unless the operator says so.

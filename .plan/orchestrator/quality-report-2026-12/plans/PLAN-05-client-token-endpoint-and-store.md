@@ -5,7 +5,7 @@ workstream: WS-02
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
 >
-> **Scope.** This plan has 24 deliverables in 6 parts, one part per topic. Each part names the findings of the quality
+> **Scope.** This plan has 28 deliverables in 7 parts, one part per topic. Each part names the findings of the quality
 > report of December 2026 that it closes and those it leaves out.
 > The finding texts are in
 > `.plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/source-report/` (path from the main
@@ -56,6 +56,13 @@ The parts, in the order of the deliverables. In the text of a part, "this part" 
   loose claim types, refuses an ambiguous document and a broken access token, and has tests that can fail. Scope: CL-12,
   CL-14, CL-13, TL-2, CL-23, CL-25 and TL-5 of the quality report of December 2026. It leaves out the raw transport text
   of `UserInfoClient` (CL-15, part A of this plan) and the ID token checks (part D of this plan).
+- **Part G, deliverables 25 to 28: Read step-up and scope challenges strictly and completely (CF-12, SB-8, CF-11).** An
+  empty step-up challenge passes every check of the verifier, the step-up parser accepts a value followed by another
+  scheme, and a challenge of the `DPoP` scheme is not seen although the engine uses DPoP. This part closes the three and
+  completes the Javadoc of the parsers. Scope: This part closes CF-12, SB-8, TF-11, CF-11 and CF-26 of the quality
+  report of December 2026. CF-4 and CF-23 are left out: #1045 fixed them. The attack sweeps over these parsers (TF-13)
+  belong to PLAN-09 (part D).
+  Moved here from PLAN-01 on 2026-12-29, which stopped before this part at the limit of 100 files.
 
 ## Deliverables
 
@@ -264,6 +271,41 @@ The parts, in the order of the deliverables. In the text of a part, "this part" 
     - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-http-testing
     - Persona: module-tester
 
+25. **Refuse an empty challenge** (`code-review-client.adoc` § CF-12). `new StepUpChallenge(null, null)` is allowed, and
+    `verify` and `verifyStoredSession` then check nothing and return. Refuse it on entry of every public `verify` form and of
+    `verifyStoredSession` with `ClientProtocolException`. Do not refuse it in the record's constructor without care: the forms
+    with a step-up start build a challenge without `max_age` internally, which is empty when `max_age=0` came alone, and pass it
+    to the overridable two-argument `verify`. That path must keep working. Change CLIENT-34, the step-up specification and the
+    test that pins the pass.
+    Done-when: at `04ecda64` `verify` returns for an empty challenge; after the change each public form refuses it. A challenge
+    with `max_age=0` alone and a step-up start is still verified (holds at `04ecda64`).
+    - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:java-null-safety, pm-dev-java:javadoc
+    - Persona: implementer
+26. **Read the step-up challenge strictly and assert outcomes** (`security-review.adoc` § SB-8,
+    `test-review-client.adoc` § TF-11). `StepUpChallengeParser.parse` uses the lenient mode, so
+    `acr_values="gold" Basic realm="x"` gives the `acr` `gold" Basic realm="x`, and a quoted value without its end is accepted.
+    CLIENT-31 says a value followed by another scheme is refused. Use the strict mode, as the scope parser does. In
+    `ParsedChallengeParserMethodsTest` assert the expected outcome in each row, not only that two methods agree.
+    Done-when: at `04ecda64` both values give a challenge; after the change both give none, and every row of the test states its
+    outcome.
+    - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core, pm-dev-java-cui:cui-testing
+    - Persona: implementer
+27. **Read challenges of the `DPoP` scheme** (`code-review-client.adoc` § CF-11). Only `Bearer` challenges are read, so
+    `DPoP error="insufficient_user_authentication", acr_values="mfa"` gives nothing and the client sees a plain `401`. RFC 9470
+    section 3 defines the error for other schemes too. Read `DPoP` challenges with the rules of `Bearer` in the step-up parser,
+    the scope parser and the list parser; state at outline which challenge wins when both schemes are present. Change the test
+    that pins the empty result, CLIENT-12, CLIENT-17 and CLIENT-31. The operator may instead decide to state the limit.
+    Done-when: at `04ecda64` the example gives no challenge; after the change it gives `acr_values` `mfa`.
+    - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:javadoc
+    - Persona: implementer
+28. **Complete the parser Javadoc** (`code-review-client.adoc` § CF-26). The list of refused inputs on `WwwAuthenticateParser`
+    and in CLIENT-31 lacks two refusals that `BearerChallengeParams` applies: an `auth-param` after a scheme directly followed by
+    a comma, and a scheme not followed by a space. `CallbackParameters.parse` also throws `IllegalArgumentException` for a
+    malformed percent encoding; its `@throws` names only the repeated parameter. Add the cases.
+    Done-when: a read shows the two refusals in the Javadoc and in CLIENT-31, and the encoding case in the `@throws`.
+    - Skills: pm-dev-java:javadoc, pm-documents:ref-asciidoc
+    - Persona: documenter
+
 Done-when for part A (deliverables 1 to 5): the build of `token-sheriff-client` and of the modules that depend on it
 passes; the integration tests pass where the change can reach them; Sonar open new-code findings are read at head
 (`unknown` for a failed read, never `0`); every review comment is answered and resolved; the finding ids are named in
@@ -292,6 +334,11 @@ Done-when for part F (deliverables 21 to 24): the build of `token-sheriff-client
 passes; the integration tests pass where the change can reach them; Sonar open new-code findings are read at head
 (`unknown` for a failed read, never `0`); every review comment is answered and resolved; the finding ids are named in
 the PR.
+
+Done-when for part G (deliverables 25 to 28): the Maven build of `token-sheriff-client` and of the modules that depend
+on it passes, including the integration tests of the step-up; the pull request's open new-code Sonar findings are read
+at the head (`unknown` for a failed read, never `0`); every review comment is answered and resolved; the pull request
+names every finding id it closes.
 
 Done-when for the plan: every part above meets its Done-when or is named as left out; the build of the changed modules
 and of the modules that depend on them passes; the pull request changes at most 100 files; the Sonar read at the head
@@ -357,135 +404,184 @@ where a note and a deliverable differ, the note counts.
   `token-sheriff-validation` `java:S7467` cannot be fixed with `_`, because the module is Java 21: leave those and say
   so.
 
+Read again at `3d3ae043` (2026-12-29), after #1094 and #1096 (PLAN-02) and #1095 (PLAN-01) landed. Only the claims that
+cite a changed file were read again. Where a note below differs from one above, the note below counts.
+
+- No deliverable is done. The note above that says the client module changed only in `PrivateKeyJwtAuth` and two tests is
+  no longer true: #1095 reworked it.
+- Part G (deliverables 25 to 28) came from PLAN-01. Deliverable 25: the five-argument `verify` hands the challenge emptied
+  by `max_age=0` to the public four-argument form (`StepUpResultVerifier` line 278), the three-argument form uses the
+  two-argument one (line 237), and `SessionStepUp` (line 297) uses that path. Refuse the empty challenge only where a
+  caller hands it in; its Done-when is read that way.
+- Deliverables 22 and 27 both read a `DPoP` challenge. The lexer is in `flow`, and `token` must not import `flow`
+  (`ClientArchitectureTest`). Decide first whether the shared part moves to `internal` or `token` gets a narrow check of
+  its own.
+- Numbers taken: WARN 121 to 125 (next 126), CLIENT-40 and CLIENT-41 (next CLIENT-42).
+- Deliverable 1: the retry now needs a 4xx answer with `use_dpop_nonce`; the test endpoint must answer that.
+  `MixUpSpecIT` (line 227) and `ResourceIndicatorWireFormatTest` (line 257) override the four-argument `requestToken`.
+- Deliverable 4: #1095 added refusals after a success (a token payload that nests too deep or is no JSON). The carrier of
+  the refresh token should cover them.
+- Deliverable 5: the parser's text is gone since #1095. Left is the raw transport text: `ParClient` 157, `RevocationClient`
+  120, `DiscoveryResolver` 194, `UserInfoClient` 195, `TokenEndpointClient` 625 to 633.
+- Deliverables 14 and 15: WARN 125 records the `at_hash` refusal (`IdTokenValidationBridge` line 189). Keep it on every new
+  refusal, and check its wording for the refresh.
+- Deliverables 16 to 20: revocation now compares the issuer of the provider document first (`RevocationClient` line 166);
+  new tests need a matching one (`ClientFixtures.ISSUER`).
+- Deliverable 21: `UserInfoClient.parse` already runs `JsonShapeScan.requireWellFormed`, which does not look for duplicate
+  members. `JsonShapeScan` in `internal` is a possible home for that check.
+- Lines moved: CLIENT-22 is at `requirements.adoc` 649, CLIENT-11 at 292, CLIENT-21 at 632; the sentence on protection at rest
+  is at `retrieval-flow.adoc` 437.
+
 ## Claim Labels
 
 - OBSERVED: the form is encoded once and the nonce retry sends the same `body` — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java` § `requestToken` (lines 273-292)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenEndpointClient.java:273 encodes the form once; lines 288-292 send the same body again with a fresh proof after a nonce challenge.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenEndpointClient.java:274 encodes once, 290-291 resends the same body with a fresh proof; the retry needs a 4xx with use_dpop_nonce
 - OBSERVED: the refresh decorates once before the call — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFlow.java` § `redeem` (line 371)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshFlow.java:371 calls clientAuthentication.decorate once, before requestToken at lines 378-381.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshFlow.java:388 decorates once before requestToken at 395-398
 - OBSERVED: client credentials does the same — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ClientCredentialsFlow.java` (line 137)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientCredentialsFlow.java:137 calls decorate once, before requestToken at lines 143-144.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientCredentialsFlow.java:144 decorates once; call at 149-151
 - OBSERVED: the code flow does the same — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java` (line 461)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AuthorizationCodeFlow.java:461 calls decorate once, before requestToken at lines 474-475.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AuthorizationCodeFlow.java:524 decorates once; call at 536-538
 - OBSERVED: the interrupt branch ignores the observed status — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java` § `send` (lines 583-595)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenEndpointClient.java:593-595 raises a plain TransportException on interrupt; only the IOException branch (585) reads observedStatus.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenEndpointClient.java:634-636 throws a plain TransportException on interrupt; only 624-633 reads observedStatus
 - OBSERVED: `RedeemedResponseException` is classified as `rotationUnknown()` — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RefreshFlow.java` § `classify` (lines 481-482)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshFlow.java:481-482 maps RedeemedResponseException to redeemed(RefreshRedemption.rotationUnknown()).
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshFlow.java:500-501 maps RedeemedResponseException to rotationUnknown; classify at 492
 - OBSERVED: raw `e.getMessage()` is used — read at, under `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/`,
   `flow/ParClient.java` (159-160), `lifecycle/RevocationClient.java` (118-119), `discovery/DiscoveryResolver.java` (189-190),
   `token/UserInfoClient.java` (196-197) and `flow/TokenEndpointClient.java` (584-592)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Raw getMessage at ParClient 159-160, RevocationClient 118-119, DiscoveryResolver 189-190, UserInfoClient 196-197, TokenEndpointClient 584-592.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Raw getMessage: ParClient.java:157, RevocationClient.java:120, DiscoveryResolver.java:194, UserInfoClient.java:195, TokenEndpointClient.java:625-633
 - HYPOTHESIS: a server refuses a repeated `jti` in practice; the report's probe saw it with a test server — confirm/refute at
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests` § Keycloak client policy (verify-at-outline)
-  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No jti or client-policy setting in the integration-tests Keycloak realms (client-engine-realm.json:105 is client-jwt); replay refusal needs a run.
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No jti or client-policy setting in the integration-tests Keycloak realms (client-engine-realm.json:105 is client-jwt); replay refusal needs a run.
 - HYPOTHESIS: `ParClient` has no nonce retry, so it needs no change for CL-1 — confirm/refute at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParClient.java` § `push` (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ParClient.java:129-165 (pushAuthorizationRequest) decorates once, sends once, attaches no DPoP proof and has no nonce retry.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ParClient.pushAuthorizationRequest (100, 127) decorates at 139 and sends once; no DPoP or nonce handling
 - HYPOTHESIS: the JDK puts the broken status line into the exception message — confirm/refute with the new test (verify-at-outline)
-  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Depends on the JDK message for a broken status line; reading the client code cannot settle it, it needs the new test.
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Depends on the JDK message for a broken status line; reading the client code cannot settle it, it needs the new test.
 - Verify-first clause (part A): reproduce CL-1 with the `jti`-recording test server before choosing the shape of the fix.
 - OBSERVED: the constructor checks the key type only — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/dpop/DpopProofGenerator.java` § constructor (lines 174-192)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofGenerator.java:174-192 checks JWK admission and alg against kty only; no RSA size or key-pair check there or in JwkPublicMembers.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofGenerator.java:174-192 checks JWK admission and alg against kty only; no RSA size or key-pair check there or in JwkPublicMembers.
 - OBSERVED: the audience Javadoc names the token endpoint URL — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/auth/PrivateKeyJwtAuth.java` (lines 103, 139)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: PrivateKeyJwtAuth.java:109 says aud is the token endpoint (or issuer) URL; comment at 146 says token endpoint URL (lines moved).
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: PrivateKeyJwtAuth.java:109 says aud is the token endpoint (or issuer) URL; comment at 146 says token endpoint URL (lines moved).
 - OBSERVED: the integration test audiences the assertion at the token endpoint — read at
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/client/RefreshClientAuthSpecIT.java`
   § `privateKeyJwtAuth` (line 251)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshClientAuthSpecIT.java:251 passes discoveredTokenEndpoint() as audience; class Javadoc 83-88 says the same.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshClientAuthSpecIT.java:251 passes discoveredTokenEndpoint() as audience; class Javadoc 83-88 says the same.
 - OBSERVED: the `mtls` Javadoc speaks of the resulting binding — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/dpop/SenderConstraint.java` § `mtls` (lines 69-79)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SenderConstraint.java:71 says the constraint only records the resulting binding (mtls at 77-79).
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SenderConstraint.java:71 says the constraint only records the resulting binding (mtls at 77-79).
 - OBSERVED: the header values are URL-encoded before Base64 — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/auth/ClientSecretBasicAuth.java` § `decorate` (lines 56-61)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientSecretBasicAuth.java:57-59 URL-encodes id and secret, then Base64-encodes id:secret.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientSecretBasicAuth.java:57-59 URL-encodes id and secret, then Base64-encodes id:secret.
 - HYPOTHESIS: RFC 10070 forbids every audience but the issuer identifier — confirm/refute at the published RFC (verify-at-outline)
-  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs the published RFC; the repository names no RFC 10070.
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs the published RFC; the repository names no RFC 10070.
 - HYPOTHESIS: Keycloak accepts the issuer as assertion audience — confirm/refute at `RefreshClientAuthSpecIT` (verify-at-outline)
-  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a Keycloak run; the IT uses the token endpoint (line 251), only TokenSheriffBffProducer.java:555 passes the issuer.
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a Keycloak run; the IT uses the token endpoint (line 251), only TokenSheriffBffProducer.java:555 passes the issuer.
 - HYPOTHESIS: the assertion lifetime is 60 seconds (TL-9) — confirm/refute at `PrivateKeyJwtAuth` (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: PrivateKeyJwtAuth.java:74 ASSERTION_LIFETIME_SECONDS = 60L, used for exp at line 151.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: PrivateKeyJwtAuth.java:74 ASSERTION_LIFETIME_SECONDS = 60L, used for exp at line 151.
 - Verify-first clause (part B): run the integration test with the issuer as audience before any document changes.
 - OBSERVED: the store and grant texts state "protected at rest" — read at `doc/client/specification/token-handling.adoc` (line 79) and `retrieval-flow.adoc` (line 419)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-handling.adoc:79 'Storage is minimal and protected at rest'; retrieval-flow.adoc:419 'Client credentials are protected at rest'.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-handling.adoc:79 and retrieval-flow.adoc:437 still say protected at rest
 - OBSERVED: the requirements demand protection at rest — read at `doc/client/requirements.adoc` § `CLIENT-4` (lines 131-132) and § `CLIENT-22` (lines 582-590)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: requirements.adoc:132 (CLIENT-4) MUST be protected at rest; CLIENT-22 now at 587-595, 'protect tokens at rest' on lines 594-595.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: requirements.adoc:131-132 (CLIENT-4); CLIENT-22 at 649, 655-656
 - OBSERVED: the `TokenStore` Javadoc asks for thread safety and atomicity only — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenStore.java` (lines 21-38)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenStore.java:30-34 asks for thread safety and atomic remove; no word of encryption in the class Javadoc.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenStore.java:30-34 asks for thread safety and atomic remove; no word of encryption in the class Javadoc.
 - OBSERVED: the store Javadoc asks several instances for a shared implementation — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/pending/InMemoryPendingAuthorizationStore.java` (lines 83-84)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: InMemoryPendingAuthorizationStore.java:83-84 asks several instances for a shared implementation; retrieval-flow.adoc:380-381 too.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: InMemoryPendingAuthorizationStore.java:83-84; retrieval-flow.adoc:398-399
 - OBSERVED: a `FlowContext` comes only from its `create` methods — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/FlowContext.java` § `create` (lines 90-121)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: FlowContext.java:57 is final, constructor private (72), public create methods 90-121 always make new state, nonce and PKCE.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: FlowContext.java:61 final, constructors private; withResources and boundTo only copy a context
 - OBSERVED: no code or client document names `dpop_jkt` — read by search of `token-sheriff-client/src` and `doc/client/`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep for dpop_jkt finds nothing in token-sheriff-client/src or doc/client.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: A search for dpop_jkt in the client module and doc/client finds nothing
 - HYPOTHESIS: no test or script reads the text of these documents — confirm/refute with a content search for the file names (verify-at-outline)
-  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 11, 12, 13). Read: RequirementIdIntegrityTest.java:78-130 and DocumentedPackagePatternTest (token-sheriff-validation) read every adoc and java file of the repository.
+  - verdict: contradicted | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 11, 12, 13). Read: RequirementIdIntegrityTest.java:78-130 and DocumentedPackagePatternTest (token-sheriff-validation) read every adoc and java file of the repository.
 - Verify-first clause (part C): read each statement again at the start; if the code has since gained what it promises, drop that part.
 - OBSERVED: the digest comes from the end of the `alg` name, SHA-256 by default, read from the first segment — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/IdTokenValidationBridge.java` § `accessTokenHashDigest`
   (lines 195-221)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IdTokenValidationBridge.java:195-221 picks the digest from the alg suffix, SHA-256 by default, reading the first header segment by regex.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IdTokenValidationBridge.java:61, 201-216, 218
 - OBSERVED: a decrypted token keeps the JWE as its raw token — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/NonValidatingJwtParser.java` (lines 418-422)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: NonValidatingJwtParser.java:418-422 returns the inner JWS parts with the original JWE as rawToken.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: NonValidatingJwtParser.java:418-422 returns the inner JWS parts with the original JWE as rawToken.
 - OBSERVED: the refresh validation makes no `at_hash` check — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/IdTokenValidationBridge.java`
   § `validateRefreshedIdToken` (lines 239-242)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IdTokenValidationBridge.java:239-242 validateRefreshedIdToken only calls validated(idToken); no at_hash check.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IdTokenValidationBridge.java:245-248 has no at_hash step
 - HYPOTHESIS: the validated token does not expose the verified algorithm, so the validation module needs a new accessor —
   confirm/refute at `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/token/` (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep for algorithm or alg in validation/domain/token finds only a Javadoc line in SignatureVerifiedToken.java:34; no accessor.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep for algorithm or alg in validation/domain/token finds only a Javadoc line in SignatureVerifiedToken.java:34; no accessor.
 - HYPOTHESIS: the JDK has no SHAKE256 with 114 bytes of output — confirm/refute at the JDK in use (verify-at-outline)
-  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Depends on the JDK in use; nothing in the repository settles whether 114 bytes of SHAKE256 output are available.
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Depends on the JDK in use; nothing in the repository settles whether 114 bytes of SHAKE256 output are available.
 - Verify-first clause (part D): settle how the bridge learns the verified algorithm, for plain and for encrypted tokens, before any code.
 - OBSERVED: only `null` keeps the old refresh token — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/StoredToken.java` § `refreshed` (line 210)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StoredToken.java:210 keeps the old refresh token only when newRefreshToken is null; the compact constructor (88-94) does not treat blank.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StoredToken.java:210 keeps the old refresh token only when newRefreshToken is null; the compact constructor (88-94) does not treat blank.
 - OBSERVED: the subject rules exist — read at the same file § `refreshed`, `subjectsMatch` (lines 204-225)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StoredToken.java:204-208 refuses a mismatch on a bound session, 212 adopts the first subject, 221-225 subjectsMatch.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StoredToken.java:204-208 refuses a mismatch on a bound session, 212 adopts the first subject, 221-225 subjectsMatch.
 - OBSERVED: `revokeAndClear` takes no lock, `store` does — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/TokenLifecycleManager.java`
   § `revokeAndClear` (lines 1672-1679), § `store` (lines 409-424)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenLifecycleManager.java:1672-1679 revokeAndClear removes bundle and family without a lock; store (409-424) holds the grant lock.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenLifecycleManager.java:1672-1679 revokeAndClear removes bundle and family without a lock; store (409-424) holds the grant lock.
 - OBSERVED: the exchange has a deadline of two request timeouts — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java` § `exchange` (lines 582-611)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BackChannelHttp.java:186 DEADLINE_REQUEST_TIMEOUTS = 2; exchange (596-605) waits twice the request timeout, then cancels.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BackChannelHttp.java:186 DEADLINE_REQUEST_TIMEOUTS=2; exchange at 590-616
 - OBSERVED: the default store is a plain concurrent map — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/InMemoryTokenStore.java`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: InMemoryTokenStore.java:39 is a ConcurrentHashMap; no bound and no expiry anywhere in the class.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: InMemoryTokenStore.java:39 is a ConcurrentHashMap; no bound and no expiry anywhere in the class.
 - OBSERVED: the Javadoc contradicts the scheduler — read at the manager § `needsRefresh` (lines 469-477) and
   `lifecycle/RefreshScheduler.java` § `needsRefresh` (lines 69-79)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenLifecycleManager.java:472-473 says false for unknown expiry; RefreshScheduler.java:73-76 returns true.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenLifecycleManager.java:472-473 says false for unknown expiry; RefreshScheduler.java:73-76 returns true.
 - HYPOTHESIS: the lifecycle stall test can use short configured timeouts — confirm/refute at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/config/ClientConfiguration.java` (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientConfiguration.java:435-436 accepts any positive connect and read timeout in seconds, so a test can set 1 s (deadline 2 s).
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientConfiguration.java:496-497, 598-601 only require a positive timeout
 - HYPOTHESIS: a broken `update` passes the present race test on some runs (the report's probe) — confirm with the new test
-  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The race test (TokenStoreTest.java:234-275, 500 barrier rounds) exists; whether a broken update passes it needs a mutation run.
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The race test (TokenStoreTest.java:234-275, 500 barrier rounds) exists; whether a broken update passes it needs a mutation run.
 - Verify-first clause (part E): run the two mutants of TL-1 first and see that the present tests pass with them.
 - OBSERVED: `email_verified` is a primitive `boolean` — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoResponse.java` § `emailVerified` (line 62)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: UserInfoResponse.java:62 declares public boolean emailVerified.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: UserInfoResponse.java:62 declares public boolean emailVerified.
 - OBSERVED: the proof gets a `null` nonce, the header is set unchecked, and `parse` has no duplicate check — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoClient.java` § `authorize`, `parse`
   (lines 239-280)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: UserInfoClient.java:242 sets the header unchecked, 245 passes a null nonce, parse (254-280) has no duplicate-member check.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: UserInfoClient.java:241 sets the header unchecked, 244 null nonce; parse (253) finds no duplicate members
 - OBSERVED: a second line-break check exists — read at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/JsonResponseMediaType.java` (line 77)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JsonResponseMediaType.java:77-79 has its own containsLineBreakOrNul beside HeaderValues.java:41-42.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JsonResponseMediaType.java:77-79 has its own containsLineBreakOrNul beside HeaderValues.java:41-42.
 - OBSERVED: the 401 case answers without a userinfo document — read at
   `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/token/UserInfoClientTest.java` (lines 117-126)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: UserInfoClientTest.java:119-125 uses returnError; UserInfoDispatcher.java:123-124 answers 401 with an empty body.
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: UserInfoClientTest.java:116-126 with UserInfoDispatcher.java:123-124 answers 401 without a document
 - HYPOTHESIS: a `"true"` string is refused and a repeated `sub` wins last (the report's probes) — confirm/refute at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoClient.java` § `parse` (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DSL-JSON 2.1.0 BoolConverter rejects all but true/false; the generated converter assigns sub per occurrence, so the last one wins.
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a run; by reading: boolean emailVerified, no duplicate check in parse or requireWellFormed
 - Verify-first clause (part F): write the string, `null` and repeated-member cases first and see them fail or pass as the report says.
+- OBSERVED: the two basic verify methods check only the constraints that are present — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpResultVerifier.java` § `verify` (line 160) and § `verifyStoredSession` (line 296)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StepUpResultVerifier.java:160-167 and 296-303
+- OBSERVED: the forms with a step-up start call `verify` with `withoutMaxAge(challenge)` — read at the same file (lines 237, 278, 370)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StepUpResultVerifier.java:237 and 278, defined at 370-372
+- OBSERVED: the public record accepts two nulls — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeParser.java` § `StepUpChallenge` (lines 144-161)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StepUpChallengeParser.java:145-161, no compact constructor
+- OBSERVED: the step-up parser parses in lenient mode — read at the same file § `parse` (lines 80-87)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StepUpChallengeParser.java:81-82 Mode.LENIENT
+- OBSERVED: only the `Bearer` scheme is read — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/BearerChallengeParams.java` § `BEARER_SCHEME` (lines 75, 128, 490)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BearerChallengeParams.java:75-76, 128, 290, 323
+- OBSERVED: one test row with `max_age="abc"` asserts only that two methods agree — read at `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/ParsedChallengeParserMethodsTest.java` (lines 64-80)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ParsedChallengeParserMethodsTest.java:64-81
+- OBSERVED: the Javadoc list and CLIENT-31 do not name the two refusals — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/WwwAuthenticateParser.java` (lines 38-51) and `doc/client/requirements.adoc` § `CLIENT-31`
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WwwAuthenticateParser.java:38-53; CLIENT-31 at requirements.adoc:940; refusals at BearerChallengeParams.java:155-158
+- HYPOTHESIS: the session and BFF code never pass an empty challenge to the verifier — confirm/refute at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionStepUp.java` (verify-at-outline)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SessionStepUp checks the challenge in begin and passes the stored one at 297; BffEndpoints.java:363 only into begin
+- HYPOTHESIS: the strict mode refuses no header a supported provider or the validation module's builder sends — confirm/refute with `StepUpChallengeRoundTripTest` and the step-up integration tests (verify-at-outline)
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs the round-trip test and the step-up integration tests
+- HYPOTHESIS: the lenient results of SB-8 occur as the report's probe says; the probe was not repeated — confirm/refute with the test written first (verify-at-outline)
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a test run; by reading, unquote in BearerChallengeParams.java keeps an unterminated quote
+- Verify-first clause (part G): write the failing test of deliverables 25 to 27 first; if one already passes, drop that part and say so.
 
 ## Expected Surface
 
@@ -541,6 +637,15 @@ where a note and a deliverable differ, the note counts.
 - HYPOTHESIS: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/internal/` (reader tests)
 - OBSERVED: `doc/client/specification/test-strategy.adoc`
 - OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/main/java/de/cuioss/sheriff/token/integration/endpoint/ClientEngineNativeEndpoint.java` (deliverable 1: calls `requestToken` with four arguments, line 224)
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpResultVerifier.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeParser.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/BearerChallengeParams.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/InsufficientScopeChallengeParser.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/WwwAuthenticateParser.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackParameters.java`
+- HYPOTHESIS: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParsedBearerChallenge.java` (its Javadoc says Bearer only)
+- HYPOTHESIS: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpHandler.java` (Javadoc of deliverables 25 and 27)
+- OBSERVED: `doc/client/specification/step-up-and-logout.adoc`
 
 ## Dependencies and Sequencing
 
@@ -571,6 +676,9 @@ where a note and a deliverable differ, the note counts.
   D of this plan (`requirements.adoc`, other sentences)
 - Adjacent to (part F): the client flow work (PLAN-01, PLAN-05, PLAN-09) that changes `OAuthErrorReader` or the text of
   malformed responses (CF-5)
+- Order (part G): deliverable 27 before or together with deliverable 22, because both read a `DPoP` challenge.
+- Overlaps with (part G): PLAN-09 (parts C and D) (labels, attack sweeps and `StepUpResultVerifierStoredSessionTest`),
+  after this plan; parts C, D and F of this plan edit other sections of `doc/client/requirements.adoc`.
 
 ## Hand-Off Command
 

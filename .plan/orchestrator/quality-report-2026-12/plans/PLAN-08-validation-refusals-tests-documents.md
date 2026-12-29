@@ -409,141 +409,154 @@ where a note and a deliverable differ, the note counts.
   `token-sheriff-validation` `java:S7467` cannot be fixed with `_`, because the module is Java 21: leave those and say
   so.
 
+Read again at `3d3ae043` (2026-12-29), after #1094 and #1096 (PLAN-02) and #1095 (PLAN-01) landed. Only the claims that
+cite a changed file were read again. Where a note below differs from one above, the note below counts.
+
+- No deliverable is done.
+- Numbers taken: WARN 177 (next 178), TokenSheriff_Q-105 to 108 (next 109).
+- Deliverable 21: the WARN heading in `doc/LogMessages.adoc` (line 53) says 100-176 while 177 exists, and row 132 stands
+  before 176.
+- Refuted, deliverable 23: the threat model has 47 threats, 44 of them covered (`threat-model.adoc` 404 to 421). E10 is new and
+  covered by tests of the Quarkus extension only; E9 is partly covered.
+- Deliverable 1: check `crit` of a proof after `DpopSchemeRule.judge` (near line 306 of `DpopProofValidator`).
+- Deliverables 6 and 8: new inputs are `DPOP_SCHEME_MISMATCH` and `BearerCredentials.extractBearerOrDpop`.
+- Deliverable 25: VALIDATION-8.7 still does not name `htm` and `htu`.
+
 ## Claim Labels
 
 - OBSERVED: `JwtHeader` has the components `alg, typ, kid, jwk, cty, enc, zip, epk, apu, apv` and no `crit` — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/json/JwtHeader.java` § `JwtHeader`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwtHeader.java lines 76-87: components alg, typ, kid, jwk, cty, enc, zip, epk, apu, apv; no crit
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwtHeader.java lines 76-87: components alg, typ, kid, jwk, cty, enc, zip, epk, apu, apv; no crit
 - OBSERVED: the proof check throws without a log call when URL or method is missing — read at
   `.../validation/dpop/DpopProofValidator.java` § `validateHtuHtm` (lines 431-438)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofValidator.java lines 431-438: validateHtuHtm increments DPOP_PROOF_INVALID and throws, no LOGGER call
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: validateHtuHtm at DpopProofValidator.java:436-443
 - OBSERVED: the invalid signature record carries the fixed text only — read at
   `.../validation/pipeline/validator/TokenSignatureValidator.java` (lines 200-213)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSignatureValidator.java lines 206-211: WARN SIGNATURE_VALIDATION_FAILED carries only the text Invalid signature, no issuer or kid
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSignatureValidator.java lines 206-211: WARN SIGNATURE_VALIDATION_FAILED carries only the text Invalid signature, no issuer or kid
 - OBSERVED: both issuer cases end in `issuerNotFound` — read at `.../validation/IssuerConfigCache.java` § `resolveConfig`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigCache.java lines 190-198 and 312-319: unknown and unhealthy issuer both end in issuerNotFound with NO_ISSUER_CONFIG
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigCache.java lines 190-198 and 312-319: unknown and unhealthy issuer both end in issuerNotFound with NO_ISSUER_CONFIG
 - OBSERVED: the problem detail mapper writes no record — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/error/ProblemDetailExceptionMapper.java`
   § `toResponse`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ProblemDetailExceptionMapper.java lines 47-73: toResponse builds 502, 401 or 500; the class has no logger
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ProblemDetailExceptionMapper.java:57-89
 - OBSERVED: `DecodedJwt.toString` prints signature and parts — read at `.../validation/pipeline/DecodedJwt.java`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DecodedJwt.java lines 191-199: toString prints header, body, signature, Arrays.toString(parts) and only redacts rawToken
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DecodedJwt.java lines 191-199: toString prints header, body, signature, Arrays.toString(parts) and only redacts rawToken
 - OBSERVED: the tamper test excludes the three ECDSA algorithms — read at
   `.../validation/pipeline/validator/TokenSignatureValidatorAlgorithmTest.java` § `shouldRejectTokenWithTamperedSignature`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSignatureValidatorAlgorithmTest.java line 117: shouldRejectTokenWithTamperedSignature lists RS and PS only, no ES algorithm
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSignatureValidatorAlgorithmTest.java line 117: shouldRejectTokenWithTamperedSignature lists RS and PS only, no ES algorithm
 - HYPOTHESIS: no code reads `crit` anywhere, including the client module — confirm by a search (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep -w crit over java, adoc and json outside .plan: no hit in any module, client included
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep -w crit over java, adoc and json outside .plan: no hit in any module, client included
 - HYPOTHESIS: a `crit` array does not parse into a `String` component of the DSL-JSON record — confirm the type
   (verify-at-outline)
-  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a run of the DSL-JSON converter; no test found that binds an array to a String header member (JwtHeader.java lines 76-87)
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a run of the DSL-JSON converter; no test found that binds an array to a String header member (JwtHeader.java lines 76-87)
 - Verify-first clause (part A): check whether PLAN-22 of `client-framework-aspects` has landed and re-read the header validator.
 - OBSERVED: the header map stores by case-insensitive `put`, replacing the earlier values —
   `.../validation/domain/context/AccessTokenRequest.java` (line 71)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenRequest.java lines 70-71: case-insensitive TreeMap, normalizedHeaders.put replaces the values of an earlier spelling
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenRequest.java lines 70-71: case-insensitive TreeMap, normalizedHeaders.put replaces the values of an earlier spelling
 - OBSERVED: the guard's Javadoc claims the class of failure is removed by construction —
   `.../token/architecture/UncheckedThrowBoundaryTest.java` (line 43)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: UncheckedThrowBoundaryTest.java line 43: Javadoc says the declared type removes that class of failure by construction
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: UncheckedThrowBoundaryTest.java line 43: Javadoc says the declared type removes that class of failure by construction
 - HYPOTHESIS: no test reaches the branches listed in deliverable 6 (report search) — search again per item (verify-at-outline)
-  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 6). Read: Reached: KeyProcessor kid > 100 by JWKSKeyLoaderExtendedTest 186; weak RSA by KeyInjectionAttackTest 277; array limit by NonValidatingJwtParserTest 1001
+  - verdict: contradicted | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 6). Read: Reached: KeyProcessor kid > 100 by JWKSKeyLoaderExtendedTest 186; weak RSA by KeyInjectionAttackTest 277; array limit by NonValidatingJwtParserTest 1001
 - HYPOTHESIS: no caller relies on the later header value replacing the earlier one — confirm (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BearerTokenProducer takes headers from VertxServletObjectsResolver lines 80-82 (names lowercased, getAll); no production caller relies on two spellings
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BearerTokenProducer.java:356
 - Verify-first clause (part B): the earlier plans add tests for some of these items; drop each one they already cover.
 - OBSERVED: the factory test starts loaders for `https://example.com` — read at
   `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/jwks/JwksLoaderFactoryTest.java`
   § the two HTTP cases (lines 68 and 88)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwksLoaderFactoryTest.java lines 68 and 88 configure loaders for https://example.com
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwksLoaderFactoryTest.java lines 68 and 88 configure loaders for https://example.com
 - OBSERVED: a metric test asserts a duration of zero or more — read at
   `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/TokenValidatorMetricsTest.java` (line 194)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenValidatorMetricsTest.java line 194: assertTrue(issuerExtraction.toNanos() >= 0)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenValidatorMetricsTest.java line 194: assertTrue(issuerExtraction.toNanos() >= 0)
 - OBSERVED: the test key pair is generated on first use — read at
   `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/test/InMemoryKeyMaterialHandler.java` (line 159)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: InMemoryKeyMaterialHandler.java lines 98-99 and 158-159: a key pair is generated on first request by computeIfAbsent
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: InMemoryKeyMaterialHandler.java lines 98-99 and 158-159: a key pair is generated on first request by computeIfAbsent
 - OBSERVED: the resource directory holds `KeyPair.keystore`, `.!9387!KeyPair.keystore` and seven JSON files — listed at
   `token-sheriff-validation/src/test/resources/token/`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git ls-files of src/test/resources/token: KeyPair.keystore, .!9387!KeyPair.keystore and seven JSON files
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git ls-files of src/test/resources/token: KeyPair.keystore, .!9387!KeyPair.keystore and seven JSON files
 - HYPOTHESIS: nothing refers to a file of the resource directory — the report says so; confirm/refute with a search over all
   modules before deleting (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep over all modules outside .plan for the nine file names and for a token/ resource path finds no reference
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep over all modules outside .plan for the nine file names and for a token/ resource path finds no reference
 - HYPOTHESIS: the rows of TB-11 to TB-13 still stand after the earlier plans changed these test classes — confirm/refute class
   by class (verify-at-outline)
-  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Finding rows not among the inputs. Named cases still stand: ClientConfusionAttackTest 111-139 identical pair, HttpJwksLoaderGracePeriodTest 320 WILL FAIL
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Finding rows not among the inputs. Named cases still stand: ClientConfusionAttackTest 111-139 identical pair, HttpJwksLoaderGracePeriodTest 320 WILL FAIL
 - Verify-first clause (part C): go through the finding lists against the current tree first and drop what an earlier plan has settled.
 - OBSERVED: the embedded key test ends in a `>= 0` assertion — read at
   `.../validation/security/EmbeddedJwkAttackTest.java` (line 91)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: EmbeddedJwkAttackTest.java line 91: asserts the SIGNATURE_VALIDATION_FAILED count >= 0
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: EmbeddedJwkAttackTest.java line 91: asserts the SIGNATURE_VALIDATION_FAILED count >= 0
 - OBSERVED: the builder test asserts inside `executor.submit` — read at `.../validation/pipeline/TokenBuilderTest.java`
   (line 439)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenBuilderTest.java line 439: executor.submit lambda holds the assertions of lines 450-456 and its Future is never read
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenBuilderTest.java line 439: executor.submit lambda holds the assertions of lines 450-456 and its Future is never read
 - OBSERVED: three tests only check that the event is not null — `.../validation/pipeline/NonValidatingJwtParserTest.java`
   (lines 224, 254, 895)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: NonValidatingJwtParserTest.java lines 224, 254 and 895: assertNotNull(exception.getEventType())
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: NonValidatingJwtParserTest.java lines 224, 254 and 895: assertNotNull(exception.getEventType())
 - HYPOTHESIS: the classes and lines listed in TA-14 are complete — search for further negative tests without an event
   (verify-at-outline)
-  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The TA-14 list of classes and lines is in the source report, which is not among the inputs, so completeness cannot be compared
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The TA-14 list of classes and lines is in the source report, which is not among the inputs, so completeness cannot be compared
 - Verify-first clause (part D): other plans of this epic add tests in these classes; re-read each class before editing it.
 - OBSERVED: the layering test has two rules and its Javadoc leaves out `http` — read at
   `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/architecture/CommonsLayeringTest.java`
   § the rules (lines 30 to 49)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CommonsLayeringTest.java lines 39-49: two rules; Javadoc lines 30-31 list transport, error, events, metrics and omit http
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CommonsLayeringTest.java lines 39-49: two rules; Javadoc lines 30-31 list transport, error, events, metrics and omit http
 - OBSERVED: the document claims commons depends only on the JDK, `cui-http` and `cui-tooling` — read at
   `doc/commons/architecture.adoc` § dependency rules (lines 142 to 151)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/commons/architecture.adoc lines 142-143: commons may depend only on the JDK, cui-http, cui-tooling, and not on validation
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/commons/architecture.adoc lines 142-143: commons may depend only on the JDK, cui-http, cui-tooling, and not on validation
 - OBSERVED: the threat model names `wellknown` — read at `doc/commons/threat-model.adoc` § scope (line 33)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/commons/threat-model.adoc line 33: validation-side wellknown and jwks.http transport code is in scope
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/commons/threat-model.adoc line 33: validation-side wellknown and jwks.http transport code is in scope
 - OBSERVED: the session document and the mapping cite the session rule — found at `doc/session/architecture.adoc` (line 807)
   and `doc/developer/test-impl-mapping.adoc` (line 813)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: SessionDependencyDirectionTest cited at doc/session/architecture.adoc line 807 and doc/developer/test-impl-mapping.adoc line 864 (was 813)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: session architecture.adoc:807; test-impl-mapping.adoc:880
 - OBSERVED: the deployment processor defines a `TokenSheriff_Q_D` record — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/src/main/java/de/cuioss/sheriff/token/quarkus/deployment/TokenSheriffProcessor.java`
   § the log record (line 124)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffProcessor.java lines 140-144 (was 124): LogRecord with prefix TokenSheriff_Q_D, identifier 1
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSheriffProcessor.java:144-148
 - OBSERVED: the WARN heading names 156 as the only retired identifier — read at `doc/LogMessages.adoc` § `WARN Level`
   (line 53)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/LogMessages.adoc line 53: WARN Level (100-176; identifier 156 is retired)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: LogMessages.adoc:53 says 100-176 while 177 exists
 - HYPOTHESIS: identifiers 5, 6 and 121 are unused — the report says so; confirm/refute in the log message classes
   (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JWTValidationLogMessages and TransportLogMessages declare no identifier 5, 6 or 121 (also none 156)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Statement stands at 3d3ae043
 - HYPOTHESIS: an allow-list rule has to name DSL-JSON, JSpecify and Lombok besides the three — confirm/refute by running the
   rule over `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/` (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: commons imports com.dslplatform.json, org.jspecify and lombok; lombok.config line 1 adds lombok.Generated to bytecode. Rule not run
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: By reading; ArchUnit was not run
 - Verify-first clause (part E): check each document statement against the tree after the earlier plans; drop what they corrected.
 - OBSERVED: E4 says there is no public decode-without-verify API — read at `doc/validation/threat-model.adoc` (lines 274-277)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/validation/threat-model.adoc lines 276-279 (was 274): E4 says No public decode-without-verify API
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: threat-model.adoc:276-279
 - OBSERVED: `createRefreshToken` returns claims without a signature check — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/TokenValidator.java` § `createRefreshToken`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenValidator.java line 517; RefreshTokenValidationPipeline.java lines 98-102 takes claims from decodeOpaqueToken without signature check
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenValidator.java line 517; RefreshTokenValidationPipeline.java lines 98-102 takes claims from decodeOpaqueToken without signature check
 - OBSERVED: the coverage table counts 44 of 46 threats — read at `doc/validation/threat-model.adoc` (lines 397-428)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/validation/threat-model.adoc lines 399-414: coverage summary totals 46 threats, 44 test covered
+  - verdict: contradicted | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 23). Read: threat-model.adoc:404-421 has 47 threats, 44 covered; E10 added, E9 partly
 - OBSERVED: VALIDATION-12.5 gives a range of 20,000 to 22,000 operations per second — read at
   `doc/validation/requirements.adoc` § `VALIDATION-12.5`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/validation/requirements.adoc line 825: consistent JWT throughput 20,000-22,000 ops/s
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: requirements.adoc:885-891
 - OBSERVED: statements on `sub` are in `doc/validation/faq/keycloak.adoc` (lines 26, 45) and
   `doc/validation/security-reference.adoc` (line 37)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: faq/keycloak.adoc lines 26 and 45 and security-reference.adoc line 37 still cite RFC 7519 for sub
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: keycloak.adoc:26 and 45; security-reference.adoc:37
 - HYPOTHESIS: the list of weak rows in the report is complete — the verification says it is not; check every row
   (verify-at-outline)
-  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The report list of weak rows is not among the inputs; rows E1 and E2 (threat-model.adoc 261-269) still name only a component test
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Cannot be settled by reading
 - HYPOTHESIS: no production code outside the validation module uses `NonValidatingJwtParser` — confirm by a search
   (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep NonValidatingJwtParser over src/main java outside token-sheriff-validation: no hit
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep NonValidatingJwtParser over src/main java outside token-sheriff-validation: no hit
 - Verify-first clause (part F): re-read each of the nine Javadoc places after the code plans have landed.
 - OBSERVED: three generators shuffle without a random source — read at
   `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/test/generator/ScopeGenerator.java` (line 77),
   `RoleGenerator.java` (line 72), `GroupGenerator.java` (line 73)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Collections.shuffle without Random: ScopeGenerator.java line 77, RoleGenerator.java line 72, GroupGenerator.java line 73
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Collections.shuffle without Random: ScopeGenerator.java line 77, RoleGenerator.java line 72, GroupGenerator.java line 73
 - OBSERVED: the fixture has a fixed subject and writes `scope` as a list — read at
   `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/test/TestTokenHolder.java`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TestTokenHolder.java line 526 fixed test-subject; lines 602-603 store scope as a list, written as a list at line 184
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TestTokenHolder.java line 526 fixed test-subject; lines 602-603 store scope as a list, written as a list at line 184
 - OBSERVED: the module publishes a test artifact — read at `token-sheriff-validation/pom.xml` (from line 155)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-sheriff-validation/pom.xml lines 165-187 (was 155): test-jar with classifier generators
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-sheriff-validation/pom.xml lines 165-187 (was 155): test-jar with classifier generators
 - OBSERVED: the dispatcher gate goes on silently after ten seconds — read at
   `.../validation/test/dispatcher/TokenDispatcher.java` § `awaitGate`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenDispatcher.java lines 229-238: gate.await(10, SECONDS) result ignored
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenDispatcher.java lines 229-238: gate.await(10, SECONDS) result ignored
 - OBSERVED: the pipeline holds a fixed system clock field — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/AccessTokenValidationPipeline.java`
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenValidationPipeline.java line 105: private final Clock clock = Clock.systemDefaultZone()
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenValidationPipeline.java:106
 - HYPOTHESIS: the counts of classes and copied helpers in TA-15 and TA-18 — recount at the start (verify-at-outline)
-  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 27). Read: Search finds 16 test classes calling token generators without @EnableGeneratorController, 19 with @TestTokenSource-only users; TA-15 says 14
+  - verdict: contradicted | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 27). Read: Search finds 16 test classes calling token generators without @EnableGeneratorController, 19 with @TestTokenSource-only users; TA-15 says 14
 - Verify-first clause (part G): list every user of `TestTokenHolder` outside the module before its defaults change.
 
 ## Expected Surface

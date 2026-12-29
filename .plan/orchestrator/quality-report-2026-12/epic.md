@@ -38,30 +38,24 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 ## Queue annotations
 
-- 10 plans, PLAN-01 to PLAN-10, all on the `runbook` lane, with 273 deliverables. A plan is one pull request for one
-  topic of one artifact. Its spec lists parts, one per topic, and numbers the deliverables through all parts.
-- Every spec was read again at `a0e00357` on 2026-12-27 (`cleanup`). Each claim carries its verdict, and the section
-  "Re-Grounding Notes" of a spec corrects its deliverables; where a note and a deliverable differ, the note counts.
-  PLAN-02 #20 (SC-5) is done on `main` by #1087, so 272 deliverables are left to build. The notes also carry what the
-  closing of `client-framework-aspects` handed over (Decisions).
-- Order. PLAN-01 (client, login flow) and PLAN-02 (validation extension for Quarkus, request handling) come first: they
-  share two documents, one of them append-only on both sides (weight 1.5). PLAN-03 (build, benchmarks, release) names
-  whole source trees for new `package-info.java` files and guards, so it shares 5 to 34 files with every other plan and
-  is emitted beside another plan only on the operator's word. PLAN-04 and PLAN-06 are the code plans of the validation
-  library, PLAN-05 the second code plan of the client. PLAN-07 (extension tests and guides) shares 22 files with PLAN-02
-  and stands after it. PLAN-08 follows PLAN-04 and PLAN-06, PLAN-09 follows PLAN-01 and PLAN-05, PLAN-10 follows PLAN-01
-  and PLAN-02.
-- Size. Files per plan, estimated from the declared surface with a directory entry counted as two files: PLAN-01 71,
-  PLAN-02 80, PLAN-03 89, PLAN-04 75, PLAN-05 62, PLAN-06 67, PLAN-07 93, PLAN-08 70, PLAN-09 79, PLAN-10 86. These are
-  estimates, not measurements. The cleanup of 2026-12-27 added 18 surface entries (PLAN-03 four, PLAN-06, PLAN-08 and
-  PLAN-10 three each, PLAN-09 two, PLAN-04, PLAN-05 and PLAN-07 one each), so PLAN-07 and PLAN-03 are a few files nearer
-  the limit. Every spec tells its run to stop at a deliverable boundary before 100 files and to name what is left; the
-  orchestrator stages the rest as a follow-up plan.
-- PLAN-01 names the test directory of the BFF extension as a HYPOTHESIS entry (fixtures with a second issuer). That is
-  test code only.
+- 11 plans, all on the `runbook` lane. PLAN-01 and PLAN-02 have shipped; PLAN-03 to PLAN-11 are staged with 235
+  deliverables. A plan is one pull request for one topic of one artifact. Its spec lists parts, one per topic, and numbers
+  the deliverables through all parts.
+- Every staged spec was read again at `3d3ae043` on 2026-12-29 where a cited file had changed. Its section "Re-Grounding
+  Notes" corrects its deliverables; where a note and a deliverable differ, the note counts.
+- Order. PLAN-03 (build, benchmarks, release) names whole source trees, shares 6 to 39 files with every other plan and is
+  emitted beside another plan only on the operator's word. PLAN-04 and PLAN-06 are the code plans of the validation library
+  and share 32 files; PLAN-05 is the second code plan of the client; PLAN-07 holds the tests and guides of the extension.
+  PLAN-08 follows PLAN-04 and PLAN-06, PLAN-09 follows PLAN-05. PLAN-10 has its dependencies. PLAN-11 (five fixes in the
+  checks of the extension) goes before PLAN-07.
+- PLAN-05 has a part G since 2026-12-29 (deliverables 25 to 28): the former part F of PLAN-01.
+- Size. Files per plan, estimated from the declared surface: PLAN-03 89, PLAN-04 76, PLAN-05 76, PLAN-06 67, PLAN-07 95,
+  PLAN-08 70, PLAN-09 81, PLAN-10 86. PLAN-01 was estimated at 71 and stopped at 98 without its last part; PLAN-02 was
+  estimated at 80 and took 124 in two pull requests. Expect PLAN-03, PLAN-07 and PLAN-10 to need a second one. Every spec
+  tells its run to stop at a deliverable boundary before 100 files.
 - PLAN-10 is the only plan whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
-  It is emitted on the operator's word only (Watches). Its part L (deliverables 36 to 38) finishes SC-4,
-  SA-3 and CF-2 inside the BFF extension, so that PLAN-01 and PLAN-02 leave that extension alone.
+  It is emitted on the operator's word only (Watches). Its part L (deliverables 36 to 38) finishes SC-4, SA-3 and CF-2
+  there.
 - BF-27 and SE-2 have the same cause in two modules; both are in PLAN-10 (parts D and I), and the operator decides the
   rule once (`open-decisions.md`).
 
@@ -130,12 +124,41 @@ Rules of the epic, set by the operator on 2026-12-25:
   and a row of `open-decisions.md`; item 6 (49 open Sonar code smells) is a note in all ten specs: a plan fixes the ones
   in the files it changes. Items 7 to 9 are not work of a plan (Watches). Item 10 (SC-2) is unchanged. No file surface
   added: each note is about files its plan already declares.
+- 2026-12-29 — PLAN-01 landed as #1095 (`b3afb108`) with 18 of 22 deliverables, PLAN-02 as #1094 (`e0f5e886`) and #1096
+  (`3d3ae043`) with every deliverable. `landings/` has both records. `findings-disposition.md`: 290 open, 18 partly, 99
+  fixed.
+- 2026-12-29 — Part F of PLAN-01 (CF-12, SB-8, TF-11, CF-11, CF-26) is folded into PLAN-05 as part G, not staged as a plan
+  of its own: same component, four deliverables, about 14 more files.
+- 2026-12-29 — Answers of the operator to the run of PLAN-02, as its message gives them: drop the vendor headers for the
+  client address (QK-8); refuse the start on an unknown key (QK-12); correct the texts on relaxed TLS (TQ-19); judge the
+  DPoP scheme in the library, and refuse a bound token sent as `Bearer` at once (SA-4); a `__Host-` cookie name and the
+  refusal of cross-site requests (SC-1); `getClaim` returns JSON values (QK-16); problem documents (DV-7). The public
+  origin is an optional setting (QK-13).
+- 2026-12-29 — PLAN-01 was built to every default of `open-decisions.md`; its run asked no question.
+- 2026-12-29 — Cleanup. 423 claims of PLAN-03 to PLAN-10 are stamped at `3d3ae043`. The 124 that cite a file changed by the
+  three merges, or came with part G, were read by read-only leaves; the other 299 keep their verdict, because no cited file
+  changed.
+- 2026-12-29 — The operator: stage the fix plan with the residue of the two classes (PLAN-11), and emit PLAN-11 and PLAN-05
+  next. The eleventh plan goes past the "five to ten" of 2026-12-26 on that word.
 
 ## Open Defects
 
 - `SECURITY.md` (PLAN-03) is a new file in the repository root. The surface reader cannot resolve a bare file name that
   does not exist yet, so the entry is reported `unresolved` and takes no part in the overlap check. No other plan names
   the file.
+- Three major defects of PLAN-02 are on `main`, found by reading on 2026-12-29 and not yet reproduced by a test
+  (`landings/PLAN-02.md`, Layer 3). PLAN-11 owns them, with the residue in the
+  same two classes (the operator's word of 2026-12-29).
+  - L3-1: a sub-resource with `@BearerAuth` that an inherited locator creates with `new` passes the build and answers
+    without a token (`BearerAuthEnforcement.java:285`).
+  - L3-2: a class with `@BearerAuth` that overrides a method of a generic superclass does not build
+    (`BearerAuthEnforcement.java:190`, `:415`).
+  - L3-3: a setting with a dash given only in a `.env` file stops the start as an unknown property
+    (`ConfigurationGuard.java:156`, `:179`).
+  - The smaller residue of the same two classes is in the "Minors" table of that record and belongs to the same fix.
+  [keep: open_item — the defects are on `main` until PLAN-11 has landed]
+- Closed: two landing messages carry no token figure; the lane does not observe it
+  (`history.md:181-182`).
 
 ## Watches
 
@@ -143,7 +166,7 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 - SC-2 is not staged in this epic; the operator decides on it. PLAN-10 is the only plan whose surface holds main code of
   `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/`, of its deployment module, or `doc/bff/`: ask the operator before it is
-  emitted. PLAN-01 names test code only there — re-check at every `next`.
+  emitted — re-check at every `next`.
   [keep: open_item — the operator has not decided on SC-2, and the watch gates the emission of PLAN-10]
 - Sonar, handed over on 2026-12-27: 49 code smells were open on `main`. Every spec tells its run to fix the ones in the
   files it changes. After the last plan of a module has landed, read what is left and stage a small plan for it, or
@@ -153,3 +176,5 @@ Rules of the epic, set by the operator on 2026-12-25:
   Dependabot pull request #1050 (`eslint-plugin-unicorn`, development only) is open and mergeable, merge or close it.
 - Dependabot alert 146 (`jjwt-impl` up to 0.13.0, high): no fixed version existed on 2026-12-27. PLAN-03 raises it if
   one exists when it starts — re-check at every `next`.
+
+<!-- condensed: history.md -->

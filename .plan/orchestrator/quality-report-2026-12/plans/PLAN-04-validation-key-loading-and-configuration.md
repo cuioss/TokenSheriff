@@ -526,217 +526,234 @@ where a note and a deliverable differ, the note counts.
   `token-sheriff-validation` `java:S7467` cannot be fixed with `_`, because the module is Java 21: leave those and say
   so.
 
+Read again at `3d3ae043` (2026-12-29), after #1094 and #1096 (PLAN-02) and #1095 (PLAN-01) landed. Only the claims that
+cite a changed file were read again. Where a note below differs from one above, the note below counts.
+
+- No deliverable is done as a whole.
+- Numbers taken: WARN 177 (the next free one is 178) and VALIDATION-11.3 to 11.6. The heading of the WARN section in
+  `doc/LogMessages.adoc` (line 53) still says 100-176; the plan that lands first corrects it.
+- Deliverable 3: `DpopSchemeRule.refuse` (lines 121 to 123), new with #1094, logs a parameter named `reason`. The
+  inverted guard will report it: exempt it with a reason or rename it (added to Expected Surface).
+- Deliverable 24: `BearerTokenResponseFactory` now writes problem documents and a DPoP challenge; `keycloak.adoc` line 179
+  is the place to read.
+- Refuted, deliverable 28: #1094 removed the classpath example. Left in `IssuerConfig` are lines 263, 920, 1238 and 1279.
+- Deliverables 20 and 23: a sample must be exact now. An unknown key, a quoted name segment, a boolean other than `true`
+  or `false`, two key sources, or an audience beside `audience-validation-disabled` stops the start.
+- Deliverable 33: `DpopSchemeRule` reads the first `Authorization` value. Merging header names of different case must
+  keep that value deterministic.
+- Deliverable 32: the calls of the rules are at lines 198 and 297 of `AccessTokenValidationPipeline`.
+
 ## Claim Labels
 
 - OBSERVED: `issuerNotFound` passes `issuer` raw to the record and into the message — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfigCache.java` (line 312)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigCache.java:313 passes the raw issuer to WARN.NO_ISSUER_CONFIG and :317 puts it into the exception message
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigCache.java:313 passes the raw issuer to WARN.NO_ISSUER_CONFIG and :317 puts it into the exception message
 - OBSERVED: the audience validator puts claim names and audiences raw into records and messages — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/AudienceValidator.java`
   § the refusal paths (lines 113 to 187)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AudienceValidator.java:113 (claim names), 132 (azp), 145/149, 169/173 and 183/187 put audiences raw into records and messages
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AudienceValidator.java:113 (claim names), 132 (azp), 145/149, 169/173 and 183/187 put audiences raw into records and messages
 - OBSERVED: the guard matches argument names against a fixed set and scans TRACE and DEBUG calls too — read at
   `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/LogRecordSanitizationGuardTest.java` (lines 62 to 73)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: LogRecordSanitizationGuardTest.java:62-64 has a fixed REMOTE_TEXT_NAMES set; the LOGGER_CALL regex at 72-73 includes trace and debug
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: LogRecordSanitizationGuardTest.java:62-64 has a fixed REMOTE_TEXT_NAMES set; the LOGGER_CALL regex at 72-73 includes trace and debug
 - OBSERVED: the initial load logs the server's error message raw — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoader.java` (line 539)
-  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 2). Read: HttpJwksLoader.java:539 passes getErrorMessage unsanitized, but HEAD runs cui-http 3.4, whose adapter cleans and bounds transport text (ETagAwareHttpAdapter.failureText)
+  - verdict: contradicted | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 2). Read: HttpJwksLoader.java:539 passes getErrorMessage unsanitized, but HEAD runs cui-http 3.4, whose adapter cleans and bounds transport text (ETagAwareHttpAdapter.failureText)
 - OBSERVED: the expiry check logs the token object at DEBUG — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/ExpirationValidator.java` (line 69)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ExpirationValidator.java:69 logs the token object at DEBUG
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ExpirationValidator.java:69 logs the token object at DEBUG
 - HYPOTHESIS: the forged line, the control characters and the array hand-over in the parser occur as the report says; not
   repeated — confirm/refute with the tests of deliverables 1 to 3, written first (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: By reading: raw issuer at IssuerConfigCache.java:313/317; array hand-over at NonValidatingJwtParser.java:508 and JweDecryptor.java:274. No test was run
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: By reading: raw issuer at IssuerConfigCache.java:313/317; array hand-over at NonValidatingJwtParser.java:508 and JweDecryptor.java:274. No test was run
 - Verify-first clause (part A): write the inverted guard first and take its hits as the work list; a hit not named here is fixed too.
 - OBSERVED: the refresh cycle blocks on `getBlocking()` with no time limit — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoader.java`
   § `runRefreshCycle` (line 1692)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpJwksLoader.java:1692 calls getBlocking() with no time limit inside runRefreshCycle (starts at 1660)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpJwksLoader.java:1692 calls getBlocking() with no time limit inside runRefreshCycle (starts at 1660)
 - OBSERVED: the refresh starts after the blocking first load, `close()` shuts down an owned executor — same file (526, 1990)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpJwksLoader.java:526 blocking first load, 530-532 then startBackgroundRefresh; close() calls shutdownNow on an owned executor at 1990-1991
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpJwksLoader.java:526 blocking first load, 530-532 then startBackgroundRefresh; close() calls shutdownNow on an owned executor at 1990-1991
 - OBSERVED: the executor is created in `build()` and marked as owned — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/HttpJwksLoaderConfig.java`
   § `build` (lines 1135 to 1146)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpJwksLoaderConfig.java:1135-1146 creates the executor in build() and sets executorOwned = true
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpJwksLoaderConfig.java:1135-1146 creates the executor in build() and sets executorOwned = true
 - OBSERVED: a success without content returns `false` before anything is logged, and the event counter is assigned before the
   lock without a null check — read at the loader § `installKeysAndPublishOk` (line 1159), § `initJWKSLoader` (line 426)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpJwksLoader.java:1162 returns false before any log when newJwks is null; :426 assigns securityEventCounter before the lock with no null check
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpJwksLoader.java:1162 returns false before any log when newJwks is null; :426 assigns securityEventCounter before the lock with no null check
 - OBSERVED: the resolver caches a success with an empty document with status `OK` — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/HttpWellKnownResolver.java`
   § `loadDiscovery` (lines 241 to 256)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpWellKnownResolver.java:241-256 rejects only a present document with empty issuer; an empty document is cached with status OK
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpWellKnownResolver.java:241-256 rejects only a present document with empty issuer; an empty document is cached with status OK
 - HYPOTHESIS: the stall ends refresh and first load as the report's probes say; they were not repeated — confirm/refute with
   the stall tests of deliverable 5, written first (verify-at-outline)
-  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a stall test. HttpJwksLoader.java:526/1692 and HttpWellKnownResolver.java:241 call getBlocking with no deadline
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a stall test. HttpJwksLoader.java:526/1692 and HttpWellKnownResolver.java:241 call getBlocking with no deadline
 - HYPOTHESIS: cancelling the asynchronous exchange of `cui-http` ends a stalled body read — confirm/refute at
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java` (verify-at-outline)
-  - verdict: unverifiable | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a test. cui-http 3.4 passes a cancel on to sendAsync; BackChannelHttp.java:601-605 cancels its own JDK future on expiry
+  - verdict: unverifiable | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a stall test; BackChannelHttp.java:599-612 cancels its own JDK future on expiry
 - HYPOTHESIS: the redirect policy can be set from this module without a change of `cui-http` — confirm/refute at
   `HttpJwksLoaderConfig` § `getHttpHandler` (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: cui-http 3.4 HttpHandlerBuilder has redirectPolicy(RedirectPolicy); the module owns that builder in HttpJwksLoaderConfig.java, and no code uses the method yet
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: cui-http 3.4 HttpHandlerBuilder has redirectPolicy(RedirectPolicy); the module owns that builder in HttpJwksLoaderConfig.java, and no code uses the method yet
 - Verify-first clause (part B): write the stall test first; if the exchange already ends at `04ecda64`, keep only the documents of it.
 - OBSERVED: the created loader is stored in the builder field `jwksLoader` — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java`
   § `createJwksLoaderIfNeeded` (lines 1078 to 1093)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfig.java:1607-1622 createJwksLoaderIfNeeded stores the new loader in the builder field jwksLoader and keeps it if already set
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfig.java:1608-1621 stores the created loader in the builder field
 - OBSERVED: the set setters keep the caller's set, and `clockSkewSeconds` refuses negative values only — read at the same file
   § `expectedAudience` (lines 510 to 532) and `clockSkewSeconds` (line 719)
-  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 11). Read: IssuerConfig.java:698 and :907 now copy into a new LinkedHashSet (dec3cdcd); clockSkewSeconds at :1044 still refuses only negative values
+  - verdict: contradicted | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 11). Read: the setters copy into a LinkedHashSet (IssuerConfig.java:698, 907); clockSkewSeconds (1044) refuses only negative values
 - OBSERVED: the cache, which starts loading, is created before the signature templates — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/TokenValidator.java`
   § the constructor (lines 293 to 307)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenValidator.java:293 creates IssuerConfigCache before the SignatureTemplateManager loop at 303-333
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenValidator.java:293 creates IssuerConfigCache before the SignatureTemplateManager loop at 303-333
 - OBSERVED: enabled configurations are stored by issuer with `put` — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfigCache.java`
   § the constructor (lines 114 to 123)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigCache.java:117 enabledConfigs.put(issuer, config) inside the constructor loop 114-139
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigCache.java:117 enabledConfigs.put(issuer, config) inside the constructor loop 114-139
 - OBSERVED: the wait is the constant 5 seconds and TokenSheriff-206 gets one argument — read at the same file
   § `awaitLoadingConfig` (lines 221 to 247)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigCache.java:60 LOADING_WAIT_SECONDS = 5; :244 passes only the issuer to JWKS_LOAD_EXECUTION_FAILED, id 206, which has two placeholders
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IssuerConfigCache.java:60 LOADING_WAIT_SECONDS = 5; :244 passes only the issuer to JWKS_LOAD_EXECUTION_FAILED, id 206, which has two placeholders
 - OBSERVED: file and in-memory loaders are built without a parser configuration — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/JwksLoaderFactory.java`
   § `createFileLoader`, `createInMemoryLoader` (lines 87 to 109)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwksLoaderFactory.java:87-109 builds the file and in-memory JWKSKeyLoader without a parserConfig
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwksLoaderFactory.java:87-109 builds the file and in-memory JWKSKeyLoader without a parserConfig
 - HYPOTHESIS: no test reaches the four start-up rules, and no shipped or test configuration has two enabled issuers with one
   identifier — confirm/refute across the module tests and integration tests (verify-at-outline)
-  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 11, 12). Read: BffConfigRefusalBootTest.java:87 and IssuerConfigTest.java:247 reach two of the rules; IssuerConfigCacheTest.java:308-317 loads three enabled configs with one test issuer
+  - verdict: contradicted | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 11, 12). Read: BffConfigRefusalBootTest.java:87 and IssuerConfigTest.java:247 reach two of the rules; IssuerConfigCacheTest.java:308-317 loads three enabled configs with one test issuer
 - Verify-first clause (part C): write the two-issuer builder test first; if the second `build()` already refuses, drop that part.
 - OBSERVED: the IPv4 check covers shared address space, "this network" and broadcast and unwraps no translated form — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/EgressPolicy.java`
   § `rejectIfBlocked`, `isBlockedIpv4Range` (lines 166 to 210)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: EgressPolicy.java:166-210 covers 100.64/10, 0/8 and 255.255.255.255 and unwraps no translated address form
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: EgressPolicy.java:166-210 covers 100.64/10, 0/8 and 255.255.255.255 and unwraps no translated address form
 - OBSERVED: `allowedHosts` and `resolver` are excluded from `equals` and `toString` — read at the same file § the class
   fields (lines 81 to 108)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: EgressPolicy.java:104-109 excludes allowedHosts and resolver from toString and equals
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: EgressPolicy.java:104-109 excludes allowedHosts and resolver from toString and equals
 - OBSERVED: the test's blocked list has no multicast address and no `::` — read at
   `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/commons/transport/EgressPolicyTest.java`
   § the blocked cases (lines 56 to 69)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: EgressPolicyTest.java:57-68 blocked list has no multicast address and no ::, and no other case in the transport tests adds one
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: EgressPolicyTest.java:57-68 blocked list has no multicast address and no ::, and no other case in the transport tests adds one
 - OBSERVED: six fields are excluded from `equals` — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/HttpJwksLoaderConfig.java`
   § the field annotations (lines 153 to 239)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpJwksLoaderConfig.java has six EqualsAndHashCode.Exclude fields, at lines 153, 162, 176, 220, 230 and 239
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HttpJwksLoaderConfig.java has six EqualsAndHashCode.Exclude fields, at lines 153, 162, 176, 220, 230 and 239
 - OBSERVED: both well-known setters write the endpoint and nothing checks exclusivity — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/WellKnownConfig.java`
   § `wellKnownUrl`, `wellKnownUri` (lines 245 to 263)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WellKnownConfig.java:245-263 both setters write wellKnownEndpoint; build() at 342 checks only verifyHostname against sslContext
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WellKnownConfig.java:245-263 both setters write wellKnownEndpoint; build() at 342 checks only verifyHostname against sslContext
 - OBSERVED: the missing-audience WARN sits in the claim validator — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenClaimValidator.java`
   § the constructor (lines 97 to 100)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Moved to TokenClaimValidator.java:114-117 in the constructor; it now fires when the audience of either token kind is empty and validation is not disabled
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Moved to TokenClaimValidator.java:114-117 in the constructor; it now fires when the audience of either token kind is empty and validation is not disabled
 - HYPOTHESIS: the listed addresses pass as the report's probe says; it was not repeated — confirm/refute with the new test
   cases written first (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: By reading EgressPolicy.java:166-210: no check covers NAT64, 6to4, IPv4-compatible forms, 192.0.0/24, 198.18/15, 240/4 or 168.63.129.16
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: By reading EgressPolicy.java:166-210: no check covers NAT64, 6to4, IPv4-compatible forms, 192.0.0/24, 198.18/15, 240/4 or 168.63.129.16
 - HYPOTHESIS: `IssuerConfig.build()` can name the egress relaxations only with a new accessor on `EgressPolicy` — confirm/refute
   at `EgressPolicy` and `IssuerConfig` § `build` (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: EgressPolicy.java:81-115 has private allowLoopback and allowedHosts and no getter; toString leaves the allow-list out
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: EgressPolicy.java:103-115; HttpJwksLoaderConfig.java:231
 - Verify-first clause (part D): add the address cases first; drop any range that is already refused and say so.
 - OBSERVED: the basic sample sets no audience — read at `token-sheriff-validation/README.adoc` § the usage sample (line 29)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-sheriff-validation/README.adoc:55-58 builds the issuer with identifier and jwksContent only, no audience
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-sheriff-validation/README.adoc:55-58 builds the issuer with identifier and jwksContent only, no audience
 - OBSERVED: the Quarkus YAML samples set `enabled` and no `expected-audience` — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/README.adoc` § the YAML samples (lines 119 to 153)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-sheriff-validation-quarkus/README.adoc:119-153 both YAML samples set enabled: true and no expected-audience
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: README.adoc of the validation extension:119-153
 - OBSERVED: the properties sample has neither `enabled` nor `expected-audience` — read at
   `token-sheriff-quarkus-parent/doc/integration/quarkus-integration.adoc` § `Configuration` (lines 43 to 48)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: quarkus-integration.adoc:43-48 sets issuer-identifier and jwks.http.url only, neither enabled nor expected-audience
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: quarkus-integration.adoc:43-48 sets issuer-identifier and jwks.http.url only, neither enabled nor expected-audience
 - OBSERVED: the helper catches `Exception` around `build()` — read at
   `token-sheriff-validation/doc/configuration/openid-discovery.adoc` § `addProviderFromDiscovery` (line 346)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: openid-discovery.adoc:346 catches Exception around build() in addProviderFromDiscovery
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: openid-discovery.adoc:346 catches Exception around build() in addProviderFromDiscovery
 - OBSERVED: the reload sample overwrites the validator without `close()` — read at
   `token-sheriff-validation/doc/configuration/multi-issuer-setup.adoc` § `Dynamic Issuer Loading` (lines 108 to 123)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: multi-issuer-setup.adoc:108-123 reloadIssuers assigns a new validator to the field and never calls close()
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: multi-issuer-setup.adoc:108-123 reloadIssuers assigns a new validator to the field and never calls close()
 - OBSERVED: the reference lists `List<String> getGroups()` and `getExpirationTime()` — read at
   `token-sheriff-validation/doc/api-reference.adoc` § `AccessTokenContent` (lines 90 to 99)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: api-reference.adoc:94 lists getExpirationTime() and :99 List<String> getGroups(); AccessTokenContent.java:129 returns Set<String>
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: api-reference.adoc:94 lists getExpirationTime() and :99 List<String> getGroups(); AccessTokenContent.java:129 returns Set<String>
 - OBSERVED: the FAQ names "v1.0+", "Invalid issuer" and "Token expired" — read at `doc/validation/faq/keycloak.adoc`
   § `Alternative: Token-Sheriff Default Mappers` (lines 187 to 225)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/validation/faq/keycloak.adoc:189 says v1.0+, :220 Invalid issuer and :223 Token expired
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/validation/faq/keycloak.adoc:189 says v1.0+, :220 Invalid issuer and :223 Token expired
 - HYPOTHESIS: further sample blocks without an audience exist beyond the listed files — confirm/refute with a search for
   `IssuerConfig.builder` over all documents (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Beyond the listed files only security-settings.adoc:307-311 builds without an audience; it is a fragment elided with a comment of three dots
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: security-settings.adoc:307-312 is a fragment only; UnitTesting.adoc:147
 - HYPOTHESIS: the root `README.md` and the discovery samples already set an audience — confirm/refute at those files
   (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: README.md:154 and openid-discovery.adoc:21, 307 and 340 set expectedAudience
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: README.md:102, 157; openid-discovery.adoc:21, 307, 340
 - Verify-first clause (part E): compile the samples first; a sample that fails for a further reason is fixed too and named.
 - OBSERVED: mappers are asked only for present claims, and custom mappers replace standard ones with `putAll` — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/TokenBuilder.java`
   § `extractClaims` (line 171), § the constructor (line 89)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenBuilder.java:101 putAll replaces standard mappers; extractClaims at 174-176 looks up mappers only for claims present in the token
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenBuilder.java:101 putAll replaces standard mappers; extractClaims at 174-176 looks up mappers only for claims present in the token
 - OBSERVED: `ClaimMapper` has one method, `map` — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/claim/mapper/ClaimMapper.java` (line 63)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClaimMapper.java:50-63 declares the single method map
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClaimMapper.java:50-63 declares the single method map
 - OBSERVED: the collection mapper renders every entry with `toString` — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/claim/mapper/JsonCollectionMapper.java`
   § `map` (lines 48 to 66)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JsonCollectionMapper.java:52-60 turns every list entry (nulls dropped) and every single value into text with toString
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JsonCollectionMapper.java:52-60 turns every list entry (nulls dropped) and every single value into text with toString
 - OBSERVED: the date mapper takes `longValue()` of a number — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/claim/mapper/OffsetDateTimeMapper.java`
   (line 55)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: OffsetDateTimeMapper.java:55 long epochSeconds = numberValue.longValue()
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: OffsetDateTimeMapper.java:55 long epochSeconds = numberValue.longValue()
 - HYPOTHESIS: the Quarkus mapper beans must hand the source claim through their wrapper — confirm/refute at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/mapper/`
   (verify-at-outline)
-  - verdict: contradicted | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 25). Read: No wrapper exists: KeycloakRolesMapperBean.java:66-67 returns the core mapper itself and ClaimMapperRegistry.java:85 registers that instance
+  - verdict: contradicted | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 25). Read: KeycloakRolesMapperBean.getMapper returns the library mapper itself; ClaimMapperRegistry.java:85
 - Verify-first clause (part F): write the end-to-end test with the Keycloak layout first; if roles already arrive, drop that part.
 - OBSERVED: the Javadoc says RFC 7519 section 4.1.2 requires `sub` — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java` (lines 167 and 605)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Moved to IssuerConfig.java:263 and :920, both say RFC 7519 Section 4.1.2 requires sub
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Now at IssuerConfig.java:263 and 920
 - OBSERVED: the text of TokenSheriff-131 says the same — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/JWTValidationLogMessages.java` (line 325)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JWTValidationLogMessages.java:324-325 text of 131 says RFC 7519 requires the sub claim; doc/LogMessages.adoc:88 carries the same text
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JWTValidationLogMessages.java:324-325; LogMessages.adoc:88
 - OBSERVED: the `classpath:` example stands in the builder Javadoc — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java` (line 925)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Moved to IssuerConfig.java:1250, builder.jwksFilePath("classpath:jwks/public-keys.json") in Javadoc
+  - verdict: contradicted | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 28). Read: #1094 removed the classpath example; IssuerConfig.java:1249-1251
 - OBSERVED: `JwkKey` says RSA and EC — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/JwkKey.java` (line 32)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwkKey.java:32 says it supports both RSA and EC key types
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JwkKey.java:32 says it supports both RSA and EC key types
 - OBSERVED: `isEmpty` says it checks for keys — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/Jwks.java` (line 49)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Jwks.java:49 isEmpty Javadoc says it checks if this JWKS contains any keys
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Jwks.java:49 isEmpty Javadoc says it checks if this JWKS contains any keys
 - HYPOTHESIS: no test compares the catalogue row of TokenSheriff-131 with the template, so the two can change in two pull
   requests — confirm/refute in the architecture and log message tests (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git grep for LogMessages.adoc in Java sources finds only comments; no test reads the catalogue
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Statement stands at 3d3ae043
 - Verify-first clause (part G): check each statement against the current tree first and drop what an earlier plan has already corrected.
 - OBSERVED: the three request records override no `toString` — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/context/AccessTokenRequest.java` (line 50)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenRequest.java:50, IdTokenRequest.java:41 and RefreshTokenRequest.java:41 are records with no toString override
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenRequest.java:50, IdTokenRequest.java:41 and RefreshTokenRequest.java:41 are records with no toString override
 - OBSERVED: the content classes generate their text with the superclass included — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/token/AccessTokenContent.java` (line 61)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenContent.java:61 and IdTokenContent.java:61 carry ToString(callSuper = true)
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenContent.java:61 and IdTokenContent.java:61 carry ToString(callSuper = true)
 - OBSERVED: the signature validator logs the ERROR record with `LOGGER.warn` — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenSignatureValidator.java`
   § the four calls (lines 191 to 225)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSignatureValidator.java:191, 206, 216 and 225 log ERROR.SIGNATURE_VALIDATION_FAILED with LOGGER.warn
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSignatureValidator.java:191, 206, 216 and 225 log ERROR.SIGNATURE_VALIDATION_FAILED with LOGGER.warn
 - OBSERVED: VALIDATION-7.1 asks for ERROR and INFO — read at `doc/validation/requirements.adoc` § `VALIDATION-7.1`
   (lines 346 to 355)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: doc/validation/requirements.adoc:352 asks ERROR for failures and :354 INFO for successful validations
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: requirements.adoc:347-356
 - OBSERVED: the signature validator test expects the ERROR record at level WARN — read at
   `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenSignatureValidatorTest.java`
   (line 130)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSignatureValidatorTest.java:129-130 asserts the ERROR record id at TestLogLevel.WARN
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TokenSignatureValidatorTest.java:129-130 asserts the ERROR record id at TestLogLevel.WARN
 - HYPOTHESIS: no other record is logged at a level that differs from its class — confirm/refute over the log calls of the module
   (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: All record log calls in module main match their class except TokenSignatureValidator.java:191-225; records passed to helpers are WARN records
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: All record log calls in module main match their class except TokenSignatureValidator.java:191-225; records passed to helpers are WARN records
 - Verify-first clause (part H): print one request record and one content object first; if no credential or claim shows, drop that part.
 - OBSERVED: both rule calls are unguarded — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/AccessTokenValidationPipeline.java`
   § `validate` (lines 192 and 288)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Moved to AccessTokenValidationPipeline.java:197 (cache hit) and :296; neither rule.validate call is caught
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenValidationPipeline.java:197-198, 296-297
 - OBSERVED: the record for a rule refusal is defined and has no other user — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/JWTValidationLogMessages.java`
   § `CUSTOM_RULE_REJECTED` (line 462)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CUSTOM_RULE_REJECTED, JWTValidationLogMessages.java:462-466 (id 159), has no user in main sources
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JWTValidationLogMessages.java:462 is unused
 - OBSERVED: the ID token request copies the map only — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/context/IdTokenRequest.java`
   § the compact constructor (line 53)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IdTokenRequest.java:53 httpHeaders = Map.copyOf(httpHeaders) copies the map but not the value lists
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: IdTokenRequest.java:53 httpHeaders = Map.copyOf(httpHeaders) copies the map but not the value lists
 - OBSERVED: the three helper methods handle an absent claim differently — read at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/token/AccessTokenContent.java`
   (lines 263 to 281)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenContent.java:263-281: two helpers return false for an absent claim without listing values, the third returns all expected values
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AccessTokenContent.java:263-281: two helpers return false for an absent claim without listing values, the third returns all expected values
 - HYPOTHESIS: the DPoP validator refuses a request with two DPoP values once both are kept — confirm/refute at
   `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopProofValidator.java` (verify-at-outline)
-  - verdict: corroborated | checked_at: 11b6a0e1 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: By reading: DpopProofValidator.java:193-196 rejects a header list with more than one value
+  - verdict: corroborated | checked_at: 3d3ae043 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: DpopProofValidator.java:198-201; the scheme rule runs first at 146
 - Verify-first clause (part I): write the test with a refusing rule first; if the counter already moves, drop that part.
 
 ## Expected Surface
@@ -799,6 +816,7 @@ where a note and a deliverable differ, the note counts.
 - OBSERVED: `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/claim/ClaimValue.java`
 - OBSERVED: `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/domain/token/AccessTokenContent.java`
 - OBSERVED: `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwe/JweDecryptor.java` (deliverable 3: `report()` hands its log arguments on as an array, line 274, with a raw `e.getMessage()` at lines 225 and 229)
+- HYPOTHESIS: `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopSchemeRule.java` (deliverable 3: exempt or rename the logged parameter)
 
 ## Dependencies and Sequencing
 
