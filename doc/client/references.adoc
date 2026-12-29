@@ -65,6 +65,11 @@ or commons bibliographies.
 | JWT Profile for OAuth 2.0 Client Authentication and Authorization Grants (`private_key_jwt`) — May 2015
 | Retrieval & flow (client auth)
 
+| https://www.rfc-editor.org/rfc/rfc10070[RFC 10070]
+| Updates to OAuth 2.0 JSON Web Token (JWT) Client Authentication and Assertion-Based Authorization Grants
+  (updates RFC 7523: the issuer identifier is the only audience of a client assertion) — November 2026
+| Retrieval & flow (client auth)
+
 | https://www.rfc-editor.org/rfc/rfc8705[RFC 8705]
 | OAuth 2.0 Mutual-TLS Client Authentication and Certificate-Bound Access Tokens — February 2021
 | Retrieval & flow (client auth, sender-constraining)

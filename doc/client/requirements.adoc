@@ -137,6 +137,12 @@ key of `private_key_jwt` as a key object in memory, and `PemKeyPairLoader` reads
 file only (xref:#CLIENT-27[]). The application and its deployment protect the secret and the key file at
 their source: a secret store, file permissions or an encrypted volume.
 
+*The assertion names the issuer.* The audience of a `private_key_jwt` assertion is the issuer identifier of
+the authorization server and no other value; the URL of the token endpoint is no audience
+(https://www.rfc-editor.org/rfc/rfc10070#section-4[RFC 10070 §4], which updates RFC 7523). `PrivateKeyJwtAuth`
+writes the audience its caller gives it, so the caller passes the issuer of the `ClientConfiguration`; the BFF
+extension does.
+
 *A secret method has a secret.* A `ClientConfiguration` that names `client_secret_basic` or
 `client_secret_post` without a client secret MUST be refused when it is built
 (`IllegalArgumentException`). The key-based methods take no secret.
@@ -314,6 +320,9 @@ so client keys the caller puts in it are the caller's own configuration and are 
 *binding kind the server-side lifecycle preserves* where a token already carries one
 (xref:#CLIENT-23[]) — preserving a `cnf.x5t#S256` binding is a capability distinct from the alpha
 client-authentication method.
+The factory `SenderConstraint.mtls` records the certificate thumbprint its caller
+names; the engine does not compare it with the `cnf.x5t#S256` of an issued token, so that binding is stated
+by the caller and not verified.
 
 Having asked for the constraint, the engine MUST verify at issuance that it was granted, for
 every grant: under DPoP it MUST reject a token response whose `token_type` is not `DPoP`, and an
@@ -323,6 +332,12 @@ closed (xref:#CLIENT-14[]). Verifying the binding when the token
 is *presented* to a resource server is inherited from the validation module (`VALIDATION-8.7`);
 this requirement is the client-side delta of asking for the constraint, checking that it was
 issued, and preserving it (xref:#CLIENT-23[]).
+
+*The proof key is checked when it is configured.* `DpopProofGenerator` MUST refuse, when it is built, an RSA
+proof key of fewer than 2048 bits (RFC 7518 section 3.3) and a key pair whose private key gives no signature
+that its public key verifies. The second check is one signature over a fixed text with the algorithm of the
+proofs, so it holds for a private key whose material stays in its provider too. Both refusals carry a fixed
+text that names nothing of the key.
 
 *The authorization code is not bound to the proof key.* The engine does not send the authorization
 request parameter `dpop_jkt` (RFC 9449 section 10), neither in the front-channel request nor in a pushed

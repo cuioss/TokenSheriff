@@ -111,6 +111,20 @@ class ClientSecretAuthTest {
     }
 
     @Test
+    @DisplayName("client_secret_basic should form-encode a colon, percent sign, plus sign and umlaut before Base64")
+    void basicShouldFormEncodeIdAndSecret() {
+        var auth = new ClientSecretBasicAuth("a:b", "p%+ä");
+        Map<String, String> headers = new HashMap<>();
+
+        auth.decorate(new HashMap<>(), headers);
+
+        // RFC 6749 section 2.3.1: Base64 of "a%3Ab:p%25%2B%C3%A4". Without the encoding the colon of the id
+        // would move the border between id and secret.
+        assertEquals("Basic YSUzQWI6cCUyNSUyQiVDMyVBNA==", headers.get("Authorization"),
+                "id and secret are form-encoded, each on its own, and joined by the one colon that separates them");
+    }
+
+    @Test
     @DisplayName("client_secret_basic should send the Basic header on the wire without leaking the secret into the URL")
     void basicShouldSendHeaderOnTheWire(URIBuilder uriBuilder, MockWebServer server) throws Exception {
         moduleDispatcher.returnDefault();

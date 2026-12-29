@@ -480,6 +480,15 @@ that the authorization server actually bound the token to the proof key
 single token-endpoint seam, so every grant — `authorization_code`, `client_credentials` and
 `refresh_token` — shares it.
 
+*An mTLS binding is recorded, not verified.* The public factory `SenderConstraint.mtls(thumbprint)` builds
+a constraint the flows accept. It adds no header and presents no certificate, and the engine makes no check
+at issuance under it: no code compares the `cnf.x5t#S256` of the issued access token with the thumbprint,
+or the thumbprint with a certificate of the TLS connection. A token the authorization server did not bind,
+or bound to another certificate, is accepted as a plain `Bearer` token is, and the recorded binding still
+names the thumbprint the caller stated. A caller that relies on the binding compares the claim of the
+issued token itself. The missing check is documented and not built, because mTLS is alpha
+(xref:../../adr/0012-mTLS_client_authentication_is_an_alpha_capability_DPoP_is_the_sender-constraining_and_client-authentication_direction.adoc[ADR-0012]).
+
 A token endpoint can ask for a nonce in the proof (RFC 9449 §8): it refuses the request with a `4xx` status
 and the error `use_dpop_nonce`, and names the nonce in the `DPoP-Nonce` header. The engine then sends the
 request once more, with a new proof that carries the nonce. The second request also authenticates the client
@@ -514,7 +523,9 @@ Before any token is used (xref:../requirements.adoc#CLIENT-14[CLIENT-14]):
    JSON object) skips only this comparison, and the `token_type` check still applies;
 ** a rejected response fails closed with `RedeemedResponseException`: the AS has already
    consumed the grant, so the rejection is classified as a redeemed failure. An mTLS-constrained
-   or unconstrained request is not affected and keeps `token_type=Bearer`;
+   or unconstrained request is not checked for a binding: its `token_type` is not compared with
+   `DPoP`, and under an mTLS constraint the `cnf.x5t#S256` of the token is not compared with the
+   recorded thumbprint (xref:#_sender_constrained_tokens[]);
 * where the AS supports it, the *issuer identity* of the response is confirmed (RFC 9207);
 * every token is then validated through the validation pipeline
   (xref:token-handling.adoc[token handling], xref:../requirements.adoc#CLIENT-20[CLIENT-20]).
