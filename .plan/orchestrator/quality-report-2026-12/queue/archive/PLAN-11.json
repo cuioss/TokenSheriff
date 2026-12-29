@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-11",
+  "slug": "quarkus-check-gaps",
+  "workstream": "WS-04",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "11-quarkus-check-gaps",
+  "pr": "#1098",
+  "landing": "landings/PLAN-11.md",
+  "seq": 11
+}

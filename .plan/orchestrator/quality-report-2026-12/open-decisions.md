@@ -14,7 +14,6 @@ The rows of both plans were built to their defaults or answered by the operator 
 
 | From | Finding | As built | Alternative |
 |------|---------|----------|-------------|
-| PLAN-01 | CF-2 (CLIENT-41) | 128 KiB per provider answer, 32 KiB per string; the run chose them and asks for a confirmation | other values |
 | PLAN-01 | SD-7 | A blocked address and a forged login are logged at WARN | also count them in `SecurityEventCounter` |
 
 ## PLAN-03 build-benchmark-release
@@ -139,3 +138,6 @@ The rows of both plans were built to their defaults or answered by the operator 
 
 Not in any plan, for the operator to file upstream in `cuioss-organization` if wanted: split of build and publish, scope and
 timing of the App token, egress blocking, attestation, push without force (SX-2, SX-7, SX-9, SX-13).
+
+An issue at Quarkus (ArC) if wanted: a default method of an interface is not intercepted when a superclass of the bean declares
+a private method of the same signature (found by PLAN-11 with ArC 4.0.2.1; `@BearerAuth` refuses such a bean at build time).
