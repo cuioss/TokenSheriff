@@ -114,6 +114,7 @@ is still to be written. A profile variable (`_PROD_SHERIFF_TOKEN_…`) may fail 
 Routed under `standards/plan-profiles/default.md`: no new plan without the operator's word; minor and info findings stay
 here.
 
-- L3-1 to L3-3: reported to the operator on 2026-12-29. A fix plan is staged on their word only.
+- L3-1 to L3-3: reported to the operator on 2026-12-29 and staged as PLAN-11 on their word.
 - The message hands its residue to PLAN-10. PLAN-10 declares none of the classes concerned (`BearerAuthEnforcement`,
-  `ConfigurationGuard`), so it is not folded there. It belongs with the fix plan.
+  `ConfigurationGuard`), so it is not folded there. The four rows on `BearerAuthEnforcement` and
+  `ConfigurationGuard` went to PLAN-11; L3-4 and the two optional items stay in this record.

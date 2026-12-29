@@ -38,7 +38,7 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 ## Queue annotations
 
-- 10 plans, all on the `runbook` lane. PLAN-01 and PLAN-02 have shipped; PLAN-03 to PLAN-10 are staged with 230
+- 11 plans, all on the `runbook` lane. PLAN-01 and PLAN-02 have shipped; PLAN-03 to PLAN-11 are staged with 235
   deliverables. A plan is one pull request for one topic of one artifact. Its spec lists parts, one per topic, and numbers
   the deliverables through all parts.
 - Every staged spec was read again at `3d3ae043` on 2026-12-29 where a cited file had changed. Its section "Re-Grounding
@@ -46,7 +46,8 @@ Rules of the epic, set by the operator on 2026-12-25:
 - Order. PLAN-03 (build, benchmarks, release) names whole source trees, shares 6 to 39 files with every other plan and is
   emitted beside another plan only on the operator's word. PLAN-04 and PLAN-06 are the code plans of the validation library
   and share 32 files; PLAN-05 is the second code plan of the client; PLAN-07 holds the tests and guides of the extension.
-  PLAN-08 follows PLAN-04 and PLAN-06, PLAN-09 follows PLAN-05. PLAN-10 has its dependencies.
+  PLAN-08 follows PLAN-04 and PLAN-06, PLAN-09 follows PLAN-05. PLAN-10 has its dependencies. PLAN-11 (five fixes in the
+  checks of the extension) goes before PLAN-07.
 - PLAN-05 has a part G since 2026-12-29 (deliverables 25 to 28): the former part F of PLAN-01.
 - Size. Files per plan, estimated from the declared surface: PLAN-03 89, PLAN-04 76, PLAN-05 76, PLAN-06 67, PLAN-07 95,
   PLAN-08 70, PLAN-09 81, PLAN-10 86. PLAN-01 was estimated at 71 and stopped at 98 without its last part; PLAN-02 was
@@ -137,6 +138,8 @@ Rules of the epic, set by the operator on 2026-12-25:
 - 2026-12-29 — Cleanup. 423 claims of PLAN-03 to PLAN-10 are stamped at `3d3ae043`. The 124 that cite a file changed by the
   three merges, or came with part G, were read by read-only leaves; the other 299 keep their verdict, because no cited file
   changed.
+- 2026-12-29 — The operator: stage the fix plan with the residue of the two classes (PLAN-11), and emit PLAN-11 and PLAN-05
+  next. The eleventh plan goes past the "five to ten" of 2026-12-26 on that word.
 
 ## Open Defects
 
@@ -144,7 +147,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   does not exist yet, so the entry is reported `unresolved` and takes no part in the overlap check. No other plan names
   the file.
 - Three major defects of PLAN-02 are on `main`, found by reading on 2026-12-29 and not yet reproduced by a test
-  (`landings/PLAN-02.md`, Layer 3). No plan owns them; a fix plan needs the operator's word.
+  (`landings/PLAN-02.md`, Layer 3). PLAN-11 owns them, with the residue in the
+  same two classes (the operator's word of 2026-12-29).
   - L3-1: a sub-resource with `@BearerAuth` that an inherited locator creates with `new` passes the build and answers
     without a token (`BearerAuthEnforcement.java:285`).
   - L3-2: a class with `@BearerAuth` that overrides a method of a generic superclass does not build
@@ -152,8 +156,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   - L3-3: a setting with a dash given only in a `.env` file stops the start as an unknown property
     (`ConfigurationGuard.java:156`, `:179`).
   - The smaller residue of the same two classes is in the "Minors" table of that record and belongs to the same fix.
-  [keep: open_item — the defects are on `main` and no plan owns them yet]
-- Closed: the landing messages of PLAN-01 and PLAN-02 carry no token figure; the lane does not observe it
+  [keep: open_item — the defects are on `main` until PLAN-11 has landed]
+- Closed: two landing messages carry no token figure; the lane does not observe it
   (`history.md:181-182`).
 
 ## Watches
