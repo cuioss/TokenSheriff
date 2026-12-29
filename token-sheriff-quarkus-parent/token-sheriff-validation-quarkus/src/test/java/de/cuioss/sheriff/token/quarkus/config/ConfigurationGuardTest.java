@@ -216,6 +216,22 @@ class ConfigurationGuardTest {
                         .check(config(Map.of(JwtPropertyKeys.DPOP.PUBLIC_ORIGIN, "http://[::1]:8080")))));
     }
 
+    @Test
+    @DisplayName("Should refuse port 0 as public origin: no request arrives at it, so no proof can match")
+    void shouldRefusePortZeroAsPublicOrigin() {
+        IllegalStateException refusal = assertThrows(IllegalStateException.class,
+                () -> ConfigurationGuard.checkedPublicOrigin("https://api.example.com:0"));
+
+        assertTrue(refusal.getMessage().contains(JwtPropertyKeys.DPOP.PUBLIC_ORIGIN), refusal.getMessage());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"https://api.example.com", "https://api.example.com:1", "https://api.example.com:65535"})
+    @DisplayName("Should accept a public origin without a port and with a port from 1 to 65535")
+    void shouldAcceptPublicOriginWithoutPortAndWithPortInRange(String origin) {
+        assertEquals(Optional.of(origin), ConfigurationGuard.checkedPublicOrigin(origin));
+    }
+
     @ParameterizedTest(name = "{1} listed as {0}")
     @CsvSource({"sheriff.token.retry.max.attempts, SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS",
             "sheriff.token.issuers.keycloak.jwks.http.well.known.url, SHERIFF_TOKEN_ISSUERS_KEYCLOAK_JWKS_HTTP_WELL_KNOWN_URL",

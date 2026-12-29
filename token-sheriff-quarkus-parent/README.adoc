@@ -198,8 +198,14 @@ An annotation the interceptor would never run for fails the build, and the error
 |On a class that is no bean, or on an interface or an interface method that such a class implements
 |Build fails, unless the class is `@Vetoed`
 
-|On a class of which a bean method creates an instance with `new` and can return it
+|On a class of which a method of a bean creates an instance with `new` and can return it, also a method the bean inherits from a superclass or as the default method of an interface
 |Build fails
+
+|On a generic method such as `create(T)` of `Crud<T>` that a bean extending `Crud<User>` overrides with `create(User)`
+|As for every overridden method: build fails, unless the override or the bean class repeats it. The generic declaration is no second method the bean would have to protect
+
+|On the default method of an interface, when a superclass of the bean declares a private method of the same name and parameters
+|Build fails: ArC does not intercept the default method there. Rename the private method
 |===
 
 A repeated annotation has to name every scope, role and group of the one it repeats.
@@ -233,8 +239,8 @@ public class OrderItemsResource {
 ----
 
 An instance created with `new` is never intercepted, also when its class is a bean.
-The build sees a bean method that creates an annotated class and can return it.
-It does not see an instance that is created elsewhere and handed on, for example in a constructor, in a field initializer or by a class that is no bean.
+The build sees a method that creates an annotated class and can return it, in the bean class and in its superclasses and interfaces; a method the bean overrides is read only when it is called as `super`.
+It does not see an instance that is created elsewhere and handed on, for example in a constructor, in a field initializer or by a class that is no bean, an instance that is returned inside another object or created through a constructor reference (`SubResource::new`), nor the methods of a class whose class file it cannot read, as that of a generated class.
 
 When you need access to the validated token content, inject a `Provider<BearerTokenResult>` with `@BearerToken` instead of using `@BearerAuth`:
 

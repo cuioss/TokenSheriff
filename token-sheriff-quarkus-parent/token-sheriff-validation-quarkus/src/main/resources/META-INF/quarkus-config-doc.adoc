@@ -32,6 +32,7 @@ Unknown key::
 A property below `sheriff.token.` that names no key of this reference fails the start: `Unknown Token-Sheriff property [sheriff.token.issuers.keycloak.dpop.requird]. The extension knows no such key, so the value would be ignored. Correct the spelling or remove it.`
 A list is written as one comma-separated value; an indexed spelling such as `expected-audience[0]` is an unknown key.
 A key given as an environment variable (`SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS`) is accepted when it names a known key. A variable below `SHERIFF_TOKEN_` that names no key stops the start as well.
+A `.env` file is read like the environment: a key it gives is accepted, and a name in it that names no key stops the start. The same holds for a variable of the active profile, such as `_PROD_SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS`.
 
 Names::
 The name of an issuer (`sheriff.token.issuers.<name>.*`) and the id of a decryption key (`sheriff.token.jwe.decryption-keys.<kid>.path`) are one segment of the property name.
@@ -182,7 +183,7 @@ One setting belongs to the application, not to an issuer:
 [cols="2,1,1,3", options="header"]
 |===
 |Property |Type |Default |Description
-|`sheriff.token.dpop.public-origin` |String |— (not set) |The origin under which clients reach the application, as `scheme://host[:port]`, for example `https://api.example.com`. When set, the `htu` claim of a proof is compared with this origin followed by the path of the request. A value with a path, a query, a fragment, user information or another scheme than `http` or `https` fails the start
+|`sheriff.token.dpop.public-origin` |String |— (not set) |The origin under which clients reach the application, as `scheme://host[:port]`, for example `https://api.example.com`. When set, the `htu` claim of a proof is compared with this origin followed by the path of the request. A value with a path, a query, a fragment, user information, port 0 or a port above 65535, or another scheme than `http` or `https` fails the start
 |===
 
 Without the setting, `htu` is compared with the address the server derives from the request.
