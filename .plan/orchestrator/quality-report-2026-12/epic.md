@@ -149,6 +149,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   (`JweDecryptionConfig.java:51`), 128 KiB holds three such tokens and the rest of the answer
   (`ClientConfiguration.java:81, 88`), and both are settings. The entry on `SECURITY.md` is accepted as it is (95). The three
   defects of PLAN-02 are closed (95).
+- 2026-12-29 — `handle-open`, answer of the operator on SC-2: keep waiting, and hold PLAN-10 until then. PLAN-04 and PLAN-06
+  go before PLAN-10.
 
 ## Open Defects
 
@@ -167,7 +169,8 @@ Rules of the epic, set by the operator on 2026-12-25:
 - SC-2 is not staged in this epic; the operator decides on it. PLAN-10 is the only plan whose surface holds main code of
   `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/`, of its deployment module, or `doc/bff/`: ask the operator before it is
   emitted — re-check at every `next`.
-  [keep: open_item — the operator has not decided on SC-2, and the watch gates the emission of PLAN-10]
+  [decided 2026-12-29: keep waiting, PLAN-10 is held; see Decisions]
+  [keep: open_item — SC-2 is still open, and the watch gates the emission of PLAN-10]
 - Sonar, handed over on 2026-12-27: 49 code smells were open on `main`. On 2026-12-29 the read shows 103: 89 are
   `java:S7467` (use `_` for an unused exception), 46 of them in `token-sheriff-validation`, where Java 21 rules `_` out.
   Why the number doubled is not established. Every spec tells its run to fix the ones in the
