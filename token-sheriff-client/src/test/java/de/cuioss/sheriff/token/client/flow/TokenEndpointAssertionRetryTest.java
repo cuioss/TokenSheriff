@@ -227,7 +227,7 @@ class TokenEndpointAssertionRetryTest {
         flow.obtainToken(metadata);
 
         assertEquals(List.of("", "server-nonce-1", "server-nonce-1", "server-nonce-1", "server-nonce-2",
-                "server-nonce-2"), moduleDispatcher.proofNonces(),
+                        "server-nonce-2"), moduleDispatcher.proofNonces(),
                 "the nonce of the challenge serves the next request, and a stale one costs one challenge");
     }
 

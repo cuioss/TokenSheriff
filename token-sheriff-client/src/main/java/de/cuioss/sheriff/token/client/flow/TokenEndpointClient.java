@@ -346,8 +346,8 @@ public class TokenEndpointClient {
      * @param senderConstraint     the sender-constraint applied to every request, or {@code null}
      */
     private record TokenExchange(HttpHandler handler, HttpClient client, Map<String, String> formParameters,
-            List<String> resources, Map<String, String> requestHeaders,
-            @Nullable ClientAuthentication clientAuthentication, @Nullable SenderConstraint senderConstraint) {
+    List<String> resources, Map<String, String> requestHeaders,
+    @Nullable ClientAuthentication clientAuthentication, @Nullable SenderConstraint senderConstraint) {
 
         String targetUri() {
             return handler.getUri().toString();

@@ -35,6 +35,7 @@ import lombok.Getter;
 import mockwebserver3.MockResponse;
 import mockwebserver3.RecordedRequest;
 import okhttp3.Headers;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -42,6 +43,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -227,6 +230,48 @@ class RefreshFailureClassificationTest {
                     () -> assertEquals(Kind.REDEEMED, classification.kind()),
                     () -> assertTrue(classification.redemption().presentedTokenBurned()),
                     () -> assertNull(classification.redemption().rotatedRefreshToken()));
+        }
+    }
+
+    @Nested
+    @DisplayName("refusal of a success response that was read")
+    class RefusedResponse {
+
+        @ParameterizedTest(name = "[{index}]")
+        @NullSource
+        @ValueSource(strings = {"", "  ", "\t"})
+        @DisplayName("names no token to revoke when the response named none or a blank one")
+        void shouldCarryNothingForAMissingOrBlankRefreshToken(@Nullable String named) {
+            var refusal = new RedeemedResponseException("refused");
+
+            RedeemedResponseException carrying = refusal.carrying(named);
+
+            var classification = RefreshFlow.classify(carrying);
+            assertAll(
+                    () -> assertSame(refusal, carrying, "nothing is carried, so the refusal stays as it is"),
+                    () -> assertEquals(Optional.empty(), carrying.issuedRefreshToken()),
+                    () -> assertEquals(Kind.REDEEMED, classification.kind()),
+                    () -> assertNull(classification.redemption().rotatedRefreshToken(),
+                            "no token is invented to revoke"));
+        }
+
+        @Test
+        @DisplayName("names the refresh token of the response and keeps message, cause and stack trace")
+        void shouldCarryTheRefreshTokenOfTheResponse() {
+            var cause = new IllegalStateException("cause");
+            var refusal = new RedeemedResponseException("refused", cause);
+            String named = Generators.letterStrings(20, 40).next();
+
+            RedeemedResponseException carrying = refusal.carrying(named);
+
+            var classification = RefreshFlow.classify(carrying);
+            assertAll(
+                    () -> assertEquals("refused", carrying.getMessage()),
+                    () -> assertSame(cause, carrying.getCause()),
+                    () -> assertArrayEquals(refusal.getStackTrace(), carrying.getStackTrace()),
+                    () -> assertEquals(Kind.REDEEMED, classification.kind()),
+                    () -> assertEquals(named, classification.redemption().rotatedRefreshToken()),
+                    () -> assertFalse(carrying.toString().contains(named), "the token is not shown"));
         }
     }
 

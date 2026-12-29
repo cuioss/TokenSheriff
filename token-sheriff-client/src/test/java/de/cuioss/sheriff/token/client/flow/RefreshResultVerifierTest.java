@@ -42,7 +42,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Base64;
 
@@ -256,7 +255,7 @@ class RefreshResultVerifierTest {
 
     @Test
     @DisplayName("Should accept a refreshed ID token whose at_hash binds the refreshed access token (CL-20)")
-    void shouldAcceptBindingAtHash() throws NoSuchAlgorithmException {
+    void shouldAcceptBindingAtHash() throws Exception {
         String subject = withSameSubject();
         // The fixture signs with RS256, so the hash is SHA-256 (OIDC Core §3.1.3.6); the access token is a
         // signed token minted per run, so its at_hash cannot be a fixed value

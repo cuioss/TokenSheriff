@@ -304,7 +304,7 @@ class IdTokenValidationBridgeTest {
         Optional<String> refusal = AccessTokenHash.refusal(unverified, FIXED_ACCESS_TOKEN);
 
         assertEquals(Optional.of(
-                "ID token 'at_hash' cannot be checked: no hash is defined here for the signature algorithm unknown"),
+                        "ID token 'at_hash' cannot be checked: no hash is defined here for the signature algorithm unknown"),
                 refusal, "no hash is assumed for a token whose algorithm is not known");
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, UNCHECKABLE_RECORD);
     }

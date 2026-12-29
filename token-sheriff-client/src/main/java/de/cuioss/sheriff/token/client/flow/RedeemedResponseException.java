@@ -16,7 +16,6 @@
 package de.cuioss.sheriff.token.client.flow;
 
 import de.cuioss.sheriff.token.commons.error.TransportException;
-
 import org.jspecify.annotations.Nullable;
 
 import java.io.Serial;

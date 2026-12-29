@@ -111,7 +111,7 @@ class DpopNonceStoreTest {
 
     @Test
     @DisplayName("should stay consistent when many threads write and read")
-    void shouldStayConsistentUnderConcurrentUse() throws InterruptedException {
+    void shouldStayConsistentUnderConcurrentUse() throws Exception {
         var store = new DpopNonceStore();
         int threads = 8;
         int rounds = 2_000;

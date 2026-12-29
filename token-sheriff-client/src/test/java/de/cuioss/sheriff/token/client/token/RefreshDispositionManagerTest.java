@@ -50,7 +50,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.security.KeyPairGenerator;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -134,7 +133,7 @@ class RefreshDispositionManagerTest extends RefreshDispositionTestSupport {
     @MethodSource("refusedSuccessResponses")
     @DisplayName("REDEEMED by a response that was read and refused: the session is cleared and its refresh token revoked")
     void refusedSuccessResponseClearsAndRevokesItsRefreshToken(String description, boolean dpop,
-            String tokenTypeMember, boolean withAccessToken) throws NoSuchAlgorithmException {
+            String tokenTypeMember, boolean withAccessToken) throws Exception {
         TokenLifecycleManager manager = managerHolding(new ScriptedTokenStore());
         if (dpop) {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");

@@ -39,7 +39,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
-import java.security.NoSuchAlgorithmException;
 import java.security.interfaces.EdECPublicKey;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -207,7 +206,7 @@ class TokenSignatureValidatorAlgorithmTest {
     @ParameterizedTest
     @ValueSource(strings = {"Ed25519", "Ed448"})
     @DisplayName("Should return the curve of the verifying key for the alg EdDSA, which names two algorithms")
-    void shouldReturnCurveAsVerifiedAlgorithmForEdDsa(String curve) throws NoSuchAlgorithmException {
+    void shouldReturnCurveAsVerifiedAlgorithmForEdDsa(String curve) throws Exception {
         KeyPair keys = KeyPairGenerator.getInstance(curve).generateKeyPair();
         String jwks = "{\"keys\":[{\"kty\":\"OKP\",\"kid\":\"edwards\",\"crv\":\"%s\",\"x\":\"%s\",\"alg\":\"EdDSA\"}]}"
                 .formatted(curve, InMemoryKeyMaterialHandler.encodeEdECPublicKey((EdECPublicKey) keys.getPublic()));

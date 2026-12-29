@@ -35,9 +35,7 @@ import java.security.SignatureSpi;
 import java.security.spec.ECGenParameterSpec;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * The checks {@link DpopProofGenerator} makes on its proof key when it is built ({@code CLIENT-11}): an RSA key
