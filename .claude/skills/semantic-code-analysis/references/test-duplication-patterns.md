@@ -7,14 +7,14 @@ Not all test duplication is harmful — test readability sometimes benefits from
 ## Setup Duplication
 
 ### Identical @BeforeEach / Setup Methods
-Multiple test classes with the same setup logic: same mocks configured, same test data built, same services initialized. When the setup contract changes, all copies must be updated.
+Multiple test classes with the same setup logic: same test doubles configured, same test data built, same services initialized. When the setup contract changes, all copies must be updated.
 
 **What to check**: Compare setup methods across test classes in the same package. If 3+ classes share >80% identical setup, extraction into a shared fixture or JUnit extension is warranted.
 
-### Repeated Mock Configuration
-The same mock behavior (`when(...).thenReturn(...)`) configured identically across multiple test classes. Particularly costly when the mocked interface changes.
+### Repeated Test-Double Setup
+The same test-double behavior (a hand-written stub, a mock-server dispatcher) set up identically across multiple test classes. Particularly costly when the doubled interface changes.
 
-**What to check**: Search for identical mock setup sequences. If the same mock configuration appears in 3+ test classes, it should be a shared helper.
+**What to check**: Search for identical setup sequences. If the same setup appears in 3+ test classes, it should be a shared helper.
 
 ## Assertion Duplication
 

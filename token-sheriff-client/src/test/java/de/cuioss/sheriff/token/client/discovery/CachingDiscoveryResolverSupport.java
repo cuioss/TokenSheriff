@@ -71,10 +71,10 @@ final class CachingDiscoveryResolverSupport {
             }
             // cui-rewrite:disable InvalidExceptionUsageRecipe
             catch (RuntimeException | Error e) {
-                // A sanctioned test boundary (AGENTS.md): the caller thread funnels whatever the call
-                // throws into the test's own report, because the failure under test is not known in
-                // advance. An Error is reported only for the runner that asks for it; otherwise it
-                // propagates and fails the task as an unexpected failure.
+                // A sanctioned test boundary (doc/developer/openrewrite-markers.adoc): the caller thread
+                // funnels whatever the call throws into the test's own report, because the failure under
+                // test is not known in advance. An Error is reported only for the runner that asks for
+                // it; otherwise it propagates and fails the task as an unexpected failure.
                 if (e instanceof Error error && !catchErrors) {
                     throw error;
                 }

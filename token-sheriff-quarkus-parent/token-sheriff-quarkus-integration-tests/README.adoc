@@ -72,8 +72,47 @@ it without `clean` (`./mvnw verify -pl … -am -DskipITs=true`), so that neither
 deletion of `target/` happens.
 `-Dexec.skip=true` is not enough: it skips only the stop script, while `clean` still deletes this
 module's `target/`, which `docker-compose.yml` bind-mounts into the running containers as their log
-directories (`${LOG_TARGET_DIR:-./target}` and `${RETRY_PROBE_LOG_DIR:-./target/retry-probe}`). See
+directories (`${LOG_TARGET_DIR:-./target}` and `${RETRY_PROBE_LOG_DIR:-./target/retry-probe}`, the log
+`WellKnownRetryConfigSpecIT` reads). A stack another worktree started is left alone
+(xref:#_one_stack_per_machine[One Integration Stack per Machine]). See
 link:../../AGENTS.md[AGENTS.md] (Essential Build Commands), which owns the build commands.
+
+[#_one_stack_per_machine]
+=== One Integration Stack per Machine
+
+The Compose project takes its name from the module directory, `token-sheriff-quarkus-integration-tests`,
+and that name, the image tags (`token-sheriff-integration-tests:distroless` and `:jfr`) and the published
+host ports are the same in every checkout and git worktree. Two integration, JFR or benchmark runs on one
+machine therefore cannot run side by side.
+
+The scripts ask Docker which directory the running containers were started from: while the stack of
+another worktree runs, `start-integration-container.sh` refuses and names the owner, and
+`stop-integration-container.sh`, `clean` included, stops and removes nothing. The refusal comes after the
+native build, and the image tag is shared all the time: a build replaces the image another worktree has
+built and not started yet. So run one at a time still. Before a start with `./mvnw`, look for a Maven
+process of another checkout with `-Pintegration-tests`, `-Pjfr` or `-Pbenchmark` and for containers of the
+project (`docker ps`).
+
+The native build takes about 12 GB of memory: on a machine with 16 GB, a second Maven build of any kind at
+the same time has ended with one of the two killed by the kernel (`dmesg` names the process). A killed
+integration build leaves its nested native build running as a container; the session that started it
+removes it.
+
+[#_memory_limits]
+=== Memory Limits for the Native Build
+
+On a machine with 16 GB, set two limits in the environment of the integration-test command:
+
+[source,bash]
+----
+QUARKUS_NATIVE_NATIVE_IMAGE_XMX=4g MAVEN_OPTS=-Xmx1g \
+  ./mvnw clean verify -Pintegration-tests -pl token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests -am
+----
+
+`QUARKUS_NATIVE_NATIVE_IMAGE_XMX` bounds the heap of the native-image build, and `MAVEN_OPTS` that of
+Maven, which the integration module starts a second time inside the first. Without the limits the kernel
+has killed the native-image build (exit code 137) with no other build running. They are environment
+variables only: no project file holds them, and CI does not need them.
 
 == Image Variants
 
@@ -588,7 +627,8 @@ Before the containers start, the script therefore creates the files they write, 
 every user: `quarkus.log` in the log directory and in the retry probe's log directory, and for the `jfr`
 image `target/jfr-output/jwt-profile.jfr`. A directory of these files gets search permission for every
 user (`chmod a+x`), which a build under a umask of 077 does not give and without which the container user
-cannot reach the file. No directory gets write access for others; with the default log directory that is
+cannot reach the file. A start by hand under a umask of 022 does not show that, so a change to the script
+is tested under `umask 077` too. No directory gets write access for others; with the default log directory that is
 this module's `target/`, which holds the native executable too.
 
 * A JFR run that ends before the recording is written leaves `jwt-profile.jfr` empty, not missing.

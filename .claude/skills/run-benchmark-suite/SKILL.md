@@ -8,8 +8,6 @@ user-invocable: true
 
 Repeatable benchmark execution workflow for all 6 endpoints: health, JWT, mock-jwt, direct-validation, ablation-baseline, ablation-header-only.
 
-**When to activate**: When the user wants to run benchmarks, collect clean data, or update analysis docs.
-
 ## Parameters
 
 - `phase`: Which workflow to run. One of `sweep`, `connections`, `jfr`, `docs`, `all` (default: `all`)
@@ -18,6 +16,8 @@ Repeatable benchmark execution workflow for all 6 endpoints: health, JWT, mock-j
 ## Working Directory
 
 All benchmark commands run from `benchmarking/benchmark-integration-wrk/` relative to the project root.
+
+The integration stack is one per machine: see `AGENTS.md`, _One Integration Stack per Machine_, before the first run.
 
 ## Workflow 1: Full Ablation Sweep (`phase=sweep`)
 
@@ -87,11 +87,11 @@ All benchmark commands run from `benchmarking/benchmark-integration-wrk/` relati
      rm -f target/jfr-output/jwt-profile.jfr
    done
    ```
-5. JFR output is at `target/jfr-output/`. Analyze each recording with:
+4. JFR output is at `target/jfr-output/`. Analyze each recording with:
    ```bash
    for f in target/jfr-output/*.jfr; do jfr print --events ExecutionSample,ObjectAllocationSample,GarbageCollection "$f"; done
    ```
-6. Summarize hot methods, allocation sites, and GC activity.
+5. Summarize hot methods, allocation sites, and GC activity.
 
 ## Workflow 4: Update Docs (`phase=docs`)
 
