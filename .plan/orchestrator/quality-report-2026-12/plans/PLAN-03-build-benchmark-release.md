@@ -476,9 +476,10 @@ cite a changed file were read again. Where a note below differs from one above, 
 Read again at `ca321818` (2026-12-29), after #1098 (PLAN-11) landed. Only the claims that cite a changed file were read; all
 of them hold.
 
-- Pull request #1099 (open on 2026-12-29) rewrites `AGENTS.md`, `CLAUDE.md` and the skills under `.claude/`. When it has
-  merged, read deliverable 22 and every claim on those files again: the list of gate classes and the list of suppression
-  sites are shortened or moved to `doc/developer/openrewrite-markers.adoc`.
+- #1099 (`be7395f5`, 2026-12-29) rewrote `AGENTS.md`, `CLAUDE.md` and the skills under `.claude/`; every line number cited for
+  them has moved. Partly done, deliverables on `AGENTS.md`: it no longer names the five refresh-path classes, only that they
+  have a stricter gate, and the suppression sites are in `doc/developer/openrewrite-markers.adoc`. Left: the other gates, and
+  the rule with one example in place of the list, now in that document. Read the release and benchmark skills again first.
 - Memory limits: the build server does not pass the environment of the caller to a build, so the limits of `AGENTS.md`
   do not reach a routed integration-test build; it was killed twice each for PLAN-11 and PLAN-05 (exit 137). Start that
   one command with `--execution-mode in_process --no-parallel --timeout 1800` and the two limits in the environment, as a
@@ -785,6 +786,7 @@ of them hold.
 - OBSERVED: `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/transport/HttpJwksLoaderConfig.java`
 - OBSERVED: `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/jwks/http/package-info.java`
 - OBSERVED: `AGENTS.md`
+- OBSERVED: `doc/developer/openrewrite-markers.adoc` (deliverable 22: the suppression sites moved there with #1099)
 - OBSERVED: `doc/validation/requirements.adoc`
 - OBSERVED: `doc/developer/test-impl-mapping.adoc` [append]
 - OBSERVED: `doc/resources/diagrams/multi-issuer-resolution.svg`

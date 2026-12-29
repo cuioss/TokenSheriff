@@ -180,7 +180,7 @@ Rules of the epic, set by the operator on 2026-12-25:
   one exists when it starts — re-check at every `next`. Last read 2026-12-29: 0.13.0 is still the newest release.
 - The runbook (`land-spec`) and `AGENTS.md` say to give the memory limits of the native build in the environment of the
   call. They do not reach a routed build, so the kernel kills it. The staged specs carry the way that works; the runbook
-  itself is a file of the repository, is being rewritten in #1099, and has copies in other repositories.
+  itself (`land-spec/references/builds.md` since #1099) is a file of the repository and has copies in other repositories.
   [keep: open_item — the runbook still gives the command that fails]
 
 <!-- condensed: history.md -->
