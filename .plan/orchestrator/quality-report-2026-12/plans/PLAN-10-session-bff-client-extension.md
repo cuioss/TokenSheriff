@@ -200,15 +200,18 @@ The parts, in the order of the deliverables. In the text of a part, "this part" 
     same verdict in both.
     - Skills: pm-dev-java:java-core, pm-dev-java:java-null-safety, pm-dev-java:junit-core
     - Persona: implementer
-13. **A per-source bound equal to the total bound is refused.** BF-27, `code-review-session-bff.adoc` § BF-27.
+13. **One source holds at most half of the started logins.** BF-27, `code-review-session-bff.adoc` § BF-27.
     `PendingAuthorizationLimits` refuses `maxPerSource > maxTotal` only. With equal values one source address fills the store and
     every other login start gets `503`. The settings are `sheriff.bff.pending-login.max-per-source` and
-    `sheriff.bff.pending-login.max-total`. Refuse equal values, correct the Javadoc of the record, change the case in
-    `PendingAuthorizationLimitsTest` that accepts them today, and say "below `max-total`" in the BFF configuration document.
-    Note that `max-per-source` 10,000 with the default total of 10,000 is refused then.
-    Ask the operator: refuse equal values (recommended), or only log a warning at start?
-    Done-when: equal values are refused at construction and at start of the BFF extension with a message naming both settings;
-    they are accepted at `04ecda64`. The defaults still start.
+    `sheriff.bff.pending-login.max-total`. Rule (operator, 2026-12-29, the same as deliverable 27): `maxPerSource` is at most
+    `maxTotal / 2`. The record refuses a larger value. `BffConfigMapper` knows whether `max-per-source` was set: it passes an
+    explicit value on, so the start fails, and lowers the default of 256 to half of a smaller total (`max-total` 100 to 511) and
+    logs it. Correct the Javadoc of the record, change the case in `PendingAuthorizationLimitsTest` that accepts equal values
+    today and every other test above the half, and say "at most half of `max-total`" in the BFF configuration document and in the
+    integrator guide. `max-per-source` above 5,000 with the default total of 10,000 is refused then; say so in the pull request.
+    Done-when: a value of half the total is accepted and one above it is refused, at construction and at start of the BFF
+    extension, with a message naming both settings; at `04ecda64` equal values are accepted. With `max-total` 100 alone the
+    extension starts with 50 per source and logs it. The defaults still start.
     - Skills: pm-dev-java:java-core, pm-dev-java:java-quarkus, pm-documents:ref-asciidoc
     - Persona: implementer
 14. **A refused credential is not an outage.** BF-8 (`code-review-session-bff.adoc` § BF-8) and TS-4
@@ -335,12 +338,15 @@ The parts, in the order of the deliverables. In the text of a part, "this part" 
     - Persona: documenter
 27. **No configuration in which one subject fills the store.** SE-2 (`code-review-session-bff.adoc` § SE-2).
     `SessionConfiguration` accepts `maxSessions=10` with the default per-subject bound of 10, and one subject then holds the whole
-    store. Refuse an explicit per-subject bound that is not below the total; lower a defaulted one below the total and log it. In
-    `SessionStepUpLimits` count twice the per-subject bound (held stored and in flight). A total too small for any split (1 for
-    sessions, 1 or 2 for step-ups) stays accepted; say so. Extend the Javadoc tables, `T-SUBJECT-EXHAUSTION` and the bound
-    descriptions of the BFF configuration reference.
-    Done-when: at `04ecda64` both classes accept such a bound; after the change a negative test per class shows the refusal, and a
-    test shows the lowered default and that a second subject is still admitted.
+    store. Rule (operator, 2026-12-29, the same as deliverable 13): one subject holds at most half of the total. For sessions the
+    per-subject bound is at most `maxSessions / 2`. In `SessionStepUpLimits` a subject can hold twice its bound (stored and in
+    flight), so the bound is at most `maxTransactions / 4`. Refuse an explicit bound above that; lower a defaulted one to it and
+    log it (sessions: totals below 20, step-ups: totals below 16). A total too small to split (1 for sessions, 1 to 3 for
+    step-ups) stays accepted with a bound of 1; say so. Extend the Javadoc tables, `T-SUBJECT-EXHAUSTION` and the bound
+    descriptions of the BFF configuration reference, and change the tests that use a larger bound. Name the configurations that
+    no longer start in the pull request.
+    Done-when: at `04ecda64` both classes accept such a bound; after the change a test per class shows the largest accepted bound
+    and the refusal of the next one, and a test shows the lowered default and that a second subject is still admitted.
     - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:javadoc, pm-dev-java:junit-core
     - Persona: implementer
 28. **The Javadoc of the bindings states the rules they keep.** SE-9 and SE-10 (`code-review-session-bff.adoc`).
@@ -720,7 +726,7 @@ of them hold.
   `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/pending/InMemoryPendingAuthorizationStore.java` § `put`
   (verify-at-outline)
   - verdict: corroborated | checked_at: ca321818 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: InMemoryPendingAuthorizationStore.java:215-218: below the per-source bound a source takes a total slot each time, so at equal bounds it takes all
-- Verify-first clause (part D): see whether the fix of SE-2 landed first and already refuses equal values.
+- Verify-first clause (part D): see whether the fix of SE-2 landed first and already applies the rule of deliverable 13.
 - OBSERVED: the mapper handles `TransportException` with one status and one text — read at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/ClientExceptionMapper.java` § `toResponse` (lines 56, 59, 70)
   - verdict: corroborated | checked_at: ca321818 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ClientExceptionMapper.java:45 and 59-64 answer every TransportException with 502 and one constant text
 - OBSERVED: the leak test calls `problemJson()` only — read at `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/test/java/de/cuioss/sheriff/token/client/quarkus/ClientExceptionMapperTest.java` § test methods (lines 39, 55)

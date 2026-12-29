@@ -116,14 +116,12 @@ Nothing is open. The answers are in `epic.md` § Decisions (2026-12-29).
 |------|---------|---------------------|-------------|
 | A | TS-11 | Add a second integration-test profile (costs CI time) | record the gap in the BFF threat model |
 | C | BF-26 | Align the login rule, no new API | a shared claim reader (new public API) |
-| D | BF-27 | Refuse equal bounds; this also rejects `max-per-source` 10,000 with the default total of 10,000, and an existing test accepts equal values on purpose | only warn |
 | E | BF-8 | New statuses and problem types: 400 for a rejected credential, 500 for refused client authentication | only document |
 | E | DC-3 | Startup without an enabled issuer is not refused; the guide documents the current behaviour | refuse |
 | F | BF-1, BF-7 | New start refusals: non-boolean text, an unknown or half `sheriff.client` setting. Needs two new public helpers in the client extension (booleans, environment names) | warn only |
 | G | BF-4 | Refuse an `http` redirect URI; a wrong callback path only warns | warn for both |
 | H | SE-8 | The BFF revokes the access token; the refresh token only if it belongs to another provider session | revoke both |
 | H | SB-2 | The issuer comes from the stored ID token, no new API; a mismatch sends nothing and logs | a new public `SessionBinding` API |
-| I | SE-2 | Refuse an explicit per-user bound that equals the total, lower a defaulted one and log; totals too small to split stay accepted. Decide together with BF-27 (PLAN-10 (part D)), so both use one rule | lower and log in every case |
 | K | TS-7 | Remove the callback exemption for methods other than `GET` | keep it |
 | L | SC-4 | A live session plus a bearer token on BFF paths: refuse (moved from PLAN-02) | only document |
 | L | SC-5 | `Principal` in a BFF application follows `SecurityIdentity` (moved from PLAN-02) | name the bearer token |

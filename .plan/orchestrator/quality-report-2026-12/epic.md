@@ -56,8 +56,8 @@ Rules of the epic, set by the operator on 2026-12-25:
 - PLAN-10 is the only plan whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
   It is emitted on the operator's word only (Watches). Its part L (deliverables 36 to 38) finishes SC-4, SA-3 and CF-2
   there.
-- BF-27 and SE-2 have the same cause in two modules; both are in PLAN-10 (parts D and I), and the operator decides the
-  rule once (`open-decisions.md`).
+- BF-27 and SE-2 have the same cause in two modules; both are in PLAN-10 (parts D and I) under the one rule
+  the operator decided on 2026-12-29: at most half of the total for one caller.
 
 ## Decisions
 
@@ -162,6 +162,10 @@ Rules of the epic, set by the operator on 2026-12-25:
   the tests of API Sheriff take its version from there. PLAN-03 raises it when a fixed version exists (its default).
 - 2026-12-29 — `handle-open`, answer of the operator on BF-5: keep 401 for an anonymous request with another method, answer 405
   with `Allow` where a route is reached. PLAN-10 (deliverable 34 with its note) is written to that.
+- 2026-12-29 — `handle-open`, answer of the operator on BF-27 with SE-2: one rule for both stores, stricter than the default of
+  the spec. One caller may hold at most half of the total. An explicit bound above that is refused at start, a defaulted one is
+  lowered and logged, a total too small to split stays accepted. A step-up counts twice (stored and in flight), so its bound per
+  user is at most a quarter of the total. PLAN-10 deliverables 13 and 27 are rewritten to that.
 
 ## Open Defects
 
