@@ -84,6 +84,8 @@ class ProviderAnswerNestingTest {
                 Arguments.of("every kind of value, with whitespace and a two-byte character",
                         " {\"a\" : [ 1 , true , false , null , -1.5e+3 , \"\\u00e9\u00e9\" ] ,\n\"b\" : {} } ", false),
                 Arguments.of("every form of a number", "[0,-0,1e2,1E-2,0.5,-1.5e+3]", false),
+                Arguments.of("the first and the last character of each UTF-8 length",
+                        "[\"\u0080\u07FF\u0800\uD7FF\uE000\uFFFF\uD800\uDC00\uDBFF\uDFFF\"]", false),
                 Arguments.of("a number alone", "1", false));
     }
 
@@ -113,6 +115,12 @@ class ProviderAnswerNestingTest {
                         latin1("{\"access_token\":\"\u00F0a\",\",\"k,\":" + BRACKETS)),
                 Arguments.of("a quote after a closed string", bytes("{\"a\":\"b\"\"" + BRACKETS + "\"}")),
                 Arguments.of("a string that never ends", bytes("{\"a\":\"" + "[".repeat(50))),
+                Arguments.of("a character above U+10FFFF", latin1("[\"\u00F4\u0090\u0080\u0080\"]")),
+                Arguments.of("a lead byte above F4", latin1("[\"\u00F5\u0080\u0080\u0080\"]")),
+                Arguments.of("an overlong form of two bytes", latin1("[\"\u00C0\u0080\"]")),
+                Arguments.of("an overlong form of three bytes", latin1("[\"\u00E0\u0080\u0080\"]")),
+                Arguments.of("an overlong form of four bytes", latin1("[\"\u00F0\u0080\u0080\u0080\"]")),
+                Arguments.of("an encoded surrogate", latin1("[\"\u00ED\u00A0\u0080\"]")),
                 Arguments.of("a control character in a string", bytes("[\"\u0001\"]")),
                 Arguments.of("an escape JSON does not have", bytes("[\"\\x\"]")),
                 Arguments.of("a comma before the end", bytes("{\"a\":1,}")),

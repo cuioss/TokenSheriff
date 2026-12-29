@@ -24,8 +24,8 @@ package de.cuioss.sheriff.token.client.internal;
  * where it reads a quote, a colon or a byte of a broken UTF-8 sequence differently from the count, it
  * descends into brackets the count took for the content of a string. So a text that is not well-formed is
  * refused as a whole, and the depth is counted only over a grammar on which this scan and the parser
- * agree: tokens and their order, numbers, the end of a string, escapes, control characters and the shape
- * of a UTF-8 sequence.
+ * agree: tokens and their order, numbers, the end of a string, escapes, control characters and UTF-8
+ * as RFC 3629 defines it, with no overlong form, no surrogate and nothing above U+10FFFF.
  * <p>
  * The scan also counts the characters of every string, a member name and the value of a member nobody
  * reads included. The parser applies its string limit only when its buffer grows, in steps that double
@@ -178,21 +178,43 @@ final class JsonShapeScan {
     }
 
     private boolean continuationBytes(int lead) {
-        int count;
-        if ((lead & 0xE0) == 0xC0) {
-            count = 1;
-        } else if ((lead & 0xF0) == 0xE0) {
-            count = 2;
-        } else if ((lead & 0xF8) == 0xF0) {
-            count = 3;
-        } else {
+        int count = continuationCount(lead);
+        if (count == 0) {
             return false;
         }
-        boolean wellFormed = true;
-        for (int i = 0; i < count && wellFormed; i++) {
+        int second = take();
+        boolean wellFormed = second >= lowestSecondByte(lead) && second <= highestSecondByte(lead);
+        for (int i = 1; i < count && wellFormed; i++) {
             wellFormed = (take() & 0xC0) == 0x80;
         }
         return wellFormed;
+    }
+
+    /** @return the bytes that follow a lead byte of UTF-8 (RFC 3629), or 0 for a byte that leads nothing */
+    private static int continuationCount(int lead) {
+        if (lead >= 0xC2 && lead <= 0xDF) {
+            return 1;
+        }
+        if (lead >= 0xE0 && lead <= 0xEF) {
+            return 2;
+        }
+        return lead >= 0xF0 && lead <= 0xF4 ? 3 : 0;
+    }
+
+    /** Above the plain lower end after {@code E0} and {@code F0}, which else lead an overlong form. */
+    private static int lowestSecondByte(int lead) {
+        if (lead == 0xE0) {
+            return 0xA0;
+        }
+        return lead == 0xF0 ? 0x90 : 0x80;
+    }
+
+    /** Below the plain upper end after {@code ED} (a surrogate) and {@code F4} (above U+10FFFF). */
+    private static int highestSecondByte(int lead) {
+        if (lead == 0xED) {
+            return 0x9F;
+        }
+        return lead == 0xF4 ? 0x8F : 0xBF;
     }
 
     private boolean scalar(int first) {
