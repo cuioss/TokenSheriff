@@ -23,6 +23,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -121,6 +123,20 @@ class ConfigurationGuardEnvironmentSourceTest {
                     () -> ConfigurationGuard.check(config));
 
             assertTrue(refusal.getMessage().contains("sheriff.token.retry.max.atempts"), refusal.getMessage());
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"_DEV_SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS", "_X_Y_SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS",
+                "_SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS"})
+        @DisplayName("Should refuse the dotted spelling of a dashed key when only a variable of no active profile has it")
+        void shouldRefuseDottedSpellingBesideVariableOfInactiveProfile(String variable) {
+            Config config = new SmallRyeConfigBuilder().withSources(new EnvConfigSource(Map.of(variable, "7"), 300))
+                    .withDefaultValue("sheriff.token.retry.max.attempts", "9").withProfile("prod").build();
+
+            IllegalStateException refusal = assertThrows(IllegalStateException.class,
+                    () -> ConfigurationGuard.check(config));
+
+            assertTrue(refusal.getMessage().contains("sheriff.token.retry.max.attempts"), refusal.getMessage());
         }
 
         @Test

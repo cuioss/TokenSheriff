@@ -116,6 +116,7 @@ import java.lang.annotation.Target;
  * <p>
  * The override of a generic method is the one method that runs: a bean that extends {@code Crud<User>} and
  * declares {@code create(User)} runs no second method {@code create(T)}, and the build does not ask for one.
+ * Two overloads that only a type argument gives the same parameter types stay two methods.
  * A method of {@code Object}, such as {@code toString()}, counts as a method of the bean when it or a
  * declaration of it in a superclass or an interface carries an annotation, as a resource method does.
  * <p>
@@ -125,8 +126,9 @@ import java.lang.annotation.Target;
  * superclass and interface of it whose class file it can read; a method the bean overrides is read only when
  * a method of the bean or of a supertype calls it as {@code super}. It does not see an instance that
  * is created elsewhere and handed on, as in a constructor, in a field initializer or by a class that is no bean,
- * it does not see the methods of a supertype whose class file it cannot read, as that of a generated class,
- * and it does not see what a {@code @Vetoed} class is used for.
+ * nor one that is returned inside another object or created through a constructor reference
+ * ({@code SubResource::new}). It does not see the methods of a class whose class file it cannot read, as that
+ * of a generated class, and it does not see what a {@code @Vetoed} class is used for.
  *
  * <h2>Accessing Validated Token:</h2>
  * The method reads the token of the caller from an injected {@code JsonWebToken} or {@code Principal}, or from a

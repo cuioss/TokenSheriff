@@ -63,12 +63,14 @@ class EnvFileStartupTest {
     Config config;
 
     @Test
-    @DisplayName("Should start and read both values from the .env file")
+    @DisplayName("Should start and read the values from the .env file, the one of the active profile included")
     void shouldStartWithKeysOfEnvFile() {
         assertAll(
                 () -> assertEquals("7", config.getValue(JwtPropertyKeys.RETRY.MAX_ATTEMPTS, String.class)),
                 () -> assertEquals(ISSUER_IDENTIFIER, config.getValue(
-                        JwtPropertyKeys.ISSUERS.ISSUER_IDENTIFIER.formatted("envfile"), String.class)));
+                        JwtPropertyKeys.ISSUERS.ISSUER_IDENTIFIER.formatted("envfile"), String.class)),
+                () -> assertEquals("250", config.getValue(JwtPropertyKeys.RETRY.INITIAL_DELAY_MS, String.class),
+                        "the variable of the active profile test"));
     }
 
     /** Gives the configuration the source of a {@code .env} file that lies in a temporary directory. */
@@ -80,10 +82,12 @@ class EnvFileStartupTest {
                 Path directory = Files.createTempDirectory("token-sheriff-env-file");
                 Path file = Files.write(directory.resolve(".env"), List.of(
                         "SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS=7",
-                        "SHERIFF_TOKEN_ISSUERS_ENVFILE_ISSUER_IDENTIFIER=https://env-file.example.org",
-                        "SHERIFF_TOKEN_ISSUERS_ENVFILE_ENABLED=false"));
-                file.toFile().deleteOnExit();
+                        "SHERIFF_TOKEN_ISSUERS_ENVFILE_ISSUER_IDENTIFIER=" + ISSUER_IDENTIFIER,
+                        "SHERIFF_TOKEN_ISSUERS_ENVFILE_ENABLED=false",
+                        "_TEST_SHERIFF_TOKEN_RETRY_INITIAL_DELAY_MS=250"));
+                // Deleted in reverse order: the file first, then the directory
                 directory.toFile().deleteOnExit();
+                file.toFile().deleteOnExit();
                 return DotEnvConfigSourceProvider.dotEnvSources(file.toUri().toString(), forClassLoader);
             } catch (IOException e) {
                 throw new UncheckedIOException("Cannot write the .env file of the test", e);

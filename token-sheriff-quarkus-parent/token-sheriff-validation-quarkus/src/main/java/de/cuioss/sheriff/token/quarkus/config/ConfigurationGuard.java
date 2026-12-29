@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.quarkus.config;
 
 import io.smallrye.config.EnvConfigSource;
+import io.smallrye.config.SmallRyeConfig;
 import lombok.experimental.UtilityClass;
 import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.spi.ConfigSource;
@@ -49,7 +50,8 @@ import java.util.*;
  * variables are those of the process and those of every configuration source that spells its names like
  * the environment ({@link EnvConfigSource}): SmallRye reads a {@code .env} file with such a source. A
  * variable of a profile ({@code _PROD_SHERIFF_TOKEN_RETRY_MAX_ATTEMPTS}) is listed without the profile
- * while that profile is active, and is accepted in the same way. A variable below {@code SHERIFF_TOKEN_}
+ * while that profile is active, and is accepted in the same way; a variable of a profile that is not active
+ * vouches for no name. A variable below {@code SHERIFF_TOKEN_}
  * that names no key is refused like any other unknown key, wherever it is set.
  * </p>
  * <p>
@@ -168,7 +170,24 @@ public final class ConfigurationGuard {
                 variables.addAll(source.getPropertyNames());
             }
         }
-        check(config, variables);
+        List<String> profiles = config instanceof SmallRyeConfig smallRye ? smallRye.getProfiles() : List.of();
+        check(config, withoutActiveProfile(variables, profiles));
+    }
+
+    /**
+     * Adds, for each variable of an active profile ({@code _PROD_SHERIFF_TOKEN_...}), its spelling without
+     * the profile: the configuration lists it that way while the profile is active. A variable of another
+     * profile, or with any other text before the namespace, adds nothing: it sets no key of the extension.
+     */
+    private static Set<String> withoutActiveProfile(Set<String> variables, List<String> profiles) {
+        Set<String> spellings = new TreeSet<>(variables);
+        for (String profile : profiles) {
+            String prefix = "." + canonical(profile) + ".";
+            variables.stream().map(ConfigurationGuard::canonical)
+                    .filter(spelling -> spelling.startsWith(prefix + NAMESPACE))
+                    .forEach(spelling -> spellings.add(spelling.substring(prefix.length())));
+        }
+        return spellings;
     }
 
     /**
@@ -181,13 +200,7 @@ public final class ConfigurationGuard {
     static void check(Config config, Set<String> environmentVariables) {
         Set<String> environmentSpellings = new TreeSet<>();
         for (String variable : environmentVariables) {
-            String spelling = canonical(variable);
-            environmentSpellings.add(spelling);
-            // A variable of a profile, _PROD_SHERIFF_TOKEN_..., is listed without the profile while it is active
-            int profiled = spelling.startsWith(".") ? spelling.indexOf("." + NAMESPACE) : -1;
-            if (profiled >= 0) {
-                environmentSpellings.add(spelling.substring(profiled + 1));
-            }
+            environmentSpellings.add(canonical(variable));
         }
         Set<String> quoted = new TreeSet<>();
         Set<String> unknown = new TreeSet<>();

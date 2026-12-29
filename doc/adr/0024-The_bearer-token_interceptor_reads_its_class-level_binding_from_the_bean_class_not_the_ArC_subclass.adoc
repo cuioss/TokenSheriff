@@ -139,16 +139,19 @@ Two limits remain and are documented in the Javadoc of `BearerAuth`:
   one that its own constructor hands on while the creating method drops it.
   Since the follow-up to the quality report (PLAN-11) the build also reads the class files of the superclasses
   and interfaces of a bean class (`BeanClassFiles`): a locator the bean inherits, from a superclass or as a default
-  method, creates the same instance. A method the bean overrides is read only when it is called as `super`. A
-  supertype whose class file cannot be read, as that of a generated class, is not read.
+  method, creates the same instance. A method the bean overrides is read only when it is called as `super`. The
+  methods of a class whose class file cannot be read, as that of a generated class, are not read; its supertypes
+  are taken from the index and read all the same.
 * A class that is `@Vetoed`, by itself or by its package, is not refused for being no bean: its author took it
   from the container on purpose. A bean method that creates and returns an instance of it is still refused.
 
 The same follow-up changed how the rule finds the method of a bean that runs (`BeanMethodSignatures`). It compared
 the erased declared parameter types, so `create(T)` of `Crud<T>` and `create(User)` of a bean that extends
-`Crud<User>` were two methods, and the build refused a valid application for the first. The rule now replaces the
-type variables of a supertype with the type arguments of the bean before it compares. ArC reaches the same result
-through the bridge method the compiler adds: it intercepts the override and leaves out the generic declaration. A
-booted application confirmed it (`BearerAuthGenericSupertypeBootTest`).
+`Crud<User>` were two methods, and the build refused a valid application for the first. The rule now joins the two
+where the compiler did: a method that a bridge method of a subtype stands for gets the signature it has with the
+type arguments of the bean, which is the signature of its override. ArC decides by the same bridge method: it
+intercepts the override and leaves out the generic declaration. A booted application confirmed it
+(`BearerAuthGenericSupertypeBootTest`). Without a bridge method nothing is joined, so two overloads that only a
+type argument gives the same parameter types are both checked (`BearerAuthEnforcementOverrideTest`).
 
 The requirement is xref:../validation/requirements.adoc#VALIDATION-11.3[VALIDATION-11.3].

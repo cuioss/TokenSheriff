@@ -641,8 +641,8 @@ no `Principal` an application producer supplies; `BFF-12`),
 but an inherited default method; `BFF-12`),
 `BearerAuthEnforcedPlacementBootTest`, `BearerAuthUnenforcedPlacementRefusalBootTest` and
 `BearerAuthRequirementMembersTest` (where `@BearerAuth` is enforced and where the build fails,
-`VALIDATION-11.3`), `BearerAuthGenericSupertypeBootTest`, `BearerAuthGenericSupertypeRefusalBootTest` and
-`BearerAuthEnforcementTest` (generic supertypes, inherited locators, a hidden default method and an annotated
+`VALIDATION-11.3`), `BearerAuthGenericSupertypeBootTest`, `BearerAuthGenericSupertypeRefusalBootTest`,
+`BearerAuthEnforcementTest` and `BearerAuthEnforcementOverrideTest` (generic supertypes, inherited locators, a hidden default method and an annotated
 method of `Object`, `VALIDATION-11.3`), `UnknownPropertyStartupTest`, `QuotedIssuerNameStartupTest`,
 `MistypedBooleanStartupTest` and `InvalidPublicOriginStartupTest` (a configuration that stops the start,
 `VALIDATION-11.4`, `VALIDATION-11.5`), `EnvFileStartupTest` (a start with keys that only a `.env` file gives,

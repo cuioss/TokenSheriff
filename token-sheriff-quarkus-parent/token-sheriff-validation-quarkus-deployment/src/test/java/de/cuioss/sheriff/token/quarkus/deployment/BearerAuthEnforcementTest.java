@@ -18,15 +18,11 @@ package de.cuioss.sheriff.token.quarkus.deployment;
 import de.cuioss.sheriff.token.quarkus.annotation.BearerAuth;
 import jakarta.ws.rs.GET;
 import org.jboss.jandex.DotName;
-import org.jboss.jandex.Index;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,34 +37,11 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("BearerAuthEnforcement: the method a bean runs, from an index and the intercepted methods")
 class BearerAuthEnforcementTest {
 
-    private static final Function<DotName, byte[]> CLASS_FILES = BearerAuthEnforcementTest::classFile;
+    private static final Function<DotName, byte[]> CLASS_FILES = BearerAuthRefusals::classFile;
 
-    private static byte[] classFile(DotName name) {
-        String resource = name.toString().replace('.', '/') + ".class";
-        try (InputStream stream = BearerAuthEnforcementTest.class.getClassLoader().getResourceAsStream(resource)) {
-            return stream == null ? new byte[0] : stream.readAllBytes();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    private static DotName name(Class<?> type) {
-        return DotName.createSimple(type.getName());
-    }
-
-    /** The refusals for the given classes, each of the beans with the signatures the container intercepts. */
     private static List<String> refusals(Map<Class<?>, Set<String>> beans, Function<DotName, byte[]> classFiles,
             Class<?>... others) throws IOException {
-        Class<?>[] indexed = new Class<?>[beans.size() + others.length];
-        int position = 0;
-        Map<DotName, Set<String>> intercepted = new HashMap<>();
-        for (Map.Entry<Class<?>, Set<String>> bean : beans.entrySet()) {
-            indexed[position++] = bean.getKey();
-            intercepted.put(name(bean.getKey()), bean.getValue());
-        }
-        System.arraycopy(others, 0, indexed, position, others.length);
-        return BearerAuthEnforcement.findUnenforced(Index.of(indexed), intercepted, intercepted.keySet(),
-                classFiles);
+        return BearerAuthRefusals.of(beans, classFiles, others);
     }
 
     @Nested
@@ -266,10 +239,23 @@ class BearerAuthEnforcementTest {
         }
 
         @Test
+        @DisplayName("Should read the superclass of a bean whose own class file cannot be read")
+        void shouldReadSuperclassOfBeanWithoutClassFile() throws IOException {
+            Function<DotName, byte[]> withoutBean = type -> type
+                    .equals(BearerAuthRefusals.name(InheritingLocator.class)) ? new byte[0]
+                            : BearerAuthRefusals.classFile(type);
+
+            List<String> refusals = refusals(beans(InheritingLocator.class), withoutBean, LocatorBase.class);
+
+            assertEquals(1, refusals.size(), refusals::toString);
+        }
+
+        @Test
         @DisplayName("Should see nothing in a supertype whose class file cannot be read: the limit of the scan")
         void shouldNotSeeSupertypeWithoutClassFile() throws IOException {
-            Function<DotName, byte[]> withoutBase = type -> type.equals(name(LocatorBase.class)) ? new byte[0]
-                    : classFile(type);
+            Function<DotName, byte[]> withoutBase = type -> type.equals(BearerAuthRefusals.name(LocatorBase.class))
+                    ? new byte[0]
+                    : BearerAuthRefusals.classFile(type);
 
             assertEquals(List.of(), refusals(beans(InheritingLocator.class), withoutBase, LocatorBase.class));
         }
@@ -381,6 +367,7 @@ class BearerAuthEnforcementTest {
     public abstract static class Shadowing<T> {
 
         /** Its {@code T} is the one of the method, whatever the class is given. */
+        @SuppressWarnings("java:S4977") // the hidden type variable is the case under test
         public <T> String pick(T value) {
             return "generic " + value;
         }

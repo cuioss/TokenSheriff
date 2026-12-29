@@ -22,26 +22,37 @@ import org.jboss.jandex.MethodInfo;
 import org.jboss.jandex.Type;
 import org.jboss.jandex.TypeVariable;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Gives a method the signature it has in a bean: its name and its parameter types, with the type arguments
- * of the bean in place of the type variables of the supertype that declares it, and erased after that.
+ * Gives a method the signature it has in a bean, so that two methods of one signature are one method that
+ * runs: the one nearer to the bean overrides the other.
  * <p>
- * Two methods of one signature in a bean are one method that runs: the one nearer to the bean overrides the
- * other. For {@code UserResource extends Crud<User>} the method {@code create(T)} of {@code Crud} and the
- * method {@code create(User)} of the bean are both {@code create(User)}. The compiler gives the bean a
- * bridge method {@code create(Object)} that calls the override, and ArC intercepts the override and leaves
- * out the generic declaration. The erased declared types alone would tell the two apart and take the generic
- * declaration for a second method, one that runs without an interceptor.
+ * The signature of a method is its name with its erased declared parameter types. That tells an override
+ * from the generic method it overrides: for {@code UserResource extends Crud<User>} the method
+ * {@code create(T)} of {@code Crud} is {@code create(Object)}, and the method {@code create(User)} of the
+ * bean is another one. The two are joined where the compiler joined them: it gives the bean a bridge method
+ * {@code create(Object)} that calls the override, and ArC intercepts the override and leaves out the
+ * generic declaration for that bridge. A method that a bridge method of a subtype stands for therefore gets
+ * the signature it has with the type arguments of the bean in place of the type variables of its class,
+ * {@code create(User)}, which is the signature of the override.
  * <p>
- * A supertype that is used raw gives no arguments: its methods, and those of its own supertypes, keep
- * their erased declared types, as the compiler has them. A type variable a method declares itself is no
- * variable of its class and is erased too.
+ * Without a bridge method nothing is joined. Two overloads that only get the same parameter types through a
+ * type argument, as {@code put(T)} and {@code put(List<Integer>)} in a bean that extends
+ * {@code Store<List<String>>}, are two methods that both run, and each keeps its own signature.
+ * <p>
+ * A supertype that is used raw gives no arguments, and neither does one that is in no index: a method of it
+ * that a bridge method stands for keeps its erased declared types, is taken for a method of its own, and is
+ * refused where the container does not intercept it. A type variable a method declares itself is no variable
+ * of its class; it is erased to its bound, with the type arguments in place of the variables the bound names.
  * <p>
  * The class is public for the reason {@link BearerAuthEnforcement} is.
  *
@@ -51,12 +62,19 @@ public final class BeanMethodSignatures {
 
     private final IndexView index;
 
-    /** For each bean class and each of its supertypes: the erased type each type variable stands for. */
-    private final Map<DotName, Map<DotName, Map<String, String>>> argumentsByBean = new HashMap<>();
+    private final Map<DotName, BeanTypes> typesByBean = new HashMap<>();
 
     /**
-     * @param index the index the supertypes of a bean are read from; a supertype that is in no index gives
-     *              no arguments
+     * What the supertypes of one bean class give.
+     *
+     * @param arguments for each supertype: the erased type each of its type variables stands for in the bean
+     * @param bridges   for each signature a bridge method has: the types that declare such a bridge method
+     */
+    private record BeanTypes(Map<DotName, Map<String, String>> arguments, Map<String, Set<DotName>> bridges) {
+    }
+
+    /**
+     * @param index the index the supertypes of a bean are read from
      */
     public BeanMethodSignatures(IndexView index) {
         this.index = index;
@@ -65,18 +83,23 @@ public final class BeanMethodSignatures {
     /**
      * @param beanClass the class of the bean
      * @param method    a method the bean class or one of its supertypes declares
-     * @return the name and the parameter types the method has in the bean
+     * @return the signature of the method in the bean: the one of the override, for a method a bridge method
+     *         of a subtype stands for, and else its name and its erased declared parameter types
      */
     public String of(ClassInfo beanClass, MethodInfo method) {
-        Map<String, String> arguments = argumentsByBean
-                .computeIfAbsent(beanClass.name(), _ -> typeArguments(beanClass))
-                .getOrDefault(method.declaringClass().name(), Map.of());
-        return render(method, withoutVariablesOf(method, arguments));
+        String declared = declared(method);
+        BeanTypes types = typesByBean.computeIfAbsent(beanClass.name(), _ -> read(beanClass));
+        DotName declaring = method.declaringClass().name();
+        boolean bridged = !method.isSynthetic() && types.bridges().getOrDefault(declared, Set.of()).stream()
+                .anyMatch(bridging -> !bridging.equals(declaring) && isSubtype(bridging, declaring));
+        return bridged
+                ? render(method, withoutVariablesOf(method, types.arguments().getOrDefault(declaring, Map.of())))
+                : declared;
     }
 
     /**
      * @param method a method
-     * @return its name and its erased declared parameter types: the signature it has where no bean is known
+     * @return its name and its erased declared parameter types
      */
     public static String declared(MethodInfo method) {
         return render(method, Map.of());
@@ -96,17 +119,18 @@ public final class BeanMethodSignatures {
         return visible;
     }
 
-    private Map<DotName, Map<String, String>> typeArguments(ClassInfo beanClass) {
-        Map<DotName, Map<String, String>> collected = new HashMap<>();
-        collect(beanClass, Map.of(), false, collected);
-        return collected;
+    private BeanTypes read(ClassInfo beanClass) {
+        BeanTypes types = new BeanTypes(new HashMap<>(), new HashMap<>());
+        collect(beanClass, Map.of(), false, types);
+        return types;
     }
 
-    private void collect(ClassInfo current, Map<String, String> arguments, boolean raw,
-            Map<DotName, Map<String, String>> collected) {
-        if (collected.putIfAbsent(current.name(), arguments) != null) {
+    private void collect(ClassInfo current, Map<String, String> arguments, boolean raw, BeanTypes types) {
+        if (types.arguments().putIfAbsent(current.name(), arguments) != null) {
             return;
         }
+        current.methods().stream().filter(MethodInfo::isBridge).forEach(bridge -> types.bridges()
+                .computeIfAbsent(declared(bridge), _ -> new HashSet<>()).add(current.name()));
         List<Type> supertypes = new ArrayList<>(current.interfaceTypes());
         if (current.superClassType() != null) {
             supertypes.add(current.superClassType());
@@ -117,7 +141,7 @@ public final class BeanMethodSignatures {
                 // The supertypes of a raw type are raw as well
                 boolean rawUse = raw || supertype.kind() != Type.Kind.PARAMETERIZED_TYPE
                         && !declaring.typeParameters().isEmpty();
-                collect(declaring, rawUse ? Map.of() : bind(declaring, supertype, arguments), rawUse, collected);
+                collect(declaring, rawUse ? Map.of() : bind(declaring, supertype, arguments), rawUse, types);
             }
         }
     }
@@ -137,17 +161,44 @@ public final class BeanMethodSignatures {
 
     /** The erasure of a type, after each type variable the arguments know was replaced. */
     private static String erased(Type type, Map<String, String> arguments) {
-        if (type.kind() == Type.Kind.ARRAY) {
-            return erased(type.asArrayType().constituent(), arguments)
+        return switch (type.kind()) {
+            case ARRAY -> erased(type.asArrayType().constituent(), arguments)
                     + "[]".repeat(type.asArrayType().dimensions());
-        }
-        String variable = switch (type.kind()) {
-            case TYPE_VARIABLE -> type.asTypeVariable().identifier();
-            case UNRESOLVED_TYPE_VARIABLE -> type.asUnresolvedTypeVariable().identifier();
-            case TYPE_VARIABLE_REFERENCE -> type.asTypeVariableReference().identifier();
-            default -> null;
+            case TYPE_VARIABLE -> erasedVariable(type.asTypeVariable(), arguments);
+            case UNRESOLVED_TYPE_VARIABLE -> arguments.getOrDefault(type.asUnresolvedTypeVariable().identifier(),
+                    type.name().toString());
+            case TYPE_VARIABLE_REFERENCE -> arguments.getOrDefault(type.asTypeVariableReference().identifier(),
+                    type.name().toString());
+            default -> type.name().toString();
         };
-        String argument = variable == null ? null : arguments.get(variable);
-        return argument == null ? type.name().toString() : argument;
+    }
+
+    /** The argument of a type variable, else the erasure of its first bound: {@code S extends T} follows {@code T}. */
+    private static String erasedVariable(TypeVariable variable, Map<String, String> arguments) {
+        String argument = arguments.get(variable.identifier());
+        if (argument != null) {
+            return argument;
+        }
+        return variable.bounds().isEmpty() ? variable.name().toString()
+                : erased(variable.bounds().getFirst(), arguments);
+    }
+
+    private boolean isSubtype(DotName type, DotName supertype) {
+        Deque<DotName> pending = new ArrayDeque<>(List.of(type));
+        Set<DotName> visited = new HashSet<>();
+        while (!pending.isEmpty()) {
+            DotName current = pending.poll();
+            if (current.equals(supertype)) {
+                return true;
+            }
+            ClassInfo info = visited.add(current) ? index.getClassByName(current) : null;
+            if (info != null) {
+                pending.addAll(info.interfaceNames());
+                if (info.superName() != null) {
+                    pending.add(info.superName());
+                }
+            }
+        }
+        return false;
     }
 }

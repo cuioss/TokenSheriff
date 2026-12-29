@@ -15,7 +15,9 @@
  */
 package de.cuioss.sheriff.token.quarkus.deployment;
 
+import org.jboss.jandex.ClassInfo;
 import org.jboss.jandex.DotName;
+import org.jboss.jandex.IndexView;
 
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
@@ -50,8 +52,13 @@ import java.util.function.Function;
  * {@code super.sub()} does: the override then runs it after all. Whose {@code super} the call names is not
  * followed, so that a call too many is listed and none too few.
  * <p>
- * A supertype whose class file cannot be read, as that of a class another extension generates, ends the
- * search on that branch: its methods and those of its own supertypes are not listed.
+ * The methods of a class whose class file cannot be read, as that of a class another extension generates, are
+ * not listed. Its supertypes are taken from the index and read all the same; only where the class is in no
+ * index either does the search end on that branch.
+ * <p>
+ * A private and a static method of a supertype are listed although no instance dispatches to them: the other
+ * methods of that type can call them. A static method of an interface is listed for every bean that
+ * implements the interface, which errs on the side of a refusal.
  * <p>
  * The class is public for the reason {@link BearerAuthEnforcement} is.
  *
@@ -65,7 +72,26 @@ public final class BeanClassFiles {
 
     private final Function<DotName, byte[]> classBytes;
 
+    private final IndexView index;
+
     private final Map<DotName, Optional<ClassModel>> parsed = new HashMap<>();
+
+    /**
+     * A type of the hierarchy of a bean.
+     *
+     * @param model      its class file, empty where it cannot be read
+     * @param supertypes its superclass and its interfaces, from the class file or else from the index
+     */
+    private record Node(Optional<ClassModel> model, List<DotName> supertypes) {
+
+        List<MethodModel> methods() {
+            return model.map(ClassModel::methods).orElse(List.of());
+        }
+
+        boolean isInterface() {
+            return model.isPresent() && model.get().flags().has(AccessFlag.INTERFACE);
+        }
+    }
 
     /**
      * A method a bean can run.
@@ -78,22 +104,23 @@ public final class BeanClassFiles {
 
     /**
      * @param classBytes gives the class file of a class, empty where there is none to read
+     * @param index      gives the supertypes of a class whose class file cannot be read
      */
-    public BeanClassFiles(Function<DotName, byte[]> classBytes) {
+    public BeanClassFiles(Function<DotName, byte[]> classBytes, IndexView index) {
         this.classBytes = classBytes;
+        this.index = index;
     }
 
     /**
      * @param beanClass the class of a bean
-     * @return the methods whose code the bean can run, those of the bean class first; empty when the class
-     *         file of the bean class cannot be read
+     * @return the methods whose code the bean can run, those of the bean class first
      */
     public List<RunMethod> methodsRunBy(DotName beanClass) {
-        Map<DotName, ClassModel> hierarchy = hierarchy(beanClass);
+        Map<DotName, Node> hierarchy = hierarchy(beanClass);
         Set<String> calledAsSuper = calledAsSuper(hierarchy);
         List<RunMethod> run = new ArrayList<>();
-        hierarchy.forEach((type, model) -> {
-            for (MethodModel method : model.methods()) {
+        hierarchy.forEach((type, node) -> {
+            for (MethodModel method : node.methods()) {
                 if (type.equals(beanClass) || calledAsSuper.contains(key(method))
                         || !isOverridden(type, method, hierarchy)) {
                     run.add(new RunMethod(type, method));
@@ -103,29 +130,41 @@ public final class BeanClassFiles {
         return run;
     }
 
-    /** The bean class and its supertypes whose class file can be read, the nearest first. */
-    private Map<DotName, ClassModel> hierarchy(DotName beanClass) {
-        Map<DotName, ClassModel> hierarchy = new LinkedHashMap<>();
+    /** The bean class and its supertypes that a class file or the index knows, the nearest first. */
+    private Map<DotName, Node> hierarchy(DotName beanClass) {
+        Map<DotName, Node> hierarchy = new LinkedHashMap<>();
         Deque<DotName> pending = new ArrayDeque<>(List.of(beanClass));
         while (!pending.isEmpty()) {
             DotName current = pending.poll();
-            Optional<ClassModel> model = hierarchy.containsKey(current) ? Optional.empty() : model(current);
-            if (model.isPresent()) {
-                hierarchy.put(current, model.get());
-                pending.addAll(supertypes(model.get()));
+            Optional<Node> node = hierarchy.containsKey(current) ? Optional.empty() : node(current);
+            if (node.isPresent()) {
+                hierarchy.put(current, node.get());
+                pending.addAll(node.get().supertypes());
             }
         }
         return hierarchy;
     }
 
-    private Optional<ClassModel> model(DotName name) {
+    private Optional<Node> node(DotName name) {
         if (OBJECT.equals(name)) {
             return Optional.empty();
         }
-        return parsed.computeIfAbsent(name, type -> {
+        Optional<ClassModel> model = parsed.computeIfAbsent(name, type -> {
             byte[] bytes = classBytes.apply(type);
             return bytes.length == 0 ? Optional.empty() : Optional.of(ClassFile.of().parse(bytes));
         });
+        if (model.isPresent()) {
+            return Optional.of(new Node(model, supertypes(model.get())));
+        }
+        ClassInfo indexed = index.getClassByName(name);
+        if (indexed == null) {
+            return Optional.empty();
+        }
+        List<DotName> supertypes = new ArrayList<>(indexed.interfaceNames());
+        if (indexed.superName() != null) {
+            supertypes.add(indexed.superName());
+        }
+        return Optional.of(new Node(model, supertypes));
     }
 
     private static List<DotName> supertypes(ClassModel model) {
@@ -144,10 +183,10 @@ public final class BeanClassFiles {
     }
 
     /** The name and descriptor of every method that some method of the hierarchy calls as {@code super}. */
-    private static Set<String> calledAsSuper(Map<DotName, ClassModel> hierarchy) {
+    private static Set<String> calledAsSuper(Map<DotName, Node> hierarchy) {
         Set<String> called = new HashSet<>();
-        for (ClassModel model : hierarchy.values()) {
-            for (MethodModel method : model.methods()) {
+        for (Node node : hierarchy.values()) {
+            for (MethodModel method : node.methods()) {
                 method.code().ifPresent(code -> code.forEach(element -> {
                     if (element instanceof InvokeInstruction invoke && invoke.opcode() == Opcode.INVOKESPECIAL
                             && !invoke.name().equalsString(CONSTRUCTOR)) {
@@ -159,17 +198,18 @@ public final class BeanClassFiles {
         return called;
     }
 
-    private static boolean isOverridden(DotName type, MethodModel method, Map<DotName, ClassModel> hierarchy) {
+    private static boolean isOverridden(DotName type, MethodModel method, Map<DotName, Node> hierarchy) {
         if (!isVirtual(method)) {
             return false;
         }
-        boolean declaredByInterface = hierarchy.get(type).flags().has(AccessFlag.INTERFACE);
+        boolean declaredByInterface = hierarchy.get(type).isInterface();
         boolean packageVisible = !method.flags().has(AccessFlag.PUBLIC) && !method.flags().has(AccessFlag.PROTECTED);
         String wanted = key(method);
-        for (Map.Entry<DotName, ClassModel> other : hierarchy.entrySet()) {
+        for (Map.Entry<DotName, Node> other : hierarchy.entrySet()) {
             DotName candidate = other.getKey();
             boolean nearer = isSubtype(candidate, type, hierarchy)
-                    || declaredByInterface && !other.getValue().flags().has(AccessFlag.INTERFACE);
+                    || declaredByInterface && other.getValue().model().isPresent()
+                            && !other.getValue().isInterface();
             boolean reaches = !packageVisible || Objects.equals(candidate.packagePrefix(), type.packagePrefix());
             if (!candidate.equals(type) && nearer && reaches && other.getValue().methods().stream()
                     .anyMatch(declared -> isVirtual(declared) && key(declared).equals(wanted))) {
@@ -185,18 +225,17 @@ public final class BeanClassFiles {
                 && !method.flags().has(AccessFlag.STATIC);
     }
 
-    private static boolean isSubtype(DotName type, DotName supertype, Map<DotName, ClassModel> hierarchy) {
+    private static boolean isSubtype(DotName type, DotName supertype, Map<DotName, Node> hierarchy) {
         Deque<DotName> pending = new ArrayDeque<>(List.of(type));
         Set<DotName> visited = new HashSet<>();
         while (!pending.isEmpty()) {
             DotName current = pending.poll();
-            ClassModel model = visited.add(current) ? hierarchy.get(current) : null;
-            if (model != null) {
-                List<DotName> supertypes = supertypes(model);
-                if (supertypes.contains(supertype)) {
+            Node node = visited.add(current) ? hierarchy.get(current) : null;
+            if (node != null) {
+                if (node.supertypes().contains(supertype)) {
                     return true;
                 }
-                pending.addAll(supertypes);
+                pending.addAll(node.supertypes());
             }
         }
         return false;
