@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.lifecycle;
 
+import de.cuioss.sheriff.token.client.token.RefreshTokenFamilyRevokedException;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
@@ -25,11 +26,16 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -42,6 +48,12 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnableGeneratorController
 @DisplayName("TokenStore + lifecycle orchestration")
 class TokenStoreTest {
+
+    private static final long SIGNAL_WAIT_SECONDS = 30;
+
+    /** The states of a thread that waits for a monitor or a lock, or has ended. */
+    private static final Set<Thread.State> HELD_OR_DONE = EnumSet.of(Thread.State.BLOCKED, Thread.State.WAITING,
+            Thread.State.TERMINATED);
 
     private static StoredToken bearerToken() {
         return new StoredToken(Generators.letterStrings(20, 40).next(), Generators.letterStrings(20, 40).next(),
@@ -238,7 +250,8 @@ class TokenStoreTest {
         // computeIfPresent makes retrieve-transform-store atomic, so whichever thread runs first, the
         // final state after a concurrent logout is always empty: a refresh can never resurrect a
         // revoked session. A CyclicBarrier releases both threads simultaneously each iteration, so the
-        // interleaving is genuinely exercised without any timing assumption (no flake).
+        // two start together without a timing assumption (no flake). Whether they meet inside the update is
+        // left to chance here; shouldNotResurrectSessionWhenLogoutArrivesInsideUpdate makes it certain.
         int iterations = 500;
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
@@ -271,6 +284,93 @@ class TokenStoreTest {
             }
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("Should end with no token when the logout arrives while update runs its function")
+    void shouldNotResurrectSessionWhenLogoutArrivesInsideUpdate() throws Exception {
+        // The certain form of the loop above: the update function itself starts the logout and returns
+        // only once that thread is held by the store or has finished, so the logout always falls between
+        // the read and the write of the update. An update that reads first and writes later lets the
+        // logout finish in between and then writes the session back.
+        var store = new InMemoryTokenStore();
+        String sessionId = Generators.letterStrings(10, 20).next();
+        store.store(sessionId, bearerToken());
+        String rotatedAccess = Generators.letterStrings(20, 40).next();
+        FutureTask<Optional<StoredToken>> logout = new FutureTask<>(() -> store.remove(sessionId));
+        var logoutThread = new Thread(logout, "logout-inside-update");
+
+        store.update(sessionId, current -> {
+            logoutThread.start();
+            awaitHeldOrDone(logoutThread);
+            return current.refreshed(rotatedAccess, null, null, null, null);
+        });
+        Optional<StoredToken> taken = logout.get(SIGNAL_WAIT_SECONDS, TimeUnit.SECONDS);
+
+        assertAll("a logout that arrives inside update",
+                () -> assertTrue(store.retrieve(sessionId).isEmpty(),
+                        "the logout is final: the update does not write the session back"),
+                () -> assertEquals(Optional.of(rotatedAccess), taken.map(StoredToken::accessToken),
+                        "the logout waited for the update and took the bundle it wrote, the one to revoke"));
+    }
+
+    @Test
+    @DisplayName("Should keep bundle and rotation family together when a login arrives inside a logout")
+    void shouldKeepBundleAndFamilyTogetherWhenLoginArrivesInsideLogout() throws Exception {
+        // The store starts the login after it removed the bundle of the logout, which is before
+        // revokeAndClear removes the rotation family, and returns only once the login is held by the grant
+        // lock or has finished.
+        var loginThread = new AtomicReference<Thread>();
+        var store = new InMemoryTokenStore() {
+            @Override
+            public Optional<StoredToken> remove(String sessionId) {
+                Optional<StoredToken> removed = super.remove(sessionId);
+                Thread pending = loginThread.getAndSet(null);
+                if (pending != null) {
+                    pending.start();
+                    awaitHeldOrDone(pending);
+                }
+                return removed;
+            }
+        };
+        var manager = new TokenLifecycleManager(store, new RefreshScheduler());
+        String sessionId = Generators.letterStrings(10, 20).next();
+        StoredToken loggedOut = bearerToken();
+        StoredToken login = bearerToken();
+        StoredToken laterLogin = bearerToken();
+        manager.store(sessionId, loggedOut);
+        FutureTask<Optional<StoredToken>> loginTask = new FutureTask<>(() -> manager.store(sessionId, login));
+        loginThread.set(new Thread(loginTask, "login-inside-logout"));
+
+        Optional<StoredToken> cleared = manager.revokeAndClear(sessionId);
+        loginTask.get(SIGNAL_WAIT_SECONDS, TimeUnit.SECONDS);
+
+        assertAll("the logout and the login each ran as one step",
+                () -> assertEquals(Optional.of(loggedOut), cleared, "the logout hands back the bundle it cleared"),
+                () -> assertEquals(Optional.of(login), manager.get(sessionId), "the login's bundle is stored"));
+        // The family is not readable from outside. A family that tracks the login's refresh token remembers
+        // it as superseded once a later login replaces it, and then refuses its replay as reuse; a session
+        // whose family was removed after the login has nothing to remember it with.
+        manager.store(sessionId, laterLogin);
+        manager.store(sessionId, login);
+        String replayedAccess = Generators.letterStrings(20, 40).next();
+        String replayedRefresh = Generators.letterStrings(20, 40).next();
+        assertThrows(RefreshTokenFamilyRevokedException.class,
+                () -> manager.applyRefresh(sessionId, login.refreshToken(), replayedAccess, replayedRefresh, null,
+                        null, null),
+                "the login's rotation family was stored with its bundle and outlived the logout");
+    }
+
+    /**
+     * Waits until {@code thread} is held by a lock another thread owns, or has finished. A thread that
+     * does neither within the bound fails the test.
+     */
+    private static void awaitHeldOrDone(Thread thread) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(SIGNAL_WAIT_SECONDS);
+        while (!HELD_OR_DONE.contains(thread.getState())) {
+            assertTrue(System.nanoTime() < deadline, "the started thread is neither held nor done: " + thread);
+            Thread.onSpinWait();
         }
     }
 }

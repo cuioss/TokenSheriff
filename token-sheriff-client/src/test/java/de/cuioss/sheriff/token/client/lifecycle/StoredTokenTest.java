@@ -21,6 +21,8 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -29,8 +31,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Value-object level tests for {@link StoredToken}: construction guards, the {@link
- * StoredToken#isExpired(Instant)} freshness predicate the refresh scheduler drives, and the
- * carry-forward rules {@link StoredToken#refreshed} applies to the refresh and ID tokens.
+ * StoredToken#isExpired(Instant)} freshness predicate the refresh scheduler drives, the
+ * carry-forward rules {@link StoredToken#refreshed} applies to the refresh and ID tokens, and the rules
+ * by which it binds a session to its subject.
  */
 @EnableGeneratorController
 @DisplayName("StoredToken value object")
@@ -148,6 +151,18 @@ class StoredTokenTest {
                             "a returned ID token replaces the stored one"));
         }
 
+        @ParameterizedTest(name = "refreshed refresh token [{0}]")
+        @ValueSource(strings = {"", " ", "\t\n"})
+        @DisplayName("Should keep the current refresh token when the refreshed one is blank")
+        void shouldKeepCurrentRefreshTokenOnBlankSuccessor(String blank) {
+            var stored = bearerToken(Instant.now());
+
+            var refreshed = stored.refreshed(token(), blank, null, null, null);
+
+            assertEquals(stored.refreshToken(), refreshed.refreshToken(),
+                    "a blank refresh token is no rotation: the session keeps the one it can still refresh with");
+        }
+
         @Test
         @DisplayName("Should refuse to refresh a sender-constrained bundle onto a plain bearer token (CLIENT-23)")
         void shouldRefuseDowngradeToBearer() {
@@ -186,6 +201,65 @@ class StoredTokenTest {
 
             assertEquals(binding, refreshed.constraintBinding(),
                     "a refreshed token confirming the same key keeps the sender constraint");
+        }
+    }
+
+    @Nested
+    @DisplayName("Subject binding (T-REFRESH-IDENTITY)")
+    class SubjectBinding {
+
+        private static StoredToken sessionOf(String subject) {
+            return new StoredToken(token(), token(), null, null, Instant.now(), subject);
+        }
+
+        @Test
+        @DisplayName("Should refuse a refresh that names no subject when the session is bound to one")
+        void shouldRefuseSubjectlessRefreshOfBoundSession() {
+            var bound = sessionOf(token());
+            var newAccessToken = token();
+
+            var refusal = assertThrows(IllegalStateException.class,
+                    () -> bound.refreshed(newAccessToken, null, null, null, null),
+                    "a bound session must not take tokens of an unknown principal");
+
+            assertTrue(refusal.getMessage().contains("different principal"),
+                    "the refusal names the identity binding");
+        }
+
+        @Test
+        @DisplayName("Should bind an unbound session to the first subject a refresh names")
+        void shouldBindUnboundSessionToFirstSubject() {
+            var unbound = sessionOf(null);
+            var firstSubject = token();
+            var otherSubject = firstSubject + token();
+            var newAccessToken = token();
+
+            var refreshed = unbound.refreshed(token(), null, null, null, firstSubject);
+
+            assertAll("first binding",
+                    () -> assertEquals(firstSubject, refreshed.subject(),
+                            "the successor records the subject of the first refresh that names one"),
+                    () -> assertThrows(IllegalStateException.class,
+                            () -> refreshed.refreshed(newAccessToken, null, null, null, otherSubject),
+                            "from then on another subject is refused"));
+        }
+
+        @Test
+        @DisplayName("Should leave an unbound session unbound when the refresh names no subject")
+        void shouldStayUnboundWithoutSubject() {
+            var unbound = sessionOf(null);
+            var newAccessToken = token();
+            var laterSubject = token();
+
+            var refreshed = unbound.refreshed(newAccessToken, null, null, null, null);
+
+            assertAll("no binding without a subject",
+                    () -> assertEquals(newAccessToken, refreshed.accessToken(),
+                            "the refresh is applied: an unbound session has no subject to compare"),
+                    () -> assertNull(refreshed.subject(), "the successor is still bound to no subject"),
+                    () -> assertEquals(laterSubject,
+                            refreshed.refreshed(token(), null, null, null, laterSubject).subject(),
+                            "a later refresh that names a subject binds it"));
         }
     }
 }

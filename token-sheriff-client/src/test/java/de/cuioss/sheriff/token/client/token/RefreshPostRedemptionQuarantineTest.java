@@ -20,12 +20,18 @@ import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.flow.ClientFixtures;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;
+import de.cuioss.sheriff.token.client.flow.TokenEndpointClient;
+import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.commons.error.TransportException;
+import de.cuioss.sheriff.token.validation.IssuerConfig;
+import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
+import de.cuioss.sheriff.token.validation.test.InMemoryKeyMaterialHandler;
+import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.dispatcher.TokenDispatcher;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -296,6 +302,48 @@ class RefreshPostRedemptionQuarantineTest extends RefreshTestSupport {
                         "a refresh token the AS did not rotate is still valid and must be kept"),
                 () -> assertFalse(revocationClient.revokedAny(),
                         "nothing is revoked while the presented token is still live"));
+    }
+
+    @Test
+    @DisplayName("Should refuse and quarantine a rotated refresh whose access token names no subject when the session is bound to one")
+    void shouldQuarantineSubjectlessRefreshOfBoundSession(URIBuilder uriBuilder) {
+        ClientConfiguration config = config();
+        ProviderMetadata metadata = metadata(uriBuilder);
+        // The default issuer configuration refuses an access token without sub in the validation pipeline.
+        // An issuer that opts out lets it through, so the binding of the stored session is the only check
+        // left on the path (T-REFRESH-IDENTITY).
+        accessHolder.withoutClaim(ClaimName.SUBJECT.getName());
+        IssuerConfig subjectOptional = IssuerConfig.builder()
+                .issuerIdentifier(accessHolder.getIssuer())
+                .jwksContent(InMemoryKeyMaterialHandler.createJwks(accessHolder.getSigningAlgorithm(),
+                        accessHolder.getKeyId()))
+                .expectedAudience(TestTokenHolder.TEST_AUDIENCE)
+                .expectedClientId(TestTokenHolder.TEST_CLIENT_ID)
+                .claimSubOptional(true)
+                .build();
+        RefreshFlow flow = new RefreshFlow(config, new TokenEndpointClient(config),
+                new TokenValidationBridge(TokenValidator.builder().issuerConfig(subjectOptional).build()),
+                clientAuth(config));
+        var revocationClient = new RecordingRevocationClient(config);
+        TokenLifecycleManager manager = manager();
+        String session = Generators.letterStrings(10, 20).next();
+        String rt1 = Generators.letterStrings(20, 40).next();
+        String rt2 = Generators.letterStrings(20, 40).next();
+        manager.store(session, new StoredToken(Generators.letterStrings(20, 40).next(), rt1, null, null, null,
+                Generators.letterStrings(10, 15).next()));
+        getModuleDispatcher().respondWith(
+                TokenDispatcher.tokenResponse(accessHolder.getRawToken(), rt2, null, 300));
+        var clientAuth = clientAuth(config);
+
+        var thrown = assertThrows(IllegalStateException.class,
+                () -> manager.refresh(session, metadata, flow, revocationClient, idBridge, clientAuth));
+
+        assertAll("a bound session takes no tokens of an unknown principal",
+                () -> assertTrue(thrown.getMessage().contains("refusing to re-point a live session at another subject"),
+                        "the refusal is the one of the identity binding"),
+                () -> assertTrue(manager.get(session).isEmpty(),
+                        "the server rotated, so the session is quarantined"),
+                () -> assertTrue(revocationClient.revoked(rt2), "revoking the rotated successor is attempted"));
     }
 
     /** A client requesting {@link #REQUESTED_SCOPES} that refuses a broadened grant. */

@@ -16,9 +16,12 @@
 package de.cuioss.sheriff.token.client.token;
 
 import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
+import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
+import de.cuioss.sheriff.token.client.flow.ClientFixtures;
 import de.cuioss.sheriff.token.client.flow.JoinedRefreshException;
+import de.cuioss.sheriff.token.client.flow.RedeemedResponseException;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;
 import de.cuioss.sheriff.token.client.lifecycle.InMemoryTokenStore;
 import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
@@ -36,6 +39,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -68,6 +78,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * The cases live here rather than in {@code RefreshAdversarialTest} so neither class grows past the
  * project's 500-line test-class guideline; both consume the shared {@link RefreshTestSupport} fixture.
  * <p>
+ * A token response that stalls after its headers is the one case served by a server of this class: the
+ * mock server answers whole responses only. The call ends at the deadline of the exchange, for the leading
+ * caller and for one that joined it.
+ * <p>
  * That the joining caller's exception carries the leading caller's failure as its cause, a
  * {@code CompletionException} and an {@code Error} included, is pinned by
  * {@code RefreshSaveFailureManagerTest}.
@@ -81,6 +95,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class RefreshInFlightFailureTest extends RefreshTestSupport {
 
     private static final long AWAIT_SECONDS = 10;
+
+    /** The read timeout of the stalled exchange; its deadline is twice this, well inside {@link #AWAIT_SECONDS}. */
+    private static final int STALL_READ_TIMEOUT_SECONDS = 1;
 
     @BeforeEach
     void setUp() {
@@ -224,6 +241,115 @@ class RefreshInFlightFailureTest extends RefreshTestSupport {
                         "the later refresh redeems for itself and rotates"),
                 () -> assertEquals(1, getModuleDispatcher().getCallCounter(),
                         "the later refresh reaches the token endpoint rather than replaying the failed result"));
+    }
+
+    @Test
+    @DisplayName("Should end the leading and the joined caller when the token response stalls after its headers, and refresh the session afterwards")
+    void shouldBoundStalledTokenResponseForJoinedCaller(URIBuilder uriBuilder) throws Exception {
+        ClientConfiguration config = stallConfig();
+        RefreshFlow flow = refreshFlow(config);
+        var revocationClient = new RecordingRevocationClient(config);
+        ClientAuthentication clientAuth = clientAuth(config);
+        var rendezvous = new SingleFlightRendezvousStore(new InMemoryTokenStore());
+        CountDownLatch joined = new CountDownLatch(1);
+        TokenLifecycleManager manager = new TokenLifecycleManager(rendezvous, new RefreshScheduler()) {
+            @Override
+            protected void onSingleFlightJoin(String sessionId) {
+                joined.countDown();
+            }
+        };
+        String session = Generators.letterStrings(10, 20).next();
+        manager.store(session, bearerBundle(Generators.letterStrings(20, 40).next(), null));
+        CountDownLatch headSent = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try (ServerSocket stalling = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            pool.execute(() -> answerHeadersThenStall(stalling, headSent, release));
+            ProviderMetadata stalled = metadata(uriBuilder);
+            stalled.tokenEndpoint = "http://127.0.0.1:" + stalling.getLocalPort() + "/oidc/token";
+            Future<Class<?>> leader = pool.submit(() -> thrownBy(
+                    () -> manager.refresh(session, stalled, flow, revocationClient, idBridge, clientAuth)));
+            assertTrue(rendezvous.awaitRegistration(AWAIT_SECONDS, TimeUnit.SECONDS),
+                    "the leading caller must register its single-flight entry");
+            Future<Class<?>> joiner = pool.submit(() -> thrownBy(
+                    () -> manager.refresh(session, stalled, flow, revocationClient, idBridge, clientAuth)));
+            assertTrue(joined.await(AWAIT_SECONDS, TimeUnit.SECONDS),
+                    "the joining caller must reach the single-flight join point");
+            rendezvous.releaseLeader();
+            assertTrue(headSent.await(AWAIT_SECONDS, TimeUnit.SECONDS),
+                    "the server answered the status line and the headers and holds the body");
+
+            assertAll("both callers end although the body never arrives",
+                    () -> assertEquals(RedeemedResponseException.class, leader.get(AWAIT_SECONDS, TimeUnit.SECONDS),
+                            "the leading caller ends at the deadline of the exchange, after a success status"),
+                    () -> assertEquals(JoinedRefreshException.class, joiner.get(AWAIT_SECONDS, TimeUnit.SECONDS),
+                            "the joined caller waits as long as the leading one and ends with it"));
+        } finally {
+            release.countDown();
+            rendezvous.releaseLeader();
+            pool.shutdownNow();
+        }
+        assertTrue(manager.get(session).isEmpty(),
+                "a success status means the presented token may be burned: the session is cleared");
+
+        String rt2 = Generators.letterStrings(20, 40).next();
+        manager.store(session, bearerBundle(Generators.letterStrings(20, 40).next(), null));
+        getModuleDispatcher().respondWith(
+                TokenDispatcher.tokenResponse(accessHolder.getRawToken(), rt2, null, 300));
+        Optional<StoredToken> refreshed = manager.refresh(session, metadata(uriBuilder), flow, revocationClient,
+                idBridge, clientAuth);
+
+        assertAll("the stalled refresh left no single-flight entry behind",
+                () -> assertEquals(Optional.of(rt2), refreshed.map(StoredToken::refreshToken),
+                        "a later refresh of the session runs an exchange of its own and rotates"),
+                () -> assertEquals(1, getModuleDispatcher().getCallCounter(),
+                        "the later refresh reaches the token endpoint"));
+    }
+
+    /** The configuration of {@link #config()} with a read timeout of {@link #STALL_READ_TIMEOUT_SECONDS}. */
+    private static ClientConfiguration stallConfig() {
+        return ClientConfiguration.builder()
+                .issuer(ClientFixtures.ISSUER)
+                .clientId(Generators.letterStrings(5, 12).next())
+                .clientSecret(Generators.letterStrings(8, 20).next())
+                .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
+                .allowInsecureHttp(true)
+                .allowLoopbackEgress(true)
+                .readTimeoutSeconds(STALL_READ_TIMEOUT_SECONDS)
+                .build();
+    }
+
+    /**
+     * Serves one connection: reads the request head, answers a success status, the headers and the first
+     * byte of a longer JSON body, signals {@code headSent} and holds the connection until {@code release}.
+     * It never closes the connection on its own, so the end of the client's call cannot come from here.
+     */
+    private static void answerHeadersThenStall(ServerSocket server, CountDownLatch headSent,
+            CountDownLatch release) {
+        try (Socket socket = server.accept()) {
+            readRequestHead(socket.getInputStream());
+            OutputStream out = socket.getOutputStream();
+            out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 64\r\n\r\n{"
+                    .getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            headSent.countDown();
+            release.await();
+        } catch (IOException _) {
+            // The client ended the connection, or the test closed the server socket.
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Reads up to and including the blank line that ends the request head. */
+    private static void readRequestHead(InputStream in) throws IOException {
+        int matched = 0;
+        int current;
+        while (matched < 4 && (current = in.read()) != -1) {
+            boolean expected = current == (matched % 2 == 0 ? '\r' : '\n');
+            matched = expected ? matched + 1 : (current == '\r' ? 1 : 0);
+        }
     }
 
     /** Runs {@code action} and reports the type of the throwable it raised. */

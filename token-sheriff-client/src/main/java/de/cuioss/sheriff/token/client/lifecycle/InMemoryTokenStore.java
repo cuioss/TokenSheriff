@@ -29,7 +29,16 @@ import java.util.function.UnaryOperator;
  * ({@code CLIENT-29}). It suits a single application instance; a horizontally-scaled BFF that needs a
  * shared, persistent store provides its own {@link TokenStore} implementation instead.
  * <p>
- * Tokens live only in process memory and are removed on logout; nothing is written to disk here.
+ * Tokens live only in process memory; nothing is written to disk here.
+ * <p>
+ * <strong>The caller removes the entries of ended sessions.</strong> The store has no bound and no expiry:
+ * an entry leaves it only through {@link #remove(String)}, which
+ * {@link TokenLifecycleManager#revokeAndClear(String)} calls. An application that only calls {@code store}
+ * keeps every access token and refresh token until the process ends, also of users who closed the browser
+ * and never logged out. The application must therefore remove the entry of every session that ends,
+ * whether by logout, by a timeout or by its own bound on the number of sessions. The module
+ * {@code token-sheriff-session} does this for the sessions it manages; an application that uses this
+ * store without it needs a session lifetime of its own that ends in a removal.
  *
  * @since 1.0
  * @author Oliver Wolff

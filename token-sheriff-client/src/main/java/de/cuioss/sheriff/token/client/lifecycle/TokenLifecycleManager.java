@@ -221,9 +221,10 @@ public class TokenLifecycleManager {
     private static final String REFRESH_TOKEN_TYPE_HINT = "refresh_token";
 
     /**
-     * Upper bound on the number of tracked rotation families. A session that expires without an
-     * explicit logout (e.g. {@link TokenStore} eviction or timeout) never reaches
-     * {@link #revokeAndClear}, so its family entry is not removed on the logout path; the bounded
+     * Upper bound on the number of tracked rotation families. A session that ends without a call of
+     * {@link #revokeAndClear} leaves its family entry behind: the user never logs out, or the caller removes
+     * the entry from the {@link TokenStore} directly. The default {@link InMemoryTokenStore} never removes
+     * an entry on its own; it has no bound and no expiry. The bounded
      * LRU below evicts the least-recently-used family once this cap is exceeded, so {@link #families}
      * cannot grow without limit. The cap is deliberately generous (well above any realistic
      * concurrent-session count for an in-memory posture) so eviction only ever reclaims families
@@ -241,7 +242,7 @@ public class TokenLifecycleManager {
     /**
      * Striped per-session locks that make the two writes of {@link #store} — the token slot in the store
      * and the family slot in {@link #families} — one unit with respect to other {@code store} calls, to
-     * {@link #captureHeldRefresh}, and to {@link #applyRefresh}. Without them, two concurrent grants for
+     * {@link #captureHeldRefresh}, to {@link #applyRefresh}, and to {@link #revokeAndClear}. Without them, two concurrent grants for
      * the same session can interleave so that the store ends up holding one grant while the family has
      * the other as current, and the next refresh of the held, legitimate grant is read as reuse.
      * {@code applyRefresh} compares the held refresh token against its base token inside the store's
@@ -251,17 +252,21 @@ public class TokenLifecycleManager {
      * concurrent {@code store} could write a new grant in between, and the teardown would clear it. The
      * fail-closed teardown of a refused {@link #refresh} exchange ({@link #clearUnlessNewerGrant}) holds the
      * stripe for the same reason, around its compare against the presented token and its clear.
+     * {@link #revokeAndClear} holds the stripe around its two removals, of the token slot and of the family
+     * slot: without it a {@code store} that lands between them keeps its bundle and loses the family it just
+     * brought in line.
      * <p>
      * A fixed array indexed by the session id's hash, rather than a per-session map, keeps memory
      * bounded and needs no cleanup; two sessions sharing a stripe only serialize, never conflict.
      * <p>
      * <strong>Lock order.</strong> A caller takes exactly one stripe and never nests two, so stripes
      * cannot deadlock with each other. The order is <em>stripe &rarr; store key &rarr; families</em> on
-     * every path that takes a stripe — {@code store}, the capture, {@code applyRefresh}, and the refused
-     * exchange's teardown. The stripe is always taken before the store's atomic update is entered and is
+     * every path that takes a stripe — {@code store}, the capture, {@code applyRefresh}, the refused
+     * exchange's teardown, and {@code revokeAndClear}. The stripe is always taken before the store's atomic update is entered and is
      * never taken inside it, so no path acquires a stripe while holding a store key or the family map. The
-     * teardown takes the stripe only after the exchange's revocation calls have returned, so no HTTP call
-     * is made while a stripe is held. The capture must never call
+     * teardown takes the stripe only after the exchange's revocation calls have returned, and
+     * {@code revokeAndClear} makes no HTTP call at all (the caller revokes the returned bundle afterwards), so
+     * no HTTP call is made while a stripe is held. The capture must never call
      * {@code applyRefresh} while holding the stripe — {@link #doRefresh} releases it before the exchange
      * and the apply — so an overridden {@code applyRefresh} that hands the call to another thread cannot
      * block on a stripe its caller holds. Keeping both rules leaves the order acyclic.
@@ -369,7 +374,8 @@ public class TokenLifecycleManager {
      * <p>
      * When the bundle carries a refresh token, the session's rotation family is brought in line with it.
      * The token write and the family update run under the session's grant lock, so they are atomic per
-     * session with respect to other {@code store} calls, to the refresh's read of the held token, and to
+     * session with respect to other {@code store} calls, to the refresh's read of the held token, to
+     * {@link #revokeAndClear}, and to
      * {@link #applyRefresh}, which takes the same lock around its update and its fail-closed reuse
      * teardown. The fail-closed teardown of a refused {@link #refresh} exchange takes it as well, and
      * spares a stored bundle whose refresh token differs from the one that exchange presented. Two
@@ -469,8 +475,10 @@ public class TokenLifecycleManager {
     /**
      * @param sessionId the opaque session identifier; must not be {@code null} or blank
      * @param now       the reference instant; must not be {@code null}
-     * @return whether the session's access token is inside its proactive-refresh window (false when no
-     *         token is held or the expiry is unknown)
+     * @return whether the session's access token is inside its proactive-refresh window; {@code false} only
+     *         when no token is held. A held token whose expiry is unknown ({@link StoredToken#expiresAt()} is
+     *         {@code null}) always needs a refresh, as {@link RefreshScheduler#needsRefresh} states, so a
+     *         session of a provider that omits {@code expires_in} is refreshed at each check
      */
     public boolean needsRefresh(String sessionId, Instant now) {
         return get(sessionId).map(token -> refreshScheduler.needsRefresh(token, now)).orElse(false);
@@ -493,7 +501,7 @@ public class TokenLifecycleManager {
      *                         when it was derived from a bundle that held no refresh token; the apply
      *                         writes only while the store still holds exactly this token
      * @param newAccessToken   the refreshed access token; must not be {@code null} or blank
-     * @param newRefreshToken  the refreshed refresh token, or {@code null} to keep the current one
+     * @param newRefreshToken  the refreshed refresh token, or {@code null} or blank to keep the current one
      * @param newExpiresAt     the refreshed access-token expiry, or {@code null} when unknown
      * @param refreshedBinding the {@code cnf} binding confirmed on the refreshed token, or {@code null}
      *                         when the refreshed token is a plain bearer token
@@ -517,7 +525,8 @@ public class TokenLifecycleManager {
      * stored ones ({@code CLIENT-23}). Does nothing and returns empty when no bundle is held.
      * <p>
      * <strong>The rotation family advances with the applied refresh.</strong> When
-     * {@code newRefreshToken} is non-blank and differs from the refresh token the store held, the
+     * {@code newRefreshToken} is {@code null} or blank the stored refresh token is kept; when it is
+     * non-blank and differs from the refresh token the store held, the
      * session's {@link RefreshTokenFamily} is rotated from that held token to {@code newRefreshToken}
      * inside the same atomic update (a family is seeded when none is tracked), so the next refresh of
      * {@code newRefreshToken} is not mistaken for reuse. The advance is idempotent: when the family
@@ -551,7 +560,7 @@ public class TokenLifecycleManager {
      *                         when it was derived from a bundle that held no refresh token; the apply
      *                         writes only while the store still holds exactly this token
      * @param newAccessToken   the refreshed access token; must not be {@code null} or blank
-     * @param newRefreshToken  the refreshed refresh token, or {@code null} to keep the current one
+     * @param newRefreshToken  the refreshed refresh token, or {@code null} or blank to keep the current one
      * @param newExpiresAt     the refreshed access-token expiry, or {@code null} when unknown
      * @param refreshedBinding the {@code cnf} binding confirmed on the refreshed token, or {@code null}
      *                         when the refreshed token is a plain bearer token
@@ -648,6 +657,16 @@ public class TokenLifecycleManager {
      * {@code @throws} tags below). A concurrent proactive refresh for the same session shares the single
      * in-flight rotation rather than redeeming the token twice, so a benign race never self-classifies as
      * reuse.
+     * <p>
+     * <strong>A joined caller waits as long as the leading one.</strong> A caller that joins an in-flight
+     * refresh blocks until the caller that leads it has finished its exchange and its cleanup. The wait has
+     * no time bound of its own, and an interrupt of the joined thread does not end it. What bounds it is
+     * the bound of the leading caller: every request this engine sends has a deadline of twice the
+     * configured read timeout for the whole exchange, so a token response that stalls after its headers
+     * ends the leading caller and every joined caller at that deadline, and the next refresh of the session
+     * starts an exchange of its own. A {@link TokenStore} or a {@link RevocationClient} of the application
+     * that blocks has no such deadline and holds the joined callers as long as it holds the leading one.
+     * <p>
      * A refreshed ID token is validated through the token-validation pipeline and verified for §12.2
      * {@code iss}/{@code sub} consistency against the refreshed access token by
      * {@link RefreshResultVerifier} before it is carried forward; a refusal reaches the caller as the
@@ -1665,13 +1684,29 @@ public class TokenLifecycleManager {
      * Atomically clears the session's held tokens (fail-closed) and returns them so the relying party
      * can revoke them at the authorization server. After this call {@link #get(String)} for the same
      * session returns empty.
+     * <p>
+     * The removal of the bundle and the removal of the session's rotation family run under the session's
+     * grant lock, the one {@link #store} holds around its two writes. A login stored under the same session
+     * id therefore lands wholly before the logout, and is cleared by it, or wholly after it, and keeps its
+     * bundle and its family together. No HTTP call is made while the lock is held.
+     * <p>
+     * This call is also how an entry leaves the default {@link InMemoryTokenStore}: that store has no bound
+     * and no expiry, so the caller must call this method, or remove the entry itself, for every session
+     * that ends, not only for an explicit logout.
      *
      * @param sessionId the opaque session identifier; must not be {@code null} or blank
      * @return the cleared bundle to revoke at the AS, or {@link Optional#empty()} when none was held
      */
     public Optional<StoredToken> revokeAndClear(String sessionId) {
-        Optional<StoredToken> removed = tokenStore.remove(sessionId);
-        families.remove(sessionId);
+        Optional<StoredToken> removed;
+        ReentrantLock grantLock = grantLockFor(sessionId);
+        grantLock.lock();
+        try {
+            removed = tokenStore.remove(sessionId);
+            families.remove(sessionId);
+        } finally {
+            grantLock.unlock();
+        }
         if (removed.isPresent()) {
             LOGGER.info(ClientLogMessages.INFO.LOGOUT_TOKENS_CLEARED, maskSessionId(sessionId));
         }

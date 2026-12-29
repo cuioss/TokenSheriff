@@ -136,7 +136,7 @@ public record StoredToken(String accessToken, @Nullable String refreshToken, @Nu
      * carries the new, consistency-checked ID token rather than the stale one.
      *
      * @param newAccessToken   the refreshed access token; must not be {@code null} or blank
-     * @param newRefreshToken  the refreshed refresh token, or {@code null} to keep the current one
+     * @param newRefreshToken  the refreshed refresh token, or {@code null} or blank to keep the current one
      * @param newExpiresAt     the refreshed access-token expiry, or {@code null} when unknown
      * @param refreshedBinding the {@code cnf} sender-constraint confirmed on the refreshed token, or
      *                         {@code null} when the refreshed token is a plain bearer token
@@ -177,7 +177,7 @@ public record StoredToken(String accessToken, @Nullable String refreshToken, @Nu
      * successor adopts {@code refreshedSubject} and is bound from then on.
      *
      * @param newAccessToken   the refreshed access token; must not be {@code null} or blank
-     * @param newRefreshToken  the refreshed refresh token, or {@code null} to keep the current one
+     * @param newRefreshToken  the refreshed refresh token, or {@code null} or blank to keep the current one
      * @param newExpiresAt     the refreshed access-token expiry, or {@code null} when unknown
      * @param refreshedBinding the {@code cnf} sender-constraint confirmed on the refreshed token, or
      *                         {@code null} when the refreshed token is a plain bearer token
@@ -206,8 +206,10 @@ public record StoredToken(String accessToken, @Nullable String refreshToken, @Nu
                     "refreshed token names a different principal than the session is bound to; "
                             + "refusing to re-point a live session at another subject");
         }
+        // A blank refresh token is no rotation, as for the rotation family of the lifecycle manager: storing
+        // it would leave the session without a token to refresh with.
         return new StoredToken(newAccessToken,
-                newRefreshToken != null ? newRefreshToken : refreshToken,
+                newRefreshToken != null && !newRefreshToken.isBlank() ? newRefreshToken : refreshToken,
                 newIdToken != null ? newIdToken : idToken, refreshedBinding, newExpiresAt,
                 refreshedSubject != null ? refreshedSubject : subject, resources);
     }
