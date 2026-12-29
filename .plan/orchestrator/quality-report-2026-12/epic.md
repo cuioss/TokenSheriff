@@ -158,6 +158,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   wrong `state`) as security events, beside the warnings. No staged plan covers it. Follow-up to stage on the operator's word
   after PLAN-05 has landed: a public way to hand a counter to the client engine, the event types, the metrics in the client
   extension, a requirement id and the documents.
+- 2026-12-29 — `handle-open`, answer of the operator on `jjwt`: it stays in the BOM. The published test generators need it, and
+  the tests of API Sheriff take its version from there. PLAN-03 raises it when a fixed version exists (its default).
 
 ## Open Defects
 

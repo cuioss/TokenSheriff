@@ -35,7 +35,6 @@ Nothing is open. The answers are in `epic.md` § Decisions (2026-12-29).
 | H | SX-13 | Whether the App secrets stop going to the integration and end-to-end workflows: not in the deliverable | plan it |
 | H | SX-11 | Drop `benchmarking-common` from the BOM (API Sheriff may rely on the entry) | trust a given certificate (public API change); stop publishing |
 | H | SX-14 | Which versions get security fixes, for `SECURITY.md`: the operator gives it | — |
-| H | Dependabot alert 146 | Raise `jjwt` when a fixed version exists; the BOM keeps managing it (added 2026-12-27, handed over by `client-framework-aspects`) | take `jjwt` out of the published BOM (it is used in tests and benchmarks only) |
 
 ## PLAN-04 validation-key-loading-and-configuration
 
