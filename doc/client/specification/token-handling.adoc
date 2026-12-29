@@ -219,7 +219,7 @@ in the same change here, in the disposition table (xref:#_refresh_disposition[])
   is such a successor, also when it repeats the presented token; a response that was parsed and refused
   and names no refresh token is treated as rotation unknown, and a clear is attempted. A clear leaves a
   bundle in place that it reads from the store with a refresh token other than the presented one, which
-  is a grant stored while the refresh was under way; when that read fails, the entry is removed. Redeemed
+  is a grant stored while the refresh was under way; when that read fails, the removal of the entry is attempted. Redeemed
   without rotation, which only a refusal after the token endpoint client accepted the response can be:
   nothing revoked or cleared.
 |===
