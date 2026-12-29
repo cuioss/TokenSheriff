@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.quarkus.error;
 
+import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter.EventType;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
@@ -43,6 +44,41 @@ class ProblemDetailExceptionMapperTest {
         // COMMONS-13 / T-LEAK: the internal exception message must not leak.
         assertFalse(body.contains("secret-subject"));
         assertFalse(body.contains("1700000000"));
+    }
+
+    @Test
+    @DisplayName("RFC 6750 §3: the 401 carries the invalid_token challenge and is not stored")
+    void sendsChallengeAndCacheHeadersWithThe401() {
+        var response = mapper.toResponse(new TokenValidationException(EventType.TOKEN_EXPIRED, "expired"));
+
+        assertEquals(401, response.getStatus());
+        assertEquals("Bearer realm=\"protected-resource\", error=\"invalid_token\","
+                + " error_description=\"The access token is invalid\"", response.getHeaderString("WWW-Authenticate"));
+        assertEquals("no-store, no-cache, must-revalidate", response.getHeaderString("Cache-Control"));
+        assertEquals("no-cache", response.getHeaderString("Pragma"));
+    }
+
+    @Test
+    @DisplayName("a 502 carries no challenge: the caller's token is not the cause")
+    void sendsNoChallengeWithThe502() {
+        var response = mapper.toResponse(new TransportException("boom"));
+
+        assertEquals(502, response.getStatus());
+        assertNull(response.getHeaderString("WWW-Authenticate"));
+        assertEquals("no-store, no-cache, must-revalidate", response.getHeaderString("Cache-Control"));
+    }
+
+    @Test
+    @DisplayName("any other exception of the library is a 500 without a challenge and without its message")
+    void mapsOtherExceptionToInternalError() {
+        var response = mapper.toResponse(new ClientProtocolException("upstream said: secret-detail"));
+
+        assertEquals(500, response.getStatus());
+        assertNull(response.getHeaderString("WWW-Authenticate"));
+        assertEquals("no-store, no-cache, must-revalidate", response.getHeaderString("Cache-Control"));
+        assertEquals("{\"type\":\"https://cuioss.github.io/TokenSheriff/problems/internal-error\","
+                + "\"title\":\"Request could not be processed\",\"status\":500,"
+                + "\"detail\":\"The request could not be processed.\"}", response.getEntity());
     }
 
     @Test

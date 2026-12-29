@@ -94,6 +94,10 @@ public enum BearerTokenStatus {
      * This occurs when the Authorization header starts with "Bearer " but the token after the prefix
      * is empty or blank. The cookie fallback is not consulted in this case. A server or proxy may
      * strip the trailing space of a bare "Bearer ", which then reads as {@link #NO_TOKEN_GIVEN}.
+     * <p>
+     * In cookie mode it is also the status of a request that holds the token cookie more than once,
+     * and of a request with a method other than GET, HEAD, OPTIONS or TRACE whose token came from the
+     * cookie and which is not shown to come from the application's own origin.
      * According to RFC 6750, this should result in a 400 Bad Request response
      * with error code "invalid_request".
      */

@@ -15,8 +15,11 @@
  */
 package de.cuioss.sheriff.token.quarkus.producer;
 
+import org.eclipse.microprofile.jwt.Claims;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -51,6 +54,30 @@ class EmptyJsonWebTokenTest {
         assertNull(underTest.getClaim("iss"));
         assertNull(underTest.getClaim("exp"));
         assertNull(underTest.getClaim("nonexistent"));
+    }
+
+    @Test
+    @DisplayName("the two time methods return 0 for a caller without a token")
+    void timeMethodsShouldReturnZero() {
+        assertAll(
+                () -> assertEquals(0L, underTest.getExpirationTime(), "exp"),
+                () -> assertEquals(0L, underTest.getIssuedAtTime(), "iat"));
+    }
+
+    @Test
+    @DisplayName("every other method of the interface returns null, empty or false and none throws")
+    void everyMethodShouldAnswerWithoutAToken() {
+        assertAll(
+                () -> assertNull(underTest.getRawToken(), "raw token"),
+                () -> assertNull(underTest.getIssuer(), "iss"),
+                () -> assertNull(underTest.getAudience(), "aud"),
+                () -> assertNull(underTest.getSubject(), "sub"),
+                () -> assertNull(underTest.getTokenID(), "jti"),
+                () -> assertNull(underTest.getGroups(), "groups"),
+                () -> assertFalse(underTest.containsClaim("sub"), "containsClaim"),
+                () -> assertNull(underTest.getClaim(Claims.exp), "getClaim(Claims)"),
+                () -> assertEquals(Optional.empty(), underTest.claim("sub"), "claim(String)"),
+                () -> assertEquals(Optional.empty(), underTest.claim(Claims.iat), "claim(Claims)"));
     }
 
     @Test

@@ -300,8 +300,13 @@ _See Requirement xref:requirements.adoc#VALIDATION-8.4[VALIDATION-8.4: Claims Va
 
 |E9
 |Mutable claims as identity
-|`sub` claim mandatory and validated (configurable opt-out via `claim-sub-optional`)
+|Partly mitigated. The `sub` claim is mandatory and validated (configurable opt-out via `claim-sub-optional`). The library cannot keep an application from using another claim as the key of a user: `JsonWebToken.getName()` and `Principal.getName()` of the Quarkus extension return `upn`, then `preferred_username`, then `sub`, as MicroProfile JWT defines, and a user can change `preferred_username` with many identity providers. The documents and the Javadoc say to key stored data by issuer and `sub`, to refuse a token without `sub` before that key is used (an issuer with `claim-sub-optional` accepts one), and to use `getName()` for display only; nothing enforces it
 |link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/pipeline/validator/TokenClaimValidatorTest.java[TokenClaimValidatorTest]
+
+|E10
+|A foreign site acts with the token cookie of a user (CSRF), or a sibling host plants a cookie of the same name. Only with `sheriff.token.token.header=Cookie`
+|A token from the cookie is accepted for `GET`, `HEAD`, `OPTIONS` and `TRACE`; for any other method, and for a request with an `Upgrade` header (the handshake of a WebSocket), only with `Sec-Fetch-Site: same-origin` or, where that header is absent, an `Origin` equal to the application's origin, without an opt-out. A request that holds the cookie more than once is refused. The default cookie name carries the `__Host-` prefix, and another name without it is reported at startup (xref:requirements.adoc#VALIDATION-11.6[VALIDATION-11.6]). Limits, stated in full in xref:specification/microprofile-jwt-compatibility.adoc[MicroProfile JWT Compatibility]: the attributes `Secure`, `HttpOnly` and `SameSite` are set by the application that sets the cookie, and the extension cannot check them; a state change an application makes in answer to a `GET`, also through a header or parameter that replaces the method, is not protected; a script injected into a page of the application's own origin (XSS) and another application of the same origin pass the check; with a cookie name without the `__Host-` prefix another host of the site can plant a single cookie that is then used, or a second one that makes every request fail; without `Sec-Fetch-Site`, the comparison of `Origin` is only as right as the address the server derives, so behind a TLS proxy it needs `sheriff.token.dpop.public-origin` or the proxy settings
+|link:../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/producer/BearerTokenProducerCookieTest.java[BearerTokenProducerCookieTest], link:../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/producer/TokenCookieGuardTest.java[TokenCookieGuardTest], link:../../token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/producer/TokenValidatorStartupInitializerTest.java[TokenValidatorStartupInitializerTest]
 |===
 
 ==== Open Recommendations
@@ -407,13 +412,15 @@ _See Requirement xref:requirements.adoc#VALIDATION-10[VALIDATION-10: Public Vali
 |Repudiation |5 |4 (80%) |4 (80%)
 |Information Disclosure |6 |5 (83%) |5 (83%)
 |Denial of Service |6 |6 (100%) |6 (100%)
-|Elevation of Privilege |9 |9 (100%) |9 (100%)
+|Elevation of Privilege |10 |9 (90%) |9 (90%)
 |DPoP |5 |5 (100%) |5 (100%)
 |Public Seams and Back-Channel Logout |5 |5 (100%) |5 (100%)
-|**Total** |**46** |**44 (96%)** |**44 (96%)**
+|**Total** |**47** |**44 (94%)** |**44 (94%)**
 |===
 
-Unmitigated: R5 (log tampering — application-level), I5 (side-channel — low risk for validation library).
+Unmitigated: R5 (log tampering — application-level), I5 (side-channel — low risk for validation library). Partly mitigated, and counted as not mitigated: E9 (an application can still key its data by a claim the user can change).
+
+E10 is refused at the HTTP edge, before a token reaches the `TokenValidator`: its tests drive the producer of the Quarkus extension, not the validator.
 
 [IMPORTANT]
 .Wired-test rule for coverage

@@ -17,9 +17,8 @@ package de.cuioss.sheriff.token.quarkus.producer;
 
 import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.http.BearerChallenge;
+import de.cuioss.sheriff.token.quarkus.error.ProblemDocument;
 import de.cuioss.tools.logging.CuiLogger;
-import io.quarkus.runtime.annotations.RegisterForReflection;
-import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
@@ -43,6 +42,8 @@ import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.ERR
  *   <li>NO_TOKEN_GIVEN: 401 (Unauthorized) - Missing Bearer token</li>
  *   <li>PARSING_ERROR: 401 (Unauthorized) - Invalid or expired token</li>
  *   <li>CONSTRAINT_VIOLATION: 401 (Unauthorized) for required scopes, 403 (Forbidden) for required roles/groups</li>
+ *   <li>INVALID_REQUEST: 400 (Bad Request) - malformed credentials; in cookie mode also a doubled token
+ *       cookie and a state-changing request that is not shown to come from the application's own origin</li>
  *   <li>CONSTRAINT_VIOLATION whose required scopes no {@code insufficient_scope} challenge can carry:
  *       500 (Internal Server Error) without a {@code WWW-Authenticate} header - a server-side
  *       misconfiguration, see {@link #createErrorResponse(BearerTokenResult)}</li>
@@ -56,7 +57,24 @@ public class BearerTokenResponseFactory {
 
     private static final CuiLogger LOGGER = new CuiLogger(BearerTokenResponseFactory.class);
 
-    static final String TOKEN_NOT_PRESENT = "Bearer token validation failed or token not present";
+    private static final String SLUG_TOKEN_MISSING = "token-missing";
+    private static final String SLUG_TOKEN_INVALID = "token-invalid";
+    private static final String SLUG_INSUFFICIENT_RIGHTS = "insufficient-rights";
+    private static final String SLUG_INVALID_REQUEST = "invalid-request";
+    private static final String SLUG_INTERNAL_ERROR = "internal-error";
+
+    private static final String TITLE_TOKEN_MISSING = "Bearer token required";
+    private static final String TITLE_TOKEN_INVALID = "Token validation failed";
+    private static final String TITLE_INSUFFICIENT_RIGHTS = "Insufficient rights";
+    private static final String TITLE_INVALID_REQUEST = "Malformed request";
+    private static final String TITLE_INTERNAL_ERROR = "Request could not be processed";
+
+    private static final String DETAIL_TOKEN_MISSING = "The request carries no bearer token.";
+    private static final String DETAIL_TOKEN_INVALID = "The presented token could not be validated.";
+    private static final String DETAIL_MISSING_SCOPE = "The token does not grant a scope this request requires.";
+    private static final String DETAIL_MISSING_ROLE_OR_GROUP =
+            "The token does not carry a role or group this request requires.";
+    private static final String DEFAULT_INVALID_REQUEST = "Invalid bearer token format";
 
     static final String SERVER_MISCONFIGURATION = "Bearer token authorization could not be completed due to a server configuration error";
 
@@ -101,8 +119,8 @@ public class BearerTokenResponseFactory {
      * challenge longer than {@value BearerChallenge#MAX_LENGTH} characters. The deployment check of
      * {@code @BearerAuth} and {@code @BearerToken} refuses most such sets at build time, but not every one (see
      * the {@code requiredScopes} Javadoc of both annotations). A set it misses is a server-side
-     * misconfiguration, so this method answers it with 500 (Internal Server Error), the generic body
-     * {@value #SERVER_MISCONFIGURATION}, the cache headers of every other error response and no
+     * misconfiguration, so this method answers it with 500 (Internal Server Error), a problem document
+     * with the detail {@value #SERVER_MISCONFIGURATION}, the cache headers of every other error response and no
      * {@code WWW-Authenticate} header, and logs {@code TokenSheriff_Q-201} once at ERROR, naming the sanitised
      * scopes. The token is not logged.
      *
@@ -131,10 +149,10 @@ public class BearerTokenResponseFactory {
                 ErrorTextSanitizer.sanitize(String.join(" ", new TreeSet<>(requiredScopes))),
                 ErrorTextSanitizer.sanitize(refusal.getMessage()));
         return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
-                .type(MediaType.APPLICATION_JSON)
+                .type(ProblemDocument.MEDIA_TYPE)
                 .header(HEADER_CACHE_CONTROL, CACHE_CONTROL_VALUE)
                 .header(HEADER_PRAGMA, PRAGMA_VALUE)
-                .entity(createErrorEntity(SERVER_MISCONFIGURATION))
+                .entity(ProblemDocument.json(SLUG_INTERNAL_ERROR, TITLE_INTERNAL_ERROR, 500, SERVER_MISCONFIGURATION))
                 .build();
     }
 
@@ -162,11 +180,11 @@ public class BearerTokenResponseFactory {
      */
     private static Response createNoTokenResponse(BearerTokenResult result) {
         return withDpopChallenge(Response.status(Response.Status.UNAUTHORIZED), result, null)
-                .type(MediaType.APPLICATION_JSON)
+                .type(ProblemDocument.MEDIA_TYPE)
                 .header(HEADER_WWW_AUTHENTICATE, BEARER_REALM)
                 .header(HEADER_CACHE_CONTROL, CACHE_CONTROL_VALUE)
                 .header(HEADER_PRAGMA, PRAGMA_VALUE)
-                .entity(createErrorEntity(TOKEN_NOT_PRESENT))
+                .entity(ProblemDocument.json(SLUG_TOKEN_MISSING, TITLE_TOKEN_MISSING, 401, DETAIL_TOKEN_MISSING))
                 .build();
     }
 
@@ -176,11 +194,11 @@ public class BearerTokenResponseFactory {
     private static Response createParsingErrorResponse(BearerTokenResult result) {
         String wwwAuthenticate = buildInvalidTokenHeader();
         return withDpopChallenge(Response.status(Response.Status.UNAUTHORIZED), result, ERROR_INVALID_TOKEN)
-                .type(MediaType.APPLICATION_JSON)
+                .type(ProblemDocument.MEDIA_TYPE)
                 .header(HEADER_WWW_AUTHENTICATE, wwwAuthenticate)
                 .header(HEADER_CACHE_CONTROL, CACHE_CONTROL_VALUE)
                 .header(HEADER_PRAGMA, PRAGMA_VALUE)
-                .entity(createErrorEntity(TOKEN_NOT_PRESENT))
+                .entity(ProblemDocument.json(SLUG_TOKEN_INVALID, TITLE_TOKEN_INVALID, 401, DETAIL_TOKEN_INVALID))
                 .build();
     }
 
@@ -191,13 +209,14 @@ public class BearerTokenResponseFactory {
      * should return 400 Bad Request with error code "invalid_request".
      */
     private static Response createInvalidRequestResponse(BearerTokenResult result) {
-        String wwwAuthenticate = buildInvalidRequestHeader(result.getErrorMessage().orElse("Invalid bearer token format"));
+        String reason = result.getErrorMessage().orElse(DEFAULT_INVALID_REQUEST);
+        String wwwAuthenticate = buildInvalidRequestHeader(reason);
         return Response.status(Response.Status.BAD_REQUEST)
-                .type(MediaType.APPLICATION_JSON)
+                .type(ProblemDocument.MEDIA_TYPE)
                 .header(HEADER_WWW_AUTHENTICATE, wwwAuthenticate)
                 .header(HEADER_CACHE_CONTROL, CACHE_CONTROL_VALUE)
                 .header(HEADER_PRAGMA, PRAGMA_VALUE)
-                .entity(createErrorEntity(result.getErrorMessage().orElse("Invalid bearer token format")))
+                .entity(ProblemDocument.json(SLUG_INVALID_REQUEST, TITLE_INVALID_REQUEST, 400, reason))
                 .build();
     }
 
@@ -223,21 +242,23 @@ public class BearerTokenResponseFactory {
             // RFC 6750 Section 3.1: scope parameter contains the full scope necessary for access
             String wwwAuthenticate = insufficientScopeChallenge(result.getRequiredScopes());
             return withDpopChallenge(Response.status(Response.Status.UNAUTHORIZED), result, null)
-                    .type(MediaType.APPLICATION_JSON)
+                    .type(ProblemDocument.MEDIA_TYPE)
                     .header(HEADER_WWW_AUTHENTICATE, wwwAuthenticate)
                     .header(HEADER_CACHE_CONTROL, CACHE_CONTROL_VALUE)
                     .header(HEADER_PRAGMA, PRAGMA_VALUE)
-                    .entity(createErrorEntity(TOKEN_NOT_PRESENT))
+                    .entity(ProblemDocument.json(SLUG_INSUFFICIENT_RIGHTS, TITLE_INSUFFICIENT_RIGHTS, 401,
+                            DETAIL_MISSING_SCOPE))
                     .build();
         } else {
             // Role/group violation - 403 Forbidden with OAuth-style error structure
             String wwwAuthenticate = buildInsufficientPrivilegesHeader(result.getMissingRoles(), result.getMissingGroups());
             return Response.status(Response.Status.FORBIDDEN)
-                    .type(MediaType.APPLICATION_JSON)
+                    .type(ProblemDocument.MEDIA_TYPE)
                     .header(HEADER_WWW_AUTHENTICATE, wwwAuthenticate)
                     .header(HEADER_CACHE_CONTROL, CACHE_CONTROL_VALUE)
                     .header(HEADER_PRAGMA, PRAGMA_VALUE)
-                    .entity(createErrorEntity(TOKEN_NOT_PRESENT))
+                    .entity(ProblemDocument.json(SLUG_INSUFFICIENT_RIGHTS, TITLE_INSUFFICIENT_RIGHTS, 403,
+                            DETAIL_MISSING_ROLE_OR_GROUP))
                     .build();
         }
     }
@@ -307,13 +328,30 @@ public class BearerTokenResponseFactory {
      * Builds a WWW-Authenticate header for invalid request errors (RFC 6750).
      * Used when the bearer token format is invalid (e.g., empty token).
      *
-     * @param errorDescription The error description
+     * @param errorDescription The error description; it may be a text an application gave to
+     *                         {@link BearerTokenResult#invalidRequest}, so it is reduced to the characters
+     *                         RFC 6750 §3 allows in {@code error_description}
      * @return Formatted WWW-Authenticate header value for invalid requests
      */
     private static String buildInvalidRequestHeader(String errorDescription) {
         return "%s %s, %s=\"%s\", %s=\"%s\"".formatted(
                 BEARER_SCHEME, REALM_PARAMETER, PARAM_ERROR, "invalid_request",
-                PARAM_ERROR_DESCRIPTION, errorDescription);
+                PARAM_ERROR_DESCRIPTION, descriptionText(errorDescription));
+    }
+
+    /**
+     * RFC 6750 §3: {@code error_description} holds printable ASCII without the quotation mark and the
+     * backslash. Every other character becomes a question mark, so that no text ends the parameter, adds
+     * another one or starts a new header line.
+     */
+    private static String descriptionText(String text) {
+        StringBuilder allowed = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char character = text.charAt(i);
+            boolean printable = character >= 0x20 && character <= 0x7E;
+            allowed.append(printable && character != '"' && character != '\\' ? character : '?');
+        }
+        return allowed.toString();
     }
 
     /**
@@ -376,24 +414,5 @@ public class BearerTokenResponseFactory {
      */
     private static String escapeQuotes(String input) {
         return input == null ? "" : input.replace("\\", "\\\\").replace("\"", "\\\"");
-    }
-
-    /**
-     * Creates a standardized error entity for JSON responses.
-     * This ensures consistent error response format across all status types.
-     *
-     * @param message The error message
-     * @return A formatted error entity with consistent structure
-     */
-    private static ErrorEntity createErrorEntity(String message) {
-        return new ErrorEntity(false, message);
-    }
-
-    /**
-     * Simple error entity for JSON responses.
-     * Provides a consistent structure for error responses.
-     */
-    @RegisterForReflection
-    public record ErrorEntity(boolean valid, String message) {
     }
 }

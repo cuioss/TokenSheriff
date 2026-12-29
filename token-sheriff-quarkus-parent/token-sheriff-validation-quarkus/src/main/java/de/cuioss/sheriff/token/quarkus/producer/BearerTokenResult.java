@@ -185,7 +185,10 @@ public class BearerTokenResult implements Serializable {
      * This is used when the Authorization header contains "Bearer " but the token
      * is empty or contains invalid characters according to RFC 6750 section 2.1.
      *
-     * @param errorMessage   the error message describing the invalid request
+     * @param errorMessage   the error message describing the invalid request. The caller of the
+     *                       application reads it: it is the {@code detail} of the problem document and the
+     *                       {@code error_description} of the challenge. It must hold no credential, no
+     *                       part of a token and no exception message
      * @param requiredScopes the scopes that were required for validation
      * @param requiredRoles  the roles that were required for validation
      * @param requiredGroups the groups that were required for validation

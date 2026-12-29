@@ -32,7 +32,7 @@ import java.lang.annotation.Target;
  * {@code Authorization} (default) reads the {@code Bearer} token from the Authorization header, {@code Cookie}
  * additionally allows the cookie named by
  * {@link de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys.TOKEN#COOKIE_NAME}
- * ({@code sheriff.token.token.cookie-name}, default {@code Bearer}) as a fallback: the Authorization
+ * ({@code sheriff.token.token.cookie-name}, default {@code __Host-Bearer}) as a fallback: the Authorization
  * header is the primary source and is tried first, and the cookie is used only when the Authorization
  * header carries no {@code "Bearer "}-prefixed value. An Authorization value that starts with
  * {@code "Bearer "} but carries an empty or blank token counts as present: it does not fall back to the

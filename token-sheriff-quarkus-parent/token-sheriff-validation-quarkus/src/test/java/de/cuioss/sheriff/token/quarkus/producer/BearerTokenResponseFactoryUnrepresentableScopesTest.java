@@ -170,10 +170,9 @@ class BearerTokenResponseFactoryUnrepresentableScopesTest {
         assertNull(response.getHeaderString(WWW_AUTHENTICATE), "no challenge is sent for a misconfiguration");
         assertEquals("no-store, no-cache, must-revalidate", response.getHeaderString("Cache-Control"));
         assertEquals("no-cache", response.getHeaderString("Pragma"));
-        BearerTokenResponseFactory.ErrorEntity entity = (BearerTokenResponseFactory.ErrorEntity) response.getEntity();
-        assertFalse(entity.valid());
-        assertEquals(BearerTokenResponseFactory.SERVER_MISCONFIGURATION, entity.message(),
-                "the body is generic and names no scope");
+        String body = assertInstanceOf(String.class, response.getEntity());
+        assertTrue(body.contains("\"detail\":\"" + BearerTokenResponseFactory.SERVER_MISCONFIGURATION + "\""),
+                "the body is generic and names no scope: " + body);
     }
 
     private static Set<String> scopes(int count) {

@@ -91,7 +91,10 @@ public class MyResource {
     @GET
     @BearerAuth(requiredScopes = {"read"})
     public Response getData() {
-        // getName() uses MP-JWT UPN fallback chain: upn → preferred_username → sub
+        // getName() uses MP-JWT UPN fallback chain: upn → preferred_username → sub.
+        // For display only: a user can change preferred_username with many identity providers.
+        // Key stored data by issuer and subject (getIssuer() and getSubject()); refuse a token
+        // without a subject first, which an issuer with claim-sub-optional accepts.
         String userName = callerPrincipal.getName();
 
         // Standard JsonWebToken methods
@@ -107,7 +110,7 @@ public class MyResource {
 }
 ----
 
-When no valid token is present, an empty `JsonWebToken` is injected where all methods return null (per MP-JWT spec).
+When no valid token is present, an empty `JsonWebToken` is injected (per MP-JWT spec). Its methods return `null`, `getClaimNames()` an empty set, and the two time methods `getExpirationTime()` and `getIssuedAtTime()` return `0`.
 
 For details on the MicroProfile JWT compatibility layer, see xref:../doc/validation/specification/microprofile-jwt-compatibility.adoc[MicroProfile JWT Compatibility Specification].
 

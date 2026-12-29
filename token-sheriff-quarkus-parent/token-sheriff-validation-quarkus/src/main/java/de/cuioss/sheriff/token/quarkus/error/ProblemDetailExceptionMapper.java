@@ -39,10 +39,20 @@ import jakarta.ws.rs.ext.Provider;
 public class ProblemDetailExceptionMapper implements ExceptionMapper<TokenSheriffException> {
 
     /** The RFC 9457 media type. */
-    public static final String PROBLEM_JSON = "application/problem+json";
+    public static final String PROBLEM_JSON = ProblemDocument.MEDIA_TYPE;
 
-    /** Base URI under which problem {@code type} values are published. */
-    static final String TYPE_BASE = "https://cuioss.github.io/TokenSheriff/problems/";
+    /**
+     * The {@code Bearer} challenge and the cache headers of the bearer-token rejections of this module,
+     * which the 401 of this mapper carries as well. A test compares them with the answer of
+     * {@code BearerTokenResponseFactory} for a refused token. The mapper sees an exception and no
+     * configuration, so it does not add the {@code DPoP} challenge a rejection carries where an issuer
+     * accepts DPoP.
+     */
+    static final String INVALID_TOKEN_CHALLENGE = "Bearer realm=\"protected-resource\", error=\"invalid_token\","
+            + " error_description=\"The access token is invalid\"";
+    static final String CACHE_CONTROL = "no-store, no-cache, must-revalidate";
+    static final String PRAGMA = "no-cache";
+
 
     @Override
     public Response toResponse(TokenSheriffException exception) {
@@ -66,20 +76,15 @@ public class ProblemDetailExceptionMapper implements ExceptionMapper<TokenSherif
             title = "Request could not be processed";
             detail = "The request could not be processed.";
         }
-        return Response.status(status)
+        Response.ResponseBuilder response = Response.status(status)
                 .type(PROBLEM_JSON)
-                .entity(problemJson(TYPE_BASE + slug, title, status, detail))
-                .build();
-    }
-
-    /**
-     * Builds a minimal RFC 9457 problem document from controlled, constant values (no user
-     * input is interpolated, so the result is safe by construction).
-     */
-    private static String problemJson(String type, String title, int status, String detail) {
-        return "{\"type\":\"" + type + "\","
-                + "\"title\":\"" + title + "\","
-                + "\"status\":" + status + ","
-                + "\"detail\":\"" + detail + "\"}";
+                .header("Cache-Control", CACHE_CONTROL)
+                .header("Pragma", PRAGMA)
+                .entity(ProblemDocument.json(slug, title, status, detail));
+        if (status == Response.Status.UNAUTHORIZED.getStatusCode()) {
+            // RFC 6750 §3: a 401 for a token that was presented and refused names the error
+            response.header("WWW-Authenticate", INVALID_TOKEN_CHALLENGE);
+        }
+        return response.build();
     }
 }
