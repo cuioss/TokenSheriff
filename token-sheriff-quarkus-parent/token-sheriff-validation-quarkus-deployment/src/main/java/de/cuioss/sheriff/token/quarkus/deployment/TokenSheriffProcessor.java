@@ -33,6 +33,7 @@ import de.cuioss.sheriff.token.quarkus.mapper.keycloak.KeycloakRolesMapperBean;
 import de.cuioss.sheriff.token.quarkus.metrics.JwtMetricsCollector;
 import de.cuioss.sheriff.token.quarkus.observability.ObservedValidatorResolver;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenProducer;
+import de.cuioss.sheriff.token.quarkus.producer.BearerTokenRequestState;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenResponseFactory;
 import de.cuioss.sheriff.token.quarkus.producer.BearerTokenResult;
 import de.cuioss.sheriff.token.quarkus.producer.JsonWebTokenAdapter;
@@ -91,6 +92,9 @@ import org.jboss.jandex.MethodInfo;
 import org.jboss.jandex.MethodParameterInfo;
 import org.jboss.jandex.Type;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -299,6 +303,8 @@ public class TokenSheriffProcessor {
                         // injects it, so it relies on the unremovable flag below to survive bean removal.
                         TokenValidatorStartupInitializer.class,
                         BearerTokenProducer.class,
+                        // Keeps the outcome of the one token validation of a request
+                        BearerTokenRequestState.class,
                         VertxServletObjectsResolver.class,
                         // Observation target resolution for the metrics, health and DevUI beans
                         ObservedValidatorResolver.class,
@@ -425,6 +431,42 @@ public class TokenSheriffProcessor {
     }
 
     /**
+     * Refuses the deployment when a {@code @BearerAuth} annotation would not be enforced: the interceptor runs
+     * only where ArC finds the binding in the bean, and an annotation elsewhere leaves the method open to every
+     * caller without a message. {@link BearerAuthEnforcement} names the placements; each error names the
+     * annotated element, the bean and the fix.
+     * <p>
+     * The intercepted methods are read in the validation phase, in which ArC has resolved the interceptors of
+     * every bean. A bean ArC removed as unused counts as a bean and runs no method. The class files of the bean
+     * classes are read for the methods that create an annotated class with {@code new}.
+     *
+     * @param validationPhase  gives access to the beans and their intercepted methods
+     * @param beanArchiveIndex the bean-archive Jandex index, generated beans included
+     * @param combinedIndex    the combined Jandex index of the indexed application archives
+     * @param validationErrors producer for the deployment errors, one per annotation and bean
+     */
+    @BuildStep
+    public void validateBearerAuthEnforcement(ValidationPhaseBuildItem validationPhase,
+            BeanArchiveIndexBuildItem beanArchiveIndex, CombinedIndexBuildItem combinedIndex,
+            BuildProducer<ValidationErrorBuildItem> validationErrors) {
+        refuseDeployment(BearerAuthEnforcement.findUnenforced(
+                scannedIndex(beanArchiveIndex.getIndex(), combinedIndex.getIndex()),
+                validationPhase.getContext().beans().classBeans().collect(),
+                validationPhase.getContext().removedBeans().classBeans().collect(),
+                TokenSheriffProcessor::classBytes), validationErrors);
+    }
+
+    /** The class file of an application class, as the class loader of the build sees it; empty for a generated class. */
+    private static byte[] classBytes(DotName className) {
+        String resource = className.toString().replace('.', '/') + ".class";
+        try (InputStream stream = Thread.currentThread().getContextClassLoader().getResourceAsStream(resource)) {
+            return stream == null ? new byte[0] : stream.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read the class file of " + className, e);
+        }
+    }
+
+    /**
      * Refuses a {@link BearerTokenResult} that is injected directly into a bean which is not
      * {@code @RequestScoped}.
      * <p>
@@ -471,7 +513,7 @@ public class TokenSheriffProcessor {
         return "BearerTokenResult is injected directly into " + injectionPoint.getTargetInfo() + ", which belongs to a @"
                 + holder.getScope().getDotName().withoutPackagePrefix() + " bean. That bean would keep the result of its"
                 + " first caller for every later caller, also for one without a token. Inject"
-                + " Provider<BearerTokenResult> and call get() once per request, or declare the bean @RequestScoped.";
+                + " Provider<BearerTokenResult> and call get() in each request, or declare the bean @RequestScoped.";
     }
 
     private static void refuseDeployment(Collection<String> violations,
@@ -1092,8 +1134,14 @@ public class TokenSheriffProcessor {
      * package it registers the class ({@code BearerScopeValidationDependencyVetoedPackageBootTest}). A
      * {@code package-info} indexed only in the combined index while its classes sit in a bean archive was not
      * shown.
+     * <p>
+     * Public for {@link BearerAuthEnforcement}, which another class loader may hold in development mode.
+     *
+     * @param index     the index the package annotation is read from
+     * @param classInfo the class to judge
+     * @return whether ArC may register a bean for the class
      */
-    private static boolean isBeanClassCandidate(IndexView index, ClassInfo classInfo) {
+    public static boolean isBeanClassCandidate(IndexView index, ClassInfo classInfo) {
         return !classInfo.isInterface() && !Modifier.isAbstract(classInfo.flags())
                 && classInfo.declaredAnnotation(VETOED) == null && !inVetoedPackage(index, classInfo);
     }

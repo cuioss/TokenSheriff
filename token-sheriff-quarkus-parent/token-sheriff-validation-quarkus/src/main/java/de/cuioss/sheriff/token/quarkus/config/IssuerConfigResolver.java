@@ -207,10 +207,7 @@ public class IssuerConfigResolver {
      * @return true if the issuer is enabled, false otherwise
      */
     private static boolean isIssuerEnabled(Config config, String issuerName) {
-        return config.getOptionalValue(
-                JwtPropertyKeys.ISSUERS.ENABLED.formatted(issuerName),
-                Boolean.class
-        ).orElse(false); // Default to disabled — require explicit enabled=true
+        return ConfigValueParser.readBoolean(config, JwtPropertyKeys.ISSUERS.ENABLED.formatted(issuerName)).orElse(false); // Default to disabled — require explicit enabled=true
     }
 
     /**
@@ -296,20 +293,23 @@ public class IssuerConfigResolver {
             LOGGER.debug("Set expected ID token audiences for %s: %s", issuerName, idTokenAudiences);
         }
 
-        Optional<Boolean> sharedTokenAudienceAllowed = config.getOptionalValue(
-                JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED.formatted(issuerName),
-                Boolean.class
-        );
+        Optional<Boolean> sharedTokenAudienceAllowed = ConfigValueParser.readBoolean(config, JwtPropertyKeys.ISSUERS.SHARED_TOKEN_AUDIENCE_ALLOWED.formatted(issuerName));
         if (sharedTokenAudienceAllowed.isPresent()) {
             builder.sharedTokenAudienceAllowed(sharedTokenAudienceAllowed.get());
             LOGGER.debug("Set shared token audience allowed for %s: %s", issuerName, sharedTokenAudienceAllowed.get());
         }
 
         // Allow explicit opt-out of audience validation
-        config.getOptionalValue(
-                JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED.formatted(issuerName),
-                Boolean.class
-        ).ifPresent(builder::audienceValidationDisabled);
+        String disabledKey = JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED.formatted(issuerName);
+        Optional<Boolean> audienceValidationDisabled = ConfigValueParser.readBoolean(config, disabledKey);
+        if (audienceValidationDisabled.orElse(false) && !audiences.isEmpty()) {
+            // The list would still be applied: the two settings say the opposite of each other.
+            throw new IllegalStateException(
+                    ("Property '%s' is 'true' but '%s' names an audience, which is checked all the same. "
+                            + "Remove one of the two.")
+                            .formatted(disabledKey, JwtPropertyKeys.ISSUERS.EXPECTED_AUDIENCE.formatted(issuerName)));
+        }
+        audienceValidationDisabled.ifPresent(builder::audienceValidationDisabled);
     }
 
     /**
@@ -360,16 +360,12 @@ public class IssuerConfigResolver {
     }
 
     /**
-     * Configures expected client ID values from properties.
+     * Configures expected client ID values from properties. A property that is set and names no client,
+     * such as {@code ","}, would skip the {@code azp} check, so it fails the start.
      */
     private void configureClientId(IssuerConfig.IssuerConfigBuilder builder, String issuerName) {
-        Optional<String> clientIdString = config.getOptionalValue(
-                JwtPropertyKeys.ISSUERS.EXPECTED_CLIENT_ID.formatted(issuerName),
-                String.class
-        );
-
-        if (clientIdString.isPresent()) {
-            List<String> clientIds = ConfigValueParser.splitCsv(clientIdString.get());
+        List<String> clientIds = readCsvWithValues(JwtPropertyKeys.ISSUERS.EXPECTED_CLIENT_ID, issuerName);
+        if (!clientIds.isEmpty()) {
             clientIds.forEach(builder::expectedClientId);
             LOGGER.debug("Set expected client IDs for %s: %s", issuerName, clientIds);
         }
@@ -398,10 +394,7 @@ public class IssuerConfigResolver {
      * Configures claim subject optional flag from properties.
      */
     private void configureClaimSubOptional(IssuerConfig.IssuerConfigBuilder builder, String issuerName) {
-        Optional<Boolean> claimSubOptional = config.getOptionalValue(
-                JwtPropertyKeys.ISSUERS.CLAIM_SUB_OPTIONAL.formatted(issuerName),
-                Boolean.class
-        );
+        Optional<Boolean> claimSubOptional = ConfigValueParser.readBoolean(config, JwtPropertyKeys.ISSUERS.CLAIM_SUB_OPTIONAL.formatted(issuerName));
 
         if (claimSubOptional.isPresent()) {
             builder.claimSubOptional(claimSubOptional.get());
@@ -413,10 +406,7 @@ public class IssuerConfigResolver {
      * Configures access token audience optional flag from properties.
      */
     private void configureAccessTokenAudienceOptional(IssuerConfig.IssuerConfigBuilder builder, String issuerName) {
-        Optional<Boolean> accessTokenAudienceOptional = config.getOptionalValue(
-                JwtPropertyKeys.ISSUERS.ACCESS_TOKEN_AUDIENCE_OPTIONAL.formatted(issuerName),
-                Boolean.class
-        );
+        Optional<Boolean> accessTokenAudienceOptional = ConfigValueParser.readBoolean(config, JwtPropertyKeys.ISSUERS.ACCESS_TOKEN_AUDIENCE_OPTIONAL.formatted(issuerName));
 
         if (accessTokenAudienceOptional.isPresent()) {
             builder.accessTokenAudienceOptional(accessTokenAudienceOptional.get());
@@ -481,10 +471,7 @@ public class IssuerConfigResolver {
      * @throws IllegalStateException if a dpop sub-property is configured while DPoP is not enabled
      */
     private void configureDpop(IssuerConfig.IssuerConfigBuilder builder, String issuerName) {
-        boolean dpopEnabled = config.getOptionalValue(
-                JwtPropertyKeys.ISSUERS.DPOP_ENABLED.formatted(issuerName),
-                Boolean.class
-        ).orElse(false);
+        boolean dpopEnabled = ConfigValueParser.readBoolean(config, JwtPropertyKeys.ISSUERS.DPOP_ENABLED.formatted(issuerName)).orElse(false);
 
         if (!dpopEnabled) {
             validateNoOrphanedDpopProperties(issuerName);
@@ -493,10 +480,7 @@ public class IssuerConfigResolver {
 
         DpopConfig.DpopConfigBuilder dpopBuilder = DpopConfig.builder();
 
-        config.getOptionalValue(
-                JwtPropertyKeys.ISSUERS.DPOP_REQUIRED.formatted(issuerName),
-                Boolean.class
-        ).ifPresent(dpopBuilder::required);
+        ConfigValueParser.readBoolean(config, JwtPropertyKeys.ISSUERS.DPOP_REQUIRED.formatted(issuerName)).ifPresent(dpopBuilder::required);
 
         config.getOptionalValue(
                 JwtPropertyKeys.ISSUERS.DPOP_PROOF_MAX_AGE_SECONDS.formatted(issuerName),
@@ -554,7 +538,7 @@ public class IssuerConfigResolver {
      * <p>
      * This method handles the mutually exclusive JWKS sources:
      * HTTP URL, well-known discovery, file path, and inline content.
-     * The builder will validate mutual exclusivity constraints.
+     * More than one of them is refused, see {@link #refuseSeveralKeySources(String)}.
      * </p>
      */
     private void configureJwksSource(IssuerConfig.IssuerConfigBuilder builder, String issuerName, Optional<String> resolvedIssuerIdentifier) {
@@ -582,6 +566,8 @@ public class IssuerConfigResolver {
                 String.class
         );
 
+        refuseSeveralKeySources(issuerName);
+
         // Check for HTTP-based JWKS sources (mutually exclusive)
         if (jwksUrl.isPresent() || wellKnownUrl.isPresent()) {
             HttpJwksLoaderConfig httpConfig = createHttpJwksLoaderConfig(
@@ -607,6 +593,25 @@ public class IssuerConfigResolver {
                 builder.jwksContent(content.get());
                 LOGGER.debug("Configured inline JWKS content for %s", issuerName);
             }
+        }
+    }
+
+    /**
+     * Fails fast when an issuer names more than one source of its keys. Only one of them would be used,
+     * and nothing would say which: an HTTP source won over a file, and a file over inline content.
+     *
+     * @param issuerName the issuer name
+     * @throws IllegalStateException naming every key source that is set, when more than one is
+     */
+    private void refuseSeveralKeySources(String issuerName) {
+        List<String> configured = JwtPropertyKeys.ISSUERS.KEY_SOURCES.stream()
+                .map(template -> template.formatted(issuerName))
+                .filter(property -> config.getOptionalValue(property, String.class).isPresent())
+                .toList();
+        if (configured.size() > 1) {
+            throw new IllegalStateException(
+                    "Issuer '%s' names more than one source of its keys: %s. Keep exactly one of them."
+                            .formatted(issuerName, configured));
         }
     }
 
@@ -745,17 +750,9 @@ public class IssuerConfigResolver {
     private void configureInitialLoadRetry(HttpJwksLoaderConfig.HttpJwksLoaderConfigBuilder builder,
             String issuerName) {
         String property = JwtPropertyKeys.ISSUERS.INITIAL_LOAD_RETRY.formatted(issuerName);
-        Optional<String> rawValue = config.getOptionalValue(property, String.class);
-        if (rawValue.isEmpty()) {
-            return;
-        }
-        String value = rawValue.get().trim();
-        if ("true".equalsIgnoreCase(value)) {
+        if (ConfigValueParser.readBoolean(config, property).orElse(false)) {
             builder.initialLoadRetry(true);
             LOGGER.debug("Enabled initial-load retry for %s", issuerName);
-        } else if (!"false".equalsIgnoreCase(value)) {
-            throw new IllegalStateException(
-                    "Property '%s' must be 'true' or 'false', but was '%s'".formatted(property, rawValue.get()));
         }
     }
 
@@ -827,10 +824,7 @@ public class IssuerConfigResolver {
         // The builder threads both flags into the internal WellKnownConfig (discovery fetch)
         // AND the JWKS HttpHandler / EgressPolicy (advertised jwks_uri), so a single opt-in
         // covers both the well-known discovery fetch and the JWKS URI.
-        boolean allowInsecureHttp = config.getOptionalValue(
-                JwtPropertyKeys.ISSUERS.ALLOW_INSECURE_HTTP.formatted(issuerName),
-                Boolean.class
-        ).orElse(false);
+        boolean allowInsecureHttp = ConfigValueParser.readBoolean(config, JwtPropertyKeys.ISSUERS.ALLOW_INSECURE_HTTP.formatted(issuerName)).orElse(false);
         if (allowInsecureHttp) {
             builder.allowInsecureHttp(true);
             LOGGER.debug("Enabled cleartext HTTP for %s (allow-insecure-http=true)", issuerName);
@@ -839,19 +833,13 @@ public class IssuerConfigResolver {
         // Inverted polarity relative to the opt-ins above: hostname verification is ON by default,
         // so this is an opt-OUT. Only an explicit "false" touches the builder — leaving it untouched
         // on the default path keeps the upstream HttpJwksLoaderConfigBuilder default authoritative.
-        boolean verifyHostname = config.getOptionalValue(
-                JwtPropertyKeys.ISSUERS.VERIFY_HOSTNAME.formatted(issuerName),
-                Boolean.class
-        ).orElse(true);
+        boolean verifyHostname = ConfigValueParser.readBoolean(config, JwtPropertyKeys.ISSUERS.VERIFY_HOSTNAME.formatted(issuerName)).orElse(true);
         if (!verifyHostname) {
             builder.verifyHostname(false);
             LOGGER.debug("Disabled TLS hostname verification for %s (verify-hostname=false)", issuerName);
         }
 
-        boolean allowLoopbackEgress = config.getOptionalValue(
-                JwtPropertyKeys.ISSUERS.ALLOW_LOOPBACK_EGRESS.formatted(issuerName),
-                Boolean.class
-        ).orElse(false);
+        boolean allowLoopbackEgress = ConfigValueParser.readBoolean(config, JwtPropertyKeys.ISSUERS.ALLOW_LOOPBACK_EGRESS.formatted(issuerName)).orElse(false);
         if (allowLoopbackEgress) {
             builder.allowLoopbackEgress(true);
             LOGGER.debug("Enabled loopback egress for %s (allow-loopback-egress=true)", issuerName);

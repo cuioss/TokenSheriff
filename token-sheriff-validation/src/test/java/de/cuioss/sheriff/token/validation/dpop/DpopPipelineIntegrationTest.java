@@ -47,12 +47,12 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("DPoP Pipeline Integration Tests")
 class DpopPipelineIntegrationTest {
 
-    private static final String TEST_ISSUER = "https://dpop-pipeline-test.example.com";
-    private static final String TEST_AUDIENCE = "test-audience";
-    private static final String TEST_CLIENT_ID = "test-client";
+    static final String TEST_ISSUER = "https://dpop-pipeline-test.example.com";
+    static final String TEST_AUDIENCE = "test-audience";
+    static final String TEST_CLIENT_ID = "test-client";
     private static final String DEFAULT_KEY_ID = InMemoryKeyMaterialHandler.DEFAULT_KEY_ID;
-    private static final String RESOURCE_URI = "https://resource.example.org/protectedresource";
-    private static final String RESOURCE_METHOD = "GET";
+    static final String RESOURCE_URI = "https://resource.example.org/protectedresource";
+    static final String RESOURCE_METHOD = "GET";
 
     // The DPoP client key is not the subject of any test here, so it is generated once for the class.
     // Every test builds its own TokenValidator, and with it its own replay protection.
@@ -164,7 +164,7 @@ class DpopPipelineIntegrationTest {
 
     // === Helper Methods ===
 
-    private IssuerConfig createDpopIssuerConfig() {
+    static IssuerConfig createDpopIssuerConfig() {
         return IssuerConfig.builder()
                 .issuerIdentifier(TEST_ISSUER)
                 .expectedAudience(TEST_AUDIENCE)
@@ -174,7 +174,7 @@ class DpopPipelineIntegrationTest {
                 .build();
     }
 
-    private String createSignedAccessToken(String cnfJkt) {
+    static String createSignedAccessToken(String cnfJkt) {
         return Jwts.builder()
                 .header().keyId(DEFAULT_KEY_ID).and()
                 .issuer(TEST_ISSUER)
@@ -189,7 +189,7 @@ class DpopPipelineIntegrationTest {
                 .compact();
     }
 
-    private String createSignedAccessTokenWithoutCnf() {
+    static String createSignedAccessTokenWithoutCnf() {
         return Jwts.builder()
                 .header().keyId(DEFAULT_KEY_ID).and()
                 .issuer(TEST_ISSUER)
@@ -203,7 +203,7 @@ class DpopPipelineIntegrationTest {
                 .compact();
     }
 
-    private String createDpopProof(KeyPair keyPair, Map<String, Object> jwkMap, String accessToken) {
+    static String createDpopProof(KeyPair keyPair, Map<String, Object> jwkMap, String accessToken) {
         // Build header JSON
         String jwkJson = mapToJson(jwkMap);
         String headerJson = """
@@ -239,7 +239,7 @@ class DpopPipelineIntegrationTest {
         }
     }
 
-    private String computeAth(String accessToken) {
+    private static String computeAth(String accessToken) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256")
                     .digest(accessToken.getBytes(StandardCharsets.US_ASCII));
@@ -249,7 +249,7 @@ class DpopPipelineIntegrationTest {
         }
     }
 
-    private String mapToJson(Map<String, Object> map) {
+    private static String mapToJson(Map<String, Object> map) {
         var sb = new StringBuilder("{");
         boolean first = true;
         for (var entry : map.entrySet()) {
@@ -261,7 +261,7 @@ class DpopPipelineIntegrationTest {
         return sb.toString();
     }
 
-    private static KeyPair generateRsaKeyPair() {
+    static KeyPair generateRsaKeyPair() {
         try {
             KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
             gen.initialize(2048);
@@ -271,7 +271,7 @@ class DpopPipelineIntegrationTest {
         }
     }
 
-    private static Map<String, Object> rsaPublicKeyToJwkMap(RSAPublicKey publicKey) {
+    static Map<String, Object> rsaPublicKeyToJwkMap(RSAPublicKey publicKey) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("kty", "RSA");
         map.put("n", Base64.getUrlEncoder().withoutPadding()

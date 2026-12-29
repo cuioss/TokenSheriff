@@ -54,15 +54,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * RFC 9126 pushed authorization request driven through the production
  * {@link AuthorizationCodeFlow#authorizePushed} entry point against the real Keycloak container.
  * <p>
- * Capability-gated like {@link ParSpecIT}: the realm's discovery document is resolved through the
- * production {@link DiscoveryResolver}, and the spec skips when no
- * {@code pushed_authorization_request_endpoint} is advertised. When PAR is advertised it asserts that
+ * The realm's discovery document is resolved through the production {@link DiscoveryResolver}. The
+ * pinned Keycloak advertises a {@code pushed_authorization_request_endpoint}, so a missing one fails the
+ * spec. It asserts that
  * <ol>
  *   <li>the redirect the engine returns carries exactly {@code client_id} and {@code request_uri} —
  *       none of the pushed parameters reach the front channel;</li>
@@ -114,8 +113,10 @@ class PushedAuthorizationFlowSpecIT extends BaseIntegrationTest {
     void shouldAuthorizeThroughPushedRequest() throws Exception {
         ClientConfiguration configuration = clientConfiguration();
         ProviderMetadata metadata = new DiscoveryResolver(configuration).resolve();
-        assumeTrue(metadata.getPushedAuthorizationRequestEndpoint().isPresent(),
-                "Keycloak realm does not advertise a PAR endpoint — skipping capability-gated PAR spec");
+        // The Keycloak version of the stack is pinned and advertises the endpoint: a missing one means that
+        // discovery lost it, which is a defect and no reason to skip
+        assertTrue(metadata.getPushedAuthorizationRequestEndpoint().isPresent(),
+                "discovery must read pushed_authorization_request_endpoint of the Keycloak realm");
 
         AuthorizationRequestOptions options = AuthorizationRequestOptions.builder()
                 .scopes(List.of("openid"))

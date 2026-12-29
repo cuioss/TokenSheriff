@@ -616,6 +616,13 @@ public final class JwtPropertyKeys {
          */
         public static final String JWKS_CONTENT = JWKS_BASE + "content";
 
+        /**
+         * The templates of the properties that each name a source of the keys of an issuer. An issuer
+         * names exactly one of them.
+         */
+        public static final List<String> KEY_SOURCES = List.of(JWKS_URL, WELL_KNOWN_URL, JWKS_FILE_PATH,
+                JWKS_CONTENT);
+
         // === HTTP Configuration (Only for JWKS_URL and WELL_KNOWN_URL) ===
 
         /**
@@ -955,6 +962,30 @@ public final class JwtPropertyKeys {
          * </p>
          */
         public static final String COOKIE_NAME = BASE + ".cookie-name";
+    }
+
+    /**
+     * DPoP settings of the application, as opposed to those of an issuer.
+     * <p>
+     * All properties are prefixed with "sheriff.token.dpop".
+     * </p>
+     *
+     * @since 1.0
+     */
+    @UtilityClass
+    public static final class DPOP {
+        private static final String BASE = PREFIX + ".dpop";
+
+        /**
+         * The origin under which clients reach the application, as {@code scheme://host[:port]}.
+         * Property: "sheriff.token.dpop.public-origin"
+         * <p>
+         * When set, the {@code htu} claim of a DPoP proof is compared with this origin followed by
+         * the path of the request, so the host name a client sends plays no part. Without it, the
+         * {@code htu} claim is compared with the address the server derives from the request.
+         * </p>
+         */
+        public static final String PUBLIC_ORIGIN = BASE + ".public-origin";
     }
 
     /**

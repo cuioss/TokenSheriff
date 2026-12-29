@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.quarkus.config;
 
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import lombok.experimental.UtilityClass;
 import org.eclipse.microprofile.config.Config;
 
@@ -49,6 +50,46 @@ public final class ConfigValueParser {
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .toList();
+    }
+
+    /**
+     * Reads a boolean property strictly.
+     * <p>
+     * The conversion of MicroProfile Config turns every text that is not one of its words for
+     * {@code true} into {@code false}: {@code ture}, {@code enabled} or a quoted {@code "true"} would
+     * switch a check off without a trace. Here the value is {@code true} or {@code false}, in any letter
+     * case and with surrounding blanks, and anything else stops the start.
+     * </p>
+     *
+     * @param config   the configuration to read
+     * @param property the name of the property
+     * @return the value, empty when the property is not set or empty
+     * @throws IllegalStateException naming the property, if the value is neither {@code true} nor
+     *                               {@code false}
+     */
+    public static Optional<Boolean> readBoolean(Config config, String property) {
+        return config.getOptionalValue(property, String.class).map(value -> parseBoolean(property, value));
+    }
+
+    /**
+     * Reads the text of a boolean property strictly, as {@link #readBoolean(Config, String)} does.
+     *
+     * @param property the name of the property, for the error
+     * @param value    the configured text
+     * @return the value
+     * @throws IllegalStateException naming the property, if the value is neither {@code true} nor
+     *                               {@code false}
+     */
+    public static boolean parseBoolean(String property, String value) {
+        String trimmed = value.trim();
+        if ("true".equalsIgnoreCase(trimmed)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(trimmed)) {
+            return false;
+        }
+        throw new IllegalStateException("Property '%s' must be 'true' or 'false', but was '%s'"
+                .formatted(property, ErrorTextSanitizer.sanitize(value)));
     }
 
     /**

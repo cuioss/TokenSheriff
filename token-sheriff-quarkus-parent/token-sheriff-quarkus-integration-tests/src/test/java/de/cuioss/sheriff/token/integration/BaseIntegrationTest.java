@@ -35,8 +35,8 @@ public abstract class BaseIntegrationTest {
 
     @BeforeAll
     static void setUpBaseIntegrationTest() {
-        // Configure HTTPS with proper certificate validation using custom truststore
-        configureCustomTruststore();
+        // The requests of the tests accept every certificate, see configureRelaxedHttps()
+        configureRelaxedHttps();
         RestAssured.baseURI = "https://localhost";
 
         // Use the external test port from Maven properties (Docker port mapping 10443:8443)
@@ -46,9 +46,15 @@ public abstract class BaseIntegrationTest {
         LOGGER.debug("Integration tests configured for HTTPS port: %s with relaxed HTTPS validation", testPort);
     }
 
-    private static void configureCustomTruststore() {
-        // Use relaxed HTTPS validation for integration tests
-        // The actual certificate validation is tested in the JWT validation service itself
+    /**
+     * Lets the requests of the tests accept every certificate. This is a recorded choice (TC-9): the
+     * tests call the application and Keycloak at {@code localhost} with a self-signed certificate, and
+     * what they assert is the behaviour of the application, not its TLS chain. Certificates are
+     * validated where the code under test makes the connection: by the application container, which
+     * trusts Keycloak through its truststore, and by the client engine in the specs that use
+     * {@code RefreshEngineSupport.chainValidatingSslContext()}.
+     */
+    private static void configureRelaxedHttps() {
         RestAssured.useRelaxedHTTPSValidation();
 
         LOGGER.debug("Configured relaxed HTTPS validation for integration tests");

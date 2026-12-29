@@ -451,7 +451,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   parameters and returns a redirect carrying only `client_id` and `request_uri`; a provider
   advertising no PAR endpoint is refused before any request. *Component:* `ParClient` pushes the
   params on the authenticated back channel and returns a `request_uri` that carries none of them
-| PAR against KC (capability-gated, `ParSpecIT`); `PushedAuthorizationFlowSpecIT`: the
+| PAR against KC, `PushedAuthorizationFlowSpecIT`: the
   `authorizePushed` redirect carries only `client_id` and `request_uri`, Keycloak serves the login
   page for it, and the `request_uri` is single-use (RFC 9126 §4) | 6
 

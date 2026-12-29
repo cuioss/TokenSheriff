@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys;
 import de.cuioss.sheriff.token.quarkus.test.TestConfig;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.net.SocketAddress;
@@ -33,16 +34,21 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.logging.LogRecord;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Tests CustomAccessLogFilter functionality.
  * This test focuses on configuration resolution and basic filter behavior.
+ * {@link CustomAccessLogFilterEntryTest} holds the entries for hostile input.
  */
 @EnableTestLogger
 class CustomAccessLogFilterTest {
+
+    private static final String ENTRY_ID = "TokenSheriff_Q-24: ";
 
     @Test
     @DisplayName("Should initialize filter with default configuration")
@@ -165,7 +171,11 @@ class CustomAccessLogFilterTest {
         EasyMock.expect(responseContext.getStatus()).andReturn(500).anyTimes();
         EasyMock.replay(requestContext, uriInfo, responseContext);
 
-        assertDoesNotThrow(() -> filter.filter(requestContext, responseContext));
+        filter.filter(requestContext, responseContext);
+
+        assertEquals(List.of("- GET api/test -> 500"), entries().stream()
+                        .map(entry -> entry.substring(0, entry.indexOf(" ("))).toList(),
+                "the path without a leading slash is covered by /api/** and written as the request has it");
     }
 
     @Test
@@ -224,6 +234,9 @@ class CustomAccessLogFilterTest {
         UriInfo uriInfo = EasyMock.niceMock(UriInfo.class);
         EasyMock.expect(uriInfo.getPath()).andReturn("/api/test").anyTimes();
         EasyMock.expect(requestContext.getUriInfo()).andReturn(uriInfo).anyTimes();
+        // A complete request: if the filter wrote an entry, nothing here would stop it
+        EasyMock.expect(requestContext.getMethod()).andReturn("GET").anyTimes();
+        EasyMock.expect(requestContext.getHeaderString("User-Agent")).andReturn("TestAgent/1.0").anyTimes();
 
         // Mock response context with 200 status (outside default 400-599 range)
         ContainerResponseContext responseContext = EasyMock.niceMock(ContainerResponseContext.class);
@@ -234,6 +247,7 @@ class CustomAccessLogFilterTest {
         // When
         assertDoesNotThrow(() -> filter.filter(requestContext, responseContext));
 
+        assertEquals(List.of(), entries(), "no access log entry may be written");
         EasyMock.verify(requestContext, responseContext, uriInfo);
     }
 
@@ -335,6 +349,9 @@ class CustomAccessLogFilterTest {
         UriInfo uriInfo = EasyMock.niceMock(UriInfo.class);
         EasyMock.expect(uriInfo.getPath()).andReturn("/health/ready").anyTimes();
         EasyMock.expect(requestContext.getUriInfo()).andReturn(uriInfo).anyTimes();
+        // A complete request: if the filter wrote an entry, nothing here would stop it
+        EasyMock.expect(requestContext.getMethod()).andReturn("GET").anyTimes();
+        EasyMock.expect(requestContext.getHeaderString("User-Agent")).andReturn("TestAgent/1.0").anyTimes();
 
         // Mock response context with 500 status (would normally be logged)
         ContainerResponseContext responseContext = EasyMock.niceMock(ContainerResponseContext.class);
@@ -345,34 +362,35 @@ class CustomAccessLogFilterTest {
         // When - should not log because path is excluded
         assertDoesNotThrow(() -> filter.filter(requestContext, responseContext));
 
+        assertEquals(List.of(), entries(), "no access log entry may be written");
         EasyMock.verify(requestContext, responseContext, uriInfo);
     }
 
     @Test
-    @DisplayName("Should translate glob patterns to regex with URL-glob semantics")
+    @DisplayName("Should match glob patterns with URL-glob semantics")
     void shouldTranslateGlobPatternsToRegex() {
         // ** crosses path segments
-        assertTrue(CustomAccessLogFilter.globToRegex("/health/**").matcher("/health/ready").matches());
-        assertTrue(CustomAccessLogFilter.globToRegex("/health/**").matcher("/health/live/deep").matches());
-        assertFalse(CustomAccessLogFilter.globToRegex("/health/**").matcher("/healthz/ready").matches());
-        assertFalse(CustomAccessLogFilter.globToRegex("/health/**").matcher("/api/health/ready").matches());
+        assertTrue(PathGlob.compile("/health/**").matches("/health/ready"));
+        assertTrue(PathGlob.compile("/health/**").matches("/health/live/deep"));
+        assertFalse(PathGlob.compile("/health/**").matches("/healthz/ready"));
+        assertFalse(PathGlob.compile("/health/**").matches("/api/health/ready"));
 
         // * stays within a single segment
-        assertTrue(CustomAccessLogFilter.globToRegex("/api/*").matcher("/api/users").matches());
-        assertFalse(CustomAccessLogFilter.globToRegex("/api/*").matcher("/api/users/42").matches());
+        assertTrue(PathGlob.compile("/api/*").matches("/api/users"));
+        assertFalse(PathGlob.compile("/api/*").matches("/api/users/42"));
 
         // ? matches exactly one non-'/' character
-        assertTrue(CustomAccessLogFilter.globToRegex("/api/v?/users").matcher("/api/v1/users").matches());
-        assertFalse(CustomAccessLogFilter.globToRegex("/api/v?/users").matcher("/api/v12/users").matches());
-        assertFalse(CustomAccessLogFilter.globToRegex("/api/v?/users").matcher("/api/v//users").matches());
+        assertTrue(PathGlob.compile("/api/v?/users").matches("/api/v1/users"));
+        assertFalse(PathGlob.compile("/api/v?/users").matches("/api/v12/users"));
+        assertFalse(PathGlob.compile("/api/v?/users").matches("/api/v//users"));
 
         // Regex metacharacters in patterns are treated literally
-        assertTrue(CustomAccessLogFilter.globToRegex("/api/items(1)").matcher("/api/items(1)").matches());
-        assertFalse(CustomAccessLogFilter.globToRegex("/api/items.json").matcher("/api/itemsXjson").matches());
+        assertTrue(PathGlob.compile("/api/items(1)").matches("/api/items(1)"));
+        assertFalse(PathGlob.compile("/api/items.json").matches("/api/itemsXjson"));
 
         // Request paths that would be invalid as filesystem paths must still match
-        assertTrue(CustomAccessLogFilter.globToRegex("/api/**").matcher("/api/items/a<b>:c|d").matches());
-        assertFalse(CustomAccessLogFilter.globToRegex("/other/**").matcher("/api/items/a<b>:c|d").matches());
+        assertTrue(PathGlob.compile("/api/**").matches("/api/items/a<b>:c|d"));
+        assertFalse(PathGlob.compile("/other/**").matches("/api/items/a<b>:c|d"));
     }
 
     @Test
@@ -392,6 +410,9 @@ class CustomAccessLogFilterTest {
         UriInfo uriInfo = EasyMock.niceMock(UriInfo.class);
         EasyMock.expect(uriInfo.getPath()).andReturn("/internal/report<v:1>").anyTimes();
         EasyMock.expect(requestContext.getUriInfo()).andReturn(uriInfo).anyTimes();
+        // A complete request: if the filter wrote an entry, nothing here would stop it
+        EasyMock.expect(requestContext.getMethod()).andReturn("GET").anyTimes();
+        EasyMock.expect(requestContext.getHeaderString("User-Agent")).andReturn("TestAgent/1.0").anyTimes();
 
         ContainerResponseContext responseContext = EasyMock.niceMock(ContainerResponseContext.class);
         EasyMock.expect(responseContext.getStatus()).andReturn(500).anyTimes();
@@ -401,6 +422,7 @@ class CustomAccessLogFilterTest {
         // When - must not throw and must not log (path excluded)
         assertDoesNotThrow(() -> filter.filter(requestContext, responseContext));
 
+        assertEquals(List.of(), entries(), "no access log entry may be written");
         EasyMock.verify(requestContext, responseContext, uriInfo);
     }
 
@@ -418,6 +440,9 @@ class CustomAccessLogFilterTest {
         UriInfo uriInfo = EasyMock.niceMock(UriInfo.class);
         EasyMock.expect(uriInfo.getPath()).andReturn("/other/resource").anyTimes();
         EasyMock.expect(requestContext.getUriInfo()).andReturn(uriInfo).anyTimes();
+        // A complete request: if the filter wrote an entry, nothing here would stop it
+        EasyMock.expect(requestContext.getMethod()).andReturn("GET").anyTimes();
+        EasyMock.expect(requestContext.getHeaderString("User-Agent")).andReturn("TestAgent/1.0").anyTimes();
 
         ContainerResponseContext responseContext = EasyMock.niceMock(ContainerResponseContext.class);
         EasyMock.expect(responseContext.getStatus()).andReturn(500).anyTimes();
@@ -427,6 +452,7 @@ class CustomAccessLogFilterTest {
         // When - path matches no include pattern, so nothing is logged
         assertDoesNotThrow(() -> filter.filter(requestContext, responseContext));
 
+        assertEquals(List.of(), entries(), "no access log entry may be written");
         EasyMock.verify(requestContext, responseContext, uriInfo);
     }
 
@@ -589,8 +615,14 @@ class CustomAccessLogFilterTest {
     @Test
     @DisplayName("Should keep single-star glob within one segment when more literal text follows")
     void shouldTranslateMidPatternSingleStar() {
-        assertTrue(CustomAccessLogFilter.globToRegex("/api/v*beta").matcher("/api/v2beta").matches());
-        assertTrue(CustomAccessLogFilter.globToRegex("/api/v*beta").matcher("/api/vbeta").matches());
-        assertFalse(CustomAccessLogFilter.globToRegex("/api/v*beta").matcher("/api/v2/beta").matches());
+        assertTrue(PathGlob.compile("/api/v*beta").matches("/api/v2beta"));
+        assertTrue(PathGlob.compile("/api/v*beta").matches("/api/vbeta"));
+        assertFalse(PathGlob.compile("/api/v*beta").matches("/api/v2/beta"));
+    }
+
+    /** The access log entries written so far, without the identifier of the record. */
+    private static List<String> entries() {
+        return List.copyOf(TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(TestLogLevel.INFO, ENTRY_ID))
+                .stream().map(LogRecord::getMessage).map(message -> message.substring(ENTRY_ID.length())).toList();
     }
 }

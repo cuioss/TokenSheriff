@@ -78,7 +78,7 @@ public class AccessLogFilterConfigResolver {
                 .ifPresent(builder::excludePaths);
         config.getOptionalValue(JwtPropertyKeys.ACCESSLOG.PATTERN, String.class)
                 .ifPresent(builder::pattern);
-        config.getOptionalValue(JwtPropertyKeys.ACCESSLOG.ENABLED, Boolean.class)
+        ConfigValueParser.readBoolean(config, JwtPropertyKeys.ACCESSLOG.ENABLED)
                 .ifPresent(builder::enabled);
         var resolvedConfig = builder.build();
         resolvedConfig.validate();

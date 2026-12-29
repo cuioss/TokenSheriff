@@ -149,7 +149,7 @@ sheriff:
         enabled: true
         issuer-identifier: "https://auth2.example.com"
         jwks:
-          file-path: "classpath:keys/public-key.pem"
+          file-path: "/etc/token-sheriff/jwks.json" # a JWKS file on the file system
 ----
 
 === CDI Usage

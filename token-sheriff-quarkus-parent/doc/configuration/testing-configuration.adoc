@@ -21,7 +21,8 @@ public class JwtTestProfile implements QuarkusTestProfile {
         Map<String, String> config = new HashMap<>();
         config.put("sheriff.token.issuers.default.issuer-identifier", "https://test.example.com/auth");
         config.put("sheriff.token.issuers.default.enabled", "true");
-        config.put("sheriff.token.issuers.default.jwks.file-path", "classpath:test-jwks.json");
+        // A path of the file system, relative to the working directory of the test run (the module)
+        config.put("sheriff.token.issuers.default.jwks.file-path", "src/test/resources/test-jwks.json");
         config.put("sheriff.token.issuers.default.expected-audience", "test-application");
         return config;
     }
@@ -213,7 +214,8 @@ void shouldRejectUnknownIssuer() {
 %test.sheriff.token.issuers.test.issuer-identifier=https://test-issuer.example.com
 %test.sheriff.token.issuers.test.enabled=true
 %test.sheriff.token.issuers.test.expected-audience=test-application
-%test.sheriff.token.issuers.test.jwks.file-path=classpath:test-jwks.json
+# A path of the file system, relative to the working directory of the test run (the module)
+%test.sheriff.token.issuers.test.jwks.file-path=src/test/resources/test-jwks.json
 
 # Relaxed validation for testing
 %test.sheriff.token.parser.max-token-size=32768

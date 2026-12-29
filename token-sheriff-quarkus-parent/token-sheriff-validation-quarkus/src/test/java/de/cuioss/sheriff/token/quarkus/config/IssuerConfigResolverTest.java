@@ -345,12 +345,13 @@ class IssuerConfigResolverTest {
             ));
             IssuerConfigResolver resolver = new IssuerConfigResolver(config, RetryConfig.defaults(), null, null);
 
-            IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+            IllegalStateException exception = assertThrows(IllegalStateException.class,
                     resolver::resolveIssuerConfigs,
                     "Should reject mutually exclusive JWKS sources");
 
-            assertTrue(exception.getMessage().contains("mutually exclusive"),
-                    "Exception should indicate mutual exclusivity violation");
+            assertEquals("Issuer 'test' names more than one source of its keys: [sheriff.token.issuers.test.jwks.http.url, "
+                    + "sheriff.token.issuers.test.jwks.http.well-known-url]. Keep exactly one of them.",
+                    exception.getMessage());
         }
 
     }

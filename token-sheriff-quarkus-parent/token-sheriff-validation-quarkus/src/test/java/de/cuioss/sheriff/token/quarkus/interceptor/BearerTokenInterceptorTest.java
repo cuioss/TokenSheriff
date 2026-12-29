@@ -296,6 +296,29 @@ class BearerTokenInterceptorTest {
     }
 
     @Test
+    @DisplayName("Should read the annotations of a static method, which is intercepted without a target")
+    void shouldReadAnnotationsOfStaticMethod() throws Exception {
+        TestTokenHolder tokenHolder = createValidToken();
+
+        expect(invocationContext.getMethod()).andReturn(TestResourceWithStaticMethod.class.getMethod("staticMethod"))
+                .times(2);
+        expect(invocationContext.getTarget()).andReturn(null);
+        expect(bearerTokenProducer.getBearerTokenResult(
+                Set.of("static-class-scope", "static-method-scope"), Set.of(), Set.of()))
+                .andReturn(BearerTokenResult.builder()
+                        .status(BearerTokenStatus.FULLY_VERIFIED)
+                        .accessTokenContent(tokenHolder.asAccessTokenContent())
+                        .build());
+        expect(invocationContext.proceed()).andReturn("success");
+        replay(invocationContext, bearerTokenProducer);
+
+        Object result = interceptor.validateBearerToken(invocationContext);
+
+        assertEquals("success", result);
+        verify(invocationContext, bearerTokenProducer);
+    }
+
+    @Test
     @DisplayName("Should merge class and method annotations when target is an ArC subclass")
     void shouldMergeClassAndMethodAnnotationsThroughArcSubclass() throws Exception {
         TestTokenHolder tokenHolder = createValidToken();
@@ -403,6 +426,14 @@ class BearerTokenInterceptorTest {
         }
 
         public String methodWithoutAnnotation() {
+            return "result";
+        }
+    }
+
+    @BearerAuth(requiredScopes = {"static-class-scope"})
+    public static class TestResourceWithStaticMethod {
+        @BearerAuth(requiredScopes = {"static-method-scope"})
+        public static String staticMethod() {
             return "result";
         }
     }

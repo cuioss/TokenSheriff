@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.quarkus.producer;
 
+import de.cuioss.sheriff.token.quarkus.config.ConfigurationGuard;
 import de.cuioss.sheriff.token.quarkus.config.IssuerConfigResolver;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.tools.logging.CuiLogger;
@@ -87,6 +88,7 @@ public class TokenValidatorStartupInitializer {
      * @param event the Quarkus startup event
      */
     void onStartup(@Observes StartupEvent event) {
+        ConfigurationGuard.check(config);
         if (!IssuerConfigResolver.hasEnabledIssuers(config)) {
             LOGGER.debug("No enabled issuer configured, leaving the TokenValidator uninitialized at startup");
             return;

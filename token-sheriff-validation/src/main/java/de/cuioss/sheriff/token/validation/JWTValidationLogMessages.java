@@ -589,6 +589,17 @@ public final class JWTValidationLogMessages {
                 .template("IssuerConfig for issuer '%s' has audienceValidationDisabled=true and expects no audience of %s: their audience is not checked, although %s is set for the other kind")
                 .build();
 
+        /**
+         * The authorization scheme of the request does not fit the access token (RFC 9449 §7.1 and §7.2):
+         * a DPoP-bound token sent as {@code Bearer}, or the {@code DPoP} scheme with a token that is not
+         * bound or for an issuer without DPoP.
+         */
+        public static final LogRecord DPOP_SCHEME_MISMATCH = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(177)
+                .template("Authorization scheme does not fit the access token: %s")
+                .build();
+
     }
 
 }

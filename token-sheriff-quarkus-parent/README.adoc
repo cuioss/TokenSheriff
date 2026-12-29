@@ -158,6 +158,81 @@ public Response getRestrictedData() {
 }
 ----
 
+===== Where `@BearerAuth` is enforced
+
+The interceptor runs only where the container finds the annotation in the bean: at the method that runs, or at the bean class.
+The annotation is not inherited.
+An annotation the interceptor would never run for fails the build, and the error names the element, the bean and the fix (xref:../doc/validation/requirements.adoc#VALIDATION-11.3[VALIDATION-11.3]).
+
+[cols="3,2",options="header"]
+|===
+|Where `@BearerAuth` stands |Result
+
+|On a method of the bean class, also a static one
+|Enforced
+
+|On a method the bean inherits and does not override
+|Enforced
+
+|On the default method of an interface the bean implements
+|Enforced
+
+|On the bean class
+|Enforced for every method that is neither private nor static, inherited ones included; not for `@PostConstruct` and `@PreDestroy`. The build fails for a method of the bean the container cannot intercept
+
+|On the abstract method of an interface, as in a REST contract declared as an interface
+|Build fails, unless the bean repeats it at the implementing method or at its class
+
+|On a superclass of the bean, at class level
+|Build fails, unless the bean class repeats it or every method of the bean carries it
+
+|On a superclass method that the bean overrides
+|Build fails, unless the override or the bean class repeats it
+
+|On a private method, static or not, or on `@PostConstruct` or `@PreDestroy`
+|Build fails. Move the annotation to a method the container intercepts
+
+|On a class that is no bean, or on an interface or an interface method that such a class implements
+|Build fails, unless the class is `@Vetoed`
+
+|On a class of which a bean method creates an instance with `new` and can return it
+|Build fails
+|===
+
+A repeated annotation has to name every scope, role and group of the one it repeats.
+The interceptor requires what the method that runs and the bean class declare and nothing else, so a repetition that asks for less fails the build too.
+
+A JAX-RS sub-resource has to be a bean that its locator takes from the container:
+
+[source,java]
+----
+@Path("/orders")
+public class OrderResource {
+
+    @Inject
+    OrderItemsResource items;
+
+    @Path("/{id}/items")
+    public OrderItemsResource items() {
+        return items; // not: new OrderItemsResource()
+    }
+}
+
+@Dependent
+@BearerAuth(requiredScopes = {"read"})
+public class OrderItemsResource {
+
+    @GET
+    public Response list() {
+        return Response.ok(items).build();
+    }
+}
+----
+
+An instance created with `new` is never intercepted, also when its class is a bean.
+The build sees a bean method that creates an annotated class and can return it.
+It does not see an instance that is created elsewhere and handed on, for example in a constructor, in a field initializer or by a class that is no bean.
+
 When you need access to the validated token content, inject a `Provider<BearerTokenResult>` with `@BearerToken` instead of using `@BearerAuth`:
 
 [source,java]
@@ -189,8 +264,8 @@ public class InstanceEndpoint {
 
 Four rules apply to this injection:
 
-* Call `get()` once per request and keep the result in a local variable. Each call validates the request again, and with DPoP a second validation of the same proof is refused as a replay. For the same reason, do not combine it with `@BearerAuth`, neither on the method nor on its class: a `@BearerAuth` on the class covers every method in it.
-* When you change a method from `@BearerAuth` to this injection, repeat all its requirements in `@BearerToken`, including those of a `@BearerAuth` on the class. If other methods still need the annotation on the class, move the changed method to a class of its own.
+* A request is validated once. Every `get()` of a request, the interceptor of `@BearerAuth` and an injected `JsonWebToken` or `Principal` share the outcome, and each applies its own scopes, roles and groups to it. A DPoP proof is therefore checked once per request, and the same proof in a second request is refused as a replay.
+* A `@BearerAuth` on the method or on its class stays in force beside this injection: the requirements of `@BearerToken` are added to it, they do not replace it.
 * Do not inject `BearerTokenResult` itself, and do not keep a result in a field. A resource class without a scope annotation is a singleton, so it would keep the result of its first caller for every later caller, also for one without a token. The build fails for such an injection unless the bean is `@RequestScoped`.
 * `@BearerToken` has no effect on a parameter of a resource method, because CDI does not inject such a parameter.
 

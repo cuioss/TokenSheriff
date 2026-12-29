@@ -27,6 +27,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static de.cuioss.sheriff.token.quarkus.producer.ProducerTestTokens.createAccessToken;
@@ -61,7 +63,7 @@ class BearerTokenProducerSchemeRuleTest {
         tokenValidator = createMock(TokenValidator.class);
         servletResolverMock = new HttpRequestResolverMock();
         producer = new BearerTokenProducer(tokenValidator, servletResolverMock,
-                () -> EmptyJsonWebToken.INSTANCE, "Authorization", "Bearer");
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("Authorization", "Bearer", Optional.empty()));
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
@@ -104,7 +106,7 @@ class BearerTokenProducerSchemeRuleTest {
     @DisplayName("OD-2: a control character in the token is INVALID_REQUEST without the cookie fallback")
     void shouldRefuseControlCharacterWithoutCookieFallback() {
         BearerTokenProducer cookieProducer = new BearerTokenProducer(tokenValidator, servletResolverMock,
-                () -> EmptyJsonWebToken.INSTANCE, "Cookie", "Bearer");
+                () -> EmptyJsonWebToken.INSTANCE, new BearerTokenRequestState(), List.of(), new BearerTokenProducer.Settings("Cookie", "Bearer", Optional.empty()));
         servletResolverMock.setHeader("Authorization", "Bearer abc\u0000def");
         servletResolverMock.setHeader("Cookie", "Bearer=" + TOKEN);
         replay(tokenValidator);

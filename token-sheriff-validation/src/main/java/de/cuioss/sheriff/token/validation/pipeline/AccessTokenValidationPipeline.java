@@ -26,6 +26,7 @@ import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.context.ValidationContext;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.sheriff.token.validation.dpop.DpopProofValidator;
+import de.cuioss.sheriff.token.validation.dpop.DpopSchemeRule;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.metrics.MeasurementType;
 import de.cuioss.sheriff.token.validation.metrics.MetricsTicker;
@@ -312,6 +313,9 @@ public class AccessTokenValidationPipeline {
         DpopProofValidator dpopValidator = dpopValidators.get(issuerIdentifier);
         if (dpopValidator != null) {
             dpopValidator.validate(request, decodedJwt, tokenString);
+        } else {
+            // Nobody checks a proof for this issuer, so the DPoP scheme is not accepted (RFC 9449 §7.1)
+            DpopSchemeRule.refuseDpopSchemeWithoutDpop(request, tokenString, securityEventCounter);
         }
     }
 
@@ -325,6 +329,8 @@ public class AccessTokenValidationPipeline {
             // Re-decode the token to get access to cnf.jkt for DPoP validation
             DecodedJwt decodedJwt = jwtParser.decodeQuietly(tokenString);
             dpopValidator.validate(request, decodedJwt, tokenString);
+        } else {
+            DpopSchemeRule.refuseDpopSchemeWithoutDpop(request, tokenString, securityEventCounter);
         }
     }
 

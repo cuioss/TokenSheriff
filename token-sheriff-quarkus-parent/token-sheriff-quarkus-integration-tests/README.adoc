@@ -236,7 +236,7 @@ Tests use `@ParameterizedTest` with `@MethodSource` to run against multiple OIDC
 * **bearer/BearerAuthSpecIT**: Bearer token producers and interceptors (Keycloak-only — requires ROLES, GROUPS, CUSTOM_SCOPES)
 * **security/DpopSpecIT**: DPoP RFC 9449 validation (parameterized over DPoP-capable providers)
 * **security/JweDecryptionSpecIT**: JWE RFC 7516 decryption (parameterized over JWE-capable providers)
-* `client/**`: Client-engine specs against a real Keycloak — discovery (`DiscoverySpecIT`), client authentication with the `client_credentials` grant (`ClientAuthSpecIT`), authorization-code + PKCE (`AuthCodePkceSpecIT`), mix-up defence (`MixUpSpecIT`), PAR (`ParSpecIT`), userinfo (`UserInfoSpecIT`), DPoP-bound tokens (`DpopBoundSpecIT`), a DPoP-constrained code exchange and refresh through a mapped back-channel origin (`DpopBackChannelOriginSpecIT`, see xref:#_back_channel_origin_spec[]), RP-initiated logout (`LogoutSpecIT`), the production logout step — refresh then access token revoked best effort through RFC 7009, the refresh token's revocation proven by Keycloak's refusal of a later refresh, the end-session redirect answered with a `302` carrying the reported state, and a logout that completes when the revocation endpoint fails (`LogoutStepSpecIT`), back-channel logout tokens that Keycloak signs and delivers, mapped to session selectors (`BackChannelLogoutSpecIT`, CLIENT-35, see xref:#_back_channel_logout_receiver[]), step-up (`StepUpSpecIT`), step-up initiated through a pushed authorization request (`PushedStepUpSpecIT`, CLIENT-34), the RFC 6750 `insufficient_scope` challenge parser consumed from outside the client module, with no Keycloak flow (`InsufficientScopeChallengeSpecIT`, CLIENT-17), the native executable's classification of an `invalid_grant` refusal and of a `cnf.jkt` mismatch (`ClientNativeImageSpecIT`, CLIENT-30), the full-flow E2E (`FullFlowE2EIT`), and the refresh specs (`Refresh*SpecIT`) — among them refresh with rotation through the production `RefreshFlow` (`RefreshProductionPathSpecIT`) and the refusal of an unknown and of a revoked refresh token (`RefreshErrorPathSpecIT`)
+* `client/**`: Client-engine specs against a real Keycloak — discovery (`DiscoverySpecIT`), client authentication with the `client_credentials` grant (`ClientAuthSpecIT`), authorization-code + PKCE (`AuthCodePkceSpecIT`), mix-up defence (`MixUpSpecIT`), PAR (`PushedAuthorizationFlowSpecIT`), userinfo (`UserInfoSpecIT`), DPoP-bound tokens (`DpopBoundSpecIT`), a DPoP-constrained code exchange and refresh through a mapped back-channel origin (`DpopBackChannelOriginSpecIT`, see xref:#_back_channel_origin_spec[]), RP-initiated logout (`LogoutSpecIT`), the production logout step — refresh then access token revoked best effort through RFC 7009, the refresh token's revocation proven by Keycloak's refusal of a later refresh, the end-session redirect answered with a `302` carrying the reported state, and a logout that completes when the revocation endpoint fails (`LogoutStepSpecIT`), back-channel logout tokens that Keycloak signs and delivers, mapped to session selectors (`BackChannelLogoutSpecIT`, CLIENT-35, see xref:#_back_channel_logout_receiver[]), step-up (`StepUpSpecIT`), step-up initiated through a pushed authorization request (`PushedStepUpSpecIT`, CLIENT-34), the RFC 6750 `insufficient_scope` challenge parser consumed from outside the client module, with no Keycloak flow (`InsufficientScopeChallengeSpecIT`, CLIENT-17), the native executable's classification of an `invalid_grant` refusal and of a `cnf.jkt` mismatch (`ClientNativeImageSpecIT`, CLIENT-30), the full-flow E2E (`FullFlowE2EIT`), and the refresh specs (`Refresh*SpecIT`) — among them refresh with rotation through the production `RefreshFlow` (`RefreshProductionPathSpecIT`) and the refusal of an unknown and of a revoked refresh token (`RefreshErrorPathSpecIT`)
 * **health/HealthCheckIntegrationIT**: Health endpoint validation
 * **health/HealthCheckResponsivenessIT**: Health endpoint responsiveness testing
 * **api/ApiValidationSpecIT**: API input validation (provider-independent)
@@ -383,12 +383,12 @@ All five realms are automatically imported into Keycloak during container startu
 
 ==== Docker Networking Configuration
 
-The integration tests reach Keycloak over HTTPS with proper certificate validation:
+The integration tests reach Keycloak over HTTPS:
 
 * **Public authority**: Keycloak runs with `KC_HOSTNAME=https://localhost:1443`, so every URL it emits — the issuer, the discovery-advertised endpoints, the login-page form action and redirects — names `https://localhost:1443`, whichever side of the port mapping a request arrives from. `hostname-backchannel-dynamic` is deliberately not set.
 * **External access**: Tests run on the CI runner and reach Keycloak at `localhost:1443` (Docker HTTPS port mapping `1443:8443`), the same authority Keycloak advertises.
 * **Internal access**: The application container reaches Keycloak at `keycloak:8443` (Docker network HTTPS hostname), but only for key material: it fetches each JWKS through a direct JWKS URL and validates tokens against the public issuer.
-* **Certificate validation**: Self-signed certificates are used with proper truststore configuration
+* **Certificate validation**: The stack uses a self-signed certificate. The application container validates it: it trusts Keycloak through its truststore. The requests the tests send themselves do not: REST Assured runs with relaxed HTTPS validation (`BaseIntegrationTest`), and the client specs that build their own requests carry a trust manager that accepts every certificate. This is a recorded choice, because the tests assert the behaviour of the application and not its TLS chain. The client engine under test validates the certificate in the specs that use `RefreshEngineSupport.chainValidatingSslContext()`: the refresh specs, `BackChannelLogoutSpecIT`, `LogoutStepSpecIT` and `DpopBackChannelOriginSpecIT`
 
 ==== Following Keycloak-Emitted URLs
 
@@ -494,7 +494,7 @@ refusal exists to observe, so the spec does not assert one. The client's own ref
 
 ==== Key Points
 
-1. **HTTPS enforcement**: Application and Keycloak traffic uses HTTPS with certificate validation, the back-channel logout requests of Keycloak included
+1. **HTTPS enforcement**: Application and Keycloak traffic uses HTTPS, the back-channel logout requests of Keycloak included. The application container and Keycloak validate each other's certificate; the requests of the tests accept every certificate (see xref:#_single_public_authority[One Public Keycloak Authority])
 2. **One public authority**: Every realm's issuer identifier is `https://localhost:1443/realms/<realm>`; the application container fetches JWKS over the Docker-internal `keycloak:8443`
 3. **Certificate trust**: Application trusts Keycloak certificates via configured truststore
 4. **Token validation**: JWT issuer claims match the configured issuer identifiers
@@ -514,7 +514,7 @@ Self-signed certificates via `generate-certificates.sh`:
 # JWT - Default test issuer (disabled for Keycloak testing)
 sheriff.token.issuers.default.issuer-identifier=https://test-auth.example.com
 sheriff.token.issuers.default.enabled=false
-sheriff.token.issuers.default.jwks.file-path=classpath:test-jwks.json
+sheriff.token.issuers.default.jwks.file-path=/etc/token-sheriff/test-jwks.json
 
 # JWT - Keycloak issuers (both realms)
 sheriff.token.issuers.keycloak.enabled=true

@@ -177,7 +177,7 @@ public class BearerTokenInterceptor {
      * is annotated, its values are used directly.
      * <p>
      * The class-level annotation is read from the bean class resolved by
-     * {@link #resolveBeanClass(Object)}: under ArC the intercepted target is a generated
+     * {@link #resolveBeanClass(InvocationContext)}: under ArC the intercepted target is a generated
      * subclass that does not carry the {@code @BearerAuth} of the bean it extends, so the
      * annotation is read from the original bean class instead. Only that single class is
      * inspected; the hierarchy above it is not walked.
@@ -188,7 +188,7 @@ public class BearerTokenInterceptor {
      */
     private MergedAuth extractMergedAuth(InvocationContext ctx) {
         BearerAuth methodAnnotation = ctx.getMethod().getAnnotation(BearerAuth.class);
-        BearerAuth classAnnotation = resolveBeanClass(ctx.getTarget()).getAnnotation(BearerAuth.class);
+        BearerAuth classAnnotation = resolveBeanClass(ctx).getAnnotation(BearerAuth.class);
 
         if (methodAnnotation != null && classAnnotation != null) {
             return MergedAuth.merge(classAnnotation, methodAnnotation);
@@ -208,15 +208,20 @@ public class BearerTokenInterceptor {
     }
 
     /**
-     * Resolves the bean class of an intercepted target. ArC intercepts a bean by
+     * Resolves the bean class of an intercepted call. ArC intercepts a bean by
      * instantiating a generated subclass that implements {@link Subclass}; for such a
-     * target the original bean class is its direct superclass. Any other target is its
-     * own bean class.
+     * target the original bean class is its direct superclass. A static method is
+     * intercepted without a target: its class is the one that declares it. Any other
+     * target is its own bean class.
      *
-     * @param target the intercepted target instance
-     * @return the bean class whose class-level annotations apply to the target
+     * @param ctx the invocation context of the intercepted call
+     * @return the bean class whose class-level annotations apply to the call
      */
-    private static Class<?> resolveBeanClass(Object target) {
+    private static Class<?> resolveBeanClass(InvocationContext ctx) {
+        Object target = ctx.getTarget();
+        if (target == null) {
+            return ctx.getMethod().getDeclaringClass();
+        }
         Class<?> targetClass = target.getClass();
         if (target instanceof Subclass) {
             return targetClass.getSuperclass();
