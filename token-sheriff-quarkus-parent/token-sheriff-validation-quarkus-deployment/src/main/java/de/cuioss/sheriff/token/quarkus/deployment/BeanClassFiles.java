@@ -54,7 +54,9 @@ import java.util.function.Function;
  * <p>
  * The methods of a class whose class file cannot be read, as that of a class another extension generates, are
  * not listed. Its supertypes are taken from the index and read all the same; only where the class is in no
- * index either does the search end on that branch.
+ * index either does the search end on that branch. Such a class is taken to override nothing, although the
+ * index knows its methods: whether its override calls the overridden method as {@code super} is in the class
+ * file alone, so the method of the supertype stays listed, which errs on the side of a refusal.
  * <p>
  * A private and a static method of a supertype are listed although no instance dispatches to them: the other
  * methods of that type can call them. A static method of an interface is listed for every bean that

@@ -674,7 +674,10 @@ Fixtures that are not test classes: `VetoedPackageEndpoint` (test package `quark
 whose `package-info` declares `@Vetoed`), `VetoedSubpackageEndpoint` (test package
 `quarkus.deployment.vetoed.sub`, a subpackage of it with no `package-info`) and
 `DependencyPackageEndpoint` (test package `quarkus.deployment.vetoeddep`, whose `package-info`
-declares `@Vetoed` and which the boot test adds as a dependency archive).
+declares `@Vetoed` and which the boot test adds as a dependency archive), `BearerAuthRefusals` (the refusals of
+`BearerAuthEnforcement` for a set of fixture classes, and what the boot tests expect of them) and
+`PackageVisibleBase` (test package `quarkus.deployment.otherpackage`, a generic superclass whose method only
+that package sees).
 
 [#client-quarkus]
 == token-sheriff-client-quarkus

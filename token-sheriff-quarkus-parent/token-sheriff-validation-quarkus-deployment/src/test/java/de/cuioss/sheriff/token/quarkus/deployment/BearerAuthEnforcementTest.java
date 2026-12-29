@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -230,7 +231,7 @@ class BearerAuthEnforcementTest {
 
         @Test
         @DisplayName("Should not refuse for a default method that a nearer interface or a class overrides")
-        void shouldNotRefuseOverriddenDefaultMethod() throws Exception {
+        void shouldNotRefuseOverriddenDefaultMethod() {
             assertAll(
                     () -> assertEquals(List.of(), refusals(beans(NarrowedContractLocator.class), CLASS_FILES,
                             LocatorContract.class, NarrowedContract.class)),
@@ -246,6 +247,18 @@ class BearerAuthEnforcementTest {
                     : BearerAuthRefusals.classFile(type);
 
             List<String> refusals = refusals(beans(InheritingLocator.class), withoutBean, LocatorBase.class);
+
+            assertEquals(1, refusals.size(), refusals::toString);
+        }
+
+        @Test
+        @DisplayName("Should refuse for a method that a class without a class file overrides: the override may call it")
+        void shouldRefuseMethodOverriddenByClassWithoutClassFile() throws Exception {
+            Function<DotName, byte[]> withoutBean = type -> type
+                    .equals(BearerAuthRefusals.name(OverridingLocator.class)) ? new byte[0]
+                    : BearerAuthRefusals.classFile(type);
+
+            List<String> refusals = refusals(beans(OverridingLocator.class), withoutBean, LocatorBase.class);
 
             assertEquals(1, refusals.size(), refusals::toString);
         }
@@ -419,6 +432,7 @@ class BearerAuthEnforcementTest {
     public static class OverloadingLocator extends LocatorBase {
 
         public Sub sub(String name) {
+            Objects.requireNonNull(name);
             return null;
         }
     }

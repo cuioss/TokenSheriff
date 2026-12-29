@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.quarkus.deployment;
 
 import de.cuioss.sheriff.token.quarkus.annotation.BearerAuth;
+import de.cuioss.sheriff.token.quarkus.deployment.otherpackage.PackageVisibleBase;
 import jakarta.annotation.PostConstruct;
 import org.jboss.jandex.DotName;
 import org.jboss.jandex.Index;
@@ -27,6 +28,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.classfile.Annotation;
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -77,6 +79,18 @@ class BearerAuthEnforcementOverrideTest {
     }
 
     @Test
+    @DisplayName("Should not join a method of another package that only its package sees with a bridge method of the bean")
+    void shouldNotJoinPackageVisibleMethodOfAnotherPackage() throws Exception {
+        List<String> refusals = refusals(HandlerBean.class, Set.of("handle(java.lang.String)"),
+                PackageVisibleBase.class, Handler.class);
+
+        assertAll(
+                () -> assertEquals(1, refusals.size(), refusals::toString),
+                () -> assertTrue(refusals.getFirst().contains(PackageVisibleBase.class.getName() + "#handle"),
+                        refusals::toString));
+    }
+
+    @Test
     @DisplayName("Should refuse an overriding callback of the life cycle that asks for fewer scopes")
     void shouldCompareRequirementsOfOverridingCallback() throws Exception {
         List<String> refusals = refusals(CallbackBean.class, Set.of("init()"), ScopedBase.class);
@@ -110,7 +124,7 @@ class BearerAuthEnforcementOverrideTest {
                         method -> method
                                 .with(RuntimeVisibleAnnotationsAttribute.of(
                                         Annotation.of(ClassDesc.of(BearerAuth.class.getName()))))
-                                .withCode(code -> code.return_())));
+                                .withCode(CodeBuilder::return_)));
         Indexer indexer = new Indexer();
         indexer.index(new ByteArrayInputStream(bean));
         Index index = indexer.complete();
@@ -139,6 +153,24 @@ class BearerAuthEnforcementOverrideTest {
     /** Runs both methods of its superclass: for this bean each takes a list, and no bridge method joins them. */
     @BearerAuth
     public static class ListStoreBean extends Store<List<String>> {
+    }
+
+    public interface Handler<T> {
+
+        String handle(T value);
+    }
+
+    /**
+     * Implements the interface method, for which the compiler adds the bridge method {@code handle(Object)}. That
+     * bridge method does not override the method of the superclass, which only the other package sees.
+     */
+    public static class HandlerBean extends PackageVisibleBase<String> implements Handler<String> {
+
+        @BearerAuth
+        @Override
+        public String handle(String value) {
+            return "bean " + value;
+        }
     }
 
     public abstract static class Repository<T> {

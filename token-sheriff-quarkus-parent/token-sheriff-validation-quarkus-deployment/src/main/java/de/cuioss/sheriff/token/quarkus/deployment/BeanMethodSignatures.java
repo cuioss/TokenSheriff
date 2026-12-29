@@ -22,6 +22,7 @@ import org.jboss.jandex.MethodInfo;
 import org.jboss.jandex.Type;
 import org.jboss.jandex.TypeVariable;
 
+import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -29,6 +30,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -44,6 +46,9 @@ import java.util.stream.Collectors;
  * generic declaration for that bridge. A method that a bridge method of a subtype stands for therefore gets
  * the signature it has with the type arguments of the bean in place of the type variables of its class,
  * {@code create(User)}, which is the signature of the override.
+ * <p>
+ * A bridge method stands only for a method its class can override: a method that only its package sees is
+ * not overridden from another package and keeps its own signature, since it still runs.
  * <p>
  * Without a bridge method nothing is joined. Two overloads that only get the same parameter types through a
  * type argument, as {@code put(T)} and {@code put(List<Integer>)} in a bean that extends
@@ -91,10 +96,25 @@ public final class BeanMethodSignatures {
         BeanTypes types = typesByBean.computeIfAbsent(beanClass.name(), _ -> read(beanClass));
         DotName declaring = method.declaringClass().name();
         boolean bridged = !method.isSynthetic() && types.bridges().getOrDefault(declared, Set.of()).stream()
-                .anyMatch(bridging -> !bridging.equals(declaring) && isSubtype(bridging, declaring));
+                .anyMatch(bridging -> !bridging.equals(declaring) && canOverride(bridging, method)
+                        && isSubtype(bridging, declaring));
         return bridged
                 ? render(method, withoutVariablesOf(method, types.arguments().getOrDefault(declaring, Map.of())))
                 : declared;
+    }
+
+    /**
+     * Whether a method of that type can override the method at all. A private or a static method is never
+     * overridden, and a method only its package sees is overridden in that package alone: a bridge method of
+     * another package stands for another method, and the method goes on to run.
+     */
+    private static boolean canOverride(DotName overriding, MethodInfo method) {
+        int flags = method.flags();
+        if (Modifier.isPrivate(flags) || Modifier.isStatic(flags)) {
+            return false;
+        }
+        return Modifier.isPublic(flags) || Modifier.isProtected(flags)
+                || Objects.equals(overriding.packagePrefix(), method.declaringClass().name().packagePrefix());
     }
 
     /**
