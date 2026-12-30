@@ -1,20 +1,81 @@
 #!/bin/bash
 set -e
 
-# Script to build native executable if it doesn't exist
+# Builds the native executable when it is missing or older than what it is built from.
+#
+#   build-native-if-needed.sh          build if needed, then return
+#   build-native-if-needed.sh --check  only say whether a build is needed (exit 0: up to date,
+#                                      exit 3: missing or stale); builds nothing
+#
+# A run without "clean" keeps the executable of the run before. It is reused only while
+#   - this script built it (another build, as the one of the "jfr" profile, writes an executable of
+#     the same name with other settings), and
+#   - no main source, resource, source directory or pom.xml of this module and of the modules it is
+#     built from is newer; a directory is newer when a file was added to it or removed from it.
+# Otherwise the tests would run against code that is no longer the checked-out one. When the inputs
+# cannot be listed, the executable counts as stale.
+#
+# Not seen: a file put back with its old time (cp -p, rsync -a), a clock that was set back, and build
+# settings given on the command line. Run with "clean" after any of these.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+ROOT_DIR=$(cd "${PROJECT_DIR}/../.." && pwd)
 
-# Check if native executable exists
-RUNNER_FILE=$(find "${PROJECT_DIR}/target" -name "*-runner" -type f 2>/dev/null | head -n 1)
+# Written after each build of this script; the executable must not be newer than it.
+BUILD_MARKER="${PROJECT_DIR}/target/native-built-by-build-native-if-needed"
 
+find_runner() {
+    find "${PROJECT_DIR}/target" -name "*-runner" -type f 2>/dev/null | head -n 1
+}
+
+# Prints the first input of the native build that is newer than the executable, if any: the
+# pom.xml files and the main sources and resources of every module of the reactor that the
+# "-am" build below packages. Tests, build output, the benchmarks and the browser tests are no
+# input, and neither is src/main/docker of this module, which is copied into the image only.
+# A listing that fails (a module that was moved, a directory that cannot be read) prints the
+# reason instead, so that the executable counts as stale and is not reused unchecked.
+find_newer_input() {
+    local inputs
+    if ! inputs=$(find "${ROOT_DIR}/pom.xml" "${ROOT_DIR}/bom" "${ROOT_DIR}/token-sheriff-validation" \
+        "${ROOT_DIR}/token-sheriff-client" "${ROOT_DIR}/token-sheriff-session" \
+        "${ROOT_DIR}/token-sheriff-quarkus-parent" \
+        \( -name target -o -name node_modules -o -name e-2-e-playwright -o -path '*/src/test' \
+        -o -path '*/src/main/docker' -o -name '.*' \) -prune \
+        -o \( -type f -name pom.xml -o \( -type f -o -type d \) -path '*/src/main/*' \) \
+        -newer "$1" -print 2>&1); then
+        echo "the inputs of the build could not be listed (${inputs})"
+        return
+    fi
+    echo "${inputs}" | head -n 1
+}
+
+RUNNER_FILE=$(find_runner)
+REASON=""
 if [[ -z "$RUNNER_FILE" ]]; then
-    echo "Native executable not found, building it now..."
-    echo "This will take approximately 2 minutes..."
-    
-    # Find the root directory with mvnw
-    ROOT_DIR=$(cd "${PROJECT_DIR}/../.." && pwd)
+    REASON="Native executable not found"
+elif [[ ! -f "$BUILD_MARKER" || "$RUNNER_FILE" -nt "$BUILD_MARKER" ]]; then
+    REASON="Native executable $(basename "$RUNNER_FILE") was not built by this script, so its build settings are unknown"
+else
+    NEWER_INPUT=$(find_newer_input "$RUNNER_FILE")
+    if [[ -n "$NEWER_INPUT" ]]; then
+        REASON="Native executable $(basename "$RUNNER_FILE") is stale: ${NEWER_INPUT#"${ROOT_DIR}"/} is newer"
+    fi
+fi
+
+if [[ "${1:-}" == "--check" ]]; then
+    if [[ -n "$REASON" ]]; then
+        echo "${REASON}; a build is needed"
+        exit 3
+    fi
+    echo "Native executable is up to date: $(basename "$RUNNER_FILE")"
+    exit 0
+fi
+
+if [[ -n "$REASON" ]]; then
+    echo "${REASON}, building it now..."
+    echo "This takes several minutes..."
+
     cd "${ROOT_DIR}"
 
     # WHY -am: this script runs in a separate Maven process, which cannot see the artifacts
@@ -39,14 +100,20 @@ if [[ -z "$RUNNER_FILE" ]]; then
         -Dskip.npm \
         -Dskip.installnodenpm \
         -Dmaven.javadoc.skip=true
-    
-    # Verify it was created
-    RUNNER_FILE=$(find "${PROJECT_DIR}/target" -name "*-runner" -type f 2>/dev/null | head -n 1)
+
+    # Verify that the build produced an executable that is newer than every input
+    RUNNER_FILE=$(find_runner)
     if [[ -z "$RUNNER_FILE" ]]; then
         echo "Error: Failed to build native executable"
         exit 1
     fi
+    NEWER_INPUT=$(find_newer_input "$RUNNER_FILE")
+    if [[ -n "$NEWER_INPUT" ]]; then
+        echo "Error: the build left the native executable older than ${NEWER_INPUT#"${ROOT_DIR}"/}"
+        exit 1
+    fi
+    touch "$BUILD_MARKER"
     echo "Native executable built: $(basename "$RUNNER_FILE")"
 else
-    echo "Native executable already exists: $(basename "$RUNNER_FILE")"
+    echo "Native executable is up to date and reused: $(basename "$RUNNER_FILE")"
 fi

@@ -1,58 +1,77 @@
 #!/bin/bash
-# Setup environment for JWT Integration Tests
+# Checks the environment of the integration tests. It changes nothing: it creates and rewrites no
+# file, and it starts no container. The TLS material is tracked in git; to replace it, run
+# src/main/docker/certificates/generate-certificates.sh.
 
-set -e
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 ROOT_DIR="$(dirname "$(dirname "$PROJECT_DIR")")"
+CERT_DIR="${PROJECT_DIR}/src/main/docker/certificates"
+CERT_FILE="${CERT_DIR}/localhost.crt"
+KEY_FILE="${CERT_DIR}/localhost.key"
+TRUSTSTORE_FILE="${CERT_DIR}/localhost-truststore.p12"
+TRUSTSTORE_PASSWORD="localhost-trust"
+REGENERATE_HINT="Run src/main/docker/certificates/generate-certificates.sh and commit the three files."
 
-echo "Setting up JWT Integration Tests environment"
+fail() {
+    echo "Error: $1" >&2
+    exit 1
+}
 
-cd "${PROJECT_DIR}"
+echo "Checking the environment of the integration tests"
 
-# Check Docker requirements
 echo "Checking Docker requirements..."
-if ! command -v docker &> /dev/null; then
-    echo "Error: Docker is not installed or not in PATH"
-    exit 1
-fi
-
-if ! docker compose version &> /dev/null; then
-    echo "Error: Docker Compose v2 is not available"
-    exit 1
-fi
-
+command -v docker &> /dev/null || fail "Docker is not installed or not in PATH"
+docker compose version &> /dev/null || fail "Docker Compose v2 is not available"
 echo "Docker: $(docker --version)"
 echo "Docker Compose: $(docker compose version)"
 
-# Generate certificates
-echo "Generating certificates..."
-cd src/main/docker/certificates
-./generate-certificates.sh
-cd "${PROJECT_DIR}"
+echo "Checking certificate, key and truststore..."
+# Without these tools nothing below can be checked: say so, and do not blame the files
+for tool in openssl keytool; do
+    command -v "${tool}" &> /dev/null || fail "${tool} is not installed or not in PATH; the certificate files were not checked"
+done
+for file in "${CERT_FILE}" "${KEY_FILE}" "${TRUSTSTORE_FILE}"; do
+    [[ -f "${file}" ]] || fail "${file} is missing. ${REGENERATE_HINT}"
+done
 
-# Verify Maven wrapper setup
+# The certificate must be valid for at least another day
+openssl x509 -in "${CERT_FILE}" -noout -checkend 86400 > /dev/null \
+    || fail "${CERT_FILE} has expired or expires within a day. ${REGENERATE_HINT}"
+
+# Certificate and key must be one pair
+cert_key="$(openssl x509 -in "${CERT_FILE}" -noout -pubkey | openssl sha256)"
+private_key="$(openssl pkey -in "${KEY_FILE}" -pubout | openssl sha256)"
+[[ "${cert_key}" == "${private_key}" ]] \
+    || fail "${KEY_FILE} is not the key of ${CERT_FILE}. ${REGENERATE_HINT}"
+
+# The containers that mount the directory run as another user, so the key must be readable by all
+[[ -n "$(find "${KEY_FILE}" -perm -004)" ]] \
+    || fail "${KEY_FILE} cannot be read by the container users. Run: chmod 644 ${KEY_FILE}"
+
+# The truststore must hold this certificate
+cert_fingerprint="$(openssl x509 -in "${CERT_FILE}" -noout -fingerprint -sha256 | cut -d= -f2)"
+truststore_entries="$(keytool -list -keystore "${TRUSTSTORE_FILE}" -storetype PKCS12 -storepass "${TRUSTSTORE_PASSWORD}" 2>&1)" \
+    || fail "${TRUSTSTORE_FILE} cannot be read with the test password: ${truststore_entries}. ${REGENERATE_HINT}"
+grep -qF "${cert_fingerprint}" <<< "${truststore_entries}" \
+    || fail "${TRUSTSTORE_FILE} does not trust ${CERT_FILE}. ${REGENERATE_HINT}"
+echo "Certificate, key and truststore belong together; the certificate is valid until: $(openssl x509 -in "${CERT_FILE}" -noout -enddate | cut -d= -f2)"
+
 echo "Checking Maven wrapper setup..."
-if [ ! -f "${ROOT_DIR}/mvnw" ]; then
-    echo "Error: Maven wrapper (mvnw) not found at ${ROOT_DIR}/mvnw"
-    exit 1
-fi
+[[ -f "${ROOT_DIR}/mvnw" ]] || fail "Maven wrapper (mvnw) not found at ${ROOT_DIR}/mvnw"
+echo "Maven Wrapper: $(cd "${ROOT_DIR}" && ./mvnw --version | head -1)"
 
-cd "${ROOT_DIR}"
-echo "Maven Wrapper: $(./mvnw --version | head -1)"
-cd "${PROJECT_DIR}"
-
-# Check if native build tools are available
 echo "Checking GraalVM native-image..."
 if command -v native-image &> /dev/null; then
     echo "Native Image: $(native-image --version | head -1)"
 else
-    echo "Warning: native-image not found in PATH - will try to use container build"
+    echo "Warning: native-image not found in PATH - the build uses the builder container"
 fi
 
 echo ""
-echo "Environment setup complete!"
+echo "Environment check complete."
 echo ""
 echo "Next steps:"
 echo "  ./scripts/start-integration-container.sh  # Start Docker containers"

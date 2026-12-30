@@ -3,10 +3,10 @@
 
 services:
   prometheus:
-    image: prom/prometheus:v3.6.0
+    image: prom/prometheus:v3.6.0@sha256:76947e7ef22f8a698fc638f706685909be425dbe09bd7a2cd7aca849f79b5f64
     container_name: prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
     command:
@@ -30,8 +30,8 @@ services:
       - --https-certificate-key-file=/opt/keycloak/certificates/localhost.key
       - --https-port=8443
     ports:
-      - "1443:8443"  # External HTTPS port for Keycloak admin
-      - "1090:9000"  # External port for Keycloak management (health checks)
+      - "127.0.0.1:1443:8443"  # External HTTPS port for Keycloak admin
+      - "127.0.0.1:1090:9000"  # External port for Keycloak management (health checks)
     volumes:
       - ./src/main/docker/keycloak:/opt/keycloak/data/import:ro
       - ./src/main/docker/certificates:/opt/keycloak/certificates:ro
@@ -86,7 +86,7 @@ services:
         - quay.io/quarkus/ubi9-quarkus-mandrel-builder-image:jdk-25
 
     ports:
-      - "10443:8443"  # External test port for integration tests
+      - "127.0.0.1:10443:8443"  # External test port for integration tests
 
     environment:
       # Log file path configuration - write to mounted /logs directory
@@ -146,7 +146,7 @@ services:
     image: "token-sheriff-integration-tests:${DOCKER_IMAGE_TAG:-distroless}"
 
     ports:
-      - "${RETRY_PROBE_HTTPS_PORT:-10444}:8443"  # External port of the probe's health endpoints
+      - "127.0.0.1:${RETRY_PROBE_HTTPS_PORT:-10444}:8443"  # External port of the probe's health endpoints
 
     environment:
       # Own log file, so the probe's lines do not mix with the application's
@@ -207,13 +207,13 @@ services:
   # Lightweight, OpenID Certified provider (~30MB, 2s startup)
   # Only starts with: COMPOSE_PROFILES=multi-idp docker compose up -d
   dex:
-    image: dexidp/dex:v2.42.0
+    image: dexidp/dex:v2.42.0@sha256:1b4a6eee8550240b0faedad04d984ca939513650e1d9bd423502c67355e3822f
     command:
       - dex
       - serve
       - /etc/dex/config.yaml
     ports:
-      - "2556:5556"  # External HTTPS port for Dex
+      - "127.0.0.1:2556:5556"  # External HTTPS port for Dex
     volumes:
       - ./src/main/docker/dex:/etc/dex:ro
       - ./src/main/docker/certificates:/certs:ro
@@ -232,7 +232,7 @@ services:
   # Zitadel PostgreSQL database for multi-IDP testing
   # Only starts with: COMPOSE_PROFILES=multi-idp docker compose up -d
   zitadel-db:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -256,7 +256,7 @@ services:
   # Only starts with: COMPOSE_PROFILES=multi-idp docker compose up -d
   # Requires user: "0" to work around start-from-init PAT file permission bug (#8910)
   zitadel:
-    image: ghcr.io/zitadel/zitadel:v2.71.6
+    image: ghcr.io/zitadel/zitadel:v2.71.6@sha256:43a4f61cebd872789a0a4d40309e3c2d7e3b407d9f9f311e88724bf35c0778ef
     command: start-from-init --masterkeyFromEnv --tlsMode disabled
     user: "0"
     environment:
@@ -285,7 +285,7 @@ services:
       ZITADEL_FIRSTINSTANCE_ORG_MACHINE_PAT_EXPIRATIONDATE: "2099-01-01T00:00:00Z"
       ZITADEL_FIRSTINSTANCE_PATPATH: /machinekey/zitadel-admin-sa.pat
     ports:
-      - "3080:8080"  # External HTTP port for Zitadel
+      - "127.0.0.1:3080:8080"  # External HTTP port for Zitadel
     volumes:
       - zitadel-pat:/machinekey
     depends_on:
