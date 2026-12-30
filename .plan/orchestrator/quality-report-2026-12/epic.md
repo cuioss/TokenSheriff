@@ -168,8 +168,17 @@ Rules of the epic, set by the operator on 2026-12-25:
   user is at most a quarter of the total. PLAN-10 deliverables 13 and 27 are rewritten to that.
 - 2026-12-29 — `handle-open`, answer of the operator on the chores: Dependabot pull request #1050 is merged (`0f1c2327`), issues #358
   and #182 stay open. With this every item of the run is put to the operator.
+- 2026-12-30 — PLAN-05 landed as #1100 (`ce47fb3f`) and #1107 (`3ce1238f`) with all 28 deliverables, PLAN-07 as #1106 (`052a659e`)
+  with 26 of 34. `landings/PLAN-05.md`, `landings/PLAN-07.md`. `findings-disposition.md`: 228 open, 13 partly, 166 fixed.
+- 2026-12-30 — Inbox: `rb-05-client-token-endpoint-and-store-001.md` and `rb-07-quarkus-dev-ui-tests-guides-001.md` reconciled;
+  `-002.md` discarded, replaced by `-003.md` (same text with a priority); `-003.md` observed (Open Defects).
 
 ## Open Defects
+
+- `start-integration-container.sh`, confirmed on `main` on 2026-12-30, high priority as the message says: a dead host port is
+  reported as a Keycloak that did not start, and a failed start leaves the containers running. No staged plan owns the file.
+- `e-2-e-playwright/utils/test-logger.js:144` (`landings/PLAN-07.md` L3-1): a failed screenshot before a test fails the test
+  and can drop a pull request out of the merge queue. No staged plan owns the file.
 
 - `SECURITY.md` (PLAN-03) is a new file in the repository root. The surface reader cannot resolve a bare file name that
   does not exist yet, so the entry is reported `unresolved` and takes no part in the overlap check. No other plan names

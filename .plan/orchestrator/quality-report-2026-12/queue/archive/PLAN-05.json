@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-05",
+  "slug": "client-token-endpoint-and-store",
+  "workstream": "WS-02",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "05-client-token-endpoint-and-store",
+  "pr": "1100, 1107",
+  "landing": "landings/PLAN-05.md",
+  "seq": 5
+}

@@ -6,6 +6,7 @@ epic: quality-report-2026-12
 > on 2026-12-25/26 by the drafting pass of `decompose`; a plan checks its own findings again when it starts. The rows
 > that say `a0e00357` were read again on 2026-12-27 by the `cleanup` pass, after 22 commits had landed.
 > The landings of PLAN-01 and PLAN-02 were entered on 2026-12-29 (`landings/`).
+> The landings of PLAN-05 and PLAN-07 (26 of 34 deliverables) were entered on 2026-12-30.
 > `open` and `partly`: owned by the named plan and deliverable. `fixed`: already closed on `main`, the evidence names the
 > commit. `no-action`: checked, nothing to do. `elsewhere` / `not staged`: no plan in this epic.
 > The queue rows are the authority for the state of a plan; this file says only which plan owns which finding.
@@ -14,9 +15,9 @@ epic: quality-report-2026-12
 
 | Verdict | Findings |
 |---------|----------|
-| open | 290 |
-| partly | 18 |
-| fixed | 99 |
+| open | 228 |
+| partly | 13 |
+| fixed | 166 |
 | no-action | 0 |
 | elsewhere | 2 |
 | not staged | 1 |
@@ -25,9 +26,9 @@ epic: quality-report-2026-12
 | Severity | Planned | Not planned |
 |----------|---------|-------------|
 | critical | 0 | 1 |
-| major | 39 | 20 |
-| minor | 205 | 76 |
-| info | 64 | 5 |
+| major | 32 | 27 |
+| minor | 157 | 124 |
+| info | 52 | 17 |
 
 ## code-review-benchmarking-build.adoc
 
@@ -80,8 +81,8 @@ epic: quality-report-2026-12
 | CF-8 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #3. Was: DiscoveryResolver.java:245 strips a trailing slash on both sides while IssValidator.java:59-79 compares exactly. |
 | CF-9 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #17. Was: ClientConfiguration.java:544-557 checks scheme and host only and echoes the raw value. |
 | CF-10 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #18. Was: ClientConfiguration.java:429-433 assigns redirectUri unchecked and requires no secret. |
-| CF-11 | minor | open | PLAN-05 #27 | Only the Bearer scheme is read (BearerChallengeParams.java:75,128,490). Moved from PLAN-01 #21 on 2026-12-29. |
-| CF-12 | minor | open | PLAN-05 #25 | StepUpChallengeParser.java:144-161 allows two nulls and StepUpResultVerifier.java:160-167 then checks nothing. Moved from PLAN-01 #19 on 2026-12-29. |
+| CF-11 | minor | fixed | — | 3ce1238f (#1107), PLAN-05 #27. Was: Only the Bearer scheme is read (BearerChallengeParams.java:75,128,490). Moved from PLAN-01 #21 on 2026-12-29. |
+| CF-12 | minor | fixed | — | 3ce1238f (#1107), PLAN-05 #25. Was: StepUpChallengeParser.java:144-161 allows two nulls and StepUpResultVerifier.java:160-167 then checks nothing. Moved from PLAN-01 #19 on 2026-12-29. |
 | CF-13 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #9. Was: AuthorizationCodeFlow.java:478-480 throws IllegalStateException for a missing ID token. |
 | CF-14 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #8. Was: AuthorizationRequestBuilder.java:270-294 checks no openid scope. |
 | CF-15 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #2. Was: AuthorizationCodeFlow.java:442 handles the callback, including error, before IssValidator at 448-449. |
@@ -93,31 +94,31 @@ epic: quality-report-2026-12
 | CF-23 | minor | fixed | — | #1045: BearerChallengeParams.java:303-333 handles a defect per challenge. |
 | CF-24 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #4. Was: The retry is mentioned at retrieval-flow.adoc:208-209; left: the iss rule still says more than one AS (221-223) and the sender-constrained section has no retry text. |
 | CF-25 | info | fixed | — | b3afb108 (#1095), PLAN-01 #13. Was: The sentence stands at TokenEndpointClient.java:54-55, ParClient.java:51-52 and discovery/package-info.java:21-24. |
-| CF-26 | info | open | PLAN-05 #28 | WwwAuthenticateParser.java:38-51 omits two refusals and CallbackParameters.java:65-67 names only duplicates. Moved from PLAN-01 #22 on 2026-12-29. |
-| CL-1 | major | open | PLAN-05 #1 | TokenEndpointClient.java:273 encodes the form once and line 290 resends it on the nonce retry; RefreshFlow.java:371 decorates once. |
-| CL-2 | major | partly | PLAN-05 #18 | Deadline added by 9bcc10a4 (#1045, BackChannelHttp.java:596-605); left are a lifecycle-level stall test with a joined caller and the refresh Javadoc about its wait. |
-| CL-3 | major | open | PLAN-05 #14 | IdTokenValidationBridge.java:195-221 reads alg from the first header segment and defaults to SHA-256, so EdDSA and JWE get the wrong digest. |
+| CF-26 | info | fixed | — | 3ce1238f (#1107), PLAN-05 #28. Was: WwwAuthenticateParser.java:38-51 omits two refusals and CallbackParameters.java:65-67 names only duplicates. Moved from PLAN-01 #22 on 2026-12-29. |
+| CL-1 | major | fixed | — | ce47fb3f (#1100), PLAN-05 #1. Was: TokenEndpointClient.java:273 encodes the form once and line 290 resends it on the nonce retry; RefreshFlow.java:371 decorates once. |
+| CL-2 | major | fixed | — | ce47fb3f (#1100), PLAN-05 #18. Was: Deadline added by 9bcc10a4 (#1045, BackChannelHttp.java:596-605); left are a lifecycle-level stall test with a joined caller and the refresh Javadoc about its wait. |
+| CL-3 | major | fixed | — | ce47fb3f (#1100), PLAN-05 #14. Was: IdTokenValidationBridge.java:195-221 reads alg from the first header segment and defaults to SHA-256, so EdDSA and JWE get the wrong digest. |
 | CL-4 | major | fixed | — | Fixed by b3d51a25 (#1053): StoredToken keeps resources (StoredToken.java:74-76) and the manager refreshes with them (TokenLifecycleManager.java:1087-1089). |
-| CL-5 | minor | open | PLAN-05 #3 | TokenEndpointClient.java:593-595 ignores the observed status in the InterruptedException branch. |
-| CL-6 | minor | open | PLAN-05 #4 | RefreshFlow.java:481-482 maps every RedeemedResponseException, including a token_type refusal of a parsed body, to rotationUnknown. |
-| CL-7 | minor | open | PLAN-05 #19 | InMemoryTokenStore.java is an unbounded map and its Javadoc (line 32) says only that tokens are removed on logout. |
-| CL-8 | minor | open | PLAN-05 #16 | StoredToken.java:210 keeps the old refresh token only when the new one is null, so a blank value is stored. |
+| CL-5 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #3. Was: TokenEndpointClient.java:593-595 ignores the observed status in the InterruptedException branch. |
+| CL-6 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #4. Was: RefreshFlow.java:481-482 maps every RedeemedResponseException, including a token_type refusal of a parsed body, to rotationUnknown. |
+| CL-7 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #19. Was: InMemoryTokenStore.java is an unbounded map and its Javadoc (line 32) says only that tokens are removed on logout. |
+| CL-8 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #16. Was: StoredToken.java:210 keeps the old refresh token only when the new one is null, so a blank value is stored. |
 | CL-9 | minor | fixed | — | Fixed by 0ce73653 (#1055): PrivateKeyJwtAuth.java:188-254 requireFittingKey, tested in PrivateKeyJwtAuthKeyFitTest. |
-| CL-10 | minor | open | PLAN-05 #6 | DpopProofGenerator.java:174-192 checks the key type only, neither RSA size nor the pair. |
-| CL-11 | minor | open | PLAN-05 #7 | PrivateKeyJwtAuth.java:103 and 139 still name the token endpoint URL as audience. |
-| CL-12 | minor | open | PLAN-05 #21 | UserInfoResponse.java:62 is a primitive boolean with no converter. |
-| CL-13 | minor | open | PLAN-05 #22 | UserInfoClient.java:245 passes a null nonce and lines 190-193 turn every non-success into TransportException. |
-| CL-14 | minor | open | PLAN-05 #21 | UserInfoClient.java:254-280 parses without a duplicate-member check. |
-| CL-15 | minor | open | PLAN-05 #5 | Raw e.getMessage() at ParClient.java:159-160, RevocationClient.java:118-119, DiscoveryResolver.java:189-190, UserInfoClient.java:196-197, TokenEndpointClient.java:584-592. |
-| CL-17 | minor | open | PLAN-05 #20 | TokenLifecycleManager.java:472-473 says false for an unknown expiry while RefreshScheduler.java:73-76 returns true. |
+| CL-10 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #6. Was: DpopProofGenerator.java:174-192 checks the key type only, neither RSA size nor the pair. |
+| CL-11 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #7. Was: PrivateKeyJwtAuth.java:103 and 139 still name the token endpoint URL as audience. |
+| CL-12 | minor | fixed | — | 3ce1238f (#1107), PLAN-05 #21. Was: UserInfoResponse.java:62 is a primitive boolean with no converter. |
+| CL-13 | minor | fixed | — | 3ce1238f (#1107), PLAN-05 #22. Was: UserInfoClient.java:245 passes a null nonce and lines 190-193 turn every non-success into TransportException. |
+| CL-14 | minor | fixed | — | 3ce1238f (#1107), PLAN-05 #21. Was: UserInfoClient.java:254-280 parses without a duplicate-member check. |
+| CL-15 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #5. Was: Raw e.getMessage() at ParClient.java:159-160, RevocationClient.java:118-119, DiscoveryResolver.java:189-190, UserInfoClient.java:196-197, TokenEndpointClient.java:584-592. |
+| CL-17 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #20. Was: TokenLifecycleManager.java:472-473 says false for an unknown expiry while RefreshScheduler.java:73-76 returns true. |
 | CL-18 | minor | open | PLAN-09 #9 | CLIENT-5 citations (TokenLifecycleManager.java:173, 638), jti claim (DpopProofGenerator.java:73-76), hash wording (StoredToken.java:234) and old labels remain. |
 | CL-19 | minor | fixed | — | All seven tracked items are done by b3d51a25 (#1053) and 0ce73653 (#1055), e.g. LogoutStep.java:123-125, PublishableJwk.java:121, PemKeyPairLoader.java:281, PendingAuthorizationStore.java:41-45. |
-| CL-20 | info | open | PLAN-05 #15 | IdTokenValidationBridge.java:239-242 checks no at_hash on refresh and its Javadoc (223-238) does not say so. |
-| CL-22 | info | open | PLAN-05 #17 | TokenLifecycleManager.java:1672-1679 revokeAndClear takes no grant lock. |
-| CL-23 | info | open | PLAN-05 #23 | UserInfoClient.java:242 sets the header from the unchecked access token. |
-| CL-24 | info | open | PLAN-05 #8 | SenderConstraint.java:69-76 says it records the binding; nothing in client main compares cnf x5t#S256. |
-| CL-25 | info | open | PLAN-05 #23 | JsonResponseMediaType.java:77 keeps its own copy of HeaderValues.containsLineBreakOrNul. |
-| CL-26 | minor | open | PLAN-05 #2 | TokenEndpointClient.java:276-292 sends the first proof with a null nonce and reads DPoP-Nonce only from a refusal. |
+| CL-20 | info | fixed | — | ce47fb3f (#1100), PLAN-05 #15. Was: IdTokenValidationBridge.java:239-242 checks no at_hash on refresh and its Javadoc (223-238) does not say so. |
+| CL-22 | info | fixed | — | ce47fb3f (#1100), PLAN-05 #17. Was: TokenLifecycleManager.java:1672-1679 revokeAndClear takes no grant lock. |
+| CL-23 | info | fixed | — | 3ce1238f (#1107), PLAN-05 #23. Was: UserInfoClient.java:242 sets the header from the unchecked access token. |
+| CL-24 | info | fixed | — | ce47fb3f (#1100), PLAN-05 #8. Was: SenderConstraint.java:69-76 says it records the binding; nothing in client main compares cnf x5t#S256. |
+| CL-25 | info | fixed | — | 3ce1238f (#1107), PLAN-05 #23. Was: JsonResponseMediaType.java:77 keeps its own copy of HeaderValues.containsLineBreakOrNul. |
+| CL-26 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #2. Was: TokenEndpointClient.java:276-292 sends the first proof with a null nonce and reads DPoP-Nonce only from a refusal. |
 
 ## code-review-quarkus.adoc
 
@@ -128,7 +129,7 @@ epic: quality-report-2026-12
 | QK-3 | major | fixed | — | e0f5e886 (#1094), PLAN-02 #8. Was: IssuerConfigResolver.java:395-410 and 753-756 still read booleans with Boolean.class. |
 | QK-4 | major | fixed | — | e0f5e886 (#1094), PLAN-02 #4. Was: CustomAccessLogFilter.java:178-193 chains replace calls with the raw path and User-Agent and sanitises nothing. |
 | QK-5 | major | fixed | — | Closed by #1054 (ff89a36d): parent README.adoc:161-195, the extension README and BearerAuth use a Provider field, and a search found no resource-method parameter sample. |
-| QK-6 | minor | partly | PLAN-07 #2 | a6d4fa90 (#1078) added the jsonrpc mapping and mock, and one test imports the real status component; left: the two tests of copies, simple-component.test.js and coverage from the production files. |
+| QK-6 | minor | fixed | — | 052a659e (#1106), PLAN-07 #2. Was: a6d4fa90 (#1078) added the jsonrpc mapping and mock, and one test imports the real status component; left: the two tests of copies, simple-component.test.js and coverage from the production files. |
 | QK-7 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #5. Was: ClientIpExtractor.java:117 still takes split(",")[0]. |
 | QK-8 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #5. Was: ClientIpExtractor.java:59-101 reads 13 raw headers before the remote address while its Javadoc (42-47) claims proxy trust protects them. |
 | QK-9 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #6. Was: CustomAccessLogFilter.java:216-241 compiles the glob without Pattern.DOTALL. |
@@ -139,18 +140,18 @@ epic: quality-report-2026-12
 | QK-14 | minor | fixed | — | 3d3ae043 (#1096), PLAN-02 #25. Was: ProblemDetailExceptionMapper.java:47-73 sets no WWW-Authenticate and no cache header. |
 | QK-15 | minor | fixed | — | 3d3ae043 (#1096), PLAN-02 #21. Was: EmptyJsonWebToken.java:41-54 overrides getName, getClaimNames and getClaim only. |
 | QK-16 | minor | fixed | — | 3d3ae043 (#1096), PLAN-02 #21. Was: JsonWebTokenAdapter.java:118-135 returns the original string for unknown claims. |
-| QK-17 | minor | open | PLAN-07 #1 | qwc-jwt-status-config.js:639-643 reads overallStatus; TokenSheriffDevUIRuntimeService.java:244-254 sends healthStatus only. |
+| QK-17 | minor | fixed | — | 052a659e (#1106), PLAN-07 #1. Was: qwc-jwt-status-config.js:639-643 reads overallStatus; TokenSheriffDevUIRuntimeService.java:244-254 sends healthStatus only. |
 | QK-18 | minor | open | PLAN-07 #23 | Runtime README.adoc:117-153 sets no audience decision and line 152 names a PEM file. |
-| QK-21 | minor | partly | PLAN-07 #17 | dec3cdcd (#1073) completed the event list of metrics-integration.adoc (42 values); left: the timer, QP/README.adoc:237-245, the guard test, and the dashboard query of an unregistered duration metric (PLAN-07 #16). |
+| QK-21 | minor | fixed | — | 052a659e (#1106), PLAN-07 #17. Was: dec3cdcd (#1073) completed the event list of metrics-integration.adoc (42 values); left: the timer, QP/README.adoc:237-245, the guard test, and the dashboard query of an unregistered duration metric (PLAN-07 #16). |
 | QK-22 | minor | open | PLAN-07 #25 | native-image-configuration.adoc:21,56,106,146 and IT application.properties:230 include key patterns. |
-| QK-23 | minor | open | PLAN-07 #30 | benchmark-with-monitoring.sh:369 still runs docker system prune -f --volumes. |
-| QK-24 | minor | open | PLAN-07 #31 | verify-environment.sh:29-33 still runs generate-certificates.sh, which deletes key and certificate (line 18). |
-| QK-25 | minor | open | PLAN-07 #32 | build-native-if-needed.sh:9-12 builds only when no runner file exists. |
+| QK-23 | minor | fixed | — | 052a659e (#1106), PLAN-07 #30. Was: benchmark-with-monitoring.sh:369 still runs docker system prune -f --volumes. |
+| QK-24 | minor | fixed | — | 052a659e (#1106), PLAN-07 #31. Was: verify-environment.sh:29-33 still runs generate-certificates.sh, which deletes key and certificate (line 18). |
+| QK-25 | minor | fixed | — | 052a659e (#1106), PLAN-07 #32. Was: build-native-if-needed.sh:9-12 builds only when no runner file exists. |
 | QK-26 | minor | open | PLAN-07 #26 | IT README.adoc:585-599, quarkus-test-setup.adoc:19, runtime README.adoc:170 and deployment README.adoc:93-95 are unchanged. |
 | QK-27 | minor | partly | PLAN-07 #27 | ff89a36d fixed the event, storage, return type and method name texts; annotation package-info:27, BearerTokenStatus, JwtPropertyKeys:293/982/1009, ResponseFactory:216 and root package-info:29 are left. |
 | QK-28 | info | open | PLAN-07 #28 | Runtime pom.xml:67-74 declares quarkus-config-yaml and quarkus-hibernate-validator. |
 | QK-29 | info | open | PLAN-07 #29 | quarkus-extension.json:16 says stable, quarkus-extension.yaml:12 says preview. |
-| QK-30 | info | open | PLAN-07 #33 | docker-compose.yml:9,33-34,89,149,216,288 publish without a host address. |
+| QK-30 | info | fixed | — | 052a659e (#1106), PLAN-07 #33. Was: docker-compose.yml:9,33-34,89,149,216,288 publish without a host address. |
 | QK-31 | minor | fixed | — | 3d3ae043 (#1096), PLAN-02 #24. Was: BearerTokenResponseFactory.java:363-373 builds a record entity that needs a JSON provider. |
 
 ## code-review-session-bff.adoc
@@ -274,7 +275,7 @@ epic: quality-report-2026-12
 | DC-8 | minor | fixed | — | 0ce73653: doc/developer/test-impl-mapping.adoc lists all 18 sources; no test class of the non-benchmarking modules is missing. |
 | DC-9 | minor | open | PLAN-10 #5 | doc/bff/integrator-guide.adoc:520-538 says nothing about empty claims after the ID token expired. |
 | DC-10 | minor | open | PLAN-10 #6 | Guide 384-387 names DPoP only as not refreshed and the CSRF section 476-500 does not mention WebSocket. |
-| DC-11 | minor | open | PLAN-05 #11 | token-handling.adoc:79 and retrieval-flow.adoc:419 state protection at rest; TokenStore.java:21-38 asks no encryption. |
+| DC-11 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #11. Was: token-handling.adoc:79 and retrieval-flow.adoc:419 state protection at rest; TokenStore.java:21-38 asks no encryption. |
 | DC-12 | minor | open | PLAN-10 #26 | doc/session/threat-model.adoc:365 still says the pending action never travels through the browser. |
 | DC-13 | minor | open | PLAN-10 #11 | doc/bff/requirements.adoc:249-267 lacks three cases and BffEndpoints.java:444-450 adds no Referrer-Policy. |
 | DC-14 | minor | open | PLAN-10 #15 | client quarkus-config-doc.adoc:29-30 offers the key-based methods and names no timeout or SSLContext limit. |
@@ -290,7 +291,7 @@ epic: quality-report-2026-12
 | DV-2 | minor | open | PLAN-07 #24 | testing-configuration.adoc:118-139 and 188-205 still build matching key and issuer. |
 | DV-3 | major | open | PLAN-08 #22 | threat-model.adoc:276 still says there is no public decode-without-verify API. |
 | DV-4 | major | open | PLAN-08 #23 | threat-model.adoc:397-428 still counts 44 of 46 threats as covered. |
-| DV-6 | major | open | PLAN-07 #15 | metrics-integration.adoc:77,80,96 use the counter name without operations. |
+| DV-6 | major | fixed | — | 052a659e (#1106), PLAN-07 #15. Was: metrics-integration.adoc:77,80,96 use the counter name without operations. |
 | DV-7 | major | fixed | — | 3d3ae043 (#1096), PLAN-02 #23. Was: BearerTokenResponseFactory.java:132-238 sends application/json against COMMONS-11 (doc/commons/requirements.adoc:243-249). |
 | DV-10 | minor | open | PLAN-07 #25 | native-image-configuration.adoc:95-96, 144-145 and 156-158 are unchanged. |
 | DV-11 | minor | open | PLAN-06 #15 | token-decryption.adoc:94 embeds the diagram that shows a key endpoint and a rotation manager. |
@@ -298,22 +299,22 @@ epic: quality-report-2026-12
 | DV-14 | minor | fixed | — | Closed by #1055 (0ce73653): quarkus-config-doc.adoc:33, JwtPropertyKeys.java:259-260 and IssuerConfig.java:149-150, 552-553, 581-583 say azp and name the fallback switch. |
 | DV-15 | minor | open | PLAN-04 #25 | multi-issuer-setup.adoc:73 keeps the realm_access step as a comment and :97 splits wids. |
 | DV-16 | minor | open | PLAN-04 #21 | openid-discovery.adoc:346 catches Exception around build(). |
-| DV-18 | minor | open | PLAN-07 #16 | Dashboard JSON lines 745-1027 query sheriff_token_validation_duration_seconds; architecture.adoc:248 is unchanged. |
-| DV-19 | minor | open | PLAN-07 #16 | META-INF/jwt-validation-metrics.md is still there with the invalid query at line 46. |
-| DV-20 | minor | partly | PLAN-07 #17 | dec3cdcd (#1073) completed the event list of metrics-integration.adoc (42 values of SecurityEventCounter); left: the timer and the test that keeps list and enum equal. |
+| DV-18 | minor | fixed | — | 052a659e (#1106), PLAN-07 #16. Was: Dashboard JSON lines 745-1027 query sheriff_token_validation_duration_seconds; architecture.adoc:248 is unchanged. |
+| DV-19 | minor | fixed | — | 052a659e (#1106), PLAN-07 #16. Was: META-INF/jwt-validation-metrics.md is still there with the invalid query at line 46. |
+| DV-20 | minor | fixed | — | 052a659e (#1106), PLAN-07 #17. Was: dec3cdcd (#1073) completed the event list of metrics-integration.adoc (42 values of SecurityEventCounter); left: the timer and the test that keeps list and enum equal. |
 | DV-21 | minor | open | PLAN-04 #31 | TokenSignatureValidator.java:191 logs an ERROR record with LOGGER.warn; requirements.adoc:346-355 says ERROR. |
 | DV-22 | minor | open | PLAN-08 #21 | TokenSheriffProcessor.java:124 record is not in doc/LogMessages.adoc. |
 | DV-23 | minor | open | PLAN-08 #18 | CommonsLayeringTest.java:39-49 has two rules; commons/architecture.adoc:142-151 claims an allow-list. |
 | DV-24 | minor | open | PLAN-08 #20 | doc/commons/threat-model.adoc:33 still names a wellknown package. |
 | DV-25 | minor | open | PLAN-07 #27 | quarkus-integration.adoc:24-25 and native-optimization-guide.adoc:47 still claim the deployment registration. |
-| DV-26 | minor | open | PLAN-07 #19 | multi-idp-testing.adoc:224 claims Zitadel bearer tests; TestRealm.java:130 gives JWT access tokens only. |
+| DV-26 | minor | fixed | — | 052a659e (#1106), PLAN-07 #19. Was: multi-idp-testing.adoc:224 claims Zitadel bearer tests; TestRealm.java:130 gives JWT access tokens only. |
 | DV-27 | minor | open | PLAN-04 #24 | doc/validation/faq/keycloak.adoc:179, :189 and :217-223 are unchanged. |
 | DV-28 | minor | open | PLAN-08 #24 | security-reference.adoc:37 still cites RFC 7519 section 4.1.2 for a mandatory sub. |
 | DV-30 | minor | open | PLAN-07 #26 | IT README.adoc:585-599 calls /validate paths and quarkus-test-setup.adoc:19 names quarkus-junit5-internal. |
 | DV-32 | minor | open | PLAN-03 #22 | 13 production packages lack package-info.java and AGENTS.md:409-416 still lists the sites in two groups. |
 | DV-33 | minor | fixed | — | 0ce73653: doc/README.adoc:35 no longer calls the BFF extension under construction. |
 | DV-34 | info | open | PLAN-08 #25 | threat-model.adoc:198 and :308 still list the two done recommendations. |
-| DV-35 | info | open | PLAN-07 #14 | health-checks.adoc:18-32 shows jwksType HTTP and no loading key. |
+| DV-35 | info | fixed | — | 052a659e (#1106), PLAN-07 #14. Was: health-checks.adoc:18-32 shows jwksType HTTP and no loading key. |
 | DV-36 | info | open | PLAN-08 #25 | requirements.adoc:765 still requires a range of 20,000 to 22,000 operations per second. |
 | DV-37 | info | open | PLAN-03 #24 | multi-issuer-resolution.svg:55 validateAccessToken; 96 MB and 187 MB still both stated. |
 
@@ -333,10 +334,10 @@ epic: quality-report-2026-12
 | SB-2 | minor | open | PLAN-10 #25 | SessionLogout.java:85-95 hands the tokens to the caller's metadata without an issuer check. |
 | SB-3 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #3. Was: No operation read compares ProviderMetadata.issuer with the configuration (for example RevocationClient.java:151-160). |
 | SB-4 | minor | fixed | — | #1055 (0ce73653): IdTokenValidationBridge.java:101-117 checks iss, aud and azp in the two-argument bridge; the one-argument gap is covered by CF-1. |
-| SB-5 | minor | open | PLAN-05 #12 | InMemoryPendingAuthorizationStore.java:83-84 asks several instances for a shared implementation that the public API cannot support. |
-| SB-6 | info | open | PLAN-05 #13 | A search of token-sheriff-client/src and doc/client finds no dpop_jkt. |
+| SB-5 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #12. Was: InMemoryPendingAuthorizationStore.java:83-84 asks several instances for a shared implementation that the public API cannot support. |
+| SB-6 | info | fixed | — | ce47fb3f (#1100), PLAN-05 #13. Was: A search of token-sheriff-client/src and doc/client finds no dpop_jkt. |
 | SB-7 | info | open | PLAN-10 #8 | doc/client/specification/step-up-and-logout.adoc:253 and 309-311 promise a verification the BFF does not do (ClientEngine.java:174-175). |
-| SB-8 | info | open | PLAN-05 #26 | StepUpChallengeParser.java:80-87 parses in lenient mode. Moved from PLAN-01 #20 on 2026-12-29. |
+| SB-8 | info | fixed | — | 3ce1238f (#1107), PLAN-05 #26. Was: StepUpChallengeParser.java:80-87 parses in lenient mode. Moved from PLAN-01 #20 on 2026-12-29. |
 | SC-1 | major | fixed | — | 3d3ae043 (#1096), PLAN-02 #19. Was: BearerTokenProducer.java:309-330 takes the first cookie and reads no Origin or Sec-Fetch-Site. |
 | SC-2 | minor | not staged | the operator | No plan here; the operator decides. |
 | SC-3 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #2. Was: TokenSheriffProcessor.java:554-557 counts a class as a bean candidate without asking ArC for the registered beans. |
@@ -362,7 +363,7 @@ epic: quality-report-2026-12
 | SX-12 | info | open | PLAN-04 #26 | TokenBuilder.java:89-104 lays custom mappers over the standard ones with no warning. |
 | SX-13 | info | open | PLAN-03 #30 | maven.yml:23-28 passes secrets for every trigger; dependabot-auto-merge.yml:13 grants contents write. |
 | SX-14 | info | open | PLAN-03 #32 | No SECURITY.md in the repository. |
-| SX-15 | info | open | PLAN-07 #34 | docker-compose.yml:6,210,235,259 name tags only; dependabot.yml:46-64 allows Keycloak only. |
+| SX-15 | info | fixed | — | 052a659e (#1106), PLAN-07 #34. Was: docker-compose.yml:6,210,235,259 name tags only; dependabot.yml:46-64 allows Keycloak only. |
 
 ## test-review-client.adoc
 
@@ -378,27 +379,27 @@ epic: quality-report-2026-12
 | TF-8 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #6. Was: CallbackParametersTest.java:72-100 sends plain names only. |
 | TF-9 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #2. Was: No test refuses a hostile iss and asserts the escaped log line. |
 | TF-10 | minor | open | PLAN-09 #10 | ResourceIndicatorWireFormatTest.java:529-541 compares parameter names only. |
-| TF-11 | minor | open | PLAN-05 #26 | ParsedChallengeParserMethodsTest.java:64-80 asserts only that two methods agree. Moved from PLAN-01 #20 on 2026-12-29. |
+| TF-11 | minor | fixed | — | 3ce1238f (#1107), PLAN-05 #26. Was: ParsedChallengeParserMethodsTest.java:64-80 asserts only that two methods agree. Moved from PLAN-01 #20 on 2026-12-29. |
 | TF-12 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #16. Was: ParClientTest.java:117-155 compares the mock constant with pushed values. |
 | TF-13 | minor | open | PLAN-09 #11 | The sweep test files are unchanged since ea244474. |
 | TF-14 | info | open | PLAN-09 #12 | Cases such as DiscoveryAdversarialTest.java:87-103 and ClientCredentialsFlowTest.java:179 assert the type only. |
 | TF-15 | info | fixed | — | b3afb108 (#1095), PLAN-01 #7. Was: WiredFlowHttpsTest.java:64-65 keeps the comment about a missing SSLContext seam. |
 | TF-16 | info | fixed | — | b3afb108 (#1095), PLAN-01 #7. Was: WiredFlowTestSupport.java:170-197 keeps three uncalled methods and CachingDiscoveryResolverSupport.java:91-99 keeps awaitParked. |
-| TL-1 | major | open | PLAN-05 #16 | StoredTokenTest has no case with a bound or newly named subject. |
-| TL-2 | minor | open | PLAN-05 #22 | UserInfoClientTest has no DPoP case and BackChannelOriginRoutingTest.java:235 checks htu only. |
-| TL-3 | minor | open | PLAN-05 #17 | TokenStoreTest.java:236 still relies on a barrier race against InMemoryTokenStore.java:58-64. |
+| TL-1 | major | fixed | — | ce47fb3f (#1100), PLAN-05 #16. Was: StoredTokenTest has no case with a bound or newly named subject. |
+| TL-2 | minor | fixed | — | 3ce1238f (#1107), PLAN-05 #22. Was: UserInfoClientTest has no DPoP case and BackChannelOriginRoutingTest.java:235 checks htu only. |
+| TL-3 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #17. Was: TokenStoreTest.java:236 still relies on a barrier race against InMemoryTokenStore.java:58-64. |
 | TL-4 | minor | open | PLAN-09 #1 | token-sheriff-client/pom.xml:354-389 lists fifteen classes without the manager, StoredToken, RevocationClient and WriteOutcome. |
-| TL-5 | minor | open | PLAN-05 #24 | UserInfoClientTest.java:117-126 answers the 401 with no userinfo body. |
+| TL-5 | minor | fixed | — | 3ce1238f (#1107), PLAN-05 #24. Was: UserInfoClientTest.java:117-126 answers the 401 with no userinfo body. |
 | TL-6 | minor | open | PLAN-09 #2 | RefreshTestSupport.java:136-213 and TokenLifecycleManagerApplyRefreshTest.java:312 doubles record the token only. |
 | TL-7 | minor | open | PLAN-09 #2 | RefreshFamilyReseedTest.java:174 uses a recording client; the throwing double is used only in RefreshAdversarialTest. |
 | TL-8 | minor | open | PLAN-09 #2 | RefreshTestSupport.java:107 metadata always carries a revocation endpoint. |
-| TL-9 | minor | open | PLAN-05 #9 | PrivateKeyJwtAuthTest.java:130-138 and DpopProofGeneratorTest.java:116-124 assert presence only. |
-| TL-10 | minor | open | PLAN-05 #10 | ClientSecretAuthTest.java:91-108 uses letter strings and RefreshFlowScopeOverrideTest.java:365 expects the unencoded form. |
+| TL-9 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #9. Was: PrivateKeyJwtAuthTest.java:130-138 and DpopProofGeneratorTest.java:116-124 assert presence only. |
+| TL-10 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #10. Was: ClientSecretAuthTest.java:91-108 uses letter strings and RefreshFlowScopeOverrideTest.java:365 expects the unencoded form. |
 | TL-11 | minor | open | PLAN-09 #3 | The test files the finding names are unchanged since ea244474. |
 | TL-12 | minor | fixed | — | Fixed by b3d51a25 (#1053): RefreshSaveFailureManagerTest.java:75-127 fails the leader with an Error while a caller has joined. |
-| TL-13 | minor | open | PLAN-05 #14 | IdTokenValidationBridgeTest is unchanged since ea244474 and still derives at_hash with the production rule. |
+| TL-13 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #14. Was: IdTokenValidationBridgeTest is unchanged since ea244474 and still derives at_hash with the production rule. |
 | TL-14 | minor | open | PLAN-09 #5 | BackChannelHostnameVerificationTest.java:207 and WiredFlowHttpsTest.java:169-189 do not check the cause. |
-| TL-15 | info | open | PLAN-05 #10 | PemKeyPairLoaderContentTest.java:179-180 covers only invalid characters; PemKeyPairLoader.java:484-486 and 521-523 have no case. |
+| TL-15 | info | fixed | — | ce47fb3f (#1100), PLAN-05 #10. Was: PemKeyPairLoaderContentTest.java:179-180 covers only invalid characters; PemKeyPairLoader.java:484-486 and 521-523 have no case. |
 | TL-16 | info | open | PLAN-09 #5 | PostLogoutRedirectAttackDatabaseTest.java:73-81 still expects any RuntimeException from an exact set lookup. |
 | TL-17 | info | open | PLAN-09 #3 | RefreshAdversarialTest.java:216-262 still uses a start latch instead of the join hook. |
 | TL-18 | minor | open | PLAN-09 #4 | Comparisons are exact (e.g. SubBindingValidator.java:65) and no client test has a case-only or trailing-space near miss. |
@@ -407,29 +408,29 @@ epic: quality-report-2026-12
 
 | Finding | Severity | Verdict | Owner | Evidence |
 |---------|----------|---------|-------|----------|
-| TQ-1 | major | open | PLAN-07 #7 | TokenValidatorProducerUnitTest passes null registries and no test under the runtime module changed since ea244474. |
-| TQ-2 | major | open | PLAN-07 #8 | IssuerConfigResolver.java:328,343,791,800 forward settings that no test reads back. |
-| TQ-3 | minor | open | PLAN-07 #19 | TokenValidationSpecIT.java:125-146 is a void TestFactory. |
+| TQ-1 | major | fixed | — | 052a659e (#1106), PLAN-07 #7. Was: TokenValidatorProducerUnitTest passes null registries and no test under the runtime module changed since ea244474. |
+| TQ-2 | major | fixed | — | 052a659e (#1106), PLAN-07 #8. Was: IssuerConfigResolver.java:328,343,791,800 forward settings that no test reads back. |
+| TQ-3 | minor | fixed | — | 052a659e (#1106), PLAN-07 #19. Was: TokenValidationSpecIT.java:125-146 is a void TestFactory. |
 | TQ-4 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #13. Was: DpopProofHelper.java:103-122 writes https://localhost/jwt/validate without port. |
-| TQ-5 | minor | open | PLAN-07 #4 | 01-verify-status-config.spec.js still swallows waits and asserts inside visibility conditions. |
-| TQ-6 | minor | open | PLAN-07 #3 | TokenSheriffDevUIRuntimeServiceTest.java:108-134 and 212-245 branch on valid. |
-| TQ-7 | minor | open | PLAN-07 #9 | TestConfig.java:67-71 returns empty on IllegalArgumentException; ParserConfigResolverTest.java:74-86 asserts the fallback. |
+| TQ-5 | minor | fixed | — | 052a659e (#1106), PLAN-07 #4. Was: 01-verify-status-config.spec.js still swallows waits and asserts inside visibility conditions. |
+| TQ-6 | minor | fixed | — | 052a659e (#1106), PLAN-07 #3. Was: TokenSheriffDevUIRuntimeServiceTest.java:108-134 and 212-245 branch on valid. |
+| TQ-7 | minor | fixed | — | 052a659e (#1106), PLAN-07 #9. Was: TestConfig.java:67-71 returns empty on IllegalArgumentException; ParserConfigResolverTest.java:74-86 asserts the fallback. |
 | TQ-8 | minor | open | PLAN-07 #11 | NativeTokenValidatorProducerIT exists, Failsafe is under pluginManagement only, test-impl-mapping.adoc:989-991 says it runs. |
-| TQ-9 | minor | open | PLAN-07 #21 | IT application.properties:42,70,86,101 disable audience validation and the specs are unchanged. |
-| TQ-10 | minor | open | PLAN-07 #22 | BearerTokenResponseFactoryTest has no INVALID_REQUEST case and no IT reads WWW-Authenticate. |
-| TQ-11 | minor | open | PLAN-07 #10 | BearerTokenProducerTest.java:261,280,339 expect anyObject(AccessTokenRequest.class). |
+| TQ-9 | minor | fixed | — | 052a659e (#1106), PLAN-07 #21. Was: IT application.properties:42,70,86,101 disable audience validation and the specs are unchanged. |
+| TQ-10 | minor | fixed | — | 052a659e (#1106), PLAN-07 #22. Was: BearerTokenResponseFactoryTest has no INVALID_REQUEST case and no IT reads WWW-Authenticate. |
+| TQ-11 | minor | fixed | — | 052a659e (#1106), PLAN-07 #10. Was: BearerTokenProducerTest.java:261,280,339 expect anyObject(AccessTokenRequest.class). |
 | TQ-12 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #7. Was: CustomAccessLogFilterTest.java:141-169 asserts only that nothing is thrown. |
-| TQ-13 | minor | open | PLAN-07 #10 | JweDecryptionConfigResolverTest.java:99 asserts only that a default key is present. |
-| TQ-14 | minor | open | PLAN-07 #12 | HealthCheckResponsivenessIT never asserts success or status. |
-| TQ-15 | minor | open | PLAN-07 #13 | JwksEndpointHealthCheckTest.java:303 calls await().atLeast without until. |
-| TQ-16 | minor | open | PLAN-07 #18 | UnknownKidRefreshSpecIT.java:64-82 asserts 401 only; TokenValidationSpecIT.java:218 looks for the wrong name. |
+| TQ-13 | minor | fixed | — | 052a659e (#1106), PLAN-07 #10. Was: JweDecryptionConfigResolverTest.java:99 asserts only that a default key is present. |
+| TQ-14 | minor | fixed | — | 052a659e (#1106), PLAN-07 #12. Was: HealthCheckResponsivenessIT never asserts success or status. |
+| TQ-15 | minor | fixed | — | 052a659e (#1106), PLAN-07 #13. Was: JwksEndpointHealthCheckTest.java:303 calls await().atLeast without until. |
+| TQ-16 | minor | fixed | — | 052a659e (#1106), PLAN-07 #18. Was: UnknownKidRefreshSpecIT.java:64-82 asserts 401 only; TokenValidationSpecIT.java:218 looks for the wrong name. |
 | TQ-17 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #14. Was: assumeTrue at PushedAuthorizationFlowSpecIT:117, PushedStepUpSpecIT:160 and ParSpecIT:69. |
 | TQ-18 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #14. Was: RefreshConcurrentRedemptionSpecIT.java:186-193 accepts any engine-frame failure; RefreshProductionPathSpecIT.java:123 checks the ID token only if present. |
 | TQ-19 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #15. Was: BaseIntegrationTest.java:38-55 relaxes HTTPS under a validation comment; recorded trade-off TC-9. |
-| TQ-20 | minor | partly | PLAN-07 #20 | ff89a36d added the two-caller boot test (BearerTokenResultInjectionBootTest.java:104-120); no IT sends a valid token lacking roles, groups or scopes to the bearer-token endpoints. |
-| TQ-21 | minor | open | PLAN-07 #6 | TokenSheriffDevUIIntegrationTest.java:33-54 runs in test mode; build steps at TokenSheriffProcessor.java:641,665 are dev only. |
-| TQ-22 | minor | open | PLAN-07 #10 | VertxServletObjectsResolverScopingTest.java:215 compares answers holding the thread name (line 266). |
-| TQ-23 | minor | open | PLAN-07 #5 | accessibility-wcag-compliance.spec.js:41,54,73 filter on critical only. |
+| TQ-20 | minor | fixed | — | 052a659e (#1106), PLAN-07 #20. Was: ff89a36d added the two-caller boot test (BearerTokenResultInjectionBootTest.java:104-120); no IT sends a valid token lacking roles, groups or scopes to the bearer-token endpoints. |
+| TQ-21 | minor | fixed | — | 052a659e (#1106), PLAN-07 #6. Was: TokenSheriffDevUIIntegrationTest.java:33-54 runs in test mode; build steps at TokenSheriffProcessor.java:641,665 are dev only. |
+| TQ-22 | minor | fixed | — | 052a659e (#1106), PLAN-07 #10. Was: VertxServletObjectsResolverScopingTest.java:215 compares answers holding the thread name (line 266). |
+| TQ-23 | minor | fixed | — | 052a659e (#1106), PLAN-07 #5. Was: accessibility-wcag-compliance.spec.js:41,54,73 filter on critical only. |
 | TQ-24 | info | open | PLAN-07 #11 | MockInjectionPoint and conflictingIssuerConfig (TestConfigurations.java:83) have no caller. |
 | TS-1 | major | open | PLAN-10 #31 | Only SessionRefreshInterleavingTest.java:327-331 and SessionLifecycleConcurrencyTest use two threads, not for the two orders named. |
 | TS-2 | major | open | PLAN-10 #1 | BffFixture.java:131-147 builds its own bindings and step-up instead of taking the producer's. |
