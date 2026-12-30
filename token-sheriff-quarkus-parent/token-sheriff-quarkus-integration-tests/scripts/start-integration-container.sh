@@ -252,29 +252,45 @@ if [[ "$PROBE_ENABLED" == "true" ]]; then
     HELD_BACK+=(--scale "${PROBE_SERVICE}=0")
 fi
 
+# Prints "<id> <service>" for every container of this module, one per line: the running ones, with
+# `-a` as `$1` the stopped ones too. Fails when docker does not answer, so that a caller does not take
+# "no answer" for "no container". The owner is compared as foreign_stack_owners compares it, by its
+# physical directory: the label holds the directory `docker compose up` was called from.
+module_containers() {
+    local listing id service owner own_dir
+    own_dir="$(physical_dir "$PROJECT_DIR")"
+    # shellcheck disable=SC2086 # $1 is empty or the one flag -a
+    listing="$(docker ps ${1:-} --no-trunc \
+        --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-$(basename "$PROJECT_DIR")}" \
+        --format '{{.ID}} {{.Label "com.docker.compose.service"}} {{.Label "com.docker.compose.project.working_dir"}}' \
+        2>/dev/null)" || return 1
+    while read -r id service owner; do
+        if [[ -n "$id" && "$(physical_dir "$owner")" == "$own_dir" ]]; then
+            echo "$id $service"
+        fi
+    done <<< "$listing"
+}
+
 # Prints the id of the container of a compose service of this module, running or not, or nothing.
 service_container() {
-    docker ps -aq \
-        --filter "label=com.docker.compose.project.working_dir=${PROJECT_DIR}" \
-        --filter "label=com.docker.compose.service=$1" 2>/dev/null | head -n 1
+    module_containers -a 2>/dev/null | awk -v service="$1" '$2 == service { print $1; exit }'
 }
 
-# Prints the compose services of this module that have a container, running or not, one per line.
-services_with_container() {
-    docker ps -a \
-        --filter "label=com.docker.compose.project.working_dir=${PROJECT_DIR}" \
-        --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null | sort -u
-}
-
-# The services whose container was there before this start. A start that fails removes what it started
-# and nothing else: a stack that ran before the call belongs to its caller and goes on running.
-SERVICES_BEFORE="$(services_with_container)"
+# The containers of this module before this start: those that ran, and all of them. A start that fails
+# stops what it started and nothing else. A container that ran before the call belongs to its caller and
+# goes on running; one that was there but stopped is stopped again; one of another checkout is never in
+# these lists. When docker does not answer here, the cleanup stops nothing.
+BEFORE_KNOWN="true"
+RUNNING_BEFORE="$(module_containers)" || BEFORE_KNOWN="false"
+EXISTING_BEFORE="$(module_containers -a)" || BEFORE_KNOWN="false"
 STACK_TOUCHED="false"
 
 # Runs when the script ends. After a failure that follows the first `up`, it writes the log of every
-# service to a file and then stops and removes the containers this start created. Nothing else stops
-# them: the stop execution of the pom.xml is bound to post-integration-test, which Maven does not reach
-# after a failed start, and the containers would hold the ports of every later run of every checkout.
+# service to a file and then stops the containers this start started: it removes those it created and
+# stops those that were there, stopped, before. Nothing else stops them: the stop execution of the
+# pom.xml is bound to post-integration-test, which Maven does not reach after a failed start, and the
+# containers would hold the ports of every later run of every checkout. It works on container ids and
+# never on the Compose project, which this checkout shares with every other one.
 # KEEP_STACK_ON_FAILURE=true leaves the containers as they are, for a look at them.
 cleanup_failed_start() {
     local status=$?
@@ -282,35 +298,63 @@ cleanup_failed_start() {
         return
     fi
     trap - EXIT
+    # A second signal must not end the cleanup half way
+    trap '' INT TERM
     set +e
-    local stamp service log_file
-    local started=()
+    local stamp now id service log_file
+    local created=() restarted=() started_services=() replaced=()
     stamp="$(date +"%Y-%m-%d_%H-%M-%S")"
     echo ""
-    echo "The start failed (exit code ${status}). Logs of the services:"
-    while IFS= read -r service; do
-        [[ -z "$service" ]] && continue
+    echo "The start failed (exit code ${status})."
+    if [[ "$BEFORE_KNOWN" != "true" ]] || ! now="$(module_containers -a)"; then
+        echo "docker did not say which containers ran before this start, or which there are now: nothing is stopped."
+        echo "Look at them with 'docker ps -a' and stop the stack of this checkout with: ${SCRIPT_DIR}/stop-integration-container.sh"
+        return
+    fi
+    echo "Logs of the services:"
+    while read -r id service; do
+        [[ -z "$id" ]] && continue
         # Starts with "app-logs-", so the CI upload glob target/app-logs-*.txt picks it up
         log_file="${LOG_TARGET_DIR}/app-logs-start-failure-${service}-${stamp}.txt"
-        docker logs "$(service_container "$service")" >"$log_file" 2>&1
+        docker logs "$id" >"$log_file" 2>&1
         echo "  ${log_file}"
-        if ! grep -Fxq -- "$service" <<< "$SERVICES_BEFORE"; then
-            started+=("$service")
+        if grep -q -- "^${id} " <<< "$RUNNING_BEFORE"; then
+            continue
         fi
-    done <<< "$(services_with_container)"
+        started_services+=("$service")
+        if grep -q -- "^${id} " <<< "$EXISTING_BEFORE"; then
+            restarted+=("$id")
+        else
+            created+=("$id")
+        fi
+    done <<< "$now"
+    while read -r id service; do
+        if [[ -n "$id" ]] && ! grep -q -- "^${id} " <<< "$now"; then
+            replaced+=("$service")
+        fi
+    done <<< "$RUNNING_BEFORE"
+    if [[ ${#replaced[@]} -gt 0 ]]; then
+        echo "The start itself removed or replaced containers that ran before (${replaced[*]}): they do not run any more."
+    fi
     if [[ "${KEEP_STACK_ON_FAILURE:-false}" == "true" ]]; then
         echo "KEEP_STACK_ON_FAILURE=true: the containers are left as they are."
         echo "Stop them before the next run with: ${SCRIPT_DIR}/stop-integration-container.sh"
         return
     fi
-    if [[ -z "$SERVICES_BEFORE" ]]; then
-        echo "Stopping the containers this start created..."
-        (cd "${PROJECT_DIR}" && $COMPOSE_BASE -f "$COMPOSE_FILE" --profile "*" down)
-    elif [[ ${#started[@]} -gt 0 ]]; then
-        echo "Stopping the containers this start created (${started[*]}); those that ran before are kept..."
-        (cd "${PROJECT_DIR}" && $COMPOSE_BASE -f "$COMPOSE_FILE" --profile "*" rm --stop --force "${started[@]}")
-    else
-        echo "Every container ran before this start: nothing is stopped."
+    if [[ ${#started_services[@]} -eq 0 ]]; then
+        echo "This start started no container that is still there: nothing is stopped."
+        return
+    fi
+    echo "Stopping the containers this start started (${started_services[*]}); those that ran before are kept..."
+    local stopped="true"
+    if [[ ${#restarted[@]} -gt 0 ]]; then
+        docker stop "${restarted[@]}" >/dev/null || stopped="false"
+    fi
+    if [[ ${#created[@]} -gt 0 ]]; then
+        docker rm --force --volumes "${created[@]}" >/dev/null || stopped="false"
+    fi
+    if [[ "$stopped" != "true" ]]; then
+        echo "docker could not stop all of them. Stop the stack of this checkout with: ${SCRIPT_DIR}/stop-integration-container.sh"
     fi
     echo "Set KEEP_STACK_ON_FAILURE=true to keep the containers of a failed start."
 }
@@ -319,6 +363,9 @@ trap cleanup_failed_start EXIT
 # as one Maven ends at its timeout
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# Where the log of a service that did not start is found: the cleanup above removes the container
+LOGS_HINT="the files app-logs-start-failure-<service>-<time>.txt in ${LOG_TARGET_DIR}, written below"
 
 echo "Starting Docker containers (Quarkus $MODE + Keycloak${PROFILE_INFO})..."
 echo "Quarkus logs will be written to: ${LOG_TARGET_DIR}/quarkus.log"
@@ -349,7 +396,7 @@ for ((i = 1; i <= KEYCLOAK_WAIT_SECONDS; i++)); do
     fi
     if [ $i -eq $KEYCLOAK_WAIT_SECONDS ]; then
         explain_unanswered_wait "Keycloak" "$(service_container keycloak)" 1090 \
-            "https://localhost:1090/health/ready" "$KEYCLOAK_WAIT_SECONDS" "docker compose logs keycloak" ""
+            "https://localhost:1090/health/ready" "$KEYCLOAK_WAIT_SECONDS" "$LOGS_HINT" ""
         exit 1
     fi
     echo "Waiting for Keycloak... (attempt $i/${KEYCLOAK_WAIT_SECONDS})"
@@ -366,7 +413,7 @@ if [[ "$COMPOSE_PROFILES" == *"multi-idp"* ]]; then
         fi
         if [ $i -eq 30 ]; then
             explain_unanswered_wait "Dex" "$(service_container dex)" 2556 \
-                "https://localhost:2556/dex/.well-known/openid-configuration" 30 "docker compose logs dex" ""
+                "https://localhost:2556/dex/.well-known/openid-configuration" 30 "$LOGS_HINT" ""
             exit 1
         fi
         echo "Waiting for Dex... (attempt $i/30)"
@@ -384,7 +431,7 @@ if [[ "$COMPOSE_PROFILES" == *"multi-idp"* ]]; then
         fi
         if [ $i -eq 60 ]; then
             explain_unanswered_wait "Zitadel" "$(service_container zitadel)" 3080 \
-                "http://localhost:3080/debug/ready" 60 "docker compose logs zitadel" "" -H "Host: zitadel:8080"
+                "http://localhost:3080/debug/ready" 60 "$LOGS_HINT" "" -H "Host: zitadel:8080"
             exit 1
         fi
         echo "Waiting for Zitadel... (attempt $i/60)"
@@ -464,7 +511,7 @@ for i in {1..30}; do
     fi
     if [ $i -eq 30 ]; then
         explain_unanswered_wait "The Quarkus service" "$(service_container "$APP_SERVICE")" 10443 \
-            "https://localhost:10443/q/health/live" 30 "docker compose logs ${APP_SERVICE}" "$STARTED_PATTERN"
+            "https://localhost:10443/q/health/live" 30 "$LOGS_HINT" "$STARTED_PATTERN"
         exit 1
     fi
     echo "Waiting for Quarkus... (attempt $i/30)"
@@ -482,7 +529,7 @@ if [[ "$PROBE_ENABLED" == "true" ]]; then
         fi
         if [ $i -eq 30 ]; then
             explain_unanswered_wait "The retry probe" "$(service_container "$PROBE_SERVICE")" "$PROBE_PORT" \
-                "https://localhost:${PROBE_PORT}/q/health/live" 30 "docker compose logs ${PROBE_SERVICE}" "$STARTED_PATTERN"
+                "https://localhost:${PROBE_PORT}/q/health/live" 30 "$LOGS_HINT" "$STARTED_PATTERN"
             exit 1
         fi
         echo "Waiting for the retry probe... (attempt $i/30)"

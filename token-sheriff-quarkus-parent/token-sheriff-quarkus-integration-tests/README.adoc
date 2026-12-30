@@ -39,7 +39,7 @@ Integration tests for the Token-Sheriff Quarkus extensions with native container
 # Native integration tests - Keycloak only (requires Docker)
 ./mvnw clean verify -Pintegration-tests -pl token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests -am
 
-# Multi-IDP integration tests - Keycloak + Dex (requires Docker)
+# Multi-IDP integration tests - Keycloak, Dex and Zitadel (requires Docker)
 ./mvnw clean verify -Pmulti-idp-tests -pl token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests -am
 
 # Unit tests of the upstream modules, no integration specs (no Docker required)
@@ -210,7 +210,7 @@ PostgreSQL container (`zitadel-db`).
 
 * **Port**: `3080` (external HTTP; requests carry the header `Host: zitadel:8080`)
 * **Setup**: `start-integration-container.sh` runs `src/main/docker/zitadel/setup.sh`, which creates the
-  project and a service account with a client secret and writes their ids to
+  project and a service account with a client secret and writes the client id and the secret to
   `target/zitadel-credentials.properties`
 * **Start order**: the application starts after Zitadel has published a signing key, see
   xref:#_retry_probe[Retry Probe]
@@ -667,7 +667,7 @@ xref:#_a_start_that_fails[A Start That Fails]. Without it they are removed.
 
 |`KEYCLOAK_WAIT_SECONDS`
 |How many times the script asks Keycloak's readiness endpoint, with a pause of a second after each
-question. The default is 120.
+question; a question without an answer ends after two seconds. The default is 120.
 |===
 
 [#_a_start_that_fails]
@@ -684,10 +684,17 @@ for any HTTP answer:
   counts.
 * In every other case they name the service, the state of its container and the HTTP status of the port.
 
+Both messages count the attempts of the wait, not seconds: an attempt on a port that is not forwarded
+takes up to two seconds, and a second passes between two attempts.
+
 After a failure that follows the first `docker compose up`, the script writes the log of every service
-to `app-logs-start-failure-<service>-<time>.txt` in the log directory and then stops and removes the
-containers it created. Containers that ran before the call are kept: when all of them did, nothing is
-stopped. The same happens when the script is interrupted or ended by a signal. With
+to `app-logs-start-failure-<service>-<time>.txt` in the log directory and then stops the containers it
+started: it removes those it created and stops those that were there, stopped, before the call. It works on
+the ids of the containers of this checkout and never on the Compose project, which every checkout shares.
+A container that ran before the call is kept, with one exception: every start removes the retry probe and,
+with the multi-IDP profile, the application before it starts them anew, and the last lines then name them
+as removed. When Docker does not say which containers ran before the call, nothing is stopped. The same
+happens when the script is interrupted or ended by a signal. With
 `KEEP_STACK_ON_FAILURE=true` the containers stay as they are, for a look at them, and hold the ports of
 every checkout until `./scripts/stop-integration-container.sh` has run.
 

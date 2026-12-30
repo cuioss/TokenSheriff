@@ -926,7 +926,7 @@ public class IssuerConfig implements LoadingStatusProvider {
          * Default value is {@code false} (subject claim is mandatory).
          * </p>
          *
-         * @param claimSubOptional {@code true} to make the subject claim optional, {@code false} to require it (RFC compliant)
+         * @param claimSubOptional {@code true} to make the subject claim optional, {@code false} to require it
          * @return this builder instance for method chaining
          * @see de.cuioss.sheriff.token.validation.domain.claim.ClaimName#SUBJECT
          * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.2">RFC 7519 - 4.1.2. "sub" (Subject) Claim</a>

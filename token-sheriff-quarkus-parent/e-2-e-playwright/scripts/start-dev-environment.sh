@@ -48,7 +48,7 @@ KEYCLOAK_HEALTH_URL="https://localhost:1090/health/ready"
 MAX_WAIT="${KEYCLOAK_WAIT_SECONDS:-90}"
 WAITED=0
 while [ $WAITED -lt $MAX_WAIT ]; do
-    if curl -sk "$KEYCLOAK_HEALTH_URL" 2>/dev/null | grep -q '"status".*"UP"'; then
+    if curl --max-time 2 -sk "$KEYCLOAK_HEALTH_URL" 2>/dev/null | grep -q '"status".*"UP"'; then
         echo "[1/4] Keycloak is ready (${WAITED}s)"
         break
     fi
@@ -63,7 +63,7 @@ if [ $WAITED -ge $MAX_WAIT ]; then
     docker compose logs keycloak
     # Last, below the log, so that the cause is what the reader sees at the end
     explain_unanswered_wait "Keycloak" "$(docker compose ps -aq keycloak 2>/dev/null | head -n 1)" 1090 \
-        "$KEYCLOAK_HEALTH_URL" "$MAX_WAIT" "docker compose logs keycloak (in $MODULE_DIR)" ""
+        "$KEYCLOAK_HEALTH_URL" "$((MAX_WAIT / 2))" "docker compose logs keycloak (in $MODULE_DIR)" ""
     exit 1
 fi
 

@@ -53,38 +53,54 @@ class StackStartFailureTest {
     private static final String KEYCLOAK_URL = "https://localhost:1090/health/ready";
     private static final String DEX_URL = "https://localhost:2556/dex/.well-known/openid-configuration";
     private static final String NO_ANSWER = "000";
+    private static final String PROBE = "token-sheriff-retry-probe";
+    private static final String STARTING = "starting";
+    private static final String HEALTHY = "healthy";
+    private static final String SERVICES_AFTER = "services-after";
+    private static final String ANSWERING = "answering";
+    private static final String RUNNING_BEFORE = "running-before";
+    private static final String EXISTING_BEFORE = "existing-before";
+    /** The id the recording docker gives the container of a service. */
+    private static final String ID = "id-";
+    /** The file the recording docker reads the state of a container from, without the service. */
+    private static final String STATE = "state-id-";
+    /** The file the recording docker reads the log of a container from, without the service. */
+    private static final String LOG = "log-id-";
+    private static final String REMOVE = "\nrm --force --volumes ";
+    private static final String STOP = "\nstop ";
+    private static final String COMPOSE_DOWN = " down";
     private static final String PORT_FORWARDING = "The cause is the port forwarding of this machine";
 
     /**
-     * Lists the image of the application; answers the three {@code docker ps} questions of the script from
-     * the files {@code owners}, {@code services-before} and, once {@code up} was called,
-     * {@code services-after}; {@code inspect} from {@code state-<id>} and {@code logs} from
-     * {@code log-<id>}. The id of the container of a service is {@code id-<service>}.
+     * Lists the image of the application. Answers the question of the script for the containers of this
+     * module from the files {@code running-before} and {@code existing-before} (with {@code -a}) and, once
+     * {@code up} was called, {@code services-after}, each a list of services; the lines of
+     * {@code foreign-containers} are added as they are, and the question fails while the file
+     * {@code listing-fails} is there. The question for the owners of the running stack is answered from
+     * {@code owners}, {@code inspect} from {@code state-<id>} and {@code logs} from {@code log-<id>}. The id
+     * of the container of a service is {@code id-<service>}.
      */
     private static final String DOCKER = """
             #!/bin/bash
             here="$(cd "$(dirname "$0")" && pwd)"
-            services="$here/services-before"
-            if grep -q " up " "$here/calls"; then
-                services="$here/services-after"
-            fi
+            cp "$here/calls" "$here/calls-before"
             echo "$*" >> "$here/calls"
             case "$1" in
                 images)
                     echo "token-sheriff-integration-tests:distroless"
                     ;;
                 ps)
-                    if [[ "$*" == *"com.docker.compose.project="* ]]; then
+                    if [[ "$*" == *"{{.ID}}"* ]]; then
+                        [[ -e "$here/listing-fails" ]] && exit 1
+                        containers="$here/running-before"
+                        [[ "$*" == *" -a "* ]] && containers="$here/existing-before"
+                        grep -q " up " "$here/calls-before" && containers="$here/services-after"
+                        while IFS= read -r service; do
+                            [[ -n "$service" ]] && echo "id-$service $service $(cat "$here/own-dir")"
+                        done < "$containers"
+                        cat "$here/foreign-containers"
+                    elif [[ "$*" == *"com.docker.compose.project="* ]]; then
                         cat "$here/owners"
-                    elif [[ "$*" == *"-aq"* ]]; then
-                        all="$*"
-                        service="${all##*com.docker.compose.service=}"
-                        service="${service%% *}"
-                        if grep -Fxq "$service" "$services"; then
-                            echo "id-$service"
-                        fi
-                    elif [[ "$*" == *'.Label "com.docker.compose.service"'* ]]; then
-                        cat "$services"
                     fi
                     ;;
                 inspect)
@@ -131,10 +147,13 @@ class StackStartFailureTest {
         }
         write("calls", "");
         write("owners", "");
-        write("answering", "");
+        write(ANSWERING, "");
         write("http-code", NO_ANSWER);
-        write("services-before", "");
-        write("services-after", KEYCLOAK + "\n" + APPLICATION);
+        write("running-before", "");
+        write("existing-before", "");
+        write("foreign-containers", "");
+        write("own-dir", MODULE.toString());
+        write(SERVICES_AFTER, KEYCLOAK + "\n" + APPLICATION);
     }
 
     @ParameterizedTest(name = "container {0}, HTTP status {1}: port named {2}")
@@ -147,7 +166,7 @@ class StackStartFailureTest {
     @DisplayName("Should name the host port only for a healthy Keycloak whose port gives no answer")
     void shouldTellTheHostPortFromKeycloak(String containerState, String httpCode, boolean portNamed)
             throws Exception {
-        write("state-id-" + KEYCLOAK, containerState);
+        write(STATE + KEYCLOAK, containerState);
         write("http-code", httpCode);
 
         Run run = start(Map.of());
@@ -155,13 +174,13 @@ class StackStartFailureTest {
         assertAll("the wait for Keycloak",
                 () -> assertEquals(1, run.exitCode(), run.output()),
                 () -> assertEquals(portNamed, run.output().contains(
-                        "Error: host port 1090 did not answer within 2 seconds, while the container of Keycloak is healthy"),
+                        "Error: host port 1090 did not answer in 2 attempts, while the container of Keycloak is healthy"),
                         run.output()),
                 () -> assertEquals(portNamed, run.output().contains(PORT_FORWARDING), run.output()),
                 () -> assertEquals(portNamed, run.output().contains("curl -k -m 6 " + KEYCLOAK_URL), run.output()),
                 () -> assertEquals(portNamed, run.output().contains("AGENTS.md"), run.output()),
                 () -> assertEquals(!portNamed, run.output().contains(
-                        "Error: Keycloak failed to start within 2 seconds (container: %s, HTTP status of %s: %s)"
+                        "Error: Keycloak was not ready after 2 attempts (container: %s, HTTP status of %s: %s)"
                                 .formatted(containerState, KEYCLOAK_URL, httpCode)),
                         run.output()));
     }
@@ -169,12 +188,12 @@ class StackStartFailureTest {
     @Test
     @DisplayName("Should name Keycloak when it has no container")
     void shouldNameKeycloakWithoutContainer() throws Exception {
-        write("services-after", APPLICATION);
+        write(SERVICES_AFTER, APPLICATION);
 
         Run run = start(Map.of());
 
         assertAll("a Keycloak that was never created",
-                () -> assertTrue(run.output().contains("Error: Keycloak failed to start within 2 seconds (container: missing,"),
+                () -> assertTrue(run.output().contains("Error: Keycloak was not ready after 2 attempts (container: missing,"),
                         run.output()),
                 () -> assertFalse(run.output().contains(PORT_FORWARDING), run.output()));
     }
@@ -185,9 +204,9 @@ class StackStartFailureTest {
             "'Failed to start application', false"})
     @DisplayName("Should take the start line of the application, which has no health check, for its health")
     void shouldTellTheHostPortFromTheApplication(String logLine, boolean portNamed) throws Exception {
-        write("answering", KEYCLOAK_URL);
-        write("state-id-" + APPLICATION, "running");
-        write("log-id-" + APPLICATION, logLine);
+        write(ANSWERING, KEYCLOAK_URL);
+        write(STATE + APPLICATION, "running");
+        write(LOG + APPLICATION, logLine);
 
         Run run = start(Map.of());
 
@@ -195,10 +214,10 @@ class StackStartFailureTest {
                 () -> assertEquals(1, run.exitCode(), run.output()),
                 () -> assertTrue(run.output().contains("Keycloak is ready!"), run.output()),
                 () -> assertEquals(portNamed, run.output().contains(
-                        "Error: host port 10443 did not answer within 30 seconds, while the container of The Quarkus service is started"),
+                        "Error: host port 10443 did not answer in 30 attempts, while the container of The Quarkus service is started"),
                         run.output()),
                 () -> assertEquals(!portNamed, run.output().contains(
-                        "Error: The Quarkus service failed to start within 30 seconds (container: running,"),
+                        "Error: The Quarkus service was not ready after 30 attempts (container: running,"),
                         run.output()));
     }
 
@@ -209,74 +228,131 @@ class StackStartFailureTest {
     @DisplayName("Should name the host port of a healthy provider of the multi-IDP profile")
     void shouldTellTheHostPortFromAProvider(String name, String port, String service, String answeringToo)
             throws Exception {
-        write("answering", KEYCLOAK_URL + "\n" + answeringToo);
-        write("services-after", KEYCLOAK + "\n" + service);
-        write("state-id-" + service, "healthy");
+        write(ANSWERING, KEYCLOAK_URL + "\n" + answeringToo);
+        write(SERVICES_AFTER, KEYCLOAK + "\n" + service);
+        write(STATE + service, HEALTHY);
 
         Run run = start(Map.of("COMPOSE_PROFILES", "multi-idp"));
 
         assertAll("the wait for " + name,
                 () -> assertEquals(1, run.exitCode(), run.output()),
                 () -> assertTrue(run.output().contains(
-                        "Error: host port %s did not answer within".formatted(port)), run.output()),
+                        "Error: host port %s did not answer in".formatted(port)), run.output()),
                 () -> assertTrue(run.output().contains("while the container of %s is healthy".formatted(name)),
                         run.output()),
-                () -> assertFalse(run.output().contains(name + " failed to start"), run.output()));
+                () -> assertFalse(run.output().contains(name + " was not ready"), run.output()));
     }
 
     @Test
-    @DisplayName("Should remove the whole stack and keep a log per service when nothing ran before")
+    @DisplayName("Should remove every container and keep a log per service when nothing ran before")
     void shouldRemoveWhatItStarted() throws Exception {
-        write("state-id-" + KEYCLOAK, "starting");
-        write("log-id-" + KEYCLOAK, "Keycloak log line");
-        write("log-id-" + APPLICATION, "application log line");
+        write(STATE + KEYCLOAK, STARTING);
+        write(LOG + KEYCLOAK, "Keycloak log line");
+        write(LOG + APPLICATION, "application log line");
 
         Run run = start(Map.of());
 
         assertAll("a failed start on a machine without a stack",
                 () -> assertEquals(1, run.exitCode(), run.output()),
-                () -> assertTrue(calls().contains("compose -f docker-compose.yml --profile * down"), calls()),
+                () -> assertTrue(calls().contains(REMOVE + ID + KEYCLOAK + " " + ID + APPLICATION + "\n"), calls()),
+                () -> assertFalse(calls().contains(COMPOSE_DOWN), calls()),
                 () -> assertEquals("Keycloak log line", logOf(KEYCLOAK)),
                 () -> assertEquals("application log line", logOf(APPLICATION)));
     }
 
     @Test
-    @DisplayName("Should remove only the services it created beside a stack that ran before")
+    @DisplayName("Should remove only the containers it created beside one that ran before")
     void shouldKeepWhatRanBefore() throws Exception {
-        write("services-before", KEYCLOAK);
-        write("state-id-" + KEYCLOAK, "starting");
+        write(RUNNING_BEFORE, KEYCLOAK);
+        write(EXISTING_BEFORE, KEYCLOAK);
+        write(STATE + KEYCLOAK, STARTING);
 
         Run run = start(Map.of());
 
         assertAll("a failed start beside a running Keycloak",
                 () -> assertEquals(1, run.exitCode(), run.output()),
-                () -> assertTrue(calls().contains(
-                        "compose -f docker-compose.yml --profile * rm --stop --force " + APPLICATION + "\n"),
-                        calls()),
-                () -> assertFalse(calls().contains(" down"), calls()),
+                () -> assertTrue(calls().contains(REMOVE + ID + APPLICATION + "\n"), calls()),
+                () -> assertFalse(calls().contains(STOP), calls()),
+                () -> assertFalse(calls().contains(COMPOSE_DOWN), calls()),
                 () -> assertFalse(logFiles().isEmpty(), "the logs are kept"));
+    }
+
+    @Test
+    @DisplayName("Should stop again a container that was there, stopped, before the start")
+    void shouldStopAgainWhatWasStopped() throws Exception {
+        write(EXISTING_BEFORE, KEYCLOAK);
+        write(STATE + KEYCLOAK, HEALTHY);
+
+        Run run = start(Map.of());
+
+        assertAll("a failed start that found a stopped Keycloak",
+                () -> assertEquals(1, run.exitCode(), run.output()),
+                () -> assertTrue(calls().contains(STOP + ID + KEYCLOAK + "\n"), calls()),
+                () -> assertTrue(calls().contains(REMOVE + ID + APPLICATION + "\n"), calls()));
     }
 
     @Test
     @DisplayName("Should stop nothing when every container ran before")
     void shouldStopNothingOfARunningStack() throws Exception {
-        write("services-before", KEYCLOAK + "\n" + APPLICATION);
-        write("state-id-" + KEYCLOAK, "healthy");
+        write(RUNNING_BEFORE, KEYCLOAK + "\n" + APPLICATION);
+        write(EXISTING_BEFORE, KEYCLOAK + "\n" + APPLICATION);
+        write(STATE + KEYCLOAK, HEALTHY);
 
         Run run = start(Map.of());
 
         assertAll("a failed start on a stack that was up",
                 () -> assertEquals(1, run.exitCode(), run.output()),
-                () -> assertTrue(run.output().contains("Every container ran before this start: nothing is stopped."),
-                        run.output()),
-                () -> assertFalse(calls().contains(" down"), calls()),
-                () -> assertFalse(calls().contains(" rm "), calls()));
+                () -> assertTrue(run.output().contains(
+                        "This start started no container that is still there: nothing is stopped."), run.output()),
+                () -> assertNothingStopped());
+    }
+
+    @Test
+    @DisplayName("Should name a container that ran before and that the start itself removed")
+    void shouldNameWhatTheStartReplaced() throws Exception {
+        write(RUNNING_BEFORE, KEYCLOAK + "\n" + PROBE);
+        write(EXISTING_BEFORE, KEYCLOAK + "\n" + PROBE);
+        write(STATE + KEYCLOAK, STARTING);
+
+        Run run = start(Map.of());
+
+        assertTrue(run.output().contains(
+                "The start itself removed or replaced containers that ran before (" + PROBE + ")"), run.output());
+    }
+
+    @Test
+    @DisplayName("Should leave the containers of another checkout alone, stopped ones too")
+    void shouldLeaveAnotherCheckoutAlone() throws Exception {
+        write("foreign-containers", "id-foreign " + KEYCLOAK + " /work/other-worktree/token-sheriff-quarkus-integration-tests");
+        write(STATE + KEYCLOAK, STARTING);
+
+        Run run = start(Map.of());
+
+        assertAll("a failed start beside the stopped stack of another checkout",
+                () -> assertEquals(1, run.exitCode(), run.output()),
+                () -> assertTrue(calls().contains(REMOVE + ID + KEYCLOAK + " " + ID + APPLICATION + "\n"), calls()),
+                () -> assertFalse(calls().contains("id-foreign"), calls()),
+                () -> assertFalse(calls().contains(COMPOSE_DOWN), calls()));
+    }
+
+    @Test
+    @DisplayName("Should stop nothing when docker does not say which containers ran before")
+    void shouldStopNothingWithoutTheListBefore() throws Exception {
+        write("listing-fails", "yes");
+        write(STATE + KEYCLOAK, STARTING);
+
+        Run run = start(Map.of());
+
+        assertAll("a failed start without an answer of docker ps",
+                () -> assertEquals(1, run.exitCode(), run.output()),
+                () -> assertTrue(run.output().contains("nothing is stopped."), run.output()),
+                () -> assertNothingStopped());
     }
 
     @Test
     @DisplayName("Should keep the containers of a failed start with KEEP_STACK_ON_FAILURE=true")
     void shouldKeepTheContainersOnRequest() throws Exception {
-        write("state-id-" + KEYCLOAK, "starting");
+        write(STATE + KEYCLOAK, STARTING);
 
         Run run = start(Map.of("KEEP_STACK_ON_FAILURE", "true"));
 
@@ -284,8 +360,7 @@ class StackStartFailureTest {
                 () -> assertEquals(1, run.exitCode(), run.output()),
                 () -> assertTrue(run.output().contains("KEEP_STACK_ON_FAILURE=true: the containers are left as they are."),
                         run.output()),
-                () -> assertFalse(calls().contains(" down"), calls()),
-                () -> assertFalse(calls().contains(" rm "), calls()),
+                () -> assertNothingStopped(),
                 () -> assertFalse(logFiles().isEmpty(), "the logs are written with the switch too"));
     }
 
@@ -299,8 +374,16 @@ class StackStartFailureTest {
         assertAll("a start that is refused",
                 () -> assertEquals(1, run.exitCode(), run.output()),
                 () -> assertFalse(run.output().contains("The start failed"), run.output()),
-                () -> assertFalse(calls().contains(" down"), calls()),
+                () -> assertNothingStopped(),
                 () -> assertTrue(logFiles().isEmpty(), "no container, no log"));
+    }
+
+    private void assertNothingStopped() throws IOException {
+        String calls = calls();
+        assertAll("no container is stopped or removed",
+                () -> assertFalse(calls.contains(REMOVE), calls),
+                () -> assertFalse(calls.contains(STOP), calls),
+                () -> assertFalse(calls.contains(COMPOSE_DOWN), calls));
     }
 
     private void write(String file, String content) throws IOException {

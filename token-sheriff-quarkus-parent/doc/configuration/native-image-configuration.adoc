@@ -18,7 +18,6 @@ Native image configuration for the Token-Sheriff Quarkus extension, including re
 # application.properties
 quarkus.native.container-build=true
 quarkus.native.additional-build-args=--enable-url-protocols=https,--enable-http,--enable-https,-O2
-quarkus.native.resources.includes=**/*.p12,**/*.crt,**/*.key,**/*.pem
 ----
 
 === Reflection Configuration

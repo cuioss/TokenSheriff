@@ -1,5 +1,5 @@
 /*
- * Copyright © 2025 CUI-OpenSource-Software (info@cuioss.de)
+ * Copyright © 2025-present CUI-OpenSource-Software (info@cuioss.de)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,6 +22,7 @@ import io.smallrye.config.SmallRyeConfig;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import io.smallrye.config.source.yaml.YamlConfigSource;
 import org.eclipse.microprofile.config.spi.ConfigSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -112,29 +113,40 @@ class ConfigurationExamplesTest {
         List<String> lines = Files.readAllLines(document);
         List<Example> examples = new ArrayList<>();
         Map<String, String> lastComplete = Map.of();
-        for (int index = 0; index < lines.size(); index++) {
+        int index = 0;
+        while (index < lines.size()) {
             Matcher start = LISTING_START.matcher(lines.get(index));
-            if (!start.matches() || !DELIMITER.equals(lines.get(index + 1))) {
-                continue;
+            int first = index + 2;
+            index++;
+            if (start.matches() && DELIMITER.equals(lines.get(index))) {
+                int end = first + lines.subList(first, lines.size()).indexOf(DELIMITER);
+                Map<String, String> printed = read(start.group(1), String.join("\n", lines.subList(first, end)));
+                Example example = exampleOf("%s:%s".formatted(document, first - 1), printed, lastComplete);
+                if (example != null) {
+                    examples.add(example);
+                    lastComplete = new Example("", printed).issuers().isEmpty() ? lastComplete : printed;
+                }
+                index = end + 1;
             }
-            int end = lines.subList(index + 2, lines.size()).indexOf(DELIMITER) + index + 2;
-            Map<String, String> printed = read(start.group(1), String.join("\n", lines.subList(index + 2, end)));
-            String place = "%s:%s".formatted(document, index + 1);
-            index = end;
-            if (printed.keySet().stream().noneMatch(key -> key.startsWith(NAMESPACE))) {
-                continue;
-            }
-            Example example = new Example(place, printed);
-            if (example.issuers().isEmpty()) {
-                Map<String, String> merged = new HashMap<>(lastComplete);
-                merged.putAll(printed);
-                example = new Example(place, merged);
-            } else {
-                lastComplete = printed;
-            }
-            examples.add(example);
         }
         return examples;
+    }
+
+    /**
+     * @return the example of a listing, {@code null} for a listing that sets no key of the extension
+     */
+    private static @Nullable Example exampleOf(String place, Map<String, String> printed,
+            Map<String, String> lastComplete) {
+        if (printed.keySet().stream().noneMatch(key -> key.startsWith(NAMESPACE))) {
+            return null;
+        }
+        Example complete = new Example(place, printed);
+        if (!complete.issuers().isEmpty()) {
+            return complete;
+        }
+        Map<String, String> merged = new HashMap<>(lastComplete);
+        merged.putAll(printed);
+        return new Example(place, merged);
     }
 
     private static Map<String, String> read(String language, String listing) throws IOException {

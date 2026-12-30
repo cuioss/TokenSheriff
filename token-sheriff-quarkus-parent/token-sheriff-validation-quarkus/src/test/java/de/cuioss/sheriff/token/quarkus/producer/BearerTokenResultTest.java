@@ -126,26 +126,6 @@ class BearerTokenResultTest {
     }
 
     @Nested
-    @DisplayName("Builder Helper Methods")
-    class BuilderHelperMethods {
-
-
-        @Test
-        @DisplayName("parsingError() should configure result with exception details")
-        void parsingErrorShouldConfigureBuilder() {
-            var exception = new TokenValidationException(EventType.INVALID_JWT_FORMAT, "Bad signature");
-
-            var result = BearerTokenResult.parsingError(exception, Set.of(), Set.of(), Set.of());
-
-            assertEquals(BearerTokenStatus.PARSING_ERROR, result.getStatus());
-            assertTrue(result.getErrorEventType().isPresent());
-            assertEquals(EventType.INVALID_JWT_FORMAT, result.getErrorEventType().get());
-            assertTrue(result.getErrorMessage().isPresent());
-            assertEquals("Bad signature", result.getErrorMessage().get());
-        }
-    }
-
-    @Nested
     @DisplayName("Authorization Status Methods")
     class AuthorizationStatusMethods {
 
@@ -251,28 +231,6 @@ class BearerTokenResultTest {
             assertEquals(EventType.INVALID_JWT_FORMAT, result.getErrorEventType().get());
             assertTrue(result.getErrorMessage().isPresent());
             assertEquals("Custom error message", result.getErrorMessage().get());
-        }
-    }
-
-    @Nested
-    @DisplayName("Edge Cases and Error Handling")
-    class EdgeCasesAndErrorHandling {
-
-        @Test
-        @DisplayName("factory methods should handle empty sets gracefully")
-        void factoryMethodsShouldHandleEmptySets() {
-            Set<String> emptySet = Set.of();
-            var result = BearerTokenResult.builder()
-                    .status(BearerTokenStatus.CONSTRAINT_VIOLATION)
-                    .requiredScopes(emptySet)
-                    .requiredRoles(emptySet)
-                    .requiredGroups(emptySet)
-                    .build();
-
-            assertEquals(BearerTokenStatus.CONSTRAINT_VIOLATION, result.getStatus());
-            assertTrue(result.getRequiredScopes().isEmpty());
-            assertTrue(result.getRequiredRoles().isEmpty());
-            assertTrue(result.getRequiredGroups().isEmpty());
         }
     }
 

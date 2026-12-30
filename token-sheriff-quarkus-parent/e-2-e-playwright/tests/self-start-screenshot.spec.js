@@ -17,7 +17,7 @@ test.describe("self-start-screenshot: a failed picture fails no test", () => {
     }, testInfo) => {
         // The page fixture has started the log of this test; the capture itself is replaced by
         // one that fails as Chromium does.
-        expect(page).toBeTruthy();
+        expect(page.isClosed()).toBe(false);
         const failure =
             "page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot";
         const failingPage = {
