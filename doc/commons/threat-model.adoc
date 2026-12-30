@@ -84,10 +84,10 @@ TLS paths are held to the requirements below.
   returns a multi-gigabyte body or trickles bytes to exhaust memory / threads.
 | Connect/read timeouts, response-size limits, and bounded retry/backoff on every fetch;
   no unbounded buffering. The read timeout bounds the wait until the response headers arrive, so a
-  host that never answers is cut off. Whether it also covers the body depends on the JDK. On the client's
-  back channel a deadline ends the whole exchange; in a validation-side fetch a body
-  stalled after the headers can keep the calling thread waiting — an accepted limit; on every JDK the
-  body is bounded in size by the response-size limit, and the mitigation relies on that size bound
+  host that never answers is cut off. Whether it also covers the body depends on the JDK. A deadline
+  therefore ends the whole exchange, on the client's back channel and in the discovery and JWKS fetches
+  of the validation side: a body stalled after the headers is cancelled and counts as a failed load. On
+  every JDK the body is also bounded in size by the response-size limit
   (xref:specification/transport.adoc#resilience_bounds[Transport spec]).
 | https://www.rfc-editor.org/rfc/rfc9700[RFC 9700 §4], https://www.rfc-editor.org/rfc/rfc7230[RFC 7230]
 | xref:requirements.adoc#COMMONS-4[COMMONS-4]

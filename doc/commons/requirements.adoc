@@ -147,11 +147,11 @@ host that does not answer MUST NOT block a caller indefinitely before the respon
 
 The read timeout bounds the wait until the response headers arrive; whether it also bounds the body
 read depends on the JDK. A call of the client's back channel MUST therefore end at a deadline for the whole
-exchange, twice the read timeout, on every JDK. For the JWKS and discovery fetches of the validation side the
-bound of the body read is its
-size, the response-size limit of the fetch. On a JDK whose request
-timeout does not bound the body read, a host that sends the headers of such a fetch and then stalls the body keeps
-the calling thread waiting; this is an accepted limit. The timeouts, the per-fetch size settings and
+exchange, twice the read timeout, on every JDK. A JWKS or discovery fetch of the validation side MUST end at a
+deadline for the whole exchange as well, derived from the configured connect and read timeouts and the retry
+configuration, without a setting of its own: a host that sends the headers and then stalls the body does not
+keep the calling thread, and the cancelled fetch counts as a failed load. The body read of such a fetch is
+bounded in size too, by the response-size limit of the fetch. The timeouts, the per-fetch size settings and
 the observed JDK behaviour are specified in
 xref:specification/transport.adoc#resilience_bounds[Transport specification].
 

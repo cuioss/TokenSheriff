@@ -25,6 +25,7 @@ import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.commons.transport.EgressPolicy;
+import de.cuioss.sheriff.token.commons.transport.ExchangeDeadline;
 import de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig;
 import de.cuioss.sheriff.token.commons.transport.HttpWellKnownResolver;
 import de.cuioss.sheriff.token.commons.transport.Jwks;
@@ -43,6 +44,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.*;
@@ -221,7 +223,28 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
                 MAX_LOGGED_FAILURE_LENGTH, "...");
     }
 
+    private static final String REFRESH_THREAD_PREFIX = "jwks-refresh-";
+
+    /** The fixed text logged for a successful answer of the key server that carries no key set. */
+    private static final String NO_KEY_SET_IN_ANSWER = "the key server answered without a key set";
+
     private final HttpJwksLoaderConfig config;
+
+    /**
+     * The executor of the background refresh, the initial-load retries and the unknown-kid fetch:
+     * the one the caller supplied through the configuration, otherwise one this loader created. A
+     * created executor starts its thread with the first task, so a loader that never schedules
+     * anything holds no thread.
+     */
+    private final ScheduledExecutorService refreshExecutor;
+
+    /**
+     * Whether this loader created {@link #refreshExecutor} and therefore shuts it down in
+     * {@link #close()}. A caller-supplied executor is never shut down. Ownership is the loader's and
+     * not the configuration's, so that closing one loader of a shared configuration does not stop
+     * the refresh of the others.
+     */
+    private final boolean ownsExecutor;
 
     /**
      * SSRF egress guard applied to the resolved JWKS fetch URL. Normally sourced from the config;
@@ -388,6 +411,27 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
         this.egressPolicy = egressPolicy;
         this.monotonicClock = monotonicClock;
         this.nextAllowedNanos = new AtomicLong(monotonicClock.getAsLong());
+        ScheduledExecutorService supplied = config.getScheduledExecutorService();
+        this.ownsExecutor = supplied == null;
+        this.refreshExecutor = supplied == null ? createRefreshExecutor(config) : supplied;
+    }
+
+    /**
+     * Creates the refresh executor of one loader: a single daemon thread, started with the first task
+     * and named after the host of a directly configured JWKS endpoint.
+     *
+     * @param config the configuration of the loader
+     * @return the executor, owned by the loader that asked for it
+     */
+    private static ScheduledExecutorService createRefreshExecutor(HttpJwksLoaderConfig config) {
+        String hostName = config.getJwksType() == JwksType.HTTP
+                ? String.valueOf(config.getHttpHandler().getUri().getHost())
+                : "wellknown";
+        return Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, REFRESH_THREAD_PREFIX + hostName);
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 
     /**
@@ -411,19 +455,25 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
      * <strong>Re-initialization after {@link #close()}:</strong> a closed loader can be initialized
      * again, with one exception. When background refresh is enabled and the refresh executor has been
      * shut down, no refresh can be scheduled any more. That is the case after {@code close()} on a
-     * loader that owns its executor (the default when the configuration builds one) and for an
+     * loader that owns its executor (the default, when the caller supplied none) and for an
      * executor the caller shut down. Such an initialization is rejected: the returned future is
      * already completed exceptionally with an {@link IllegalStateException}, it is not cached, and the
      * loader neither changes its status nor claims the reservation, so it is not left in
      * {@link LoaderStatus#LOADING}. To use a loader again after {@code close()}, configure a
      * caller-supplied executor that stays running, disable background refresh, or create a new loader.
      *
+     * <p>
+     * The counter of the call that wins the initialization is the one this loader reports to. A call
+     * that returns the existing future changes nothing, the counter included.
+     *
+     * @param counter the counter this loader reports its security events to, must not be {@code null}
      * @return the initialization future; completes exceptionally when this loader can no longer be
      *         initialized, as described above
+     * @throws NullPointerException if {@code counter} is {@code null}
      */
     @Override
     public CompletableFuture<LoaderStatus> initJWKSLoader(SecurityEventCounter counter) {
-        this.securityEventCounter = counter;
+        Objects.requireNonNull(counter, "counter must not be null");
 
         // Claim before acting (V-16): reserve the future first, start the work only if we won.
         CompletableFuture<LoaderStatus> reserved = new CompletableFuture<>();
@@ -435,12 +485,15 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
                 LOGGER.debug("initJWKSLoader already called, returning existing future (status: %s)", status.get());
                 return existing;
             }
-            if (config.isBackgroundRefreshEnabled() && config.getScheduledExecutorService().isShutdown()) {
+            if (config.isBackgroundRefreshEnabled() && refreshExecutor.isShutdown()) {
                 LOGGER.debug("initJWKSLoader rejected, the refresh executor has been shut down (status: %s)", status.get());
                 return CompletableFuture.failedFuture(new IllegalStateException(
                         "HttpJwksLoader cannot be initialized: its background refresh executor has been shut down, "
                                 + "for example by close(). Create a new loader or use a caller-supplied executor."));
             }
+            // Only the call that wins the initialization sets the counter: a later call is ignored as a
+            // whole and must not move the events of the running loader to another counter
+            securityEventCounter = counter;
             initFuture = reserved;
             closed = false;
             claimedEpoch = epoch.get();
@@ -522,8 +575,9 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
             return handleAdapterResolutionFailure(resolution, startEpoch);
         }
 
-        // Load JWKS via HttpAdapter (blocking for initialization)
-        HttpResult<Jwks> result = resolved.adapter().getBlocking();
+        // Load JWKS via HttpAdapter (blocking for initialization), bounded as a whole: an exchange
+        // that is still running at its deadline is cancelled and comes back as a failed result
+        HttpResult<Jwks> result = resolved.adapter().getBlocking(resolved.deadline());
 
         // Start background refresh if configured (regardless of initial load status to enable retries)
         boolean backgroundRefreshEnabled = config.isBackgroundRefreshEnabled();
@@ -532,7 +586,11 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
         }
 
         if (result.isSuccess()) {
-            if (installKeysAndPublishOk(result.getContent().orElse(null), true, startEpoch)) {
+            Optional<Jwks> loaded = result.getContent();
+            if (loaded.isEmpty()) {
+                // A success without content, as a 204 is: nothing to install, and not a silent outcome
+                LOGGER.error(ERROR.JWKS_LOAD_FAILED, loggableResolvedIssuer(), NO_KEY_SET_IN_ANSWER);
+            } else if (installKeysAndPublishOk(loaded.get(), true, startEpoch)) {
                 return LoaderStatus.OK;
             }
         } else {
@@ -785,7 +843,8 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
                 .build();
 
         // Wrap with retry behavior
-        JwksEndpoint resolved = new JwksEndpoint(ResilientHttpAdapter.wrap(baseAdapter, config.getRetryConfig()), fetchUri);
+        JwksEndpoint resolved = new JwksEndpoint(ResilientHttpAdapter.wrap(baseAdapter, config.getRetryConfig()), fetchUri,
+                ExchangeDeadline.of(handler, config.getRetryConfig()));
         return new AdapterResolution(resolved, issuer, false, false);
     }
 
@@ -963,7 +1022,7 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
         try {
             try {
                 UnknownKidBasis basis = captureBasis(installed);
-                config.getScheduledExecutorService().execute(() -> fetchForUnknownKid(basis, claimEpoch));
+                refreshExecutor.execute(() -> fetchForUnknownKid(basis, claimEpoch));
                 accepted = true;
             } finally {
                 // Every outcome other than an accepted task releases the guard, an Error included, before any
@@ -1029,7 +1088,7 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
                 discardUnknownKidFetch(DISCARD_EGRESS_BLOCKED);
                 return;
             }
-            HttpResult<Jwks> result = current.adapter().getBlocking();
+            HttpResult<Jwks> result = current.adapter().getBlocking(current.deadline());
             Jwks fetched = result.isSuccess() ? result.getContent().orElse(null) : null;
             if (fetched == null) {
                 discardUnknownKidFetch(DISCARD_FETCH_FAILED);
@@ -1415,7 +1474,7 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
             if (!isLive(startEpoch) || refreshScheduledEpoch == startEpoch) {
                 return;
             }
-            refreshTask.set(config.getScheduledExecutorService().scheduleAtFixedRate(
+            refreshTask.set(refreshExecutor.scheduleAtFixedRate(
                     () -> performBackgroundRefresh(startEpoch),
                     config.getRefreshIntervalSeconds(),
                     config.getRefreshIntervalSeconds(),
@@ -1460,7 +1519,7 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
             if (!isInitialLoadRetryWanted(startEpoch)) {
                 return;
             }
-            config.getScheduledExecutorService().schedule(() -> runInitialLoadRetry(startEpoch, delay),
+            refreshExecutor.schedule(() -> runInitialLoadRetry(startEpoch, delay),
                     delay.toMillis(), TimeUnit.MILLISECONDS);
         } catch (RejectedExecutionException e) {
             LOGGER.debug("Refresh executor rejected the initial-load retry (%s), no further retries",
@@ -1691,11 +1750,18 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
                 return;
             }
 
-            // Blocking load in background thread
-            HttpResult<Jwks> result = current.adapter().getBlocking();
+            // Blocking load in background thread, bounded as a whole (see ExchangeDeadline): a body
+            // that stalls must not keep the one refresh thread
+            HttpResult<Jwks> result = current.adapter().getBlocking(current.deadline());
 
             if (result.isSuccess()) {
-                installed = installKeysAndPublishOk(result.getContent().orElse(null), false, cycleEpoch);
+                Optional<Jwks> loaded = result.getContent();
+                if (loaded.isEmpty()) {
+                    // A success without content, as a 204 is: a failed cycle, and not a silent one
+                    LOGGER.warn(WARN.BACKGROUND_REFRESH_FAILED, NO_KEY_SET_IN_ANSWER);
+                } else {
+                    installed = installKeysAndPublishOk(loaded.get(), false, cycleEpoch);
+                }
             } else {
                 // Handle error (network, server, etc.)
                 String statusDesc = ErrorTextSanitizer.sanitize(result.getErrorMessage()
@@ -1990,8 +2056,8 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
             if (task != null) {
                 task.cancel(false);
             }
-            if (config.isOwnsExecutor() && config.getScheduledExecutorService() != null) {
-                config.getScheduledExecutorService().shutdownNow();
+            if (ownsExecutor) {
+                refreshExecutor.shutdownNow();
             }
             currentKeys.set(null);
             retiredKeys.clear();
@@ -2169,8 +2235,9 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
      *
      * @param adapter  the adapter fetching the JWKS
      * @param fetchUri the URI the adapter fetches, which passed the egress guard at resolution
+     * @param deadline the bound of one whole exchange through the adapter, see {@link ExchangeDeadline}
      */
-    private record JwksEndpoint(HttpAdapter<Jwks> adapter, URI fetchUri) {
+    private record JwksEndpoint(HttpAdapter<Jwks> adapter, URI fetchUri, Duration deadline) {
     }
 
     /**

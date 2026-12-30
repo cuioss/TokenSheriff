@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.commons.transport;
 
 import de.cuioss.http.client.adapter.RetryConfig;
 import de.cuioss.http.client.handler.HttpHandler;
+import de.cuioss.http.client.handler.RedirectPolicy;
 import de.cuioss.http.client.handler.SecureSSLContextProvider;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
@@ -48,6 +49,8 @@ class HttpJwksLoaderConfigTest {
 
     private static final String VALID_URL = "https://example.com/.well-known/jwks.json";
     private static final int REFRESH_INTERVAL = 60;
+    private static final String REFRESH_SWITCHED_OFF = TransportLogMessages.WARN.JWKS_REFRESH_SWITCHED_OFF
+            .resolveIdentifierString();
 
     @Test
     @DisplayName("Should reject http:// JWKS URL when allowInsecureHttp(false)")
@@ -160,7 +163,7 @@ class HttpJwksLoaderConfigTest {
         assertEquals(URI.create(VALID_URL), config.getHttpHandler().getUri());
         assertEquals(REFRESH_INTERVAL, config.getRefreshIntervalSeconds());
         assertNotNull(config.getHttpHandler().getSslContext());
-        assertNotNull(config.getScheduledExecutorService(), "Default executor service should be created");
+        assertNull(config.getScheduledExecutorService(), "the configuration creates no executor, the loader does");
     }
 
     @Test
@@ -247,29 +250,24 @@ class HttpJwksLoaderConfigTest {
     }
 
     @Test
-    @DisplayName("Should create default ScheduledExecutorService when refresh interval is positive")
-    void shouldCreateDefaultScheduledExecutorServiceWhenRefreshIntervalPositive() {
-
-        HttpJwksLoaderConfig config = HttpJwksLoaderConfig.builder()
+    @DisplayName("Should create no ScheduledExecutorService of its own, whatever the refresh interval")
+    void shouldCreateNoScheduledExecutorService() {
+        HttpJwksLoaderConfig refreshing = HttpJwksLoaderConfig.builder()
                 .jwksUrl(VALID_URL)
                 .issuerIdentifier("test-issuer")
-                .refreshIntervalSeconds(REFRESH_INTERVAL) // Positive refresh interval
+                .refreshIntervalSeconds(REFRESH_INTERVAL)
                 .build();
-        assertNotNull(config.getScheduledExecutorService(),
-                "Default executor service should be created for positive refresh interval");
-    }
-
-    @Test
-    @DisplayName("Should not create ScheduledExecutorService when refresh interval is zero")
-    void shouldNotCreateScheduledExecutorServiceWhenRefreshIntervalZero() {
-
-        HttpJwksLoaderConfig config = HttpJwksLoaderConfig.builder()
+        HttpJwksLoaderConfig notRefreshing = HttpJwksLoaderConfig.builder()
                 .jwksUrl(VALID_URL)
                 .issuerIdentifier("test-issuer")
-                .refreshIntervalSeconds(0) // Zero refresh interval
+                .refreshIntervalSeconds(0)
                 .build();
-        assertNull(config.getScheduledExecutorService(),
-                "No executor service should be created for zero refresh interval");
+
+        assertNull(refreshing.getScheduledExecutorService(),
+                "each loader creates and owns its executor, so that closing one does not stop another");
+        assertTrue(refreshing.isBackgroundRefreshEnabled());
+        assertNull(notRefreshing.getScheduledExecutorService());
+        assertFalse(notRefreshing.isBackgroundRefreshEnabled());
     }
 
 
@@ -478,5 +476,35 @@ class HttpJwksLoaderConfigTest {
                 "Custom ParserConfig should be used in well-known config");
         assertNotNull(config.getWellKnownConfig(),
                 "WellKnownConfig should be created with the custom ParserConfig");
+    }
+
+    @Test
+    @DisplayName("Should refresh every 600 seconds by default and warn nothing about it")
+    void shouldRefreshEveryTenMinutesByDefault() {
+        HttpJwksLoaderConfig config = HttpJwksLoaderConfig.builder()
+                .jwksUrl(VALID_URL)
+                .issuerIdentifier("test-issuer")
+                .build();
+
+        assertEquals(600, config.getRefreshIntervalSeconds());
+        assertEquals(RedirectPolicy.sameOrigin(), config.getHttpHandler().getRedirectPolicy(),
+                "a redirect leaves the origin of the configured endpoint in no case");
+        assertTrue(config.isBackgroundRefreshEnabled());
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, REFRESH_SWITCHED_OFF);
+    }
+
+    @Test
+    @DisplayName("Should warn once that a refresh interval of 0 switches the refresh off for good")
+    void shouldWarnThatAZeroIntervalSwitchesTheRefreshOff() {
+        HttpJwksLoaderConfig config = HttpJwksLoaderConfig.builder()
+                .jwksUrl(VALID_URL)
+                .issuerIdentifier("test-issuer")
+                .refreshIntervalSeconds(0)
+                .build();
+        config.withIssuerIdentifier("another-issuer");
+
+        assertFalse(config.isBackgroundRefreshEnabled());
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, REFRESH_SWITCHED_OFF);
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "example.com");
     }
 }

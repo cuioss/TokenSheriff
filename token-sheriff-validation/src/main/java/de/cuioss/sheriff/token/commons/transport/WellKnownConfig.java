@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.commons.transport;
 
 import de.cuioss.http.client.adapter.RetryConfig;
 import de.cuioss.http.client.handler.HttpHandler;
+import de.cuioss.http.client.handler.RedirectPolicy;
 import de.cuioss.http.client.handler.SecureSSLContextProvider;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.tools.logging.CuiLogger;
@@ -138,6 +139,10 @@ public class WellKnownConfig {
          */
         public WellKnownConfigBuilder() {
             this.httpHandlerBuilder = HttpHandler.builder()
+                    // A redirect is followed within the origin of the configured endpoint only. That is
+                    // the default of the HTTP library as well; it is set here so that the refusal of a
+                    // redirect to another origin does not depend on that default (COMMONS-3)
+                    .redirectPolicy(RedirectPolicy.sameOrigin())
                     .connectionTimeoutSeconds(DEFAULT_CONNECT_TIMEOUT_SECONDS)
                     .readTimeoutSeconds(DEFAULT_READ_TIMEOUT_SECONDS);
         }

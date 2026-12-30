@@ -86,7 +86,6 @@ class HttpJwksLoaderConfigUnknownKidTest {
                 () -> assertSame(retryConfig, copy.getRetryConfig()),
                 () -> assertSame(original.getEgressPolicy(), copy.getEgressPolicy()),
                 () -> assertSame(original.getScheduledExecutorService(), copy.getScheduledExecutorService()),
-                () -> assertEquals(original.isOwnsExecutor(), copy.isOwnsExecutor()),
                 () -> assertSame(original.getParserConfig(), copy.getParserConfig()),
                 () -> assertEquals(original.getKeyRotationGracePeriod(), copy.getKeyRotationGracePeriod()),
                 () -> assertEquals(original.getMaxRetiredKeySets(), copy.getMaxRetiredKeySets()));

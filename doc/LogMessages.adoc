@@ -50,7 +50,7 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-10 |JWKS |Key id '%s' is unknown for issuer %s, scheduled one background JWKS refresh |Logged when the opt-in `unknownKidRefreshWindow` is configured and a key lookup for a key id that is in neither the installed nor a retired key set claims the window: one background JWKS fetch is scheduled and the lookup itself still misses. At most one such fetch runs per window and per loader; lookups that find the window or the fetch already claimed log at DEBUG only. The key id comes from the token header and is sanitised before it is logged
 |===
 
-== WARN Level (100-176; identifier 156 is retired)
+== WARN Level (100-178; identifier 156 is retired)
 
 [cols="1,1,2,2", options="header"]
 |===
@@ -76,7 +76,7 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-118 |JWKS |Unsupported key type: %s |Logged when an unsupported JWK key type is encountered
 |TokenSheriff-119 |JWKS |Key ID exceeds maximum length: %s |Logged when a JWK key ID exceeds the maximum allowed length
 |TokenSheriff-120 |JWKS |Invalid or unsupported algorithm: %s |Logged when an invalid or unsupported algorithm is encountered in a JWK
-|TokenSheriff-122 |JWKS |Background JWKS refresh failed: %s |Logged when background JWKS refresh operation fails
+|TokenSheriff-122 |JWKS |Background JWKS refresh failed: %s |Logged when background JWKS refresh operation fails, an exchange that ran into its deadline and a successful answer without a key set (such as a 204, with the fixed text "the key server answered without a key set") included
 |TokenSheriff-123 |JWKS |Failed to resolve JWKS URI from well-known resolver |Logged when JWKS URI resolution fails from well-known discovery
 |TokenSheriff-124 |JWKS |JWKS object is null |Logged when JWKS object validation fails due to null object
 |TokenSheriff-125 |JWKS |JWKS keys array exceeds maximum size: %s |Logged when JWKS keys array exceeds the maximum allowed size
@@ -130,6 +130,7 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-174 |Audience |IssuerConfig for issuer '%s' has sharedTokenAudienceAllowed=true: an audience value expected of access tokens and of ID tokens alike is accepted, so the audience does not tell the two kinds apart. Shared values: %s |Logged each time an `IssuerConfig` with `sharedTokenAudienceAllowed(true)` is built, with the audience values both kinds are checked against (xref:validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8])
 |TokenSheriff-175 |TOKEN |Access token is missing the claim(s) %s required by accessTokenRequiredClaims |Logged when an access token lacks a claim the issuer names in `accessTokenRequiredClaims`; the token is refused (xref:validation/requirements.adoc#VALIDATION-8.9[VALIDATION-8.9])
 |TokenSheriff-177 |DPOP |Authorization scheme does not fit the access token: %s |Logged when a DPoP-bound access token is sent with the `Bearer` scheme to an issuer with DPoP, or when the `DPoP` scheme carries a token that is not bound or belongs to an issuer without DPoP. The request is refused (RFC 9449 §7.1 and §7.2)
+|TokenSheriff-178 |JWKS |JWKS refresh is switched off for the key source on host '%s' (refreshIntervalSeconds is 0): the keys of the first load are never fetched again, so a rotated key is not found and a withdrawn key stays trusted |Logged once when an `HttpJwksLoaderConfig` is built with a refresh interval of 0, naming the host of the configured JWKS or discovery endpoint. The background refresh is then off for as long as the loader lives, and a first load that fails is not repeated
 |TokenSheriff-176 |Audience |IssuerConfig for issuer '%s' has audienceValidationDisabled=true and expects no audience of %s: their audience is not checked, although %s is set for the other kind |Logged each time an `IssuerConfig` is built with `audienceValidationDisabled(true)`, the audience list of one kind of token and neither a list of the other kind nor `expectedAudience`. The second parameter names the kind whose audience is not checked, `access tokens` or `ID tokens`, the third the list that is set (xref:validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8])
 |===
 
@@ -141,8 +142,8 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-200 |TOKEN |Failed to validate validation signature: %s |Logged when a token signature validation fails
 |TokenSheriff-201 |JWKS |JWKS content size exceeds maximum allowed size (upperLimit=%s, actual=%s) |Logged when the JWKS content size exceeds the maximum allowed size, showing both the configured upper limit and the actual content size
 |TokenSheriff-202 |JWKS |Failed to parse JWKS JSON: %s |Logged when there is an error parsing the JWKS JSON
-|TokenSheriff-203 |JWKS |Failed to load JWKS for issuer %s: %s |Logged when a JWKS load operation fails, naming the issuer and the error detail of the failed load
-|TokenSheriff-204 |WELLKNOWN |Failed to parse JSON from %s: %s |Logged when JSON parsing fails for a well-known discovery document
+|TokenSheriff-203 |JWKS |Failed to load JWKS for issuer %s: %s |Logged when a JWKS load operation fails, naming the issuer and the error detail of the failed load. An exchange that ran into its deadline is such a failure, and so is a successful answer without a key set (such as a 204), which is logged with the fixed text "the key server answered without a key set"
+|TokenSheriff-204 |WELLKNOWN |Failed to parse JSON from %s: %s |Logged when JSON parsing fails for a well-known discovery document, when the document lacks the `issuer`, and when the discovery endpoint answers successfully without a document (such as a 204, with the fixed text "the endpoint answered without a document"); such an answer is not cached
 |TokenSheriff-205 |JWKS |JWKS initialization failed: %s for issuer: %s |Logged when JWKS initialization fails for a specific issuer with error details
 |TokenSheriff-206 |JWKS |JWKS load execution failed: %s for issuer: %s |Logged when JWKS load execution fails for a specific issuer with error details
 |===

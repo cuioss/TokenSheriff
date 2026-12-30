@@ -261,8 +261,11 @@ retry/backoff. No unbounded buffering of response bodies.
 
 | Exchange deadline
 | `BackChannelHttp.exchange` on the client's back channel: twice the request timeout, measured from the send;
-  the exchange is then cancelled. The validation side has none
-| The whole call, headers and body, on every JDK
+  the exchange is then cancelled. On the validation side `ExchangeDeadline`, handed to
+  `HttpAdapter.getBlocking(Duration)` by `HttpJwksLoader` and `HttpWellKnownResolver`: the number of attempts of
+  the `RetryConfig` times the sum of connect and read timeout, plus the longest pause (the maximum delay with its
+  jitter) between two attempts; cui-http then cancels the exchange and returns a failed result
+| The whole call, headers and body, with every retry on the validation side, on every JDK
 
 | Response-size limit
 | `BoundedBodyHandler`: `ParserConfig.maxHttpResponseSize` for the validation-side discovery and JWKS
@@ -281,9 +284,16 @@ the headers depends on the JDK: on the client back-channel path it was observed 
 the exchange deadline ends a call whose body stalls; on JDK 27 it was
 observed to, so such a call ends with the request-timeout failure or with the JDK's own failure for the body
 it cut short. The validation-side discovery and JWKS
-reads use the same JDK client and the same cui-http request timeout, but were not run themselves; they have
-no deadline and rely on the size bound of the body read, which applies on every JDK, not on a time bound. Mitigates xref:../threat-model.adoc#T-DOS[T-DOS] within that
-limit.
+reads use the same JDK client and the same cui-http request timeout, and end at their exchange deadline:
+`HttpJwksLoaderExchangeDeadlineTest` stalls the body of the first load and of a refresh after the headers, and
+without the deadline neither ended on JDK 25. An expired exchange is a failed load: the first load leaves
+`LOADING`, the refresh cycle ends and the next one fetches again, and a configured maximum staleness is reported.
+The size bound of the body read applies besides it, on every JDK. Mitigates xref:../threat-model.adoc#T-DOS[T-DOS].
+
+A redirect is followed only within the origin of the configured endpoint: both builders set
+`RedirectPolicy.sameOrigin()` on their `HttpHandler`, which is also the default of cui-http 3.4.
+`HttpJwksLoaderContractTest` redirects the JWKS endpoint and the discovery endpoint to a second server, which
+receives no request.
 
 === [[bounded_response_body]] Bounded response body (COMMONS-5)
 
@@ -428,13 +438,23 @@ dispatcher per new endpoint, each following the existing pattern
 | `IntrospectionDispatcher` | RFC 7662 `active` responses | Tampered / inconsistent metadata
 | `EndSessionDispatcher` | RP-initiated logout redirect | Open-redirect / mismatched `post_logout_redirect_uri`
 | `ParDispatcher` | RFC 9126 `request_uri` responses | Error responses, oversized body
-| `WellKnownDispatcher` (existing) | Valid metadata | Mismatched `issuer`, attacker `jwks_uri`, slow / oversized
-| `JwksResolveDispatcher` (existing) | Valid JWKS | Internal-range redirect, oversized JWKS
+| `WellKnownDispatcher` (existing) | Valid metadata | Error status, invalid JSON, missing `issuer`, missing
+  `jwks_uri`, mismatched `issuer`
+| `JwksResolveDispatcher` (existing) | Valid JWKS | Error status, invalid JSON, empty key set, keys with missing
+  fields, a response held back by a gate
+| `StallingKeyServer` (plain socket, no MockWebServer) | One document for every path | Headers and half of the
+  body, then no further byte; status 204 and 503 without a body; a redirect to another origin; raw bytes such as a
+  status line with control characters
 |===
+
+Neither dispatcher has a redirect, an oversized or a slow mode. Oversized answers are covered by
+`AdversarialResponses` and the `BoundedBodyHandler` tests, the stalled body by
+`HttpJwksLoaderExchangeDeadlineTest`, and redirects and answers without content by `HttpJwksLoaderContractTest`,
+both on `StallingKeyServer`.
 
 The token, userinfo and PAR doubles are driven by the client engine's tests; the revocation,
 introspection and end-session doubles are exercised only by the direct dispatcher smoke tests
 (`EndpointDispatchersTest`). The client's revocation tests declare a dispatcher of their own, and
 the engine reaches neither the introspection nor the end-session endpoint.
 `WellKnownDispatcher` and `JwksResolveDispatcher` back the validation-side Discovery/JWKS
-coverage. All are unit-test doubles for MockWebServer adversarial coverage.
+coverage. The dispatchers are unit-test doubles for MockWebServer adversarial coverage.

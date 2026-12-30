@@ -195,7 +195,7 @@ The infrastructure classes themselves: `InMemoryJWKSFactory`, `InMemoryKeyMateri
 `JweTestTokenFactory`, `JwtTokenTamperingUtil` and `TestTokenHolder` (`test`);
 `AdversarialResponses`, `EndSessionDispatcher`, `EnhancedJwksResolveDispatcher`,
 `IntrospectionDispatcher`, `JwksResolveDispatcher`, `MultiIssuerJwksDispatcher`, `ParDispatcher`,
-`RevocationDispatcher`, `TokenDispatcher`, `UserInfoDispatcher` and `WellKnownDispatcher`
+`RevocationDispatcher`, `StallingKeyServer`, `TokenDispatcher`, `UserInfoDispatcher` and `WellKnownDispatcher`
 (`test.dispatcher`); `ClaimControlParameter`, `ClaimValueGenerator`, `GroupGenerator`,
 `RoleGenerator`, `ScopeGenerator` and `TestTokenGenerators` (`test.generator`); `TestTokenSource`
 and `TestTokenSourceProvider` (`test.junit`).
