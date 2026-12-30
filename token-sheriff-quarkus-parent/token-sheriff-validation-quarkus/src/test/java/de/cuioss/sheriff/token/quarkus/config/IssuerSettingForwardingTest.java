@@ -46,9 +46,7 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Pins that every setting of an issuer reaches the configuration the validator works with.
@@ -79,7 +77,7 @@ class IssuerSettingForwardingTest {
      * @param expected what {@code observed} returns when the key is forwarded
      */
     record Setting(String key, String value, Map<String, String> others, Function<Map<String, String>, Object> observed,
-            Object expected) {
+    Object expected) {
 
         @Override
         public String toString() {

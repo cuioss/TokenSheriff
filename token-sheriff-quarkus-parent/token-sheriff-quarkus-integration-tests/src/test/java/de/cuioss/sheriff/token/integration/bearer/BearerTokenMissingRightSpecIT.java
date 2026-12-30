@@ -28,10 +28,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import static de.cuioss.sheriff.token.integration.TestConstants.AUTHORIZATION;
 import static de.cuioss.sheriff.token.integration.TestConstants.BEARER_PREFIX;
 import static io.restassured.RestAssured.given;
-import static org.hamcrest.Matchers.allOf;
-import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.equalTo;
-import static org.hamcrest.Matchers.startsWith;
+import static org.hamcrest.Matchers.*;
 
 /**
  * The {@code /jwt/bearer-token/*} endpoints, called with a valid token that carries no right: the

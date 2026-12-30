@@ -24,9 +24,7 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 
 import java.time.Duration;
 
-import static de.cuioss.sheriff.token.integration.token.RefusedGenuineTokenSpecIT.assertAccepted;
-import static de.cuioss.sheriff.token.integration.token.RefusedGenuineTokenSpecIT.assertRefusedAsInvalidToken;
-import static de.cuioss.sheriff.token.integration.token.RefusedGenuineTokenSpecIT.call;
+import static de.cuioss.sheriff.token.integration.token.RefusedGenuineTokenSpecIT.*;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 

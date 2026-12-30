@@ -56,7 +56,7 @@ class MetricsGuideEventListTest {
 
     @Test
     @DisplayName("The documented events equal the events of SecurityEventCounter, category by category")
-    void guideListsEveryEventUnderItsCategory() throws IOException {
+    void guideListsEveryEventUnderItsCategory() throws Exception {
         Map<String, TreeSet<String>> expected = Arrays.stream(EventType.values())
                 .collect(Collectors.groupingBy(MetricsGuideEventListTest::headingOf, TreeMap::new,
                         Collectors.mapping(Enum::name, Collectors.toCollection(TreeSet::new))));

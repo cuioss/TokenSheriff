@@ -23,18 +23,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.concurrent.*;
 
 import static io.restassured.RestAssured.given;
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Integration test of the health endpoints of the running application: each answers {@code UP}, and
@@ -50,7 +42,7 @@ class HealthCheckResponsivenessIT extends BaseIntegrationTest {
     private static final int CONCURRENT_HEALTH_CHECKS = 10;
 
     @Test
-    void shouldAnswerConcurrentReadinessChecksUpAndInTime() throws InterruptedException {
+    void shouldAnswerConcurrentReadinessChecksUpAndInTime() throws Exception {
         List<HealthAnswer> answers = new ArrayList<>();
         ExecutorService executor = Executors.newFixedThreadPool(CONCURRENT_HEALTH_CHECKS);
         try {
