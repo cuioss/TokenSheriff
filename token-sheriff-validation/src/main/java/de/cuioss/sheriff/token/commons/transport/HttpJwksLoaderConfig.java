@@ -216,7 +216,6 @@ public class HttpJwksLoaderConfig {
      * well-known discovery parsing.
      */
     @Getter
-    @EqualsAndHashCode.Exclude
     private final ParserConfig parserConfig;
 
     /**
@@ -226,7 +225,6 @@ public class HttpJwksLoaderConfig {
      * {@link HttpJwksLoaderConfigBuilder#allowLoopbackEgress(boolean)} knob.
      */
     @Getter
-    @EqualsAndHashCode.Exclude
     private final EgressPolicy egressPolicy;
 
     /**
@@ -235,7 +233,6 @@ public class HttpJwksLoaderConfig {
      * to inherit.
      */
     @ToString.Exclude
-    @EqualsAndHashCode.Exclude
     private final CleartextEndpoints.TlsSettings tlsSettings;
 
     /**
@@ -255,6 +252,22 @@ public class HttpJwksLoaderConfig {
      * {@link HttpJwksLoaderConfigBuilder#initialLoadRetry(boolean)}.
      */
     private final boolean initialLoadRetry;
+
+    /**
+     * The endpoint this configuration loads from, for {@code equals} and {@code hashCode}: the key
+     * set endpoint of a direct configuration, the discovery endpoint otherwise. The handlers
+     * themselves stay out of the comparison, as they hold the HTTP client.
+     */
+    @EqualsAndHashCode.Include
+    private URI configuredEndpoint() {
+        return httpHandler != null ? httpHandler.getUri() : wellKnownConfig.getHttpHandler().getUri();
+    }
+
+    /** Whether the endpoint is a discovery endpoint: the same URI as a key set endpoint is another configuration. */
+    @EqualsAndHashCode.Include
+    private boolean discovery() {
+        return httpHandler == null;
+    }
 
     @SuppressWarnings("java:S107") // ok for builder
     private HttpJwksLoaderConfig(int refreshIntervalSeconds,

@@ -24,6 +24,7 @@ import de.cuioss.tools.logging.CuiLogger;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
+import org.jspecify.annotations.Nullable;
 
 import javax.net.ssl.SSLContext;
 import java.net.URI;
@@ -132,7 +133,7 @@ public class WellKnownConfig {
         private boolean sslContextSupplied = false;
         private final List<String> allowedEgressHosts = new ArrayList<>();
         // The configured discovery endpoint, kept to fit the TLS settings to its scheme in build()
-        private String wellKnownEndpoint;
+        private @Nullable String wellKnownEndpoint;
 
         /**
          * Constructor initializing the HttpHandlerBuilder with sensible defaults.
@@ -241,13 +242,26 @@ public class WellKnownConfig {
         }
 
         /**
+         * One builder names one endpoint: a second value that differs from the first is refused, since
+         * only one of the two could be used and the caller would not see which.
+         */
+        private void requireNoOtherEndpoint(@Nullable String proposed) {
+            if (wellKnownEndpoint != null && !wellKnownEndpoint.equals(proposed)) {
+                throw new IllegalArgumentException(
+                        "The well-known endpoint is set already, to another value. Call one of wellKnownUrl() and wellKnownUri(), once.");
+            }
+        }
+
+        /**
          * Sets the well-known endpoint URL as a string.
          *
          * @param wellKnownUrl the well-known endpoint URL string. Must not be null.
          * @return this builder instance
-         * @throws IllegalArgumentException if the URL is invalid
+         * @throws IllegalArgumentException if the URL is invalid, or if this builder holds another
+         *                                  endpoint already
          */
         public WellKnownConfigBuilder wellKnownUrl(String wellKnownUrl) {
+            requireNoOtherEndpoint(wellKnownUrl);
             this.wellKnownEndpoint = wellKnownUrl;
             httpHandlerBuilder.url(wellKnownUrl);
             return this;
@@ -258,10 +272,12 @@ public class WellKnownConfig {
          *
          * @param wellKnownUri the well-known endpoint URI. Must not be null.
          * @return this builder instance
-         * @throws NullPointerException if {@code wellKnownUri} is null
+         * @throws NullPointerException     if {@code wellKnownUri} is null
+         * @throws IllegalArgumentException if this builder holds another endpoint already
          */
         public WellKnownConfigBuilder wellKnownUri(URI wellKnownUri) {
             Objects.requireNonNull(wellKnownUri, "wellKnownUri must not be null");
+            requireNoOtherEndpoint(wellKnownUri.toString());
             this.wellKnownEndpoint = wellKnownUri.toString();
             httpHandlerBuilder.uri(wellKnownUri);
             return this;

@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.validation;
 
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
+import de.cuioss.sheriff.token.commons.transport.EgressPolicy;
 import de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig;
 import de.cuioss.sheriff.token.commons.transport.JwksType;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
@@ -1395,6 +1396,7 @@ public class IssuerConfig implements LoadingStatusProvider {
                     LOGGER.warn(JWTValidationLogMessages.WARN.CLOCK_SKEW_LARGE, configuredIssuer, clockSkewSeconds,
                             CLOCK_SKEW_WARN_THRESHOLD_SECONDS);
                 }
+                warnOfRelaxedChecks(configuredIssuer);
             } else {
                 // The one check of a disabled issuer: its lists are copied below, and a copy fails on a
                 // null element without naming the setting
@@ -1475,6 +1477,32 @@ public class IssuerConfig implements LoadingStatusProvider {
                 throw new IllegalArgumentException(
                         "The audience %s of issuer '%s' is expected of access tokens (%s) and of ID tokens (%s) alike, so a token of one kind passes the audience check of the other. Give each kind an audience of its own, or set sharedTokenAudienceAllowed(true) if the audience of the API is the client id."
                                 .formatted(shared, configuredIssuer, settingOfAccessTokens, settingOfIdTokens));
+            }
+        }
+
+        /**
+         * One WARN per relaxed setting of this issuer, so that a check that is switched off shows at
+         * start and not only in the configuration. The egress settings are read from the HTTP key
+         * source; a loader the caller built carries its own.
+         */
+        private void warnOfRelaxedChecks(String configuredIssuer) {
+            if (audienceValidationDisabled) {
+                LOGGER.warn(JWTValidationLogMessages.WARN.SECURITY_CHECK_RELAXED, configuredIssuer,
+                        "audienceValidationDisabled=true", "the audience of a token is not checked without an expected audience");
+            }
+            if (httpJwksLoaderConfig == null) {
+                return;
+            }
+            EgressPolicy egressPolicy = httpJwksLoaderConfig.getEgressPolicy();
+            if (egressPolicy.isAllowLoopback()) {
+                LOGGER.warn(JWTValidationLogMessages.WARN.SECURITY_CHECK_RELAXED, configuredIssuer,
+                        "allowLoopbackEgress=true", "key and discovery endpoints on a loopback address are fetched");
+            }
+            if (!egressPolicy.getAllowedHosts().isEmpty()) {
+                // Entries of the allow-list are configured, and validated as bare hosts when they are added
+                String allowedHosts = "allowedEgressHost=" + new TreeSet<>(egressPolicy.getAllowedHosts());
+                LOGGER.warn(JWTValidationLogMessages.WARN.SECURITY_CHECK_RELAXED, configuredIssuer, allowedHosts,
+                        "the addresses of these hosts are not checked before a fetch");
             }
         }
 

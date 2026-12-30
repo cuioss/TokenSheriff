@@ -151,6 +151,13 @@ class UncheckedThrowBoundaryTest {
                             + " host; never inside a create*Token call stack)"),
             Map.entry("de.cuioss.sheriff.token.commons.transport.ParserConfig$ParserConfigBuilder#build",
                     CONSTRUCTION_TIME),
+            Map.entry("de.cuioss.sheriff.token.commons.transport.WellKnownConfig$WellKnownConfigBuilder"
+                    + "#requireNoOtherEndpoint",
+                    CONSTRUCTION_TIME + " (a second, other endpoint on one builder; called only from"
+                            + " wellKnownUrl and wellKnownUri)"),
+            Map.entry("de.cuioss.sheriff.token.commons.transport.EgressPolicy#embeddedIpv4",
+                    "unreachable by contract: InetAddress.getByAddress throws only for an array that is not"
+                            + " 4 or 16 bytes long, and the array is cut to 4 bytes right before the call"),
             Map.entry("de.cuioss.sheriff.token.commons.transport.WellKnownConfig$WellKnownConfigBuilder#build",
                     CONSTRUCTION_TIME),
             Map.entry("de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder"

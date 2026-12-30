@@ -199,14 +199,16 @@ class HttpJwksLoaderConfigTest {
     @DisplayName("Should use SecureSSLContextProvider")
     void shouldUseSecureSSLContextProvider() {
 
-        SecureSSLContextProvider secureProvider = new SecureSSLContextProvider();
         HttpJwksLoaderConfig config = HttpJwksLoaderConfig.builder()
                 .jwksUrl(VALID_URL)
                 .issuerIdentifier("test-issuer")
                 .refreshIntervalSeconds(REFRESH_INTERVAL)
-                .tlsVersions(secureProvider)
+                .tlsVersions(new SecureSSLContextProvider(SecureSSLContextProvider.TLS_V1_3))
                 .build();
-        assertNotNull(config.getHttpHandler().getSslContext());
+        HttpJwksLoaderConfig defaults = HttpJwksLoaderConfig.builder().jwksUrl(VALID_URL).issuerIdentifier("test-issuer").build();
+
+        assertEquals(SecureSSLContextProvider.TLS_V1_3, config.getHttpHandler().getSslContext().getProtocol());
+        assertEquals(SecureSSLContextProvider.DEFAULT_TLS_VERSION, defaults.getHttpHandler().getSslContext().getProtocol());
     }
 
     @Test

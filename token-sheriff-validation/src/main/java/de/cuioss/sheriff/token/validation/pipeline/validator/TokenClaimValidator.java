@@ -17,7 +17,6 @@ package de.cuioss.sheriff.token.validation.pipeline.validator;
 
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
-import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
 import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.domain.context.ValidationContext;
 import de.cuioss.sheriff.token.validation.domain.token.TokenContent;
@@ -110,11 +109,6 @@ public class TokenClaimValidator {
         this.mandatoryClaimsValidator = new MandatoryClaimsValidator(issuerConfig, securityEventCounter);
         this.authorizedPartyValidator = new AuthorizedPartyValidator(expectedClientId, securityEventCounter,
                 issuerConfig.isClientIdFallbackEnabled());
-
-        if ((accessTokenAudience.isEmpty() || idTokenAudience.isEmpty()) && !issuerConfig.isAudienceValidationDisabled()) {
-            LOGGER.warn(JWTValidationLogMessages.WARN.MISSING_RECOMMENDED_ELEMENT, "expectedAudience");
-            securityEventCounter.increment(SecurityEventCounter.EventType.MISSING_RECOMMENDED_ELEMENT);
-        }
 
         if (MoreCollections.isEmpty(expectedClientId)) {
             LOGGER.debug("No expectedClientId configured — azp claim validation disabled (optional per OIDC spec)");

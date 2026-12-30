@@ -196,6 +196,10 @@ public final class ParserConfig {
      * @return a DslJson instance configured with security settings
      */
     @Getter(lazy = true)
+    // Built from the limits above and without a value of its own: two configurations with the same
+    // limits are equal, whichever parser each has created
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
     private final DslJson<Object> dslJson = createDslJson();
 
     /**

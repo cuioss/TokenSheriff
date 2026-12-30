@@ -46,7 +46,8 @@ TLS paths are held to the requirements below.
 | HTTPS-only scheme restriction (unless the cleartext opt-in of COMMONS-2 is set) and a
   host-address egress policy (`EgressPolicy`) that refuses loopback, link-local (cloud
   metadata), site-local, unique-local, carrier-grade NAT, wildcard, broadcast and multicast
-  addresses by default. Two independent instances apply it: the validation side's, on the
+  addresses by default, the reserved and protocol ranges and the Azure platform address named in
+  COMMONS-3, and an IPv6 address that carries one of them (NAT64, 6to4, IPv4-compatible). Two independent instances apply it: the validation side's, on the
   well-known discovery and JWKS fetches (per issuer), and the client engine's own, on every
   discovery and back-channel call (discovery, token, PAR, userinfo, revocation), checked on the
   URL actually contacted after the back-channel origin rewrite. The client back channel also
@@ -118,6 +119,12 @@ The transport controls above leave these residual exposures, recorded here rathe
   side has its own per-issuer settings. The policy also resolves the host immediately before the
   fetch, and the HTTP client resolves it again when it connects, so a DNS answer that changes in
   between (DNS rebinding) is not seen.
+* *Behind an outbound proxy the egress policy does not see the target.* When the Java process sends
+  its requests through an HTTP proxy, the proxy resolves the host and opens the connection. The
+  policy still judges the addresses the process resolves, which are not the ones reached, and a
+  host the process cannot resolve passes the policy and is fetched by the proxy all the same. With
+  a proxy, the proxy has to filter the targets (xref:requirements.adoc#COMMONS-3[COMMONS-3]); the
+  library has no setting for it.
 
 * *A deployment that opts out of hostname verification accepts a narrowed T-TLS mitigation.*
   Hostname matching is the one qualified part of certificate validation under
