@@ -174,14 +174,14 @@ class StackStartFailureTest {
         assertAll("the wait for Keycloak",
                 () -> assertEquals(1, run.exitCode(), run.output()),
                 () -> assertEquals(portNamed, run.output().contains(
-                        "Error: host port 1090 did not answer in 2 attempts, while the container of Keycloak is healthy"),
+                                "Error: host port 1090 did not answer in 2 attempts, while the container of Keycloak is healthy"),
                         run.output()),
                 () -> assertEquals(portNamed, run.output().contains(PORT_FORWARDING), run.output()),
                 () -> assertEquals(portNamed, run.output().contains("curl -k -m 6 " + KEYCLOAK_URL), run.output()),
                 () -> assertEquals(portNamed, run.output().contains("AGENTS.md"), run.output()),
                 () -> assertEquals(!portNamed, run.output().contains(
-                        "Error: Keycloak was not ready after 2 attempts (container: %s, HTTP status of %s: %s)"
-                                .formatted(containerState, KEYCLOAK_URL, httpCode)),
+                                "Error: Keycloak was not ready after 2 attempts (container: %s, HTTP status of %s: %s)"
+                                        .formatted(containerState, KEYCLOAK_URL, httpCode)),
                         run.output()));
     }
 
@@ -214,10 +214,10 @@ class StackStartFailureTest {
                 () -> assertEquals(1, run.exitCode(), run.output()),
                 () -> assertTrue(run.output().contains("Keycloak is ready!"), run.output()),
                 () -> assertEquals(portNamed, run.output().contains(
-                        "Error: host port 10443 did not answer in 30 attempts, while the container of The Quarkus service is started"),
+                                "Error: host port 10443 did not answer in 30 attempts, while the container of The Quarkus service is started"),
                         run.output()),
                 () -> assertEquals(!portNamed, run.output().contains(
-                        "Error: The Quarkus service was not ready after 30 attempts (container: running,"),
+                                "Error: The Quarkus service was not ready after 30 attempts (container: running,"),
                         run.output()));
     }
 

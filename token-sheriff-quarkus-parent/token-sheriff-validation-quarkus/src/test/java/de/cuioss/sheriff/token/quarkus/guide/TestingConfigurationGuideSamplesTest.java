@@ -28,14 +28,11 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Holds the two refusal samples of {@code doc/configuration/testing-configuration.adoc}: each sample runs
@@ -65,21 +62,22 @@ class TestingConfigurationGuideSamplesTest {
         var tokenHolder = new TestTokenHolder(TokenType.ACCESS_TOKEN, claimControl);
         IssuerConfig issuerConfig = tokenHolder.getIssuerConfig();
         TokenValidator tokenValidator = TokenValidator.builder()
-            .issuerConfig(issuerConfig)
-            .build();
+                .issuerConfig(issuerConfig)
+                .build();
 
         // Every TestTokenHolder signs with the same key pair, so a second holder is no second key.
         // Keep header and claims, and append the signature of a token with other claims.
         var otherToken = new TestTokenHolder(TokenType.ACCESS_TOKEN, claimControl)
-            .withClaim("other", ClaimValue.forPlainString("content"));
+                .withClaim("other", ClaimValue.forPlainString("content"));
         String[] parts = tokenHolder.getRawToken().split("\\.");
         String foreignSignature = otherToken.getRawToken().split("\\.")[2];
         String forgedToken = parts[0] + "." + parts[1] + "." + foreignSignature;
 
         var refusal = assertThrows(TokenValidationException.class, () ->
-            tokenValidator.createAccessToken(AccessTokenRequest.of(forgedToken)));
+                tokenValidator.createAccessToken(AccessTokenRequest.of(forgedToken)));
         assertEquals(SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED, refusal.getEventType());
     }
+
     // end
 
     // sample: unknown-issuer
@@ -91,22 +89,23 @@ class TestingConfigurationGuideSamplesTest {
         // Take the configuration first: getIssuerConfig() reads the issuer from the claims as they are
         IssuerConfig issuerConfig = tokenHolder.getIssuerConfig();
         TokenValidator tokenValidator = TokenValidator.builder()
-            .issuerConfig(issuerConfig)
-            .build();
+                .issuerConfig(issuerConfig)
+                .build();
 
         // Only now give the token an issuer the validator does not know
         tokenHolder.withClaim("iss", ClaimValue.forPlainString("https://unknown-issuer.example.com"));
 
         var refusal = assertThrows(TokenValidationException.class, () ->
-            tokenValidator.createAccessToken(
-                AccessTokenRequest.of(tokenHolder.getRawToken())));
+                tokenValidator.createAccessToken(
+                        AccessTokenRequest.of(tokenHolder.getRawToken())));
         assertEquals(SecurityEventCounter.EventType.NO_ISSUER_CONFIG, refusal.getEventType());
     }
+
     // end
 
     @Test
     @DisplayName("The guide prints both samples as they run here")
-    void guidePrintsTheSamples() throws IOException {
+    void guidePrintsTheSamples() throws Exception {
         String guide = normalized(Files.readAllLines(GUIDE));
         List<String> source = Files.readAllLines(SOURCE);
         int samples = 0;

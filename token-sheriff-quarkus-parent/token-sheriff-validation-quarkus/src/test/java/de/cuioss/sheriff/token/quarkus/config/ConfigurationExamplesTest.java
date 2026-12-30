@@ -44,9 +44,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Holds the configuration examples of the guides to the code: each one passes {@link ConfigurationGuard} and
@@ -163,7 +161,7 @@ class ConfigurationExamplesTest {
 
     @Test
     @DisplayName("The documents hold examples to resolve")
-    void documentsHoldExamples() throws IOException {
+    void documentsHoldExamples() throws Exception {
         for (Path document : DOCUMENTS) {
             assertFalse(examplesOf(document).isEmpty(), "%s holds no configuration example".formatted(document));
         }
@@ -172,7 +170,7 @@ class ConfigurationExamplesTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("examples")
     @DisplayName("An example passes the guard and resolves every issuer it names")
-    void exampleResolves(Example example) throws IOException {
+    void exampleResolves(Example example) throws Exception {
         Path keySet = Files.writeString(tempDir.resolve("jwks.json"), EMPTY_JWKS);
         Map<String, String> settings = new HashMap<>(example.settings());
         settings.replaceAll((key, value) -> key.endsWith(FILE_PATH_KEY) ? keySet.toString() : value);

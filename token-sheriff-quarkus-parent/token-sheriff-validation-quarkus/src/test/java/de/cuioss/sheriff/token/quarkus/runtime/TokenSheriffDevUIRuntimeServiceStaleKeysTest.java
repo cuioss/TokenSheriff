@@ -16,12 +16,12 @@
 package de.cuioss.sheriff.token.quarkus.runtime;
 
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
+import de.cuioss.sheriff.token.commons.transport.JwksType;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.quarkus.observability.ObservedValidatorResolver;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
-import de.cuioss.sheriff.token.commons.transport.JwksType;
 import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -58,7 +58,7 @@ class TokenSheriffDevUIRuntimeServiceStaleKeysTest {
                 () -> assertEquals("At least one issuer has no confirmed key set (PROPERTY_CONFIGURED)",
                         health.get("message")),
                 () -> assertEquals(List.of("Issuer " + ISSUER
-                        + ": key loader status is undefined; the keys loaded at 2026-01-02T03:04:05Z stay in place"),
+                                + ": key loader status is undefined; the keys loaded at 2026-01-02T03:04:05Z stay in place"),
                         health.get("issues")));
     }
 
