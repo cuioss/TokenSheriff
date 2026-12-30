@@ -21,15 +21,34 @@ The token-sheriff-validation-quarkus extension provides MicroProfile Health chec
   "status": "UP",
   "name": "jwks-endpoints",
   "data": {
-    "checkedEndpoints": 3,
-    "readiness": "READY",
-    "issuer.0.url": "https://keycloak.example.com/auth/realms/master",
-    "issuer.0.jwksType": "HTTP",
+    "issuer.0.url": "https://keycloak.example.com/realms/master",
+    "issuer.0.jwksType": "well-known",
     "issuer.0.status": "UP",
-    "issuer.0.loadState": "LOADED"
+    "issuer.0.loadState": "LOADED",
+    "checkedEndpoints": 1,
+    "readiness": "READY",
+    "loading": "COMPLETE"
   }
 }
 ----
+
+The check writes one group of `issuer.N` keys per issuer, `N` counting from `0`, and three keys for the whole
+check:
+
+[cols="1,3", options="header"]
+|===
+|Key |Value
+|`issuer.N.url` |The issuer identifier of the issuer (`sheriff.token.issuers.<name>.issuer-identifier`), not the
+address its keys are fetched from. The key is left out when issuer identifiers are not disclosed (see
+xref:#_reporting_an_external_validator[Reporting an external validator]).
+|`issuer.N.jwksType` |The kind of key source: `http`, `well-known`, `file` or `memory`; `none` for an issuer
+without a loader or whose status could not be read.
+|`issuer.N.status` |`UP` when the loader status is `OK`, otherwise `DOWN`.
+|`issuer.N.loadState` |See the table below.
+|`checkedEndpoints` |The number of issuers reported.
+|`readiness` |`READY` when every issuer is `UP`, otherwise `NOT_READY`, and the check is then `DOWN`.
+|`loading` |`IN_PROGRESS` while the loader of any issuer has not finished its first attempt, otherwise `COMPLETE`.
+|===
 
 Every reported issuer carries `issuer.N.loadState`, which separates an issuer that is still loading
 from one that loaded and is now degraded:
