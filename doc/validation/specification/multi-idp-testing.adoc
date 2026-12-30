@@ -48,7 +48,7 @@ image::../../resources/diagrams/multi-idp-test-topology.svg["Multi-IdP integrati
 |~100MB
 |~40s
 |PostgreSQL 17
-|Full-featured, OpenID Certified (Apache 2.0). Supports roles (via project grants), groups (via Actions + user metadata), JWT access tokens. Does not support ROPC — uses `client_credentials` grant instead. Does not support custom scopes (only standard OIDC + URN scopes). See xref:#zitadel-details[].
+|Full-featured, OpenID Certified (Apache 2.0). The tests use its JWT access tokens only: roles (via project grants) and groups (via Actions + user metadata) do not reach a token of the `client_credentials` grant, so no roles or groups test runs against it. Does not support ROPC — uses `client_credentials` grant instead. Does not support custom scopes (only standard OIDC + URN scopes). See xref:#zitadel-details[].
 
 |FusionAuth
 |Deferred
@@ -145,14 +145,14 @@ Checklist for adding a new OIDC provider:
 |ID token validation
 |Yes
 |Yes
-|Yes
-|Core functionality
+|No
+|The `client_credentials` grant of Zitadel returns no ID token; the test is skipped for it
 
 |Refresh token validation
 |Yes
 |Yes (with offline_access)
-|Yes
-|All providers support refresh tokens
+|No
+|Dex issues a refresh token only for the `offline_access` scope, which a test of its own requests. The `client_credentials` grant of Zitadel returns no refresh token; the test is skipped for it
 
 |Bearer with-roles
 |Yes
@@ -221,7 +221,7 @@ Dex is an OIDC **federation broker**, not a full identity provider. Its local co
 
 === Implications for bearer auth tests
 
-The `bearerAuthProviders()` method source requires `ROLES + GROUPS + CUSTOM_SCOPES`. Dex has `GROUPS` but cannot provide `ROLES` or `CUSTOM_SCOPES`. Zitadel fills this gap — it participates in roles-only and groups-only bearer tests via the split capability gates in `BearerAuthSpecIT`.
+The `bearerAuthProviders()` method source requires `ROLES + GROUPS + CUSTOM_SCOPES`. Dex has `GROUPS` but cannot provide `ROLES` or `CUSTOM_SCOPES`. Zitadel does not fill this gap: its capability set in `TestRealm` is `JWT_ACCESS_TOKENS` alone, so the roles, groups and scopes tests of `BearerAuthSpecIT` run against Keycloak only.
 
 === Dex's value in the test suite
 
@@ -235,7 +235,7 @@ Despite these limitations, Dex proves that Token-Sheriff correctly handles:
 [[zitadel-details]]
 == Zitadel Integration Details
 
-Zitadel (Apache 2.0, OpenID Certified) is a full-featured identity provider that extends bearer auth test coverage beyond what Dex can provide.
+Zitadel (Apache 2.0, OpenID Certified) is a full-featured identity provider. In the test suite it is a third issuer for access token validation; it adds no bearer auth coverage (see xref:#_test_scope_by_provider[Test Scope by Provider]).
 
 === Token Acquisition: Client Credentials
 
