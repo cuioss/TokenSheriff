@@ -401,6 +401,29 @@ class StepUpResultVerifierStepUpStartTest {
         }
 
         @Test
+        @DisplayName("Should refuse the verifier's own instance on the forms that take the start")
+        void shouldRefuseTheOwnInstanceOnTheFormsWithAStart() {
+            List<StepUpChallenge> seen = new ArrayList<>();
+            var keeping = new StepUpResultVerifier(InstantSource.fixed(completedAt), Duration.ZERO) {
+                @Override
+                public void verify(StepUpChallenge challenge, IdTokenContent idToken) {
+                    seen.add(challenge);
+                    super.verify(challenge, idToken);
+                }
+            };
+            keeping.verify(REAUTHENTICATE, authenticatedAt(startSecond + 1), startedAt);
+            StepUpChallenge kept = seen.getFirst();
+            var stale = authenticatedAt(startSecond - 1);
+
+            assertAll("an override can keep the instance, and with it no auth_time would be checked",
+                    () -> assertRefusedFor(NO_CONSTRAINT, () -> verifier.verify(kept, stale, startedAt)),
+                    () -> assertRefusedFor(NO_CONSTRAINT,
+                            () -> verifier.verify(kept, stale, issuer, subject, startedAt)),
+                    () -> assertDoesNotThrow(() -> verifier.verify(kept, stale),
+                            "control: it is the instance that the forms without a start accept"));
+        }
+
+        @Test
         @DisplayName("Should refuse max_age=0 alone when an override passes on a challenge it rebuilt")
         void shouldRefuseMaxAgeZeroAloneThroughAnOverrideThatRebuildsTheChallenge() {
             var rebuilding = new StepUpResultVerifier(InstantSource.fixed(completedAt), Duration.ZERO) {

@@ -575,7 +575,8 @@ an isolated-component or server-capability test alone does not qualify the row a
 
 | xref:../requirements.adoc#CLIENT-21[CLIENT-21] | T-IDTOKEN-INTEGRITY
 | Userinfo `sub` mismatch rejected; ID-token claims validated. `UserInfoClientDocumentTest`: a userinfo
-  document is read with its subject whatever the JSON type of `email_verified` is, a document that repeats a
+  document is read with its subject whatever the JSON type of `email_verified` is, a number above the digit limit
+  of the JSON library included, as the first and as the last member, a document that repeats a
   top-level member is refused, a `401` and a `500` answer with a complete userinfo document are refused by
   their status, and an access token that is no header value is refused with a fixed text before any request.
   `IdTokenValidationBridgeClientBindingTest`: a token of another issuer, for another client or issued to
@@ -727,7 +728,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   boundary — and refuses a challenge without a constraint. `StepUpResultVerifierStepUpStartTest`: every
   `verify` form and `verifyStoredSession` refuse a challenge without a constraint, while `max_age=0` alone with a
   start is still verified, through overrides of the forms without a start, and refused through an override that
-  rebuilds the challenge. `StepUpHandlerPushedTest`: `initiatePushed`
+  rebuilds the challenge; the verifier's own instance, kept by an override, is refused by the forms with a start. `StepUpHandlerPushedTest`: `initiatePushed`
   pushes the step-up parameters through the PAR endpoint and returns a URL carrying only `client_id`
   and `request_uri`; no PAR endpoint is refused with `PushedAuthorizationEndpointMissingException`
   before any request

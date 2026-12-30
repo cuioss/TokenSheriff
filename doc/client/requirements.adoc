@@ -726,7 +726,8 @@ the field of a member by that hash, so a second name with the hash of `sub` woul
 `email_verified` names no
 identity and MUST NOT refuse the response, whatever its JSON type: the boolean `true` and the string
 `"true"` read as verified, and every other value — `false`, `"false"`, `null`, a number, another string, an
-object, an array — reads as an absent claim does, as not verified. A userinfo answer whose status is no
+object, an array — reads as an absent claim does, as not verified. Such a value is passed over and not converted, so
+a number of any length, on its own or inside an array or object, does not refuse the response either. A userinfo answer whose status is no
 success MUST be refused by its status, whatever its body holds. An access token that carries `CR`, `LF` or
 `NUL`, or that the HTTP client refuses as a header value for another reason, MUST be refused before any
 request is sent, with a fixed text that holds no part of the token.
@@ -1171,7 +1172,10 @@ passes the whole challenge on, or for a `max_age` of 0 the challenge's `acr_valu
 measures the `auth_time` against the start as xref:#CLIENT-12[] defines it. For a challenge that names `max_age=0`
 alone, what is passed on names no constraint; the forms without the start MUST accept that one instance of the
 verifier, told apart by identity, so that their overrides are still called, and MUST refuse every other challenge
-without a constraint. The instance is handed to overrides of the forms without the start and to nothing else. An
+without a constraint. The two forms that take the start and `verifyStoredSession` MUST refuse every challenge without
+a constraint, that instance included: an override receives the instance and can keep it, and handed to a form that
+takes the start it would be passed on with no `auth_time` checked. The instance is handed to overrides of the forms
+without the start and to nothing else. An
 override MUST pass it on unchanged: one that rebuilds the challenge before it calls the overridden method hands on
 another instance, which is refused for a challenge of `max_age=0` alone (fail closed). An override of a form without
 the start therefore does not see a `max_age` of 0; a subclass with a rule of its own for a new
@@ -1187,7 +1191,7 @@ constraint and an absent `auth_time` against a `max_age` constraint are refused,
 
 A challenge that names neither `acr_values` nor `max_age` MUST be refused with `ClientProtocolException` by every
 entry point of the verifier a caller can hand it to: the four `verify` forms, `verifyStoredSession`, and with them
-`StepUpHandler.verifyResult`. Such a challenge asks for nothing, so every authentication and every session would
+`StepUpHandler.verifyResult`. The one instance named above passes the two forms without the start and nothing else. Such a challenge asks for nothing, so every authentication and every session would
 satisfy it, and a caller that reads a normal return as proof of the elevation would grant a privileged operation
 without one. `StepUpChallenge` is a public record that an application can build from its own settings, so the
 guard of the parser, which never yields such a challenge, does not cover it. In every other respect the

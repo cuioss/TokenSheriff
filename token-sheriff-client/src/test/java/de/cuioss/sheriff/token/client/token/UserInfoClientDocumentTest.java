@@ -94,7 +94,17 @@ class UserInfoClientDocumentTest {
             "\"yes\" | false",
             "\"TRUE\" | false",
             "{\"verified\":[true]} | false",
-            "[true] | false"})
+            "[true] | false",
+            "1234567890123456789 | false",
+            "-0.12345678901234567890123456789e-123456789 | false",
+            "[1234567890123456789,true] | false",
+            "{\"n\":1234567890123456789,\"m\":{\"k\":[]}} | false",
+            "[] | false",
+            "{} | false",
+            "[false,null,\"true\",{\"a\":true}] | false",
+            "`true ` | true",
+            "`\"true\"\t` | true",
+            "`1 ` | false"})
     @DisplayName("Should read the document with its subject whatever the type of email_verified is")
     void shouldReadEmailVerifiedLoosely(String emailVerified, boolean expected, URIBuilder uriBuilder) {
         // email_verified comes first, so the members after it show that the value was read to its end.
@@ -109,8 +119,31 @@ class UserInfoClientDocumentTest {
                 () -> assertEquals(expected, userInfo.isEmailVerified()));
     }
 
-    @Test
-    @DisplayName("Should read a document without email_verified as not verified")
+    @ParameterizedTest(name = "last member email_verified {0} reads as {1}")
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+            "true | true",
+            "\"true\" | true",
+            "false | false",
+            "null | false",
+            "1234567890123456789 | false",
+            "[1234567890123456789] | false",
+            "{\"n\":0.5e3} | false",
+            "`1 ` | false",
+            "`true\n` | true"})
+    @DisplayName("Should read email_verified loosely when it is the last member of the document")
+    void shouldReadEmailVerifiedLooselyAsLastMember(String emailVerified, boolean expected, URIBuilder uriBuilder) {
+        // The value is followed by the end of the object: nothing after the value may be consumed with it.
+        moduleDispatcher.answer(200, "{\"sub\":\"" + SUBJECT + "\",\"email\":\"" + EMAIL
+                + "\",\"email_verified\":" + emailVerified + "}");
+
+        UserInfoResponse userInfo = client.fetchUserInfo(endpoint(uriBuilder), accessToken);
+
+        assertAll("document that ends with email_verified " + emailVerified,
+                () -> assertEquals(Optional.of(SUBJECT), userInfo.getSub()),
+                () -> assertEquals(Optional.of(EMAIL), userInfo.getEmail()),
+                () -> assertEquals(expected, userInfo.isEmailVerified()));
+    }
+
     void shouldReadAbsentEmailVerifiedAsFalse(URIBuilder uriBuilder) {
         moduleDispatcher.answer(200, "{\"sub\":\"" + SUBJECT + "\"}");
 

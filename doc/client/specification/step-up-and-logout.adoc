@@ -186,7 +186,9 @@ point of the verifier a caller can hand it to — the four `verify` forms, `veri
 that names `max_age=0` alone, the forms that take the start of the step-up measure the `max_age` themselves and pass
 the rest, which is empty, to the forms without the start, so that an override of those is still called. The forms
 without the start accept that one instance, told apart by identity, and no other challenge without a constraint. The
-instance is handed only to overrides of those forms, and an override passes it on unchanged: one that rebuilds the
+forms that take the start and `verifyStoredSession` accept no challenge without a constraint, that instance included:
+an override receives the instance and can keep it, and a form that takes the start would pass it on with no
+`auth_time` checked. The instance is handed only to overrides of the forms without the start, and an override passes it on unchanged: one that rebuilds the
 challenge before it calls the overridden method is refused for a challenge of `max_age=0` alone, which fails closed.
 
 *Pushed initiation.* `StepUpHandler.initiatePushed(ClientConfiguration, ProviderMetadata,
