@@ -162,14 +162,28 @@ class UserInfoClientDocumentTest {
     /**
      * The generated converter binds a member on its slow path by the 32-bit hash of its name alone, and
      * the last one wins: without the refusal, the first document is read with the subject
-     * {@code mallory} and the second as a verified address.
+     * {@code mallory} and the third as a verified address.
+     * <p>
+     * The converter takes the hash from two functions of the library, which differ for a name that holds
+     * a backslash, and the last three rows hold such names. {@code JsonReader.fillName()} drops the
+     * backslash and hashes the character after it, so {@code su\b} (the escape of a backspace) hashes as
+     * {@code sub}: without the refusal the first of these rows is read with the subject {@code mallory}.
+     * {@code JsonReader.getLastHash()} hashes the bytes of the document, the backslash included, and
+     * binds the member that follows the four members in the order the converter expects: the bytes of
+     * {@code x\nbv6qke7} have the hash of {@code sub}, so without the refusal the last row is read with
+     * the subject {@code mallory} as well. The refusal reports the name with its escapes resolved and
+     * the control character escaped.
      */
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
             "{\"sub\":\"alice\",\"x_gh2wezx\":\"mallory\"} | x_gh2wezx",
             "{\"x_gh2wezx\":\"mallory\",\"sub\":\"alice\"} | sub",
             "{\"sub\":\"alice\",\"email_verified\":false,\"x_gwm2lf7\":true} | x_gwm2lf7",
-            "{\"email\":\"a@example.com\",\"sub\":\"alice\",\"name\":\"A\",\"x_gh2wezx\":\"mallory\"} | x_gh2wezx"})
+            "{\"email\":\"a@example.com\",\"sub\":\"alice\",\"name\":\"A\",\"x_gh2wezx\":\"mallory\"} | x_gh2wezx",
+            "{\"sub\":\"alice\",\"su\\b\":\"mallory\"} | su\\u0008",
+            "{\"su\\b\":\"mallory\",\"sub\":\"alice\"} | sub",
+            "{\"email\":\"a@example.com\",\"name\":\"A\",\"email_verified\":false,\"sub\":\"alice\","
+                    + "\"x\\nbv6qke7\":\"mallory\"} | x\\nbv6qke7"})
     @DisplayName("Should refuse a document with a member whose name has the hash of an earlier member")
     void shouldRefuseMemberNameWithTheHashOfAnEarlierOne(String body, String reported, URIBuilder uriBuilder) {
         moduleDispatcher.answer(200, body);

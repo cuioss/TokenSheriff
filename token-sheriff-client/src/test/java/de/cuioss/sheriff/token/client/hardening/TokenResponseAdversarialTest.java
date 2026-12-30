@@ -206,10 +206,20 @@ class TokenResponseAdversarialTest {
         assertRedeemedFailure("{\"access_token\":\"token\",\"token_type\":\"" + tokenType + "\"}", uriBuilder);
     }
 
+    /**
+     * The last two rows repeat no name. Their second name has the hash of {@code error} under one of the
+     * two hash functions the generated converter binds by: {@code e\rror} under the one that drops the
+     * backslash of an escape, which binds every member after one in an unexpected place, and
+     * {@code x\naiymr17} under the one over the bytes of the document, which binds the member after
+     * {@code error} in first place. Without the refusal the converter reads {@code invalid_grant} from
+     * both, and the answer is a rejected credential.
+     */
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {
             "{\"error\":\"temporarily_unavailable\",\"error\":\"invalid_grant\"}",
-            "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"})
+            "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}",
+            "{\"other\":1,\"error\":\"temporarily_unavailable\",\"e\\rror\":\"invalid_grant\"}",
+            "{\"error\":\"temporarily_unavailable\",\"x\\naiymr17\":\"invalid_grant\"}"})
     @DisplayName("Should not read a 4xx error body repeating the error member as a rejected credential")
     void shouldNotRejectCredentialOnDuplicateErrorMember(String body, URIBuilder uriBuilder) {
         moduleDispatcher.respondWith(400, body);

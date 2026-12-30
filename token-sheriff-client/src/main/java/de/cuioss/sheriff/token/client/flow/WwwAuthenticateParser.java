@@ -60,9 +60,10 @@ import java.util.Optional;
  *       <li>an {@code auth-param} after a scheme that is directly followed by the list comma
  *           ({@code Bearer, error="x"}): only a scheme followed by a space takes the parameters of the
  *           following list elements ({@code Bearer , error="x"});</li>
- *       <li>a scheme that is followed by its first {@code auth-param} without a space, a horizontal tab
- *           included ({@code Bearer<TAB>error="x"}): the {@code 1*SP} of the challenge grammar is a
- *           space.</li>
+ *       <li>a scheme that is followed by its first {@code auth-param} without a space, or with a
+ *           horizontal tab between the two ({@code Bearer<TAB>error="x"},
+ *           {@code Bearer<SP><TAB>error="x"}): the {@code 1*SP} of the challenge grammar is spaces
+ *           alone.</li>
  *     </ul>
  *   </li>
  * </ul>

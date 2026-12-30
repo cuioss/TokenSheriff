@@ -565,6 +565,8 @@ challenge:
 
 * a value longer than 8192 characters, or one carrying `CR`, `LF`, `NUL`, any other control
   character or `DEL` (horizontal tab is tolerated as optional whitespace);
+* a value whose scheme is not followed by a space, or with a horizontal tab between the scheme and its first
+  `auth-param`, also after a space: the `1*SP` of the RFC 9110 section 11.6.1 challenge grammar is spaces alone;
 * a value in which the challenge is followed by another scheme or carries a valueless
   segment, an empty `auth-param` name or a name that is not an RFC 9110 `token`, so a parameter of
   a second challenge can never be read as a parameter of the first;
@@ -1060,8 +1062,9 @@ backslash outside a complete quoted value, or carries a `Bearer` or a `DPoP` cha
 * an unquoted value that is not an RFC 9110 `token`;
 * an `auth-param` after a scheme that is directly followed by the list comma (`Bearer, error="x"`): only a scheme
   followed by a space takes the parameters of the following list elements (`Bearer , error="x"`);
-* a scheme that is followed by its first `auth-param` without a space, a horizontal tab included: the `1*SP` of the
-  challenge grammar is a space.
+* a scheme that is followed by its first `auth-param` without a space, or with a horizontal tab between the two,
+  also after a space: the `1*SP` of the challenge grammar is spaces alone. The single-value parsers
+  (xref:#CLIENT-17[]) refuse such a value as well.
 
 Such a defect in a challenge of another scheme MUST cost that challenge only: nothing is
 read from it, and it MUST NOT hide the `Bearer` or `DPoP` challenge beside it. More than `MAX_FIELD_VALUES` (16) field values, more than `MAX_CHALLENGES` (32)

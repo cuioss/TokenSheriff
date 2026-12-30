@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -58,6 +59,39 @@ class ParsedChallengeParserMethodsTest {
 
     private static String scopeTokens(int count) {
         return IntStream.rangeClosed(1, count).mapToObj(i -> "s" + i).collect(Collectors.joining(" "));
+    }
+
+    /**
+     * RFC 9110 section 11.6.1: {@code challenge = auth-scheme [ 1*SP ( token68 / #auth-param ) ]}. Spaces
+     * alone stand between the scheme and its first {@code auth-param}. A horizontal tab is optional
+     * whitespace of the list, which section 5.6.1 allows around a comma only, so it may stand before the
+     * comma of an empty first list element and nowhere else after the scheme.
+     */
+    @ParameterizedTest(name = "[{index}] read: {1}")
+    @CsvSource(delimiter = '|', ignoreLeadingAndTrailingWhitespace = false, value = {
+            "Bearer error=insufficient_scope|true",
+            "Bearer  error=insufficient_scope|true",
+            "Bearer , error=insufficient_scope|true",
+            "Bearer \t, error=insufficient_scope|true",
+            "Bearer  \t ,\terror=insufficient_scope|true",
+            "\tBearer error=insufficient_scope \t|true",
+            "Bearer \terror=insufficient_scope|false",
+            "Bearer  \t error=insufficient_scope|false",
+            "Bearer\terror=insufficient_scope|false",
+            "Bearer\t error=insufficient_scope|false",
+            "DPoP \terror=insufficient_scope|false"})
+    @DisplayName("Should apply one rule on both paths to the whitespace after the scheme")
+    void shouldSeparateTheSchemeAlikeOnBothPaths(String fieldValue, boolean read) {
+        var parser = new InsufficientScopeChallengeParser();
+        Optional<InsufficientScopeChallenge> outcome = read
+                ? Optional.of(new InsufficientScopeChallenge(Set.of(), null, null))
+                : Optional.empty();
+
+        assertAll(fieldValue,
+                () -> assertEquals(outcome, parser.parse(fieldValue), "parse(String)"),
+                () -> assertEquals(outcome, listParser.parse(List.of(fieldValue))
+                        .flatMap(challenges -> parser.parseChallenge(challenges.getFirst())),
+                        "WwwAuthenticateParser"));
     }
 
     @Nested

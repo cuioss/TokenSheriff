@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Optional;
@@ -259,10 +260,23 @@ class StepUpChallengeParserTest {
                     "with the constraint dropped, an old or a weaker authentication would satisfy the challenge");
         }
 
-        @Test
-        @DisplayName("Should keep a negative max_age, which the verifier refuses")
-        void shouldKeepNegativeMaxAge() {
-            assertEquals(Optional.of(-1), parseRequired(CHALLENGE_PREFIX + ", max_age=-1").getMaxAge());
+        /**
+         * A minus sign and leading zeros are read as the integer they write. {@code -0} is {@code 0}: the
+         * challenge asks for a new authentication, the strictest reading, so nothing is weakened by it.
+         */
+        @ParameterizedTest(name = "max_age={0} reads as {1}")
+        @CsvSource(quoteCharacter = '`', value = {
+                "-1, -1",
+                "-0, 0",
+                "\"-0\", 0",
+                "007, 7",
+                "\"007\", 7",
+                "000, 0",
+                "-007, -7"})
+        @DisplayName("Should read a minus sign, which the verifier refuses, and leading zeros as their integer")
+        void shouldReadSignAndLeadingZeros(String maxAge, int expected) {
+            assertEquals(Optional.of(expected),
+                    parseRequired(CHALLENGE_PREFIX + ", max_age=" + maxAge).getMaxAge());
         }
     }
 

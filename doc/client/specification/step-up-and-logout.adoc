@@ -101,7 +101,7 @@ field value that opens with an `auth-param` instead of a scheme, or carries a qu
 complete quoted value. In a `Bearer` or a `DPoP` challenge it also refuses a `token68`, an element that is no
 `auth-param` (an empty name included), an `auth-param` named twice, an unquoted value that is not an RFC 9110
 `token`, an `auth-param` after a scheme that is directly followed by the list comma (`Bearer, error="x"`), and a
-scheme followed by its first `auth-param` without a space, a horizontal tab included. The same
+scheme followed by its first `auth-param` without a space or with a horizontal tab between the two. The same
 defect in a challenge of another scheme costs that challenge only, so a badly written `Basic` challenge does not hide
 the `Bearer` challenge beside it. It reads at most `MAX_FIELD_VALUES`
 (16) field values and `MAX_CHALLENGES` (32) challenges of any scheme in total; one more of either, or
@@ -231,7 +231,9 @@ the same rules. Its header guard refuses the whole value, never repairing it, wh
 * is longer than 8192 characters (checked before any other work);
 * carries `CR`, `LF` or `NUL`, or any other control character or `DEL` — horizontal tab is
   tolerated as optional whitespace and inside a quoted-string;
-* does not start with the `Bearer` or the `DPoP` scheme, followed by a space;
+* does not start with the `Bearer` or the `DPoP` scheme, followed by a space, or holds a horizontal tab between
+  the scheme and its first `auth-param` (the `1*SP` of the RFC 9110 challenge grammar is spaces alone; a tab is read
+  there only before the comma of an empty first list element);
 * shows a following challenge as a segment — a non-empty segment without `=` (such as `Basic` or
   `realm`) or a name that is not an RFC 9110 `token` (such as `basic realm`) — so a parameter of a
   second challenge (`Bearer error="insufficient_scope", Basic, scope="x"`) is never read as a

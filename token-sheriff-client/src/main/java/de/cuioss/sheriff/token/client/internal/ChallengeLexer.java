@@ -51,7 +51,8 @@ import java.util.Set;
  * </ul>
  * On the single-challenge path the value is also refused when it:
  * <ul>
- *   <li>does not start with one of the two schemes followed by a space;</li>
+ *   <li>does not start with one of the two schemes followed by a space, or holds a horizontal tab between
+ *       the scheme and its first {@code auth-param} (see <em>Whitespace</em> below);</li>
  *   <li>shows a following challenge as a segment: a non-empty segment without {@code =} (for example
  *       {@code Basic} or {@code realm}), or a segment whose name is not an RFC 9110 {@code token} (for
  *       example {@code basic realm});</li>
@@ -71,6 +72,15 @@ import java.util.Set;
  * tab, and nothing else, around the field value, a list element, a name and a value. Any other Unicode
  * whitespace stays in place: before the scheme it makes the value one of no read scheme, and beside a
  * name or an unquoted value it makes that no {@code token}.
+ * <p>
+ * One place takes spaces only, on both paths: between a scheme and what the same list element holds after
+ * it, a {@code token68} or the first {@code auth-param}. This is the {@code 1*SP} of the challenge grammar
+ * of RFC 9110 §11.6.1, {@code challenge = auth-scheme [ 1*SP ( token68 / #auth-param ) ]}, and the list
+ * rule of §5.6.1 allows optional whitespace around a comma only, not before the first element. So
+ * {@code Bearer<SP><SP>error=x} is read, and {@code Bearer<TAB>error=x} and
+ * {@code Bearer<SP><TAB>error=x} are a defect: on the single-challenge path it refuses the value, on the
+ * list path it is a defect of that challenge. A horizontal tab after the spaces is read where the list
+ * rule allows it, before the comma of an empty first element ({@code Bearer<SP><TAB>, error=x}).
  * <p>
  * The class is stateless and safe for concurrent use. It is an implementation detail of the client engine
  * and no public API: the published parsers are those of the {@code flow} package.
@@ -123,11 +133,37 @@ public final class ChallengeLexer {
         }
         String trimmed = trimOws(wwwAuthenticate);
         int schemeEnd = tokenEnd(trimmed);
-        if (readScheme(trimmed.substring(0, schemeEnd)) == null || schemeEnd == trimmed.length()
-                || trimmed.charAt(schemeEnd) != ' ') {
+        int paramsStart = afterSchemeSeparator(trimmed, schemeEnd);
+        if (readScheme(trimmed.substring(0, schemeEnd)) == null || paramsStart < 0) {
             return Optional.empty();
         }
-        return parseParams(trimmed.substring(schemeEnd + 1), quotedOnly);
+        return parseParams(trimmed.substring(paramsStart), quotedOnly);
+    }
+
+    /**
+     * Applies the {@code 1*SP} of the challenge grammar (RFC 9110 §11.6.1) on both paths: a scheme is
+     * separated from what follows it by spaces alone. A horizontal tab after the spaces is optional
+     * whitespace of the list, which RFC 9110 §5.6.1 allows around a comma only, so it is read only before
+     * the comma of an empty first list element.
+     *
+     * @param value     a field value or a list element that ends in no optional whitespace
+     * @param schemeEnd the index after the scheme token
+     * @return the index after the spaces that follow the scheme, or {@code -1} if no space follows it or
+     *         a horizontal tab stands between the spaces and anything but a list comma
+     */
+    private static int afterSchemeSeparator(String value, int schemeEnd) {
+        int rest = schemeEnd;
+        while (rest < value.length() && value.charAt(rest) == ' ') {
+            rest++;
+        }
+        if (rest == schemeEnd) {
+            return -1;
+        }
+        int next = rest;
+        while (next < value.length() && isOptionalWhitespace(value.charAt(next))) {
+            next++;
+        }
+        return next == rest || value.startsWith(",", next) ? rest : -1;
     }
 
     /**
@@ -463,12 +499,9 @@ public final class ChallengeLexer {
             if (schemeEnd == item.length()) {
                 return new PendingChallenge(scheme, false, spaceFollows);
             }
-            int restStart = schemeEnd;
-            while (restStart < item.length() && item.charAt(restStart) == ' ') {
-                restStart++;
-            }
             // The scheme is separated by 1*SP: a horizontal tab is optional whitespace elsewhere, but not here.
-            if (restStart == schemeEnd || isOptionalWhitespace(item.charAt(restStart))) {
+            int restStart = afterSchemeSeparator(item, schemeEnd);
+            if (restStart < 0) {
                 LOGGER.debug("Ignoring WWW-Authenticate field value with a scheme not separated by a space");
                 return null;
             }
