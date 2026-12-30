@@ -657,17 +657,20 @@ an isolated-component or server-capability test alone does not qualify the row a
 
 | xref:../requirements.adoc#CLIENT-31[CLIENT-31] | T-STEPUP, T-CHALLENGE-INJECTION
 | `WwwAuthenticateParserTest`: several field values, a `Bearer` challenge before and after another
-  scheme in one value, two `Bearer` challenges, a `Basic` `token68` skipped, quoted-string escapes,
+  scheme in one value, two `Bearer` challenges, `Bearer` and `DPoP` challenges in field order with their
+  scheme, a `DPoP` challenge with a defect refused, a `Basic` `token68` skipped, quoted-string escapes,
   and the refusals — line breaks and `NUL`, another control character, more than 8192 characters in
   one value, a value opening with an `auth-param`, a duplicate parameter within a challenge, an
   unterminated quote, a `Bearer` `token68`, more than `MAX_FIELD_VALUES` values and more than
   `MAX_CHALLENGES` challenges; an empty list and `Basic`-only values yield an empty list.
   `ParsedChallengeParserMethodsTest`: `StepUpChallengeParser.parseChallenge` and
   `InsufficientScopeChallengeParser.parseChallenge` give the outcome of `parse(String)` for the same
-  single-challenge value, an unquoted `scope` and 65 scope tokens refused, a blank `acr_values`
+  single-challenge value of either scheme, and each row states that outcome, a challenge or none; an unquoted
+  `scope` and 65 scope tokens refused, a blank `acr_values`
   without `max_age` refused. `MultiChallengeStepUpAcceptanceTest`: `Basic realm="x"` and the step-up
   `Bearer` challenge, on two field lines or joined into one, yield the one `Bearer` challenge and
-  `acr_values = mfa`, while `parse(String)` still refuses the joined value.
+  `acr_values = mfa`, while `parse(String)` still refuses the joined value; a `Bearer` and a `DPoP` step-up
+  challenge are both read, the first in field order first.
   `StepUpChallengeRoundTripTest`: `BearerChallenge.insufficientUserAuthentication()` output parses
   back to the same `acr_values` and `max_age` through `parse(String)` and through
   `WwwAuthenticateParser` plus `parseChallenge`, escapes and the 8192-character bound included, and
@@ -710,7 +713,9 @@ an isolated-component or server-capability test alone does not qualify the row a
   match. `StepUpResultVerifierStoredSessionTest`: `verifyStoredSession` applies the fail-closed rules
   of the ID-token path to stored `acr` / `auth_time` values — unmeetable `acr_values`, a negative
   `max_age`, an absent `acr` or `auth_time` against a constraint, the `max_age` plus clock-skew
-  boundary — and lets an unconstrained challenge pass. `StepUpHandlerPushedTest`: `initiatePushed`
+  boundary — and refuses a challenge without a constraint. `StepUpResultVerifierStepUpStartTest`: every
+  `verify` form and `verifyStoredSession` refuse a challenge without a constraint, while `max_age=0` alone with a
+  start is still verified, through overrides of the forms without a start. `StepUpHandlerPushedTest`: `initiatePushed`
   pushes the step-up parameters through the PAR endpoint and returns a URL carrying only `client_id`
   and `request_uri`; no PAR endpoint is refused with `PushedAuthorizationEndpointMissingException`
   before any request

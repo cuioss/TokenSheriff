@@ -158,20 +158,22 @@ The client engine:
 
 | [[T-CHALLENGE-INJECTION]]T-CHALLENGE-INJECTION
 | *Header injection and scope smuggling through `WWW-Authenticate`.* A resource server response,
-  or anything able to shape it, makes a challenge parser read a parameter that is not the Bearer
-  challenge's own: a second challenge whose parameters are read as Bearer parameters
+  or anything able to shape it, makes a challenge parser read a parameter that is not the
+  challenge's own: a second challenge whose parameters are read as parameters of the first
   (`Bearer error="insufficient_scope", Basic, scope="x"`), a duplicate `auth-param`, a line break
   or other control character that splits or forges the value, or an oversized value.
 | Fail closed in the shared header guard: refuse the whole value, never repair it, when it is
   longer than 8192 characters, carries `CR`, `LF`, `NUL`, any other control character or `DEL`
-  (horizontal tab tolerated), is followed by another scheme or carries a valueless segment, or
-  names an `auth-param` twice. The `insufficient_scope` parser additionally refuses an empty name,
-  an unterminated quoted value, a trailing backslash, an unquoted `scope` value (RFC 6750 §3
+  (horizontal tab tolerated), is followed by another scheme — after a comma, or after a quoted value
+  without one — or carries a valueless segment, names an `auth-param` twice or leaves its name empty, or
+  carries an unterminated quoted value, a trailing backslash, or a quote or a backslash in an unquoted
+  value. Both parsers read strictly, and a `DPoP` challenge is read with the rules of a `Bearer` one.
+  The `insufficient_scope` parser additionally refuses an unquoted `scope` value (RFC 6750 §3
   defines `scope` as a `quoted-string`), a `scope` token outside the RFC 6749 §3.3 grammar and
   more than 64 `scope` tokens, and escapes the `realm` and the `error_description` before storing
   them. The step-up parser refuses a challenge with a constraint it cannot read, so an unreadable `max_age` never
   becomes a challenge an old authentication satisfies. On the multi-challenge path a defect in a challenge of another
-  scheme does not hide the `Bearer` challenge, except for a misplaced quote or backslash. What else refuses the whole
+  scheme does not hide the `Bearer` or `DPoP` challenge, except for a misplaced quote or backslash. What else refuses the whole
   parse there, whatever scheme it stands beside: a field value the header guard refuses for its length or a control
   character, one that does not open with a scheme, a `null` field value, more than 16 field values
   and more than 32 challenges.

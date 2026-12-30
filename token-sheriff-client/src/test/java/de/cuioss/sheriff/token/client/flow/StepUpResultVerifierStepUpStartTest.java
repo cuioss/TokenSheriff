@@ -345,6 +345,63 @@ class StepUpResultVerifierStepUpStartTest {
     }
 
     @Nested
+    @DisplayName("a challenge without a constraint")
+    class EmptyChallenge {
+
+        private static final StepUpChallenge EMPTY = new StepUpChallenge(null, null);
+        private static final String NO_CONSTRAINT = "names neither 'acr_values' nor 'max_age'";
+
+        @Test
+        @DisplayName("Should refuse it on every form a caller can hand it to")
+        void shouldRefuseAnEmptyChallengeOnEveryForm() {
+            var idToken = authenticatedAt(startSecond + 1);
+
+            assertAll("nothing would be checked, so nothing is verified",
+                    () -> assertRefusedFor(NO_CONSTRAINT, () -> verifier.verify(EMPTY, idToken)),
+                    () -> assertRefusedFor(NO_CONSTRAINT, () -> verifier.verify(EMPTY, idToken, issuer, subject)),
+                    () -> assertRefusedFor(NO_CONSTRAINT, () -> verifier.verify(EMPTY, idToken, startedAt)),
+                    () -> assertRefusedFor(NO_CONSTRAINT,
+                            () -> verifier.verify(EMPTY, idToken, issuer, subject, startedAt)),
+                    () -> assertRefusedFor(NO_CONSTRAINT,
+                            () -> verifier.verifyStoredSession(EMPTY, ACR, startedAt)));
+        }
+
+        @Test
+        @DisplayName("Should still verify max_age=0 alone through overrides of the forms without a start")
+        void shouldStillVerifyMaxAgeZeroAloneThroughOverrides() {
+            List<StepUpChallenge> seen = new ArrayList<>();
+            var overriding = new StepUpResultVerifier(InstantSource.fixed(completedAt), Duration.ZERO) {
+                @Override
+                public void verify(StepUpChallenge challenge, IdTokenContent idToken) {
+                    seen.add(challenge);
+                    super.verify(challenge, idToken);
+                }
+
+                @Override
+                public void verify(StepUpChallenge challenge, IdTokenContent idToken, String expectedIssuer,
+                        String expectedSubject) {
+                    seen.add(challenge);
+                    super.verify(challenge, idToken, expectedIssuer, expectedSubject);
+                }
+            };
+            var fresh = authenticatedAt(startSecond + 1);
+            var stale = authenticatedAt(startSecond - 1);
+
+            overriding.verify(REAUTHENTICATE, fresh, startedAt);
+            overriding.verify(REAUTHENTICATE, fresh, issuer, subject, startedAt);
+
+            assertAll("the challenge the verifier emptied itself passes the forms that refuse a caller's",
+                    () -> assertEquals(List.of(EMPTY, EMPTY, EMPTY), seen,
+                            "the two-argument form once, then the subject-bound form and the two-argument form"),
+                    () -> assertRefusedFor(OLDER_THAN_THE_START,
+                            () -> overriding.verify(REAUTHENTICATE, stale, startedAt)),
+                    () -> assertRefusedFor(OLDER_THAN_THE_START,
+                            () -> overriding.verify(REAUTHENTICATE, stale, issuer, subject, startedAt)),
+                    () -> assertRefusedFor(NO_CONSTRAINT, () -> overriding.verify(EMPTY, fresh)));
+        }
+    }
+
+    @Nested
     @DisplayName("arguments")
     class Arguments {
 

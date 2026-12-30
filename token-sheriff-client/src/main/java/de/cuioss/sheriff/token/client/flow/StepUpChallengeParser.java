@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.client.internal.ChallengeLexer;
 import de.cuioss.sheriff.token.client.internal.LogSanitizer;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
@@ -22,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Parses an RFC 9470 step-up authentication challenge from a resource server's
@@ -30,18 +32,27 @@ import java.util.Optional;
  * When a resource server rejects a request because the authentication is insufficient it responds
  * with {@code WWW-Authenticate: Bearer error="insufficient_user_authentication"} and — per RFC 9470
  * — the {@code acr_values} and/or {@code max_age} it requires. This parser extracts that challenge
- * so {@link StepUpHandler} can drive a fresh, stronger authorization request. Any header that is not
- * an {@code insufficient_user_authentication} Bearer challenge yields {@link Optional#empty()}.
+ * so {@link StepUpHandler} can drive a fresh, stronger authorization request. RFC 9470 §3 defines the
+ * error for the {@code Bearer} scheme and for the other OAuth schemes, that of RFC 9449 among them: a
+ * resource server that requires DPoP-bound tokens answers with
+ * {@code WWW-Authenticate: DPoP error="insufficient_user_authentication"}, and that challenge is read with
+ * the rules of the {@code Bearer} one. Any header that is not an {@code insufficient_user_authentication}
+ * challenge of one of the two schemes yields {@link Optional#empty()}.
  * <p>
- * The {@code auth-param} list is read by the header guard shared with
- * {@link InsufficientScopeChallengeParser}. Besides a value carrying {@code CR}, {@code LF} or
- * {@code NUL} and a duplicate {@code auth-param}, the guard refuses the whole value when it carries any
- * other control character or {@code DEL} (horizontal tab is tolerated), when it is longer than 8192
- * characters, and when the Bearer challenge is followed by another scheme or carries a valueless
- * segment (such as {@code , Basic, acr_values="x"} or {@code , realm}): such a segment is refused, not
- * skipped, so a parameter of a following challenge can never be read as a Bearer parameter. A segment
- * with an empty name ({@code =orphan}) is still skipped and an unterminated quoted value is still kept
- * verbatim.
+ * The {@code auth-param} list is read strictly, by the lexer and header guard shared with
+ * {@link InsufficientScopeChallengeParser}: a value with a defect is refused as a whole and never read
+ * around the defect. The whole value is refused when it:
+ * <ul>
+ *   <li>carries {@code CR}, {@code LF} or {@code NUL}, any other control character or {@code DEL}
+ *       (horizontal tab is tolerated), or is longer than 8192 characters;</li>
+ *   <li>is followed by another scheme, after a comma ({@code , Basic, acr_values="x"}) or after a quoted
+ *       value without one ({@code acr_values="gold" Basic realm="x"}), or carries a valueless segment
+ *       ({@code , realm}), so a parameter of a following challenge can never be read as a parameter of
+ *       this one;</li>
+ *   <li>names an {@code auth-param} twice, or carries one with an empty name ({@code =orphan});</li>
+ *   <li>carries a quoted value that is not closed or ends in a backslash, or a quote or a backslash in an
+ *       unquoted value.</li>
+ * </ul>
  * <p>
  * A constraint is never dropped: a challenge whose {@code acr_values} is blank, or whose {@code max_age}
  * is blank, no integer or outside the range of an {@code int}, yields {@link Optional#empty()} as a whole,
@@ -49,10 +60,14 @@ import java.util.Optional;
  * resource server did, and an old or weak authentication would satisfy it. A negative {@code max_age} is
  * readable; {@link StepUpResultVerifier} refuses it.
  * <p>
- * {@link #parse(String)} reads a single field value holding one {@code Bearer} challenge. A response
- * carrying several challenges (in one value or across several field lines) is read with
- * {@link WwwAuthenticateParser} first; {@link #parseChallenge(ParsedBearerChallenge)} then applies the same
- * rules to each {@code Bearer} challenge it returns.
+ * {@link #parse(String)} reads a single field value holding one {@code Bearer} or one {@code DPoP}
+ * challenge. A response carrying several challenges (in one value or across several field lines) is read
+ * with {@link WwwAuthenticateParser} first; {@link #parseChallenge(ParsedBearerChallenge)} then applies the
+ * same rules to each challenge it returns. That list holds the challenges of both schemes in field order and
+ * prefers neither, so a caller that takes the first step-up challenge takes the one the resource server
+ * wrote first.
+ * <p>
+ * The parser performs no I/O, keeps no state between calls and is safe for concurrent use.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -73,13 +88,13 @@ public class StepUpChallengeParser {
      *         {@code CR}, {@code LF} or {@code NUL} anywhere (a split, folded or truncated field value
      *         is refused, never repaired), carries any other control character or {@code DEL} (horizontal
      *         tab excepted), is longer than 8192 characters, is followed by another scheme or carries a
-     *         valueless segment, names an {@code auth-param} twice, is not an
-     *         {@code insufficient_user_authentication} Bearer challenge, or carries a constraint that
-     *         cannot be read
+     *         valueless segment, names an {@code auth-param} twice or leaves its name empty, carries a
+     *         quoted value that is not one whole {@code quoted-string} or a quote or a backslash in an
+     *         unquoted value, is not an {@code insufficient_user_authentication} challenge of the
+     *         {@code Bearer} or the {@code DPoP} scheme, or carries a constraint that cannot be read
      */
     public Optional<StepUpChallenge> parse(@Nullable String wwwAuthenticate) {
-        Optional<Map<String, String>> parsed = BearerChallengeParams.parse(wwwAuthenticate,
-                BearerChallengeParams.Mode.LENIENT);
+        Optional<Map<String, String>> parsed = ChallengeLexer.parse(wwwAuthenticate, Set.of());
         if (parsed.isEmpty()) {
             return Optional.empty();
         }
@@ -87,14 +102,15 @@ public class StepUpChallengeParser {
     }
 
     /**
-     * Reads a step-up challenge out of one {@code Bearer} challenge that {@link WwwAuthenticateParser}
-     * read off a (possibly multi-challenge) {@code WWW-Authenticate} header.
+     * Reads a step-up challenge out of one {@code Bearer} or {@code DPoP} challenge that
+     * {@link WwwAuthenticateParser} read off a (possibly multi-challenge) {@code WWW-Authenticate} header.
+     * The scheme of the challenge makes no difference.
      * <p>
      * The rules are those of {@link #parse(String)}: the {@code error} must be exactly
      * {@value #INSUFFICIENT_USER_AUTHENTICATION}, and a challenge that constrains neither value, or
      * carries a constraint that cannot be read, yields {@link Optional#empty()}.
      *
-     * @param challenge a {@code Bearer} challenge read by {@link WwwAuthenticateParser}
+     * @param challenge a challenge read by {@link WwwAuthenticateParser}
      * @return the parsed challenge, or {@link Optional#empty()} if {@code challenge} is not an
      *         {@code insufficient_user_authentication} challenge carrying {@code acr_values} or
      *         {@code max_age}, or one of them cannot be read
@@ -137,6 +153,11 @@ public class StepUpChallengeParser {
 
     /**
      * A parsed RFC 9470 step-up challenge: the required {@code acr_values} and/or {@code max_age}.
+     * <p>
+     * The parser never yields a challenge without a constraint. The record itself accepts one, because
+     * {@link StepUpResultVerifier} builds it for the {@code acr_values} of a challenge that named
+     * {@code max_age=0} alone; handed in by a caller, it is refused by every entry point of the verifier,
+     * since it would be satisfied by any authentication.
      *
      * @param acrValues the requested authentication context class values, or {@code null}
      * @param maxAge    the maximum authentication age in seconds, or {@code null}

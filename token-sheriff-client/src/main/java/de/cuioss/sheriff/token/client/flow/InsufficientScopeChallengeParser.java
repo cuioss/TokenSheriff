@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.client.internal.ChallengeLexer;
 import de.cuioss.sheriff.token.client.internal.LogSanitizer;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
@@ -33,15 +34,17 @@ import java.util.Set;
  * A resource server that rejects an access token because it lacks a scope responds with
  * {@code WWW-Authenticate: Bearer error="insufficient_scope"} and may name the scopes the request
  * needs, a {@code realm} and an {@code error_description}. This parser reads that challenge into an
- * {@link InsufficientScopeChallenge} the caller can report or act on.
+ * {@link InsufficientScopeChallenge} the caller can report or act on. A resource server that requires
+ * DPoP-bound tokens sends the same parameters under the {@code DPoP} scheme (RFC 9449 §7.1); that challenge
+ * is read with the same rules.
  * <p>
- * Only a value starting with the {@code Bearer} scheme (case-insensitive) whose {@code error} is exactly
- * {@code insufficient_scope} parses. Every other value yields {@link Optional#empty()}, and so does a
- * value the fail-closed header guard refuses: longer than 8192 characters, carrying {@code CR},
- * {@code LF}, {@code NUL}, any other control character or {@code DEL} (horizontal tab is tolerated as
- * optional whitespace), followed by another scheme, carrying a valueless segment or an empty
- * {@code auth-param} name, naming an {@code auth-param} twice, or carrying an unterminated quoted value
- * or a stray backslash. An unquoted {@code scope} value ({@code scope=read} as well as
+ * Only a value starting with the {@code Bearer} or the {@code DPoP} scheme (case-insensitive) whose
+ * {@code error} is exactly {@code insufficient_scope} parses. Every other value yields
+ * {@link Optional#empty()}, and so does a value the fail-closed header guard refuses: longer than 8192
+ * characters, carrying {@code CR}, {@code LF}, {@code NUL}, any other control character or {@code DEL}
+ * (horizontal tab is tolerated as optional whitespace), followed by another scheme, carrying a valueless
+ * segment or an empty {@code auth-param} name, naming an {@code auth-param} twice, or carrying an
+ * unterminated quoted value, text after a closing quote, or a stray quote or backslash. An unquoted {@code scope} value ({@code scope=read} as well as
  * {@code scope=read write}) also yields {@link Optional#empty()}: RFC 6750 §3 defines the {@code scope}
  * attribute as a {@code quoted-string}. The {@code scope} value is split on single spaces; empty tokens
  * are dropped and duplicates collapsed in first-seen order. Every token must match the RFC 6749 §3.3
@@ -73,10 +76,10 @@ import java.util.Set;
  * {@code invalid_request} challenges of RFC 6750 §3.1. Acting on the challenge is the caller's decision.
  * The parser is stateless and safe for concurrent use.
  * <p>
- * {@link #parse(String)} reads a single field value holding one {@code Bearer} challenge. A response
- * carrying several challenges (in one value or across several field lines) is read with
- * {@link WwwAuthenticateParser} first; {@link #parseChallenge(ParsedBearerChallenge)} then applies the same
- * rules to each {@code Bearer} challenge it returns.
+ * {@link #parse(String)} reads a single field value holding one {@code Bearer} or one {@code DPoP}
+ * challenge. A response carrying several challenges (in one value or across several field lines) is read
+ * with {@link WwwAuthenticateParser} first; {@link #parseChallenge(ParsedBearerChallenge)} then applies the
+ * same rules to each challenge it returns, of either scheme and in field order.
  * <p>
  * The constants {@link #INSUFFICIENT_SCOPE} and {@link #MAX_SCOPE_TOKENS} are public API: callers may
  * compare against the error code and rely on the token bound.
@@ -103,13 +106,13 @@ public final class InsufficientScopeChallengeParser {
      *
      * @param wwwAuthenticate the raw header value, or {@code null}
      * @return the parsed challenge, or {@link Optional#empty()} if the header is absent, refused by the
-     *         header guard, not an {@code insufficient_scope} Bearer challenge, or carries an unquoted
+     *         header guard, not an {@code insufficient_scope} challenge of the {@code Bearer} or the
+     *         {@code DPoP} scheme, or carries an unquoted
      *         {@code scope} or a {@code scope} outside the {@code scope-token} grammar or with more than
      *         {@value #MAX_SCOPE_TOKENS} tokens
      */
     public Optional<InsufficientScopeChallenge> parse(@Nullable String wwwAuthenticate) {
-        Optional<Map<String, String>> parsed = BearerChallengeParams.parse(wwwAuthenticate,
-                BearerChallengeParams.Mode.STRICT, QUOTED_ONLY);
+        Optional<Map<String, String>> parsed = ChallengeLexer.parse(wwwAuthenticate, QUOTED_ONLY);
         if (parsed.isEmpty()) {
             return Optional.empty();
         }
@@ -117,15 +120,16 @@ public final class InsufficientScopeChallengeParser {
     }
 
     /**
-     * Reads an {@code insufficient_scope} challenge out of one {@code Bearer} challenge that
-     * {@link WwwAuthenticateParser} read off a (possibly multi-challenge) {@code WWW-Authenticate} header.
+     * Reads an {@code insufficient_scope} challenge out of one {@code Bearer} or {@code DPoP} challenge
+     * that {@link WwwAuthenticateParser} read off a (possibly multi-challenge) {@code WWW-Authenticate}
+     * header. The scheme of the challenge makes no difference.
      * <p>
      * The rules are those of {@link #parse(String)}: the {@code error} must be exactly
      * {@value #INSUFFICIENT_SCOPE}, the {@code scope} must have been a {@code quoted-string}, every scope
      * token must match the {@code scope-token} grammar, at most {@value #MAX_SCOPE_TOKENS} tokens are read,
      * and the {@code realm} and {@code error_description} are escaped and bounded by {@link LogSanitizer}.
      *
-     * @param challenge a {@code Bearer} challenge read by {@link WwwAuthenticateParser}
+     * @param challenge a challenge read by {@link WwwAuthenticateParser}
      * @return the parsed challenge, or {@link Optional#empty()} if {@code challenge} is not an
      *         {@code insufficient_scope} challenge, or carries an unquoted {@code scope} or a {@code scope}
      *         outside the {@code scope-token} grammar or with more than {@value #MAX_SCOPE_TOKENS} tokens

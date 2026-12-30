@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.client.flow;
 
 import de.cuioss.sheriff.token.client.flow.InsufficientScopeChallengeParser.InsufficientScopeChallenge;
+import de.cuioss.sheriff.token.client.internal.ChallengeLexer;
 import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -101,12 +102,27 @@ class InsufficientScopeChallengeParserTest {
         }
 
         @Test
-        @DisplayName("Should yield empty for a non-Bearer scheme or a Bearer challenge without the scheme separator")
+        @DisplayName("Should yield empty for a scheme other than Bearer and DPoP, or a challenge without the scheme separator")
         void shouldRefuseOtherScheme() {
             assertAll("other scheme",
                     () -> assertRefused("Basic error=\"insufficient_scope\"", "Basic scheme"),
-                    () -> assertRefused("DPoP error=\"insufficient_scope\"", "DPoP scheme"),
+                    () -> assertRefused("DPoPx error=\"insufficient_scope\"", "a longer scheme that starts with DPoP"),
+                    () -> assertRefused("DPoP\terror=\"insufficient_scope\"", "DPoP scheme followed by a tab"),
+                    () -> assertRefused("DPoP", "DPoP scheme without parameters"),
                     () -> assertRefused("Bearer", "scheme without parameters"));
+        }
+
+        @Test
+        @DisplayName("Should read a DPoP challenge with the rules of a Bearer challenge")
+        void shouldReadADpopChallenge() {
+            assertAll("DPoP scheme",
+                    () -> assertEquals(Optional.of(Set.of("read")),
+                            parser.parse("DPoP error=\"insufficient_scope\", scope=\"read\"")
+                                    .map(InsufficientScopeChallenge::scopes), "the scope of a DPoP challenge is read"),
+                    () -> assertRefused("dpop error=\"insufficient_scope\", scope=read",
+                            "an unquoted scope is refused for DPoP as for Bearer"),
+                    () -> assertRefused("DPoP error=\"insufficient_scope\", scope=\"read\", Bearer realm=\"x\"",
+                            "a DPoP challenge followed by another scheme"));
         }
 
         @Test
@@ -316,9 +332,9 @@ class InsufficientScopeChallengeParserTest {
         @DisplayName("Should parse a header of exactly 8192 characters and refuse one character more")
         void shouldBoundHeaderLength() {
             assertAll("8192-character bound",
-                    () -> assertTrue(parser.parse(headerOfLength(BearerChallengeParams.MAX_HEADER_LENGTH)).isPresent(),
+                    () -> assertTrue(parser.parse(headerOfLength(ChallengeLexer.MAX_HEADER_LENGTH)).isPresent(),
                             "at the bound"),
-                    () -> assertRefused(headerOfLength(BearerChallengeParams.MAX_HEADER_LENGTH + 1),
+                    () -> assertRefused(headerOfLength(ChallengeLexer.MAX_HEADER_LENGTH + 1),
                             "beyond the bound"));
         }
 

@@ -359,10 +359,21 @@ MUST handle a resource server's `insufficient_user_authentication` challenge (RF
 re-driving authorization with the requested `acr_values` / `max_age` and then verifying the
 resulting `acr` / `auth_time` before treating the operation as sufficiently authenticated.
 
+The challenge MUST be read under the `Bearer` scheme and under the `DPoP` scheme, with the same rules: RFC 9470
+section 3 defines the error for both, and a resource server that requires DPoP-bound tokens (RFC 9449 section 7.1)
+answers with `WWW-Authenticate: DPoP error="insufficient_user_authentication"`. A challenge of any other scheme is
+not read. Neither scheme is preferred where a response carries one challenge of each (xref:#CLIENT-31[]).
+
+The challenge MUST be read strictly: a value with a defect is refused as a whole and never read around the defect.
+Besides the refusals of the shared header guard (xref:#CLIENT-17[]), these are a value that follows a quoted value
+without a comma, as the other scheme in `acr_values="gold" Basic realm="x"` does, a quoted value that is not closed
+or ends in a backslash, a quote or a backslash in an unquoted value, and an `auth-param` with an empty name.
+
 A constraint of a challenge MUST NOT be dropped. A challenge whose `acr_values` is blank, or whose `max_age` is
 blank, no integer or outside the range of a 32-bit integer, MUST be refused as a whole, also when its other
 constraint is readable: read without it, the challenge would ask for less than the resource server did, and an old or
-weak authentication would satisfy it.
+weak authentication would satisfy it. A challenge that names neither `acr_values` nor `max_age` is no step-up
+challenge for the parser, and the verifier MUST refuse one that a caller hands to it (xref:#CLIENT-34[]).
 
 `max_age` is measured as the age of the authentication at the time of the check: the time the result is
 verified, or the time a stored session is checked, minus `auth_time`. The result is refused when that
@@ -528,15 +539,18 @@ points it at the reachable address itself.
 The engine MUST be able to read a resource server's RFC 6750 §3.1 `insufficient_scope` challenge
 off a `WWW-Authenticate` response header (`InsufficientScopeChallengeParser`), yielding the named
 `scope` set, the optional `realm` and the optional `error_description`. Only a value starting with
-the `Bearer` scheme whose `error` is exactly `insufficient_scope` parses; every other value, and
-every value the fail-closed header guard refuses, MUST yield no challenge:
+the `Bearer` or the `DPoP` scheme whose `error` is exactly `insufficient_scope` parses: RFC 9449 section 7.1 gives
+a `DPoP` challenge the parameters of a `Bearer` challenge, and both are read with the same rules. Every other
+value, a value of another scheme included, and every value the fail-closed header guard refuses, MUST yield no
+challenge:
 
 * a value longer than 8192 characters, or one carrying `CR`, `LF`, `NUL`, any other control
   character or `DEL` (horizontal tab is tolerated as optional whitespace);
-* a value in which the Bearer challenge is followed by another scheme or carries a valueless
+* a value in which the challenge is followed by another scheme or carries a valueless
   segment, an empty `auth-param` name or a name that is not an RFC 9110 `token`, so a parameter of
-  a second challenge can never be read as a Bearer parameter;
-* a duplicate `auth-param`, an unterminated quoted value or a trailing backslash;
+  a second challenge can never be read as a parameter of the first;
+* a duplicate `auth-param`, an unterminated quoted value, a trailing backslash, text after the closing quote of a
+  quoted value, or a quote or a backslash in an unquoted value;
 * an unquoted `scope` value of any shape (`scope=read` as well as `scope=read write`), because
   RFC 6750 §3 defines the `scope` attribute as a `quoted-string`;
 * a `scope` token outside the RFC 6749 §3.3 `scope-token` grammar, or more than 64 `scope` tokens.
@@ -550,8 +564,9 @@ public constants of the parser and part of its API. The
 `realm` and the `error_description` MUST be escaped and length-bounded before they are stored and
 MUST NOT be logged raw. The parser is stateless and performs no I/O. The engine does *not* refresh or re-request a
 token, does not widen or request any scope, and does not parse the `invalid_token` or
-`invalid_request` challenges; acting on the challenge is the caller's decision. The same header
-guard reads the RFC 9470 step-up challenge (xref:#CLIENT-12[]).
+`invalid_request` challenges; acting on the challenge is the caller's decision. The same lexer and header
+guard read the RFC 9470 step-up challenge (xref:#CLIENT-12[]), with the same refusals of the first three items
+above.
 
 * Source: https://www.rfc-editor.org/rfc/rfc6750#section-3.1[RFC 6750 §3.1] (`insufficient_scope`, `scope`, `realm`, `error_description`), https://www.rfc-editor.org/rfc/rfc6749#section-3.3[RFC 6749 §3.3] (`scope-token` grammar), https://www.rfc-editor.org/rfc/rfc9110#section-11.2[RFC 9110 §11.2] (`auth-param` syntax).
 
@@ -988,32 +1003,48 @@ xref:specification/step-up-and-logout.adoc[Step-up & logout specification]._
 [#CLIENT-31]
 === CLIENT-31: Multi-challenge `WWW-Authenticate` parsing and the RFC 9470 challenge builder
 
-The engine MUST be able to read every `Bearer` challenge off a response that carries several
+The engine MUST be able to read every `Bearer` and every `DPoP` challenge off a response that carries several
 challenges, in one `WWW-Authenticate` field value or across several field lines
 (`WwwAuthenticateParser.parse(List<String>)`), under the RFC 9110 §11.6.1 challenge-list grammar. Each
 field value MUST be lexed on its own, so a parameter never continues from one line into the next, and
-every `Bearer` challenge MUST be returned as a `ParsedBearerChallenge` (its `auth-param`s keyed by
-lower-case name, plus the names whose value was a `quoted-string`) in field order. A well-formed
-challenge of another scheme, a `token68` one such as `Basic abc==` included, is skipped.
+every challenge of the two schemes MUST be returned as a `ParsedBearerChallenge` (its scheme in the registered
+spelling, its `auth-param`s keyed by lower-case name, plus the names whose value was a `quoted-string`) in field
+order. A well-formed challenge of another scheme, a `token68` one such as `Basic abc==` included, is skipped.
+
+A `DPoP` challenge MUST be read with the rules of a `Bearer` challenge (RFC 9449 section 7.1), and neither scheme
+is preferred: the result keeps the order of the field across the two schemes, as it does among several challenges
+of one scheme. Where a resource server sends one challenge of each, a caller that takes the first challenge a
+parser reads takes the one the server wrote first; a caller that wants one scheme selects by
+`ParsedBearerChallenge.scheme()`.
 
 The parser is strict and fail-closed: a refused field value refuses the whole parse, and the parse
 then yields no challenge list at all. A field value MUST be refused when it is longer than 8192
 characters, carries `CR`, `LF`, `NUL`, any other control character or `DEL` (horizontal tab is
 tolerated as optional whitespace), does not open with a scheme (an `auth-param` first, for one), carries a quote or a
-backslash outside a complete quoted value, or carries a `Bearer` challenge with a defect: a `token68`, a list
-element that is no `auth-param` (an empty name included), an `auth-param` named twice, or an unquoted value that is
-not an RFC 9110 `token`. Such a defect in a challenge of another scheme MUST cost that challenge only: nothing is
-read from it, and it MUST NOT hide the `Bearer` challenge beside it. More than `MAX_FIELD_VALUES` (16) field values, more than `MAX_CHALLENGES` (32)
+backslash outside a complete quoted value, or carries a `Bearer` or a `DPoP` challenge with a defect:
+
+* a `token68`;
+* a list element that is no `auth-param` (an empty name included);
+* an `auth-param` named twice;
+* an unquoted value that is not an RFC 9110 `token`;
+* an `auth-param` after a scheme that is directly followed by the list comma (`Bearer, error="x"`): only a scheme
+  followed by a space takes the parameters of the following list elements (`Bearer , error="x"`);
+* a scheme that is followed by its first `auth-param` without a space, a horizontal tab included: the `1*SP` of the
+  challenge grammar is a space.
+
+Such a defect in a challenge of another scheme MUST cost that challenge only: nothing is
+read from it, and it MUST NOT hide the `Bearer` or `DPoP` challenge beside it. More than `MAX_FIELD_VALUES` (16) field values, more than `MAX_CHALLENGES` (32)
 challenges of any scheme in total, or a `null` field value MUST also refuse the parse. Well-formed
-values that carry no `Bearer` challenge, and an empty list, yield an empty challenge list. The
+values that carry no `Bearer` and no `DPoP` challenge, and an empty list, yield an empty challenge list. The
 multi-challenge path MUST use the one challenge lexer the single-value parsers use, and nothing read
 off a header is logged unsanitised.
 
 A `ParsedBearerChallenge` MUST be read with the rules of the single-value parsers:
 `StepUpChallengeParser.parseChallenge` applies the step-up rules of xref:#CLIENT-12[], and
 `InsufficientScopeChallengeParser.parseChallenge` the `insufficient_scope` rules of xref:#CLIENT-17[],
-the quoted-only `scope` included. The single-value `parse(String)` contracts are unchanged: a `Bearer`
-challenge followed by another scheme in one value is still refused there.
+the quoted-only `scope` included, whichever of the two schemes the challenge has. The single-value
+`parse(String)` methods read one challenge of either scheme: a challenge followed by another scheme in one value is
+refused there.
 
 The validation module's `BearerChallenge.insufficientUserAuthentication()` MUST build the server-side
 RFC 9470 challenge: `realm`, `error_description` and `acr_values` are written as quoted strings and
@@ -1102,7 +1133,9 @@ A step-up completed by another user can therefore never elevate the session.
 The subject-bound form that takes the start of the step-up MUST go through the subject-bound form above,
 so the same binding, and any subclass override of that method or of the two-argument one, still apply. It
 passes the whole challenge on, or for a `max_age` of 0 the challenge's `acr_values` alone, and then
-measures the `auth_time` against the start as xref:#CLIENT-12[] defines it. An override of a form without
+measures the `auth_time` against the start as xref:#CLIENT-12[] defines it. For a challenge that names `max_age=0`
+alone, what is passed on names no constraint; the forms without the start MUST accept it from the verifier itself,
+so that their overrides are still called, and from no caller. An override of a form without
 the start therefore does not see a `max_age` of 0; a subclass with a rule of its own for a new
 authentication overrides the form that takes the start.
 
@@ -1112,9 +1145,15 @@ the challenge need not be stepped up again. The stored-session path MUST apply t
 rules as the ID-token path, through one shared implementation: blank or unparseable `acr_values` can
 never be met, a negative `max_age` is refused, an absent or blank `acr` against an `acr_values`
 constraint and an absent `auth_time` against a `max_age` constraint are refused, and the same
-`max_age` plus clock-skew limit and the same saturating age arithmetic apply. A challenge with no
-constraint passes for any stored values, absent ones included. The two-argument entry point keeps its
-behaviour, exception types and messages unchanged.
+`max_age` plus clock-skew limit and the same saturating age arithmetic apply.
+
+A challenge that names neither `acr_values` nor `max_age` MUST be refused with `ClientProtocolException` by every
+entry point of the verifier a caller can hand it to: the four `verify` forms, `verifyStoredSession`, and with them
+`StepUpHandler.verifyResult`. Such a challenge asks for nothing, so every authentication and every session would
+satisfy it, and a caller that reads a normal return as proof of the elevation would grant a privileged operation
+without one. `StepUpChallenge` is a public record that an application can build from its own settings, so the
+guard of the parser, which never yields such a challenge, does not cover it. In every other respect the
+two-argument entry point keeps its behaviour, exception types and messages.
 
 The step-up handler MUST offer a pushed initiation, `StepUpHandler.initiatePushed`, that pushes the
 step-up authorization request — the challenge's `acr_values` and `max_age` together with PKCE, `state`

@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.client.internal.ChallengeLexer;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -78,7 +79,7 @@ class WwwAuthenticateParserTest {
             List<ParsedBearerChallenge> challenges =
                     parseRequired("Bearer error=\"invalid_token\", Basic realm=\"other\"");
 
-            assertEquals(List.of(new ParsedBearerChallenge(Map.of("error", "invalid_token"), Set.of("error"))),
+            assertEquals(List.of(new ParsedBearerChallenge("Bearer", Map.of("error", "invalid_token"), Set.of("error"))),
                     challenges, "realm belongs to the Basic challenge, not to Bearer");
         }
 
@@ -101,6 +102,33 @@ class WwwAuthenticateParserTest {
 
             assertEquals(List.of(Optional.of("first"), Optional.of("second"), Optional.of("third")),
                     challenges.stream().map(c -> c.param("realm")).toList());
+        }
+
+        @Test
+        @DisplayName("Should return the challenges of the Bearer and the DPoP scheme in field order")
+        void shouldReturnDpopChallengesInFieldOrder() {
+            List<ParsedBearerChallenge> challenges = parseRequired(
+                    "DPoP realm=\"first\", Basic realm=\"skipped\", Bearer realm=\"second\"", "dPoP realm=\"third\"");
+
+            assertEquals(List.of(Optional.of("first"), Optional.of("second"), Optional.of("third")),
+                    challenges.stream().map(c -> c.param("realm")).toList(),
+                    "neither scheme is preferred: the order is the order of the field");
+            assertEquals(List.of("DPoP", "Bearer", "DPoP"),
+                    challenges.stream().map(ParsedBearerChallenge::scheme).toList(),
+                    "each challenge names its scheme in the registered spelling");
+        }
+
+        @Test
+        @DisplayName("Should read the use_dpop_nonce error off a DPoP challenge beside a Bearer challenge")
+        void shouldReadTheDpopNonceError() {
+            List<ParsedBearerChallenge> challenges = parseRequired(
+                    "Bearer realm=\"api\", DPoP error=\"use_dpop_nonce\", algs=\"ES256 PS256\"");
+
+            assertEquals(List.of(
+                    new ParsedBearerChallenge("Bearer", Map.of("realm", "api"), Set.of("realm")),
+                    new ParsedBearerChallenge("DPoP", Map.of("error", "use_dpop_nonce", "algs", "ES256 PS256"),
+                            Set.of("error", "algs"))),
+                    challenges, "RFC 9449 section 9: the error of a DPoP challenge, and only of that");
         }
 
         @Test
@@ -140,7 +168,7 @@ class WwwAuthenticateParserTest {
         @Test
         @DisplayName("Should read a Bearer challenge without parameters")
         void shouldReadBareBearer() {
-            assertEquals(List.of(new ParsedBearerChallenge(Map.of(), Set.of())), parseRequired("Bearer"));
+            assertEquals(List.of(new ParsedBearerChallenge("Bearer", Map.of(), Set.of())), parseRequired("Bearer"));
         }
 
         @Test
@@ -161,7 +189,7 @@ class WwwAuthenticateParserTest {
 
             assertAll(
                     () -> assertEquals(Map.of("error", "x", "acr_values", "mfa"), spaced.params()),
-                    () -> assertEquals(List.of(new ParsedBearerChallenge(Map.of(), Set.of())),
+                    () -> assertEquals(List.of(new ParsedBearerChallenge("Bearer", Map.of(), Set.of())),
                             parseRequired("Bearer"), "a standalone scheme stays valid"));
         }
 
@@ -175,11 +203,13 @@ class WwwAuthenticateParserTest {
         }
 
         @Test
-        @DisplayName("Should yield a present empty list for no values, Basic-only values and blank values")
+        @DisplayName("Should yield a present empty list for no values, values of other schemes and blank values")
         void shouldYieldEmptyListWithoutBearer() {
             assertAll(
                     () -> assertEquals(Optional.of(List.of()), parser.parse(List.of()), "no field values"),
                     () -> assertEquals(List.of(), parseRequired("Basic realm=\"x\"", "Basic abc=="), "Basic only"),
+                    () -> assertEquals(List.of(), parseRequired("DPoPx error=\"use_dpop_nonce\"", "Bear realm=\"x\""),
+                            "a scheme that only starts like a read one"),
                     () -> assertEquals(List.of(), parseRequired(" ", ", ,"), "blank and empty elements"));
         }
 
@@ -190,11 +220,11 @@ class WwwAuthenticateParserTest {
                     .toArray(String[]::new);
             String maxChallenges = String.join(", ", Collections.nCopies(WwwAuthenticateParser.MAX_CHALLENGES, "Basic"));
             String prefix = "Bearer realm=\"";
-            String maxLength = prefix + "a".repeat(BearerChallengeParams.MAX_HEADER_LENGTH - prefix.length() - 1) + "\"";
+            String maxLength = prefix + "a".repeat(ChallengeLexer.MAX_HEADER_LENGTH - prefix.length() - 1) + "\"";
 
             assertEquals(WwwAuthenticateParser.MAX_FIELD_VALUES, parseRequired(maxValues).size());
             assertEquals(List.of(), parseRequired(maxChallenges));
-            assertEquals(BearerChallengeParams.MAX_HEADER_LENGTH, maxLength.length());
+            assertEquals(ChallengeLexer.MAX_HEADER_LENGTH, maxLength.length());
             assertEquals(1, parseRequired(maxLength).size());
         }
     }
@@ -215,7 +245,8 @@ class WwwAuthenticateParserTest {
                 "Basic realm=\"a\" charset=\"UTF-8\"",
                 "Basic realm=\"x\", =orphan",
                 "Basic\trealm=\"x\"",
-                "NTLM abc def, error=\"insufficient_scope\""
+                "NTLM abc def, error=\"insufficient_scope\"",
+                "DPoPx abc==, realm=\"x\""
         })
         @DisplayName("Should cost that challenge only, whether it comes first, last or on a line of its own")
         void shouldSkipDefectiveChallenge(String defective) {
@@ -247,9 +278,9 @@ class WwwAuthenticateParserTest {
         @DisplayName("Should refuse a field value longer than 8192 characters")
         void shouldRefuseOverlongValue() {
             String prefix = "Bearer realm=\"";
-            String overBound = prefix + "a".repeat(BearerChallengeParams.MAX_HEADER_LENGTH - prefix.length()) + "\"";
+            String overBound = prefix + "a".repeat(ChallengeLexer.MAX_HEADER_LENGTH - prefix.length()) + "\"";
 
-            assertEquals(BearerChallengeParams.MAX_HEADER_LENGTH + 1, overBound.length());
+            assertEquals(ChallengeLexer.MAX_HEADER_LENGTH + 1, overBound.length());
             assertRefused(overBound);
         }
 
@@ -283,7 +314,15 @@ class WwwAuthenticateParserTest {
                 "Basic realm=x y, Bearer realm=x y",
                 "Basic realm=\"x\", Bearer\u2003error=\"invalid_token\"",
                 "Bearer error=\"insufficient_user_authentication\", max_age\u2003=60, acr_values=\"mfa\"",
-                "Basic realm=x y, Bearer error=\"invalid_token\", error=\"other\""
+                "Basic realm=x y, Bearer error=\"invalid_token\", error=\"other\"",
+                "DPoP abc==",
+                "DPoP =orphan",
+                "DPoP realm=\"a\", realm=\"b\"",
+                "DPoP error=invalid token",
+                "DPoP, error=\"use_dpop_nonce\"",
+                "DPoP\terror=\"use_dpop_nonce\"",
+                "Bearer error=\"invalid_token\", DPoP realm=\"abc",
+                "DPoP realm=x y, Bearer error=\"invalid_token\""
         })
         @DisplayName("Should refuse a malformed challenge list")
         void shouldRefuseMalformedList(String fieldValue) {
@@ -332,8 +371,9 @@ class WwwAuthenticateParserTest {
             params.put("Realm", "api");
             params.put("ERROR", "invalid_token");
 
-            ParsedBearerChallenge challenge = new ParsedBearerChallenge(params, Set.of("REALM"));
+            ParsedBearerChallenge challenge = new ParsedBearerChallenge("bearer", params, Set.of("REALM"));
 
+            assertEquals(ParsedBearerChallenge.SCHEME_BEARER, challenge.scheme(), "the registered spelling");
             assertEquals(List.of("realm", "error"), List.copyOf(challenge.params().keySet()));
             assertEquals(Set.of("realm"), challenge.quotedNames());
             Map<String, String> paramsView = challenge.params();
@@ -351,10 +391,15 @@ class WwwAuthenticateParserTest {
             Map<String, String> realmOnly = Map.of("realm", "a");
             Set<String> scopeQuoted = Set.of("scope");
 
-            assertThrows(IllegalArgumentException.class, () -> new ParsedBearerChallenge(duplicate, Set.of()));
-            assertThrows(IllegalArgumentException.class, () -> new ParsedBearerChallenge(realmOnly, scopeQuoted));
-            assertThrows(NullPointerException.class, () -> new ParsedBearerChallenge(null, Set.of()));
-            assertThrows(NullPointerException.class, () -> new ParsedBearerChallenge(realmOnly, null));
+            Set<String> none = Set.of();
+
+            assertThrows(IllegalArgumentException.class, () -> new ParsedBearerChallenge("Bearer", duplicate, none));
+            assertThrows(IllegalArgumentException.class,
+                    () -> new ParsedBearerChallenge("Bearer", realmOnly, scopeQuoted));
+            assertThrows(NullPointerException.class, () -> new ParsedBearerChallenge("Bearer", null, none));
+            assertThrows(NullPointerException.class, () -> new ParsedBearerChallenge("Bearer", realmOnly, null));
+            assertThrows(NullPointerException.class, () -> new ParsedBearerChallenge(null, realmOnly, none));
+            assertThrows(IllegalArgumentException.class, () -> new ParsedBearerChallenge("Basic", realmOnly, none));
         }
     }
 }

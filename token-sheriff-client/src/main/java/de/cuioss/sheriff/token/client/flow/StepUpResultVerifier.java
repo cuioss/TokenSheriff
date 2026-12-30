@@ -48,6 +48,14 @@ import java.util.stream.Collectors;
  * ignored is rejected fail-closed rather than treated as a successful elevation, so an unsatisfied
  * challenge can never be mistaken for a satisfied one.
  * <p>
+ * <strong>A challenge without a constraint is refused.</strong> A {@link StepUpChallenge} that names neither
+ * {@code acr_values} nor {@code max_age} asks for nothing, so every authentication would satisfy it, and a
+ * caller that reads a normal return as proof of the elevation would grant a privileged operation without
+ * one. Every entry point below therefore refuses it with a {@link ClientProtocolException}. The one
+ * exception is internal: for a challenge that names {@code max_age=0} alone, the entry points that take the
+ * start of the step-up pass on a challenge without a constraint of their own making, so that an override of
+ * the forms without a start is still called; that instance, and no other, passes those forms.
+ * <p>
  * The verifier has these entry points:
  * <ul>
  *   <li>{@link #verify(StepUpChallenge, IdTokenContent)} checks the {@code acr} / {@code auth_time} of
@@ -96,6 +104,15 @@ public class StepUpResultVerifier {
     private static final int MAX_EPOCH_SECOND_DIGITS = 19;
 
     private static final String CHALLENGE_NOT_NULL_MESSAGE = "challenge must not be null";
+    private static final String NO_CONSTRAINT_MESSAGE =
+            "step-up challenge names neither 'acr_values' nor 'max_age'; there is nothing to verify";
+
+    /**
+     * What is left of a challenge that named {@code max_age=0} alone once the {@code max_age} is measured
+     * against the start of the step-up. The forms without a start accept this instance, compared by
+     * identity, and refuse every other challenge without a constraint: a caller cannot reach it.
+     */
+    private static final StepUpChallenge NEW_AUTHENTICATION_ONLY = new StepUpChallenge(null, null);
 
     private static final String ID_TOKEN_NOT_NULL_MESSAGE = "idToken must not be null";
     private static final String EXPECTED_ISSUER_NOT_NULL_MESSAGE = "expectedIssuer must not be null";
@@ -152,14 +169,16 @@ public class StepUpResultVerifier {
      * @param challenge the step-up challenge; must not be {@code null}
      * @param idToken   the validated ID token returned by the elevated exchange; must not be
      *                  {@code null}
-     * @throws ClientProtocolException if the {@code acr} is absent or not among the required values, or
-     *                               the challenge's {@code max_age} is negative, or the
+     * @throws ClientProtocolException if the challenge names neither {@code acr_values} nor
+     *                               {@code max_age}, or the {@code acr} is absent or not among the required
+     *                               values, or the challenge's {@code max_age} is negative, or the
      *                               {@code auth_time} is absent, unparseable, or older than the
      *                               required {@code max_age} plus the configured clock-skew allowance
      */
     public void verify(StepUpChallenge challenge, IdTokenContent idToken) {
         Objects.requireNonNull(challenge, CHALLENGE_NOT_NULL_MESSAGE);
         Objects.requireNonNull(idToken, ID_TOKEN_NOT_NULL_MESSAGE);
+        requireConstraint(challenge);
         challenge.getAcrValues().ifPresent(required -> verifyAcr(required, idTokenAcr(idToken),
                 ID_TOKEN_MISSING_ACR_MESSAGE));
         challenge.getMaxAge().ifPresent(maxAge -> verifyAuthTime(maxAge, () -> idTokenAuthTime(idToken),
@@ -173,7 +192,8 @@ public class StepUpResultVerifier {
      * The ID token's {@code iss} is compared with {@code expectedIssuer} and its {@code sub} with
      * {@code expectedSubject}, each in constant time over the UTF-8 octets; an absent {@code iss} or
      * {@code sub} never matches. Only when both match is {@link #verify(StepUpChallenge, IdTokenContent)}
-     * applied, so its {@code acr} / {@code auth_time} rules — and any override of it — still hold.
+     * applied, so its {@code acr} / {@code auth_time} rules — and any override of it — still hold. A
+     * challenge without a constraint is refused before the ID token is looked at.
      *
      * @param challenge       the step-up challenge; must not be {@code null}
      * @param idToken         the validated ID token returned by the elevated exchange; must not be
@@ -183,8 +203,9 @@ public class StepUpResultVerifier {
      * @throws StepUpSubjectMismatchException if the ID token's {@code iss} differs from
      *                                        {@code expectedIssuer}, or its {@code sub} is absent or
      *                                        differs from {@code expectedSubject}
-     * @throws ClientProtocolException        if the step-up does not satisfy the challenge, as documented
-     *                                        on {@link #verify(StepUpChallenge, IdTokenContent)}
+     * @throws ClientProtocolException        if the challenge names no constraint, or the step-up does not
+     *                                        satisfy the challenge, as documented on
+     *                                        {@link #verify(StepUpChallenge, IdTokenContent)}
      */
     public void verify(StepUpChallenge challenge, IdTokenContent idToken, String expectedIssuer,
             String expectedSubject) {
@@ -192,6 +213,7 @@ public class StepUpResultVerifier {
         Objects.requireNonNull(idToken, ID_TOKEN_NOT_NULL_MESSAGE);
         Objects.requireNonNull(expectedIssuer, EXPECTED_ISSUER_NOT_NULL_MESSAGE);
         Objects.requireNonNull(expectedSubject, EXPECTED_SUBJECT_NOT_NULL_MESSAGE);
+        requireConstraint(challenge);
         requireBoundTo(idToken, expectedIssuer, expectedSubject);
         verify(challenge, idToken);
     }
@@ -210,7 +232,9 @@ public class StepUpResultVerifier {
      * through {@link #verify(StepUpChallenge, IdTokenContent)} as a challenge of their own, without the
      * {@code max_age}, so that method's {@code acr} rule, and any override of it, still applies. Such an
      * override does not see the {@code max_age} of {@code 0}: a subclass that adds a rule of its own for a
-     * new authentication overrides this method.
+     * new authentication overrides this method. For a challenge that names {@code max_age=0} alone, what is
+     * passed on names no constraint; the two-argument form accepts it from here, and from a caller it does
+     * not.
      * <p>
      * Every other challenge — a {@code max_age} above {@code 0}, a negative one, none — is passed to
      * {@link #verify(StepUpChallenge, IdTokenContent)} unchanged, and {@code stepUpStartedAt} is not read.
@@ -220,7 +244,8 @@ public class StepUpResultVerifier {
      *                        {@code null}
      * @param stepUpStartedAt the instant the step-up was started at, read by the caller before it built
      *                        the authorization request; must not be {@code null}
-     * @throws ClientProtocolException if the step-up does not satisfy the challenge, as documented on
+     * @throws ClientProtocolException if the challenge names no constraint, or the step-up does not
+     *                                 satisfy the challenge, as documented on
      *                                 {@link #verify(StepUpChallenge, IdTokenContent)}; for a
      *                                 {@code max_age} of {@code 0}, if the {@code auth_time} is absent,
      *                                 unparseable, or older than {@code stepUpStartedAt} less the
@@ -230,6 +255,7 @@ public class StepUpResultVerifier {
         Objects.requireNonNull(challenge, CHALLENGE_NOT_NULL_MESSAGE);
         Objects.requireNonNull(idToken, ID_TOKEN_NOT_NULL_MESSAGE);
         Objects.requireNonNull(stepUpStartedAt, STEP_UP_STARTED_AT_NOT_NULL_MESSAGE);
+        requireConstraint(challenge);
         if (!asksForNewAuthentication(challenge)) {
             verify(challenge, idToken);
             return;
@@ -261,7 +287,8 @@ public class StepUpResultVerifier {
      * @throws StepUpSubjectMismatchException if the ID token's {@code iss} differs from
      *                                        {@code expectedIssuer}, or its {@code sub} is absent or
      *                                        differs from {@code expectedSubject}
-     * @throws ClientProtocolException        if the step-up does not satisfy the challenge, as documented on
+     * @throws ClientProtocolException        if the challenge names no constraint, or the step-up does not
+     *                                        satisfy the challenge, as documented on
      *                                        {@link #verify(StepUpChallenge, IdTokenContent, Instant)}
      */
     public void verify(StepUpChallenge challenge, IdTokenContent idToken, String expectedIssuer,
@@ -271,6 +298,7 @@ public class StepUpResultVerifier {
         Objects.requireNonNull(expectedIssuer, EXPECTED_ISSUER_NOT_NULL_MESSAGE);
         Objects.requireNonNull(expectedSubject, EXPECTED_SUBJECT_NOT_NULL_MESSAGE);
         Objects.requireNonNull(stepUpStartedAt, STEP_UP_STARTED_AT_NOT_NULL_MESSAGE);
+        requireConstraint(challenge);
         if (!asksForNewAuthentication(challenge)) {
             verify(challenge, idToken, expectedIssuer, expectedSubject);
             return;
@@ -285,21 +313,41 @@ public class StepUpResultVerifier {
      * {@code acr_values} cannot be met, a negative {@code max_age} is refused, an absent or blank
      * {@code acr} against an {@code acr_values} constraint is refused, an absent {@code authTime} against
      * a {@code max_age} constraint is refused, and the same {@code max_age} plus clock-skew limit applies.
-     * A challenge carrying no constraint passes for any stored values, {@code null} included.
+     * A challenge that names neither {@code acr_values} nor {@code max_age} is refused whatever is stored:
+     * every session would satisfy it.
      *
      * @param challenge the step-up challenge; must not be {@code null}
      * @param acr       the stored authentication context class reference, or {@code null} when none is
      *                  stored
      * @param authTime  the stored authentication time, or {@code null} when none is stored
-     * @throws ClientProtocolException if the stored values do not satisfy the challenge
+     * @throws ClientProtocolException if the challenge names no constraint, or the stored values do not
+     *                                 satisfy the challenge
      */
     public void verifyStoredSession(StepUpChallenge challenge, @Nullable String acr, @Nullable Instant authTime) {
         Objects.requireNonNull(challenge, CHALLENGE_NOT_NULL_MESSAGE);
+        if (namesNoConstraint(challenge)) {
+            throw new ClientProtocolException(NO_CONSTRAINT_MESSAGE);
+        }
         challenge.getAcrValues().ifPresent(required -> verifyAcr(required, acr,
                 STORED_SESSION_MISSING_ACR_MESSAGE));
         challenge.getMaxAge().ifPresent(maxAge -> verifyAuthTime(maxAge,
                 () -> authTime == null ? OptionalLong.empty() : OptionalLong.of(authTime.getEpochSecond()),
                 STORED_SESSION_MISSING_AUTH_TIME_MESSAGE));
+    }
+
+    /**
+     * Refuses a challenge without a constraint that a caller handed in. Returning normally for it would
+     * report "verified" although nothing was checked. The one challenge of this kind the verifier builds
+     * itself, {@link #NEW_AUTHENTICATION_ONLY}, is told apart by identity and passes.
+     */
+    private static void requireConstraint(StepUpChallenge challenge) {
+        if (challenge != NEW_AUTHENTICATION_ONLY && namesNoConstraint(challenge)) {
+            throw new ClientProtocolException(NO_CONSTRAINT_MESSAGE);
+        }
+    }
+
+    private static boolean namesNoConstraint(StepUpChallenge challenge) {
+        return challenge.acrValues() == null && challenge.maxAge() == null;
     }
 
     private static void verifyAcr(String requiredAcrValues, @Nullable String actualAcr, String missingAcrMessage) {
@@ -365,10 +413,12 @@ public class StepUpResultVerifier {
 
     /**
      * @param challenge the step-up challenge
-     * @return the challenge's {@code acr_values} as a challenge of their own
+     * @return the challenge's {@code acr_values} as a challenge of their own, or
+     *         {@link #NEW_AUTHENTICATION_ONLY} when the challenge names none
      */
     private static StepUpChallenge withoutMaxAge(StepUpChallenge challenge) {
-        return new StepUpChallenge(challenge.acrValues(), null);
+        String acrValues = challenge.acrValues();
+        return acrValues == null ? NEW_AUTHENTICATION_ONLY : new StepUpChallenge(acrValues, null);
     }
 
     /**
