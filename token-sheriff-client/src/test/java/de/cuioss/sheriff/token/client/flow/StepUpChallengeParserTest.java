@@ -16,8 +16,8 @@
 package de.cuioss.sheriff.token.client.flow;
 
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
-import de.cuioss.sheriff.token.client.hardening.HeaderLineBreakAttackDatabase.HeaderLineBreakAttack;
 import de.cuioss.sheriff.token.client.hardening.HeaderLineBreakAttackDatabase;
+import de.cuioss.sheriff.token.client.hardening.HeaderLineBreakAttackDatabase.HeaderLineBreakAttack;
 import de.cuioss.sheriff.token.client.internal.ChallengeLexer;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -208,8 +208,8 @@ class StepUpChallengeParserTest {
                     () -> assertEquals(Optional.of(new StepUpChallenge("mfa", null)),
                             parser.parse("DPoP error=\"insufficient_user_authentication\", acr_values=\"mfa\"")),
                     () -> assertEquals(Optional.of(new StepUpChallenge("mfa", 60)), parser.parse(
-                            "dpop algs=\"ES256\", error=\"insufficient_user_authentication\", "
-                                    + "acr_values=\"mfa\", max_age=60"),
+                                    "dpop algs=\"ES256\", error=\"insufficient_user_authentication\", "
+                                            + "acr_values=\"mfa\", max_age=60"),
                             "the scheme is matched without regard to case, and algs is no step-up parameter"));
         }
 

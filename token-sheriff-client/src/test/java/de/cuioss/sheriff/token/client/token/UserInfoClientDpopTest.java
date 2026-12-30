@@ -129,7 +129,7 @@ class UserInfoClientDpopTest {
 
     @Test
     @DisplayName("Should present the token under the DPoP scheme with a proof whose ath is the hash of the token")
-    void shouldPresentDpopSchemeAndTokenHash(URIBuilder uriBuilder) throws GeneralSecurityException {
+    void shouldPresentDpopSchemeAndTokenHash(URIBuilder uriBuilder) throws Exception {
         String endpoint = endpoint(uriBuilder);
         String expectedAth = Base64.getUrlEncoder().withoutPadding().encodeToString(
                 MessageDigest.getInstance("SHA-256").digest(accessToken.getBytes(StandardCharsets.US_ASCII)));

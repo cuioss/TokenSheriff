@@ -125,9 +125,9 @@ class WwwAuthenticateParserTest {
                     "Bearer realm=\"api\", DPoP error=\"use_dpop_nonce\", algs=\"ES256 PS256\"");
 
             assertEquals(List.of(
-                    new ParsedBearerChallenge("Bearer", Map.of("realm", "api"), Set.of("realm")),
-                    new ParsedBearerChallenge("DPoP", Map.of("error", "use_dpop_nonce", "algs", "ES256 PS256"),
-                            Set.of("error", "algs"))),
+                            new ParsedBearerChallenge("Bearer", Map.of("realm", "api"), Set.of("realm")),
+                            new ParsedBearerChallenge("DPoP", Map.of("error", "use_dpop_nonce", "algs", "ES256 PS256"),
+                                    Set.of("error", "algs"))),
                     challenges, "RFC 9449 section 9: the error of a DPoP challenge, and only of that");
         }
 

@@ -36,7 +36,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.Set;
@@ -125,7 +124,7 @@ class UserInfoClientDocumentTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     @DisplayName("Should write email_verified as a JSON boolean")
-    void shouldWriteEmailVerifiedAsBoolean(boolean verified) throws IOException {
+    void shouldWriteEmailVerifiedAsBoolean(boolean verified) throws Exception {
         UserInfoResponse userInfo = new UserInfoResponse();
         userInfo.sub = SUBJECT;
         userInfo.emailVerified = verified;

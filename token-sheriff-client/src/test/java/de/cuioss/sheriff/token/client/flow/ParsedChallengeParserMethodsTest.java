@@ -90,7 +90,7 @@ class ParsedChallengeParserMethodsTest {
         assertAll(fieldValue,
                 () -> assertEquals(outcome, parser.parse(fieldValue), "parse(String)"),
                 () -> assertEquals(outcome, listParser.parse(List.of(fieldValue))
-                        .flatMap(challenges -> parser.parseChallenge(challenges.getFirst())),
+                                .flatMap(challenges -> parser.parseChallenge(challenges.getFirst())),
                         "WwwAuthenticateParser"));
     }
 
