@@ -86,7 +86,8 @@ class JweDecryptionConfigResolverTest {
         Map<String, String> props = new HashMap<>();
         props.put(JwtPropertyKeys.JWE.MULTI_KEY_PREFIX + "key-1.path", pemFile1.toString());
         props.put(JwtPropertyKeys.JWE.MULTI_KEY_PREFIX + "key-2.path", pemFile2.toString());
-        props.put(JwtPropertyKeys.JWE.DEFAULT_KEY_ID, "key-1");
+        // The second key: the first one is also the fallback, so it would not show that the setting is read
+        props.put(JwtPropertyKeys.JWE.DEFAULT_KEY_ID, "key-2");
 
         TestConfig config = new TestConfig(props);
         JweDecryptionConfigResolver resolver = new JweDecryptionConfigResolver(config);
@@ -96,7 +97,9 @@ class JweDecryptionConfigResolverTest {
         assertNotNull(result);
         assertTrue(result.resolveKey("key-1").isPresent());
         assertTrue(result.resolveKey("key-2").isPresent());
-        assertTrue(result.resolveKey(null).isPresent()); // default key set
+        assertNotEquals(result.resolveKey("key-1"), result.resolveKey("key-2"), "The two files hold different keys");
+        assertEquals(result.resolveKey("key-2"), result.resolveKey(null),
+                "A token without a key id is decrypted with the key default-key-id names");
     }
 
     @Test
@@ -193,8 +196,12 @@ class JweDecryptionConfigResolverTest {
         assertNotNull(result);
         assertTrue(result.resolveKey("first").isPresent());
         assertTrue(result.resolveKey("second").isPresent());
-        // First key should be default
-        assertTrue(result.resolveKey(null).isPresent());
+        assertNotEquals(result.resolveKey("first"), result.resolveKey("second"), "The two files hold different keys");
+        // Without default-key-id the default is the first key the configuration lists, and the order of
+        // that list is the configuration's, not the order the keys are written in
+        assertTrue(result.resolveKey(null).equals(result.resolveKey("first"))
+                || result.resolveKey(null).equals(result.resolveKey("second")),
+                "Without default-key-id one of the configured keys is the default");
     }
 
     @Test
