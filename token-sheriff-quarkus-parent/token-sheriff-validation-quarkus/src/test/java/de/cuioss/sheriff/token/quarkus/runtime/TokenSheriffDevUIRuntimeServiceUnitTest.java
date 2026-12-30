@@ -25,13 +25,19 @@ import de.cuioss.sheriff.token.validation.dpop.DpopConfig;
 import de.cuioss.sheriff.token.validation.test.InMemoryJWKSFactory;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.ClaimControlParameter;
+import jakarta.json.Json;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonString;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -115,7 +121,9 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
         assertEquals(issuerConfig.getIssuerIdentifier(), enabledIssuer.get("name"));
         assertEquals(issuerConfig.getIssuerIdentifier(), enabledIssuer.get("issuerUri"));
         assertEquals("configured", enabledIssuer.get("jwksUri"));
-        assertEquals(issuerConfig.getLoaderStatus().toString(), enabledIssuer.get("loaderStatus"));
+        assertEquals(LoaderStatus.OK.toString(), enabledIssuer.get("loaderStatus"));
+        assertEquals(Set.of("name", "issuerUri", "jwksUri", "loaderStatus"), enabledIssuer.keySet(),
+                "only fields with a source are sent");
 
         Map<String, Object> disabledIssuer = issuers.get(1);
         assertEquals(DISABLED_ISSUER, disabledIssuer.get("name"));
@@ -129,8 +137,9 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
         ParserConfig parserConfig = ParserConfig.builder().build();
         Map<String, Object> configuration = service.getConfiguration();
 
+        assertEquals(Set.of("enabled", "parser", "httpJwksLoader", "issuers"), configuration.keySet(),
+                "only fields with a source are sent");
         assertEquals(true, configuration.get("enabled"));
-        assertEquals("INFO", configuration.get("logLevel"));
 
         @SuppressWarnings("unchecked")
         Map<String, Object> parser = (Map<String, Object>) configuration.get("parser");
@@ -141,7 +150,10 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
 
         @SuppressWarnings("unchecked")
         Map<String, Object> httpJwksLoader = (Map<String, Object>) configuration.get("httpJwksLoader");
-        assertEquals(parserConfig.getMaxTokenSize(), httpJwksLoader.get("sizeLimit"));
+        assertEquals(Map.of("sizeLimit", parserConfig.getMaxHttpResponseSize()), httpJwksLoader,
+                "the size limit is the only loader value with a source");
+        assertNotEquals(parserConfig.getMaxTokenSize(), httpJwksLoader.get("sizeLimit"),
+                "the limit of a key-set answer is not the limit of a token");
 
         @SuppressWarnings("unchecked")
         Map<String, Object> issuers = (Map<String, Object>) configuration.get("issuers");
@@ -264,6 +276,24 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
     }
 
     @Test
+    @DisplayName("validateToken refuses a well-formed token with a changed signature")
+    void validateTokenRefusesChangedSignature() {
+        String rawToken = tokenHolder.getRawToken();
+        String changed = rawToken.substring(0, rawToken.lastIndexOf('.') + 1)
+                + new StringBuilder(rawToken.substring(rawToken.lastIndexOf('.') + 1)).reverse();
+
+        Map<String, Object> result = service.validateToken(changed);
+
+        assertAll(
+                () -> assertEquals(false, result.get("valid"), "a validator that accepts every token fails here"),
+                () -> assertEquals("Access token validation failed", result.get("details")),
+                () -> assertNotNull(result.get("error"), "the refusal names its reason"),
+                () -> assertNull(result.get("tokenType"), "a refused token has no type"),
+                () -> assertNull(result.get("claims"), "a refused token exposes no claims"),
+                () -> assertNull(result.get("issuer"), "a refused token exposes no issuer"));
+    }
+
+    @Test
     @DisplayName("getHealthInfo reports UP with valid configuration")
     void healthInfoReportsUp() {
         Map<String, Object> health = service.getHealthInfo();
@@ -272,6 +302,30 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
         assertEquals("UP", health.get("healthStatus"));
         assertEquals("All JWT components are healthy and operational (PROPERTY_CONFIGURED)",
                 health.get("message"));
+        assertEquals(List.of(), health.get("issues"), "a disabled issuer is no issue");
+    }
+
+    @Test
+    @DisplayName("getHealthInfo reports DOWN and names the issuer whose keys are not loaded")
+    void healthInfoReportsDownWithoutLoadedKeys() {
+        IssuerConfig withoutKeys = IssuerConfig.builder()
+                .issuerIdentifier("https://no-keys.example.com")
+                .jwksContent(InMemoryJWKSFactory.createDefaultJwks())
+                .expectedAudience("https://api.example.com")
+                .build();
+        var downService = new TokenSheriffDevUIRuntimeService(new ObservedValidatorResolver(
+                ObservedValidatorResolver.Outcome.PROPERTY_CONFIGURED, tokenValidator,
+                List.of(issuerConfig, withoutKeys), ParserConfig.builder().build()));
+
+        Map<String, Object> health = downService.getHealthInfo();
+
+        assertAll(
+                () -> assertEquals(true, health.get("configurationValid")),
+                () -> assertEquals("DOWN", health.get("healthStatus")),
+                () -> assertEquals("At least one issuer has no usable keys (PROPERTY_CONFIGURED)",
+                        health.get("message")),
+                () -> assertEquals(List.of("Issuer https://no-keys.example.com: key loader status is undefined"),
+                        health.get("issues")));
     }
 
     @Test
@@ -318,7 +372,8 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
                 () -> assertTrue(issuers.isEmpty(), "No issuer may be listed for a foreign validator"),
                 () -> assertEquals(true, health.get("configurationValid"),
                         "An observable validator is a valid configuration"),
-                () -> assertEquals("UP", health.get("healthStatus"), "Health must stay UP"));
+                () -> assertEquals("UP", health.get("healthStatus"), "Health must stay UP"),
+                () -> assertEquals(List.of(), health.get("issues"), "No issuer is observable, so none is an issue"));
     }
 
     @Test
@@ -344,11 +399,53 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
                         "JWKS status must name the not-configured outcome"),
                 () -> assertEquals(false, health.get("configurationValid"),
                         "Nothing observable is not a valid configuration"),
-                () -> assertEquals("DOWN", health.get("healthStatus"),
-                        "The DevUI service keeps its configurationValid => UP, else DOWN contract"),
+                () -> assertEquals("DOWN", health.get("healthStatus"), "Nothing can validate a token"),
+                () -> assertEquals("No TokenValidator is configured (NOT_CONFIGURED)", health.get("message")),
+                () -> assertEquals(List.of("No TokenValidator is configured"), health.get("issues")),
                 () -> assertEquals(false, validation.get("valid"), "No token can be validated"),
                 () -> assertEquals("No validator configured", validation.get("error"),
                         "validateToken must report the missing validator rather than throwing"));
+    }
+
+    @Test
+    @DisplayName("Every method sends exactly the keys of the contract the tests of the page are held to")
+    @SuppressWarnings("unchecked")
+    void responsesHoldTheKeysOfTheContract() {
+        Map<String, Object> jwksStatus = service.getJwksStatus();
+        Map<String, Object> configuration = service.getConfiguration();
+        Map<String, Object> issuers = (Map<String, Object>) configuration.get("issuers");
+        Map<String, Object> unavailableParser =
+                (Map<String, Object>) unconfiguredService().getConfiguration().get("parser");
+
+        assertAll(
+                () -> assertEquals(contractKeys("getValidationStatus"), service.getValidationStatus().keySet()),
+                () -> assertEquals(contractKeys("getJwksStatus"), jwksStatus.keySet()),
+                () -> assertEquals(contractKeys("getJwksStatus.issuer"),
+                        ((List<Map<String, Object>>) jwksStatus.get("issuers")).getFirst().keySet()),
+                () -> assertEquals(contractKeys("getConfiguration"), configuration.keySet()),
+                () -> assertEquals(contractKeys("getConfiguration.parser"),
+                        ((Map<String, Object>) configuration.get("parser")).keySet()),
+                () -> assertEquals(contractKeys("getConfiguration.parserUnavailable"), unavailableParser.keySet()),
+                () -> assertEquals(contractKeys("getConfiguration.httpJwksLoader"),
+                        ((Map<String, Object>) configuration.get("httpJwksLoader")).keySet()),
+                () -> assertEquals(contractKeys("getConfiguration.issuer"),
+                        ((Map<String, Object>) issuers.values().iterator().next()).keySet()),
+                () -> assertEquals(contractKeys("getHealthInfo"), service.getHealthInfo().keySet()));
+    }
+
+    /**
+     * Reads one entry of {@code devui/service-contract.json}. The Jest tests of the deployment module
+     * hold their payloads to the same file, so a key added or removed here fails on both sides.
+     */
+    private static Set<String> contractKeys(String entry) throws IOException {
+        try (InputStream stream = TokenSheriffDevUIRuntimeServiceUnitTest.class
+                     .getResourceAsStream("/devui/service-contract.json");
+             var reader = Json.createReader(stream)) {
+            JsonObject contract = reader.readObject();
+            return contract.getJsonArray(entry).getValuesAs(JsonString.class).stream()
+                    .map(JsonString::getString)
+                    .collect(Collectors.toSet());
+        }
     }
 
     private TokenSheriffDevUIRuntimeService externalValidatorService() {

@@ -33,9 +33,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Bearer auth spec — parameterized over providers with matching capabilities.
- * Tests are split by capability gate so providers like Zitadel (roles + groups
- * but no custom scopes) participate in roles-only and groups-only tests while
- * only Keycloak runs the full with-all suite.
+ * Tests are split by capability gate. Of the providers of the test suite only Keycloak has the
+ * capabilities any of the gates asks for (roles, groups, custom scopes), so every parameterized
+ * test here runs against Keycloak alone; Dex and Zitadel take part in the token validation specs.
  */
 @DisplayName("Bearer Auth Spec")
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)

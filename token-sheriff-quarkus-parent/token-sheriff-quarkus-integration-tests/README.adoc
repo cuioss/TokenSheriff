@@ -242,7 +242,7 @@ token-sheriff-quarkus-integration-tests/
 │   └── {api,bearer,bff,client,error,health,security,stack,token}/
 ├── src/test/resources/junit-platform.properties
 └── scripts/                   # start/stop container, build-native-if-needed, log dumps,
-                               # environment check, benchmark monitoring
+                               # environment check
 ----
 
 The specifications and their support classes are listed per feature area in
@@ -271,11 +271,14 @@ This ensures reliable cleanup of native executables and build artifacts without 
 Tests use `@ParameterizedTest` with `@MethodSource` to run against multiple OIDC providers. Each spec declares required capabilities — providers are filtered by `TestProviders`.
 
 * **token/TokenValidationSpecIT**: Access/ID/refresh token validation (parameterized over all providers with matching capabilities)
+* **token/RefusedGenuineTokenSpecIT**: Genuine Keycloak tokens the application must refuse: a changed payload under the old signature, an issuer without configuration, and the client the application's own validation rule (`RefusedClientRule`) names
+* **token/ExpiredTokenSpecIT**: A short-lived token is accepted, then refused once its expiry and the clock skew have passed
 * **token/WellKnownRetryConfigSpecIT**: Configured retry settings reach well-known discovery (reads the retry probe, see xref:#_retry_probe[])
 * **bearer/BearerAuthSpecIT**: Bearer token producers and interceptors (Keycloak-only — requires ROLES, GROUPS, CUSTOM_SCOPES)
+* **bearer/BearerTokenMissingRightSpecIT**: A valid token of a user without the scope, role or group an endpoint asks for: `401` with the `insufficient_scope` challenge, `403` for a missing role or group
 * **security/DpopSpecIT**: DPoP RFC 9449 validation (parameterized over DPoP-capable providers)
 * **security/JweDecryptionSpecIT**: JWE RFC 7516 decryption (parameterized over JWE-capable providers)
-* `client/**`: Client-engine specs against a real Keycloak — discovery (`DiscoverySpecIT`), client authentication with the `client_credentials` grant (`ClientAuthSpecIT`), authorization-code + PKCE (`AuthCodePkceSpecIT`), mix-up defence (`MixUpSpecIT`), PAR (`PushedAuthorizationFlowSpecIT`), userinfo (`UserInfoSpecIT`), DPoP-bound tokens (`DpopBoundSpecIT`), a DPoP-constrained code exchange and refresh through a mapped back-channel origin (`DpopBackChannelOriginSpecIT`, see xref:#_back_channel_origin_spec[]), RP-initiated logout (`LogoutSpecIT`), the production logout step — refresh then access token revoked best effort through RFC 7009, the refresh token's revocation proven by Keycloak's refusal of a later refresh, the end-session redirect answered with a `302` carrying the reported state, and a logout that completes when the revocation endpoint fails (`LogoutStepSpecIT`), back-channel logout tokens that Keycloak signs and delivers, mapped to session selectors (`BackChannelLogoutSpecIT`, CLIENT-35, see xref:#_back_channel_logout_receiver[]), step-up (`StepUpSpecIT`), step-up initiated through a pushed authorization request (`PushedStepUpSpecIT`, CLIENT-34), the RFC 6750 `insufficient_scope` challenge parser consumed from outside the client module, with no Keycloak flow (`InsufficientScopeChallengeSpecIT`, CLIENT-17), the native executable's classification of an `invalid_grant` refusal and of a `cnf.jkt` mismatch (`ClientNativeImageSpecIT`, CLIENT-30), the full-flow E2E (`FullFlowE2EIT`), and the refresh specs (`Refresh*SpecIT`) — among them refresh with rotation through the production `RefreshFlow` (`RefreshProductionPathSpecIT`) and the refusal of an unknown and of a revoked refresh token (`RefreshErrorPathSpecIT`)
+* `client/**`: Client-engine specs against a real Keycloak — discovery (`DiscoverySpecIT`), client authentication with the `client_credentials` grant (`ClientAuthSpecIT`), authorization-code + PKCE (`AuthCodePkceSpecIT`), mix-up defence (`MixUpSpecIT`), PAR (`PushedAuthorizationFlowSpecIT`), userinfo (`UserInfoSpecIT`), DPoP-bound tokens (`DpopBoundSpecIT`), a DPoP-constrained code exchange and refresh through a mapped back-channel origin (`DpopBackChannelOriginSpecIT`, see xref:#_back_channel_origin_spec[]), RP-initiated logout (`LogoutSpecIT`), the production logout step — refresh then access token revoked best effort through RFC 7009, the refresh token's revocation proven by Keycloak's refusal of a later refresh, the end-session redirect answered with a `302` carrying the reported state, and a logout that completes when the revocation endpoint fails (`LogoutStepSpecIT`), back-channel logout tokens that Keycloak signs and delivers, mapped to session selectors (`BackChannelLogoutSpecIT`, CLIENT-35, see xref:#_back_channel_logout_receiver[]), step-up (`StepUpSpecIT`), step-up initiated through a pushed authorization request (`PushedStepUpSpecIT`, CLIENT-34), the RFC 6750 `insufficient_scope` challenge parser consumed from outside the client module, on fixed headers and on the challenge the running application answers with (`InsufficientScopeChallengeSpecIT`, CLIENT-17), the native executable's classification of an `invalid_grant` refusal and of a `cnf.jkt` mismatch (`ClientNativeImageSpecIT`, CLIENT-30), the full-flow E2E (`FullFlowE2EIT`), and the refresh specs (`Refresh*SpecIT`) — among them refresh with rotation through the production `RefreshFlow` (`RefreshProductionPathSpecIT`) and the refusal of an unknown and of a revoked refresh token (`RefreshErrorPathSpecIT`)
 * **health/HealthCheckIntegrationIT**: Health endpoint validation
 * **health/HealthCheckResponsivenessIT**: Health endpoint responsiveness testing
 * **api/ApiValidationSpecIT**: API input validation (provider-independent)
@@ -291,7 +294,7 @@ Tests use `@ParameterizedTest` with `@MethodSource` to run against multiple OIDC
 All integration-test classes run in one failsafe JVM (`forkCount=1`, `reuseForks=true`, set in this module's `pom.xml`). The classes are HTTP clients of one already running application; none boots Quarkus in the test JVM.
 
 * **Class order**: classes are ordered by `@Order` (`ClassOrderer$OrderAnnotation`, set in the failsafe configuration). `TokenValidationSpecIT` carries `@Order(Integer.MAX_VALUE)` and runs last, because it asserts a cumulative count on the application.
-* **Concurrency**: `src/test/resources/junit-platform.properties` enables parallel execution with a fixed parallelism of 2 and `same_thread` as the default for classes and methods. `RefreshProductionPathSpecIT` is the one class that opts in with `@Execution(CONCURRENT)`, so that its wait for a real access token to expire overlaps the other classes. It talks to Keycloak only and never to the application under test.
+* **Concurrency**: `src/test/resources/junit-platform.properties` enables parallel execution with a fixed parallelism of 3 and `same_thread` as the default for classes and methods. `RefreshProductionPathSpecIT` and `ExpiredTokenSpecIT` opt in with `@Execution(CONCURRENT)`, so that their waits for a real access token to expire overlap the other classes. The first talks to Keycloak only and never to the application under test; the second sends the application one accepted and one refused token, which the specs that read the counters allow for by comparing with a lower bound.
 
 [#_retry_probe]
 === Retry Probe
@@ -540,11 +543,22 @@ refusal exists to observe, so the spec does not assert one. The client's own ref
 
 === HTTPS Setup
 
-Self-signed certificates via `generate-certificates.sh`:
+The certificate, its key and the truststore are tracked in git and belong together:
 
-* Truststore: `localhost-truststore.p12` (password: `localhost-trust`)
-* Subject: `CN=localhost`
+* Certificate and key: `localhost.crt`, `localhost.key`, subject `CN=localhost`
 * SAN: `dns:localhost,dns:keycloak,dns:dex,ip:127.0.0.1,ip:0.0.0.0`
+* Truststore: `localhost-truststore.p12` (password: `localhost-trust`), which holds the certificate
+
+The private key is public, since it is tracked in git. The certificate and the truststore are test material for
+this stack: never trust them anywhere else.
+
+`src/main/docker/certificates/generate-certificates.sh` replaces all three in one step; nothing calls it during a
+build. The key is readable by all (mode 644), because the Keycloak and Dex containers mount the directory and run as
+another user. `scripts/verify-environment.sh` only checks: that the three files exist, that the certificate is valid,
+that the key is its key and readable, and that the truststore holds it. It rewrites nothing.
+
+Every port the stack publishes is bound to `127.0.0.1`, so Keycloak with its test administrator password, Dex,
+Zitadel, Prometheus and the application are reachable from this machine only.
 
 === Key Properties
 
@@ -570,15 +584,20 @@ quarkus.http.insecure-requests=redirect
 
 [source,bash]
 ----
-# Environment verification
+# Environment check (changes nothing)
 ./scripts/verify-environment.sh
 
 # Application container management
 ./scripts/start-integration-container.sh
 ./scripts/stop-integration-container.sh
 
-# Native build helper
+# Native build helper: builds when the executable is missing, was built by another build (as
+# the one of the jfr profile) or is older than a main source, resource, source directory or
+# pom.xml it is built from; --check only reports whether a build is needed.
+# Not seen: a file restored with its old time and build settings given on the command line;
+# run with "clean" after these.
 ./scripts/build-native-if-needed.sh
+./scripts/build-native-if-needed.sh --check
 
 # Testing
 ../../mvnw clean verify -Pintegration-tests
@@ -711,9 +730,10 @@ docker ps -a --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 
 [source,bash]
 ----
-# Certificate issues
-cd src/main/docker/certificates && ./generate-certificates.sh
-keytool -list -keystore localhost-truststore.p12 -storetype PKCS12
+# Certificate issues: the check names what is wrong and changes nothing
+./scripts/verify-environment.sh
+# Only when the check asks for it: replaces certificate, key and truststore (commit the result)
+./src/main/docker/certificates/generate-certificates.sh
 
 # Build issues
 ../../mvnw clean && ./scripts/verify-environment.sh

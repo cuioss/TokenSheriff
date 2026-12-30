@@ -12,6 +12,9 @@ import { getKeycloakTokenInsecure } from "../utils/keycloak-token-service.js";
 
 test.describe.configure({ mode: "serial" });
 
+/** The issuer of the realm `benchmark`, as the application is configured to expect it. */
+const KEYCLOAK_ISSUER = "https://localhost:1443/realms/benchmark";
+
 test.describe("03 - Token Debugger Card", () => {
     test.beforeEach(async ({ page, _tokenDebuggerState }, testInfo) => {
         await takeStartScreenshot(page, testInfo);
@@ -66,11 +69,12 @@ test.describe("03 - Token Debugger Card", () => {
         const result = page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_RESULT);
         await expect(result).toBeVisible({ timeout: CONSTANTS.TIMEOUTS.SHORT });
 
-        const resultTitle = page.locator(
-            CONSTANTS.SELECTORS.JWT_DEBUGGER_RESULT_TITLE,
+        await expect(
+            page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_RESULT_TITLE),
+        ).toHaveText("Token is Invalid");
+        await expect(result.locator(".error-message")).toHaveText(
+            "Please enter a JWT token",
         );
-        const titleText = await resultTitle.textContent();
-        expect(titleText.toLowerCase()).toContain("invalid");
     });
 
     test("should load sample token via button", async ({ page }) => {
@@ -107,9 +111,10 @@ test.describe("03 - Token Debugger Card", () => {
             CONSTANTS.SELECTORS.JWT_DEBUGGER_VALIDATE_BUTTON,
         );
         await validateButton.click();
-        // Wait for validation result to appear before clearing
-        await page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_RESULT).waitFor({
-            state: "visible",
+        // The sample is signed with a key no issuer knows, so the service refuses it
+        await expect(
+            page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_RESULT_TITLE),
+        ).toHaveText("Token is Invalid", {
             timeout: CONSTANTS.TIMEOUTS.JSON_RPC,
         });
 
@@ -131,35 +136,62 @@ test.describe("03 - Token Debugger Card", () => {
         await expect(result).not.toBeVisible();
     });
 
-    test("should validate a real Keycloak token", async ({ page }) => {
-        let token;
-        try {
-            token = await getKeycloakTokenInsecure({ realm: "benchmark" });
-        } catch (error) {
-            console.warn(
-                "Skipping real token test - Keycloak not available:",
-                error.message,
-            );
-            test.skip();
-            return;
-        }
+    test("should accept a real Keycloak token and show its claims", async ({
+        page,
+    }) => {
+        // A failed token fetch fails the test: without the token nothing is checked
+        const token = await getKeycloakTokenInsecure({ realm: "benchmark" });
 
-        // Paste the real token
-        const textarea = page.locator(
-            CONSTANTS.SELECTORS.JWT_DEBUGGER_TOKEN_INPUT,
-        );
-        await textarea.fill(token);
+        await page
+            .locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_TOKEN_INPUT)
+            .fill(token);
+        await page
+            .locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_VALIDATE_BUTTON)
+            .click();
 
-        // Click validate
-        const validateButton = page.locator(
-            CONSTANTS.SELECTORS.JWT_DEBUGGER_VALIDATE_BUTTON,
-        );
-        await validateButton.click();
-
-        // Wait for validation result to appear
         const result = page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_RESULT);
-        await expect(result).toBeVisible({
+        await expect(
+            page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_RESULT_TITLE),
+        ).toHaveText("Token is Valid", {
             timeout: CONSTANTS.TIMEOUTS.JSON_RPC,
         });
+        await expect(result.locator(".info-value")).toHaveText("ACCESS_TOKEN");
+        await expect(
+            page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_CLAIMS),
+        ).toContainText(KEYCLOAK_ISSUER);
+        await expect(result.locator(".error-message")).toHaveCount(0);
+    });
+
+    test("should refuse a real Keycloak token with a changed signature", async ({
+        page,
+    }) => {
+        const token = await getKeycloakTokenInsecure({ realm: "benchmark" });
+        const signatureStart = token.lastIndexOf(".") + 1;
+        const changed =
+            token.slice(0, signatureStart) +
+            [...token.slice(signatureStart)].reverse().join("");
+
+        await page
+            .locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_TOKEN_INPUT)
+            .fill(changed);
+        await page
+            .locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_VALIDATE_BUTTON)
+            .click();
+
+        await expect(
+            page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_RESULT_TITLE),
+        ).toHaveText("Token is Invalid", {
+            timeout: CONSTANTS.TIMEOUTS.JSON_RPC,
+        });
+        await expect(
+            page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_CLAIMS),
+        ).toHaveCount(0);
+        // The refusal comes from the validator: a call that failed on its way shows
+        // "Failed to validate token" and no details
+        const result = page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_RESULT);
+        await expect(result).toContainText("Access token validation failed");
+        await expect(result.locator(".error-message")).not.toContainText(
+            "Failed to validate token",
+        );
     });
 });

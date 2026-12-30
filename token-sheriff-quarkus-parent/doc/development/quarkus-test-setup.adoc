@@ -71,7 +71,7 @@ Defined in `src/test/resources/logging.properties` in both runtime and deploymen
 |`quarkus-boot-test` |`<groups>quarkus-boot</groups>` |Test classes that boot a Quarkus application
 |===
 
-A test class boots Quarkus when it is annotated `@QuarkusTest` or declares a `QuarkusExtensionTest` field. Such a class must carry `@Tag("quarkus-boot")` on the top-level class, and no other class may carry it. A plain class therefore never shares a JVM with a Quarkus application.
+A test class boots Quarkus when it is annotated `@QuarkusTest` or declares a `QuarkusExtensionTest` or `QuarkusDevModeTest` field. Such a class must carry `@Tag("quarkus-boot")` on the top-level class, and no other class may carry it. A plain class therefore never shares a JVM with a Quarkus application.
 
 [source,java]
 ----

@@ -1,69 +1,86 @@
 #!/bin/bash
-# Script to generate PEM certificates for JWT Quarkus integration testing
-# Generates passwordless localhost certificates for secure container usage
+# Generates the TLS material of the integration-test stack in one step: the self-signed certificate
+# (localhost.crt), its private key (localhost.key) and the Java truststore that trusts the
+# certificate (localhost-truststore.p12).
+#
+# The three files belong together and are tracked in git. This script replaces all of them, so
+# commit the result or restore it with "git checkout -- ." in this directory. Nothing calls it
+# during a build; scripts/verify-environment.sh only checks the files.
 
-set -e
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CERT_DIR="${SCRIPT_DIR}"
+CERT_FILE="${CERT_DIR}/localhost.crt"
+KEY_FILE="${CERT_DIR}/localhost.key"
+TRUSTSTORE_FILE="${CERT_DIR}/localhost-truststore.p12"
+# Fixed: the application, the test JVM and the Dockerfiles open the truststore with this password
+TRUSTSTORE_PASSWORD="localhost-trust"
 CERT_DNAME="CN=localhost, OU=Integration Testing, O=Token-Sheriff, L=Berlin, ST=Berlin, C=DE"
 CERT_VALIDITY=730
-TEMP_KEYSTORE="${CERT_DIR}/temp-keystore.p12"
+# The names the containers are reached by over TLS. Zitadel is served over plain HTTP and needs none.
+CERT_SAN="dns:localhost,dns:keycloak,dns:dex,ip:127.0.0.1,ip:0.0.0.0"
+
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "${WORK_DIR}"; rm -f "${CERT_DIR}"/*.new' EXIT
+TEMP_KEYSTORE="${WORK_DIR}/keystore.p12"
 TEMP_PASSWORD="temp-$(date +%s)"
 
-echo "Generating PEM certificates for JWT integration testing..."
-echo "Certificate directory: ${CERT_DIR}"
+echo "Generating certificate, key and truststore in ${CERT_DIR}"
 
-# Clean up existing certificates
-rm -f "${CERT_DIR}/keystore.p12" "${CERT_DIR}/truststore.p12" "${CERT_DIR}/localhost.cer" "${CERT_DIR}/localhost.crt" "${CERT_DIR}/localhost.key"
-
-# Generate temporary keystore with private key and self-signed certificate
-echo "Generating temporary keystore..."
+# Everything is created in a scratch directory first, so a failed step leaves the tracked files as
+# they were instead of a certificate without its key or a truststore of the certificate before.
 keytool -genkeypair \
   -alias localhost \
   -keyalg RSA \
   -keysize 2048 \
-  -validity ${CERT_VALIDITY} \
+  -validity "${CERT_VALIDITY}" \
   -dname "${CERT_DNAME}" \
-  -ext san=dns:localhost,dns:keycloak,dns:dex,dns:zitadel,ip:127.0.0.1,ip:0.0.0.0 \
+  -ext "san=${CERT_SAN}" \
   -keystore "${TEMP_KEYSTORE}" \
   -storetype PKCS12 \
   -storepass "${TEMP_PASSWORD}" \
-  -keypass "${TEMP_PASSWORD}" 2>&1
+  -keypass "${TEMP_PASSWORD}"
 
-# Export certificate in PEM format
-echo "Exporting certificate in PEM format..."
 keytool -exportcert \
   -alias localhost \
-  -file "${CERT_DIR}/localhost.crt" \
+  -file "${WORK_DIR}/localhost.crt" \
   -keystore "${TEMP_KEYSTORE}" \
   -storetype PKCS12 \
   -storepass "${TEMP_PASSWORD}" \
-  -rfc 2>&1
+  -rfc
 
-# Export private key in PEM format using openssl
-echo "Exporting private key in PEM format..."
 openssl pkcs12 -in "${TEMP_KEYSTORE}" \
   -passin pass:"${TEMP_PASSWORD}" \
   -nodes \
   -nocerts \
-  -out "${CERT_DIR}/localhost.key" 2>&1
+  -out "${WORK_DIR}/localhost.key"
 
-# Set secure file permissions
-echo "Setting secure file permissions..."
-chmod 644 "${CERT_DIR}/localhost.crt"  # Certificate is public
-chmod 600 "${CERT_DIR}/localhost.key"  # Private key is restricted
+keytool -importcert \
+  -alias localhost-ca \
+  -file "${WORK_DIR}/localhost.crt" \
+  -keystore "${WORK_DIR}/localhost-truststore.p12" \
+  -storetype PKCS12 \
+  -storepass "${TRUSTSTORE_PASSWORD}" \
+  -noprompt \
+  -trustcacerts
 
-# Clean up temporary keystore
-rm -f "${TEMP_KEYSTORE}"
+# The key is test material that is tracked in git, and the containers that mount this directory
+# (Keycloak, Dex) run as another user than the one who owns the files: it must be readable by all.
+chmod 644 "${WORK_DIR}/localhost.crt" "${WORK_DIR}/localhost.key" "${WORK_DIR}/localhost-truststore.p12"
 
-echo "PEM certificate generation complete!"
-echo "Generated files:"
-echo "  - localhost.crt: Certificate in PEM format (public, readable)"
-echo "  - localhost.key: Private key in PEM format (restricted access)"
-echo ""
-echo "Certificate valid for ${CERT_VALIDITY} days (2 years)"
+# Copy all three beside their targets first: what can fail (no space, no permission) fails here,
+# before a tracked file is replaced. The three renames that follow stay within one directory.
+for target in "${CERT_FILE}" "${KEY_FILE}" "${TRUSTSTORE_FILE}"; do
+    cp -p "${WORK_DIR}/$(basename "${target}")" "${target}.new"
+done
+for target in "${CERT_FILE}" "${KEY_FILE}" "${TRUSTSTORE_FILE}"; do
+    mv -f "${target}.new" "${target}"
+done
+
+echo "Generated:"
+echo "  - localhost.crt: certificate, valid for ${CERT_VALIDITY} days"
+echo "  - localhost.key: its private key, readable by the container users"
+echo "  - localhost-truststore.p12: truststore holding the certificate"
 echo "Subject: ${CERT_DNAME}"
-echo "SAN: dns:localhost,dns:keycloak,dns:dex,dns:zitadel,ip:127.0.0.1,ip:0.0.0.0"
-echo ""
-echo "Security: No passwords required - file permissions provide security"
+echo "SAN: ${CERT_SAN}"

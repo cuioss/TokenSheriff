@@ -16,9 +16,7 @@
 package de.cuioss.sheriff.token.integration.token;
 
 import de.cuioss.sheriff.token.integration.BaseIntegrationTest;
-import de.cuioss.sheriff.token.integration.TestProviders;
 import de.cuioss.sheriff.token.integration.TestRealm;
-import de.cuioss.tools.logging.CuiLogger;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -26,14 +24,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.Map;
 
 import static de.cuioss.sheriff.token.integration.TestConstants.*;
 import static io.restassured.RestAssured.given;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.equalTo;
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * Token validation spec — parameterized over all available OIDC providers.
@@ -44,9 +42,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * refresh tokens and the basic interceptor. The missing-token and invalid-token
  * rejections of the validation endpoint are covered by {@code ApiValidationSpecIT}.
  * <p>
- * {@link #verifySecurityEventCounterMetrics()} asserts a cumulative lower bound on the counters of
- * the one running application. The class is therefore the last one of the run and never runs
- * concurrently, and that method is the last one of the class: the class order comes from
+ * {@link #verifySecurityEventCounterMetrics()} compares the counters of the one running application
+ * before and after a known number of requests. The class is the last one of the run and does not
+ * opt into concurrent execution, and that method is the last one of the class: the class order comes from
  * {@link Order} (the failsafe configuration of the module selects the annotation-based class
  * orderer), the method order from {@link TestMethodOrder}.
  */
@@ -56,7 +54,16 @@ import static org.junit.jupiter.api.Assertions.*;
 @Execution(ExecutionMode.SAME_THREAD)
 class TokenValidationSpecIT extends BaseIntegrationTest {
 
-    private static final CuiLogger LOGGER = new CuiLogger(TokenValidationSpecIT.class);
+    private static final String ACCESS_TOKEN_CREATED = "ACCESS_TOKEN_CREATED";
+    private static final String ACCESS_TOKEN_CACHE_HIT = "ACCESS_TOKEN_CACHE_HIT";
+    private static final int FRESH_TOKEN_REQUESTS = 10;
+    /** Every repeat but one: see the comment at the requests. */
+    private static final int MINIMUM_CACHE_HITS = FRESH_TOKEN_REQUESTS - 2;
+    private static final int REFUSED_REQUESTS = 2;
+    /** The event of a token without the three parts of a JWT. */
+    private static final String NO_JWT_EVENT = "INVALID_JWT_FORMAT";
+    /** {@code sheriff.token.metrics.collection.interval} of the application under test. */
+    private static final Duration METRICS_COPY_INTERVAL = Duration.ofSeconds(2);
 
     static final String JWT_VALIDATE_ID_TOKEN_PATH = "/jwt/validate/id-token";
     static final String JWT_VALIDATE_REFRESH_TOKEN_PATH = "/jwt/validate/refresh-token";
@@ -122,27 +129,29 @@ class TokenValidationSpecIT extends BaseIntegrationTest {
                 .body("message", equalTo("Refresh token is valid"));
     }
 
-    @TestFactory
+    /**
+     * Runs once per provider that offers {@code offline_access}. No provider of the default profile
+     * does, so the method then reports no invocation; {@code allowZeroInvocations} keeps that from
+     * being a failure.
+     */
+    @ParameterizedTest(name = "[{0}]", allowZeroInvocations = true)
+    @MethodSource("de.cuioss.sheriff.token.integration.TestProviders#offlineAccessProviders")
     @Order(4)
     @DisplayName("Validate refresh token with offline_access scope")
-    void validateRefreshTokenWithOfflineAccess() {
-        TestProviders.offlineAccessProviders()
-                .map(realm -> DynamicTest.dynamicTest("[" + realm + "]", () -> {
-                    var tokenResponse = realm.obtainValidTokenWithScopes(
-                            "openid profile email offline_access");
-                    assertNotNull(tokenResponse.refreshToken(),
-                            realm + " should issue refresh token with offline_access scope");
+    void validateRefreshTokenWithOfflineAccess(TestRealm realm) {
+        var tokenResponse = realm.obtainValidTokenWithScopes("openid profile email offline_access");
+        assertNotNull(tokenResponse.refreshToken(),
+                realm + " should issue refresh token with offline_access scope");
 
-                    given()
-                            .contentType(CONTENT_TYPE_JSON)
-                            .body(Map.of(TOKEN_FIELD_NAME, tokenResponse.refreshToken()))
-                            .when()
-                            .post(JWT_VALIDATE_REFRESH_TOKEN_PATH)
-                            .then()
-                            .statusCode(200)
-                            .body("valid", equalTo(true))
-                            .body("message", equalTo("Refresh token is valid"));
-                }));
+        given()
+                .contentType(CONTENT_TYPE_JSON)
+                .body(Map.of(TOKEN_FIELD_NAME, tokenResponse.refreshToken()))
+                .when()
+                .post(JWT_VALIDATE_REFRESH_TOKEN_PATH)
+                .then()
+                .statusCode(200)
+                .body("valid", equalTo(true))
+                .body("message", equalTo("Refresh token is valid"));
     }
 
     @ParameterizedTest(name = "[{0}]")
@@ -184,91 +193,54 @@ class TokenValidationSpecIT extends BaseIntegrationTest {
 
     @Test
     @Order(99)
-    @DisplayName("Verify SecurityEventCounter metrics have sensible bounds after all tests")
+    @DisplayName("The counters grow by the tokens created, the cache hits and the refusals of known requests")
     void verifySecurityEventCounterMetrics() {
-        LOGGER.debug("Verifying SecurityEventCounter metrics bounds after all integration tests");
+        // The requests of the tests before this one reach the metrics with the next copy, up to two
+        // seconds later. They must be in the first reading, or they would count as requests of this test.
+        await("the counts of the earlier tests to reach the metrics")
+                .pollDelay(METRICS_COPY_INTERVAL.plusSeconds(1))
+                .atMost(METRICS_COPY_INTERVAL.plusSeconds(5))
+                .until(() -> true);
+        ValidationMetrics before = ValidationMetrics.read();
+        assertFalse(before.successes().isEmpty(),
+                "the success counter %s must be exported".formatted(ValidationMetrics.SUCCESS_SERIES));
+        assertFalse(before.errors().isEmpty(),
+                "the error counter %s must be exported".formatted(ValidationMetrics.ERRORS_SERIES));
 
-        await()
-                .atMost(Duration.ofSeconds(5))
-                .pollInterval(Duration.ofSeconds(1))
-                .until(() -> {
-                    String response = given()
-                            .when()
-                            .get("/q/metrics")
-                            .then()
-                            .statusCode(200)
-                            .extract()
-                            .body()
-                            .asString();
-                    return response.contains("sheriff_token_validation");
-                });
-
-        String metricsResponse = given()
-                .when()
-                .get("/q/metrics")
-                .then()
-                .statusCode(200)
-                .extract()
-                .body()
-                .asString();
-
-        assertTrue(metricsResponse.contains("sheriff_token_validation_errors_total"),
-                "Should contain error metrics");
-
-        boolean hasSuccessMetrics = metricsResponse.contains("sheriff_token_validation_success_total");
-
-        Map<String, Double> parsedMetrics = parseMetricsResponse(metricsResponse);
-
-        if (hasSuccessMetrics) {
-            double accessTokensCreated = getMetricValue(parsedMetrics,
-                    "sheriff_token_validation_success_total", "ACCESS_TOKEN_CREATED");
-            assertTrue(accessTokensCreated >= 10,
-                    "Should have created at least 10 access tokens, got: " + accessTokensCreated);
-            assertTrue(accessTokensCreated <= 10000,
-                    "Access token creation count seems unreasonably high: " + accessTokensCreated);
-
-            double accessTokenCacheHits = getMetricValue(parsedMetrics,
-                    "sheriff_token_validation_success_total", "ACCESS_TOKEN_CACHE_HIT");
-            assertTrue(accessTokenCacheHits >= 0,
-                    "Cache hits should be non-negative: " + accessTokenCacheHits);
-
-            double totalSuccess = accessTokensCreated + accessTokenCacheHits
-                    + getMetricValue(parsedMetrics, "sheriff_token_validation_success_total", "ID_TOKEN_CREATED")
-                    + getMetricValue(parsedMetrics, "sheriff_token_validation_success_total", "REFRESH_TOKEN_CREATED");
-            assertTrue(totalSuccess >= 10,
-                    "Total successful operations should be at least 10: " + totalSuccess);
-        } else {
-            assertFalse(parsedMetrics.isEmpty(), "Should have some metrics available");
+        // A token no test has sent before: the first request creates it, the later ones hit the cache.
+        // The cache of the application holds 20 tokens. A store that overflows it drops two entries in
+        // the iteration order of the map, the entry just stored possibly among them. The second request
+        // then stores the token again, into a cache that is no longer full, so at most one repeat misses.
+        String freshToken = TestRealm.createIntegrationRealm().obtainValidToken().accessToken();
+        for (int i = 0; i < FRESH_TOKEN_REQUESTS; i++) {
+            given()
+                    .contentType(CONTENT_TYPE_JSON)
+                    .header(AUTHORIZATION, BEARER_PREFIX + freshToken)
+                    .when()
+                    .post(JWT_VALIDATE_PATH)
+                    .then()
+                    .statusCode(200)
+                    .body("valid", equalTo(true));
         }
-    }
-
-    private Map<String, Double> parseMetricsResponse(String metricsResponse) {
-        Map<String, Double> metrics = new HashMap<>();
-        for (String line : metricsResponse.split("\n")) {
-            line = line.trim();
-            if (line.startsWith("#") || line.isEmpty()) {
-                continue;
-            }
-            int spaceIndex = line.lastIndexOf(' ');
-            if (spaceIndex > 0) {
-                try {
-                    metrics.put(line.substring(0, spaceIndex),
-                            Double.parseDouble(line.substring(spaceIndex + 1)));
-                } catch (NumberFormatException e) {
-                    // Ignore invalid metrics
-                }
-            }
+        for (int i = 0; i < REFUSED_REQUESTS; i++) {
+            given()
+                    .contentType(CONTENT_TYPE_JSON)
+                    .header(AUTHORIZATION, BEARER_PREFIX + "not-a-token-" + i)
+                    .when()
+                    .post(JWT_VALIDATE_PATH)
+                    .then()
+                    .statusCode(401);
         }
-        return metrics;
-    }
 
-    private double getMetricValue(Map<String, Double> metrics, String metricPrefix, String eventType) {
-        for (var entry : metrics.entrySet()) {
-            if (entry.getKey().startsWith(metricPrefix)
-                    && entry.getKey().contains("event_type=\"" + eventType + "\"")) {
-                return entry.getValue();
-            }
-        }
-        return 0.0;
+        // A class that runs concurrently may count beside this one, so each difference is a lower
+        // bound. The refusals are counted under the event of a token that is no JWT, which no
+        // concurrent class sends.
+        await("the counters to show a created token, %d cache hits and %d refusals"
+                .formatted(MINIMUM_CACHE_HITS, REFUSED_REQUESTS))
+                .atMost(Duration.ofSeconds(20))
+                .pollInterval(Duration.ofMillis(500))
+                .until(ValidationMetrics::read, reading -> reading.errorsSince(before, NO_JWT_EVENT) >= REFUSED_REQUESTS
+                        && reading.successesSince(before, ACCESS_TOKEN_CREATED) >= 1
+                        && reading.successesSince(before, ACCESS_TOKEN_CACHE_HIT) >= MINIMUM_CACHE_HITS);
     }
 }

@@ -1,0 +1,24 @@
+{
+  "getValidationStatus": ["enabled", "status", "statusMessage", "validatorPresent"],
+  "getJwksStatus": ["issuers", "status"],
+  "getJwksStatus.issuer": ["issuerUri", "jwksUri", "loaderStatus", "name"],
+  "getConfiguration": ["enabled", "httpJwksLoader", "issuers", "parser"],
+  "getConfiguration.parser": ["clockSkewSeconds", "maxPayloadSize", "maxStringLength", "maxTokenSize"],
+  "getConfiguration.parserUnavailable": ["status"],
+  "getConfiguration.httpJwksLoader": ["sizeLimit"],
+  "getConfiguration.issuer": [
+    "accessTokenAudience",
+    "accessTokenRequiredClaims",
+    "audience",
+    "audienceValidationDisabled",
+    "claimSubOptional",
+    "clockSkewSeconds",
+    "dpopEnabled",
+    "expectedTokenType",
+    "idTokenAudience",
+    "issuerUri",
+    "jwksUri",
+    "sharedTokenAudienceAllowed"
+  ],
+  "getHealthInfo": ["configurationValid", "healthStatus", "issues", "message"]
+}

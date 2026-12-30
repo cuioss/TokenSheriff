@@ -44,7 +44,9 @@ updates:
       default-days: 3
 
   # Keycloak, pinned by tag and digest in both compose files. Only Keycloak is tracked: the other
-  # compose images (Prometheus, Dex, Postgres, Zitadel) stay manually pinned. Both compose files
+  # compose images (Prometheus, Dex, Postgres, Zitadel) are pinned by tag and digest too, and the
+  # tag and the digest of each are updated by hand, together (`docker buildx imagetools inspect <image>:<tag>` prints the
+  # digest of a tag). Both compose files
   # mount the same realm imports, so one group keeps them on the same version in a single PR. The
   # bump PR runs the integration and e2e suites, which is what verifies the new release.
   - package-ecosystem: docker-compose

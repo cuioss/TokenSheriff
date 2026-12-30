@@ -5,12 +5,29 @@
  * without requiring the full Lit library to be loaded.
  */
 
+/**
+ * Renders one interpolated value as Lit does: nothing for `null` and `undefined`, every entry of an
+ * array one after the other, and the text of any other value, `0` and `false` included.
+ *
+ * @param {unknown} value the interpolated value
+ * @returns {string} its text
+ */
+const renderValue = value => {
+  if (value === null || value === undefined) {
+    return '';
+  }
+  if (Array.isArray(value)) {
+    return value.map(entry => renderValue(entry)).join('');
+  }
+  return String(value);
+};
+
 // Helper function for template literal processing
 const processTemplateLiteral = (strings, values) => {
-  return strings.reduce((result, string, i) => {
-    const value = values[i] ? values[i] : '';
-    return result + string + value;
-  }, '');
+  return strings.reduce(
+    (result, string, i) => result + string + (i < values.length ? renderValue(values[i]) : ''),
+    ''
+  );
 };
 
 // Mock html template literal function

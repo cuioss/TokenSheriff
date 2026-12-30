@@ -7,7 +7,7 @@
 
 == Overview
 
-The token-sheriff-validation-quarkus extension automatically exposes metrics when the Quarkus Micrometer extension is present. The `JwtMetricsCollector` registers Micrometer counters, using scheduled polling to update from `SecurityEventCounter`. The polling interval defaults to 10 seconds and is configurable via `sheriff.token.metrics.collection.interval` (e.g., `2s` for integration testing).
+The token-sheriff-validation-quarkus extension automatically exposes metrics when the Quarkus Micrometer extension is present. The `JwtMetricsCollector` registers two Micrometer counters, using scheduled polling to update from `SecurityEventCounter`, and `BearerTokenProducer` times the bearer token validation of a request. The polling interval defaults to 10 seconds and is configurable via `sheriff.token.metrics.collection.interval` (e.g., `2s` for integration testing).
 
 == Available Metrics
 
@@ -17,7 +17,21 @@ The token-sheriff-validation-quarkus extension automatically exposes metrics whe
 
 |`sheriff.token.validation.errors` |Counter |JWT validation errors by type |event_type, result, category
 |`sheriff.token.validation.success` |Counter |Successful JWT operations by type |event_type, result
+|`sheriff.token.bearer.token.validation` |Timer |Duration of the bearer token validation of a request |class, method, exception
 |===
+
+The Prometheus registry exports them under these names:
+
+[cols="2,3"]
+|===
+|Metric Name |Exported series
+
+|`sheriff.token.validation.errors` |`sheriff_token_validation_errors_total`
+|`sheriff.token.validation.success` |`sheriff_token_validation_success_operations_total`
+|`sheriff.token.bearer.token.validation` |`sheriff_token_bearer_token_validation_seconds_count`, `sheriff_token_bearer_token_validation_seconds_sum`, `sheriff_token_bearer_token_validation_seconds_max`
+|===
+
+The timer is no histogram: it exports no `_bucket` series, so a percentile cannot be queried from it. No metric of the extension carries a label for a single validation step.
 
 === Error Metric Tags
 
@@ -73,11 +87,14 @@ sum(rate(sheriff_token_validation_errors_total[5m])) by (category)
 # Signature verification failures
 sum(sheriff_token_validation_errors_total{event_type="SIGNATURE_VALIDATION_FAILED"})
 
-# Successful token creations
-sum(sheriff_token_validation_success_total)
+# Successful operations
+sum(sheriff_token_validation_success_operations_total)
 
 # Success rate by type
-sum(rate(sheriff_token_validation_success_total[5m])) by (event_type)
+sum(rate(sheriff_token_validation_success_operations_total[5m])) by (event_type)
+
+# Average duration of the bearer token validation
+sum(rate(sheriff_token_bearer_token_validation_seconds_sum[5m])) / sum(rate(sheriff_token_bearer_token_validation_seconds_count[5m]))
 ----
 
 === Alerting Examples
@@ -85,7 +102,7 @@ sum(rate(sheriff_token_validation_success_total[5m])) by (event_type)
 [source,yaml]
 ----
 - alert: JwtSignatureVerificationFailures
-  expr: rate(sheriff_token_validation_errors_total{event_type="SIGNATURE_VALIDATION_FAILED"}[5m]) > 0.1
+  expr: sum(rate(sheriff_token_validation_errors_total{event_type="SIGNATURE_VALIDATION_FAILED"}[5m])) > 0.1
   for: 5m
   labels:
     severity: critical
@@ -93,7 +110,7 @@ sum(rate(sheriff_token_validation_success_total[5m])) by (event_type)
     summary: "JWT signature verification failures detected"
 
 - alert: JwtHighErrorRate
-  expr: rate(sheriff_token_validation_errors_total[5m]) / (rate(sheriff_token_validation_errors_total[5m]) + rate(sheriff_token_validation_success_total[5m])) > 0.5
+  expr: sum(rate(sheriff_token_validation_errors_total[5m])) / (sum(rate(sheriff_token_validation_errors_total[5m])) + sum(rate(sheriff_token_validation_success_operations_total[5m]))) > 0.5
   for: 5m
   labels:
     severity: warning
@@ -101,6 +118,8 @@ sum(rate(sheriff_token_validation_success_total[5m])) by (event_type)
     summary: "JWT validation error rate above 50%"
 ----
 
+Both counters carry one series per event type, and the two counters have different labels. An expression that divides or adds them therefore sums each side first: without `sum()` no series of one side matches a series of the other, and the alert never fires.
+
 == Grafana Dashboard
 
-A pre-configured dashboard is available at link:../jwt-metrics-grafana-dashboard.json[jwt-metrics-grafana-dashboard.json] covering error rates, event distribution, and security event monitoring.
+A pre-configured dashboard is available at link:../jwt-metrics-grafana-dashboard.json[jwt-metrics-grafana-dashboard.json] covering error rates, event distribution, security event monitoring and the duration of the bearer token validation. Every series it queries is one of the three exported metrics above.

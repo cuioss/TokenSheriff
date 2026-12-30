@@ -243,6 +243,51 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "rule-refused-client",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "rule-refused-secret",
+      "redirectUris": [],
+      "webOrigins": [],
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "serviceAccountsEnabled": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "defaultClientScopes": ["openid", "profile", "email", "roles", "web-origins", "read"],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "no-rights-client",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "no-rights-secret",
+      "redirectUris": [],
+      "webOrigins": [],
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "serviceAccountsEnabled": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "defaultClientScopes": ["openid", "profile", "email"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "https://api.integration.example",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -277,6 +322,22 @@
       ],
       "realmRoles": ["user"],
       "groups": ["/bff-readers"]
+    },
+    {
+      "username": "no-rights-user",
+      "enabled": true,
+      "firstName": "NoRights",
+      "lastName": "User",
+      "email": "no-rights@example.com",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "no-rights-password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [],
+      "groups": []
     }
   ],
   "groups": [

@@ -20,7 +20,7 @@ export class QwcJwtDebugger extends LitElement {
     .input-label {
       display: block;
       margin-bottom: 0.5rem;
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-header-text-color);
       font-weight: 500;
     }
 
@@ -31,10 +31,16 @@ export class QwcJwtDebugger extends LitElement {
       border: 1px solid var(--lumo-contrast-20pct);
       border-radius: 6px;
       background-color: var(--lumo-base-color);
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-body-text-color);
       font-family: Monaco, Menlo, 'Ubuntu Mono', monospace;
       font-size: 0.875rem;
       resize: vertical;
+    }
+
+    .token-input::placeholder {
+      color: var(--lumo-body-text-color);
+      opacity: 0.8;
+      font-style: italic;
     }
 
     .token-input:focus {
@@ -59,12 +65,12 @@ export class QwcJwtDebugger extends LitElement {
     }
 
     .validate-button {
-      background-color: var(--lumo-primary-color);
-      color: var(--lumo-primary-contrast-color);
+      background-color: var(--lumo-contrast);
+      color: var(--lumo-base-color);
     }
 
     .validate-button:hover {
-      background-color: var(--lumo-primary-color-50pct);
+      opacity: 0.85;
     }
 
     .validate-button:disabled {
@@ -76,7 +82,7 @@ export class QwcJwtDebugger extends LitElement {
     .clear-button {
       border: 1px solid var(--lumo-contrast-20pct);
       background-color: var(--lumo-contrast-10pct);
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-body-text-color);
     }
 
     .clear-button:hover {
@@ -84,12 +90,13 @@ export class QwcJwtDebugger extends LitElement {
     }
 
     .sample-button {
-      background-color: var(--lumo-success-color);
-      color: var(--lumo-success-contrast-color);
+      border: 1px solid var(--lumo-contrast-20pct);
+      background-color: var(--lumo-contrast-10pct);
+      color: var(--lumo-body-text-color);
     }
 
     .sample-button:hover {
-      background-color: var(--lumo-success-color-50pct);
+      background-color: var(--lumo-contrast-20pct);
     }
 
     .results-section {
@@ -166,7 +173,7 @@ export class QwcJwtDebugger extends LitElement {
 
     .claims-json {
       margin: 0;
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-body-text-color);
       font-family: Monaco, Menlo, 'Ubuntu Mono', monospace;
       font-size: 0.875rem;
       white-space: pre-wrap;
@@ -194,12 +201,12 @@ export class QwcJwtDebugger extends LitElement {
 
     .info-label {
       margin-bottom: 0.25rem;
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       font-size: 0.875rem;
     }
 
     .info-value {
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-body-text-color);
       font-weight: 600;
     }
 
@@ -207,7 +214,7 @@ export class QwcJwtDebugger extends LitElement {
       display: flex;
       align-items: center;
       gap: 0.5rem;
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
     }
 
     .spinner {
@@ -348,7 +355,7 @@ export class QwcJwtDebugger extends LitElement {
     }
     const detailsContent = this._validationResult.details
       ? html`
-          <div style="margin-top: 1rem; color: var(--lumo-secondary-text-color); font-size: 0.875rem;">
+          <div style="margin-top: 1rem; color: var(--lumo-body-text-color); font-size: 0.875rem;">
             ${this._validationResult.details}
           </div>
         `
@@ -398,8 +405,9 @@ export class QwcJwtDebugger extends LitElement {
       <div class="debugger-container" data-testid="jwt-debugger-container">
         <div class="input-section">
           <div class="input-group">
-            <label class="input-label">JWT Token</label>
+            <label class="input-label" for="jwt-token-input">JWT Token</label>
             <textarea
+              id="jwt-token-input"
               class="token-input"
               data-testid="jwt-debugger-token-input"
               placeholder="Paste your JWT token here..."

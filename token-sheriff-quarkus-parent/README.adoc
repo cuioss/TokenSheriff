@@ -321,12 +321,15 @@ This allows you to monitor and alert on security-related incidents.
 The following metrics are available:
 
 * `sheriff.token.validation.errors` - Counter for validation errors by type
+* `sheriff.token.validation.success` - Counter for successful operations by type
+* `sheriff.token.bearer.token.validation` - Timer for the bearer token validation of a request
 
-Each metric includes relevant tags for filtering:
+The two counters include tags for filtering:
 
 * `event_type` - The type of security event
-* `result` - The validation result (failure)
-* `category` - The category of event (structure, signature, semantic)
+* `result` - `failure` on the error counter, `success` on the success counter
+* `category` - On the error counter only: the category of the event. The metrics guide linked below lists the
+  categories with their events.
 
 For more details, see the xref:doc/integration/metrics-integration.adoc[Metrics Integration Documentation].
 

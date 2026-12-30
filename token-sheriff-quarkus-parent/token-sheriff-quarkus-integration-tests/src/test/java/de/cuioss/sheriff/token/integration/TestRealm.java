@@ -256,6 +256,59 @@ public class TestRealm {
     }
 
     /**
+     * A valid token without any right: the user {@code no-rights-user} has no role and no group, and
+     * {@code no-rights-client} of the integration realm leaves out the {@code read} scope. The client
+     * maps the API audience into the access token, so the token passes validation and only the
+     * requirements of an endpoint refuse it.
+     */
+    public static TestRealm createNoRightsRealm() {
+        return new TestRealm(
+                INTEGRATION_REALM_ID, "no-rights-client", "no-rights-secret",
+                "no-rights-user", "no-rights-password",
+                KEYCLOAK_BASE_URL, TOKEN_ENDPOINT_TEMPLATE.formatted(INTEGRATION_REALM_ID),
+                "Keycloak-NoRights", EnumSet.of(Capability.JWT_ACCESS_TOKENS));
+    }
+
+    /**
+     * A valid token with the {@code read} scope and nothing else: {@code integration-client} grants the
+     * scope, and the user {@code no-rights-user} has no role and no group. An endpoint that asks for the
+     * scope and for a role or group is left with the role and the group to refuse.
+     */
+    public static TestRealm createScopeOnlyRealm() {
+        return new TestRealm(
+                INTEGRATION_REALM_ID, INTEGRATION_CLIENT_ID, INTEGRATION_CLIENT_SECRET,
+                "no-rights-user", "no-rights-password",
+                KEYCLOAK_BASE_URL, TOKEN_ENDPOINT_TEMPLATE.formatted(INTEGRATION_REALM_ID),
+                "Keycloak-ScopeOnly", EnumSet.of(Capability.JWT_ACCESS_TOKENS, Capability.CUSTOM_SCOPES));
+    }
+
+    /**
+     * A token the application's own validation rule refuses — uses {@code rule-refused-client} in the
+     * integration realm. Its tokens differ from those of {@link #createIntegrationRealm()} in the
+     * authorized party only, which is the mark {@code RefusedClientRule} of the application looks for.
+     */
+    public static TestRealm createRuleRefusedRealm() {
+        return new TestRealm(
+                INTEGRATION_REALM_ID, "rule-refused-client", "rule-refused-secret",
+                INTEGRATION_USERNAME, INTEGRATION_PASSWORD,
+                KEYCLOAK_BASE_URL, TOKEN_ENDPOINT_TEMPLATE.formatted(INTEGRATION_REALM_ID),
+                "Keycloak-RuleRefused", KEYCLOAK_CAPABILITIES);
+    }
+
+    /**
+     * A token that expires soon — uses {@code refresh-fast-client} in the integration realm with
+     * {@code access.token.lifespan=35}. Its tokens carry the audience and rights of
+     * {@link #createIntegrationRealm()}, so the application accepts them until they expire.
+     */
+    public static TestRealm createShortLivedTokenRealm() {
+        return new TestRealm(
+                INTEGRATION_REALM_ID, REFRESH_FAST_CLIENT_ID, REFRESH_FAST_CLIENT_SECRET,
+                INTEGRATION_USERNAME, INTEGRATION_PASSWORD,
+                KEYCLOAK_BASE_URL, TOKEN_ENDPOINT_TEMPLATE.formatted(INTEGRATION_REALM_ID),
+                "Keycloak-ShortLived", KEYCLOAK_CAPABILITIES);
+    }
+
+    /**
      * DPoP testing — uses {@code dpop-client} in the integration realm
      * with {@code dpop.bound.access.tokens=true}.
      */

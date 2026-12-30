@@ -245,8 +245,6 @@ class VertxServletObjectsResolverScopingTest {
                 info.append("Request URI: ").append(requestUri).append("\n");
                 info.append("X-Request-ID: ").append(requestIdValues != null ? requestIdValues.getFirst() : "null").append("\n");
                 info.append("X-Test-Data: ").append(testDataValues != null ? testDataValues.getFirst() : "null").append("\n");
-                info.append("Thread: ").append(Thread.currentThread().getName()).append("\n");
-                info.append("Timestamp: ").append(System.currentTimeMillis()).append("\n");
 
                 return Response.ok(info.toString()).build();
             } catch (IllegalStateException e) {
@@ -263,7 +261,6 @@ class VertxServletObjectsResolverScopingTest {
             StringBuilder info = new StringBuilder();
             info.append("Resolver Instance: ").append(resolver.hashCode()).append("\n");
             info.append("Resolver Class: ").append(resolver.getClass().getName()).append("\n");
-            info.append("Thread: ").append(Thread.currentThread().getName()).append("\n");
 
             return Response.ok(info.toString()).build();
         }
