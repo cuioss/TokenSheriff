@@ -42,7 +42,9 @@ run on Java 21. Use only Java 21 language and API there (`token-sheriff-validati
   removes its images and volumes, and deletes the `target/` the containers log into. To keep a stack running,
   omit `clean`; `-Dexec.skip=true` is not enough.
 - On a 16 GB machine, run the integration-test command with `QUARKUS_NATIVE_NATIVE_IMAGE_XMX=4g
-  MAVEN_OPTS=-Xmx1g` in the environment, and no other Maven build beside it.
+  MAVEN_OPTS=-Xmx1g` in the environment, and no other Maven build beside it. Through plan-marshall, give them to
+  `maven run` with `--env "QUARKUS_NATIVE_NATIVE_IMAGE_XMX=4g MAVEN_OPTS=-Xmx1g"` and `--no-parallel`: a build
+  routed to the build server does not take the caller's environment.
 
 Details, including how the container user writes its logs (test script changes under `umask 077`):
 `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/README.adoc`.
