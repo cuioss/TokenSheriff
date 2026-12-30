@@ -186,5 +186,12 @@ test.describe("03 - Token Debugger Card", () => {
         await expect(
             page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_CLAIMS),
         ).toHaveCount(0);
+        // The refusal comes from the validator: a call that failed on its way shows
+        // "Failed to validate token" and no details
+        const result = page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_RESULT);
+        await expect(result).toContainText("Access token validation failed");
+        await expect(result.locator(".error-message")).not.toContainText(
+            "Failed to validate token",
+        );
     });
 });

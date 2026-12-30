@@ -25,13 +25,19 @@ import de.cuioss.sheriff.token.validation.dpop.DpopConfig;
 import de.cuioss.sheriff.token.validation.test.InMemoryJWKSFactory;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.ClaimControlParameter;
+import jakarta.json.Json;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonString;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -399,6 +405,47 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
                 () -> assertEquals(false, validation.get("valid"), "No token can be validated"),
                 () -> assertEquals("No validator configured", validation.get("error"),
                         "validateToken must report the missing validator rather than throwing"));
+    }
+
+    @Test
+    @DisplayName("Every method sends exactly the keys of the contract the tests of the page are held to")
+    @SuppressWarnings("unchecked")
+    void responsesHoldTheKeysOfTheContract() throws IOException {
+        Map<String, Object> jwksStatus = service.getJwksStatus();
+        Map<String, Object> configuration = service.getConfiguration();
+        Map<String, Object> issuers = (Map<String, Object>) configuration.get("issuers");
+        Map<String, Object> unavailableParser =
+                (Map<String, Object>) unconfiguredService().getConfiguration().get("parser");
+
+        assertAll(
+                () -> assertEquals(contractKeys("getValidationStatus"), service.getValidationStatus().keySet()),
+                () -> assertEquals(contractKeys("getJwksStatus"), jwksStatus.keySet()),
+                () -> assertEquals(contractKeys("getJwksStatus.issuer"),
+                        ((List<Map<String, Object>>) jwksStatus.get("issuers")).getFirst().keySet()),
+                () -> assertEquals(contractKeys("getConfiguration"), configuration.keySet()),
+                () -> assertEquals(contractKeys("getConfiguration.parser"),
+                        ((Map<String, Object>) configuration.get("parser")).keySet()),
+                () -> assertEquals(contractKeys("getConfiguration.parserUnavailable"), unavailableParser.keySet()),
+                () -> assertEquals(contractKeys("getConfiguration.httpJwksLoader"),
+                        ((Map<String, Object>) configuration.get("httpJwksLoader")).keySet()),
+                () -> assertEquals(contractKeys("getConfiguration.issuer"),
+                        ((Map<String, Object>) issuers.values().iterator().next()).keySet()),
+                () -> assertEquals(contractKeys("getHealthInfo"), service.getHealthInfo().keySet()));
+    }
+
+    /**
+     * Reads one entry of {@code devui/service-contract.json}. The Jest tests of the deployment module
+     * hold their payloads to the same file, so a key added or removed here fails on both sides.
+     */
+    private static Set<String> contractKeys(String entry) throws IOException {
+        try (InputStream stream = TokenSheriffDevUIRuntimeServiceUnitTest.class
+                .getResourceAsStream("/devui/service-contract.json");
+             var reader = Json.createReader(stream)) {
+            JsonObject contract = reader.readObject();
+            return contract.getJsonArray(entry).getValuesAs(JsonString.class).stream()
+                    .map(JsonString::getString)
+                    .collect(Collectors.toSet());
+        }
     }
 
     private TokenSheriffDevUIRuntimeService externalValidatorService() {

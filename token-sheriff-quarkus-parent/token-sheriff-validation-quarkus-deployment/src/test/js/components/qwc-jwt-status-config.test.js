@@ -3,7 +3,25 @@
  * keys TokenSheriffDevUIRuntimeService sends; a read of any other key fails the test (see `strict`).
  */
 
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { QwcJwtStatusConfig } from '../../../main/resources/dev-ui/qwc-jwt-status-config.js';
+
+/**
+ * The keys each method of the service sends. A test of the runtime module holds the service to the
+ * same file (TokenSheriffDevUIRuntimeServiceUnitTest), so the payloads below cannot name a key the
+ * service does not send.
+ */
+const SERVICE_CONTRACT = JSON.parse(
+  readFileSync(
+    // Relative to the module directory, which is the working directory of the tests
+    path.resolve(
+      '..',
+      'token-sheriff-validation-quarkus/src/test/resources/devui/service-contract.json'
+    ),
+    'utf8'
+  )
+);
 
 const ISSUER = 'https://issuer.example.com';
 
@@ -130,6 +148,39 @@ const textOf = (markup, testId) => {
   expect(match).not.toBeNull();
   return match[1].trim();
 };
+
+describe('the payloads of these tests', () => {
+  const parserKeys = [
+    ...SERVICE_CONTRACT['getConfiguration.parser'],
+    ...SERVICE_CONTRACT['getConfiguration.parserUnavailable'],
+  ];
+
+  it.each([
+    ['getValidationStatus', validationStatus(), SERVICE_CONTRACT.getValidationStatus],
+    ['getJwksStatus', jwksStatus(), SERVICE_CONTRACT.getJwksStatus],
+    ['getJwksStatus.issuer', jwksStatus().issuers[0], SERVICE_CONTRACT['getJwksStatus.issuer']],
+    ['getConfiguration', configuration(), SERVICE_CONTRACT.getConfiguration],
+    ['getConfiguration.parser', configuration().parser, parserKeys],
+    [
+      'getConfiguration.parserUnavailable',
+      configurationWithoutParser('unavailable').parser,
+      SERVICE_CONTRACT['getConfiguration.parserUnavailable'],
+    ],
+    [
+      'getConfiguration.httpJwksLoader',
+      configuration().httpJwksLoader,
+      SERVICE_CONTRACT['getConfiguration.httpJwksLoader'],
+    ],
+    [
+      'getConfiguration.issuer',
+      configuration().issuers[ISSUER],
+      SERVICE_CONTRACT['getConfiguration.issuer'],
+    ],
+    ['getHealthInfo', healthInfo(), SERVICE_CONTRACT.getHealthInfo],
+  ])('hold exactly the keys the service sends for %s', (_entry, payload, keys) => {
+    expect(Object.keys(payload).sort()).toEqual([...keys].sort());
+  });
+});
 
 describe('QwcJwtStatusConfig', () => {
   beforeEach(() => {

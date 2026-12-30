@@ -21,14 +21,14 @@ export class QwcJwtStatusConfig extends LitElement {
       padding: 0.5rem 1rem;
       border: none;
       border-radius: 4px;
-      background-color: var(--lumo-primary-color);
-      color: var(--lumo-primary-contrast-color);
+      background-color: var(--lumo-contrast);
+      color: var(--lumo-base-color);
       font-size: 0.875rem;
       cursor: pointer;
     }
 
     .refresh-button:hover {
-      background-color: var(--lumo-primary-color-50pct);
+      opacity: 0.85;
     }
 
     .health-indicator {
@@ -82,7 +82,7 @@ export class QwcJwtStatusConfig extends LitElement {
     .section-title {
       margin-bottom: 1rem;
       padding-bottom: 0.5rem;
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-header-text-color);
       font-size: 1.1rem;
       font-weight: 600;
       border-bottom: 1px solid var(--lumo-contrast-10pct);
@@ -93,7 +93,7 @@ export class QwcJwtStatusConfig extends LitElement {
       align-items: center;
       gap: 0.5rem;
       margin-bottom: 1rem;
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
     }
 
     .status-indicator {
@@ -137,12 +137,12 @@ export class QwcJwtStatusConfig extends LitElement {
 
     .metric-label {
       margin-bottom: 0.25rem;
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       font-size: 0.875rem;
     }
 
     .metric-value {
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-body-text-color);
       font-size: 1.25rem;
       font-weight: 600;
     }
@@ -161,7 +161,7 @@ export class QwcJwtStatusConfig extends LitElement {
 
     .issuer-name {
       margin-bottom: 0.75rem;
-      color: var(--lumo-primary-color);
+      color: var(--lumo-header-text-color);
       font-size: 1rem;
       font-weight: 600;
     }
@@ -180,12 +180,12 @@ export class QwcJwtStatusConfig extends LitElement {
 
     .detail-label {
       margin-bottom: 0.25rem;
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       font-size: 0.875rem;
     }
 
     .detail-value {
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-body-text-color);
       font-family: Monaco, Menlo, 'Ubuntu Mono', monospace;
       font-size: 0.875rem;
       word-break: break-all;
@@ -197,7 +197,7 @@ export class QwcJwtStatusConfig extends LitElement {
     }
 
     .detail-value.null {
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       font-style: italic;
     }
 
@@ -227,13 +227,13 @@ export class QwcJwtStatusConfig extends LitElement {
 
     .config-label {
       margin-bottom: 0.25rem;
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       font-size: 0.875rem;
       font-weight: 500;
     }
 
     .config-value {
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-body-text-color);
       font-family: Monaco, Menlo, 'Ubuntu Mono', monospace;
       font-size: 0.875rem;
       word-break: break-all;
@@ -252,7 +252,7 @@ export class QwcJwtStatusConfig extends LitElement {
     }
 
     .config-value.null {
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       font-style: italic;
     }
 
@@ -261,13 +261,13 @@ export class QwcJwtStatusConfig extends LitElement {
       border: 1px solid var(--lumo-contrast-10pct);
       border-radius: 6px;
       background-color: var(--lumo-contrast-5pct);
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       text-align: center;
     }
 
     .loading {
       padding: 2rem;
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       text-align: center;
     }
 

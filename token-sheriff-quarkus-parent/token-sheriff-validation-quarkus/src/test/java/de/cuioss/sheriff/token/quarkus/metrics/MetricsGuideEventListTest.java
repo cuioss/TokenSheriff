@@ -50,7 +50,10 @@ class MetricsGuideEventListTest {
     /** The heading the guide gives the events without a category, counted by the success counter. */
     private static final String SUCCESS_HEADING = "Success (no category)";
 
-    private static final Pattern LIST_ITEM = Pattern.compile("^\\* \\*\\*(.+?)\\*\\*: (.+)$");
+    /** A list item of the section starts with its heading in bold: {@code * **Heading**: events}. */
+    private static final String ITEM_START = "* **";
+
+    private static final String HEADING_END = "**: ";
 
     private static final Pattern EVENT_NAME = Pattern.compile("`([A-Z0-9_]+)`");
 
@@ -82,10 +85,11 @@ class MetricsGuideEventListTest {
             if (line.startsWith("=")) {
                 break;
             }
-            Matcher item = LIST_ITEM.matcher(line);
-            if (item.matches()) {
-                TreeSet<String> events = documented.computeIfAbsent(item.group(1), _ -> new TreeSet<>());
-                Matcher name = EVENT_NAME.matcher(item.group(2));
+            int headingEnd = line.indexOf(HEADING_END);
+            if (line.startsWith(ITEM_START) && headingEnd > ITEM_START.length()) {
+                String heading = line.substring(ITEM_START.length(), headingEnd);
+                TreeSet<String> events = documented.computeIfAbsent(heading, _ -> new TreeSet<>());
+                Matcher name = EVENT_NAME.matcher(line.substring(headingEnd + HEADING_END.length()));
                 while (name.find()) {
                     events.add(name.group(1));
                 }

@@ -8,16 +8,59 @@
  * requires the rendered container: a page that stays in its loading or error state fails each of them.
  */
 
+import { readFileSync } from "fs";
 import { serialStatusConfigTest as test, expect, takeStartScreenshot } from "../fixtures/test-fixtures.js";
 import { CONSTANTS } from "../utils/constants.js";
 
 test.describe.configure({ mode: "serial" });
 
-/** The issuers of the integration-test application, by the identifier the page names them with. */
+/**
+ * Reads the enabled issuers of the integration-test application from its configuration, as the
+ * `dev` profile of the browser tests sees it: a `%dev.` entry wins over the plain one, the entries
+ * of other profiles do not count.
+ *
+ * @returns {Record<string, string>} The issuer identifier of every enabled issuer, by its name
+ */
+function readConfiguredIssuers() {
+    const properties = readFileSync(
+        new URL(
+            "../../token-sheriff-quarkus-integration-tests/src/main/resources/application.properties",
+            import.meta.url,
+        ),
+        "utf8",
+    );
+    const plain = {};
+    const dev = {};
+    const entry = /^(%dev\.)?sheriff\.token\.issuers\.([^.=\s]+)\.(enabled|issuer-identifier)\s*=\s*(.*?)\s*$/;
+    for (const line of properties.split(/\r?\n/)) {
+        const match = entry.exec(line);
+        if (match) {
+            const [, profile, name, key, value] = match;
+            const target = profile ? dev : plain;
+            target[name] = { ...target[name], [key]: value };
+        }
+    }
+    const settings = Object.fromEntries(
+        [...new Set([...Object.keys(plain), ...Object.keys(dev)])].map((name) => [
+            name,
+            { ...plain[name], ...dev[name] },
+        ]),
+    );
+    return Object.fromEntries(
+        Object.entries(settings)
+            .filter(([, issuer]) => issuer.enabled === "true")
+            .map(([name, issuer]) => [name, issuer["issuer-identifier"]]),
+    );
+}
+
+/** The enabled issuers of the integration-test application, by their configuration name. */
+const CONFIGURED_ISSUERS = readConfiguredIssuers();
+
+/** The issuers the tests below name, by the identifier the page shows for them. */
 const ISSUERS = {
-    KEYCLOAK: "https://localhost:1443/realms/benchmark",
-    INTEGRATION: "https://localhost:1443/realms/integration",
-    TOKEN_KINDS: "https://localhost:1443/realms/token-kinds",
+    KEYCLOAK: CONFIGURED_ISSUERS.keycloak,
+    INTEGRATION: CONFIGURED_ISSUERS.integration,
+    TOKEN_KINDS: CONFIGURED_ISSUERS["token-kinds"],
 };
 
 /** The default of `sheriff.token.parser.max-token-size`, which the application does not override. */
@@ -73,13 +116,15 @@ test.describe("01 - Status & Config Page", () => {
     test("should list the configured issuers by their identifier", async ({ page }) => {
         const names = page.locator(CONSTANTS.SELECTORS.STATUS_CONFIG_ISSUER_CARD).locator(".issuer-name");
 
-        await expect(names).toHaveCount(Object.keys(ISSUERS).length);
+        const configured = Object.values(CONFIGURED_ISSUERS);
+        expect(configured).toEqual(expect.arrayContaining(Object.values(ISSUERS)));
+        await expect(names).toHaveCount(configured.length);
         const listed = await names.allTextContents();
-        expect(listed.map((name) => name.trim()).sort()).toEqual(Object.values(ISSUERS).sort());
+        expect(listed.map((name) => name.trim()).sort()).toEqual([...configured].sort());
     });
 
     test("should show the loaded keys and the audience settings of each issuer", async ({ page }) => {
-        for (const issuer of Object.values(ISSUERS)) {
+        for (const issuer of Object.values(CONFIGURED_ISSUERS)) {
             await expect(issuerCard(page, issuer).locator(".loader-status .detail-value")).toHaveText("ok");
         }
 
@@ -136,7 +181,7 @@ test.describe("01 - Status & Config Page", () => {
             "JWT validation is active and ready",
         );
         await expect(page.locator(CONSTANTS.SELECTORS.STATUS_CONFIG_ISSUER_CARD)).toHaveCount(
-            Object.keys(ISSUERS).length,
+            Object.keys(CONFIGURED_ISSUERS).length,
         );
     });
 });

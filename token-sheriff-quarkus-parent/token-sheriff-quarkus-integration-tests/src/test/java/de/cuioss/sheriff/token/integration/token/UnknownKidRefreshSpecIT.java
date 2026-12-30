@@ -17,6 +17,9 @@ package de.cuioss.sheriff.token.integration.token;
 
 import de.cuioss.sheriff.token.integration.BaseIntegrationTest;
 import de.cuioss.sheriff.token.integration.TestRealm;
+import io.restassured.RestAssured;
+import io.restassured.config.HttpClientConfig;
+import io.restassured.config.RestAssuredConfig;
 import org.junit.jupiter.api.*;
 
 import java.nio.charset.StandardCharsets;
@@ -56,6 +59,8 @@ class UnknownKidRefreshSpecIT extends BaseIntegrationTest {
 
     private static final int BURST_SIZE = 50;
     private static final Duration BURST_TIME_LIMIT = Duration.ofSeconds(30);
+    /** Shorter than the limit of the burst: a request that gets no answer fails the test instead of holding it. */
+    private static final Duration BURST_REQUEST_TIMEOUT = Duration.ofSeconds(10);
     private static final String KEY_NOT_FOUND = "KEY_NOT_FOUND";
     private static final Pattern KID_PATTERN = Pattern.compile("\"kid\"\\s*:\\s*\"[^\"]*\"");
     private static final Base64.Decoder URL_DECODER = Base64.getUrlDecoder();
@@ -77,11 +82,17 @@ class UnknownKidRefreshSpecIT extends BaseIntegrationTest {
         String genuineToken = realm.obtainValidToken().accessToken();
         ValidationMetrics before = ValidationMetrics.read();
 
+        int timeoutMillis = (int) BURST_REQUEST_TIMEOUT.toMillis();
+        RestAssuredConfig bounded = RestAssured.config().httpClient(HttpClientConfig.httpClientConfig()
+                .setParam("http.connection.timeout", timeoutMillis)
+                .setParam("http.socket.timeout", timeoutMillis));
+
         long start = System.nanoTime();
         for (int i = 0; i < BURST_SIZE; i++) {
             String forgedToken = withKid(genuineToken, "invented-kid-" + i);
 
             given()
+                    .config(bounded)
                     .contentType(CONTENT_TYPE_JSON)
                     .header(AUTHORIZATION, BEARER_PREFIX + forgedToken)
                     .when()

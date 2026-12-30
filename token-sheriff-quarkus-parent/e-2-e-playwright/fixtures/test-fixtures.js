@@ -3,8 +3,9 @@
  * Provides page fixtures with automatic logging and accessibility helpers
  */
 
-import { mkdirSync } from "fs";
+import { mkdirSync, readdirSync, readFileSync } from "fs";
 import { join } from "path";
+import { fileURLToPath } from "url";
 import { test as base, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { testLogger } from "../utils/test-logger.js";
@@ -51,8 +52,41 @@ export const test = base.extend({
     },
 });
 
-/** The custom elements the extension contributes to the Dev UI. */
-const EXTENSION_ELEMENTS = ["qwc-jwt-status-config", "qwc-jwt-debugger"];
+/** The directory of the deployment module that holds the Dev UI components of the extension. */
+const EXTENSION_COMPONENTS_DIR = fileURLToPath(
+    new URL(
+        "../../token-sheriff-validation-quarkus-deployment/src/main/resources/dev-ui/",
+        import.meta.url,
+    ),
+);
+
+/**
+ * The custom elements the extension contributes to the Dev UI: every name a component file of
+ * the deployment module defines. They are read from the sources, so a component added there is
+ * scanned without a change here.
+ *
+ * @returns {string[]} The element names
+ */
+function readExtensionElements() {
+    const elements = readdirSync(EXTENSION_COMPONENTS_DIR)
+        .filter((file) => file.endsWith(".js"))
+        .flatMap((file) =>
+            [
+                ...readFileSync(
+                    join(EXTENSION_COMPONENTS_DIR, file),
+                    "utf8",
+                ).matchAll(/customElements\.define\(\s*['"]([^'"]+)['"]/g),
+            ].map((match) => match[1]),
+        );
+    if (elements.length === 0) {
+        throw new Error(
+            `No custom element is defined in ${EXTENSION_COMPONENTS_DIR}`,
+        );
+    }
+    return elements;
+}
+
+const EXTENSION_ELEMENTS = readExtensionElements();
 
 /** The impacts that fail a scan of the extension's elements. */
 const BLOCKING_IMPACTS = ["serious", "critical"];
@@ -93,7 +127,8 @@ export const accessibilityTest = test.extend({
             /**
              * Selects the violations the extension answers for: those of impact `serious` or
              * `critical` with at least one node inside one of its components. Each is reduced
-             * to its rule and the nodes of the extension, so a failure names them.
+             * to its rule and the nodes of the extension, so a failure names them. A node of
+             * the contrast rule carries the colours and the ratio axe measured.
              *
              * @param {import('axe-core').AxeResults} results - The result of a scan
              * @returns {{id: string, impact: string, targets: string[]}[]} The violations
@@ -107,7 +142,15 @@ export const accessibilityTest = test.extend({
                         id: violation.id,
                         impact: violation.impact,
                         targets: violation.nodes
-                            .map((node) => node.target.flat().join(" >>> "))
+                            .map((node) => {
+                                const target = node.target.flat().join(" >>> ");
+                                const contrast = node.any.find(
+                                    (check) => check.id === "color-contrast",
+                                )?.data;
+                                return contrast
+                                    ? `${target} [${contrast.fgColor} on ${contrast.bgColor}, ${contrast.contrastRatio} of ${contrast.expectedContrastRatio}]`
+                                    : target;
+                            })
                             .filter((target) =>
                                 EXTENSION_ELEMENTS.some((element) =>
                                     target.includes(element),

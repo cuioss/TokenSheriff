@@ -561,6 +561,7 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 `ConfigurationGuardEnvironmentSourceTest` (keys of a `.env` file and of a profile variable, `VALIDATION-11.4`),
 `IssuerConfigResolverTest`,
 `IssuerConfigResolverTokenKindTest` (the properties of `VALIDATION-8.8` and `VALIDATION-8.9`),
+`IssuerSettingForwardingTest` (every issuer setting reaches the built `IssuerConfig`),
 `JwtPropertyKeysDerivationGuardTest`, `JwtPropertyKeysTest`, `ParserConfigResolverTest`,
 `RetryStrategyConfigResolverTest`
 
@@ -568,14 +569,16 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 |`ProblemDetailExceptionMapperTest`, `ProblemDocumentTest`
 
 |`health`
-|`JwksEndpointHealthCheckExternalValidatorTest`, `JwksEndpointHealthCheckIssuerStatusFailureTest`,
-`JwksEndpointHealthCheckLoadOrderTest`, `JwksEndpointHealthCheckTest`, `TokenValidatorHealthCheckTest`
+|`HealthCheckGuideTest` (the key source types the health-check guide names are those of `JwksType`),
+`JwksEndpointHealthCheckCacheTest`, `JwksEndpointHealthCheckExternalValidatorTest`,
+`JwksEndpointHealthCheckIssuerStatusFailureTest`, `JwksEndpointHealthCheckLoadOrderTest`,
+`JwksEndpointHealthCheckTest`, `TokenValidatorHealthCheckTest`
 
 |`interceptor`
 |`BearerTokenInterceptorTest`
 
 |`jwe`
-|`DecryptionKeyLoaderTest`, `JweDecryptionConfigResolverTest`
+|`DecryptionKeyLoaderTest`, `JweDecryptionConfigResolverKeystoreTest`, `JweDecryptionConfigResolverTest`
 
 |`logging`
 |`CustomAccessLogFilterTest`, `CustomAccessLogFilterEntryTest`, `PathGlobTest`
@@ -587,7 +590,8 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 |`KeycloakGroupsMapperBeanTest`, `KeycloakRolesMapperBeanTest`
 
 |`metrics`
-|`JwtMetricsCollectorRebaselineTest`, `JwtMetricsCollectorTest`, `MetricsIntegrationTest`
+|`JwtMetricsCollectorRebaselineTest`, `JwtMetricsCollectorTest`, `MetricsGuideEventListTest` (the events the
+metrics guide lists are those of `SecurityEventCounter`), `MetricsIntegrationTest`
 
 |`observability`
 |`ExternalValidatorJwksReportingTest`, `ForeignValidatorObservabilityTest`,
@@ -987,10 +991,11 @@ application and identity provider. Package prefix: `de.cuioss.sheriff.token.inte
 |`ApiValidationSpecIT`, `TokenRequestSpecIT` (`api`)
 
 |Bearer-token binding
-|`BearerAuthSpecIT` (`bearer`)
+|`BearerAuthSpecIT`, `BearerTokenMissingRightSpecIT` (`bearer`)
 
 |Token validation, discovery retry and unknown-`kid` refresh
-|`TokenKindAudienceSpecIT` (an issuer with an audience per kind of token against Keycloak, `VALIDATION-8.8`),
+|`ExpiredTokenSpecIT`, `RefusedGenuineTokenSpecIT`,
+`TokenKindAudienceSpecIT` (an issuer with an audience per kind of token against Keycloak, `VALIDATION-8.8`),
 `TokenValidationSpecIT`, `UnknownKidRefreshSpecIT`, `WellKnownRetryConfigSpecIT` (`token`)
 
 |DPoP and JWE on the validation side
@@ -1062,8 +1067,8 @@ test of the step-up example at the edge of its limit.
 
 Support classes that are not specifications: `BffBrowser` (`bff`), `BaseIntegrationTest`, `TestConstants`,
 `TestProviders` and `TestRealm` (root package), `BackChannelLogoutReceiver`, `FormPostSupport`,
-`KeycloakAdminSupport`, `KeycloakLevelOfAuthenticationFlow`, `KeycloakUrlSupport` and `RefreshEngineSupport` (`client`), and `DpopProofHelper`
-(`security`).
+`KeycloakAdminSupport`, `KeycloakLevelOfAuthenticationFlow`, `KeycloakUrlSupport` and `RefreshEngineSupport` (`client`), `DpopProofHelper`
+(`security`), and `ValidationMetrics` (`token`).
 
 Two further integration tests run inside the modules themselves: `WiredFlowNegativePathIT`
 in token-sheriff-client and `NativeTokenValidatorProducerIT` in

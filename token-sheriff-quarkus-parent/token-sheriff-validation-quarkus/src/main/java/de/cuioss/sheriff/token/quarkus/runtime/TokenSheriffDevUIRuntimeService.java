@@ -52,6 +52,7 @@ public class TokenSheriffDevUIRuntimeService {
     private static final String ISSUER = "issuer";
     private static final String HEALTH_STATUS = "healthStatus";
     private static final String STATUS = "status";
+    private static final String NO_VALIDATOR_CONFIGURED = "No TokenValidator is configured";
     private static final String DETAILS = "details";
     private static final String NOT_CONFIGURED = "NOT_CONFIGURED";
     private static final String UNAVAILABLE_EXTERNAL_VALIDATOR = "unavailable (external validator)";
@@ -84,7 +85,7 @@ public class TokenSheriffDevUIRuntimeService {
         status.put(STATUS, validatorPresent ? "ACTIVE" : NOT_CONFIGURED);
         status.put("statusMessage", validatorPresent
                 ? "JWT validation is active and ready"
-                : "No TokenValidator is configured");
+                : NO_VALIDATOR_CONFIGURED);
         return status;
     }
 
@@ -212,7 +213,7 @@ public class TokenSheriffDevUIRuntimeService {
         TokenValidator tokenValidator = resolver.observedValidator().orElse(null);
         if (tokenValidator == null) {
             result.put(ERROR, "No validator configured");
-            result.put(DETAILS, "No TokenValidator is configured");
+            result.put(DETAILS, NO_VALIDATOR_CONFIGURED);
             return result;
         }
 
@@ -265,7 +266,7 @@ public class TokenSheriffDevUIRuntimeService {
         boolean configurationValid = outcome != ObservedValidatorResolver.Outcome.NOT_CONFIGURED;
         List<String> issues = new ArrayList<>();
         if (!configurationValid) {
-            issues.add("No TokenValidator is configured");
+            issues.add(NO_VALIDATOR_CONFIGURED);
         }
         for (IssuerConfig ic : resolver.observedIssuerConfigs()) {
             LoaderStatus loaderStatus = ic.getLoaderStatus();

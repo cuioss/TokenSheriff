@@ -107,7 +107,8 @@ class JweDecryptionConfigResolverKeystoreTest {
     void shouldRegisterKeyId() {
         JweDecryptionConfig result = resolve(Map.of(JwtPropertyKeys.JWE.DECRYPTION_KEY_ID, "store-key"));
 
-        assertEquals(Optional.of(keyOfStore), result.resolveKey("store-key"));
+        // resolveKey falls back to the default key, so the entry itself is read
+        assertEquals(keyOfStore, result.getDecryptionKeys().get("store-key"));
     }
 
     private JweDecryptionConfig resolve(Map<String, String> further) {
