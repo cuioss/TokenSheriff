@@ -31,13 +31,14 @@ function readConfiguredIssuers() {
     );
     const plain = {};
     const dev = {};
-    const entry = /^(%dev\.)?sheriff\.token\.issuers\.([^.=\s]+)\.(enabled|issuer-identifier)\s*=\s*(.*?)\s*$/;
+    const key = /^(%dev\.)?sheriff\.token\.issuers\.([^.]+)\.(enabled|issuer-identifier)$/;
     for (const line of properties.split(/\r?\n/)) {
-        const match = entry.exec(line);
+        const separator = line.indexOf("=");
+        const match = separator < 0 ? null : key.exec(line.slice(0, separator).trim());
         if (match) {
-            const [, profile, name, key, value] = match;
+            const [, profile, name, setting] = match;
             const target = profile ? dev : plain;
-            target[name] = { ...target[name], [key]: value };
+            target[name] = { ...target[name], [setting]: line.slice(separator + 1).trim() };
         }
     }
     const settings = Object.fromEntries(
@@ -120,7 +121,9 @@ test.describe("01 - Status & Config Page", () => {
         expect(configured).toEqual(expect.arrayContaining(Object.values(ISSUERS)));
         await expect(names).toHaveCount(configured.length);
         const listed = await names.allTextContents();
-        expect(listed.map((name) => name.trim()).sort()).toEqual([...configured].sort());
+        expect(listed.map((name) => name.trim()).sort((a, b) => a.localeCompare(b))).toEqual(
+            [...configured].sort((a, b) => a.localeCompare(b)),
+        );
     });
 
     test("should show the loaded keys and the audience settings of each issuer", async ({ page }) => {

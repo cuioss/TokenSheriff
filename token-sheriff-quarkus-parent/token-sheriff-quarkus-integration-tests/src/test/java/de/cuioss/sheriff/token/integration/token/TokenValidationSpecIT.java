@@ -57,6 +57,8 @@ class TokenValidationSpecIT extends BaseIntegrationTest {
     private static final String ACCESS_TOKEN_CREATED = "ACCESS_TOKEN_CREATED";
     private static final String ACCESS_TOKEN_CACHE_HIT = "ACCESS_TOKEN_CACHE_HIT";
     private static final int FRESH_TOKEN_REQUESTS = 10;
+    /** Every repeat but one: see the comment at the requests. */
+    private static final int MINIMUM_CACHE_HITS = FRESH_TOKEN_REQUESTS - 2;
     private static final int REFUSED_REQUESTS = 2;
     /** The event of a token without the three parts of a JWT. */
     private static final String NO_JWT_EVENT = "INVALID_JWT_FORMAT";
@@ -205,10 +207,10 @@ class TokenValidationSpecIT extends BaseIntegrationTest {
         assertFalse(before.errors().isEmpty(),
                 "the error counter %s must be exported".formatted(ValidationMetrics.ERRORS_SERIES));
 
-        // A token no test has sent before: the first request creates it, a later one hits the cache.
-        // The cache of the application holds 20 tokens and drops entries in no order once it is full,
-        // the entry just stored among them, so a single repeat may find the token gone and store it
-        // again. Over this many requests at least one finds it.
+        // A token no test has sent before: the first request creates it, the later ones hit the cache.
+        // The cache of the application holds 20 tokens. A store that overflows it drops two entries in
+        // the iteration order of the map, the entry just stored possibly among them. The second request
+        // then stores the token again, into a cache that is no longer full, so at most one repeat misses.
         String freshToken = TestRealm.createIntegrationRealm().obtainValidToken().accessToken();
         for (int i = 0; i < FRESH_TOKEN_REQUESTS; i++) {
             given()
@@ -233,11 +235,12 @@ class TokenValidationSpecIT extends BaseIntegrationTest {
         // A class that runs concurrently may count beside this one, so each difference is a lower
         // bound. The refusals are counted under the event of a token that is no JWT, which no
         // concurrent class sends.
-        await("the counters to show a created token, a cache hit and %d refusals".formatted(REFUSED_REQUESTS))
+        await("the counters to show a created token, %d cache hits and %d refusals"
+                .formatted(MINIMUM_CACHE_HITS, REFUSED_REQUESTS))
                 .atMost(Duration.ofSeconds(20))
                 .pollInterval(Duration.ofMillis(500))
                 .until(ValidationMetrics::read, reading -> reading.errorsSince(before, NO_JWT_EVENT) >= REFUSED_REQUESTS
                         && reading.successesSince(before, ACCESS_TOKEN_CREATED) >= 1
-                        && reading.successesSince(before, ACCESS_TOKEN_CACHE_HIT) >= 1);
+                        && reading.successesSince(before, ACCESS_TOKEN_CACHE_HIT) >= MINIMUM_CACHE_HITS);
     }
 }

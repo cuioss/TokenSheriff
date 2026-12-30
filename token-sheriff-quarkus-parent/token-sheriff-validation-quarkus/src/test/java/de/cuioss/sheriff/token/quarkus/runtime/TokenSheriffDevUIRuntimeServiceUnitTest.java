@@ -410,7 +410,7 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
     @Test
     @DisplayName("Every method sends exactly the keys of the contract the tests of the page are held to")
     @SuppressWarnings("unchecked")
-    void responsesHoldTheKeysOfTheContract() throws IOException {
+    void responsesHoldTheKeysOfTheContract() {
         Map<String, Object> jwksStatus = service.getJwksStatus();
         Map<String, Object> configuration = service.getConfiguration();
         Map<String, Object> issuers = (Map<String, Object>) configuration.get("issuers");

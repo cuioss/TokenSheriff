@@ -48,9 +48,11 @@ without a loader or whose status could not be read.
 |`checkedEndpoints` |The number of issuers reported.
 |`readiness` |`READY` when every issuer is `UP`, otherwise `NOT_READY`, and the check is then `DOWN`.
 |`loading` |`IN_PROGRESS` while the loader status of any issuer is `UNDEFINED`, otherwise `COMPLETE`. A loader is
-`UNDEFINED` before its first attempt, and again after a failed attempt that the background refresh repeats. During
-an attempt its status is `LOADING`, which reads as `COMPLETE` here: `COMPLETE` does not say that the first attempt
-has ended. `issuer.N.loadState` says whether an issuer has ever loaded its keys.
+`UNDEFINED` before its first attempt, after a failed first attempt that the background refresh repeats, once its
+keys are older than the maximum-staleness bound, and after it was closed; an issuer without a loader reports
+`UNDEFINED` for good. During the first attempt the status is `LOADING`, which reads as `COMPLETE` here: `COMPLETE`
+does not say that the first attempt has ended, and `IN_PROGRESS` does not say that a load is under way.
+`issuer.N.loadState` says whether an issuer has ever loaded its keys.
 |===
 
 Every reported issuer carries `issuer.N.loadState`, which separates an issuer that is still loading

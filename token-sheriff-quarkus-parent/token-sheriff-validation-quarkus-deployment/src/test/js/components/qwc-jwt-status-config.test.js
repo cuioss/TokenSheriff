@@ -178,7 +178,9 @@ describe('the payloads of these tests', () => {
     ],
     ['getHealthInfo', healthInfo(), SERVICE_CONTRACT.getHealthInfo],
   ])('hold exactly the keys the service sends for %s', (_entry, payload, keys) => {
-    expect(Object.keys(payload).sort()).toEqual([...keys].sort());
+    expect(Object.keys(payload).sort((a, b) => a.localeCompare(b))).toEqual(
+      [...keys].sort((a, b) => a.localeCompare(b))
+    );
   });
 });
 

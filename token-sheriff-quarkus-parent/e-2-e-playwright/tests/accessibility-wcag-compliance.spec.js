@@ -9,6 +9,7 @@ import {
     takeStartScreenshot,
 } from "../fixtures/test-fixtures.js";
 import { CONSTANTS } from "../utils/constants.js";
+import { getKeycloakTokenInsecure } from "../utils/keycloak-token-service.js";
 import {
     goToStatusConfig,
     goToTokenDebugger,
@@ -41,7 +42,7 @@ test.describe("Accessibility - WCAG 2.1 AA Compliance", () => {
         // extension and are logged above; only a critical one fails here. What the extension
         // renders is held to `serious` by the two page scans below.
         // Known and not the extension's to fix: the card of another extension shows its logo
-        // without a text alternative (rule image-alt, Quarkus 4.0.2.1, the Mutiny card).
+        // without a text alternative (rule image-alt, Quarkus 4.0.2.1; seen on the Mutiny card).
         const critical = results.violations
             .filter((v) => v.impact === "critical")
             .map((v) => ({
@@ -95,6 +96,40 @@ test.describe("Accessibility - WCAG 2.1 AA Compliance", () => {
         const results = await accessibilityHelper.analyze();
 
         expect(accessibilityHelper.extensionViolations(results)).toEqual([]);
+    });
+
+    test("Token Debugger result accessibility", async ({
+        page,
+        accessibilityHelper,
+    }) => {
+        await goToTokenDebugger(page);
+        const title = page.locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_RESULT_TITLE);
+
+        // The card of a refusal: no token of Keycloak is needed for it
+        await page
+            .locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_TOKEN_INPUT)
+            .fill("not-a-token");
+        await page
+            .locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_VALIDATE_BUTTON)
+            .click();
+        await expect(title).toHaveText("Token is Invalid", {
+            timeout: CONSTANTS.TIMEOUTS.JSON_RPC,
+        });
+        const refused = await accessibilityHelper.analyze();
+        expect(accessibilityHelper.extensionViolations(refused)).toEqual([]);
+
+        // The card of an accepted token
+        await page
+            .locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_TOKEN_INPUT)
+            .fill(await getKeycloakTokenInsecure({ realm: "benchmark" }));
+        await page
+            .locator(CONSTANTS.SELECTORS.JWT_DEBUGGER_VALIDATE_BUTTON)
+            .click();
+        await expect(title).toHaveText("Token is Valid", {
+            timeout: CONSTANTS.TIMEOUTS.JSON_RPC,
+        });
+        const accepted = await accessibilityHelper.analyze();
+        expect(accessibilityHelper.extensionViolations(accepted)).toEqual([]);
     });
 
     test("The scan reports an unlabelled control in an extension component", async ({
