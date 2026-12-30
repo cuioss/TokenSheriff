@@ -1,0 +1,185 @@
+# PLAN-13: Client: answers read by name, revocation after a refused login, and counted security events
+
+epic: quality-report-2026-12
+workstream: WS-02
+
+> Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
+>
+> **Scope.** Six deliverables: the residue of PLAN-05 (#1100, #1107) and SD-7 as decided by the operator. `landings/PLAN-05.md`
+> is in this epic.
+>
+> **Size.** One pull request, about 45 files. If it grows past the limit, deliverables 5 and 6 are the second one.
+>
+> **Grounding.** Every OBSERVED claim was read at `239e656c` (2026-12-30). No defect was reproduced by a run.
+
+## Objective
+
+The client engine trusts the name of a member too easily, leaves a refresh token alive after a login it refused, and does not
+count the attacks it stops. This plan closes the three and two smaller gaps beside them.
+
+## Deliverables
+
+1. **Members are read by their name** (residue of PLAN-05). DSL-JSON binds a member of an answer by a hash of its name. A single
+   member with another name and the same hash is bound as if it were the real one. The check for repeated members does not see
+   it, because there is only one. This holds for the token answer, the error answer, the userinfo answer, the PAR answer, the
+   provider document and `cnf`. Read by name with `@JsonAttribute(hashMatch = false)` on every mapped member of the client. The
+   mapped types of the validation module (`WellKnownResult`, `JwkKey`, `Jwks`, `JwtHeader`) have the same mapping: find out
+   whether they are affected and report it in the inbox message; do not change them here.
+   Done-when: for each of the six answers a test with one member of a colliding name binds it at `239e656c` and leaves the field
+   empty or refuses the answer after the change; a guard test fails when a mapped member of the client lacks the setting.
+   - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core
+   - Persona: implementer
+2. **A refused login leaves no live refresh token** (residue of PLAN-05). When the code exchange succeeds at the provider and the
+   client then refuses the answer, the refresh token in it stays valid at the provider until it expires. Two ways lead there:
+   the token endpoint client refuses the answer (`RedeemedResponseException` carries the token, and only the refresh flow reads
+   it), and `AuthorizationCodeFlow` refuses the access token, the ID token, its `nonce` or its `at_hash` after the answer was
+   accepted. Revoke the token in both, best effort, in the form the refresh path uses. The refusal the caller sees stays the
+   same, and a failed revocation is logged and changes nothing.
+   Done-when: for each of the two ways a test against a server with a revocation endpoint sees no request at `239e656c` and one
+   revocation with the issued refresh token after the change; without a revocation endpoint, and with one that fails, the caller
+   gets the same exception as before; no token is in a log or an exception.
+   - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core, pm-dev-java-cui:cui-http-testing
+   - Persona: implementer
+3. **The session layer checks `at_hash` too** (residue of PLAN-05). `SessionRefreshCoordinator.writeRecord` validates the
+   refreshed ID token with `validateRefreshedIdToken`, whose Javadoc says that a caller without `RefreshResultVerifier` owes the
+   `at_hash` check. The engine has checked the pair for its own exchange, but the token may be that of a newer grant. Settle first
+   whether a pair that no verifier has seen can arrive here. If so, check it against the access token of the same stored token,
+   and end the session as for other claims that cannot be read. If not, say so in the Javadoc with the reason and pin it.
+   Done-when: a test hands the coordinator a stored token whose ID token names the hash of another access token; it is refused
+   after the change, or a test shows that the store never holds such a pair.
+   - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core
+   - Persona: implementer
+4. **No raw provider URL in a log** (`landings/PLAN-05.md` L3-2). For a malformed endpoint URL `BackChannelHttp.applyEgressControl`
+   chains the exception of the JDK, whose message quotes the whole URL; the handler creation puts such a message into its own
+   text. A discovery document can so bring control characters or a secret of the query into a log. Give both a fixed text with
+   the kind of endpoint and do not chain the cause, as `applyHostEgressPolicy` does. Look for the same form in the rest of the
+   client.
+   Done-when: a provider document with a line break and a query in an endpoint URL puts neither into the message, the cause
+   chain or a log record; at `239e656c` it does.
+   - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
+   - Persona: implementer
+5. **The client counts its security events** (SD-7, decision of the operator of 2026-12-29). The warnings exist since #1095. Missing
+   is the count: COMMONS-15 says that validation and client share one surface, but the client engine takes no
+   `SecurityEventCounter`. Give the engine a public way to receive one, and count a refused address or path, and a login callback
+   with a wrong `state`. The `state` warning is written at most once per interval; the count takes every case. Count a wrong
+   `nonce` and `at_hash` as well, because SD-7 names them and they have the same warnings. The event types belong to the shared
+   enum. Without a counter the engine behaves as today. A failing count never changes the outcome of a check.
+   Done-when: one test per case shows the count, and one shows that a flood of wrong callbacks is counted in full while the log
+   stays limited; a build without a counter passes unchanged; the public signature and the new requirement (from CLIENT-42) are
+   in the documents.
+   - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
+   - Persona: implementer
+6. **The counts are metrics of the client extension** (SD-7). `TokenSheriffClientProducer` hands a counter to the engine, and the
+   client extension publishes the events with Micrometer, in the form of `JwtMetricsCollector`. Settle at the start how one
+   application with both extensions avoids two series for one event: `JwtMetricsCollector` registers every value of the shared
+   enum. Default: each extension publishes the events of its own side only. If the client extension has no Micrometer dependency
+   today, **ask the operator** before adding it; take the form the validation extension uses. Correct COMMONS-15, the metrics
+   guide with its test, and the threat models that name the gap.
+   Done-when: a Quarkus test of the client extension reads the count of a refused callback from the registry; an application with
+   both extensions has one series per event; `MetricsGuideEventListTest` passes with the new list and fails when an event is
+   missing.
+   - Skills: pm-dev-java:java-quarkus, pm-dev-java:java-cdi, pm-dev-java:junit-core, pm-documents:ref-asciidoc
+   - Persona: implementer
+
+Done-when for the plan: every deliverable above meets its Done-when or is named as left out; the build of the changed modules
+and of the modules that depend on them passes; the integration tests pass; the pull request changes at most 100 files; the
+Sonar read at the head shows no open new-code finding (a failed read is `unknown`, never `0`); every review comment is answered
+and resolved; the pull request names every id.
+
+## Standing Constraints
+
+- Every check keeps failing closed. A revocation or a count that fails never turns a refusal into a success and never replaces
+  its exception.
+- Next free numbers: client WARN 127, CLIENT-42.
+- A new overload that production code prefers must not bypass an override of a consumer (ADR-0006).
+- The refresh-path coverage gate of `token-sheriff-client` holds for five classes; run a full `./mvnw clean verify`.
+- A security-expert review of the changed lines runs before the merge.
+- Write the failing test of a defect first. A defect that does not reproduce is dropped and named in the inbox message.
+- Behaviour a consumer can notice is named in the pull request and in the inbox message, so the orchestrator can write the
+  hand-off notes for API Sheriff, Audit Notary and the NiFi extensions.
+- Pre-1.0: no deprecation; change or remove. No new dependency without the operator's word.
+- Size: at most 100 changed files. When the next deliverable would pass the limit, stop at a deliverable boundary and name what
+  is left out in the pull request and in the inbox message.
+- Start the integration-test command with `maven run --env "QUARKUS_NATIVE_NATIVE_IMAGE_XMX=4g MAVEN_OPTS=-Xmx1g" --no-parallel
+  --timeout 1800`, as a background command. One integration stack per machine. Before the first run, check that the host port
+  answers (`AGENTS.md`, One Integration Stack per Machine).
+- Sonar: an open finding is fixed in a pushed commit, or DISMISSED ONLY ON THE OPERATOR'S SELECTION, recorded as
+  `operator-selected: {issue-key}: {reason}` and transmitted through
+  `plan-marshall:workflow-integration-sonar:sonar_rest transition`. A dismissal the run cannot transmit is a blocker.
+
+## Claim Labels
+
+- OBSERVED: no mapped type of the repository reads its members by name — a search for `hashMatch` at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/` found nothing
+  - verdict: corroborated | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: No hashMatch in any Java file of main
+- HYPOTHESIS: DSL-JSON binds a single member of a colliding name — confirm/refute with the test of deliverable 1 at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/TokenResponse.java` (verify-at-outline)
+  - verdict: unverifiable | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: Reported by the session that built PLAN-05; not run here
+- OBSERVED: the code flow reads no refresh token of a refused answer and calls no revocation — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java` (lines 500 to 560)
+  - verdict: corroborated | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: No catch and no revocation in the exchange; issuedRefreshToken() is read in RefreshFlow.java:510 only
+- OBSERVED: the coordinator validates without `at_hash` — read at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionRefreshCoordinator.java` § `writeRecord` (line 336)
+  - verdict: corroborated | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: validateRefreshedIdToken(newIdToken); IdTokenValidationBridge says the caller owes the check
+- OBSERVED: a malformed endpoint URL is chained with the message of the JDK — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java` § `applyEgressControl` (line 348)
+  - verdict: corroborated | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: BackChannelHttp.java:348 chains the cause; the handler creation adds e.getMessage() at 336
+- OBSERVED: the client engine counts nothing — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java` (line 266) and `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackHandler.java`
+  - verdict: corroborated | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: The only counter is the one of cui-http, created and thrown away; the shared counter is imported for EventType only
+- OBSERVED: the collector of the validation extension registers every event type — read at `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/metrics/JwtMetricsCollector.java` (lines 133 and 231)
+  - verdict: corroborated | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: Loops over EventType.values()
+
+## Expected Surface
+
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/ClientLogMessages.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/DiscoveryResolver.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/discovery/ProviderMetadata.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackHandler.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParClient.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParResponse.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RedeemedResponseException.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/AccessTokenConfirmation.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/IdTokenValidationBridge.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/TokenErrorResponse.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/TokenResponse.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/UserInfoResponse.java`
+- OBSERVED: `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionRefreshCoordinator.java`
+- OBSERVED: `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/events/SecurityEventCounter.java`
+- OBSERVED: `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/commons/events/EventCategory.java`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/TokenSheriffClientProducer.java`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/pom.xml`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/resources/META-INF/quarkus-config-doc.adoc`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/metrics/JwtMetricsCollector.java`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/metrics/JwtMetricsCollectorTest.java`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/metrics/MetricsGuideEventListTest.java`
+- OBSERVED: `doc/client/requirements.adoc`
+- OBSERVED: `doc/client/threat-model.adoc`
+- OBSERVED: `doc/commons/requirements.adoc`
+- OBSERVED: `doc/commons/specification/observability.adoc`
+- OBSERVED: `doc/LogMessages.adoc`
+- HYPOTHESIS: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/` (new and changed tests)
+- HYPOTHESIS: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/discovery/` (new and changed tests)
+- HYPOTHESIS: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/internal/` (new and changed tests)
+- HYPOTHESIS: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/token/` (new and changed tests)
+- HYPOTHESIS: `token-sheriff-session/src/test/java/de/cuioss/sheriff/token/session/` (test of deliverable 3)
+- HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/main/java/de/cuioss/sheriff/token/client/quarkus/metrics/` (new collector)
+- HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/test/java/de/cuioss/sheriff/token/client/quarkus/` (tests of deliverable 6)
+- HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus-deployment/` (registration of the collector)
+- HYPOTHESIS: `doc/developer/test-impl-mapping.adoc` (new test classes)
+
+## Dependencies and Sequencing
+
+- Depends on: none
+- Overlaps with: PLAN-09 (client classes, tests and documents) and PLAN-10 (session layer and client extension); never beside
+  either of them. PLAN-04, PLAN-06 and PLAN-08 share `doc/LogMessages.adoc` or the shared event types
+- Adjacent to: PLAN-09, which corrects the Javadoc on unknown rotation; leave those sentences to it
+
+## Hand-Off Command
+
+```text
+/land-spec .plan/local/worktrees/_orchestrator/.plan/orchestrator/quality-report-2026-12/plans/PLAN-13-client-answers-revocation-events.md
+```
+
+## Write-Boundary
+
+The plan implementing this spec touches only its own repository source and tests. It creates and edits
+NO file under `.plan/orchestrator/` other than its own `inbox/{sender}-{seq}` message. The orchestrator
+owns every other ledger write. The plan reports its outcome through its PR and its inbox message. See
+`persona-plan-orchestrator/standards/orchestration-model.md` § Ledger Write-Boundary.

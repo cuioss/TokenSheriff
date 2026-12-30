@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-07",
+  "slug": "quarkus-dev-ui-tests-guides",
+  "workstream": "WS-04",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "07-quarkus-dev-ui-tests-guides",
+  "pr": "#1106",
+  "landing": "landings/PLAN-07.md",
+  "seq": 7
+}

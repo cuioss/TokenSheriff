@@ -10,11 +10,7 @@ epic: quality-report-2026-12
 
 ## After the landings of PLAN-01 and PLAN-02
 
-The rows of both plans were built to their defaults or answered by the operator (`epic.md` § Decisions, 2026-12-29). Open:
-
-| From | Finding | As built | Alternative |
-|------|---------|----------|-------------|
-| PLAN-01 | SD-7 | A blocked address and a forged login are logged at WARN | also count them in `SecurityEventCounter` |
+Nothing is open. The answers are in `epic.md` § Decisions (2026-12-29).
 
 ## PLAN-03 build-benchmark-release
 
@@ -39,7 +35,6 @@ The rows of both plans were built to their defaults or answered by the operator 
 | H | SX-13 | Whether the App secrets stop going to the integration and end-to-end workflows: not in the deliverable | plan it |
 | H | SX-11 | Drop `benchmarking-common` from the BOM (API Sheriff may rely on the entry) | trust a given certificate (public API change); stop publishing |
 | H | SX-14 | Which versions get security fixes, for `SECURITY.md`: the operator gives it | — |
-| H | Dependabot alert 146 | Raise `jjwt` when a fixed version exists; the BOM keeps managing it (added 2026-12-27, handed over by `client-framework-aspects`) | take `jjwt` out of the published BOM (it is used in tests and benchmarks only) |
 
 ## PLAN-04 validation-key-loading-and-configuration
 
@@ -121,16 +116,13 @@ The rows of both plans were built to their defaults or answered by the operator 
 |------|---------|---------------------|-------------|
 | A | TS-11 | Add a second integration-test profile (costs CI time) | record the gap in the BFF threat model |
 | C | BF-26 | Align the login rule, no new API | a shared claim reader (new public API) |
-| D | BF-27 | Refuse equal bounds; this also rejects `max-per-source` 10,000 with the default total of 10,000, and an existing test accepts equal values on purpose | only warn |
 | E | BF-8 | New statuses and problem types: 400 for a rejected credential, 500 for refused client authentication | only document |
 | E | DC-3 | Startup without an enabled issuer is not refused; the guide documents the current behaviour | refuse |
 | F | BF-1, BF-7 | New start refusals: non-boolean text, an unknown or half `sheriff.client` setting. Needs two new public helpers in the client extension (booleans, environment names) | warn only |
 | G | BF-4 | Refuse an `http` redirect URI; a wrong callback path only warns | warn for both |
 | H | SE-8 | The BFF revokes the access token; the refresh token only if it belongs to another provider session | revoke both |
 | H | SB-2 | The issuer comes from the stored ID token, no new API; a mismatch sends nothing and logs | a new public `SessionBinding` API |
-| I | SE-2 | Refuse an explicit per-user bound that equals the total, lower a defaulted one and log; totals too small to split stay accepted. Decide together with BF-27 (PLAN-10 (part D)), so both use one rule | lower and log in every case |
 | K | TS-7 | Remove the callback exemption for methods other than `GET` | keep it |
-| K | BF-5 | Keep 401 for an anonymous request with another method, as BFF-5 requires; answer 405 with `Allow` where a route is reached (added 2026-12-27: the report's baseline was wrong for anonymous requests) | answer 405 and `HEAD` to anonymous requests too, which changes `GetOnlyPolicy`, BFF-5, the contract test and the guide |
 | L | SC-4 | A live session plus a bearer token on BFF paths: refuse (moved from PLAN-02) | only document |
 | L | SC-5 | `Principal` in a BFF application follows `SecurityIdentity` (moved from PLAN-02) | name the bearer token |
 
