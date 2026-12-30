@@ -1,889 +1,405 @@
 /**
- * Unit tests for QwcJwtStatusConfig merged component
+ * Tests of the status and configuration page the Dev UI serves. The payloads below hold exactly the
+ * keys TokenSheriffDevUIRuntimeService sends; a read of any other key fails the test (see `strict`).
  */
 
-import { html, LitElement } from 'lit';
-import { devui, mockScenarios, resetDevUIMocks } from '../mocks/devui.js';
+import { QwcJwtStatusConfig } from '../../../main/resources/dev-ui/qwc-jwt-status-config.js';
+
+const ISSUER = 'https://issuer.example.com';
 
 /**
- * Flattens a Lit TemplateResult into the string it would render, interpolating every value and
- * recursing into nested templates. `undefined` and `null` values stringify verbatim, which is what
- * makes "the panel must never render the literal `undefined`" an assertable negative control.
+ * Wraps a payload so that reading a key the service does not send throws. A key the service sends
+ * only in some states is listed with the value `undefined`.
  *
- * @param {unknown} value a TemplateResult, an array of them, or a plain interpolated value
- * @returns {string} the flattened markup
+ * @param {unknown} payload a value of the payload
+ * @returns {unknown} the guarded value
  */
-const flattenTemplate = value => {
-  if (Array.isArray(value)) {
-    return value.map(entry => flattenTemplate(entry)).join('');
+const strict = payload => {
+  if (payload === null || typeof payload !== 'object') {
+    return payload;
   }
-  if (value && value.strings && value.values) {
-    return value.strings.reduce(
-      (accumulator, part, index) =>
-        accumulator +
-        part +
-        (index < value.values.length ? flattenTemplate(value.values[index]) : ''),
-      ''
-    );
+  if (Array.isArray(payload)) {
+    return payload.map(entry => strict(entry));
   }
-  return String(value);
+  const guarded = Object.fromEntries(
+    Object.entries(payload).map(([key, value]) => [key, strict(value)])
+  );
+  return new Proxy(guarded, {
+    get(target, name) {
+      if (typeof name === 'string' && !(name in target)) {
+        throw new Error(`The page reads '${name}', which the service does not send`);
+      }
+      return target[name];
+    },
+  });
 };
 
-/** The Issuers-section message the real component renders when an external validator is active. */
-const EXTERNAL_VALIDATOR_ISSUERS_MESSAGE =
-  'No issuer configuration is exposed — an external validator is active and handling JWT validation.';
+/** What getValidationStatus sends. */
+const validationStatus = (overrides = {}) => ({
+  enabled: true,
+  validatorPresent: true,
+  status: 'ACTIVE',
+  statusMessage: 'JWT validation is active and ready',
+  ...overrides,
+});
 
-/** The Issuers-section message the real component renders when nothing is configured. */
-const NO_ISSUERS_MESSAGE = 'No issuers configured. JWT validation will not be available.';
+/** What getJwksStatus sends. */
+const jwksStatus = (overrides = {}) => ({
+  status: 'CONFIGURED',
+  issuers: [{ name: ISSUER, issuerUri: ISSUER, jwksUri: 'configured', loaderStatus: 'ok' }],
+  ...overrides,
+});
 
-// Simplified component class for testing (mirrors the real component's logic)
-class QwcJwtStatusConfig extends LitElement {
-  static properties = {
-    _validationStatus: { state: true },
-    _jwksStatus: { state: true },
-    _configuration: { state: true },
-    _healthInfo: { state: true },
-    _loading: { state: true },
-    _error: { state: true },
-  };
+/** What getConfiguration sends for an observable parser configuration. */
+const configuration = (overrides = {}) => ({
+  enabled: true,
+  parser: {
+    status: undefined,
+    maxTokenSize: 8192,
+    maxPayloadSize: 4096,
+    maxStringLength: 2048,
+    clockSkewSeconds: 60,
+  },
+  httpJwksLoader: { sizeLimit: 8192 },
+  issuers: {
+    [ISSUER]: {
+      issuerUri: ISSUER,
+      jwksUri: 'configured',
+      audience: 'https://api.example.com',
+      accessTokenAudience: 'https://api.example.com',
+      idTokenAudience: 'client-id',
+      sharedTokenAudienceAllowed: false,
+      accessTokenRequiredClaims: null,
+      audienceValidationDisabled: false,
+      clockSkewSeconds: 60,
+      expectedTokenType: null,
+      claimSubOptional: false,
+      dpopEnabled: false,
+    },
+  },
+  ...overrides,
+});
 
-  constructor() {
-    super();
-    this._validationStatus = null;
-    this._jwksStatus = null;
-    this._configuration = null;
-    this._healthInfo = null;
-    this._loading = true;
-    this._error = null;
-  }
+/** What getConfiguration sends when no parser configuration is observable. */
+const configurationWithoutParser = marker => ({
+  enabled: true,
+  parser: { status: marker },
+  httpJwksLoader: { sizeLimit: marker },
+  issuers: {},
+});
 
-  connectedCallback() {
-    super.connectedCallback();
-    this._loadAllData();
-    this._refreshInterval = setInterval(() => this._loadAllData(), 30_000);
-  }
+/** What getHealthInfo sends. */
+const healthInfo = (overrides = {}) => ({
+  configurationValid: true,
+  message: 'All JWT components are healthy and operational (PROPERTY_CONFIGURED)',
+  healthStatus: 'UP',
+  issues: [],
+  ...overrides,
+});
 
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    if (this._refreshInterval) {
-      clearInterval(this._refreshInterval);
-      this._refreshInterval = undefined;
-    }
-  }
+/**
+ * Creates the component in the state it has after loading the given payloads.
+ *
+ * @param {object} payloads the answers of the four service methods
+ * @returns {QwcJwtStatusConfig} the loaded component
+ */
+const loaded = ({
+  validation = validationStatus(),
+  jwks = jwksStatus(),
+  config = configuration(),
+  health = healthInfo(),
+} = {}) => {
+  const component = new QwcJwtStatusConfig();
+  component._validationStatus = strict(validation);
+  component._jwksStatus = strict(jwks);
+  component._configuration = strict(config);
+  component._healthInfo = strict(health);
+  component._loading = false;
+  return component;
+};
 
-  async _loadAllData() {
-    try {
-      this._loading = true;
-      this._error = null;
-      this.requestUpdate();
-
-      const [validation, jwks, config, health] = await Promise.all([
-        devui.jsonRPC.CuiJwtDevUI.getValidationStatus(),
-        devui.jsonRPC.CuiJwtDevUI.getJwksStatus(),
-        devui.jsonRPC.CuiJwtDevUI.getConfiguration(),
-        devui.jsonRPC.CuiJwtDevUI.getHealthInfo(),
-      ]);
-
-      this._validationStatus = validation;
-      this._jwksStatus = jwks;
-      this._configuration = config;
-      this._healthInfo = health;
-    } catch (error) {
-      // eslint-disable-next-line no-console
-      console.error('Error loading status and configuration:', error);
-      this._error = `Failed to load data: ${error.message}`;
-    } finally {
-      this._loading = false;
-      this.requestUpdate();
-    }
-  }
-
-  _refresh() {
-    this._loadAllData();
-  }
-
-  _formatValue(value) {
-    if (value === null || value === undefined) {
-      return { text: 'not set', className: 'null' };
-    }
-    if (typeof value === 'boolean') {
-      return { text: value.toString(), className: `boolean ${value}` };
-    }
-    if (typeof value === 'string' && value.length === 0) {
-      return { text: 'empty', className: 'null' };
-    }
-    return { text: value.toString(), className: '' };
-  }
-
-  render() {
-    const result = this._doRender();
-    this._lastRenderedResult = result.strings ? result.strings.join('') : result.toString();
-    this._lastRenderedHtml = flattenTemplate(result);
-    return result;
-  }
-
-  /**
-   * Mirrors the real component's shared unavailability predicate: reads the section-level marker the
-   * backend emits when no parser configuration is observable and maps it to the notice text.
-   *
-   * @returns {string|null} the notice text, or `null` when the parser values are available
-   */
-  _parserUnavailableNotice() {
-    const marker = this._configuration?.parser?.status;
-    if (!marker) {
-      return null;
-    }
-    return marker.includes('external validator')
-      ? 'Not available — an external validator is in use'
-      : 'Not configured';
-  }
-
-  /**
-   * The real backend always emits both keys; the guards keep the mirror usable for the pre-existing
-   * tests that stub a bare `{ enabled: true }` configuration.
-   *
-   * @returns {Array<unknown>} the parser and HTTP sections that apply to the current configuration
-   */
-  _renderConfigSections() {
-    const config = this._configuration;
-    return [
-      config.parser ? this._renderParserConfiguration() : '',
-      config.httpJwksLoader ? this._renderHttpConfiguration() : '',
-    ];
-  }
-
-  /**
-   * Mirrors the real component's Issuers section. The empty-issuers message is branched on the
-   * backend's resolution outcome: `EXTERNAL_VALIDATOR` means JWT validation IS active through an
-   * externally-produced validator that merely exposes no issuer configuration, so the generic
-   * "will not be available" wording would contradict the reported state.
-   *
-   * @returns {unknown} the Issuers section template
-   */
-  _renderIssuers() {
-    const jwks = this._jwksStatus;
-    return html`
-      <div class="section" data-testid="status-config-issuers-section">
-        <h4 class="section-title">Issuers</h4>
-        ${
-          jwks?.issuers && jwks.issuers.length > 0
-            ? html`<div class="issuers-grid">
-                ${jwks.issuers.map(
-                  issuer =>
-                    html`<div class="issuer-card" data-testid="status-config-issuer-card">
-                      ${issuer.name}
-                    </div>`
-                )}
-              </div>`
-            : jwks?.status === 'EXTERNAL_VALIDATOR'
-              ? html`<div class="no-issuers">${EXTERNAL_VALIDATOR_ISSUERS_MESSAGE}</div>`
-              : html`<div class="no-issuers">${NO_ISSUERS_MESSAGE}</div>`
-        }
-      </div>
-    `;
-  }
-
-  _renderParserConfiguration() {
-    const config = this._configuration;
-    const notice = this._parserUnavailableNotice();
-    if (notice) {
-      return html`
-        <div class="section" data-testid="status-config-parser-section">
-          <h4 class="section-title">Parser Configuration</h4>
-          <div class="config-grid">
-            <div class="config-item">
-              <div class="config-label">Parser Limits</div>
-              <div class="config-value null" data-testid="status-config-parser-unavailable">
-                ${notice}
-              </div>
-            </div>
-          </div>
-        </div>
-      `;
-    }
-    return html`
-      <div class="section" data-testid="status-config-parser-section">
-        <h4 class="section-title">Parser Configuration</h4>
-        <div class="config-grid">
-          <div class="config-item">
-            <div class="config-label">Max Token Size</div>
-            <div class="config-value">${config.parser.maxTokenSize} bytes</div>
-          </div>
-          <div class="config-item">
-            <div class="config-label">Clock Skew</div>
-            <div class="config-value">${config.parser.clockSkewSeconds} seconds</div>
-          </div>
-          <div class="config-item">
-            <div class="config-label">Require Expiration Time</div>
-            <div
-              class="config-value ${this._formatValue(config.parser.requireExpirationTime).className}"
-            >
-              ${this._formatValue(config.parser.requireExpirationTime).text}
-            </div>
-          </div>
-          <div class="config-item">
-            <div class="config-label">Require Not Before Time</div>
-            <div
-              class="config-value ${this._formatValue(config.parser.requireNotBeforeTime).className}"
-            >
-              ${this._formatValue(config.parser.requireNotBeforeTime).text}
-            </div>
-          </div>
-          <div class="config-item">
-            <div class="config-label">Require Issued At Time</div>
-            <div
-              class="config-value ${this._formatValue(config.parser.requireIssuedAtTime).className}"
-            >
-              ${this._formatValue(config.parser.requireIssuedAtTime).text}
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  _renderHttpConfiguration() {
-    const config = this._configuration;
-    const notice = this._parserUnavailableNotice();
-    return html`
-      <div class="section" data-testid="status-config-http-section">
-        <h4 class="section-title">HTTP JWKS Loader</h4>
-        <div class="config-grid">
-          <div class="config-item">
-            <div class="config-label">Connect Timeout</div>
-            <div class="config-value">${config.httpJwksLoader.connectTimeoutSeconds} seconds</div>
-          </div>
-          <div class="config-item">
-            <div class="config-label">Read Timeout</div>
-            <div class="config-value">${config.httpJwksLoader.readTimeoutSeconds} seconds</div>
-          </div>
-          <div class="config-item">
-            <div class="config-label">Size Limit</div>
-            <div
-              class="config-value ${notice ? 'null' : ''}"
-              data-testid="status-config-http-size-limit"
-            >
-              ${notice ? notice : html`${config.httpJwksLoader.sizeLimit} bytes`}
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  _doRender() {
-    if (this._loading && !this._validationStatus) {
-      return html`<div class="loading">Loading status and configuration...</div>`;
-    }
-
-    if (this._error) {
-      return html`
-        <div class="error">
-          ${this._error}
-          <button class="refresh-button" @click="${this._refresh}">Retry</button>
-        </div>
-      `;
-    }
-
-    if (!this._validationStatus || !this._configuration) {
-      return html`<div class="loading">No data available</div>`;
-    }
-
-    const status = this._validationStatus;
-    const isActive = status.status === 'ACTIVE';
-    const health = this._healthInfo;
-
-    return html`
-      <div class="container">
-        <div class="toolbar">
-          ${
-            health
-              ? html`
-                  <div
-                    class="health-indicator ${
-                      health.overallStatus === 'HEALTHY' ? 'health-healthy' : 'health-issues'
-                    }"
-                  >
-                    ${health.overallStatus === 'HEALTHY' ? 'Healthy' : 'Issues Detected'}
-                  </div>
-                `
-              : ''
-          }
-          <button class="refresh-button" @click="${this._refresh}">Refresh</button>
-        </div>
-
-        <div class="sections">
-          <div class="section">
-            <h4 class="section-title">Status Overview</h4>
-            <div class="status-message">
-              <div class="status-indicator ${isActive ? 'status-active' : 'status-inactive'}"></div>
-              ${status.statusMessage || 'No status message available'}
-            </div>
-            <div class="metrics-grid">
-              <div class="metric-card">
-                <div class="metric-label">Validation Enabled</div>
-                <div class="metric-value">${status.enabled ? 'Yes' : 'No'}</div>
-              </div>
-              <div class="metric-card">
-                <div class="metric-label">Validator Available</div>
-                <div class="metric-value">${status.validatorPresent ? 'Yes' : 'No'}</div>
-              </div>
-              <div class="metric-card">
-                <div class="metric-label">Overall Status</div>
-                <div class="metric-value">${status.status}</div>
-              </div>
-              ${
-                status.securityEvents
-                  ? html`
-                      <div class="metric-card">
-                        <div class="metric-label">Total Security Events</div>
-                        <div class="metric-value">${status.securityEvents.totalEvents}</div>
-                      </div>
-                      <div class="metric-card">
-                        <div class="metric-label">Error Events</div>
-                        <div class="metric-value">${status.securityEvents.errorEvents}</div>
-                      </div>
-                      <div class="metric-card">
-                        <div class="metric-label">Warning Events</div>
-                        <div class="metric-value">${status.securityEvents.warningEvents}</div>
-                      </div>
-                    `
-                  : ''
-              }
-            </div>
-          </div>
-          ${this._renderIssuers()} ${this._renderConfigSections()}
-        </div>
-      </div>
-    `;
-  }
-}
+/**
+ * Finds the text of the element with a test id.
+ *
+ * @param {string} markup the rendered markup
+ * @param {string} testId the test id
+ * @returns {string} the text between the tags, trimmed
+ */
+const textOf = (markup, testId) => {
+  const match = new RegExp(String.raw`data-testid="${testId}"[^>]*>([^<]*)<`).exec(markup);
+  expect(match).not.toBeNull();
+  return match[1].trim();
+};
 
 describe('QwcJwtStatusConfig', () => {
-  let component;
-
-  beforeEach(async () => {
-    resetDevUIMocks();
-    component = new QwcJwtStatusConfig();
-    component.connectedCallback();
-    await waitForComponentUpdate(component);
+  beforeEach(() => {
+    jest.useFakeTimers();
   });
 
   afterEach(() => {
-    if (component && component._refreshInterval) {
-      clearInterval(component._refreshInterval);
-    }
+    jest.useRealTimers();
   });
 
-  describe('Component Initialization', () => {
-    it('should create component with default properties', () => {
-      expect(component).toBeDefined();
+  describe('loading', () => {
+    it('starts in the loading state and shows it', () => {
+      const component = new QwcJwtStatusConfig();
+
+      expect(component._loading).toBe(true);
+      expect(textOf(component.render(), 'status-config-loading')).toBe(
+        'Loading status and configuration...'
+      );
+    });
+
+    it('stores the result of each of the four service methods', async () => {
+      const component = new QwcJwtStatusConfig();
+      component.jsonRpc.getValidationStatus.mockResolvedValue({ result: validationStatus() });
+      component.jsonRpc.getJwksStatus.mockResolvedValue({ result: jwksStatus() });
+      component.jsonRpc.getConfiguration.mockResolvedValue({ result: configuration() });
+      component.jsonRpc.getHealthInfo.mockResolvedValue({ result: healthInfo() });
+
+      await component._loadAllData();
+
+      expect(component._validationStatus).toEqual(validationStatus());
+      expect(component._jwksStatus).toEqual(jwksStatus());
+      expect(component._configuration).toEqual(configuration());
+      expect(component._healthInfo).toEqual(healthInfo());
       expect(component._loading).toBe(false);
       expect(component._error).toBeNull();
     });
 
-    it('should have correct static properties', () => {
-      expect(QwcJwtStatusConfig.properties).toBeDefined();
-      expect(QwcJwtStatusConfig.properties._validationStatus).toEqual({ state: true });
-      expect(QwcJwtStatusConfig.properties._jwksStatus).toEqual({ state: true });
-      expect(QwcJwtStatusConfig.properties._configuration).toEqual({ state: true });
-      expect(QwcJwtStatusConfig.properties._healthInfo).toEqual({ state: true });
-      expect(QwcJwtStatusConfig.properties._loading).toEqual({ state: true });
-      expect(QwcJwtStatusConfig.properties._error).toEqual({ state: true });
-    });
-
-    it('should call all four JSON-RPC methods on connection', async () => {
-      expect(devui.jsonRPC.CuiJwtDevUI.getValidationStatus).toHaveBeenCalled();
-      expect(devui.jsonRPC.CuiJwtDevUI.getJwksStatus).toHaveBeenCalled();
-      expect(devui.jsonRPC.CuiJwtDevUI.getConfiguration).toHaveBeenCalled();
-      expect(devui.jsonRPC.CuiJwtDevUI.getHealthInfo).toHaveBeenCalled();
-    });
-  });
-
-  describe('Loading State', () => {
-    it('should show loading message initially', async () => {
-      component._validationStatus = null;
-      component._loading = true;
-      component._error = null;
-      component.render();
-      await waitForComponentUpdate(component);
-
-      expect(component).toHaveRenderedContent('Loading status and configuration...');
-    });
-
-    it('should have loading class when loading', async () => {
-      component._validationStatus = null;
-      component._loading = true;
-      component._error = null;
-      component.render();
-      await waitForComponentUpdate(component);
-
-      expect(component).toHaveShadowClass('loading');
-    });
-  });
-
-  describe('Error State', () => {
-    beforeEach(async () => {
-      resetDevUIMocks();
-      mockScenarios.networkError();
-
-      component = new QwcJwtStatusConfig();
-      component.connectedCallback();
-      await waitForComponentUpdate(component);
-    });
-
-    it('should display error message', async () => {
-      component.render();
-      expect(component).toHaveRenderedContent('Failed to load data: Network error');
-    });
-
-    it('should have error class when error occurs', async () => {
-      component.render();
-      expect(component).toHaveShadowClass('error');
-    });
-
-    it('should show retry button in error state', async () => {
-      component.render();
-      expect(component).toHaveRenderedContent('Retry');
-    });
-
-    it('should retry loading when retry button is clicked', async () => {
-      resetDevUIMocks();
-      component._refresh();
-      await waitForComponentUpdate(component);
-
-      expect(devui.jsonRPC.CuiJwtDevUI.getValidationStatus).toHaveBeenCalled();
-      expect(devui.jsonRPC.CuiJwtDevUI.getJwksStatus).toHaveBeenCalled();
-      expect(devui.jsonRPC.CuiJwtDevUI.getConfiguration).toHaveBeenCalled();
-      expect(devui.jsonRPC.CuiJwtDevUI.getHealthInfo).toHaveBeenCalled();
-    });
-  });
-
-  describe('Build Time Status Display', () => {
-    beforeEach(async () => {
-      resetDevUIMocks();
-      await component._loadAllData();
-      await waitForComponentUpdate(component);
-    });
-
-    it('should display build time status correctly', async () => {
-      component.render();
-      expect(component).toHaveRenderedContent('JWT validation status will be available at runtime');
-      expect(component).toHaveRenderedContent('BUILD_TIME');
-    });
-
-    it('should show inactive status indicator for build time', async () => {
-      component.render();
-      expect(component).toHaveShadowClass('status-inactive');
-      expect(component).not.toHaveShadowClass('status-active');
-    });
-
-    it('should display correct metric values for build time', async () => {
-      component.render();
-      expect(component).toHaveRenderedContent('Validation Enabled');
-      expect(component).toHaveRenderedContent('No');
-      expect(component).toHaveRenderedContent('Validator Available');
-      expect(component).toHaveRenderedContent('Overall Status');
-    });
-  });
-
-  describe('Runtime Active Status Display', () => {
-    beforeEach(async () => {
-      mockScenarios.runtimeActive();
-      await component._loadAllData();
-      await waitForComponentUpdate(component);
-    });
-
-    it('should display active status correctly', async () => {
-      component.render();
-      expect(component).toHaveRenderedContent('JWT validation is active and configured');
-      expect(component).toHaveRenderedContent('ACTIVE');
-    });
-
-    it('should show active status indicator', async () => {
-      component.render();
-      expect(component).toHaveShadowClass('status-active');
-      expect(component).not.toHaveShadowClass('status-inactive');
-    });
-
-    it('should display security events when available', async () => {
-      component.render();
-      expect(component).toHaveRenderedContent('Total Security Events');
-      expect(component).toHaveRenderedContent('150');
-    });
-
-    it('should show enabled validation metrics', async () => {
-      component.render();
-      expect(component).toHaveRenderedContent('Yes');
-    });
-  });
-
-  describe('Runtime Inactive Status Display', () => {
-    beforeEach(async () => {
-      mockScenarios.runtimeWithIssues();
-      await component._loadAllData();
-      await waitForComponentUpdate(component);
-    });
-
-    it('should display inactive status correctly', async () => {
-      component.render();
-      expect(component).toHaveRenderedContent('JWT validation is not available');
-      expect(component).toHaveRenderedContent('INACTIVE');
-    });
-
-    it('should show inactive status indicator', async () => {
-      component.render();
-      expect(component).toHaveShadowClass('status-inactive');
-      expect(component).not.toHaveShadowClass('status-active');
-    });
-  });
-
-  describe('Refresh Functionality', () => {
-    it('should have refresh button', async () => {
-      await waitForComponentUpdate(component);
-      component.render();
-      expect(component).toHaveRenderedContent('Refresh');
-    });
-
-    it('should reload all data when refresh is clicked', async () => {
-      await waitForComponentUpdate(component);
-
-      devui.jsonRPC.CuiJwtDevUI.getValidationStatus.mockClear();
-      devui.jsonRPC.CuiJwtDevUI.getJwksStatus.mockClear();
-      devui.jsonRPC.CuiJwtDevUI.getConfiguration.mockClear();
-      devui.jsonRPC.CuiJwtDevUI.getHealthInfo.mockClear();
-
-      component._refresh();
-      await waitForComponentUpdate(component);
-
-      expect(devui.jsonRPC.CuiJwtDevUI.getValidationStatus).toHaveBeenCalled();
-      expect(devui.jsonRPC.CuiJwtDevUI.getJwksStatus).toHaveBeenCalled();
-      expect(devui.jsonRPC.CuiJwtDevUI.getConfiguration).toHaveBeenCalled();
-      expect(devui.jsonRPC.CuiJwtDevUI.getHealthInfo).toHaveBeenCalled();
-    });
-
-    it('should setup auto-refresh interval on connection', () => {
-      expect(component._refreshInterval).toBeDefined();
-      expect(typeof component._refreshInterval).toBe('number');
-    });
-
-    it('should clear interval on disconnection', () => {
-      component.disconnectedCallback();
-      expect(component._refreshInterval).toBeUndefined();
-    });
-  });
-
-  describe('_formatValue Helper', () => {
-    it('should handle null values', () => {
-      const result = component._formatValue(null);
-      expect(result.text).toBe('not set');
-      expect(result.className).toBe('null');
-    });
-
-    it('should handle undefined values', () => {
-      const result = component._formatValue(undefined);
-      expect(result.text).toBe('not set');
-      expect(result.className).toBe('null');
-    });
-
-    it('should handle boolean true', () => {
-      const result = component._formatValue(true);
-      expect(result.text).toBe('true');
-      expect(result.className).toBe('boolean true');
-    });
-
-    it('should handle boolean false', () => {
-      const result = component._formatValue(false);
-      expect(result.text).toBe('false');
-      expect(result.className).toBe('boolean false');
-    });
-
-    it('should handle empty strings', () => {
-      const result = component._formatValue('');
-      expect(result.text).toBe('empty');
-      expect(result.className).toBe('null');
-    });
-
-    it('should handle regular strings', () => {
-      const result = component._formatValue('some-value');
-      expect(result.text).toBe('some-value');
-      expect(result.className).toBe('');
-    });
-
-    it('should handle numbers', () => {
-      const result = component._formatValue(42);
-      expect(result.text).toBe('42');
-      expect(result.className).toBe('');
-    });
-  });
-
-  describe('Component Lifecycle', () => {
-    it('should load all data on connected callback', async () => {
-      const newComponent = new QwcJwtStatusConfig();
-
-      devui.jsonRPC.CuiJwtDevUI.getValidationStatus.mockClear();
-      devui.jsonRPC.CuiJwtDevUI.getJwksStatus.mockClear();
-
-      newComponent.connectedCallback();
-      await waitForComponentUpdate(newComponent);
-
-      expect(devui.jsonRPC.CuiJwtDevUI.getValidationStatus).toHaveBeenCalled();
-      expect(devui.jsonRPC.CuiJwtDevUI.getJwksStatus).toHaveBeenCalled();
-
-      if (newComponent._refreshInterval) {
-        clearInterval(newComponent._refreshInterval);
-      }
-    });
-
-    it('should handle disconnection when no interval is set', () => {
-      const newComponent = new QwcJwtStatusConfig();
-      newComponent._refreshInterval = undefined;
-      expect(() => newComponent.disconnectedCallback()).not.toThrow();
-      expect(newComponent._refreshInterval).toBeUndefined();
-    });
-  });
-
-  describe('Error Handling', () => {
-    it('should handle network errors gracefully', async () => {
-      const networkError = new Error('Network error');
-      devui.jsonRPC.CuiJwtDevUI.getValidationStatus.mockRejectedValue(networkError);
+    it('shows the error of a failed call with a retry button', async () => {
+      const component = new QwcJwtStatusConfig();
+      component.jsonRpc.getJwksStatus.mockRejectedValue(new Error('connection lost'));
 
       await component._loadAllData();
-      await waitForComponentUpdate(component);
+      const markup = component.render();
 
-      expect(component._error).toContain('Failed to load data: Network error');
+      expect(component._error).toBe('Failed to load data: connection lost');
+      expect(textOf(markup, 'status-config-error')).toBe('Failed to load data: connection lost');
+      expect(markup).toContain('Retry');
       expect(component._loading).toBe(false);
     });
 
-    it('should log errors to console', async () => {
-      const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-      const networkError = new Error('Test error');
-      devui.jsonRPC.CuiJwtDevUI.getValidationStatus.mockRejectedValue(networkError);
+    it('loads again on refresh', () => {
+      const component = new QwcJwtStatusConfig();
 
-      await component._loadAllData();
+      component._refresh();
 
-      expect(consoleSpy).toHaveBeenCalledWith(
-        'Error loading status and configuration:',
-        networkError
-      );
-
-      consoleSpy.mockRestore();
-    });
-  });
-
-  describe('Component Rendering', () => {
-    beforeEach(async () => {
-      resetDevUIMocks();
-      await component._loadAllData();
-      await waitForComponentUpdate(component);
+      expect(component.jsonRpc.getValidationStatus).toHaveBeenCalledTimes(1);
+      expect(component.jsonRpc.getHealthInfo).toHaveBeenCalledTimes(1);
     });
 
-    it('should render container structure', async () => {
-      component.render();
-      expect(component).toHaveShadowClass('container');
-      expect(component).toHaveShadowClass('toolbar');
-      expect(component).toHaveShadowClass('sections');
+    it('loads on connection, again every 30 seconds, and stops when disconnected', () => {
+      const component = new QwcJwtStatusConfig();
+
+      component.connectedCallback();
+      expect(component.jsonRpc.getValidationStatus).toHaveBeenCalledTimes(1);
+
+      jest.advanceTimersByTime(30_000);
+      expect(component.jsonRpc.getValidationStatus).toHaveBeenCalledTimes(2);
+
+      component.disconnectedCallback();
+      jest.advanceTimersByTime(60_000);
+      expect(component.jsonRpc.getValidationStatus).toHaveBeenCalledTimes(2);
     });
 
-    it('should render status overview section', async () => {
-      component.render();
-      expect(component).toHaveRenderedContent('Status Overview');
-      expect(component).toHaveShadowClass('metrics-grid');
+    it('disconnects without a running interval', () => {
+      expect(() => new QwcJwtStatusConfig().disconnectedCallback()).not.toThrow();
     });
 
-    it('should render metric cards', async () => {
-      component.render();
-      expect(component).toHaveShadowClass('metric-card');
-    });
-
-    it('should render status indicator', async () => {
-      component.render();
-      expect(component).toHaveShadowClass('status-indicator');
-    });
-  });
-
-  describe('Enhanced Status Display Coverage', () => {
-    it('should display status message when available', () => {
-      component._loading = false;
-      component._validationStatus = {
-        status: 'ACTIVE',
-        statusMessage: 'Custom validation message',
-        enabled: true,
-        validatorPresent: true,
-      };
-      component._configuration = { enabled: true };
-      component.render();
-
-      expect(component).toHaveRenderedContent('Custom validation message');
-    });
-
-    it('should display fallback message when no status message', () => {
-      component._loading = false;
-      component._validationStatus = {
-        status: 'ACTIVE',
-        statusMessage: null,
-        enabled: true,
-        validatorPresent: true,
-      };
-      component._configuration = { enabled: true };
-      component.render();
-
-      expect(component).toHaveRenderedContent('No status message available');
-    });
-
-    it('should render complete security events section', () => {
-      component._loading = false;
-      component._validationStatus = {
-        status: 'ACTIVE',
-        enabled: true,
-        validatorPresent: true,
-        securityEvents: {
-          totalEvents: 100,
-          errorEvents: 5,
-          warningEvents: 10,
-        },
-      };
-      component._configuration = { enabled: true };
-      component.render();
-
-      expect(component).toHaveRenderedContent('Total Security Events');
-      expect(component).toHaveRenderedContent('100');
-      expect(component).toHaveRenderedContent('Error Events');
-      expect(component).toHaveRenderedContent('5');
-      expect(component).toHaveRenderedContent('Warning Events');
-      expect(component).toHaveRenderedContent('10');
-    });
-
-    it('should not render security events when not present', () => {
-      component._loading = false;
-      component._validationStatus = {
-        status: 'INACTIVE',
-        enabled: false,
-        validatorPresent: false,
-        securityEvents: null,
-      };
-      component._configuration = { enabled: false };
-      component.render();
-
-      expect(component).not.toHaveRenderedContent('Total Security Events');
-      expect(component).not.toHaveRenderedContent('Error Events');
-    });
-  });
-
-  describe('Parser Configuration — PROPERTY_CONFIGURED', () => {
-    beforeEach(async () => {
-      resetDevUIMocks();
-      mockScenarios.configurationPropertyConfigured();
-      await component._loadAllData();
-      await waitForComponentUpdate(component);
-      component.render();
-    });
-
-    it('should render the full parser grid with the real values', () => {
-      expect(component._lastRenderedHtml).toContain('Max Token Size');
-      expect(component._lastRenderedHtml).toContain('8192 bytes');
-      expect(component._lastRenderedHtml).toContain('Clock Skew');
-      expect(component._lastRenderedHtml).toContain('60 seconds');
-    });
-
-    it('should render the HTTP size limit from the parser configuration', () => {
-      expect(component._lastRenderedHtml).toContain('Size Limit');
-      expect(component._lastRenderedHtml).toContain('8192 bytes');
-    });
-
-    it('should render no unavailability notice', () => {
-      expect(component._parserUnavailableNotice()).toBeNull();
-      expect(component._lastRenderedHtml).not.toContain('status-config-parser-unavailable');
-      expect(component._lastRenderedHtml).not.toContain('undefined');
-    });
-  });
-
-  describe('Parser Configuration — EXTERNAL_VALIDATOR', () => {
-    beforeEach(async () => {
-      resetDevUIMocks();
-      mockScenarios.configurationExternalValidator();
-      await component._loadAllData();
-      await waitForComponentUpdate(component);
-      component.render();
-    });
-
-    it('should render the external-validator notice in place of the parser grid', () => {
-      expect(component._parserUnavailableNotice()).toBe(
-        'Not available — an external validator is in use'
-      );
-      expect(component._lastRenderedHtml).toContain(
-        'Not available — an external validator is in use'
-      );
-      expect(component._lastRenderedHtml).not.toContain('Max Token Size');
-    });
-
-    it('should render the same notice for the symmetric sizeLimit peer', () => {
-      expect(component._lastRenderedHtml).toContain('status-config-http-size-limit');
-      expect(component._lastRenderedHtml).not.toContain('undefined bytes');
-    });
-
-    it('should keep emitting the parser and HTTP section containers', () => {
-      expect(component._lastRenderedHtml).toContain('data-testid="status-config-parser-section"');
-      expect(component._lastRenderedHtml).toContain('data-testid="status-config-http-section"');
-    });
-
-    it('should never render the literal undefined', () => {
-      expect(component._lastRenderedHtml).not.toContain('undefined');
-    });
-
-    it('should state that an external validator is handling validation instead of claiming it is unavailable', () => {
-      expect(component._lastRenderedHtml).toContain(EXTERNAL_VALIDATOR_ISSUERS_MESSAGE);
-      expect(component._lastRenderedHtml).not.toContain(NO_ISSUERS_MESSAGE);
-    });
-  });
-
-  describe('Parser Configuration — NOT_CONFIGURED', () => {
-    beforeEach(async () => {
-      resetDevUIMocks();
-      mockScenarios.configurationNotConfigured();
-      await component._loadAllData();
-      await waitForComponentUpdate(component);
-      component.render();
-    });
-
-    it('should render the not-configured notice in place of the parser grid', () => {
-      expect(component._parserUnavailableNotice()).toBe('Not configured');
-      expect(component._lastRenderedHtml).toContain('Not configured');
-      expect(component._lastRenderedHtml).not.toContain('Max Token Size');
-    });
-
-    it('should keep emitting the parser and HTTP section containers', () => {
-      expect(component._lastRenderedHtml).toContain('data-testid="status-config-parser-section"');
-      expect(component._lastRenderedHtml).toContain('data-testid="status-config-http-section"');
-    });
-
-    it('should never render the literal undefined', () => {
-      expect(component._lastRenderedHtml).not.toContain('undefined');
-    });
-
-    it('should keep the generic unavailable message when nothing is configured', () => {
-      expect(component._lastRenderedHtml).toContain(NO_ISSUERS_MESSAGE);
-      expect(component._lastRenderedHtml).not.toContain(EXTERNAL_VALIDATOR_ISSUERS_MESSAGE);
-    });
-  });
-
-  describe('No Data Available State', () => {
-    it('should show no data message when validation status is missing', () => {
-      component._loading = false;
-      component._validationStatus = null;
-      component._configuration = { enabled: true };
-      component.render();
-
-      expect(component).toHaveRenderedContent('No data available');
-    });
-
-    it('should show no data message when configuration is missing', () => {
-      component._loading = false;
-      component._validationStatus = { status: 'ACTIVE', enabled: true };
+    it('shows that no data is available when a payload is missing', () => {
+      const component = loaded();
       component._configuration = null;
-      component.render();
 
-      expect(component).toHaveRenderedContent('No data available');
+      expect(component.render()).toContain('No data available');
+    });
+  });
+
+  describe('health', () => {
+    it('shows Healthy for the answer UP', () => {
+      const markup = loaded().render();
+
+      expect(markup).toContain('health-indicator health-healthy');
+      expect(markup).toContain('health-dot healthy');
+      expect(markup).toContain('Healthy');
+      expect(markup).not.toContain('Issues Detected');
+      expect(markup).not.toContain('status-config-issues-section');
+    });
+
+    it('shows Issues Detected and every issue for the answer DOWN', () => {
+      const issue = `Issuer ${ISSUER}: key loader status is error`;
+      const markup = loaded({
+        health: healthInfo({ healthStatus: 'DOWN', issues: [issue] }),
+      }).render();
+
+      expect(markup).toContain('health-indicator health-issues');
+      expect(markup).toContain('health-dot issues');
+      expect(markup).toContain('Issues Detected');
+      expect(markup).not.toContain('Healthy');
+      expect(markup).toContain('status-config-issues-section');
+      expect(markup).toContain(issue);
+    });
+
+    it('shows no indicator without a health answer', () => {
+      const component = loaded();
+      component._healthInfo = null;
+
+      expect(component.render()).not.toContain('status-config-health-indicator');
+    });
+  });
+
+  describe('status overview', () => {
+    it('shows an active validator', () => {
+      const markup = loaded()._renderStatusOverview();
+
+      expect(markup).toContain('status-indicator status-active');
+      expect(markup).toContain('JWT validation is active and ready');
+      expect(markup).toMatch(/Validation Enabled<\/div>\s*<div class="metric-value">Yes</);
+      expect(markup).toMatch(/Validator Available<\/div>\s*<div class="metric-value">Yes</);
+      expect(markup).toMatch(/Overall Status<\/div>\s*<div class="metric-value">ACTIVE</);
+    });
+
+    it('shows a missing validator', () => {
+      const markup = loaded({
+        validation: validationStatus({
+          validatorPresent: false,
+          status: 'NOT_CONFIGURED',
+          statusMessage: 'No TokenValidator is configured',
+        }),
+      })._renderStatusOverview();
+
+      expect(markup).toContain('status-indicator status-inactive');
+      expect(markup).toContain('No TokenValidator is configured');
+      expect(markup).toMatch(/Validator Available<\/div>\s*<div class="metric-value">No</);
+      expect(markup).toMatch(/Overall Status<\/div>\s*<div class="metric-value">NOT_CONFIGURED</);
+    });
+
+    it('falls back to a text of its own without a status message', () => {
+      const markup = loaded({
+        validation: validationStatus({ statusMessage: '' }),
+      })._renderStatusOverview();
+
+      expect(markup).toContain('No status message available');
+    });
+  });
+
+  describe('issuers', () => {
+    it('shows what the service sends for an issuer', () => {
+      const markup = loaded()._renderIssuers();
+
+      expect(markup).toContain(`<div class="issuer-name">${ISSUER}</div>`);
+      expect(markup).toContain('status-indicator status-ok');
+      expect(markup).toMatch(
+        /Audience<\/div>\s*<div class="detail-value ">\s*https:\/\/api\.example\.com/
+      );
+      expect(markup).toMatch(/ID Token Audience<\/div>\s*<div class="detail-value ">\s*client-id/);
+    });
+
+    it('marks a missing key source', () => {
+      const markup = loaded({
+        jwks: jwksStatus({
+          issuers: [
+            {
+              name: ISSUER,
+              issuerUri: ISSUER,
+              jwksUri: 'not configured',
+              loaderStatus: 'undefined',
+            },
+          ],
+        }),
+      })._renderIssuers();
+
+      expect(markup).toMatch(/JWKS URI<\/div>\s*<div class="detail-value not-configured">/);
+      expect(markup).toContain('status-indicator status-undefined');
+    });
+
+    it('says that an external validator exposes no issuer', () => {
+      const markup = loaded({
+        jwks: jwksStatus({ status: 'EXTERNAL_VALIDATOR', issuers: [] }),
+      })._renderIssuers();
+
+      expect(markup).toContain(
+        'No issuer configuration is exposed — an external validator is active and handling JWT validation.'
+      );
+    });
+
+    it('says that no issuer is configured', () => {
+      const markup = loaded({
+        jwks: jwksStatus({ status: 'NOT_CONFIGURED', issuers: [] }),
+      })._renderIssuers();
+
+      expect(markup).toContain('No issuers configured. JWT validation will not be available.');
+    });
+  });
+
+  describe('parser and HTTP sections', () => {
+    it('show the configured limits', () => {
+      const component = loaded();
+
+      expect(component._renderParserConfiguration()).toMatch(
+        /Max Token Size<\/div>\s*<div class="config-value">8192 bytes</
+      );
+      expect(component._renderParserConfiguration()).toMatch(
+        /Clock Skew<\/div>\s*<div class="config-value">60 seconds</
+      );
+      expect(textOf(component._renderHttpConfiguration(), 'status-config-http-size-limit')).toBe(
+        '8192 bytes'
+      );
+      expect(component._parserUnavailableNotice()).toBeNull();
+    });
+
+    it.each([
+      ['unavailable (external validator)', 'Not available — an external validator is in use'],
+      ['unavailable (not configured)', 'Not configured'],
+    ])('replace the limits by a notice for the marker %s', (marker, notice) => {
+      const component = loaded({
+        jwks: jwksStatus({ status: 'NOT_CONFIGURED', issuers: [] }),
+        config: configurationWithoutParser(marker),
+      });
+
+      expect(
+        textOf(component._renderParserConfiguration(), 'status-config-parser-unavailable')
+      ).toBe(notice);
+      expect(textOf(component._renderHttpConfiguration(), 'status-config-http-size-limit')).toBe(
+        notice
+      );
+      expect(component.render()).not.toContain('bytes');
+    });
+  });
+
+  describe('the whole page', () => {
+    it('reads no key the service does not send and renders every section', () => {
+      const markup = loaded().render();
+
+      expect(markup).toContain('data-testid="status-config-container"');
+      expect(markup).toContain('data-testid="status-overview-section"');
+      expect(markup).toContain('data-testid="status-config-issuers-section"');
+      expect(markup).toContain('data-testid="status-config-parser-section"');
+      expect(markup).toContain('data-testid="status-config-http-section"');
+      expect(markup).toContain('data-testid="status-config-refresh-button"');
+      expect(markup).not.toContain('undefined');
+    });
+
+    it('fails this test when the page reads a key the service does not send', () => {
+      const component = loaded({ validation: { enabled: true } });
+
+      expect(() => component.render()).toThrow(
+        "The page reads 'status', which the service does not send"
+      );
+    });
+  });
+
+  describe('_formatValue', () => {
+    it.each([
+      [null, { text: 'not set', className: 'null' }],
+      [undefined, { text: 'not set', className: 'null' }],
+      [true, { text: 'true', className: 'boolean true' }],
+      [false, { text: 'false', className: 'boolean false' }],
+      ['', { text: 'empty', className: 'null' }],
+      ['value', { text: 'value', className: '' }],
+      [42, { text: '42', className: '' }],
+    ])('formats %p', (value, expected) => {
+      expect(new QwcJwtStatusConfig()._formatValue(value)).toEqual(expected);
     });
   });
 });

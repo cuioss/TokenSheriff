@@ -67,7 +67,8 @@ empty. Its three outcomes map to three view states:
   `httpJwksLoader.sizeLimit`.
 * `NOT_CONFIGURED` — nothing observable. Every method returns a well-formed response rather than
   throwing; the same two surfaces carry the `unavailable (not configured)` marker, and
-  `getHealthInfo()` reports `configurationValid=false` and `healthStatus=DOWN`.
+  `getHealthInfo()` reports `configurationValid=false`, `healthStatus=DOWN` and the issue
+  `No TokenValidator is configured`.
 
 The `qwc-jwt-status-config.js` web component renders an explicit notice for the unavailability
 marker instead of the underlying field values.
@@ -84,11 +85,15 @@ marker instead of the underlying field values.
 
 |`getJwksStatus()`
 |Configured issuer endpoints
-|`status`, `issuers[]` with `name`, `issuerUri`, `jwksUri`, `loaderStatus`, `lastRefresh`
+|`status`, `issuers[]` with `name`, `issuerUri`, `jwksUri`, `loaderStatus`
 
 |`getConfiguration()`
 |Resolved runtime configuration
-|`enabled`, `logLevel`, `parser{}`, `httpJwksLoader{}`, `issuers{}`
+|`enabled`; `parser{}` with `maxTokenSize`, `maxPayloadSize`, `maxStringLength`, `clockSkewSeconds`, or with `status`
+when no parser configuration is observable; `httpJwksLoader{}` with `sizeLimit` (the limit of an HTTP response body, `ParserConfig.maxHttpResponseSize`); `issuers{}`, per issuer `issuerUri`,
+`jwksUri`, `audience`, `accessTokenAudience`, `idTokenAudience`, `sharedTokenAudienceAllowed`,
+`accessTokenRequiredClaims`, `audienceValidationDisabled`, `clockSkewSeconds`, `expectedTokenType`,
+`claimSubOptional`, `dpopEnabled`
 
 |`validateToken(token)`
 |Validate a JWT access token
@@ -96,8 +101,15 @@ marker instead of the underlying field values.
 
 |`getHealthInfo()`
 |Overall extension health
-|`configurationValid`, `tokenValidatorAvailable`, `securityCounterAvailable`, `overallStatus`, `message`, `healthStatus`
+|`configurationValid`, `healthStatus` (`UP` or `DOWN`), `message`, `issues[]`
 |===
+
+`healthStatus` is `UP` only when a validator is observable and every enabled issuer the service can see reports the
+loader status `ok`. Each other enabled issuer is named in `issues[]`, so a configuration without loaded keys is `DOWN`.
+An external validator exposes no issuer and is reported `UP` with no issue.
+
+The service sends only values it can read. The page shows no field without a source: a test of the page
+(`qwc-jwt-status-config.test.js`) fails when the page reads a key these methods do not send.
 
 NOTE: `validateToken` only validates access tokens. ClaimValue objects are converted to simple strings for JSON-RPC serialization.
 
@@ -107,7 +119,9 @@ NOTE: `validateToken` only validates access tokens. ClaimValue objects are conve
 
 Read-only view calling all four JSON-RPC methods in parallel on load, with auto-refresh every 30 seconds.
 
-Sections: Status Overview (indicator dot, metrics grid), Issuers (per-issuer cards), Parser Configuration, HTTP JWKS Loader settings, General Settings. Health indicator badge and refresh button in toolbar.
+Sections: Status Overview (indicator dot, metrics grid), Issuers (per-issuer cards), Parser Configuration, HTTP JWKS
+Loader (size limit) and, when `getHealthInfo()` names any, Issues. The toolbar holds the health badge, which reads
+`Healthy` for `healthStatus=UP` and `Issues Detected` otherwise, and the refresh button.
 
 === Token Debugger (`qwc-jwt-debugger.js`)
 
@@ -130,22 +144,24 @@ Sections: Status Overview (indicator dot, metrics grid), Issuers (per-issuer car
 
 == [[testing]] Testing
 
-The web components are tested at two levels: Jest unit tests of each Lit component in isolation
-with mocked JSON-RPC responses, and Playwright end-to-end tests against a running Quarkus dev
-instance.
+The web components are tested at two levels: Jest unit tests of each shipped Lit component with a
+mocked JSON-RPC module, and Playwright end-to-end tests against a running Quarkus dev instance.
+`TokenSheriffDevUIDevModeTest` in the deployment module boots the extension in development mode and
+makes one JSON-RPC call, since the two Dev UI build steps run in no other mode.
 
 === Unit tests (Jest)
 
 Run from `token-sheriff-validation-quarkus-deployment/` with `npm test` (also `test:watch`,
-`test:coverage`, `test:ci`). The tests live under `src/test/js/`:
+`test:coverage`, `test:ci`). The tests import the components from `src/main/resources/dev-ui/`, and
+coverage is collected from these files. The tests live under `src/test/js/`:
 
 [source]
 ----
 src/test/js/
 ├── setup/              # Jest configuration and setup
-├── mocks/              # Mock implementations (Lit, DevUI, directives)
-└── components/         # qwc-jwt-status-config.test.js, qwc-jwt-debugger.test.js,
-                        # simple-component.test.js
+├── mocks/              # Mock implementations of the modules `lit` and `jsonrpc`
+└── components/         # qwc-jwt-status-config.test.js, qwc-jwt-status-config-issuers.test.js,
+                        # qwc-jwt-debugger.test.js
 ----
 
 The setup provides the custom matchers `toHaveRenderedContent()`, `toHaveShadowClass()` and
@@ -163,7 +179,7 @@ e-2-e-playwright/
 │   ├── self-devui-accessible.spec.js          # Environment gate-keeper tests
 │   ├── 01-verify-status-config.spec.js        # Status & Config page
 │   ├── 03-verify-token-debugger.spec.js       # Token Debugger page
-│   └── accessibility-wcag-compliance.spec.js  # WCAG 2.1 AA compliance, keyboard navigation
+│   └── accessibility-wcag-compliance.spec.js  # WCAG 2.1 A and AA scans, keyboard navigation
 ├── utils/                                     # constants, SPA navigation, Keycloak token
 │                                              # acquisition, pre-flight checks, logging
 └── fixtures/
@@ -184,6 +200,13 @@ docker compose -f token-sheriff-quarkus-integration-tests/docker-compose.yml up 
 # Terminal 2
 cd e-2-e-playwright && npx playwright test
 ----
+
+The accessibility scans run axe-core with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and
+`best-practice` on the rendered pages. A violation of impact `serious` or `critical` in one of the
+extension's elements (`qwc-jwt-status-config`, `qwc-jwt-debugger`) fails the scan; one test plants an
+unlabelled control in a component and expects the scan to report it. Violations in elements of the
+Dev UI framework are outside the extension: the scans of the two pages log them, and the scan of the whole
+page fails for a `critical` one.
 
 Quarkus DevUI is a single-page application (Vaadin Router and Lit web components) that registers
 extension sub-page routes lazily, so the tests navigate by clicking through the extension card,

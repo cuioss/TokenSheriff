@@ -34,49 +34,6 @@ global.customElements = {
   whenDefined: jest.fn(() => Promise.resolve()),
 };
 
-// Mock DevUI global variables that might be injected by Quarkus
-global.devUI = {
-  jsonRPC: {
-    CuiJwtDevUI: {
-      getValidationStatus: jest.fn(() =>
-        Promise.resolve({
-          enabled: false,
-          validatorPresent: false,
-          status: 'BUILD_TIME',
-          statusMessage: 'JWT validation status will be available at runtime',
-        })
-      ),
-      getJwksStatus: jest.fn(() =>
-        Promise.resolve({
-          status: 'BUILD_TIME',
-          message: 'JWKS endpoint status will be available at runtime',
-        })
-      ),
-      getConfiguration: jest.fn(() =>
-        Promise.resolve({
-          enabled: false,
-          healthEnabled: false,
-          buildTime: true,
-          message: 'Configuration details will be available at runtime',
-        })
-      ),
-      validateToken: jest.fn(() =>
-        Promise.resolve({
-          valid: false,
-          error: 'Token validation not available at build time',
-        })
-      ),
-      getHealthInfo: jest.fn(() =>
-        Promise.resolve({
-          configurationValid: true,
-          healthStatus: 'DOWN',
-          message: 'Health information will be available at runtime',
-        })
-      ),
-    },
-  },
-};
-
 // Mock CSS custom properties for styling tests
 document.documentElement.style.setProperty('--lumo-base-color', '#ffffff');
 document.documentElement.style.setProperty('--lumo-contrast-10pct', 'rgba(0, 0, 0, 0.1)');

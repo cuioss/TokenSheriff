@@ -74,7 +74,8 @@ test.describe('self-devui-accessible: Environment Validation', () => {
           ws.send(
             JSON.stringify({
               jsonrpc: '2.0',
-              method: 'TokenSheriffDevUI.getValidationStatus',
+              // The Dev UI addresses a method as <service>_<method>
+              method: 'TokenSheriffDevUI_getValidationStatus',
               params: {},
               id: 1,
             }),
@@ -92,7 +93,14 @@ test.describe('self-devui-accessible: Environment Validation', () => {
       });
     });
 
-    // Verify the response does not contain BUILD_TIME placeholder data
-    expect(result).not.toContain('BUILD_TIME');
+    // An error answer has no result, so it fails here instead of passing for lack of a placeholder
+    const answer = JSON.parse(result);
+    expect(answer.error).toBeUndefined();
+    expect(answer.result?.object ?? answer.result).toMatchObject({
+      enabled: true,
+      validatorPresent: true,
+      status: 'ACTIVE',
+      statusMessage: 'JWT validation is active and ready',
+    });
   });
 });

@@ -398,8 +398,9 @@ export class QwcJwtDebugger extends LitElement {
       <div class="debugger-container" data-testid="jwt-debugger-container">
         <div class="input-section">
           <div class="input-group">
-            <label class="input-label">JWT Token</label>
+            <label class="input-label" for="jwt-token-input">JWT Token</label>
             <textarea
+              id="jwt-token-input"
               class="token-input"
               data-testid="jwt-debugger-token-input"
               placeholder="Paste your JWT token here..."
