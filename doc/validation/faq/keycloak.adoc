@@ -42,7 +42,7 @@ sheriff.token.issuers.keycloak.claim-sub-optional=true
 - Maintains RFC compliance warnings for awareness
 - Per-issuer configuration allows mixed environments
 
-*Warning:* This relaxes RFC 7519 compliance. The library will log a warning (`TokenSheriff-131`) when this setting is enabled.
+*Warning:* This gives up the `sub` claim that RFC 9068 requires of a JWT access token and OpenID Connect Core of an ID token (RFC 7519 itself leaves it optional). The library will log a warning (`TokenSheriff-131`) when this setting is enabled.
 
 === Solution 2: Add Subject Protocol Mapper
 

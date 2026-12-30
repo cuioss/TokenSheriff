@@ -221,7 +221,8 @@ public class BearerTokenResponseFactory {
     }
 
     /**
-     * Creates a response for constraint violations (missing scopes, roles, or groups).
+     * Creates a response for constraint violations (missing scopes, roles, or groups). The
+     * {@code insufficient_scope} challenge names all required scopes, not only the missing ones.
      * <p>
      * Design Decision: Scope violations (401) take priority over role/group violations (403).
      * Per RFC 9470 (Step-Up Authentication) and RFC 6750 Section 3.1, an {@code insufficient_scope}
@@ -234,7 +235,8 @@ public class BearerTokenResponseFactory {
      */
     private static Response createConstraintViolationResponse(BearerTokenResult result) {
         // Scope violation → 401 (actionable step-up per RFC 9470), role/group → 403 (terminal)
-        // Use getMissingScopes() for the WWW-Authenticate header — RFC 6750 requires the missing scopes
+        // getMissingScopes() decides whether a scope is missing; the challenge then names every required
+        // scope, the full set RFC 6750 Section 3.1 asks for
         boolean hasScopeViolation = !result.getMissingScopes().isEmpty();
 
         if (hasScopeViolation) {

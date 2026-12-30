@@ -1,6 +1,5 @@
 {
   "name": "token-sheriff-validation-quarkus-devui",
-  "version": "1.0.0-SNAPSHOT",
   "description": "DevUI components for Token-Sheriff Quarkus extension",
   "type": "module",
   "private": true,

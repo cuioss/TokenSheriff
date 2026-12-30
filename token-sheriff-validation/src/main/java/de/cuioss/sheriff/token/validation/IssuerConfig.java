@@ -259,12 +259,13 @@ public class IssuerConfig implements LoadingStatusProvider {
      * to be present in tokens from this issuer.
      * </p>
      * <p>
-     * <strong>Warning:</strong> Setting this to {@code true} relaxes RFC 7519 compliance.
-     * According to RFC 7519 Section 4.1.2, the "sub" claim is required for ACCESS_TOKEN and ID_TOKEN types.
+     * <strong>Warning:</strong> RFC 7519 Section 4.1.2 leaves the "sub" claim optional. RFC 9068 Section 2.2
+     * requires it of a JWT access token and OpenID Connect Core Section 2 of an ID token; {@code true}
+     * gives up that requirement for this issuer.
      * Use this option only when necessary and ensure appropriate alternative validation mechanisms.
      * </p>
      * <p>
-     * Default value is {@code false} (subject claim is mandatory, RFC compliant).
+     * Default value is {@code false} (subject claim is mandatory).
      * </p>
      *
      * @see de.cuioss.sheriff.token.validation.domain.claim.ClaimName#SUBJECT
@@ -916,12 +917,13 @@ public class IssuerConfig implements LoadingStatusProvider {
          * that don't include the subject claim in access tokens by default.
          * </p>
          * <p>
-         * <strong>Warning:</strong> Setting this to {@code true} relaxes RFC 7519 compliance.
-         * According to RFC 7519 Section 4.1.2, the "sub" claim is required for ACCESS_TOKEN and ID_TOKEN types.
+         * <strong>Warning:</strong> RFC 7519 Section 4.1.2 leaves the "sub" claim optional. RFC 9068 Section 2.2
+         * requires it of a JWT access token and OpenID Connect Core Section 2 of an ID token; {@code true}
+         * gives up that requirement for this issuer.
          * Use this option only when necessary and ensure appropriate alternative validation mechanisms.
          * </p>
          * <p>
-         * Default value is {@code false} (subject claim is mandatory, RFC compliant).
+         * Default value is {@code false} (subject claim is mandatory).
          * </p>
          *
          * @param claimSubOptional {@code true} to make the subject claim optional, {@code false} to require it (RFC compliant)

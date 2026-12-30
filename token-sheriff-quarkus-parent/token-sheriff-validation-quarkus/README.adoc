@@ -124,6 +124,8 @@ sheriff:
       my-issuer:
         enabled: true
         issuer-identifier: "https://auth.example.com"
+        # The audience this API is known by at the identity provider, not the client id of a login
+        expected-audience: "https://api.example.com"
         jwks:
           http:
             url: "https://auth.example.com/.well-known/jwks.json"
@@ -131,6 +133,12 @@ sheriff:
 ----
 
 NOTE: An issuer is only considered when it carries `enabled: true`. An issuer without it is ignored.
+An enabled issuer names the audience its tokens are issued for (`expected-audience`), or switches the check
+off with `audience-validation-disabled: true`; with neither the application does not start.
+
+The examples of this section are YAML. The extension depends on `quarkus-config-yaml`, so an application
+that uses it reads `application.yaml` without a dependency of its own. Every key can be written in
+`application.properties` as well, as the examples under xref:#_configuration[Configuration] are.
 
 === Multiple Issuers
 
@@ -142,12 +150,14 @@ sheriff:
       issuer-one:
         enabled: true
         issuer-identifier: "https://auth1.example.com"
+        expected-audience: "https://api.example.com"
         jwks:
           http:
             well-known-url: "https://auth1.example.com/.well-known/openid-configuration"
       issuer-two:
         enabled: true
         issuer-identifier: "https://auth2.example.com"
+        expected-audience: "https://api.example.com"
         jwks:
           file-path: "/etc/token-sheriff/jwks.json" # a JWKS file on the file system
 ----
@@ -166,8 +176,9 @@ public void processRequest(String jwtString) {
         List<String> roles = token.getRoles();
         // Process valid token
     } catch (TokenValidationException e) {
-        // Handle validation failure
-        LOGGER.error("Token validation failed: %s", e.getMessage(), e);
+        // Handle validation failure. WARN.TOKEN_REFUSED stands for a LogRecord of the application;
+        // the exception is the first argument
+        LOGGER.warn(e, WARN.TOKEN_REFUSED, e.getEventType());
     }
 }
 ----
@@ -193,7 +204,8 @@ sheriff.token.health.jwks.cache-seconds=60
 # Issuer configuration
 sheriff.token.issuers.my-issuer.issuer-identifier=https://auth.example.com
 sheriff.token.issuers.my-issuer.enabled=true
-sheriff.token.issuers.my-issuer.expected-audience=my-application
+# The audience this API is known by at the identity provider, not the client id of a login
+sheriff.token.issuers.my-issuer.expected-audience=https://api.example.com
 
 # JWKS configuration
 sheriff.token.issuers.my-issuer.jwks.http.url=https://auth.example.com/jwks
@@ -273,7 +285,7 @@ xref:../../doc/adr/0026-Orphaned_or_unresolvable_extension_configuration_fails_s
 
 == Compatibility
 
-* Requires Quarkus 3.x; configuration through SmallRye Config, metrics through Micrometer, health checks
+* Requires Quarkus 4.x; configuration through SmallRye Config, metrics through Micrometer, health checks
   through SmallRye Health.
 * The exception mappers (`application/problem+json` rendering) and the access-log filter are registered for RESTEasy Classic (`quarkus-resteasy`) only. Applications on Quarkus REST (RESTEasy Reactive) do not get the `application/problem+json` mapping or the access-log filter automatically.
 * Native image: reflection and run-time initialization are configured automatically; see xref:../doc/configuration/native-image-configuration.adoc[Native Image Configuration].

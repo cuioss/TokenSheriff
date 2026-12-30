@@ -67,10 +67,6 @@
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-config-yaml-deployment</artifactId>
         </dependency>
-        <dependency>
-            <groupId>io.quarkus</groupId>
-            <artifactId>quarkus-hibernate-validator-deployment</artifactId>
-        </dependency>
         <!-- DevUI integration -->
         <dependency>
             <groupId>io.quarkus</groupId>
@@ -141,7 +137,7 @@
                             <goal>npm</goal>
                         </goals>
                         <configuration>
-                            <arguments>install</arguments>
+                            <arguments>ci</arguments>
                         </configuration>
                     </execution>
                     <execution>

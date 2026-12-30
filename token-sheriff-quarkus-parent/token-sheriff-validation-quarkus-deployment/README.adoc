@@ -93,6 +93,7 @@ Registers only the types this extension owns or bridges:
 * `io.micrometer.core.instrument.MeterRegistry` - Metrics registry
 * `org.eclipse.microprofile.jwt.JsonWebToken` and `JsonWebTokenAdapter` - MicroProfile JWT bridge for CDI injection
 * `de.cuioss.sheriff.token.quarkus.mapper.DiscoverableClaimMapper` - CDI-discoverable claim mapper interface
+* `de.cuioss.sheriff.token.quarkus.config.JwtPropertyKeys.ISSUERS` (fields) - the issuer keys, read reflectively for the list of `dpop.*` keys that the start refuses on an issuer without `dpop.enabled=true`
 
 The core validation types — `TokenValidator`, `IssuerConfig`, `ParserConfig`,
 `HttpJwksLoaderConfig`, the validation pipeline, and the claim mappers — are registered from the

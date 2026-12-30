@@ -44,7 +44,8 @@ quarkus.native.monitoring=jcmd,jfr,heapdump
 
 === Reflection Configuration
 
-The Token-Sheriff Quarkus deployment automatically registers types for reflection across several build steps, covering JWT validation pipeline, JWKS loading, token content, claim mappers, and security/algorithm classes. The total number of registered types (including transitive Quarkus framework types) varies by build.
+An application registers nothing for reflection. Which types are registered, and by which module, is described in
+xref:../configuration/native-image-configuration.adoc#_reflection_configuration[Native Image Configuration § Reflection Configuration].
 
 === Garbage Collection
 
@@ -178,8 +179,11 @@ NOTE: These are example configurations for reference. The actual project configu
 ----
 quarkus.native.additional-build-args=--enable-url-protocols=https,--enable-http,--enable-https,-O2
 quarkus.virtual-threads.name-prefix=jwt-validation
-quarkus.native.resources.includes=**/*.p12,**/*.crt,**/*.key
 ----
+
+No `quarkus.native.resources.includes` pattern names key material: keys, key stores and trust stores are
+mounted into the container, see
+xref:../configuration/native-image-configuration.adoc#_resource_configuration[Native Image Configuration § Resource Configuration].
 
 === Development (Example)
 
@@ -243,8 +247,8 @@ curl -k https://localhost:10443/q/health/ready
 
 == Troubleshooting
 
-* **Missing Reflection**: Ensure token-sheriff-validation is built before native image
-* **Memory Issues**: Increase native-image-xmx to 8g or higher
+* **Missing Reflection**: see xref:../configuration/native-image-configuration.adoc#_reflection_configuration[Native Image Configuration § Reflection Configuration]
+* **Memory Issues**: Increase `quarkus.native.native-image-xmx` to 8g or higher and, for a container build, the memory of the build container (`quarkus.native.container-runtime-options`) above it
 * **Performance Issues**: Verify virtual threads enabled; check GC configuration; validate container resource limits
 * **JFR file not created**: Ensure the volume mount exists and is writable, and that the container did not stop before the dump; create `target/jfr-output` before starting
 * **JFR recording too small**: Use `settings=profile`, a duration of at least 60s, and keep load on during the recording

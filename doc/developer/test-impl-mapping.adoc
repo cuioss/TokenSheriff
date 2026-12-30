@@ -560,6 +560,8 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 `StrictBooleanSettingsTest` (settings that stop the start, `VALIDATION-11.4`), `ConfigurationGuardTest`
 (unknown keys, quoted names, the public origin; `VALIDATION-11.4`, `VALIDATION-11.5`),
 `ConfigurationGuardEnvironmentSourceTest` (keys of a `.env` file and of a profile variable, `VALIDATION-11.4`),
+`ConfigurationExamplesTest` (the configuration examples of the module README, the integration guide and the
+configuration reference pass the guard and resolve),
 `IssuerConfigResolverTest`,
 `IssuerConfigResolverTokenKindTest` (the properties of `VALIDATION-8.8` and `VALIDATION-8.9`),
 `IssuerSettingForwardingTest` (every issuer setting reaches the built `IssuerConfig`),
@@ -568,6 +570,10 @@ Package prefix: `de.cuioss.sheriff.token.quarkus`.
 
 |`error`
 |`ProblemDetailExceptionMapperTest`, `ProblemDocumentTest`
+
+|`guide`
+|`TestingConfigurationGuideSamplesTest` (the two refusal samples of the testing guide run as printed and
+name the event of their refusal)
 
 |`health`
 |`HealthCheckGuideTest` (the key source types the health-check guide names are those of `JwksType`),
@@ -608,12 +614,13 @@ metrics guide lists are those of `SecurityEventCounter`), `MetricsIntegrationTes
 `BearerTokenResponseFactoryProblemDocumentTest` (the rejections as problem documents, `COMMONS-11`),
 `BearerTokenProducerJsonWebTokenTest` (the injected `JsonWebToken` reads the JSON values of the validated token),
 `BearerTokenResponseFactoryUnrepresentableScopesTest`, `BearerTokenResultTest`,
-`EmptyJsonWebTokenTest`, `JsonWebTokenAdapterTest`, `NativeTokenValidatorProducerIT`,
+`EmptyJsonWebTokenTest`, `JsonWebTokenAdapterTest`,
 `QuarkusTokenValidatorProducerTest`, `TokenValidatorProducerUnitTest`,
 `TokenValidatorStartupInitializerTest`
 
 |`runtime`
-|`TokenSheriffDevUIRuntimeServiceTest`, `TokenSheriffDevUIRuntimeServiceUnitTest`
+|`TokenSheriffDevUIRuntimeServiceTest`, `TokenSheriffDevUIRuntimeServiceUnitTest`,
+`TokenSheriffDevUIRuntimeServiceStaleKeysTest`
 
 |`servlet`
 |`HttpRequestResolverMockTest`, `VertxServletObjectsResolverErrorPathsTest`,
@@ -623,7 +630,7 @@ metrics guide lists are those of `SecurityEventCounter`), `MetricsIntegrationTes
 |`TokenValidationRuleRegistryTest`
 |===
 
-Fixtures that are not test classes: `JwtTestProfile` (`config`), `MockInjectionPoint` and
+Fixtures that are not test classes: `JwtTestProfile` (`config`),
 `ProducerTestTokens` (`producer`), `HttpRequestResolverMock` (`servlet`), and `TestConfig` and
 `TestConfigurations` (`test`).
 
@@ -1063,7 +1070,11 @@ context) (`bff`)
 |===
 
 `StackOwnershipTest` (`stack`) is a unit test of the start and stop scripts: they leave the stack of another
-worktree alone, and every stack when docker does not tell whose it is. `BffApplicationResourceTest` (`bff`) is a unit
+worktree alone, and every stack when docker does not tell whose it is. `StackStartFailureTest` (`stack`) is a
+unit test of a start that fails after the containers are up: the last lines name the host port or the service,
+and the start removes the containers it created and no others. `HealthCheckTimeoutTest` (`health`) is a unit test
+of the request of `HealthCheckResponsivenessIT` against an endpoint that never answers.
+`BffApplicationResourceTest` (`bff`) is a unit
 test of the step-up example at the edge of its limit.
 
 Support classes that are not specifications: `BffBrowser` (`bff`), `BaseIntegrationTest`, `TestConstants`,
@@ -1071,9 +1082,9 @@ Support classes that are not specifications: `BffBrowser` (`bff`), `BaseIntegrat
 `KeycloakAdminSupport`, `KeycloakLevelOfAuthenticationFlow`, `KeycloakUrlSupport` and `RefreshEngineSupport` (`client`), `DpopProofHelper`
 (`security`), and `ValidationMetrics` (`token`).
 
-Two further integration tests run inside the modules themselves: `WiredFlowNegativePathIT`
-in token-sheriff-client and `NativeTokenValidatorProducerIT` in
-token-sheriff-validation-quarkus. Both appear in their module tables above.
+One further integration test runs inside its module: `WiredFlowNegativePathIT` in token-sheriff-client. It
+appears in the module table above. token-sheriff-validation-quarkus has none: the module builds no
+application an integration test could start, and it binds no Failsafe execution.
 
 [#keeping-current]
 == How to keep this current

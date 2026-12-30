@@ -26,7 +26,9 @@
  * <ul>
  * <li>Configuration properties for JWT validation</li>
  * <li>CDI producers for token validators</li>
- * <li>Integration with Quarkus security</li>
+ * <li>Protection of endpoints by the {@code @BearerAuth} interceptor and by an injected
+ * {@code BearerTokenResult}. The extension does not take part in Quarkus Security: it supplies no
+ * {@code SecurityIdentity}, and annotations such as {@code @RolesAllowed} do not read its tokens</li>
  * <li>Metrics for token validation events</li>
  * <li>Health checks for JWT validation</li>
  * </ul>
