@@ -205,8 +205,9 @@ The accessibility scans run axe-core with the tags `wcag2a`, `wcag2aa`, `wcag21a
 `best-practice` on the rendered pages. A violation of impact `serious` or `critical` in one of the
 extension's elements (`qwc-jwt-status-config`, `qwc-jwt-debugger`) fails the scan; one test plants an
 unlabelled control in a component and expects the scan to report it. Violations in elements of the
-Dev UI framework are outside the extension: the scans of the two pages log them, and the scan of the whole
-page fails for a `critical` one.
+Dev UI framework are outside the extension: the scan of the whole page logs them and fails for a `critical`
+one, and the scans of the two pages ignore them. Every scan leaves out the rules `bypass`, `landmark-one-main`
+and `region`, which judge the frame of the Dev UI and not a page of the extension.
 
 Quarkus DevUI is a single-page application (Vaadin Router and Lit web components) that registers
 extension sub-page routes lazily, so the tests navigate by clicking through the extension card,

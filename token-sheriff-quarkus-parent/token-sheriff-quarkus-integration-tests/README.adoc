@@ -294,7 +294,7 @@ Tests use `@ParameterizedTest` with `@MethodSource` to run against multiple OIDC
 All integration-test classes run in one failsafe JVM (`forkCount=1`, `reuseForks=true`, set in this module's `pom.xml`). The classes are HTTP clients of one already running application; none boots Quarkus in the test JVM.
 
 * **Class order**: classes are ordered by `@Order` (`ClassOrderer$OrderAnnotation`, set in the failsafe configuration). `TokenValidationSpecIT` carries `@Order(Integer.MAX_VALUE)` and runs last, because it asserts a cumulative count on the application.
-* **Concurrency**: `src/test/resources/junit-platform.properties` enables parallel execution with a fixed parallelism of 2 and `same_thread` as the default for classes and methods. `RefreshProductionPathSpecIT` is the one class that opts in with `@Execution(CONCURRENT)`, so that its wait for a real access token to expire overlaps the other classes. It talks to Keycloak only and never to the application under test.
+* **Concurrency**: `src/test/resources/junit-platform.properties` enables parallel execution with a fixed parallelism of 3 and `same_thread` as the default for classes and methods. `RefreshProductionPathSpecIT` and `ExpiredTokenSpecIT` opt in with `@Execution(CONCURRENT)`, so that their waits for a real access token to expire overlap the other classes. The first talks to Keycloak only and never to the application under test; the second sends the application one accepted and one refused token, which the specs that read the counters allow for by comparing with a lower bound.
 
 [#_retry_probe]
 === Retry Probe

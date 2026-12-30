@@ -20,6 +20,7 @@ import org.jboss.shrinkwrap.api.asset.StringAsset;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.io.IOException;
@@ -49,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * either of them removed.
  */
 @Tag("quarkus-boot")
+@Timeout(180)
 @DisplayName("The Dev UI build steps register the card and the JSON-RPC service in development mode")
 class TokenSheriffDevUIDevModeTest {
 
@@ -122,16 +124,19 @@ class TokenSheriffDevUIDevModeTest {
             WebSocket webSocket = client.newWebSocketBuilder()
                     .buildAsync(URI.create("ws://localhost:" + PORT + "/q/dev-ui/json-rpc-ws"), new AnswerListener(answer))
                     .get(30, TimeUnit.SECONDS);
-            webSocket.sendText("""
-                    {"jsonrpc":"2.0","method":"%s","params":{},"id":1}""".formatted(method), true)
-                    .get(30, TimeUnit.SECONDS);
-            String text = answer.get(30, TimeUnit.SECONDS);
-            webSocket.sendClose(WebSocket.NORMAL_CLOSURE, "done");
-            return text;
+            try {
+                webSocket.sendText("""
+                        {"jsonrpc":"2.0","method":"%s","params":{},"id":1}""".formatted(method), true)
+                        .get(30, TimeUnit.SECONDS);
+                return answer.get(30, TimeUnit.SECONDS);
+            } finally {
+                // Closing the client waits for an open socket, so the socket ends here on every path
+                webSocket.abort();
+            }
         }
     }
 
-    /** Collects the first text message of the socket: the test sends one call and the Dev UI pushes nothing before its answer. */
+    /** Collects the message that answers the call with the id 1; any other message the Dev UI pushes is skipped. */
     private static final class AnswerListener implements WebSocket.Listener {
 
         private final CompletableFuture<String> answer;
@@ -145,7 +150,11 @@ class TokenSheriffDevUIDevModeTest {
         public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
             text.append(data);
             if (last) {
-                answer.complete(text.toString());
+                String message = text.toString();
+                text.setLength(0);
+                if (message.replaceAll("\\s", "").contains("\"id\":1")) {
+                    answer.complete(message);
+                }
             }
             webSocket.request(1);
             return null;

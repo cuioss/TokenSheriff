@@ -16,7 +16,7 @@ set -e
 # cannot be listed, the executable counts as stale.
 #
 # Not seen: a file put back with its old time (cp -p, rsync -a), a clock that was set back, and build
-# settings given on the command line. Run with "clean" after any of these.
+# settings given on the command line or in .mvn/. Run with "clean" after any of these.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"

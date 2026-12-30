@@ -671,7 +671,7 @@ the booted application), `ParserAndCacheSettingsBootTest` (the parser limits and
 The Dev UI components under `src/main/resources/dev-ui` are tested with Jest, under `src/test/js/components`:
 `qwc-jwt-status-config-issuers.test.js` loads the status component the Dev UI serves and asserts the settings of an
 issuer that decide on the kind of a token, a switched-off check among them; `qwc-jwt-status-config.test.js` and
-`qwc-jwt-debugger.test.js` run simplified copies of the components.
+`qwc-jwt-debugger.test.js` load the served components too.
 
 Fixtures that are not test classes: `VetoedPackageEndpoint` (test package `quarkus.deployment.vetoed`,
 whose `package-info` declares `@Vetoed`), `VetoedSubpackageEndpoint` (test package

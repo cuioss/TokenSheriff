@@ -29,6 +29,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -77,17 +78,19 @@ class JweDecryptionConfigResolverTest {
         assertTrue(result.resolveKey(null).isPresent()); // default key set
     }
 
-    @Test
-    @DisplayName("Should load multiple keys for rotation")
-    void shouldLoadMultipleKeys() throws Exception {
+    // Either key in turn: without the setting one of the two is the default, in no order a test can
+    // rely on, so one of the two runs always differs from that fallback
+    @ParameterizedTest(name = "default-key-id={0}")
+    @ValueSource(strings = {"key-1", "key-2"})
+    @DisplayName("Should load multiple keys for rotation and take the default from default-key-id")
+    void shouldLoadMultipleKeys(String defaultKeyId) throws Exception {
         Path pemFile1 = createRsaPemFile("key-1.pem");
         Path pemFile2 = createRsaPemFile("key-2.pem");
 
         Map<String, String> props = new HashMap<>();
         props.put(JwtPropertyKeys.JWE.MULTI_KEY_PREFIX + "key-1.path", pemFile1.toString());
         props.put(JwtPropertyKeys.JWE.MULTI_KEY_PREFIX + "key-2.path", pemFile2.toString());
-        // The second key: the first one is also the fallback, so it would not show that the setting is read
-        props.put(JwtPropertyKeys.JWE.DEFAULT_KEY_ID, "key-2");
+        props.put(JwtPropertyKeys.JWE.DEFAULT_KEY_ID, defaultKeyId);
 
         TestConfig config = new TestConfig(props);
         JweDecryptionConfigResolver resolver = new JweDecryptionConfigResolver(config);
@@ -98,7 +101,7 @@ class JweDecryptionConfigResolverTest {
         assertTrue(result.resolveKey("key-1").isPresent());
         assertTrue(result.resolveKey("key-2").isPresent());
         assertNotEquals(result.resolveKey("key-1"), result.resolveKey("key-2"), "The two files hold different keys");
-        assertEquals(result.resolveKey("key-2"), result.resolveKey(null),
+        assertEquals(result.resolveKey(defaultKeyId), result.resolveKey(null),
                 "A token without a key id is decrypted with the key default-key-id names");
     }
 

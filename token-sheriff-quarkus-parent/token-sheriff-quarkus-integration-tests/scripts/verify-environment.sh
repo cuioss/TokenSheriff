@@ -1,6 +1,7 @@
 #!/bin/bash
-# Checks the environment of the integration tests. It changes nothing: it creates and rewrites no
-# file, and it starts no container. The TLS material is tracked in git; to replace it, run
+# Checks the environment of the integration tests. It changes nothing in the project: it creates
+# and rewrites no file there, and it starts no container. (The Maven wrapper it asks for its version
+# downloads Maven into the user's home on a machine that has not run it before.) The TLS material is tracked in git; to replace it, run
 # src/main/docker/certificates/generate-certificates.sh.
 
 set -euo pipefail

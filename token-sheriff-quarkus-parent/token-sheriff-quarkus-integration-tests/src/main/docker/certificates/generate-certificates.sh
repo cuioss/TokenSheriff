@@ -22,7 +22,7 @@ CERT_VALIDITY=730
 CERT_SAN="dns:localhost,dns:keycloak,dns:dex,ip:127.0.0.1,ip:0.0.0.0"
 
 WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "${WORK_DIR}"' EXIT
+trap 'rm -rf "${WORK_DIR}"; rm -f "${CERT_DIR}"/*.new' EXIT
 TEMP_KEYSTORE="${WORK_DIR}/keystore.p12"
 TEMP_PASSWORD="temp-$(date +%s)"
 
