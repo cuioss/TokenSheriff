@@ -127,7 +127,7 @@ class HttpJwksLoaderExchangeDeadlineTest {
     }
 
     @Test
-    @DisplayName("The deadline covers every attempt and the longest pause between two of them")
+    @DisplayName("The deadline covers every attempt and the longest pause after each of them but the last")
     void shouldDeriveTheDeadlineFromTimeoutsAndRetries() {
         HttpHandler handler = HttpHandler.builder()
                 .url("https://example.com/jwks")
@@ -136,12 +136,16 @@ class HttpJwksLoaderExchangeDeadlineTest {
                 .build();
         RetryConfig threeAttempts = RetryConfig.builder()
                 .maxAttempts(3)
+                .initialDelay(Duration.ofSeconds(3))
+                .multiplier(2.0)
                 .maxDelay(Duration.ofSeconds(4))
                 .jitter(0.5)
                 .build();
 
-        // 3 * (2 s + 3 s) + 2 * (4 s * 1.5)
-        assertEquals(Duration.ofSeconds(27), ExchangeDeadline.of(handler, threeAttempts));
+        // 3 * (2 s + 3 s) + (3 s + 4 s, the second pause capped at the maximum delay) * 1.5
+        assertEquals(Duration.ofMillis(25_500), ExchangeDeadline.of(handler, threeAttempts));
+        // cui-http defaults: 5 attempts, pauses of 1, 2, 4 and 8 s, jitter 0.1
+        assertEquals(Duration.ofMillis(5 * 5_000 + 16_500), ExchangeDeadline.of(handler, RetryConfig.defaults()));
         assertEquals(Duration.ofSeconds(5),
                 ExchangeDeadline.of(handler, RetryConfig.builder().maxAttempts(1).build()),
                 "a single attempt has no pause");

@@ -63,14 +63,21 @@ import java.util.Set;
  *       {@code 198.18.0.0/15}, which networks use internally</li>
  *   <li>{@code 168.63.129.16}, the address under which a virtual machine on Azure reaches the
  *       platform, a public address that the ranges above do not hold</li>
- *   <li>an IPv6 address that carries an IPv4 address of one of these ranges: the NAT64 forms
- *       {@code 64:ff9b::/96} and {@code 64:ff9b:1::/48}, the 6to4 form {@code 2002::/16} and the
- *       IPv4-compatible form {@code ::/96}. A translator or a dual-stack host delivers such an
- *       address to the IPv4 address it carries, so that address is checked by the same rules. The
- *       IPv4-mapped form {@code ::ffff:0:0/96} needs no rule of its own: the JDK reports it as the
- *       IPv4 address</li>
+ *   <li>an IPv6 address that carries an IPv4 address of one of these ranges: the NAT64 form
+ *       {@code 64:ff9b::/96}, the 6to4 form {@code 2002::/16}, the IPv4-translated form
+ *       {@code ::ffff:0:0:0/96} and the IPv4-compatible form {@code ::/96}. A translator or a dual-stack host delivers such an address to the IPv4
+ *       address it carries, so that address is checked by the same rules, a loopback address
+ *       included: what a translator makes of {@code 127.0.0.1} is not the loopback interface of
+ *       this host, so allowing loopback does not allow it. The IPv4-mapped form
+ *       {@code ::ffff:0:0/96} needs no rule of its own: the JDK reports it as the IPv4 address</li>
+ *   <li>the local-use NAT64 prefix {@code 64:ff9b:1::/48} as a whole: where the IPv4 address sits
+ *       in such an address depends on the prefix length the network chose, and no public server
+ *       has an address there</li>
  * </ul>
- * A translated form of a public IPv4 address is allowed, as that address is.
+ * A translated form of a public IPv4 address is allowed, as that address is. A NAT64 prefix a
+ * network chose for itself is not known to this guard: an address in it is judged as the IPv6
+ * address it is. The same holds for a Teredo ({@code 2001::/32}) and an ISATAP address, which need a
+ * tunnel interface on this host to reach the IPv4 address they name.
  * <p>
  * <strong>Outbound proxy:</strong> the guard checks the addresses this process resolves. When the
  * Java process sends its requests through an HTTP proxy, the proxy resolves the name and opens the
@@ -121,10 +128,14 @@ public final class EgressPolicy {
 
     private static final HostResolver DEFAULT_RESOLVER = InetAddress::getAllByName;
 
-    /** {@code 64:ff9b::/32}: holds the NAT64 prefixes {@code 64:ff9b::/96} and {@code 64:ff9b:1::/48}. */
-    private static final byte[] NAT64_PREFIX = {0x00, 0x64, (byte) 0xff, (byte) 0x9b};
+    /** {@code 64:ff9b::/96}, the well-known NAT64 prefix. */
+    private static final byte[] NAT64_PREFIX = {0x00, 0x64, (byte) 0xff, (byte) 0x9b, 0, 0, 0, 0, 0, 0, 0, 0};
+    /** {@code 64:ff9b:1::/48}, the local-use NAT64 prefix. */
+    private static final byte[] LOCAL_USE_NAT64_PREFIX = {0x00, 0x64, (byte) 0xff, (byte) 0x9b, 0x00, 0x01};
     /** {@code 2002::/16}. */
     private static final byte[] SIX_TO_FOUR_PREFIX = {0x20, 0x02};
+    /** {@code ::ffff:0:0:0/96}, the IPv4-translated form of a stateless translator (RFC 7915). */
+    private static final byte[] IPV4_TRANSLATED_PREFIX = {0, 0, 0, 0, 0, 0, 0, 0, (byte) 0xff, (byte) 0xff, 0, 0};
     /** {@code ::/96}. */
     private static final byte[] IPV4_COMPATIBLE_PREFIX = new byte[12];
 
@@ -198,15 +209,19 @@ public final class EgressPolicy {
     }
 
     private void rejectIfBlocked(URI uri, InetAddress address) {
-        if (isBlocked(address) || embeddedIpv4(address).filter(this::isBlocked).isPresent()) {
+        // The embedded address is judged without the loopback opt-in: a translated 127.0.0.1 is not
+        // the loopback interface of this host. ::1 lies in ::/96 and is no translated address.
+        boolean carriesBlockedAddress = !address.isLoopbackAddress()
+                && embeddedIpv4(address).filter(embedded -> isBlocked(embedded, false)).isPresent();
+        if (isBlocked(address, allowLoopback) || isLocalUseNat64(address) || carriesBlockedAddress) {
             throw new TransportException(
                     "SSRF egress blocked: URL %s resolves to disallowed address %s"
                             .formatted(uri, address.getHostAddress()));
         }
     }
 
-    private boolean isBlocked(InetAddress address) {
-        if (allowLoopback && address.isLoopbackAddress()) {
+    private static boolean isBlocked(InetAddress address, boolean loopbackAllowed) {
+        if (loopbackAllowed && address.isLoopbackAddress()) {
             return false;
         }
         return address.isLoopbackAddress()
@@ -220,12 +235,12 @@ public final class EgressPolicy {
 
     /**
      * The IPv4 address an IPv6 address carries when a translator or a dual-stack host delivers it
-     * to that address: NAT64 in the well-known prefix {@code 64:ff9b::/96} (RFC 6052) and in the
-     * local-use prefix {@code 64:ff9b:1::/48} (RFC 8215, the address in the last four bytes as
-     * with a /96 prefix inside it), 6to4 {@code 2002::/16} (RFC 3056, bytes 2 to 5) and the
-     * IPv4-compatible form {@code ::/96} (RFC 4291). The wildcard {@code ::} and the loopback
-     * {@code ::1} lie in {@code ::/96} too; the JDK predicates judge them as IPv6 addresses, and
-     * read as IPv4 they are {@code 0.0.0.0} and {@code 0.0.0.1}, both blocked.
+     * to that address: NAT64 in the well-known prefix {@code 64:ff9b::/96} (RFC 6052, the address
+     * in the last four bytes), 6to4 {@code 2002::/16} (RFC 3056, bytes 2 to 5), the
+     * IPv4-translated form {@code ::ffff:0:0:0/96} (RFC 7915) and the IPv4-compatible form
+     * {@code ::/96} (RFC 4291). The wildcard {@code ::} and the loopback
+     * {@code ::1} lie in {@code ::/96} too: the caller judges them as the IPv6 addresses they are
+     * and does not ask for the address {@code ::1} would carry.
      */
     private static Optional<InetAddress> embeddedIpv4(InetAddress address) {
         if (!(address instanceof Inet6Address)) {
@@ -233,7 +248,8 @@ public final class EgressPolicy {
         }
         byte[] bytes = address.getAddress();
         int offset;
-        if (startsWith(bytes, NAT64_PREFIX) || startsWith(bytes, IPV4_COMPATIBLE_PREFIX)) {
+        if (startsWith(bytes, NAT64_PREFIX) || startsWith(bytes, IPV4_COMPATIBLE_PREFIX)
+                || startsWith(bytes, IPV4_TRANSLATED_PREFIX)) {
             offset = 12;
         } else if (startsWith(bytes, SIX_TO_FOUR_PREFIX)) {
             offset = 2;
@@ -246,6 +262,15 @@ public final class EgressPolicy {
             // Thrown for an array that is not 4 or 16 bytes long only, and this one is 4 bytes long
             throw new IllegalStateException("Four bytes are an IPv4 address", e);
         }
+    }
+
+    /**
+     * The local-use NAT64 prefix {@code 64:ff9b:1::/48} (RFC 8215). A network may run it with a
+     * prefix length of 48, 56, 64 or 96 bits, and the IPv4 address sits at another place for each,
+     * so the range is refused as a whole.
+     */
+    private static boolean isLocalUseNat64(InetAddress address) {
+        return address instanceof Inet6Address && startsWith(address.getAddress(), LOCAL_USE_NAT64_PREFIX);
     }
 
     private static boolean startsWith(byte[] address, byte[] prefix) {

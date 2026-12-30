@@ -172,7 +172,7 @@ endpoint) is constrained before it is fetched:
 * scheme restricted to HTTPS, unless the cleartext opt-in of COMMONS-2 is set;
 * host subject to a host-address egress policy (`EgressPolicy`) that refuses loopback,
   link-local (including the `169.254.0.0/16` cloud-metadata range), site-local, IPv6 unique-local,
-  carrier-grade NAT, wildcard, broadcast and multicast addresses by default. The reserved and protocol ranges `192.0.0.0/24`, `198.18.0.0/15` and `240.0.0.0/4` and the Azure platform address `168.63.129.16` are refused as well, and an IPv6 address that carries an IPv4 address (NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4 `2002::/16`, IPv4-compatible `::/96`) is judged by the address it carries.
+  carrier-grade NAT, wildcard, broadcast and multicast addresses by default. The reserved and protocol ranges `192.0.0.0/24`, `198.18.0.0/15` and `240.0.0.0/4` and the Azure platform address `168.63.129.16` are refused as well, and an IPv6 address that carries an IPv4 address (NAT64 `64:ff9b::/96`, 6to4 `2002::/16`, IPv4-compatible `::/96`) is judged by the address it carries, without the loopback opt-in. The local-use NAT64 prefix `64:ff9b:1::/48` is refused as a whole.
   Behind an outbound proxy the proxy resolves the host, so the policy does not see the target and the
   proxy has to filter it.
 
@@ -265,8 +265,8 @@ retry/backoff. No unbounded buffering of response bodies.
 | `BackChannelHttp.exchange` on the client's back channel: twice the request timeout, measured from the send;
   the exchange is then cancelled. On the validation side `ExchangeDeadline`, handed to
   `HttpAdapter.getBlocking(Duration)` by `HttpJwksLoader` and `HttpWellKnownResolver`: the number of attempts of
-  the `RetryConfig` times the sum of connect and read timeout, plus the longest pause (the maximum delay with its
-  jitter) between two attempts; cui-http then cancels the exchange and returns a failed result
+  the `RetryConfig` times the sum of connect and read timeout, plus the longest pause after each attempt but the
+  last (initial delay times the multiplier per attempt, at most the maximum delay, with the jitter); cui-http then cancels the exchange and returns a failed result
 | The whole call, headers and body, with every retry on the validation side, on every JDK
 
 | Response-size limit

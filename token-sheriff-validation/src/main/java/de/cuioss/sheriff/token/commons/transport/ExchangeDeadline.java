@@ -30,11 +30,13 @@ import java.time.Duration;
  * every attempt of the retry configuration and the pauses between them:
  *
  * <pre>
- * attempts * (connect timeout + read timeout) + (attempts - 1) * longest pause
+ * attempts * (connect timeout + read timeout) + the longest pause after each attempt but the last
  * </pre>
  *
- * where the longest pause is the maximum delay of the retry configuration, lengthened by its
- * jitter. An exchange that is still running when the deadline expires is cancelled by the HTTP
+ * where the longest pause after attempt {@code n} is the initial delay of the retry configuration
+ * times its multiplier to the power of {@code n - 1}, at most its maximum delay, lengthened by its
+ * jitter. With the defaults of cui-http (five attempts, pauses of 1, 2, 4 and 8 seconds, a jitter
+ * of 0.1) the pauses add 16.5 seconds to the five attempts. An exchange that is still running when the deadline expires is cancelled by the HTTP
  * library and reported as a failed result; the caller counts it as a failed load.
  * <p>
  * The class is stateless and thread-safe.
@@ -59,7 +61,15 @@ public final class ExchangeDeadline {
         int attempts = Math.max(1, retryConfig.maxAttempts());
         Duration attempt = Duration.ofSeconds(
                 (long) httpHandler.getConnectionTimeoutSeconds() + httpHandler.getReadTimeoutSeconds());
-        long longestPauseMillis = Math.round(retryConfig.maxDelay().toMillis() * (1.0 + retryConfig.jitter()));
-        return attempt.multipliedBy(attempts).plus(Duration.ofMillis(longestPauseMillis).multipliedBy(attempts - 1L));
+        double maxDelayMillis = retryConfig.maxDelay().toMillis();
+        double pauseMillis = retryConfig.initialDelay().toMillis();
+        double pausesMillis = 0;
+        for (int pause = 1; pause < attempts; pause++) {
+            pausesMillis += Math.min(pauseMillis, maxDelayMillis);
+            // Capped, so that many attempts cannot make the factor overflow
+            pauseMillis = Math.min(pauseMillis * retryConfig.multiplier(), maxDelayMillis);
+        }
+        return attempt.multipliedBy(attempts)
+                .plus(Duration.ofMillis(Math.round(pausesMillis * (1.0 + retryConfig.jitter()))));
     }
 }

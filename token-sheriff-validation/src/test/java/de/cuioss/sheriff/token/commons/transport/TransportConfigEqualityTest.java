@@ -96,12 +96,13 @@ class TransportConfigEqualityTest {
         var uriFirst = WellKnownConfig.builder()
                 .wellKnownUri(URI.create("https://a.example.com/.well-known/openid-configuration"));
         URI other = URI.create("https://b.example.com/.well-known/openid-configuration");
+        String otherUrl = other.toString();
 
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
                 () -> urlFirst.wellKnownUri(other));
         assertEquals("The well-known endpoint is set already, to another value. Call one of wellKnownUrl() and wellKnownUri(), once.",
                 refused.getMessage());
-        assertThrows(IllegalArgumentException.class, () -> uriFirst.wellKnownUrl(other.toString()));
+        assertThrows(IllegalArgumentException.class, () -> uriFirst.wellKnownUrl(otherUrl));
         assertEquals("https://a.example.com/.well-known/openid-configuration",
                 urlFirst.build().getHttpHandler().getUri().toString(), "the first value stays");
     }

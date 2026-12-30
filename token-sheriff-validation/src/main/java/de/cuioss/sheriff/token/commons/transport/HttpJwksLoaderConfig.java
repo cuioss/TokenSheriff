@@ -1084,18 +1084,18 @@ public class HttpJwksLoaderConfig {
                                 + "Either configure a positive refresh interval or drop maxStaleness(...).");
             }
 
-            // Both opt-ins run on the background refresh executor; without a refresh they could never
-            // run, so the settings would be silently inert.
+            // Both opt-ins belong to the background refresh; without one they would never run, so the
+            // settings would be silently inert.
             if (unknownKidRefreshWindow != null && refreshIntervalSeconds == 0) {
                 throw new IllegalArgumentException(
                         "HttpJwksLoaderConfigBuilder: unknownKidRefreshWindow(...) cannot be combined with refreshIntervalSeconds(0). "
-                                + "The unknown-kid fetch runs on the background refresh executor, which refreshIntervalSeconds(0) disables. "
+                                + "The unknown-kid fetch belongs to the background refresh, which refreshIntervalSeconds(0) switches off. "
                                 + "Either configure a positive refresh interval or drop unknownKidRefreshWindow(...).");
             }
             if (initialLoadRetry && refreshIntervalSeconds == 0) {
                 throw new IllegalArgumentException(
                         "HttpJwksLoaderConfigBuilder: initialLoadRetry(true) cannot be combined with refreshIntervalSeconds(0). "
-                                + "The retries run on the background refresh executor, which refreshIntervalSeconds(0) disables. "
+                                + "The retries belong to the background refresh, which refreshIntervalSeconds(0) switches off. "
                                 + "Either configure a positive refresh interval or drop initialLoadRetry(true).");
             }
 

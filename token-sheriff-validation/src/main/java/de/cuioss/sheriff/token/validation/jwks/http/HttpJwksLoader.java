@@ -1755,13 +1755,7 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
             HttpResult<Jwks> result = current.adapter().getBlocking(current.deadline());
 
             if (result.isSuccess()) {
-                Optional<Jwks> loaded = result.getContent();
-                if (loaded.isEmpty()) {
-                    // A success without content, as a 204 is: a failed cycle, and not a silent one
-                    LOGGER.warn(WARN.BACKGROUND_REFRESH_FAILED, NO_KEY_SET_IN_ANSWER);
-                } else {
-                    installed = installKeysAndPublishOk(loaded.get(), false, cycleEpoch);
-                }
+                installed = installRefreshedKeys(result.getContent(), cycleEpoch);
             } else {
                 // Handle error (network, server, etc.)
                 String statusDesc = ErrorTextSanitizer.sanitize(result.getErrorMessage()
@@ -2044,6 +2038,20 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
      * epoch bump. A later {@code initJWKSLoader} starts a fresh initialization, unless the refresh
      * executor released here prevents it (see {@link #initJWKSLoader(SecurityEventCounter)}).
      */
+    /**
+     * Installs the key set of a refresh cycle. A success without content, as a 204 is, is a failed
+     * cycle, and not a silent one.
+     *
+     * @return {@code true} if the keys were installed
+     */
+    private boolean installRefreshedKeys(Optional<Jwks> loaded, long cycleEpoch) {
+        if (loaded.isEmpty()) {
+            LOGGER.warn(WARN.BACKGROUND_REFRESH_FAILED, NO_KEY_SET_IN_ANSWER);
+            return false;
+        }
+        return installKeysAndPublishOk(loaded.get(), false, cycleEpoch);
+    }
+
     @Override
     public void close() {
         lifecycleLock.lock();

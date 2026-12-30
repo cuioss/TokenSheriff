@@ -24,8 +24,10 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.*;
 
 import static de.cuioss.sheriff.token.validation.JWTValidationLogMessages.ERROR;
@@ -107,6 +109,25 @@ public class IssuerConfigCache {
     private final SecurityEventCounter securityEventCounter;
 
     /**
+     * Refuses two enabled configurations with one issuer identifier: one of them would be
+     * unreachable, with its loader running, and which of them counts would depend on the order.
+     * The check starts nothing, so a caller may run it before anything else is set up.
+     *
+     * @param issuerConfigs the configurations of one validator
+     * @throws IllegalArgumentException if two enabled configurations carry the same identifier
+     */
+    public static void requireDistinctIdentifiers(Collection<IssuerConfig> issuerConfigs) {
+        Set<String> identifiers = new HashSet<>();
+        for (IssuerConfig config : issuerConfigs) {
+            if (config.isEnabled() && !identifiers.add(config.getIssuerIdentifier())) {
+                throw new IllegalArgumentException(
+                        "Two enabled issuer configurations carry the issuer identifier '%s'. Each enabled issuer needs an identifier of its own; remove or disable one of them."
+                                .formatted(config.getIssuerIdentifier()));
+            }
+        }
+    }
+
+    /**
      * Creates a new resolver with the given configurations.
      * Triggers async loading for all enabled configurations immediately.
      * Disabled configurations are logged and ignored.
@@ -123,15 +144,12 @@ public class IssuerConfigCache {
         this.loadingFutures = new ConcurrentHashMap<>();
         this.immutableCache = null; // Will be set after all loading completes
 
-        // Before any loading starts: two enabled configurations with one identifier would leave one
-        // of them unreachable, with its loader running, and which of them counts would depend on the order
+        // Before any loading starts
+        requireDistinctIdentifiers(issuerConfigs);
         Map<String, Semaphore> waiters = new HashMap<>();
         for (IssuerConfig config : issuerConfigs) {
-            if (config.isEnabled()
-                    && waiters.put(config.getIssuerIdentifier(), new Semaphore(MAX_LOADING_WAITERS)) != null) {
-                throw new IllegalArgumentException(
-                        "Two enabled issuer configurations carry the issuer identifier '%s'. Each enabled issuer needs an identifier of its own; remove or disable one of them."
-                                .formatted(config.getIssuerIdentifier()));
+            if (config.isEnabled()) {
+                waiters.put(config.getIssuerIdentifier(), new Semaphore(MAX_LOADING_WAITERS));
             }
         }
         this.loadingWaiters = Map.copyOf(waiters);
@@ -260,7 +278,8 @@ public class IssuerConfigCache {
         Semaphore waiters = loadingWaiters.get(issuer);
         boolean waits = !future.isDone();
         if (waits && (waiters == null || !waiters.tryAcquire())) {
-            // DEBUG only: the caller is unverified, and a record per refused caller would be a log flood
+            // No record of its own: the caller gets the refusal of an issuer that is not available,
+            // with its WARN and its event, as a caller does whose wait ran out
             LOGGER.debug("Too many callers wait for the initial load of an issuer, refusing without waiting");
             return null;
         }

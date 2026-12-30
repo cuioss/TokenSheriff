@@ -358,9 +358,13 @@ public class TokenValidator implements Closeable {
         LOGGER.debug("RefreshTokenValidationPipeline initialized");
 
         // Everything above can refuse a configuration (an unknown algorithm name, for instance) and
-        // starts nothing. Key loading starts here, as late as possible: the cache refuses a duplicate
-        // issuer identifier first and then triggers the loaders. What follows it is guarded, so that a
-        // validator that cannot be built leaves no refresh thread behind.
+        // starts no key loading; so does the check for a duplicate issuer identifier, which therefore
+        // leaves the loaders untouched, and the configurations can be used for another validator.
+        IssuerConfigCache.requireDistinctIdentifiers(issuerConfigs);
+        // Key loading starts here, as late as possible. What follows is guarded, so that a validator
+        // that cannot be built leaves no refresh thread behind: its loaders are closed, as close()
+        // does it. A flag and not a catch, so that the failure passes unchanged.
+        boolean constructed = false;
         try {
             IssuerConfigCache issuerConfigCache = new IssuerConfigCache(issuerConfigs, this.securityEventCounter);
             this.idTokenPipeline = new IdTokenValidationPipeline(
@@ -387,9 +391,11 @@ public class TokenValidator implements Closeable {
                     cacheConfig,
                     this.securityEventCounter,
                     this.performanceMonitor);
-        } catch (RuntimeException e) {
-            releaseInOrder(this::closeDpopReplayProtection, this::closeJwksLoaders);
-            throw e;
+            constructed = true;
+        } finally {
+            if (!constructed) {
+                releaseInOrder(this::closeDpopReplayProtection, this::closeJwksLoaders);
+            }
         }
         LOGGER.debug("AccessTokenValidationPipeline initialized with cache maxSize=%s, evictionInterval=%ss",
                 cacheConfig.getMaxSize(), cacheConfig.getEvictionIntervalSeconds());

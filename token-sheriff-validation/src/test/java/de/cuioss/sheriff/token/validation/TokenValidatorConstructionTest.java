@@ -57,10 +57,25 @@ class TokenValidatorConstructionTest {
                 .collect(Collectors.toSet());
     }
 
-    /** Counts the initialisations it is asked for and reports no key. */
-    private static final class CountingLoader implements JwksLoader {
+    /** Counts the initialisations and the closes it is asked for and reports no key. */
+    private static final class CountingLoader implements JwksLoader, AutoCloseable {
 
         private final AtomicInteger initialisations = new AtomicInteger();
+        private final AtomicInteger closes = new AtomicInteger();
+        private final boolean failsToStart;
+
+        CountingLoader() {
+            this(false);
+        }
+
+        CountingLoader(boolean failsToStart) {
+            this.failsToStart = failsToStart;
+        }
+
+        @Override
+        public void close() {
+            closes.incrementAndGet();
+        }
 
         @Override
         public Optional<KeyInfo> getKeyInfo(String kid) {
@@ -85,6 +100,9 @@ class TokenValidatorConstructionTest {
         @Override
         public CompletableFuture<LoaderStatus> initJWKSLoader(SecurityEventCounter securityEventCounter) {
             initialisations.incrementAndGet();
+            if (failsToStart) {
+                throw new IllegalStateException("this loader cannot be started");
+            }
             return CompletableFuture.completedFuture(LoaderStatus.OK);
         }
 
@@ -144,6 +162,25 @@ class TokenValidatorConstructionTest {
                 + "Each enabled issuer needs an identifier of its own; remove or disable one of them.",
                 refused.getMessage());
         assertEquals(0, first.initialisations.get() + second.initialisations.get(), "no loader was started");
+        assertEquals(0, first.closes.get() + second.closes.get(),
+                "a loader that was not started is not closed: its configuration can be used for another validator");
+    }
+
+    @Test
+    @DisplayName("When key loading fails to start, the loaders that were started are closed and the failure passes unchanged")
+    void shouldCloseTheLoadersWhenKeyLoadingFailsToStart() {
+        CountingLoader started = new CountingLoader();
+        CountingLoader failing = new CountingLoader(true);
+        var builder = TokenValidator.builder()
+                .issuerConfig(config("https://started.example.com", started))
+                .issuerConfig(config("https://failing.example.com", failing));
+
+        var failure = assertThrows(IllegalStateException.class, builder::build);
+
+        assertEquals("this loader cannot be started", failure.getMessage());
+        assertEquals(1, failing.initialisations.get(), "key loading had begun");
+        assertEquals(1, started.closes.get(), "the loader of the other issuer is closed");
+        assertEquals(1, failing.closes.get());
     }
 
     @Test

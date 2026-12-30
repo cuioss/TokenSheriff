@@ -91,9 +91,13 @@ class HttpJwksLoaderContractTest {
                         second.initJWKSLoader(new SecurityEventCounter()).get(WAIT.toSeconds(), TimeUnit.SECONDS));
 
                 first.close();
-                // A cycle of the closed loader that was already running may still add one request
-                await("the closed loader has stopped asking").pollDelay(Duration.ofMillis(1500)).atMost(WAIT)
-                        .until(() -> true);
+                // The thread of the closed loader has ended, so that loader sends no further request:
+                // every request counted from here on is one of the second loader
+                await("the refresh thread of the closed loader has ended").atMost(WAIT).until(() -> {
+                    Set<Thread> added = refreshThreads();
+                    added.removeAll(before);
+                    return added.size() == 1;
+                });
                 int afterClose = server.requests();
 
                 await("the second loader still refreshes").atMost(WAIT)

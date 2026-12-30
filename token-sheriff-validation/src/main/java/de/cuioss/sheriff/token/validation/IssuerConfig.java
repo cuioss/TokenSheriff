@@ -1174,6 +1174,11 @@ public class IssuerConfig implements LoadingStatusProvider {
          * custom JwksLoader beside {@link #httpJwksLoaderConfig}, {@link #jwksFilePath} or
          * {@link #jwksContent}.
          * </p>
+         * <p>
+         * That rule holds for one builder. One loader instance set on two builders gives two issuers
+         * one key set, and the validator that is closed first closes the loader of the other: give
+         * each issuer a loader of its own.
+         * </p>
          *
          * @param jwksLoader the custom JwksLoader implementation to use
          * @return this builder instance for method chaining
@@ -1387,11 +1392,11 @@ public class IssuerConfig implements LoadingStatusProvider {
             if (enabled) {
                 String configuredIssuer = validateConfiguration();
                 requireNoNullElement(configuredIssuer);
-                builtLoader = createJwksLoaderIfNeeded(configuredIssuer);
-
                 validateAudienceConfiguration(configuredIssuer);
                 validateAccessTokenRequiredClaims(configuredIssuer);
                 validateExpectedTokenType(configuredIssuer);
+                // Last, so that a refused configuration leaves no loader behind
+                builtLoader = createJwksLoaderIfNeeded(configuredIssuer);
                 if (clockSkewSeconds > CLOCK_SKEW_WARN_THRESHOLD_SECONDS) {
                     LOGGER.warn(JWTValidationLogMessages.WARN.CLOCK_SKEW_LARGE, configuredIssuer, clockSkewSeconds,
                             CLOCK_SKEW_WARN_THRESHOLD_SECONDS);

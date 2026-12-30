@@ -326,10 +326,13 @@ class EgressPolicyTest {
         @ValueSource(strings = {
                 "64:ff9b::a9fe:a9fe", // NAT64 form of 169.254.169.254, cloud metadata
                 "64:ff9b::7f00:1", // NAT64 form of 127.0.0.1
-                "64:ff9b:1::a00:1", // local-use NAT64 form of 10.0.0.1
+                "64:ff9b:1::a00:1", // local-use NAT64 prefix, 10.0.0.1 in the last four bytes
+                "64:ff9b:1:a00:1:0:808:808", // local-use NAT64 prefix of 48 bits: 10.0.0.1, with 8.8.8.8 in the last four bytes
+                "64:ff9b:1::808:808", // local-use NAT64 prefix with a public address: refused as a whole
                 "2002:a9fe:a9fe::1", // 6to4 form of 169.254.169.254
                 "2002:c0a8:101::", // 6to4 form of 192.168.1.1
                 "::127.0.0.1", // IPv4-compatible loopback
+                "::ffff:0:7f00:1", "::ffff:0:a9fe:a9fe", // IPv4-translated forms of 127.0.0.1 and 169.254.169.254
                 "::10.0.0.1", // IPv4-compatible site-local
                 "192.0.0.192", // protocol assignments 192.0.0.0/24
                 "198.18.0.1", "198.19.255.254", // benchmarking 198.18.0.0/15
@@ -353,6 +356,7 @@ class EgressPolicyTest {
         @ValueSource(strings = {
                 "64:ff9b::5db8:d822", // NAT64 form of the public 93.184.216.34
                 "2002:5db8:d822::1", // 6to4 form of the public 93.184.216.34
+                "::ffff:0:5db8:d822", // IPv4-translated form of the public 93.184.216.34
                 "192.0.1.1", "192.1.0.1", // beside 192.0.0.0/24
                 "198.17.255.255", "198.20.0.0", // beside 198.18.0.0/15
                 "223.255.255.255", // below multicast and 240.0.0.0/4
@@ -367,17 +371,29 @@ class EgressPolicyTest {
             assertDoesNotThrow(() -> policy.check(URI.create(ATTACKER_URL)));
         }
 
-        @Test
-        @DisplayName("Should allow the translated form of a loopback address when loopback is allowed, and no other")
+        @ParameterizedTest(name = "rejects {0} with loopback allowed")
+        @ValueSource(strings = {"64:ff9b::7f00:1", "2002:7f00:1::", "::127.0.0.1", "64:ff9b::a9fe:a9fe"})
+        @DisplayName("Should reject a translated address with loopback allowed, the translated loopback address included")
         @SuppressWarnings("java:S5778") // URI.create(...) is a fixed constant literal that never throws
-        void shouldApplyTheLoopbackOptInToTheEmbeddedAddress() {
-            EgressPolicy loopback = EgressPolicy.builder().allowLoopback(true)
-                    .resolver(fixedResolver("64:ff9b::7f00:1")).build();
-            EgressPolicy metadata = EgressPolicy.builder().allowLoopback(true)
-                    .resolver(fixedResolver("64:ff9b::a9fe:a9fe")).build();
+        void shouldNotApplyTheLoopbackOptInToTheEmbeddedAddress(String translatedIp) {
+            EgressPolicy policy = EgressPolicy.builder().allowLoopback(true)
+                    .resolver(fixedResolver(translatedIp)).build();
 
-            assertDoesNotThrow(() -> loopback.check(URI.create(ATTACKER_URL)));
-            assertThrows(TransportException.class, () -> metadata.check(URI.create(ATTACKER_URL)));
+            assertThrows(TransportException.class, () -> policy.check(URI.create(ATTACKER_URL)));
+        }
+
+        @Test
+        @DisplayName("Should allow ::1 with loopback allowed, alone and beside 127.0.0.1, and reject it without")
+        @SuppressWarnings("java:S5778") // URI.create(...) is a fixed constant literal that never throws
+        void shouldTreatTheIpv6LoopbackAsLoopback() {
+            EgressPolicy alone = EgressPolicy.builder().allowLoopback(true).resolver(fixedResolver("::1")).build();
+            EgressPolicy dualStack = EgressPolicy.builder().allowLoopback(true)
+                    .resolver(fixedResolver("127.0.0.1", "::1")).build();
+            EgressPolicy secure = EgressPolicy.builder().resolver(fixedResolver("::1")).build();
+
+            assertDoesNotThrow(() -> alone.check(URI.create(ATTACKER_URL)));
+            assertDoesNotThrow(() -> dualStack.check(URI.create(ATTACKER_URL)));
+            assertThrows(TransportException.class, () -> secure.check(URI.create(ATTACKER_URL)));
         }
     }
 
