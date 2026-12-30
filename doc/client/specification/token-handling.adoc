@@ -63,6 +63,11 @@ xref:../threat-model.adoc#T-IDTOKEN-INTEGRITY[T-IDTOKEN-INTEGRITY]):
   `application/jwt` (an absent, other or mixed `Content-Type` is refused), it is validated
   (signature, if signed) and its `sub` is *bound to the `sub` of the validated ID token* — a
   userinfo `sub` mismatch is rejected;
+* a plain-JSON userinfo response that repeats a top-level member is refused, by the check the token
+  endpoint client uses (`ProviderAnswerLimits.duplicateTopLevelMember`). Its `email_verified` is read
+  whatever its JSON type is: the boolean `true` and the string `"true"` are verified, everything else is
+  not, as an absent claim. An answer whose status is no success is refused by its status, whatever its
+  body holds;
 * a `sub` that is not a JSON string is refused: at validation for the access and ID token (a
   counted `MISSING_CLAIM` rejection), and by the strict converter of a plain-JSON userinfo
   response. Every `sub` binding the engine checks — the access token against the ID token, the

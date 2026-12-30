@@ -19,6 +19,7 @@ import com.dslplatform.json.CompiledJson;
 import com.dslplatform.json.JsonAttribute;
 import com.dslplatform.json.JsonReader;
 import com.dslplatform.json.JsonWriter;
+import com.dslplatform.json.ObjectConverter;
 
 import java.util.Optional;
 
@@ -57,8 +58,15 @@ public class UserInfoResponse {
     /** The end-user's email address, if released. */
     public String email;
 
-    /** Whether the email address has been verified by the provider. */
-    @JsonAttribute(name = "email_verified")
+    /**
+     * Whether the provider states the email address as verified.
+     * <p>
+     * Read by {@link LooseBooleanConverter}: the JSON boolean {@code true} and the JSON string
+     * {@code "true"} read as {@code true}. Everything else reads as {@code false}, like an absent
+     * claim: {@code false}, {@code "false"}, {@code null}, a number, any other string, an object and an
+     * array. No value of this claim refuses the response.
+     */
+    @JsonAttribute(name = "email_verified", converter = LooseBooleanConverter.class)
     public boolean emailVerified;
 
     /**
@@ -83,7 +91,9 @@ public class UserInfoResponse {
     }
 
     /**
-     * @return whether the email address is verified
+     * @return {@code true} when the provider sent {@code email_verified} as the JSON boolean
+     *         {@code true} or as the JSON string {@code "true"}; {@code false} for every other value
+     *         and for a response without the claim, so "not verified" and "not stated" read the same
      */
     public boolean isEmailVerified() {
         return emailVerified;
@@ -124,6 +134,34 @@ public class UserInfoResponse {
         };
 
         private StrictSubjectConverter() {
+        }
+    }
+
+    /**
+     * DSL-JSON converter for {@link #emailVerified}. Some providers send the claim as a string, and a
+     * claim that names no identity is no reason to refuse the response, so the value is read whatever
+     * its JSON type is: the boolean {@code true} and the string {@code "true"} are {@code true},
+     * everything else is {@code false}. The value is read to its end, so the members after it are read
+     * as usual.
+     * <p>
+     * It is {@code public} only because the DSL-JSON annotation processor requires a converter and
+     * its {@code JSON_READER} / {@code JSON_WRITER} fields to be; it is not meant for direct use.
+     */
+    public static final class LooseBooleanConverter {
+
+        private static final String TRUE = "true";
+
+        /** Reads a JSON value of any type; only {@code true} and {@code "true"} are {@code true}. */
+        public static final JsonReader.ReadObject<Boolean> JSON_READER = reader -> {
+            Object value = ObjectConverter.deserializeObject(reader);
+            return Boolean.TRUE.equals(value) || TRUE.equals(value);
+        };
+
+        /** Writes the value as a JSON boolean. */
+        public static final JsonWriter.WriteObject<Boolean> JSON_WRITER =
+                (writer, value) -> writer.writeAscii(Boolean.toString(Boolean.TRUE.equals(value)));
+
+        private LooseBooleanConverter() {
         }
     }
 }

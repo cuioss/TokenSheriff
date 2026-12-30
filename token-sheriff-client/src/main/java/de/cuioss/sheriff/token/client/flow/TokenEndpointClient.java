@@ -786,7 +786,7 @@ public class TokenEndpointClient {
         }
         try {
             limits.requireWellFormed(bytes);
-            Optional<String> duplicateMember = errorReader.duplicateTopLevelMember(bytes);
+            Optional<String> duplicateMember = limits.duplicateTopLevelMember(bytes);
             if (duplicateMember.isPresent()) {
                 // A repeated member leaves the effective value to the parser's last-wins or first-wins
                 // choice, so neither copy is trustworthy: refuse the body. The member name is

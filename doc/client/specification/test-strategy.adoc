@@ -86,10 +86,11 @@ leaf validator), a wired-flow test MUST drive the *real orchestrator* —
 
 * on an `iss` mismatch, the token endpoint is *never called* (dispatcher call-count == 0) —
   xref:../requirements.adoc#CLIENT-8[CLIENT-8];
-* on a sender-constrained flow, a `DPoP` header actually *reaches the recorded* token / refresh /
-  userinfo request, and a token response the AS did not bind to the proof key (`Bearer`-typed, or
+* on a sender-constrained flow, a `DPoP` header actually *reaches the recorded* token / refresh
+  request, and a token response the AS did not bind to the proof key (`Bearer`-typed, or
   a JWT access token with an absent or different `cnf.jkt`) is refused before the access token is
-  validated — xref:../requirements.adoc#CLIENT-11[CLIENT-11];
+  validated — xref:../requirements.adoc#CLIENT-11[CLIENT-11]. The userinfo request is no part of an
+  orchestrator and is tested at the component, `UserInfoClient`;
 * on a step-up, the re-driven ID token's `acr` / `auth_time` are *verified*, and a non-satisfying
   response is *not* treated as a successful elevation — xref:../requirements.adoc#CLIENT-12[CLIENT-12];
 * on rotated-token reuse, the `RefreshFlow` / `TokenLifecycleManager` path routes through the
@@ -456,12 +457,18 @@ an isolated-component or server-capability test alone does not qualify the row a
   page for it, and the `request_uri` is single-use (RFC 9126 §4) | 6
 
 | xref:../requirements.adoc#CLIENT-11[CLIENT-11] | T-TOKEN-REPLAY
-| *Wired-flow:* a `DPoP` header (with `ath` on resource requests) reaches the recorded token /
-  refresh / userinfo request. Refusal of a `Bearer`-typed response or a `cnf.jkt` mismatch before
+| *Wired-flow:* a `DPoP` header reaches the recorded token / refresh request. Refusal of a
+  `Bearer`-typed response or a `cnf.jkt` mismatch before
   access-token validation is driven end to end only for the authorization-code flow, through its
   orchestrator. *Component:* the shared issuance check in `TokenEndpointClient` is unit-tested;
   the refresh and client-credentials refusals are covered through that shared seam, not driven
-  end to end. `DpopProofGeneratorKeyCheckTest`: an RSA proof key of 1024 bits and a private and a public
+  end to end. `UserInfoClientDpopTest`: the userinfo request for a DPoP-bound token carries
+  `Authorization: DPoP` and a proof whose `ath` equals a hash the test computes; one `401` `use_dpop_nonce`
+  challenge is answered with a second request whose new proof names the nonce; an endpoint that keeps asking
+  gets two requests; an answer that is no usable challenge gets one; the last nonce is sent with the next call
+  and is forgotten after a refusal that names no new one. No integration test calls `UserInfoClient` with a
+  sender constraint: `UserInfoSpecIT` and `FullFlowE2EIT` send the userinfo request with a plain HTTP client.
+  `DpopProofGeneratorKeyCheckTest`: an RSA proof key of 1024 bits and a private and a public
   key of two pairs (RSA, EC P-256, Ed25519, and two key types) are refused at construction with a fixed text
 | DPoP-bound token from KC (`createDpopRealm`) | 8
 
@@ -567,7 +574,10 @@ an isolated-component or server-capability test alone does not qualify the row a
 | Real KC token validated by the pipeline | 2
 
 | xref:../requirements.adoc#CLIENT-21[CLIENT-21] | T-IDTOKEN-INTEGRITY
-| Userinfo `sub` mismatch rejected; ID-token claims validated.
+| Userinfo `sub` mismatch rejected; ID-token claims validated. `UserInfoClientDocumentTest`: a userinfo
+  document is read with its subject whatever the JSON type of `email_verified` is, a document that repeats a
+  top-level member is refused, a `401` and a `500` answer with a complete userinfo document are refused by
+  their status, and an access token that is no header value is refused with a fixed text before any request.
   `IdTokenValidationBridgeClientBindingTest`: a token of another issuer, for another client or issued to
   another one refused under a validator that checks no audience
 | Userinfo from KC, `sub` bound to the ID token | 7

@@ -35,7 +35,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Tests that the {@link UserInfoClient} call site sends through {@link BackChannelHttp#send}: a userinfo
+ * Tests that the {@link UserInfoClient} call site sends through {@link BackChannelHttp#exchange}: a userinfo
  * response whose {@code Content-Length} is not a number reaches the caller only as the fixed
  * {@link BackChannelHttp#MALFORMED_RESPONSE} failure, never with the raw header value. The positive control
  * serves the same response with a numeric {@code Content-Length}.

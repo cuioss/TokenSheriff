@@ -16,11 +16,15 @@
 package de.cuioss.sheriff.token.client.internal;
 
 import com.dslplatform.json.DslJson;
+import com.dslplatform.json.JsonReader;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * The limits one JSON answer of the provider is read under, and the fixed texts of their refusals
@@ -172,6 +176,57 @@ public final class ProviderAnswerLimits {
         }
         if (shape == JsonShapeScan.Shape.MALFORMED) {
             throw new IOException("not well-formed JSON");
+        }
+    }
+
+    /**
+     * Walks the member names of the top-level JSON object, skipping every value without materializing
+     * it, and reports the first name that occurs twice. A repeated member leaves the value that counts
+     * to the parser's first-wins or last-wins choice, so a caller refuses such an answer. It is the one
+     * such check of the client: the token endpoint, its error answers and the userinfo document use it.
+     * <p>
+     * Names are compared as the parser reads them, with their escapes resolved, so a name written with
+     * a Unicode escape repeats the same name written plainly. Only the top level is inspected: nested
+     * objects are skipped as values. A body whose top level is not an object is left to the
+     * deserializer, which already rejects it.
+     * <p>
+     * The caller has already bounded {@code json} by the body limit and passed it through
+     * {@link #requireWellFormed(byte[])}, so the walk is a bounded second pass. Input the reader cannot
+     * walk — including input the library signals with an unchecked exception — is reported as an
+     * {@link IOException}, so it takes the caller's parse-failure path. The name that is returned is
+     * text of the provider: a caller sanitises it before it reaches a log or a message.
+     *
+     * @param json the JSON text as UTF-8 bytes
+     * @return the first repeated top-level member name, or empty when every name is unique
+     * @throws IOException when the top-level object cannot be walked
+     */
+    public Optional<String> duplicateTopLevelMember(byte[] json) throws IOException {
+        try {
+            JsonReader<Object> reader = dslJson().newReader(json, json.length);
+            if (reader.getNextToken() != '{' || reader.getNextToken() == '}') {
+                return Optional.empty();
+            }
+            Set<String> names = new HashSet<>();
+            while (true) {
+                String name = reader.readKey();
+                if (!names.add(name)) {
+                    return Optional.of(name);
+                }
+                byte next = reader.skip();
+                if (next == '}') {
+                    return Optional.empty();
+                }
+                if (next != ',') {
+                    throw new IOException("Expecting ',' or '}' after a top-level member value");
+                }
+                reader.getNextToken();
+            }
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException e) {
+            // Deliberate broad catch, as in OAuthErrorReader.deserialize: the reader signals some
+            // unreadable input with unchecked exceptions outside its contract.
+            throw new IOException("Unreadable JSON (" + e.getClass().getSimpleName() + ")", e);
         }
     }
 

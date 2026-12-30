@@ -29,9 +29,7 @@ import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.util.HashSet;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * Reads the RFC 6749 §5.2 error response of an authenticated back-channel endpoint and recognizes the two
@@ -164,7 +162,7 @@ final class OAuthErrorReader {
         }
         try {
             limits.requireWellFormed(bytes);
-            Optional<String> duplicateMember = duplicateTopLevelMember(bytes);
+            Optional<String> duplicateMember = limits.duplicateTopLevelMember(bytes);
             if (duplicateMember.isPresent()) {
                 // The member name is AS-controlled, so sanitize it (CWE-117) before it reaches the log.
                 LOGGER.debug("%s error response repeats the top-level member '%s'; "
@@ -216,50 +214,6 @@ final class OAuthErrorReader {
             // dropped; the parser's message quotes the body, so only a fixed text is logged.
             LOGGER.debug("Failed to read the error_description (%s): %s", endpoint, limits.unreadable());
             return null;
-        }
-    }
-
-    /**
-     * Walks the member names of the top-level JSON object, skipping every value without materializing
-     * it, and reports the first name that occurs twice. Only the top level is inspected: nested objects
-     * are skipped as values. A body whose top level is not an object is left to the deserializer, which
-     * already rejects it.
-     * <p>
-     * The caller has already bounded {@code bytes} by the configured payload size, so the walk is a
-     * bounded second pass. Input the reader cannot walk — including input the library signals with an
-     * unchecked exception — is reported as an {@link IOException}, so it takes the caller's existing
-     * parse-failure path.
-     *
-     * @return the first repeated top-level member name, or empty when every name is unique
-     * @throws IOException when the top-level object cannot be walked
-     */
-    Optional<String> duplicateTopLevelMember(byte[] bytes) throws IOException {
-        try {
-            JsonReader<Object> reader = dslJson.newReader(bytes, bytes.length);
-            if (reader.getNextToken() != '{' || reader.getNextToken() == '}') {
-                return Optional.empty();
-            }
-            Set<String> names = new HashSet<>();
-            while (true) {
-                String name = reader.readKey();
-                if (!names.add(name)) {
-                    return Optional.of(name);
-                }
-                byte next = reader.skip();
-                if (next == '}') {
-                    return Optional.empty();
-                }
-                if (next != ',') {
-                    throw new IOException("Expecting ',' or '}' after a top-level member value");
-                }
-                reader.getNextToken();
-            }
-        }
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException e) {
-            // Same deliberate broad catch as deserialize(): the reader signals some unreadable input with
-            // unchecked exceptions outside its contract.
-            throw new IOException("Unreadable JSON (" + e.getClass().getSimpleName() + ")", e);
         }
     }
 

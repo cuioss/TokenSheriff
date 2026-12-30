@@ -341,7 +341,8 @@ in flight returns empty even when the cleanup fails, `CLIENT-38`), `RefreshFamil
 sender-constrained bundle with no request sent and refreshing a bearer one, and a caller of either
 method joining the other's in-flight refresh, `SESSION-5`), `RotationResultTest` (including `grantedScopes()`),
 `RotationReuseDetectionTest`, `SubBindingValidatorTest`, `TokenResponseTest`,
-`UserInfoClientMalformedResponseTest`, `UserInfoClientTest`
+`UserInfoClientDocumentTest`, `UserInfoClientDpopTest`, `UserInfoClientMalformedResponseTest`,
+`UserInfoClientTest`
 
 |`hardening` (test package only; no production package of that name)
 |`FetchPathAttackDatabaseTest`, `RetrievalParsingAttackDatabaseTest`,

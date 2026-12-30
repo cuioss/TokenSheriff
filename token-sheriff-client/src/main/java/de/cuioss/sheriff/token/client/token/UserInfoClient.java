@@ -20,8 +20,13 @@ import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.http.client.handler.HttpStatusFamily;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
+import de.cuioss.sheriff.token.client.dpop.ConstraintBinding;
 import de.cuioss.sheriff.token.client.internal.BackChannelHttp;
+import de.cuioss.sheriff.token.client.internal.ChallengeLexer;
+import de.cuioss.sheriff.token.client.internal.DpopNonceStore;
+import de.cuioss.sheriff.token.client.internal.HeaderValues;
 import de.cuioss.sheriff.token.client.internal.JsonResponseMediaType;
+import de.cuioss.sheriff.token.client.internal.LogSanitizer;
 import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.tools.logging.CuiLogger;
@@ -33,8 +38,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Fetches the OpenID Connect userinfo document over the authenticated back channel and normalizes it
@@ -46,6 +53,18 @@ import java.util.Objects;
  * {@link SubBindingValidator} binds the {@code sub} back to the validated ID token. The request goes
  * through {@code BackChannelHttp}, which applies the egress policy, the timeouts and the size bound of the
  * answer.
+ * <p>
+ * A userinfo endpoint can ask for a nonce in the DPoP proof (RFC 9449 section 9): it answers
+ * {@code 401} with a {@code WWW-Authenticate} challenge of the {@code DPoP} scheme whose {@code error} is
+ * {@code use_dpop_nonce}, and names the nonce in the {@code DPoP-Nonce} header. The client answers such a
+ * challenge once, with a second request whose new proof carries the nonce; the answer to the second
+ * request is final. The client keeps the last {@code DPoP-Nonce} each userinfo endpoint supplied, from
+ * success and error answers alike, and sends it in the first proof of the next request to that endpoint
+ * (RFC 9449 section 8.2). The nonces are kept in this instance, in memory, for at most
+ * {@value DpopNonceStore#MAX_ENDPOINTS} endpoints; they are separate from the nonces of the token
+ * endpoint, which {@code TokenEndpointClient} keeps.
+ * <p>
+ * Thread safe: an instance can be shared, and the kept nonces are guarded by the {@link DpopNonceStore}.
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -62,6 +81,19 @@ public class UserInfoClient {
     private static final String HTTP_GET = "GET";
     private static final String BEARER_SCHEME = "Bearer";
     private static final String FAILURE_CONTEXT = "userinfo request failed";
+    private static final String WWW_AUTHENTICATE = "WWW-Authenticate";
+    private static final String DPOP_NONCE_HEADER = "DPoP-Nonce";
+    private static final String CHALLENGE_ERROR = "error";
+    private static final String ERROR_USE_DPOP_NONCE = "use_dpop_nonce";
+    private static final int HTTP_UNAUTHORIZED = 401;
+    private static final String TOKEN_WITH_LINE_BREAK = "accessToken must not carry CR, LF or NUL";
+    private static final String TOKEN_NO_HEADER_VALUE = "accessToken is not a valid HTTP header value";
+
+    /** The most {@code WWW-Authenticate} field values of one answer that are read for a nonce challenge. */
+    private static final int MAX_CHALLENGE_FIELD_VALUES = 16;
+
+    /** The most challenges, of any scheme, in all field values of one answer. */
+    private static final int MAX_CHALLENGES = 32;
 
     /**
      * Validation seam for a signed userinfo response (OIDC Core §5.3.2,
@@ -84,6 +116,7 @@ public class UserInfoClient {
     private final ProviderAnswerLimits limits;
     private final DslJson<Object> dslJson;
     private final BackChannelHttp backChannel;
+    private final DpopNonceStore dpopNonces = new DpopNonceStore();
 
     /**
      * @param configuration the client configuration carrying the TLS policy; must not be {@code null}
@@ -108,7 +141,9 @@ public class UserInfoClient {
      * @throws TransportException if the request fails, the response is not successful, its
      *         {@code Content-Type} is not accepted (see
      *         {@link #fetchUserInfo(String, String, SenderConstraint, SignedUserInfoValidator)}), the
-     *         body cannot be parsed, or the response omits the {@code sub}
+     *         body cannot be parsed, repeats a top-level member, or the response omits the {@code sub}
+     * @throws IllegalArgumentException if {@code accessToken} is no HTTP header value (see
+     *         {@link #fetchUserInfo(String, String, SenderConstraint, SignedUserInfoValidator)})
      */
     public UserInfoResponse fetchUserInfo(String userInfoEndpoint, String accessToken) {
         return fetchUserInfo(userInfoEndpoint, accessToken, null);
@@ -124,7 +159,8 @@ public class UserInfoClient {
      * (RFC 9449 §4.3) and whose {@code htu} names the URL actually contacted — {@code userInfoEndpoint}
      * itself or, when {@link ClientConfiguration#backChannelOrigin} applied, its back-channel rewrite
      * (RFC 9449 §4.2). Otherwise — no constraint, or an mTLS constraint that binds at the TLS layer —
-     * the token is presented as a plain {@code Bearer} credential.
+     * the token is presented as a plain {@code Bearer} credential. A DPoP nonce challenge of the endpoint
+     * is answered once, as described on the class.
      *
      * @param userInfoEndpoint the absolute userinfo endpoint URL (from discovery); must be TLS unless
      *                         {@link ClientConfiguration#allowInsecureHttp} is set
@@ -135,7 +171,10 @@ public class UserInfoClient {
      * @throws TransportException if the request fails, the response is not successful, its
      *         {@code Content-Type} is not accepted (see
      *         {@link #fetchUserInfo(String, String, SenderConstraint, SignedUserInfoValidator)}), the
-     *         body cannot be parsed, or the response omits the {@code sub}
+     *         body cannot be parsed, repeats a top-level member, or the response omits the {@code sub}
+     * @throws IllegalArgumentException if {@code accessToken} is no HTTP header value, or is blank
+     *         while {@code senderConstraint} is given (see
+     *         {@link #fetchUserInfo(String, String, SenderConstraint, SignedUserInfoValidator)})
      */
     public UserInfoResponse fetchUserInfo(String userInfoEndpoint, String accessToken,
             @Nullable SenderConstraint senderConstraint) {
@@ -155,6 +194,22 @@ public class UserInfoClient {
      * rather than being mis-parsed. Parameters such as {@code charset} are allowed in either form.
      * Anything else — an absent {@code Content-Type}, another media type, a mix of the two, or a value
      * carrying {@code CR}, {@code LF} or {@code NUL} — is refused.
+     * <p>
+     * A plain JSON document is read strictly where identity is concerned and loosely where it is not: a
+     * document that repeats a top-level member is refused, because which of the two values counts would
+     * be the parser's choice, and so is a {@code sub} that is no JSON string. {@code email_verified} is
+     * read as {@link UserInfoResponse#isEmailVerified()} describes, whatever its JSON type.
+     * <p>
+     * For a DPoP constraint, a {@code 401} answer that asks for a nonce is answered with one second
+     * request, as described on the class. An endpoint that asks again gets no third request: the call
+     * ends with the {@link TransportException} of the status. A nonce that
+     * {@link DpopNonceStore#isEchoable(String)} refuses is never sent, and such an answer starts no
+     * second request.
+     * <p>
+     * The access token is checked before anything is sent. One that carries {@code CR}, {@code LF} or
+     * {@code NUL}, or that the HTTP client refuses as a header value for another reason (another control
+     * character, a character above {@code U+00FF}), is refused with a fixed text: neither the message nor
+     * a cause holds a part of the token.
      *
      * @param userInfoEndpoint         the absolute userinfo endpoint URL (from discovery); must be TLS
      *                                 unless {@link ClientConfiguration#allowInsecureHttp} is set
@@ -166,8 +221,10 @@ public class UserInfoClient {
      * @return the normalized userinfo response
      * @throws TransportException if the request fails, the response is not successful, its
      *         {@code Content-Type} is neither form described above, the body cannot be parsed or
-     *         validated, the response is a signed JWT but no validator was supplied, or the response
-     *         omits the {@code sub}
+     *         validated, a plain JSON body repeats a top-level member, the response is a signed JWT but
+     *         no validator was supplied, or the response omits the {@code sub}
+     * @throws IllegalArgumentException if {@code accessToken} is no HTTP header value as described
+     *         above, or is blank while {@code senderConstraint} is given; no request is sent then
      */
     public UserInfoResponse fetchUserInfo(String userInfoEndpoint, String accessToken,
             @Nullable SenderConstraint senderConstraint,
@@ -175,22 +232,61 @@ public class UserInfoClient {
         Objects.requireNonNull(userInfoEndpoint, "userInfoEndpoint must not be null");
         Objects.requireNonNull(accessToken, "accessToken must not be null");
 
-        HttpHandler handler = backChannel.validatedHandler(userInfoEndpoint, FAILURE_CONTEXT, "userinfo endpoint");
+        if (HeaderValues.containsLineBreakOrNul(accessToken)) {
+            throw new IllegalArgumentException(TOKEN_WITH_LINE_BREAK);
+        }
 
-        HttpRequest.Builder requestBuilder = handler.requestBuilder()
+        HttpHandler handler = backChannel.validatedHandler(userInfoEndpoint, FAILURE_CONTEXT, "userinfo endpoint");
+        HttpClient client = backChannel.sharedClient(handler);
+        String targetUri = handler.getUri().toString();
+        boolean dpop = senderConstraint != null && senderConstraint.method() == ConstraintBinding.Method.DPOP;
+        Exchange exchange = new Exchange(handler, client, dpop ? targetUri : null);
+
+        String keptNonce = dpop ? dpopNonces.lastNonce(targetUri).orElse(null) : null;
+        HttpResponse<String> response = send(exchange, accessToken, senderConstraint, keptNonce);
+        Optional<String> challengedNonce = dpop ? dpopNonceChallenge(response) : Optional.empty();
+        if (challengedNonce.isPresent()) {
+            // One retry (RFC 9449 section 9): the answer to it is final, whatever it is.
+            response = send(exchange, accessToken, senderConstraint, challengedNonce.get());
+        }
+        if (!HttpStatusFamily.isSuccess(response.statusCode())) {
+            throw new TransportException(
+                    "userinfo endpoint returned unexpected HTTP status " + response.statusCode());
+        }
+        return handleResponse(response, signedResponseValidator);
+    }
+
+    /**
+     * Where one call sends its requests.
+     *
+     * @param handler        the handler of the endpoint
+     * @param client         the HTTP client
+     * @param dpopNonceKey   the URL the DPoP nonces of the endpoint are kept under, or {@code null} for a
+     *                       request without a DPoP proof
+     */
+    private record Exchange(HttpHandler handler, HttpClient client, @Nullable String dpopNonceKey) {
+    }
+
+    /**
+     * Builds and sends one request with a new proof. The {@code DPoP-Nonce} of the answer to a DPoP
+     * request is kept for the next request to that URL. A non-success answer to a request that carried a
+     * nonce, which names no new one, makes the client forget that nonce. Both happen when the status and
+     * the headers of the answer arrive, also for an answer whose body cannot be read.
+     *
+     * @param nonce the DPoP nonce the proof names, or {@code null} when the endpoint supplied none yet
+     */
+    private HttpResponse<String> send(Exchange exchange, String accessToken,
+            @Nullable SenderConstraint senderConstraint, @Nullable String nonce) {
+        HttpRequest.Builder requestBuilder = exchange.handler().requestBuilder()
                 .setHeader(ACCEPT, ACCEPT_JSON_OR_JWT)
                 .GET();
-        authorize(requestBuilder, handler.getUri().toString(), accessToken, senderConstraint);
-        HttpRequest request = requestBuilder.build();
-
-        HttpClient client = backChannel.sharedClient(handler);
+        authorize(requestBuilder, exchange.handler().getUri().toString(), accessToken, senderConstraint, nonce);
+        HttpResponse.BodyHandler<String> boundedBody = backChannel.bodyHandler();
         try {
-            HttpResponse<String> response = backChannel.send(client, request, FAILURE_CONTEXT);
-            if (!HttpStatusFamily.isSuccess(response.statusCode())) {
-                throw new TransportException(
-                        "userinfo endpoint returned unexpected HTTP status " + response.statusCode());
-            }
-            return handleResponse(response, signedResponseValidator);
+            return BackChannelHttp.exchange(exchange.client(), requestBuilder.build(), answer -> {
+                keepOrForgetNonce(exchange.dpopNonceKey(), nonce, answer);
+                return boundedBody.apply(answer);
+            }, () -> new TransportException(FAILURE_CONTEXT + ": " + BackChannelHttp.MALFORMED_RESPONSE));
         } catch (IOException e) {
             // Remote content: the sanitised replacement is logged and chained, never e itself (ADR-0022).
             IOException failure = BackChannelHttp.sanitised(e);
@@ -200,6 +296,72 @@ public class UserInfoClient {
             Thread.currentThread().interrupt();
             throw new TransportException("userinfo request interrupted", e);
         }
+    }
+
+    /**
+     * Brings the kept DPoP nonce of the contacted URL up to date from the status and the headers of an
+     * answer, as {@code TokenEndpointClient} does for the token endpoint.
+     *
+     * @param nonceKey the URL the nonce is kept under, or {@code null} for a request without a DPoP proof
+     * @param nonce    the nonce the proof of the request carried, or {@code null}
+     * @param answer   the status and the headers of the answer
+     */
+    private void keepOrForgetNonce(@Nullable String nonceKey, @Nullable String nonce,
+            HttpResponse.ResponseInfo answer) {
+        if (nonceKey == null) {
+            return;
+        }
+        Optional<String> supplied = answer.headers().firstValue(DPOP_NONCE_HEADER)
+                .filter(DpopNonceStore::isEchoable);
+        if (supplied.isPresent()) {
+            dpopNonces.remember(nonceKey, supplied.get());
+        } else if (nonce != null && !HttpStatusFamily.isSuccess(answer.statusCode())) {
+            // Refused with this nonce and no new one named: sending it again would fail every request.
+            dpopNonces.forget(nonceKey, nonce);
+        }
+    }
+
+    /**
+     * @return the {@code DPoP-Nonce} value when the answer to a DPoP request is a nonce challenge of a
+     *         resource server (RFC 9449 section 9): the status {@code 401}, a {@code WWW-Authenticate}
+     *         header that is read as a whole and holds a {@code DPoP} challenge whose {@code error} is
+     *         {@code use_dpop_nonce}, and a nonce that {@link DpopNonceStore#isEchoable(String)} accepts.
+     *         Otherwise empty: a {@code DPoP-Nonce} header on any other answer only names the next nonce
+     */
+    private static Optional<String> dpopNonceChallenge(HttpResponse<String> response) {
+        if (response.statusCode() != HTTP_UNAUTHORIZED
+                || !asksForNonce(response.headers().allValues(WWW_AUTHENTICATE))) {
+            return Optional.empty();
+        }
+        return response.headers().firstValue(DPOP_NONCE_HEADER).filter(DpopNonceStore::isEchoable);
+    }
+
+    /**
+     * Reads the field values with {@link ChallengeLexer}, under the limits the challenge parsers of the
+     * {@code flow} package use. A field value the lexer refuses, too many field values or too many
+     * challenges mean that the header is not acted on at all.
+     */
+    private static boolean asksForNonce(List<String> fieldValues) {
+        if (fieldValues.size() > MAX_CHALLENGE_FIELD_VALUES) {
+            return false;
+        }
+        boolean asks = false;
+        int challengeCount = 0;
+        for (String fieldValue : fieldValues) {
+            Optional<ChallengeLexer.ChallengeList> lexed =
+                    ChallengeLexer.parseChallenges(fieldValue, MAX_CHALLENGES - challengeCount);
+            if (lexed.isEmpty()) {
+                return false;
+            }
+            challengeCount += lexed.get().challengeCount();
+            asks = asks || lexed.get().challenges().stream().anyMatch(UserInfoClient::isNonceChallenge);
+        }
+        return asks;
+    }
+
+    private static boolean isNonceChallenge(ChallengeLexer.Challenge challenge) {
+        return ChallengeLexer.DPOP.equals(challenge.scheme())
+                && ERROR_USE_DPOP_NONCE.equals(challenge.params().get(CHALLENGE_ERROR));
     }
 
     private UserInfoResponse handleResponse(HttpResponse<String> response,
@@ -235,15 +397,22 @@ public class UserInfoClient {
      * Sets the {@code Authorization} header under the scheme the sender-constraint requires, and — for
      * a DPoP constraint — adds the accompanying {@code ath}-bound protected-resource proof header, whose
      * {@code htu} is {@code targetUri}: the URL actually contacted, after any back-channel mapping
-     * (RFC 9449 §4.2).
+     * (RFC 9449 §4.2), and which names {@code nonce} when one is given.
+     *
+     * @throws IllegalArgumentException with a fixed text if the HTTP client refuses the header value
      */
     private static void authorize(HttpRequest.Builder requestBuilder, String targetUri,
-            String accessToken, @Nullable SenderConstraint senderConstraint) {
+            String accessToken, @Nullable SenderConstraint senderConstraint, @Nullable String nonce) {
         String scheme = senderConstraint == null ? BEARER_SCHEME : senderConstraint.authorizationScheme();
-        requestBuilder.setHeader(AUTHORIZATION, scheme + " " + accessToken);
+        try {
+            requestBuilder.setHeader(AUTHORIZATION, scheme + " " + accessToken);
+        } catch (IllegalArgumentException _) {
+            // The message of the HTTP client quotes the whole header value, so it is not chained.
+            throw new IllegalArgumentException(TOKEN_NO_HEADER_VALUE);
+        }
         if (senderConstraint != null) {
             Map<String, String> proofHeaders = new HashMap<>();
-            senderConstraint.applyProtectedResource(HTTP_GET, targetUri, accessToken, null, proofHeaders);
+            senderConstraint.applyProtectedResource(HTTP_GET, targetUri, accessToken, nonce, proofHeaders);
             proofHeaders.forEach(requestBuilder::setHeader);
         }
     }
@@ -266,6 +435,13 @@ public class UserInfoClient {
         }
         try {
             limits.requireWellFormed(bytes);
+            Optional<String> duplicateMember = limits.duplicateTopLevelMember(bytes);
+            if (duplicateMember.isPresent()) {
+                // Which of two members counts is the parser's choice, so the document is refused. The
+                // name is from the endpoint and is sanitised before it reaches the message (CWE-117).
+                throw new TransportException("userinfo endpoint response repeats the top-level member '"
+                        + LogSanitizer.sanitize(duplicateMember.get()) + "'");
+            }
             UserInfoResponse userInfo = dslJson.deserialize(UserInfoResponse.class, bytes, bytes.length);
             if (userInfo == null || userInfo.sub == null || userInfo.sub.isBlank()) {
                 throw new TransportException("userinfo endpoint response is missing the 'sub' claim");
