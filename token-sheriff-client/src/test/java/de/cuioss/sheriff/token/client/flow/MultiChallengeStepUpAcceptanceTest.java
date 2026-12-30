@@ -76,6 +76,29 @@ class MultiChallengeStepUpAcceptanceTest {
     }
 
     @Test
+    @DisplayName("A Bearer and a DPoP step-up challenge are both read, and the first in field order is taken")
+    void shouldTakeTheFirstOfBothSchemesInFieldOrder() {
+        String dpop = "DPoP error=\"insufficient_user_authentication\", acr_values=\"gold\", algs=\"ES256\"";
+
+        assertAll("neither scheme is preferred, as among several Bearer challenges",
+                () -> assertEquals(List.of("gold", "mfa"), acrValues(List.of(dpop, STEP_UP_BEARER)),
+                        "DPoP first, on two field lines"),
+                () -> assertEquals(List.of("mfa", "gold"), acrValues(List.of(STEP_UP_BEARER + ", " + dpop)),
+                        "Bearer first, joined into one line"),
+                () -> assertEquals(List.of("gold"), acrValues(List.of(BASIC, dpop)),
+                        "the DPoP challenge alone is the step-up challenge (RFC 9470 section 3)"));
+    }
+
+    /** The {@code acr_values} of every step-up challenge of the field values, in field order. */
+    private List<String> acrValues(List<String> fieldValues) {
+        return listParser.parse(fieldValues).orElseThrow().stream()
+                .map(stepUpParser::parseChallenge)
+                .flatMap(Optional::stream)
+                .map(challenge -> challenge.getAcrValues().orElseThrow())
+                .toList();
+    }
+
+    @Test
     @DisplayName("The single-value parse(String) still refuses the joined line (contract unchanged)")
     void shouldKeepSingleValueContractForJoinedLine() {
         String joined = STEP_UP_BEARER + ", " + BASIC;

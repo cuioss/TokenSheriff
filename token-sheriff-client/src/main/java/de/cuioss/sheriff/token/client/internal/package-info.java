@@ -23,7 +23,10 @@
  * {@link de.cuioss.sheriff.token.client.internal.FormEncoder} handles request encoding, while JSON
  * string escaping lives in {@link de.cuioss.sheriff.token.validation.util.JsonStringEscaper}; and
  * {@link de.cuioss.sheriff.token.client.internal.LogSanitizer} neutralizes externally-sourced values
- * before they are logged (CWE-117). {@link de.cuioss.sheriff.token.client.internal.ClientLogMessages}
+ * before they are logged (CWE-117). {@link de.cuioss.sheriff.token.client.internal.ChallengeLexer} is the
+ * one lexer of {@code WWW-Authenticate} challenges, of the {@code Bearer} and the {@code DPoP} scheme; it
+ * lies here so that every package of the engine can read a challenge without depending on the flows.
+ * {@link de.cuioss.sheriff.token.client.internal.ClientLogMessages}
  * holds the package's structured {@code LogRecord} definitions.
  *
  * @since 1.0

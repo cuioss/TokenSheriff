@@ -34,8 +34,7 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Pins {@link StepUpResultVerifier#verifyStoredSession(StepUpChallenge, String, Instant)} ({@code CLIENT-34}):
@@ -228,16 +227,21 @@ class StepUpResultVerifierStoredSessionTest {
     }
 
     @Nested
-    @DisplayName("unconstrained challenge and arguments")
+    @DisplayName("challenge without constraints, combined constraint and arguments")
     class Unconstrained {
 
         @Test
-        @DisplayName("Should accept null stored values for a challenge without constraints")
-        void shouldAcceptNullsWithoutConstraints() {
+        @DisplayName("Should refuse a challenge without constraints, whatever is stored")
+        void shouldRefuseAChallengeWithoutConstraints() {
             var verifier = verifierWithSkew(Duration.ZERO);
             var challenge = new StepUpChallenge(null, null);
+            var authTime = secondsAgo(0);
 
-            assertDoesNotThrow(() -> verifier.verifyStoredSession(challenge, null, null));
+            assertAll("nothing would be checked, so nothing is verified",
+                    () -> assertThrows(ClientProtocolException.class,
+                            () -> verifier.verifyStoredSession(challenge, null, null)),
+                    () -> assertThrows(ClientProtocolException.class,
+                            () -> verifier.verifyStoredSession(challenge, ACR, authTime)));
         }
 
         @Test

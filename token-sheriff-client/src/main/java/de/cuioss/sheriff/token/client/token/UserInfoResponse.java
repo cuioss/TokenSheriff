@@ -20,6 +20,7 @@ import com.dslplatform.json.JsonAttribute;
 import com.dslplatform.json.JsonReader;
 import com.dslplatform.json.JsonWriter;
 
+import java.io.IOException;
 import java.util.Optional;
 
 /**
@@ -57,8 +58,15 @@ public class UserInfoResponse {
     /** The end-user's email address, if released. */
     public String email;
 
-    /** Whether the email address has been verified by the provider. */
-    @JsonAttribute(name = "email_verified")
+    /**
+     * Whether the provider states the email address as verified.
+     * <p>
+     * Read by {@link LooseBooleanConverter}: the JSON boolean {@code true} and the JSON string
+     * {@code "true"} read as {@code true}. Everything else reads as {@code false}, like an absent
+     * claim: {@code false}, {@code "false"}, {@code null}, a number, any other string, an object and an
+     * array. No value of this claim refuses the response.
+     */
+    @JsonAttribute(name = "email_verified", converter = LooseBooleanConverter.class)
     public boolean emailVerified;
 
     /**
@@ -83,7 +91,9 @@ public class UserInfoResponse {
     }
 
     /**
-     * @return whether the email address is verified
+     * @return {@code true} when the provider sent {@code email_verified} as the JSON boolean
+     *         {@code true} or as the JSON string {@code "true"}; {@code false} for every other value
+     *         and for a response without the claim, so "not verified" and "not stated" read the same
      */
     public boolean isEmailVerified() {
         return emailVerified;
@@ -124,6 +134,110 @@ public class UserInfoResponse {
         };
 
         private StrictSubjectConverter() {
+        }
+    }
+
+    /**
+     * DSL-JSON converter for {@link #emailVerified}. Some providers send the claim as a string, and a
+     * claim that names no identity is no reason to refuse the response, so the value is read whatever
+     * its JSON type is: the boolean {@code true} and the string {@code "true"} are {@code true},
+     * everything else is {@code false}.
+     * <p>
+     * A value that is not {@code true} is passed over and not converted: a number is never turned into a
+     * Java number, on the top level or inside an array or object, so a number the library would refuse to
+     * convert (more digits than its limit) is no reason to refuse the document either. The value is
+     * consumed to its end and no further, so the member after it, or the end of the document, is read
+     * as usual.
+     * <p>
+     * An array or object is passed over with one call per level. {@code UserInfoClient} hands the
+     * converter only a document that {@code ProviderAnswerLimits.requireWellFormed} has accepted, which is
+     * well-formed JSON nested no deeper than the limit of the parser configuration: that limit bounds the
+     * recursion. A value that is not well-formed ends in an {@link IOException} of the reader, as every
+     * other unreadable document does.
+     * <p>
+     * It is {@code public} only because the DSL-JSON annotation processor requires a converter and
+     * its {@code JSON_READER} / {@code JSON_WRITER} fields to be; it is not meant for direct use.
+     */
+    public static final class LooseBooleanConverter {
+
+        private static final String TRUE = "true";
+
+        /**
+         * Reads a JSON value of any type without converting a number; only {@code true} and
+         * {@code "true"} are {@code true}.
+         */
+        public static final JsonReader.ReadObject<Boolean> JSON_READER = LooseBooleanConverter::looseValue;
+
+        /** Writes the value as a JSON boolean. */
+        public static final JsonWriter.WriteObject<Boolean> JSON_WRITER =
+                (writer, value) -> writer.writeAscii(Boolean.toString(Boolean.TRUE.equals(value)));
+
+        private LooseBooleanConverter() {
+        }
+
+        /**
+         * The reader stands on the first byte of the value and is left so that its next
+         * {@link JsonReader#getNextToken()} gives the token after the value, which is what the generated
+         * code calls after a converter.
+         */
+        private static Boolean looseValue(JsonReader<?> reader) throws IOException {
+            if (reader.last() == '"') {
+                return TRUE.equals(reader.readString());
+            }
+            if (reader.last() == 't') {
+                return reader.wasTrue();
+            }
+            skipValue(reader);
+            return Boolean.FALSE;
+        }
+
+        /**
+         * Passes over one value of any type. The reader is left so that its next
+         * {@link JsonReader#getNextToken()} gives the token after the value.
+         */
+        private static void skipValue(JsonReader<?> reader) throws IOException {
+            switch (reader.last()) {
+                case '"' -> reader.readString();
+                case '{' -> skipObject(reader);
+                case '[' -> skipArray(reader);
+                case 't' -> reader.wasTrue();
+                case 'f' -> reader.wasFalse();
+                case 'n' -> reader.wasNull();
+                // A number. scanNumber() looks for its end, converts nothing and applies no digit limit. It
+                // stops in front of the byte after the number, which the next getNextToken() then reads.
+                default -> reader.scanNumber();
+            }
+        }
+
+        private static void skipArray(JsonReader<?> reader) throws IOException {
+            if (reader.getNextToken() == ']') {
+                return;
+            }
+            skipValue(reader);
+            while (reader.getNextToken() == ',') {
+                reader.getNextToken();
+                skipValue(reader);
+            }
+            reader.checkArrayEnd();
+        }
+
+        private static void skipObject(JsonReader<?> reader) throws IOException {
+            if (reader.getNextToken() == '}') {
+                return;
+            }
+            skipMember(reader);
+            while (reader.getNextToken() == ',') {
+                reader.getNextToken();
+                skipMember(reader);
+            }
+            reader.checkObjectEnd();
+        }
+
+        private static void skipMember(JsonReader<?> reader) throws IOException {
+            reader.readString();
+            reader.semicolon();
+            reader.getNextToken();
+            skipValue(reader);
         }
     }
 }

@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.client.flow;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
 import de.cuioss.sheriff.token.client.hardening.HeaderLineBreakAttackDatabase;
 import de.cuioss.sheriff.token.client.hardening.HeaderLineBreakAttackDatabase.HeaderLineBreakAttack;
+import de.cuioss.sheriff.token.client.internal.ChallengeLexer;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Optional;
@@ -136,18 +138,6 @@ class StepUpChallengeParserTest {
             assertEquals(Optional.of(acr + "\\"), challenge.getAcrValues(),
                     "a doubled backslash must collapse to a single literal backslash");
         }
-
-        @Test
-        @DisplayName("Should leave an unterminated quoted acr_values verbatim instead of stripping a lone quote")
-        void shouldLeaveUnterminatedQuoteVerbatim() {
-            var acr = acrToken();
-            String header = CHALLENGE_PREFIX + ", acr_values=\"" + acr;
-
-            var challenge = parseRequired(header);
-
-            assertEquals(Optional.of("\"" + acr), challenge.getAcrValues(),
-                    "a value that never closes its quote is not a quoted-string and stays verbatim");
-        }
     }
 
     @Nested
@@ -157,7 +147,8 @@ class StepUpChallengeParserTest {
         @Test
         @DisplayName("Should accept unquoted token values for both acr_values and max_age")
         void shouldAcceptUnquotedTokenValues() {
-            var acr = acrToken();
+            // A URN holds colons, which no RFC 9110 token does: unquoted, it is refused (see below).
+            var acr = Generators.letterStrings(3, 10).next();
             String header = CHALLENGE_PREFIX + ", acr_values=" + acr + ", max_age=5";
 
             var challenge = parseRequired(header);
@@ -166,22 +157,7 @@ class StepUpChallengeParserTest {
                     () -> assertEquals(Optional.of(acr), challenge.getAcrValues(),
                             "an unquoted token value is taken as-is"),
                     () -> assertEquals(Optional.of(5), challenge.getMaxAge(),
-                            "a single-character max_age is too short to be a quoted-string and stays verbatim"));
-        }
-
-        @Test
-        @DisplayName("Should not treat a backslash outside a quoted-string as an escape")
-        void shouldNotEscapeOutsideQuotes() {
-            var acr = acrToken();
-            String header = CHALLENGE_PREFIX + ", acr_values=" + acr + "\\, max_age=60";
-
-            var challenge = parseRequired(header);
-
-            assertAll("backslash outside quotes",
-                    () -> assertEquals(Optional.of(acr + "\\"), challenge.getAcrValues(),
-                            "the trailing backslash stays in the value and does not swallow the separator"),
-                    () -> assertEquals(Optional.of(60), challenge.getMaxAge(),
-                            "the comma after an unquoted backslash still separates the next auth-param"));
+                            "an unquoted max_age is read as the integer it is"));
         }
 
         @Test
@@ -194,16 +170,61 @@ class StepUpChallengeParserTest {
                     "a valueless segment may be a following scheme, so the whole challenge is refused, not skipped");
         }
 
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {
+                "acr_values=\"gold\" Basic realm=\"x\"",
+                "acr_values=\"gold",
+                "acr_values=\"gold\\\"",
+                "acr_values=gold\\, max_age=60",
+                "acr_values=go\"ld",
+                "acr_values=gold Basic realm=x",
+                "acr_values=a=b",
+                "acr_values=http://x/y",
+                "acr_values=gold\u2003",
+                "acr_values=\u2003gold",
+                "=orphan, acr_values=\"gold\"",
+                "acr_values=\"gold\", max_age=\"60\" Basic realm=\"x\""})
+        @DisplayName("Should refuse broken grammar instead of reading around it")
+        void shouldRefuseBrokenGrammar(String params) {
+            assertAll(params,
+                    () -> assertTrue(parser.parse(CHALLENGE_PREFIX + ", " + params).isEmpty(),
+                            "a value followed by another scheme, an unterminated quoted value, a quote or a "
+                                    + "backslash outside a quoted value, an unquoted value that is no token "
+                                    + "and an empty name refuse the whole challenge"),
+                    () -> assertEquals(Optional.of("gold"),
+                            parseRequired(CHALLENGE_PREFIX + ", acr_values=\"gold\"").getAcrValues(),
+                            "positive control: the well-formed challenge parses"));
+        }
+    }
+
+    @Nested
+    @DisplayName("The DPoP scheme")
+    class DpopScheme {
+
         @Test
-        @DisplayName("Should skip a segment whose name is empty rather than binding an empty auth-param name")
-        void shouldSkipSegmentWithEmptyName() {
-            var acr = acrToken();
-            String header = CHALLENGE_PREFIX + ", =orphan, acr_values=\"" + acr + "\"";
+        @DisplayName("Should read a DPoP challenge with the rules of a Bearer challenge")
+        void shouldReadADpopChallenge() {
+            assertAll("RFC 9470 section 3 defines the error for the scheme of RFC 9449 too",
+                    () -> assertEquals(Optional.of(new StepUpChallenge("mfa", null)),
+                            parser.parse("DPoP error=\"insufficient_user_authentication\", acr_values=\"mfa\"")),
+                    () -> assertEquals(Optional.of(new StepUpChallenge("mfa", 60)), parser.parse(
+                                    "dpop algs=\"ES256\", error=\"insufficient_user_authentication\", "
+                                            + "acr_values=\"mfa\", max_age=60"),
+                            "the scheme is matched without regard to case, and algs is no step-up parameter"));
+        }
 
-            var challenge = parseRequired(header);
-
-            assertEquals(Optional.of(acr), challenge.getAcrValues(),
-                    "a segment starting with '=' carries no auth-param name and is ignored");
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {
+                "DPoP error=\"insufficient_user_authentication\", acr_values=\"mfa\" Basic realm=\"x\"",
+                "DPoP error=\"insufficient_user_authentication\", acr_values=\"mfa\", Bearer realm=\"x\"",
+                "DPoP error=\"insufficient_user_authentication\", acr_values=\"mfa\", acr_values=\"low\"",
+                "DPoP\terror=\"insufficient_user_authentication\", acr_values=\"mfa\"",
+                "DPoPx error=\"insufficient_user_authentication\", acr_values=\"mfa\"",
+                "Basic error=\"insufficient_user_authentication\", acr_values=\"mfa\"",
+                "DPoP"})
+        @DisplayName("Should refuse a DPoP challenge with a defect, and every other scheme")
+        void shouldRefuseADefectiveDpopChallenge(String header) {
+            assertTrue(parser.parse(header).isEmpty(), header);
         }
     }
 
@@ -220,6 +241,14 @@ class StepUpChallengeParserTest {
                 "acr_values=\"mfa\", max_age=\"3e2\"",
                 "acr_values=\"mfa\", max_age=\"99999999999\"",
                 "acr_values=\"mfa\", max_age=\"300",
+                "acr_values=\"mfa\", max_age=+300",
+                "acr_values=\"mfa\", max_age=\"+300\"",
+                "acr_values=\"mfa\", max_age=\"\u0663\u0660\u0660\"",
+                "acr_values=\"mfa\", max_age=\"\uFF13\uFF10\uFF10\"",
+                "acr_values=\"mfa\", max_age=\" 300\"",
+                "acr_values=\"mfa\", max_age=\"300\u2003\"",
+                "acr_values=\"mfa\", max_age=\"-\"",
+                "acr_values=\"mfa\", max_age=\"--1\"",
                 "acr_values=\"  \", max_age=300",
                 "acr_values=\"\", max_age=300",
                 "max_age=\"  \"",
@@ -231,15 +260,28 @@ class StepUpChallengeParserTest {
                     "with the constraint dropped, an old or a weaker authentication would satisfy the challenge");
         }
 
-        @Test
-        @DisplayName("Should keep a negative max_age, which the verifier refuses")
-        void shouldKeepNegativeMaxAge() {
-            assertEquals(Optional.of(-1), parseRequired(CHALLENGE_PREFIX + ", max_age=-1").getMaxAge());
+        /**
+         * A minus sign and leading zeros are read as the integer they write. {@code -0} is {@code 0}: the
+         * challenge asks for a new authentication, the strictest reading, so nothing is weakened by it.
+         */
+        @ParameterizedTest(name = "max_age={0} reads as {1}")
+        @CsvSource(quoteCharacter = '`', value = {
+                "-1, -1",
+                "-0, 0",
+                "\"-0\", 0",
+                "007, 7",
+                "\"007\", 7",
+                "000, 0",
+                "-007, -7"})
+        @DisplayName("Should read a minus sign, which the verifier refuses, and leading zeros as their integer")
+        void shouldReadSignAndLeadingZeros(String maxAge, int expected) {
+            assertEquals(Optional.of(expected),
+                    parseRequired(CHALLENGE_PREFIX + ", max_age=" + maxAge).getMaxAge());
         }
     }
 
     /**
-     * The three fail-closed tightenings the shared {@link BearerChallengeParams} header guard adds to
+     * The three fail-closed tightenings the shared {@link ChallengeLexer} header guard adds to
      * this parser: other control characters, the length bound and a following scheme.
      */
     @Nested
@@ -272,8 +314,8 @@ class StepUpChallengeParserTest {
         @Test
         @DisplayName("Should parse a challenge of exactly 8192 characters and refuse one character more")
         void shouldBoundHeaderLength() {
-            String atBound = headerOfLength(BearerChallengeParams.MAX_HEADER_LENGTH);
-            String beyondBound = headerOfLength(BearerChallengeParams.MAX_HEADER_LENGTH + 1);
+            String atBound = headerOfLength(ChallengeLexer.MAX_HEADER_LENGTH);
+            String beyondBound = headerOfLength(ChallengeLexer.MAX_HEADER_LENGTH + 1);
 
             assertAll("8192-character bound",
                     () -> assertTrue(parser.parse(atBound).isPresent(),

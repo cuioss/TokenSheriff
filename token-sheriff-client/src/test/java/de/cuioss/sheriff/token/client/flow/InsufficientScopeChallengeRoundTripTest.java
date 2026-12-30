@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.client.flow;
 
 import de.cuioss.sheriff.token.client.flow.InsufficientScopeChallengeParser.InsufficientScopeChallenge;
+import de.cuioss.sheriff.token.client.internal.ChallengeLexer;
 import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.http.BearerChallenge;
 import de.cuioss.test.generator.Generators;
@@ -179,7 +180,7 @@ class InsufficientScopeChallengeRoundTripTest {
         BearerChallenge.Builder overBound = BearerChallenge.insufficientScope().scope(atBoundScope + "s");
         String overBoundHeader = "Bearer error=\"insufficient_scope\", scope=\"" + atBoundScope + "s\"";
 
-        assertEquals(BearerChallengeParams.MAX_HEADER_LENGTH, BearerChallenge.MAX_LENGTH,
+        assertEquals(ChallengeLexer.MAX_HEADER_LENGTH, BearerChallenge.MAX_LENGTH,
                 "the builder and the parser share one header length bound");
         assertEquals(BearerChallenge.MAX_LENGTH, atBound.length(), "the built challenge is exactly the bound long");
         assertEquals(List.of(atBoundScope), List.copyOf(parser.parse(atBound).orElseThrow().scopes()),

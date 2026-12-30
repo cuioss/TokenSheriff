@@ -176,7 +176,8 @@ the step-up and does not check your action
 | xref:requirements.adoc#CLIENT-27[CLIENT-27], xref:requirements.adoc#CLIENT-32[CLIENT-32] / xref:threat-model.adoc#T-CLIENT-CRED[T-CLIENT-CRED]
 
 | *Read a response with several `WWW-Authenticate` challenges through `WwwAuthenticateParser`*, with all
-  its field values, and treat a refused parse as no challenge at all. On the resource-server side build
+  its field values, and treat a refused parse as no challenge at all. It returns the `Bearer` and the `DPoP`
+  challenges in field order and prefers neither. On the resource-server side build
   the step-up challenge with `BearerChallenge.insufficientUserAuthentication()`.
 | https://www.rfc-editor.org/rfc/rfc9110#section-11.6.1[RFC 9110 §11.6.1], https://www.rfc-editor.org/rfc/rfc9470#section-3[RFC 9470 §3]
 | xref:requirements.adoc#CLIENT-31[CLIENT-31] / xref:threat-model.adoc#T-CHALLENGE-INJECTION[T-CHALLENGE-INJECTION]

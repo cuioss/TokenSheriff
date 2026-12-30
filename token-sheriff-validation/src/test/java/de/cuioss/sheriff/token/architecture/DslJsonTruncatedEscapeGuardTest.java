@@ -92,7 +92,7 @@ class DslJsonTruncatedEscapeGuardTest {
                             + " IOException | ArrayIndexOutOfBoundsException"),
             Map.entry("de.cuioss.sheriff.token.client.flow.OAuthErrorReader#deserialize",
                     BROAD_FOLD + " — the single deserialize seam for every token-endpoint payload"),
-            Map.entry("de.cuioss.sheriff.token.client.flow.OAuthErrorReader#duplicateTopLevelMember",
+            Map.entry("de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits#duplicateTopLevelMember",
                     BROAD_FOLD + " — the newReader walk over the top-level member names"));
 
     /** Catch types that count as covering an unchecked exception raised by the reader. */

@@ -64,7 +64,10 @@ String errorDescription, @Nullable
      * @return the parsed callback parameters
      * @throws IllegalArgumentException if the query repeats a parameter name; a duplicate key is
      *         rejected rather than silently last-wins, so a smuggled second {@code state}/{@code code}
-     *         cannot override the first (RFC 9700 §4.7.3 parameter-injection defence-in-depth)
+     *         cannot override the first (RFC 9700 §4.7.3 parameter-injection defence-in-depth). Also if a
+     *         name or a value carries a malformed percent encoding: a {@code %} that is not followed by
+     *         two hexadecimal digits, as in {@code %zz} or a {@code %4} at the end. The query is refused
+     *         and never read with the broken escape left in place
      */
     public static CallbackParameters parse(String rawQuery) {
         Objects.requireNonNull(rawQuery, "rawQuery must not be null");

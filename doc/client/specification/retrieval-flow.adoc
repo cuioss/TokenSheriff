@@ -504,6 +504,13 @@ nonces of at most 16 endpoints, in memory; a value that is blank, longer than 51
 nonce is forgotten when a request that carried it is refused and the answer names no new one, so the
 next request starts without a nonce.
 
+The userinfo endpoint is a resource server and asks in another way (RFC 9449 §9): with the status `401`, a
+`WWW-Authenticate` challenge of the `DPoP` scheme whose `error` is `use_dpop_nonce`, and the nonce in the
+`DPoP-Nonce` header. `UserInfoClient` answers it the same way, with one second request whose new proof names
+the nonce and carries `ath`, and keeps and forgets the nonces of at most 16 userinfo endpoints by the same
+rules. The nonces of an authorization server and of a resource server are not mixed: each client keeps its
+own, by the URL it contacted.
+
 Verifying the binding when the token is *presented* to a resource
 server stays with the validation module (`VALIDATION-8.7`). The binding is then preserved through
 storage and refresh (xref:token-handling.adoc[token handling],

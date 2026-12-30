@@ -32,7 +32,8 @@ import java.util.List;
  *       included;</li>
  *   <li>a response with a second, conflicting {@code Content-Type} line, rather than judging it by
  *       whichever line comes first;</li>
- *   <li>a value carrying {@code CR}, {@code LF} or {@code NUL}. An obs-fold continuation
+ *   <li>a value carrying {@code CR}, {@code LF} or {@code NUL}
+ *       ({@link HeaderValues#containsLineBreakOrNul(String)}). An obs-fold continuation
  *       (RFC 9112 §5.2) is a {@code CRLF} followed by whitespace, so a value still carrying one is
  *       refused by the same rule, whatever its parameters.</li>
  * </ul>
@@ -70,11 +71,7 @@ public final class JsonResponseMediaType {
     public static boolean carriesOnly(HttpHeaders headers, String mediaType) {
         List<String> values = headers.allValues(CONTENT_TYPE);
         return !values.isEmpty() && values.stream()
-                .allMatch(value -> !containsLineBreakOrNul(value)
+                .allMatch(value -> !HeaderValues.containsLineBreakOrNul(value)
                         && mediaType.equalsIgnoreCase(value.split(";", 2)[0].trim()));
-    }
-
-    private static boolean containsLineBreakOrNul(String value) {
-        return value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\0') >= 0;
     }
 }

@@ -31,7 +31,8 @@ import java.util.Objects;
 /**
  * Drives an RFC 9470 step-up re-authentication in response to a resource server's step-up challenge.
  * <p>
- * Given a {@link StepUpChallenge} parsed from a {@code WWW-Authenticate} header, the handler starts a
+ * Given a {@link StepUpChallenge} parsed from a {@code WWW-Authenticate} header — a challenge of the
+ * {@code Bearer} or of the {@code DPoP} scheme, read alike — the handler starts a
  * fresh {@code authorization_code} request that carries the challenge's requested {@code acr_values},
  * yielding a new {@link FlowContext} (bound to a new {@code state}, {@code nonce}, and PKCE
  * verifier) and the authorization URL to redirect the user to. Because a step-up always mints a new
@@ -245,8 +246,9 @@ public class StepUpHandler {
      *                  {@code null}
      * @param idToken   the validated ID token returned by the elevated exchange; must not be
      *                  {@code null}
-     * @throws ClientProtocolException if the {@code acr} is not among the required values, the
-     *                                  challenge's {@code max_age} is negative (rejected before any
+     * @throws ClientProtocolException if the challenge names neither {@code acr_values} nor
+     *                                  {@code max_age}, the {@code acr} is not among the required values,
+     *                                  the challenge's {@code max_age} is negative (rejected before any
      *                                  freshness arithmetic), or the authentication is older than
      *                                  {@code max_age}
      */
@@ -267,8 +269,9 @@ public class StepUpHandler {
      *                        {@code null}
      * @param stepUpStartedAt the instant the caller read before it called {@code initiate} or
      *                        {@code initiatePushed}; must not be {@code null}
-     * @throws ClientProtocolException if the {@code acr} is not among the required values, the
-     *                                  challenge's {@code max_age} is negative, the authentication is
+     * @throws ClientProtocolException if the challenge names neither {@code acr_values} nor
+     *                                  {@code max_age}, the {@code acr} is not among the required values,
+     *                                  the challenge's {@code max_age} is negative, the authentication is
      *                                  older than a {@code max_age} above {@code 0}, or — for a
      *                                  {@code max_age} of {@code 0} — its {@code auth_time} is older than
      *                                  {@code stepUpStartedAt} less the verifier's clock-skew allowance

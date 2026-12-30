@@ -77,9 +77,15 @@ class StepUpResultVerifierParityTest {
         }
     }
 
-    /** The rule of {@code CLIENT-12}, written down a second time. */
+    /**
+     * The rule of {@code CLIENT-12}, written down a second time, with that of {@code CLIENT-34}: a challenge
+     * without a constraint is satisfied by nothing.
+     */
     private static boolean satisfied(@Nullable String acrValues, @Nullable Integer maxAge, @Nullable String acr,
             @Nullable Long age) {
+        if (acrValues == null && maxAge == null) {
+            return false;
+        }
         boolean acrSatisfied = acrValues == null
                 || acr != null && !acr.isBlank() && List.of(acrValues.strip().split(" ")).contains(acr);
         boolean ageSatisfied = maxAge == null

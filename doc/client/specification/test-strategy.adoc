@@ -86,10 +86,11 @@ leaf validator), a wired-flow test MUST drive the *real orchestrator* —
 
 * on an `iss` mismatch, the token endpoint is *never called* (dispatcher call-count == 0) —
   xref:../requirements.adoc#CLIENT-8[CLIENT-8];
-* on a sender-constrained flow, a `DPoP` header actually *reaches the recorded* token / refresh /
-  userinfo request, and a token response the AS did not bind to the proof key (`Bearer`-typed, or
+* on a sender-constrained flow, a `DPoP` header actually *reaches the recorded* token / refresh
+  request, and a token response the AS did not bind to the proof key (`Bearer`-typed, or
   a JWT access token with an absent or different `cnf.jkt`) is refused before the access token is
-  validated — xref:../requirements.adoc#CLIENT-11[CLIENT-11];
+  validated — xref:../requirements.adoc#CLIENT-11[CLIENT-11]. The userinfo request is no part of an
+  orchestrator and is tested at the component, `UserInfoClient`;
 * on a step-up, the re-driven ID token's `acr` / `auth_time` are *verified*, and a non-satisfying
   response is *not* treated as a successful elevation — xref:../requirements.adoc#CLIENT-12[CLIENT-12];
 * on rotated-token reuse, the `RefreshFlow` / `TokenLifecycleManager` path routes through the
@@ -456,12 +457,18 @@ an isolated-component or server-capability test alone does not qualify the row a
   page for it, and the `request_uri` is single-use (RFC 9126 §4) | 6
 
 | xref:../requirements.adoc#CLIENT-11[CLIENT-11] | T-TOKEN-REPLAY
-| *Wired-flow:* a `DPoP` header (with `ath` on resource requests) reaches the recorded token /
-  refresh / userinfo request. Refusal of a `Bearer`-typed response or a `cnf.jkt` mismatch before
+| *Wired-flow:* a `DPoP` header reaches the recorded token / refresh request. Refusal of a
+  `Bearer`-typed response or a `cnf.jkt` mismatch before
   access-token validation is driven end to end only for the authorization-code flow, through its
   orchestrator. *Component:* the shared issuance check in `TokenEndpointClient` is unit-tested;
   the refresh and client-credentials refusals are covered through that shared seam, not driven
-  end to end. `DpopProofGeneratorKeyCheckTest`: an RSA proof key of 1024 bits and a private and a public
+  end to end. `UserInfoClientDpopTest`: the userinfo request for a DPoP-bound token carries
+  `Authorization: DPoP` and a proof whose `ath` equals a hash the test computes; one `401` `use_dpop_nonce`
+  challenge is answered with a second request whose new proof names the nonce; an endpoint that keeps asking
+  gets two requests; an answer that is no usable challenge gets one; the last nonce is sent with the next call
+  and is forgotten after a refusal that names no new one. No integration test calls `UserInfoClient` with a
+  sender constraint: `UserInfoSpecIT` and `FullFlowE2EIT` send the userinfo request with a plain HTTP client.
+  `DpopProofGeneratorKeyCheckTest`: an RSA proof key of 1024 bits and a private and a public
   key of two pairs (RSA, EC P-256, Ed25519, and two key types) are refused at construction with a fixed text
 | DPoP-bound token from KC (`createDpopRealm`) | 8
 
@@ -567,7 +574,11 @@ an isolated-component or server-capability test alone does not qualify the row a
 | Real KC token validated by the pipeline | 2
 
 | xref:../requirements.adoc#CLIENT-21[CLIENT-21] | T-IDTOKEN-INTEGRITY
-| Userinfo `sub` mismatch rejected; ID-token claims validated.
+| Userinfo `sub` mismatch rejected; ID-token claims validated. `UserInfoClientDocumentTest`: a userinfo
+  document is read with its subject whatever the JSON type of `email_verified` is, a number above the digit limit
+  of the JSON library included, as the first and as the last member, a document that repeats a
+  top-level member is refused, a `401` and a `500` answer with a complete userinfo document are refused by
+  their status, and an access token that is no header value is refused with a fixed text before any request.
   `IdTokenValidationBridgeClientBindingTest`: a token of another issuer, for another client or issued to
   another one refused under a validator that checks no audience
 | Userinfo from KC, `sub` bound to the ID token | 7
@@ -657,17 +668,21 @@ an isolated-component or server-capability test alone does not qualify the row a
 
 | xref:../requirements.adoc#CLIENT-31[CLIENT-31] | T-STEPUP, T-CHALLENGE-INJECTION
 | `WwwAuthenticateParserTest`: several field values, a `Bearer` challenge before and after another
-  scheme in one value, two `Bearer` challenges, a `Basic` `token68` skipped, quoted-string escapes,
+  scheme in one value, two `Bearer` challenges, `Bearer` and `DPoP` challenges in field order with their
+  scheme, a `DPoP` challenge with a defect refused, a `Basic` `token68` skipped, quoted-string escapes,
   and the refusals — line breaks and `NUL`, another control character, more than 8192 characters in
   one value, a value opening with an `auth-param`, a duplicate parameter within a challenge, an
   unterminated quote, a `Bearer` `token68`, more than `MAX_FIELD_VALUES` values and more than
   `MAX_CHALLENGES` challenges; an empty list and `Basic`-only values yield an empty list.
   `ParsedChallengeParserMethodsTest`: `StepUpChallengeParser.parseChallenge` and
   `InsufficientScopeChallengeParser.parseChallenge` give the outcome of `parse(String)` for the same
-  single-challenge value, an unquoted `scope` and 65 scope tokens refused, a blank `acr_values`
-  without `max_age` refused. `MultiChallengeStepUpAcceptanceTest`: `Basic realm="x"` and the step-up
+  single-challenge value of either scheme, and each row states that outcome, a challenge or none; an unquoted
+  `scope` and 65 scope tokens refused, a blank `acr_values`
+  without `max_age` refused, and an unquoted value that is no `token` refused by `parse(String)` and by
+  `WwwAuthenticateParser` alike. `MultiChallengeStepUpAcceptanceTest`: `Basic realm="x"` and the step-up
   `Bearer` challenge, on two field lines or joined into one, yield the one `Bearer` challenge and
-  `acr_values = mfa`, while `parse(String)` still refuses the joined value.
+  `acr_values = mfa`, while `parse(String)` still refuses the joined value; a `Bearer` and a `DPoP` step-up
+  challenge are both read, the first in field order first.
   `StepUpChallengeRoundTripTest`: `BearerChallenge.insufficientUserAuthentication()` output parses
   back to the same `acr_values` and `max_age` through `parse(String)` and through
   `WwwAuthenticateParser` plus `parseChallenge`, escapes and the 8192-character bound included, and
@@ -710,7 +725,10 @@ an isolated-component or server-capability test alone does not qualify the row a
   match. `StepUpResultVerifierStoredSessionTest`: `verifyStoredSession` applies the fail-closed rules
   of the ID-token path to stored `acr` / `auth_time` values — unmeetable `acr_values`, a negative
   `max_age`, an absent `acr` or `auth_time` against a constraint, the `max_age` plus clock-skew
-  boundary — and lets an unconstrained challenge pass. `StepUpHandlerPushedTest`: `initiatePushed`
+  boundary — and refuses a challenge without a constraint. `StepUpResultVerifierStepUpStartTest`: every
+  `verify` form and `verifyStoredSession` refuse a challenge without a constraint, while `max_age=0` alone with a
+  start is still verified, through overrides of the forms without a start, and refused through an override that
+  rebuilds the challenge; the verifier's own instance, kept by an override, is refused by the forms with a start. `StepUpHandlerPushedTest`: `initiatePushed`
   pushes the step-up parameters through the PAR endpoint and returns a URL carrying only `client_id`
   and `request_uri`; no PAR endpoint is refused with `PushedAuthorizationEndpointMissingException`
   before any request

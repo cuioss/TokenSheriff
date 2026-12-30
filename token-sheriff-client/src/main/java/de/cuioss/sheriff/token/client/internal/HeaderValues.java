@@ -17,7 +17,9 @@ package de.cuioss.sheriff.token.client.internal;
 
 /**
  * The line-break rule for a response header value the client reads for a security decision
- * ({@code WWW-Authenticate}, {@code DPoP-Nonce}).
+ * ({@code WWW-Authenticate}, {@code DPoP-Nonce}, {@code Content-Type}) and for a value the client puts
+ * into a request header or a DPoP proof (an access token, a nonce). It is the one such check of the
+ * client module.
  * <p>
  * A field value never legitimately carries {@code CR}, {@code LF} or {@code NUL} (RFC 9110 §5.5).
  * One that does was split, folded or truncated on its way in — an obs-fold continuation (RFC 9112

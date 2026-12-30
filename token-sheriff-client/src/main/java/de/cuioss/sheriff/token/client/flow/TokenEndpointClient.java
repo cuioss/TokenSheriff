@@ -224,7 +224,9 @@ public class TokenEndpointClient {
      *         {@link RedeemedResponseException} when the body cannot be parsed <em>after</em> a success
      *         status, because by then the server has already redeemed the grant. A success body whose
      *         top-level JSON object repeats a member name is likewise a {@link RedeemedResponseException}:
-     *         neither the first nor the last occurrence is accepted. A body that cannot be read at all
+     *         neither the first nor the last occurrence is accepted, and a name with the hash of an
+     *         earlier one counts as a repetition
+     *         ({@link ProviderAnswerLimits#duplicateTopLevelMember(byte[])}). A body that cannot be read at all
      *         after a success status line — one larger than the payload bound, for example — is a
      *         {@link RedeemedResponseException} too, never a pre-redemption failure. Under a DPoP
      *         {@code senderConstraint} a {@link RedeemedResponseException} is also raised when the
@@ -641,14 +643,8 @@ public class TokenEndpointClient {
         if (!exchange.usesDpop()) {
             return;
         }
-        Optional<String> supplied = answer.headers().firstValue(DPOP_NONCE_HEADER)
-                .filter(DpopNonceStore::isEchoable);
-        if (supplied.isPresent()) {
-            dpopNonces.remember(exchange.targetUri(), supplied.get());
-        } else if (nonce != null && !HttpStatusFamily.isSuccess(answer.statusCode())) {
-            // Refused with this nonce and no new one named: sending it again would fail every request.
-            dpopNonces.forget(exchange.targetUri(), nonce);
-        }
+        dpopNonces.keepOrForget(exchange.targetUri(), nonce, HttpStatusFamily.isSuccess(answer.statusCode()),
+                answer.headers().firstValue(DPOP_NONCE_HEADER).orElse(null));
     }
 
     /**
@@ -786,7 +782,7 @@ public class TokenEndpointClient {
         }
         try {
             limits.requireWellFormed(bytes);
-            Optional<String> duplicateMember = errorReader.duplicateTopLevelMember(bytes);
+            Optional<String> duplicateMember = limits.duplicateTopLevelMember(bytes);
             if (duplicateMember.isPresent()) {
                 // A repeated member leaves the effective value to the parser's last-wins or first-wins
                 // choice, so neither copy is trustworthy: refuse the body. The member name is

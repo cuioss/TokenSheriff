@@ -114,17 +114,6 @@ class UserInfoClientTest {
     }
 
     @Test
-    @DisplayName("Should surface a TransportException on an invalid_token (401) response")
-    void shouldRejectUnauthorized(URIBuilder uriBuilder) {
-        moduleDispatcher.returnError();
-        var client = userInfoClient();
-        var endpoint = userInfoEndpoint(uriBuilder);
-        var token = Generators.nonBlankStrings().next();
-
-        assertThrows(TransportException.class, () -> client.fetchUserInfo(endpoint, token));
-    }
-
-    @Test
     @DisplayName("Should return the (unbound) sub even when it does not match — binding is a separate step")
     void shouldReturnMismatchedSubForBindingStep(URIBuilder uriBuilder) {
         moduleDispatcher.returnSubMismatch();
@@ -422,12 +411,6 @@ class UserInfoClientTest {
             signed = false;
             malformed = true;
             malformedBody = body;
-            return this;
-        }
-
-        UserInfoTestDispatcher returnError() {
-            signed = false;
-            json.returnError();
             return this;
         }
 

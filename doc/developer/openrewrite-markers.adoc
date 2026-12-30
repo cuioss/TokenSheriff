@@ -79,8 +79,10 @@ its broad catch is deliberate, and these are all the forms the tree holds:
   `Exception`.
 * *A library that signals unreadable input with unchecked exceptions outside its contract.*
   `OAuthErrorReader`, which reads the JSON of the token endpoint for `TokenEndpointClient`, catches what
-  DSL-JSON throws at its two JSON-reading sites and folds it into the `IOException` its callers already
-  handle. Its third JSON read, `errorDescription`, is no such fold: it catches the one
+  DSL-JSON throws at its `deserialize` site and folds it into the `IOException` its callers already
+  handle. `ProviderAnswerLimits.duplicateTopLevelMember`, the check for a repeated member that the token
+  endpoint client, `OAuthErrorReader` and `UserInfoClient` share, does the same. The other JSON read of
+  `OAuthErrorReader`, `errorDescription`, is no such fold: it catches the one
   `ArrayIndexOutOfBoundsException` by name beside `IOException` and drops the optional description. `PemKeyPairLoader` catches what a key factory of a registered
   security provider throws for a block it cannot read, and refuses the block with its own exception.
 * *A boundary that must not propagate an exception of an open unchecked set.*
@@ -156,8 +158,8 @@ The *catch-position* placement — a `// cui-rewrite:disable InvalidExceptionUsa
 comment on the line directly before the `catch` — has been observed to hold: a `-Ppre-commit` run
 (`rewrite:run` with `InvalidExceptionUsageRecipe` active) against `TokenLifecycleManager`, after its
 committed marker was replaced by that comment, re-injected no marker anywhere in the tree. Use that
-adjacent placement for new sites. `TokenLifecycleManager`, `TokenValidatorHealthCheck` and both
-`OAuthErrorReader` sites use it; the other catch-position instances (`TokenBuilder`,
+adjacent placement for new sites. `TokenLifecycleManager`, `TokenValidatorHealthCheck`, the
+`OAuthErrorReader` site and the `ProviderAnswerLimits` site use it; the other catch-position instances (`TokenBuilder`,
 `HttpJwksLoader` and both `TokenValidator` sites) place explanatory comment lines between the
 directive and the `catch`, and whether the recipe honors that form is not recorded. Class-level and method-level suppression of
 `InvalidExceptionUsageRecipe` were never tested, so they are *untested, not refuted*. Treat that

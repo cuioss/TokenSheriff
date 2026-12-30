@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.client.internal;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
@@ -80,6 +81,41 @@ class DpopNonceStoreTest {
                 () -> assertEquals(Optional.of("nonce-2"), afterForgettingAnEarlierOne,
                         "a newer nonce is not dropped for the refusal of an earlier one"),
                 () -> assertEquals(Optional.empty(), store.lastNonce(ENDPOINT), "the refused nonce is dropped"));
+    }
+
+    /**
+     * The store holds {@code kept} before each answer. The columns are the nonce the request carried,
+     * whether the answer is a success, the {@code DPoP-Nonce} of the answer, and what is kept afterwards;
+     * an empty cell is an absent value.
+     */
+    @ParameterizedTest(name = "sent {0}, success {1}, supplied {2}: kept {3}")
+    @CsvSource(delimiter = '|', value = {
+            "kept | true  | next | next",
+            "kept | false | next | next",
+            "     | false | next | next",
+            "kept | false |      |",
+            "kept | false | '  ' |",
+            "kept | true  |      | kept",
+            "kept | true  | '  ' | kept",
+            "     | false |      | kept",
+            "     | true  |      | kept",
+            "old  | false |      | kept"})
+    @DisplayName("should keep the nonce an answer names, and forget the one a refused request carried")
+    void shouldKeepOrForgetForAnAnswer(String sent, boolean success, String supplied, String expected) {
+        var store = new DpopNonceStore();
+        store.remember(ENDPOINT, "kept");
+
+        store.keepOrForget(ENDPOINT, sent, success, supplied);
+
+        assertEquals(Optional.ofNullable(expected), store.lastNonce(ENDPOINT));
+    }
+
+    @Test
+    @DisplayName("should require the endpoint of an answer")
+    void shouldRequireTheEndpointOfAnAnswer() {
+        var store = new DpopNonceStore();
+
+        assertThrows(NullPointerException.class, () -> store.keepOrForget(null, null, true, null));
     }
 
     @Test

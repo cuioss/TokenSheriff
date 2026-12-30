@@ -16,11 +16,15 @@
 package de.cuioss.sheriff.token.client.internal;
 
 import com.dslplatform.json.DslJson;
+import com.dslplatform.json.JsonReader;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * The limits one JSON answer of the provider is read under, and the fixed texts of their refusals
@@ -172,6 +176,85 @@ public final class ProviderAnswerLimits {
         }
         if (shape == JsonShapeScan.Shape.MALFORMED) {
             throw new IOException("not well-formed JSON");
+        }
+    }
+
+    /**
+     * Walks the member names of the top-level JSON object, skipping every value without materializing
+     * it, and reports the first name that repeats an earlier one. A repeated member leaves the value that
+     * counts to the parser's first-wins or last-wins choice, so a caller refuses such an answer. It is the
+     * one such check of the client: the token endpoint, its error answers and the userinfo document use it.
+     * <p>
+     * A name repeats an earlier one in two ways, and each is refused:
+     * <ul>
+     *   <li><strong>The same name.</strong> Names are compared as the parser reads them, with their
+     *       escapes resolved, so a name written with a Unicode escape repeats the same name written
+     *       plainly.</li>
+     *   <li><strong>The same hash.</strong> The generated converters do not compare names once a document
+     *       leaves the member order they expect: they select the field of a member by the 32-bit FNV-1a
+     *       hash of its name alone, and the last member wins. A second name with the hash of {@code sub}
+     *       would therefore be read as the subject, although no name occurs twice. The hashes are taken
+     *       from the library's own functions, the two the converters call
+     *       ({@link JsonReader#fillName()} and {@link JsonReader#getLastHash()}; they differ for a name
+     *       that holds a backslash), so the check follows the library and holds no copy of the
+     *       algorithm. A member is refused when either of its hashes is one of an earlier member.</li>
+     * </ul>
+     * Only the top level is inspected: nested objects are skipped as values. A body whose top level is
+     * not an object is left to the deserializer, which already rejects it.
+     * <p>
+     * The caller has already bounded {@code json} by the body limit and passed it through
+     * {@link #requireWellFormed(byte[])}, so the walk is a bounded second pass. Input the reader cannot
+     * walk — including input the library signals with an unchecked exception — is reported as an
+     * {@link IOException}, so it takes the caller's parse-failure path. The name that is returned is
+     * text of the provider: a caller sanitises it before it reaches a log or a message.
+     *
+     * @param json the JSON text as UTF-8 bytes
+     * @return the first top-level member name that equals an earlier one or has the hash of an earlier
+     *         one, or empty when every name and every hash is unique
+     * @throws IOException when the top-level object cannot be walked
+     */
+    public Optional<String> duplicateTopLevelMember(byte[] json) throws IOException {
+        try {
+            // Two readers walk the same members in step: one resolves the escapes of a name, the other
+            // computes the hashes the converters bind by. One reader cannot give both for one name.
+            JsonReader<Object> names = dslJson().newReader(json, json.length);
+            if (names.getNextToken() != '{' || names.getNextToken() == '}') {
+                return Optional.empty();
+            }
+            JsonReader<Object> hashes = dslJson().newReader(json, json.length);
+            hashes.getNextToken();
+            hashes.getNextToken();
+            Set<String> seenNames = new HashSet<>();
+            Set<Integer> seenHashes = new HashSet<>();
+            while (true) {
+                String name = names.readKey();
+                int boundHash = hashes.fillName();
+                int rawHash = hashes.getLastHash();
+                boolean repeated = !seenNames.add(name) || seenHashes.contains(boundHash)
+                        || seenHashes.contains(rawHash);
+                if (repeated) {
+                    return Optional.of(name);
+                }
+                seenHashes.add(boundHash);
+                seenHashes.add(rawHash);
+                hashes.getNextToken();
+                hashes.skip();
+                byte next = names.skip();
+                if (next == '}') {
+                    return Optional.empty();
+                }
+                if (next != ',') {
+                    throw new IOException("Expecting ',' or '}' after a top-level member value");
+                }
+                names.getNextToken();
+                hashes.getNextToken();
+            }
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException e) {
+            // Deliberate broad catch, as in OAuthErrorReader.deserialize: the reader signals some
+            // unreadable input with unchecked exceptions outside its contract.
+            throw new IOException("Unreadable JSON (" + e.getClass().getSimpleName() + ")", e);
         }
     }
 

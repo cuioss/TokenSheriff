@@ -39,6 +39,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Map;
@@ -165,23 +166,20 @@ class TokenResponseAdversarialTest {
         assertEquals(300L, response.getExpiresIn(), "a JSON number is read as its value");
     }
 
-    @Test
-    @DisplayName("Should refuse a response that repeats access_token with different values")
-    void shouldRefuseDuplicateAccessToken(URIBuilder uriBuilder) {
-        RedeemedResponseException thrown = assertRedeemedFailure(
-                "{\"access_token\":\"first\",\"token_type\":\"Bearer\",\"access_token\":\"second\"}", uriBuilder);
+    /**
+     * The last row repeats no name: {@code x_a4pl3de} has the 32-bit FNV-1a hash of {@code access_token},
+     * by which the generated converter binds a member, so it would be read as the access token.
+     */
+    @ParameterizedTest(name = "{1}")
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+            "{\"access_token\":\"first\",\"token_type\":\"Bearer\",\"access_token\":\"second\"} | access_token",
+            "{\"access_token\":\"token\",\"token_type\":\"Bearer\",\"token_type\":\"DPoP\"} | token_type",
+            "{\"access_token\":\"first\",\"token_type\":\"Bearer\",\"x_a4pl3de\":\"second\"} | x_a4pl3de"})
+    @DisplayName("Should refuse a response that repeats a member, by its name or by the hash of its name")
+    void shouldRefuseRepeatedMember(String body, String reported, URIBuilder uriBuilder) {
+        RedeemedResponseException thrown = assertRedeemedFailure(body, uriBuilder);
 
-        assertEquals(DUPLICATE_MEMBER_REFUSAL + "'access_token'", thrown.getMessage(),
-                "the refusal must name the repeated member");
-    }
-
-    @Test
-    @DisplayName("Should refuse a response that repeats token_type as Bearer and DPoP")
-    void shouldRefuseDuplicateTokenType(URIBuilder uriBuilder) {
-        RedeemedResponseException thrown = assertRedeemedFailure(
-                "{\"access_token\":\"token\",\"token_type\":\"Bearer\",\"token_type\":\"DPoP\"}", uriBuilder);
-
-        assertEquals(DUPLICATE_MEMBER_REFUSAL + "'token_type'", thrown.getMessage(),
+        assertEquals(DUPLICATE_MEMBER_REFUSAL + "'" + reported + "'", thrown.getMessage(),
                 "the refusal must name the repeated member");
     }
 
@@ -208,10 +206,20 @@ class TokenResponseAdversarialTest {
         assertRedeemedFailure("{\"access_token\":\"token\",\"token_type\":\"" + tokenType + "\"}", uriBuilder);
     }
 
+    /**
+     * The last two rows repeat no name. Their second name has the hash of {@code error} under one of the
+     * two hash functions the generated converter binds by: {@code e\rror} under the one that drops the
+     * backslash of an escape, which binds every member after one in an unexpected place, and
+     * {@code x\naiymr17} under the one over the bytes of the document, which binds the member after
+     * {@code error} in first place. Without the refusal the converter reads {@code invalid_grant} from
+     * both, and the answer is a rejected credential.
+     */
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {
             "{\"error\":\"temporarily_unavailable\",\"error\":\"invalid_grant\"}",
-            "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"})
+            "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}",
+            "{\"other\":1,\"error\":\"temporarily_unavailable\",\"e\\rror\":\"invalid_grant\"}",
+            "{\"error\":\"temporarily_unavailable\",\"x\\naiymr17\":\"invalid_grant\"}"})
     @DisplayName("Should not read a 4xx error body repeating the error member as a rejected credential")
     void shouldNotRejectCredentialOnDuplicateErrorMember(String body, URIBuilder uriBuilder) {
         moduleDispatcher.respondWith(400, body);
