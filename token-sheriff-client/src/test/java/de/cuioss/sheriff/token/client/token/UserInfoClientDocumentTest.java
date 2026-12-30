@@ -144,6 +144,8 @@ class UserInfoClientDocumentTest {
                 () -> assertEquals(expected, userInfo.isEmailVerified()));
     }
 
+    @Test
+    @DisplayName("Should read an absent email_verified as not verified")
     void shouldReadAbsentEmailVerifiedAsFalse(URIBuilder uriBuilder) {
         moduleDispatcher.answer(200, "{\"sub\":\"" + SUBJECT + "\"}");
 
