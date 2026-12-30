@@ -439,7 +439,7 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
      */
     private static Set<String> contractKeys(String entry) throws IOException {
         try (InputStream stream = TokenSheriffDevUIRuntimeServiceUnitTest.class
-                .getResourceAsStream("/devui/service-contract.json");
+                     .getResourceAsStream("/devui/service-contract.json");
              var reader = Json.createReader(stream)) {
             JsonObject contract = reader.readObject();
             return contract.getJsonArray(entry).getValuesAs(JsonString.class).stream()

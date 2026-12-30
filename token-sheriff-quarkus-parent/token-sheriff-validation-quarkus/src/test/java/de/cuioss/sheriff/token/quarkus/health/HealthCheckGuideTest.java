@@ -19,7 +19,6 @@ import de.cuioss.sheriff.token.commons.transport.JwksType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -50,7 +49,7 @@ class HealthCheckGuideTest {
 
     @Test
     @DisplayName("The row of issuer.N.jwksType lists the values of JwksType")
-    void guideListsEveryJwksType() throws IOException {
+    void guideListsEveryJwksType() throws Exception {
         List<String> lines = Files.readAllLines(GUIDE);
         String row = lines.stream()
                 .filter(line -> line.startsWith(ROW_START))
