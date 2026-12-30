@@ -658,11 +658,13 @@ application without a JSON provider, `COMMONS-11`),
 `BearerTokenResultInjectionBootTest`, `BearerTokenResultInjectionRefusalBootTest`,
 `JwksParserConfigBootTest` (boots `ParserConfig` of token-sheriff-validation, `commons.transport` row:
 a Quarkus boot test must live in the deployment module while the code it boots is in
-token-sheriff-validation), `TokenSheriffDevUIIntegrationTest`,
+token-sheriff-validation),
 `SharedTokenAudienceStartupTest` (an audience value expected of both kinds fails the start, `VALIDATION-8.8`),
-`TokenSheriffIntegrationTest`, `TokenSheriffProcessorBuildStepTest`, `TokenSheriffProcessorTest`,
-`TokenValidatorEagerStartupTest`; the extension as a whole is booted by
-`TokenSheriffExtensionTest` (test package `quarkus.test`)
+`TokenSheriffProcessorBuildStepTest`, `TokenValidatorEagerStartupTest`,
+`CustomRuleAndMapperWiringBootTest` (a rule, a claim mapper and the expected token type reach the validator of
+the booted application), `ParserAndCacheSettingsBootTest` (the parser limits and the cache setting do),
+`TokenSheriffDevUIDevModeTest` (boots in development mode, the only mode in which the Dev UI build steps run);
+`BootTestTokens` is the fixture that signs the tokens of the boot tests
 |===
 
 The Dev UI components under `src/main/resources/dev-ui` are tested with Jest, under `src/test/js/components`:

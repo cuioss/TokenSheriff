@@ -20,7 +20,6 @@ const CHROME_OPTIONS = {
   viewport: { width: 1920, height: 1080 },
   launchOptions: {
     args: [
-      '--disable-web-security',
       '--no-sandbox',
       '--disable-dev-shm-usage',
       '--ignore-certificate-errors',

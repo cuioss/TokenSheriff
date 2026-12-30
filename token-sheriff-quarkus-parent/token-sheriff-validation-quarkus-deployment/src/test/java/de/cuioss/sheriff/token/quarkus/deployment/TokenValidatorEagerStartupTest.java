@@ -28,9 +28,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * surfacing on the first validated request.
  * <p>
  * The configuration is supplied through config overrides only: one enabled issuer without any JWKS
- * source. It deliberately does not reuse {@code application-test.properties} or
- * {@code application-integration.properties}, whose issuers carry a valid JWKS source so that their
- * boot tests start.
+ * source. It deliberately does not reuse {@code application-integration.properties}, whose issuers
+ * carry a valid JWKS source so that their boot tests start.
  * </p>
  */
 @Tag("quarkus-boot")

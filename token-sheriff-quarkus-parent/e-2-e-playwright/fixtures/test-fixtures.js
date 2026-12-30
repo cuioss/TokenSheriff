@@ -51,6 +51,12 @@ export const test = base.extend({
     },
 });
 
+/** The custom elements the extension contributes to the Dev UI. */
+const EXTENSION_ELEMENTS = ["qwc-jwt-status-config", "qwc-jwt-debugger"];
+
+/** The impacts that fail a scan of the extension's elements. */
+const BLOCKING_IMPACTS = ["serious", "critical"];
+
 /**
  * Accessibility-focused test fixture using @axe-core/playwright
  */
@@ -68,7 +74,13 @@ export const accessibilityTest = test.extend({
              */
             async analyze(options = {}) {
                 const builder = new AxeBuilder({ page })
-                    .withTags(["wcag2aa", "wcag21aa", "best-practice"])
+                    .withTags([
+                        "wcag2a",
+                        "wcag2aa",
+                        "wcag21a",
+                        "wcag21aa",
+                        "best-practice",
+                    ])
                     .disableRules([
                         "bypass",
                         "landmark-one-main",
@@ -76,6 +88,33 @@ export const accessibilityTest = test.extend({
                         ...(options.disableRules || []),
                     ]);
                 return builder.analyze();
+            },
+
+            /**
+             * Selects the violations the extension answers for: those of impact `serious` or
+             * `critical` with at least one node inside one of its components. Each is reduced
+             * to its rule and the nodes of the extension, so a failure names them.
+             *
+             * @param {import('axe-core').AxeResults} results - The result of a scan
+             * @returns {{id: string, impact: string, targets: string[]}[]} The violations
+             */
+            extensionViolations(results) {
+                return results.violations
+                    .filter((violation) =>
+                        BLOCKING_IMPACTS.includes(violation.impact),
+                    )
+                    .map((violation) => ({
+                        id: violation.id,
+                        impact: violation.impact,
+                        targets: violation.nodes
+                            .map((node) => node.target.flat().join(" >>> "))
+                            .filter((target) =>
+                                EXTENSION_ELEMENTS.some((element) =>
+                                    target.includes(element),
+                                ),
+                            ),
+                    }))
+                    .filter((violation) => violation.targets.length > 0);
             },
 
             /**

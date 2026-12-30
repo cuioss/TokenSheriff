@@ -37,11 +37,14 @@ test.describe("Accessibility - WCAG 2.1 AA Compliance", () => {
                 results.violations.map((v) => `${v.id}: ${v.description}`),
             );
         }
-        // Expect no critical violations (allow minor issues from the Dev-UI framework itself)
+        // This page is rendered by the Dev-UI framework. Its own findings are outside the
+        // extension and are logged above; only a critical one fails here. What the extension
+        // renders is held to `serious` by the two page scans below.
         const critical = results.violations.filter(
             (v) => v.impact === "critical",
         );
         expect(critical).toEqual([]);
+        expect(accessibilityHelper.extensionViolations(results)).toEqual([]);
     });
 
     test("Status & Config page accessibility", async ({
@@ -49,12 +52,18 @@ test.describe("Accessibility - WCAG 2.1 AA Compliance", () => {
         accessibilityHelper,
     }) => {
         await goToStatusConfig(page);
+        // The scan must cover the rendered page: the component shows only a loading text
+        // until its four JSON-RPC calls have answered.
+        await expect(
+            page.locator(CONSTANTS.SELECTORS.STATUS_CONFIG_CONTAINER),
+        ).toBeVisible({ timeout: CONSTANTS.TIMEOUTS.ELEMENT_VISIBLE });
+        await expect(
+            page.locator(CONSTANTS.SELECTORS.STATUS_CONFIG_ISSUER_CARD).first(),
+        ).toBeVisible();
 
         const results = await accessibilityHelper.analyze();
-        const critical = results.violations.filter(
-            (v) => v.impact === "critical",
-        );
-        expect(critical).toEqual([]);
+
+        expect(accessibilityHelper.extensionViolations(results)).toEqual([]);
     });
 
     test("Token Debugger page accessibility", async ({
@@ -70,10 +79,36 @@ test.describe("Accessibility - WCAG 2.1 AA Compliance", () => {
         ).toBeVisible();
 
         const results = await accessibilityHelper.analyze();
-        const critical = results.violations.filter(
-            (v) => v.impact === "critical",
-        );
-        expect(critical).toEqual([]);
+
+        expect(accessibilityHelper.extensionViolations(results)).toEqual([]);
+    });
+
+    test("The scan reports an unlabelled control in an extension component", async ({
+        page,
+        accessibilityHelper,
+    }) => {
+        await goToTokenDebugger(page);
+        await expect(page.getByTestId("jwt-debugger-token-input")).toBeVisible();
+        // Proves that the two scans above can fail: a control without a label is planted
+        // in the rendered component and must come back as a violation of the extension.
+        await page.locator("qwc-jwt-debugger").evaluate((component) => {
+            const control = document.createElement("input");
+            control.type = "text";
+            control.className = "planted-unlabelled-control";
+            component.shadowRoot.append(control);
+        });
+
+        const results = await accessibilityHelper.analyze();
+        const violations = accessibilityHelper.extensionViolations(results);
+
+        expect(violations.map((violation) => violation.id)).toContain("label");
+        expect(
+            violations
+                .find((violation) => violation.id === "label")
+                .targets.some((target) =>
+                    target.includes("planted-unlabelled-control"),
+                ),
+        ).toBe(true);
     });
 
     test("Keyboard navigation works on Token Debugger", async ({ page }) => {
