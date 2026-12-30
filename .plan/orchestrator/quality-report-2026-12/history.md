@@ -204,3 +204,36 @@ Rules of the epic, set by the operator on 2026-12-25:
 - Closed on 2026-12-29: the three major defects of PLAN-02 (L3-1 inherited locator, L3-2 generic supertypes, L3-3 names from a
   `.env` file) are fixed by #1098 (`ca321818`: `BeanClassFiles`, `BeanMethodSignatures`, `ConfigurationGuard.check`).
   `landings/PLAN-11.md` has the record and the minors that stay.
+
+## Queue annotations replaced on 2026-12-30
+
+- 11 plans, all on the `runbook` lane. PLAN-01, PLAN-02 and PLAN-11 have shipped, PLAN-05 is running, the other seven are
+  staged. A plan is one pull request for one topic of one artifact. Its spec lists parts, one per topic, and numbers
+  the deliverables through all parts.
+- Every staged spec was read again on 2026-12-29 at `3d3ae043` and at `ca321818` where a cited file had changed. Its section "Re-Grounding
+  Notes" corrects its deliverables; where a note and a deliverable differ, the note counts.
+- Order. PLAN-03 (build, benchmarks, release) names whole source trees, shares 6 to 39 files with every other plan and is
+  emitted beside another plan only on the operator's word. PLAN-04 and PLAN-06 are the code plans of the validation library
+  and share 32 files; PLAN-05 is the second code plan of the client; PLAN-07 holds the tests and guides of the extension.
+  PLAN-08 follows PLAN-04 and PLAN-06, PLAN-09 follows PLAN-05. PLAN-10 has its dependencies.
+- PLAN-05 has a part G since 2026-12-29 (deliverables 25 to 28): the former part F of PLAN-01. Its run splits: #1100 holds
+  parts A to E (deliverables 1 to 20), a second pull request follows with F and G. It files one landing after the second.
+- Size. Files per plan, estimated from the declared surface: PLAN-03 89, PLAN-04 76, PLAN-05 76, PLAN-06 67, PLAN-07 95,
+  PLAN-08 70, PLAN-09 81, PLAN-10 86. PLAN-01 was estimated at 71 and stopped at 98 without its last part; PLAN-02 was
+  estimated at 80 and took 124 in two pull requests. Expect PLAN-03, PLAN-07 and PLAN-10 to need a second one. Every spec
+  tells its run to stop at a deliverable boundary before 100 files.
+
+## Defects staged as PLAN-12 on 2026-12-30
+
+- `start-integration-container.sh`, confirmed on `main` on 2026-12-30, high priority as the message says: a dead host port is
+  reported as a Keycloak that did not start, and a failed start leaves the containers running. No staged plan owns the file.
+- `e-2-e-playwright/utils/test-logger.js:144` (`landings/PLAN-07.md` L3-1): a failed screenshot before a test fails the test
+  and can drop a pull request out of the merge queue. No staged plan owns the file.
+
+## Memory limits of the native build, settled on 2026-12-30
+
+- The runbook (`land-spec`) and `AGENTS.md` say to give the memory limits of the native build in the environment of the
+  call. They do not reach a routed build, so the kernel kills it. The staged specs carry the way that works; the runbook
+  itself (`land-spec/references/builds.md` since #1099) is a file of the repository and has copies in other repositories.
+  [decided 2026-12-29: fixed at the cause, in plan-marshall; see Decisions. When `maven run --env` exists, change the notes of the
+  staged specs and the runbook]

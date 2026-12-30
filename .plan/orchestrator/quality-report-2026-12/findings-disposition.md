@@ -7,6 +7,7 @@ epic: quality-report-2026-12
 > that say `a0e00357` were read again on 2026-12-27 by the `cleanup` pass, after 22 commits had landed.
 > The landings of PLAN-01 and PLAN-02 were entered on 2026-12-29 (`landings/`).
 > The landings of PLAN-05 and PLAN-07 (26 of 34 deliverables) were entered on 2026-12-30.
+> The 12 findings PLAN-07 left open belong to PLAN-12 since then. SD-7 has its warnings; its count is PLAN-13 #5 and #6.
 > `open` and `partly`: owned by the named plan and deliverable. `fixed`: already closed on `main`, the evidence names the
 > commit. `no-action`: checked, nothing to do. `elsewhere` / `not staged`: no plan in this epic.
 > The queue rows are the authority for the state of a plan; this file says only which plan owns which finding.
@@ -141,16 +142,16 @@ epic: quality-report-2026-12
 | QK-15 | minor | fixed | — | 3d3ae043 (#1096), PLAN-02 #21. Was: EmptyJsonWebToken.java:41-54 overrides getName, getClaimNames and getClaim only. |
 | QK-16 | minor | fixed | — | 3d3ae043 (#1096), PLAN-02 #21. Was: JsonWebTokenAdapter.java:118-135 returns the original string for unknown claims. |
 | QK-17 | minor | fixed | — | 052a659e (#1106), PLAN-07 #1. Was: qwc-jwt-status-config.js:639-643 reads overallStatus; TokenSheriffDevUIRuntimeService.java:244-254 sends healthStatus only. |
-| QK-18 | minor | open | PLAN-07 #23 | Runtime README.adoc:117-153 sets no audience decision and line 152 names a PEM file. |
+| QK-18 | minor | open | PLAN-12 #6 | Runtime README.adoc:117-153 sets no audience decision and line 152 names a PEM file. |
 | QK-21 | minor | fixed | — | 052a659e (#1106), PLAN-07 #17. Was: dec3cdcd (#1073) completed the event list of metrics-integration.adoc (42 values); left: the timer, QP/README.adoc:237-245, the guard test, and the dashboard query of an unregistered duration metric (PLAN-07 #16). |
-| QK-22 | minor | open | PLAN-07 #25 | native-image-configuration.adoc:21,56,106,146 and IT application.properties:230 include key patterns. |
+| QK-22 | minor | open | PLAN-12 #8 | native-image-configuration.adoc:21,56,106,146 and IT application.properties:230 include key patterns. |
 | QK-23 | minor | fixed | — | 052a659e (#1106), PLAN-07 #30. Was: benchmark-with-monitoring.sh:369 still runs docker system prune -f --volumes. |
 | QK-24 | minor | fixed | — | 052a659e (#1106), PLAN-07 #31. Was: verify-environment.sh:29-33 still runs generate-certificates.sh, which deletes key and certificate (line 18). |
 | QK-25 | minor | fixed | — | 052a659e (#1106), PLAN-07 #32. Was: build-native-if-needed.sh:9-12 builds only when no runner file exists. |
-| QK-26 | minor | open | PLAN-07 #26 | IT README.adoc:585-599, quarkus-test-setup.adoc:19, runtime README.adoc:170 and deployment README.adoc:93-95 are unchanged. |
-| QK-27 | minor | partly | PLAN-07 #27 | ff89a36d fixed the event, storage, return type and method name texts; annotation package-info:27, BearerTokenStatus, JwtPropertyKeys:293/982/1009, ResponseFactory:216 and root package-info:29 are left. |
-| QK-28 | info | open | PLAN-07 #28 | Runtime pom.xml:67-74 declares quarkus-config-yaml and quarkus-hibernate-validator. |
-| QK-29 | info | open | PLAN-07 #29 | quarkus-extension.json:16 says stable, quarkus-extension.yaml:12 says preview. |
+| QK-26 | minor | open | PLAN-12 #9 | IT README.adoc:585-599, quarkus-test-setup.adoc:19, runtime README.adoc:170 and deployment README.adoc:93-95 are unchanged. |
+| QK-27 | minor | partly | PLAN-12 #10 | ff89a36d fixed the event, storage, return type and method name texts; annotation package-info:27, BearerTokenStatus, JwtPropertyKeys:293/982/1009, ResponseFactory:216 and root package-info:29 are left. |
+| QK-28 | info | open | PLAN-12 #11 | Runtime pom.xml:67-74 declares quarkus-config-yaml and quarkus-hibernate-validator. |
+| QK-29 | info | open | PLAN-12 #12 | quarkus-extension.json:16 says stable, quarkus-extension.yaml:12 says preview. |
 | QK-30 | info | fixed | — | 052a659e (#1106), PLAN-07 #33. Was: docker-compose.yml:9,33-34,89,149,216,288 publish without a host address. |
 | QK-31 | minor | fixed | — | 3d3ae043 (#1096), PLAN-02 #24. Was: BearerTokenResponseFactory.java:363-373 builds a record entity that needs a JSON provider. |
 
@@ -288,12 +289,12 @@ epic: quality-report-2026-12
 | DC-23 | info | open | PLAN-10 #26 | doc/session/threat-model.adoc:575 starts with "4." inside a bullet. |
 | DC-24 | info | open | PLAN-10 #9 | token-sheriff-client/README.adoc has no BOM or login sample and the tagged region at BffSessionEndRecorder.java:37-48 lacks the closing brace. |
 | DV-1 | major | open | PLAN-04 #20 | token-sheriff-validation/README.adoc:29 sample and usage-guide.adoc:14 set no expectedAudience. |
-| DV-2 | minor | open | PLAN-07 #24 | testing-configuration.adoc:118-139 and 188-205 still build matching key and issuer. |
+| DV-2 | minor | open | PLAN-12 #7 | testing-configuration.adoc:118-139 and 188-205 still build matching key and issuer. |
 | DV-3 | major | open | PLAN-08 #22 | threat-model.adoc:276 still says there is no public decode-without-verify API. |
 | DV-4 | major | open | PLAN-08 #23 | threat-model.adoc:397-428 still counts 44 of 46 threats as covered. |
 | DV-6 | major | fixed | — | 052a659e (#1106), PLAN-07 #15. Was: metrics-integration.adoc:77,80,96 use the counter name without operations. |
 | DV-7 | major | fixed | — | 3d3ae043 (#1096), PLAN-02 #23. Was: BearerTokenResponseFactory.java:132-238 sends application/json against COMMONS-11 (doc/commons/requirements.adoc:243-249). |
-| DV-10 | minor | open | PLAN-07 #25 | native-image-configuration.adoc:95-96, 144-145 and 156-158 are unchanged. |
+| DV-10 | minor | open | PLAN-12 #8 | native-image-configuration.adoc:95-96, 144-145 and 156-158 are unchanged. |
 | DV-11 | minor | open | PLAN-06 #15 | token-decryption.adoc:94 embeds the diagram that shows a key endpoint and a rotation manager. |
 | DV-13 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #12. Was: classpath: values remain at testing-configuration.adoc:24 and 216, the extension README:152, the integration-test README:498 and IssuerConfig Javadoc. |
 | DV-14 | minor | fixed | — | Closed by #1055 (0ce73653): quarkus-config-doc.adoc:33, JwtPropertyKeys.java:259-260 and IssuerConfig.java:149-150, 552-553, 581-583 say azp and name the fallback switch. |
@@ -306,11 +307,11 @@ epic: quality-report-2026-12
 | DV-22 | minor | open | PLAN-08 #21 | TokenSheriffProcessor.java:124 record is not in doc/LogMessages.adoc. |
 | DV-23 | minor | open | PLAN-08 #18 | CommonsLayeringTest.java:39-49 has two rules; commons/architecture.adoc:142-151 claims an allow-list. |
 | DV-24 | minor | open | PLAN-08 #20 | doc/commons/threat-model.adoc:33 still names a wellknown package. |
-| DV-25 | minor | open | PLAN-07 #27 | quarkus-integration.adoc:24-25 and native-optimization-guide.adoc:47 still claim the deployment registration. |
+| DV-25 | minor | open | PLAN-12 #10 | quarkus-integration.adoc:24-25 and native-optimization-guide.adoc:47 still claim the deployment registration. |
 | DV-26 | minor | fixed | — | 052a659e (#1106), PLAN-07 #19. Was: multi-idp-testing.adoc:224 claims Zitadel bearer tests; TestRealm.java:130 gives JWT access tokens only. |
 | DV-27 | minor | open | PLAN-04 #24 | doc/validation/faq/keycloak.adoc:179, :189 and :217-223 are unchanged. |
 | DV-28 | minor | open | PLAN-08 #24 | security-reference.adoc:37 still cites RFC 7519 section 4.1.2 for a mandatory sub. |
-| DV-30 | minor | open | PLAN-07 #26 | IT README.adoc:585-599 calls /validate paths and quarkus-test-setup.adoc:19 names quarkus-junit5-internal. |
+| DV-30 | minor | open | PLAN-12 #9 | IT README.adoc:585-599 calls /validate paths and quarkus-test-setup.adoc:19 names quarkus-junit5-internal. |
 | DV-32 | minor | open | PLAN-03 #22 | 13 production packages lack package-info.java and AGENTS.md:409-416 still lists the sites in two groups. |
 | DV-33 | minor | fixed | — | 0ce73653: doc/README.adoc:35 no longer calls the BFF extension under construction. |
 | DV-34 | info | open | PLAN-08 #25 | threat-model.adoc:198 and :308 still list the two done recommendations. |
@@ -415,7 +416,7 @@ epic: quality-report-2026-12
 | TQ-5 | minor | fixed | — | 052a659e (#1106), PLAN-07 #4. Was: 01-verify-status-config.spec.js still swallows waits and asserts inside visibility conditions. |
 | TQ-6 | minor | fixed | — | 052a659e (#1106), PLAN-07 #3. Was: TokenSheriffDevUIRuntimeServiceTest.java:108-134 and 212-245 branch on valid. |
 | TQ-7 | minor | fixed | — | 052a659e (#1106), PLAN-07 #9. Was: TestConfig.java:67-71 returns empty on IllegalArgumentException; ParserConfigResolverTest.java:74-86 asserts the fallback. |
-| TQ-8 | minor | open | PLAN-07 #11 | NativeTokenValidatorProducerIT exists, Failsafe is under pluginManagement only, test-impl-mapping.adoc:989-991 says it runs. |
+| TQ-8 | minor | open | PLAN-12 #5 | NativeTokenValidatorProducerIT exists, Failsafe is under pluginManagement only, test-impl-mapping.adoc:989-991 says it runs. |
 | TQ-9 | minor | fixed | — | 052a659e (#1106), PLAN-07 #21. Was: IT application.properties:42,70,86,101 disable audience validation and the specs are unchanged. |
 | TQ-10 | minor | fixed | — | 052a659e (#1106), PLAN-07 #22. Was: BearerTokenResponseFactoryTest has no INVALID_REQUEST case and no IT reads WWW-Authenticate. |
 | TQ-11 | minor | fixed | — | 052a659e (#1106), PLAN-07 #10. Was: BearerTokenProducerTest.java:261,280,339 expect anyObject(AccessTokenRequest.class). |
@@ -431,7 +432,7 @@ epic: quality-report-2026-12
 | TQ-21 | minor | fixed | — | 052a659e (#1106), PLAN-07 #6. Was: TokenSheriffDevUIIntegrationTest.java:33-54 runs in test mode; build steps at TokenSheriffProcessor.java:641,665 are dev only. |
 | TQ-22 | minor | fixed | — | 052a659e (#1106), PLAN-07 #10. Was: VertxServletObjectsResolverScopingTest.java:215 compares answers holding the thread name (line 266). |
 | TQ-23 | minor | fixed | — | 052a659e (#1106), PLAN-07 #5. Was: accessibility-wcag-compliance.spec.js:41,54,73 filter on critical only. |
-| TQ-24 | info | open | PLAN-07 #11 | MockInjectionPoint and conflictingIssuerConfig (TestConfigurations.java:83) have no caller. |
+| TQ-24 | info | open | PLAN-12 #5 | MockInjectionPoint and conflictingIssuerConfig (TestConfigurations.java:83) have no caller. |
 | TS-1 | major | open | PLAN-10 #31 | Only SessionRefreshInterleavingTest.java:327-331 and SessionLifecycleConcurrencyTest use two threads, not for the two orders named. |
 | TS-2 | major | open | PLAN-10 #1 | BffFixture.java:131-147 builds its own bindings and step-up instead of taking the producer's. |
 | TS-3 | major | fixed | — | ProducedBff.java:124 uses the client extension's engine and BffPrivateKeyJwtRefreshBootTest covers private_key_jwt (#1045). |

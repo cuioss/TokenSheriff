@@ -38,21 +38,16 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 ## Queue annotations
 
-- 11 plans, all on the `runbook` lane. PLAN-01, PLAN-02 and PLAN-11 have shipped, PLAN-05 is running, the other seven are
-  staged. A plan is one pull request for one topic of one artifact. Its spec lists parts, one per topic, and numbers
-  the deliverables through all parts.
-- Every staged spec was read again on 2026-12-29 at `3d3ae043` and at `ca321818` where a cited file had changed. Its section "Re-Grounding
-  Notes" corrects its deliverables; where a note and a deliverable differ, the note counts.
-- Order. PLAN-03 (build, benchmarks, release) names whole source trees, shares 6 to 39 files with every other plan and is
-  emitted beside another plan only on the operator's word. PLAN-04 and PLAN-06 are the code plans of the validation library
-  and share 32 files; PLAN-05 is the second code plan of the client; PLAN-07 holds the tests and guides of the extension.
-  PLAN-08 follows PLAN-04 and PLAN-06, PLAN-09 follows PLAN-05. PLAN-10 has its dependencies.
-- PLAN-05 has a part G since 2026-12-29 (deliverables 25 to 28): the former part F of PLAN-01. Its run splits: #1100 holds
-  parts A to E (deliverables 1 to 20), a second pull request follows with F and G. It files one landing after the second.
-- Size. Files per plan, estimated from the declared surface: PLAN-03 89, PLAN-04 76, PLAN-05 76, PLAN-06 67, PLAN-07 95,
-  PLAN-08 70, PLAN-09 81, PLAN-10 86. PLAN-01 was estimated at 71 and stopped at 98 without its last part; PLAN-02 was
-  estimated at 80 and took 124 in two pull requests. Expect PLAN-03, PLAN-07 and PLAN-10 to need a second one. Every spec
-  tells its run to stop at a deliverable boundary before 100 files.
+- 13 plans, all on the `runbook` lane. PLAN-01, 02, 05, 07 and 11 have shipped, the other eight are staged. A plan is one pull
+  request for one topic of one artifact, and numbers its deliverables through all parts.
+- PLAN-03, 04, 06, 08, 09 and 10 were read again on 2026-12-30 at `150d7497` where a cited file had changed; PLAN-12 and PLAN-13
+  were written at `239e656c`. The section "Re-Grounding Notes" of a spec counts before its deliverables.
+- Order, on the operator's word of 2026-12-30: PLAN-12 and PLAN-04 next. PLAN-06 follows PLAN-04 (39 shared files), PLAN-08 follows
+  both. PLAN-09 and PLAN-13 share about 40 files and never run together; PLAN-13 and PLAN-10 share 16. PLAN-03 names whole source
+  trees and is emitted beside another plan only on the operator's word.
+- Size. Files per plan, estimated: PLAN-03 89, PLAN-04 76, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-12 40, PLAN-13 45.
+  Earlier plans needed more than their estimate. Every spec tells its run to stop at a deliverable boundary before 100 files.
+> ↪ Archived to history.md § "Queue annotations replaced on 2026-12-30" — the order and sizes before PLAN-05 and PLAN-07 landed
 - PLAN-10 is the only plan whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
   It is emitted on the operator's word only (Watches). Its part L (deliverables 36 to 38) finishes SC-4, SA-3 and CF-2
   there.
@@ -172,13 +167,17 @@ Rules of the epic, set by the operator on 2026-12-25:
   with 26 of 34. `landings/PLAN-05.md`, `landings/PLAN-07.md`. `findings-disposition.md`: 228 open, 13 partly, 166 fixed.
 - 2026-12-30 — Inbox: `rb-05-client-token-endpoint-and-store-001.md` and `rb-07-quarkus-dev-ui-tests-guides-001.md` reconciled;
   `-002.md` discarded, replaced by `-003.md` (same text with a priority); `-003.md` observed (Open Defects).
+- 2026-12-30 — Cleanup. 325 claims of the six staged specs are stamped at `150d7497`; five were contradicted by the landings and
+  are corrected in the notes. The memory limits now go through `maven run --env` (plan-marshall 0.1.2369, #1110). #1111 changed
+  only `AGENTS.md` (the integration stack, review comments) and touches no claim but line numbers.
+- 2026-12-30 — The operator: stage both follow-ups, PLAN-12 (test stack, and the eight deliverables PLAN-07 left out) and PLAN-13
+  (client: the residue of PLAN-05 and SD-7), and emit PLAN-12 and PLAN-04 next. The epic has 13 plans on that word.
+- 2026-12-30 — Residue folded as notes: `dependabot.yml` into PLAN-03, the cache eviction and the order of the JWE keys into
+  PLAN-06, three Javadoc sentences and CLIENT-12 into PLAN-09.
 
 ## Open Defects
 
-- `start-integration-container.sh`, confirmed on `main` on 2026-12-30, high priority as the message says: a dead host port is
-  reported as a Keycloak that did not start, and a failed start leaves the containers running. No staged plan owns the file.
-- `e-2-e-playwright/utils/test-logger.js:144` (`landings/PLAN-07.md` L3-1): a failed screenshot before a test fails the test
-  and can drop a pull request out of the merge queue. No staged plan owns the file.
+> ↪ Archived to history.md § "Defects staged as PLAN-12 on 2026-12-30" — both are deliverables 1 to 3 of PLAN-12
 
 - `SECURITY.md` (PLAN-03) is a new file in the repository root. The surface reader cannot resolve a bare file name that
   does not exist yet, so the entry is reported `unresolved` and takes no part in the overlap check. No other plan names
@@ -197,20 +196,20 @@ Rules of the epic, set by the operator on 2026-12-25:
   emitted — re-check at every `next`.
   [decided 2026-12-29: keep waiting, PLAN-10 is held; see Decisions]
   [keep: open_item — SC-2 is still open, and the watch gates the emission of PLAN-10]
-- Sonar, handed over on 2026-12-27: 49 code smells were open on `main`. On 2026-12-29 the read shows 103: 89 are
-  `java:S7467` (use `_` for an unused exception), 46 of them in `token-sheriff-validation`, where Java 21 rules `_` out.
-  Why the number doubled is not established. Every spec tells its run to fix the ones in the
-  files it changes. After the last plan of a module has landed, read what is left and stage a small plan for it, or
-  record why it stays — re-check at every landing.
+- Sonar: 38 code smells are open on `main` (read 2026-12-30; 49 on 2026-12-27, 103 on 2026-12-29). Every spec tells its run to
+  fix the ones in the files it changes. After the last plan of a module has landed, read what is left and stage a small plan for
+  it, or record why it stays — re-check at every landing.
+- Host port 1090 of the build machine answers nothing (read again 2026-12-30). No integration or browser test can start there until
+  Rancher Desktop or WSL is restarted. Tell the operator at every emit until it answers.
 - Not work of a plan, decided by the operator on 2026-12-29: issues #358 (done by #375, no Java file on `main` names the
   adapter or `HttpServletRequest`) and #182 (a limit of the IDE, names the old prefix `sheriff.oauth.*`) stay open on GitHub.
   Do not ask again.
 - Dependabot alert 146 (`jjwt-impl` up to 0.13.0, high): no fixed version existed on 2026-12-27. PLAN-03 raises it if
-  one exists when it starts — re-check at every `next`. Last read 2026-12-29: 0.13.0 is still the newest release.
-- The runbook (`land-spec`) and `AGENTS.md` say to give the memory limits of the native build in the environment of the
-  call. They do not reach a routed build, so the kernel kills it. The staged specs carry the way that works; the runbook
-  itself (`land-spec/references/builds.md` since #1099) is a file of the repository and has copies in other repositories.
-  [decided 2026-12-29: fixed at the cause, in plan-marshall; see Decisions. When `maven run --env` exists, change the notes of the
-  staged specs and the runbook]
+  one exists when it starts — re-check at every `next`. Last read 2026-12-30: 0.13.0 is still the newest release.
+- Dependabot pull requests #1103, #1104, #1108 and #1109 (npm, test and lint tools) are open and green on 2026-12-30. PLAN-12 changes
+  the same `package.json` and lock file. Put to the operator.
+- The name `ParsedBearerChallenge` no longer fits, since the type also holds `DPoP` challenges (#1107). A rename is free before 1.0.
+  Put to the operator; PLAN-13 or PLAN-09 could take it.
+> ↪ Archived to history.md § "Memory limits of the native build, settled on 2026-12-30" — `maven run --env` exists; runbook and specs name it
 
 <!-- condensed: history.md -->

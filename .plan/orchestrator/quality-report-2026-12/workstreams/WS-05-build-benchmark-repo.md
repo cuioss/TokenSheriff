@@ -21,7 +21,9 @@ Owns the benchmarking modules, the coverage and architecture guards of the build
 | Plan | Status | Notes |
 |------|--------|-------|
 | PLAN-03-build-benchmark-release | staged | Benchmarks, coverage guards and the release path |
+| PLAN-12-test-stack-and-guides | staged | Test stack that fails cleanly, and the guides left out of PLAN-07 |
 
 ## Sequencing and Surface Notes
 
-- One plan. `SECURITY.md` is a new file in the repository root; the surface reader cannot resolve it, so it takes no part in the overlap check.
+- PLAN-12 holds the rest of WS-04, whose charter is archived.
+- PLAN-03: `SECURITY.md` is a new file in the repository root; the surface reader cannot resolve it, so it takes no part in the overlap check.
