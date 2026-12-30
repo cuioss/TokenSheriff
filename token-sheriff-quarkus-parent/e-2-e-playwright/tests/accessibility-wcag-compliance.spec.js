@@ -41,8 +41,10 @@ test.describe("Accessibility - WCAG 2.1 AA Compliance", () => {
         // This page is rendered by the Dev-UI framework. Its own findings are outside the
         // extension and are logged above; only a critical one fails here. What the extension
         // renders is held to `serious` by the two page scans below.
-        // Known and not the extension's to fix: the card of another extension shows its logo
-        // without a text alternative (rule image-alt, Quarkus 4.0.2.1; seen on the Mutiny card).
+        // Known and not the extension's to fix: the overview of the framework (qwc-extensions)
+        // shows the logos of other extensions without a text alternative, on a card and beside
+        // it (rule image-alt, Quarkus 4.0.2.1; seen for the Mutiny and the CDI logo). The
+        // extension sets no logo, and its own elements are held to the stricter rule below.
         const critical = results.violations
             .filter((v) => v.impact === "critical")
             .map((v) => ({
@@ -53,7 +55,7 @@ test.describe("Accessibility - WCAG 2.1 AA Compliance", () => {
                         (target) =>
                             !(
                                 v.id === "image-alt" &&
-                                target.includes("qwc-extension[")
+                                target.startsWith("qwc-extensions >>> ")
                             ),
                     ),
             }))
