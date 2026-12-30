@@ -536,7 +536,10 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
                 return LoaderStatus.OK;
             }
         } else {
-            LOGGER.error(ERROR.JWKS_LOAD_FAILED, loggableResolvedIssuer(), result.getErrorMessage().orElse("Unknown error"));
+            // The text is the transport's or the key server's: sanitised here as well, whatever the HTTP
+            // library has done to it (CWE-117, ADR-0022)
+            LOGGER.error(ERROR.JWKS_LOAD_FAILED, loggableResolvedIssuer(),
+                    ErrorTextSanitizer.sanitize(result.getErrorMessage().orElse("Unknown error")));
         }
 
         // Failed load (HTTP failure or no usable keys): UNDEFINED keeps the loader retrying through
@@ -1695,8 +1698,8 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
                 installed = installKeysAndPublishOk(result.getContent().orElse(null), false, cycleEpoch);
             } else {
                 // Handle error (network, server, etc.)
-                String statusDesc = result.getErrorMessage()
-                        .orElseGet(() -> "HTTP status: " + result.getHttpStatus().map(String::valueOf).orElse("N/A"));
+                String statusDesc = ErrorTextSanitizer.sanitize(result.getErrorMessage()
+                        .orElseGet(() -> "HTTP status: " + result.getHttpStatus().map(String::valueOf).orElse("N/A")));
                 LOGGER.warn(WARN.BACKGROUND_REFRESH_FAILED, statusDesc);
             }
         } catch (IllegalArgumentException e) {

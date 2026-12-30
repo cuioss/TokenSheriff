@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.validation.pipeline.validator;
 
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
 import de.cuioss.sheriff.token.validation.TokenType;
@@ -110,7 +111,8 @@ class AudienceValidator {
             securityEventCounter.increment(SecurityEventCounter.EventType.MISSING_CLAIM);
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.MISSING_CLAIM,
-                    "Missing required audience claim in ID token. Expected audience: " + expectedAudience + ", Available claims: " + token.getClaims().keySet()
+                    "Missing required audience claim in ID token. Expected audience: " + expectedAudience + ", Available claims: "
+                            + sanitized(token.getClaims().keySet())
             );
         } else if (accessTokenAudienceOptional) {
             LOGGER.warn(JWTValidationLogMessages.WARN.ACCESS_TOKEN_AUDIENCE_OPTIONAL_SKIPPED, expectedAudience);
@@ -142,11 +144,12 @@ class AudienceValidator {
         } else if (claim.getType() == ClaimValueType.STRING) {
             validateStringAudience(claim.getOriginalString());
         } else {
-            LOGGER.warn(JWTValidationLogMessages.WARN.AUDIENCE_MISMATCH, claim.getOriginalString(), expectedAudience);
+            LOGGER.warn(JWTValidationLogMessages.WARN.AUDIENCE_MISMATCH, sanitized(claim.getOriginalString()), expectedAudience);
             securityEventCounter.increment(SecurityEventCounter.EventType.AUDIENCE_MISMATCH);
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.AUDIENCE_MISMATCH,
-                    "Unexpected audience claim type: " + claim.getType() + ". Expected STRING or STRING_LIST. Audience value: " + claim.getOriginalString() + ", Expected audience: " + expectedAudience
+                    "Unexpected audience claim type: " + claim.getType() + ". Expected STRING or STRING_LIST. Audience value: "
+                            + sanitized(claim.getOriginalString()) + ", Expected audience: " + expectedAudience
             );
         }
     }
@@ -166,12 +169,24 @@ class AudienceValidator {
             return;
         }
 
-        LOGGER.warn(JWTValidationLogMessages.WARN.AUDIENCE_MISMATCH, audienceList, expectedAudience);
+        LOGGER.warn(JWTValidationLogMessages.WARN.AUDIENCE_MISMATCH, sanitized(audienceList), expectedAudience);
         securityEventCounter.increment(SecurityEventCounter.EventType.AUDIENCE_MISMATCH);
         throw new TokenValidationException(
                 SecurityEventCounter.EventType.AUDIENCE_MISMATCH,
-                "Audience mismatch: token audience " + audienceList + " does not match any expected audience " + expectedAudience
+                "Audience mismatch: token audience " + sanitized(audienceList) + " does not match any expected audience " + expectedAudience
         );
+    }
+
+    /**
+     * Renders a value of the token for a log record or an exception message: escaped and bounded by
+     * {@link ErrorTextSanitizer#sanitize(String)}, since the token is not verified as a whole when
+     * the audience is checked (CWE-117, ADR-0022).
+     *
+     * @param tokenValue a claim value, a list of them or the set of claim names
+     * @return the escaped text
+     */
+    private static String sanitized(Object tokenValue) {
+        return ErrorTextSanitizer.sanitize(String.valueOf(tokenValue));
     }
 
     private void validateStringAudience(String singleAudience) {
@@ -180,11 +195,12 @@ class AudienceValidator {
             return;
         }
 
-        LOGGER.warn(JWTValidationLogMessages.WARN.AUDIENCE_MISMATCH, singleAudience, expectedAudience);
+        LOGGER.warn(JWTValidationLogMessages.WARN.AUDIENCE_MISMATCH, sanitized(singleAudience), expectedAudience);
         securityEventCounter.increment(SecurityEventCounter.EventType.AUDIENCE_MISMATCH);
         throw new TokenValidationException(
                 SecurityEventCounter.EventType.AUDIENCE_MISMATCH,
-                "Audience mismatch: token audience '" + singleAudience + "' does not match any expected audience " + expectedAudience + ". Please verify the client_id or audience configuration."
+                "Audience mismatch: token audience '" + sanitized(singleAudience) + "' does not match any expected audience "
+                        + expectedAudience + ". Please verify the client_id or audience configuration."
         );
     }
 }

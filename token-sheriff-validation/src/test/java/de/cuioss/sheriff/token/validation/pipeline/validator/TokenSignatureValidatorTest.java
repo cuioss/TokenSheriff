@@ -44,6 +44,8 @@ import lombok.NonNull;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -193,6 +195,31 @@ class TokenSignatureValidatorTest {
         assertFalse(message.contains("\r") || message.contains("\n"), "no line break: " + message);
         assertTrue(message.contains("evil??WARN forged"), "the diagnostic must stay, escaped: " + message);
         assertFalse(message.contains("k".repeat(70)), "the kid must be cut at the bound: " + message);
+    }
+
+    @ParameterizedTest(name = "forged {0}")
+    @CsvSource({"kid, KEY_NOT_FOUND", "alg, UNSUPPORTED_ALGORITHM"})
+    @DisplayName("Should escape a forged kid or alg in the exception message (CWE-117)")
+    void shouldEscapeForgedHeaderValueInMessage(String forgedHeader, SecurityEventCounter.EventType expectedEvent) {
+        String forged = "evil\r\nWARN forged\u001b[31m";
+        var header = "kid".equals(forgedHeader)
+                ? new JwtHeader("RS256", null, forged, null, null, null, null, null, null, null)
+                : new JwtHeader(forged, null, InMemoryJWKSFactory.DEFAULT_KEY_ID, null, null, null, null, null,
+                        null, null);
+        DecodedJwt decodedJwt = new DecodedJwt(header, new MapRepresentation(Map.of()), null,
+                new String[]{"", "", ""}, "");
+        JwksLoader jwksLoader = JwksLoaderFactory.createInMemoryLoader(InMemoryJWKSFactory.createDefaultJwks());
+        jwksLoader.initJWKSLoader(securityEventCounter);
+        TokenSignatureValidator validator = new TokenSignatureValidator(jwksLoader, securityEventCounter,
+                new SignatureTemplateManager(new SignatureAlgorithmPreferences()));
+
+        var exception = assertThrows(TokenValidationException.class, () -> validator.validateSignature(decodedJwt));
+
+        assertEquals(expectedEvent, exception.getEventType());
+        String message = exception.getMessage();
+        assertFalse(message.contains("\r") || message.contains("\n") || message.contains("\u001b"),
+                () -> "raw control character in: " + message);
+        assertTrue(message.contains("evil??WARN forged"), "the diagnostic must stay, escaped: " + message);
     }
 
     @Test

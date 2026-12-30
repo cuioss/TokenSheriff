@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.validation;
 
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
@@ -241,7 +242,11 @@ public class IssuerConfigCache {
             Thread.currentThread().interrupt();
             LOGGER.warn(WARN.JWKS_LOAD_INTERRUPTED, issuer);
         } catch (ExecutionException e) {
-            LOGGER.error(e.getCause(), ERROR.JWKS_LOAD_EXECUTION_FAILED, issuer);
+            // The cause first, then the issuer, as the record's text has them. The cause is rendered
+            // as sanitised text and not handed to the logger as an exception, whose message the
+            // appender would print raw (CWE-117, ADR-0022).
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            LOGGER.error(ERROR.JWKS_LOAD_EXECUTION_FAILED, ErrorTextSanitizer.renderCauseChain(cause), issuer);
         }
         return null;
     }
@@ -310,11 +315,14 @@ public class IssuerConfigCache {
      * @return the exception to throw, with NO_ISSUER_CONFIG event type
      */
     private TokenValidationException issuerNotFound(String issuer) {
-        LOGGER.warn(WARN.NO_ISSUER_CONFIG, issuer);
+        // The issuer is the unverified "iss" of the token: escaped and bounded before it reaches the
+        // record and the message (CWE-117, ADR-0022)
+        String sanitizedIssuer = ErrorTextSanitizer.sanitize(issuer);
+        LOGGER.warn(WARN.NO_ISSUER_CONFIG, sanitizedIssuer);
         securityEventCounter.increment(SecurityEventCounter.EventType.NO_ISSUER_CONFIG);
         return new TokenValidationException(
                 SecurityEventCounter.EventType.NO_ISSUER_CONFIG,
-                "No healthy issuer configuration found for issuer: " + issuer
+                "No healthy issuer configuration found for issuer: " + sanitizedIssuer
         );
     }
 }

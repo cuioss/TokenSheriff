@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.validation.pipeline.validator;
 
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
@@ -87,11 +88,12 @@ class AuthorizedPartyValidator {
                 LOGGER.debug("Successfully validated authorized party via azp: %s", azp);
                 return;
             }
-            LOGGER.warn(JWTValidationLogMessages.WARN.AZP_MISMATCH, azp, expectedClientId);
+            LOGGER.warn(JWTValidationLogMessages.WARN.AZP_MISMATCH, ErrorTextSanitizer.sanitize(azp), expectedClientId);
             securityEventCounter.increment(SecurityEventCounter.EventType.AZP_MISMATCH);
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.AZP_MISMATCH,
-                    "Authorized party mismatch: token azp '%s' does not match any expected client ID %s".formatted(azp, expectedClientId)
+                    "Authorized party mismatch: token azp '%s' does not match any expected client ID %s"
+                            .formatted(ErrorTextSanitizer.sanitize(azp), expectedClientId)
             );
         }
 
@@ -104,11 +106,13 @@ class AuthorizedPartyValidator {
                     LOGGER.warn(JWTValidationLogMessages.WARN.AZP_CLIENT_ID_FALLBACK, clientId);
                     return;
                 }
-                LOGGER.warn(JWTValidationLogMessages.WARN.AZP_MISMATCH, clientId, expectedClientId);
+                LOGGER.warn(JWTValidationLogMessages.WARN.AZP_MISMATCH, ErrorTextSanitizer.sanitize(clientId),
+                        expectedClientId);
                 securityEventCounter.increment(SecurityEventCounter.EventType.AZP_MISMATCH);
                 throw new TokenValidationException(
                         SecurityEventCounter.EventType.AZP_MISMATCH,
-                        "Authorized party mismatch: token client_id '%s' does not match any expected client ID %s".formatted(clientId, expectedClientId)
+                        "Authorized party mismatch: token client_id '%s' does not match any expected client ID %s"
+                                .formatted(ErrorTextSanitizer.sanitize(clientId), expectedClientId)
                 );
             }
         }

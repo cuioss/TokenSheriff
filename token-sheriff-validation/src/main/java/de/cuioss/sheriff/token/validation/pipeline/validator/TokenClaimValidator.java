@@ -139,7 +139,8 @@ public class TokenClaimValidator {
      * @throws TokenValidationException if validation fails
      */
     public TokenContent validate(TokenContent token, ValidationContext context) {
-        LOGGER.trace("Validating token: %s", token);
+        // The type only: the claims are token content and are logged at no level (ADR-0022)
+        LOGGER.trace("Validating a token of type %s", token.getTokenType());
         // Before the mandatory claims, so that a claim the issuer requires of an access token is reported as
         // such, also when it is one of the claims every token must carry
         accessTokenRequiredClaimsValidator.validateRequiredClaims(token);

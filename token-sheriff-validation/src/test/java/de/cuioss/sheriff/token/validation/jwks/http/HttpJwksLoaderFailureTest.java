@@ -43,7 +43,9 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
@@ -138,6 +140,55 @@ class HttpJwksLoaderFailureTest {
             // REQUEST_FAILED_MAX_ATTEMPTS at WARN once retries are exhausted.
             LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                     HttpLogMessages.WARN.REQUEST_FAILED_MAX_ATTEMPTS.resolveIdentifierString());
+        }
+    }
+
+    @Test
+    @DisplayName("A status line with control characters reaches TokenSheriff-203 without them (CWE-117)")
+    void shouldKeepControlCharactersOfABrokenStatusLineOutOfJwksLoadFailed() throws Exception {
+        RetryConfig fastRetry = RetryConfig.builder()
+                .maxAttempts(2)
+                .initialDelay(Duration.ofMillis(1))
+                .maxDelay(Duration.ofMillis(5))
+                .build();
+        byte[] brokenAnswer = "HTTP/1.1 2\u001b[31m00 forged\u0007 line\r\nContent-Length: 0\r\n\r\n"
+                .getBytes(StandardCharsets.ISO_8859_1);
+
+        try (ServerSocket server = new ServerSocket(0, 10, InetAddress.getLoopbackAddress())) {
+            Thread answering = Thread.ofPlatform().daemon().start(() -> answerEveryConnection(server, brokenAnswer));
+            HttpJwksLoaderConfig config = HttpJwksLoaderConfig.builder().allowLoopbackEgress(true)
+                    .allowInsecureHttp(true)
+                    .jwksUrl("http://127.0.0.1:%d/jwks".formatted(server.getLocalPort()))
+                    .issuerIdentifier("test-issuer")
+                    .retryConfig(fastRetry)
+                    .build();
+
+            try (HttpJwksLoader failingLoader = new HttpJwksLoader(config)) {
+                failingLoader.initJWKSLoader(securityEventCounter).join();
+
+                var loadFailures = TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(TestLogLevel.ERROR,
+                        JWTValidationLogMessages.ERROR.JWKS_LOAD_FAILED.resolveIdentifierString());
+                assertEquals(1, loadFailures.size(), "the broken answer is a failed load");
+                String rendered = loadFailures.getFirst().getMessage();
+                assertTrue(rendered.chars().noneMatch(Character::isISOControl),
+                        () -> "control character in: " + rendered);
+            } finally {
+                server.close();
+                answering.join(2000);
+            }
+        }
+    }
+
+    private static void answerEveryConnection(ServerSocket server, byte[] answer) {
+        while (!server.isClosed()) {
+            try (Socket connection = server.accept()) {
+                connection.getInputStream().read(new byte[4096]);
+                connection.getOutputStream().write(answer);
+                connection.getOutputStream().flush();
+            } catch (IOException e) {
+                // the server socket was closed by the test, or the client dropped the connection
+                return;
+            }
         }
     }
 

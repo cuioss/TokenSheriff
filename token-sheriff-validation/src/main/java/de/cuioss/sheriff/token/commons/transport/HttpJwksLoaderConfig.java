@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.commons.transport;
 import de.cuioss.http.client.adapter.RetryConfig;
 import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.http.client.handler.SecureSSLContextProvider;
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.tools.base.Preconditions;
 import de.cuioss.tools.logging.CuiLogger;
 import lombok.EqualsAndHashCode;
@@ -382,9 +383,12 @@ public class HttpJwksLoaderConfig {
                 tlsSettings).build();
 
         // Emit the insecure-HTTP warning for JWKS URLs discovered via well-known lookup,
-        // mirroring the direct-configuration path in build().
+        // mirroring the direct-configuration path in build(). The URL is the advertised jwks_uri,
+        // which is remote document content: only its host is written, sanitised, so neither its
+        // path nor its query reaches the log (CWE-117, ADR-0022).
         if ("http".equalsIgnoreCase(handler.getUri().getScheme())) {
-            LOGGER.warn(TransportLogMessages.WARN.INSECURE_HTTP_JWKS, handler.getUri().toString());
+            LOGGER.warn(TransportLogMessages.WARN.INSECURE_HTTP_JWKS,
+                    ErrorTextSanitizer.sanitize(String.valueOf(handler.getUri().getHost())));
         }
         return handler;
     }

@@ -145,7 +145,8 @@ public class TokenSignatureValidator {
             securityEventCounter.increment(SecurityEventCounter.EventType.KEY_NOT_FOUND);
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.KEY_NOT_FOUND,
-                    "Key not found for key ID: %s. Please verify the key exists in the JWKS endpoint or configuration.".formatted(kid)
+                    "Key not found for key ID: %s. Please verify the key exists in the JWKS endpoint or configuration."
+                            .formatted(sanitize(kid))
             );
         }
 
@@ -155,7 +156,8 @@ public class TokenSignatureValidator {
             securityEventCounter.increment(SecurityEventCounter.EventType.UNSUPPORTED_ALGORITHM);
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.UNSUPPORTED_ALGORITHM,
-                    "Algorithm not compatible with key: %s is not compatible with %s".formatted(algorithm, keyInfo.get().algorithm())
+                    "Algorithm not compatible with key: %s is not compatible with %s"
+                            .formatted(sanitize(algorithm), sanitize(keyInfo.get().algorithm()))
             );
         }
 
@@ -238,7 +240,7 @@ public class TokenSignatureValidator {
             securityEventCounter.increment(SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED);
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED,
-                    "Signature validation failed: %s".formatted(e.getMessage()),
+                    "Signature validation failed: %s".formatted(sanitize(e.getMessage())),
                     e
             );
         } catch (SignatureTemplateManager.UnsupportedAlgorithmException e) {
@@ -247,7 +249,7 @@ public class TokenSignatureValidator {
             securityEventCounter.increment(SecurityEventCounter.EventType.UNSUPPORTED_ALGORITHM);
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.UNSUPPORTED_ALGORITHM,
-                    "Algorithm not supported: %s".formatted(e.getMessage()),
+                    "Algorithm not supported: %s".formatted(sanitize(e.getMessage())),
                     e
             );
         }

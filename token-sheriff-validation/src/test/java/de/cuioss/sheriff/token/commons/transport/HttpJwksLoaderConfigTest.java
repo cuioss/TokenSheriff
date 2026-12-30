@@ -20,6 +20,7 @@ import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.http.client.handler.SecureSSLContextProvider;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -125,6 +126,26 @@ class HttpJwksLoaderConfigTest {
                 "Discovered http:// JWKS URL is allowed when insecure HTTP is explicitly enabled");
         LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                 TransportLogMessages.WARN.INSECURE_HTTP_JWKS.resolveIdentifierString());
+    }
+
+    @Test
+    @DisplayName("Should name only the host of an advertised http:// JWKS URL in the warning, not its path or query")
+    void shouldKeepPathAndQueryOfAdvertisedJwksUrlOutOfTheWarning() {
+        HttpJwksLoaderConfig config = HttpJwksLoaderConfig.builder()
+                .jwksUrl(VALID_URL)
+                .issuerIdentifier("test-issuer")
+                .allowInsecureHttp(true)
+                .build();
+
+        config.getHttpHandler("http://internal.example/advertised-path/jwks.json?access_token=query-value-4711");
+
+        var records = TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(TestLogLevel.WARN,
+                TransportLogMessages.WARN.INSECURE_HTTP_JWKS.resolveIdentifierString());
+        assertEquals(1, records.size());
+        String message = records.getFirst().getMessage();
+        assertTrue(message.contains("internal.example"), "the host is named: " + message);
+        assertFalse(message.contains("query-value-4711"), "the query must stay out of the log: " + message);
+        assertFalse(message.contains("advertised-path"), "the path must stay out of the log: " + message);
     }
 
     @Test
