@@ -174,6 +174,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   (client: the residue of PLAN-05 and SD-7), and emit PLAN-12 and PLAN-04 next. The epic has 13 plans on that word.
 - 2026-12-30 — Residue folded as notes: `dependabot.yml` into PLAN-03, the cache eviction and the order of the JWE keys into
   PLAN-06, three Javadoc sentences and CLIENT-12 into PLAN-09.
+- 2026-12-30 — `handle-open`, answer of the operator on the Dependabot pull requests: merge them now. #1103, #1104, #1108 and #1109 are
+  merged (`2ac4e7a3`). PLAN-12, already running, changes the same `package.json` and lock file and takes them over with `main`.
 
 ## Open Defects
 
@@ -208,8 +210,6 @@ Rules of the epic, set by the operator on 2026-12-25:
   Do not ask again.
 - Dependabot alert 146 (`jjwt-impl` up to 0.13.0, high): no fixed version existed on 2026-12-27. PLAN-03 raises it if
   one exists when it starts — re-check at every `next`. Last read 2026-12-30: 0.13.0 is still the newest release.
-- Dependabot pull requests #1103, #1104, #1108 and #1109 (npm, test and lint tools) are open and green on 2026-12-30. PLAN-12 changes
-  the same `package.json` and lock file. Put to the operator.
 - The name `ParsedBearerChallenge` no longer fits, since the type also holds `DPoP` challenges (#1107). A rename is free before 1.0.
   Put to the operator; PLAN-13 or PLAN-09 could take it.
 > ↪ Archived to history.md § "Memory limits of the native build, settled on 2026-12-30" — `maven run --env` exists; runbook and specs name it

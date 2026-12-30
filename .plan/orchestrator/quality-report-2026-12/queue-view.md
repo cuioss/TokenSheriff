@@ -4,7 +4,7 @@
 
 ## START HERE
 
-**Resume anchor**: PLAN-12 (test-stack-and-guides) and PLAN-04 (validation-key-loading-and-configuration) are running since 2026-12-30, confirmed by the operator. The scope of 2 is full: emit nothing until one of them has landed. Host port 1090 of the build machine was dead for the session of PLAN-07; whether it still is, is not known (Watches). PLAN-01, 02, 05, 07 and 11 have shipped and are archived. After them: PLAN-06 follows PLAN-04, PLAN-08 follows both; PLAN-09 and PLAN-13 never together; PLAN-03 only on the operator's word; PLAN-10 is held until the operator decides on SC-2. Open for the operator: four Dependabot pull requests, the name ParsedBearerChallenge. Next action: when a landing message arrives, analyze.
+**Resume anchor**: PLAN-12 (test-stack-and-guides) and PLAN-04 (validation-key-loading-and-configuration) are running since 2026-12-30, confirmed by the operator. The scope of 2 is full: emit nothing until one of them has landed. Host port 1090 of the build machine was dead for the session of PLAN-07; whether it still is, is not known (Watches). PLAN-01, 02, 05, 07 and 11 have shipped and are archived. After them: PLAN-06 follows PLAN-04, PLAN-08 follows both; PLAN-09 and PLAN-13 never together; PLAN-03 only on the operator's word; PLAN-10 is held until the operator decides on SC-2. Open for the operator: the name ParsedBearerChallenge. Next action: when a landing message arrives, analyze.
 **Phase**: orchestrating
 **Archived**: 5 rows in queue/archive/, 5 files in plans/archive/ and 1 charters in workstreams/archive/
 **Running**:
