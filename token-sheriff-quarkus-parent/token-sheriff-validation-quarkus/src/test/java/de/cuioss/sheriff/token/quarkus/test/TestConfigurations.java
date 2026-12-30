@@ -75,21 +75,6 @@ public final class TestConfigurations {
     }
 
     /**
-     * Creates a configuration with conflicting issuer settings.
-     * Tests validation of mutually exclusive configuration options.
-     *
-     * @return TestConfig with conflicting issuer configuration
-     */
-    public static TestConfig conflictingIssuerConfig() {
-        return new TestConfig(Map.of(
-                JwtPropertyKeys.ISSUERS.ENABLED.formatted("test"), "true",
-                JwtPropertyKeys.ISSUERS.ISSUER_IDENTIFIER.formatted("test"), "https://test.example.com",
-                JwtPropertyKeys.ISSUERS.WELL_KNOWN_URL.formatted("test"), "https://test.example.com/.well-known/openid_configuration",
-                JwtPropertyKeys.ISSUERS.AUDIENCE_VALIDATION_DISABLED.formatted("test"), "true"
-        ));
-    }
-
-    /**
      * Creates a configuration for testing JWKS endpoint scenarios.
      * Includes proper JWKS URL configuration.
      *

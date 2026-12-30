@@ -343,7 +343,7 @@ class BearerTokenResultTest {
     class CreateErrorResponseMethod {
 
         @Test
-        @DisplayName("should throw IllegalStateException when called on successfully authorized token")
+        @DisplayName("should refuse to answer for a successfully authorized token, naming the status")
         void shouldThrowExceptionForSuccessfullyAuthorizedToken() {
             var result = BearerTokenResult.builder()
                     .status(BearerTokenStatus.FULLY_VERIFIED)
@@ -352,24 +352,28 @@ class BearerTokenResultTest {
 
             var exception = assertThrows(IllegalStateException.class, result::createErrorResponse);
 
-            assertTrue(exception.getMessage().contains("Cannot create error response for successfully authorized token"));
-            assertTrue(exception.getMessage().contains("status=" + BearerTokenStatus.FULLY_VERIFIED));
+            assertEquals("Cannot create error response for successfully authorized token, status=FULLY_VERIFIED",
+                    exception.getMessage());
         }
 
         @Test
-        @DisplayName("should delegate to BearerTokenResponseFactory for failed authorization")
+        @DisplayName("should answer a failed authorization with the response of BearerTokenResponseFactory")
         void shouldDelegateToResponseFactoryForFailedAuthorization() {
             var result = BearerTokenResult.builder()
                     .status(BearerTokenStatus.CONSTRAINT_VIOLATION)
                     .requiredScopes(Set.of("read"))
+                    .missingScopes(Set.of("read"))
                     .requiredRoles(Set.of())
                     .requiredGroups(Set.of())
                     .build();
 
             var response = result.createErrorResponse();
 
-            assertNotNull(response);
-            // Detailed response testing is covered by BearerTokenResponseFactoryTest
+            // The responses themselves are the subject of BearerTokenResponseFactoryTest
+            var expected = BearerTokenResponseFactory.createErrorResponse(result);
+            assertEquals(expected.getStatus(), response.getStatus());
+            assertEquals(expected.getHeaderString("WWW-Authenticate"), response.getHeaderString("WWW-Authenticate"));
+            assertEquals(401, response.getStatus(), "A missing scope is answered with the insufficient_scope challenge");
         }
     }
 

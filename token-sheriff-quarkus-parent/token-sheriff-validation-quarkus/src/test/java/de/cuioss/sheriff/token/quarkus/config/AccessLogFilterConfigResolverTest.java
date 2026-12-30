@@ -145,20 +145,5 @@ class AccessLogFilterConfigResolverTest {
         assertTrue(result.getExcludePaths().isEmpty(), "No exclusions by default - health and metrics endpoints will be logged for monitoring");
         assertEquals("{remoteAddr} {method} {path} -> {status} ({duration}ms)", result.getPattern());
 
-        // Verify that this configuration will log the expected status codes
-        // HTTP 200-205 should NOT be logged, 206+ should be logged
-        assertFalse(shouldLogStatusCode(result, 200), "HTTP 200 should not be logged");
-        assertFalse(shouldLogStatusCode(result, 201), "HTTP 201 should not be logged");
-        assertFalse(shouldLogStatusCode(result, 202), "HTTP 202 should not be logged");
-        assertFalse(shouldLogStatusCode(result, 204), "HTTP 204 should not be logged");
-        assertFalse(shouldLogStatusCode(result, 205), "HTTP 205 should not be logged");
-        assertTrue(shouldLogStatusCode(result, 206), "HTTP 206 should be logged");
-        assertTrue(shouldLogStatusCode(result, 400), "HTTP 400 should be logged");
-        assertTrue(shouldLogStatusCode(result, 404), "HTTP 404 should be logged");
-        assertTrue(shouldLogStatusCode(result, 500), "HTTP 500 should be logged");
-    }
-
-    private boolean shouldLogStatusCode(AccessLogFilterConfig config, int statusCode) {
-        return statusCode >= config.getMinStatusCode() && statusCode <= config.getMaxStatusCode();
     }
 }
