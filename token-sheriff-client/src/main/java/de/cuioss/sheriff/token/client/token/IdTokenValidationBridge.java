@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.client.token;
 
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
+import de.cuioss.sheriff.token.client.internal.AccessTokenHash;
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter.EventType;
@@ -30,13 +31,9 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.Arrays;
-import java.util.Base64;
 import java.util.Map;
 import java.util.Objects;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Optional;
 
 /**
  * Bridges an OpenID Connect ID token into the {@code token-sheriff-validation} pipeline and binds it
@@ -57,8 +54,6 @@ public class IdTokenValidationBridge {
     private static final CuiLogger LOGGER = new CuiLogger(IdTokenValidationBridge.class);
 
     private static final String NONCE_CLAIM = "nonce";
-    private static final String AT_HASH_CLAIM = "at_hash";
-    private static final Pattern JWS_ALG_PATTERN = Pattern.compile("\"alg\"\\s*:\\s*\"([^\"]+)\"");
 
     private final TokenValidator tokenValidator;
 
@@ -151,11 +146,16 @@ public class IdTokenValidationBridge {
      * {@code at_hash} — asserts that hash binds the accompanying access token (OIDC Core §3.1.3.6, M4).
      * <p>
      * {@code at_hash} is the base64url encoding of the left-most half of the hash of the ASCII octets
-     * of the access token, where the hash function is selected by the ID token's JWS {@code alg}
-     * (SHA-256 for {@code *256}, SHA-384 for {@code *384}, SHA-512 for {@code *512}). A present but
-     * non-matching {@code at_hash} means the ID token and access token were not issued together and
-     * fails closed. {@code at_hash} is OPTIONAL in the {@code authorization_code} flow, so an absent
-     * claim is not an error — there is simply nothing to bind.
+     * of the access token. The hash is the one of the algorithm the pipeline verified the signature of
+     * the ID token with ({@link IdTokenContent#getSignatureAlgorithm()}), not one read from the token
+     * text, so it is right for an encrypted ID token too: SHA-256 for {@code RS256}, {@code PS256} and
+     * {@code ES256}, SHA-384 for the {@code 384} algorithms, SHA-512 for the {@code 512} algorithms and
+     * for {@code EdDSA} with an Ed25519 key. A present but non-matching {@code at_hash} means the ID
+     * token and access token were not issued together and fails closed. So does an {@code at_hash} on an
+     * ID token signed with an algorithm that has no hash here, {@code EdDSA} with an Ed448 key or an
+     * unknown one: the refusal names the algorithm, and no hash is assumed. {@code at_hash} is OPTIONAL
+     * in the {@code authorization_code} flow, so an absent claim is not an error — there is simply
+     * nothing to bind.
      *
      * @param idToken       the raw ID token string; must not be {@code null}
      * @param expectedNonce the {@code nonce} the client generated for this flow; must not be
@@ -166,64 +166,17 @@ public class IdTokenValidationBridge {
      * @throws de.cuioss.sheriff.token.validation.exception.TokenValidationException if the token
      *         fails pipeline validation
      * @throws ClientProtocolException if the {@code nonce} does not match, or the ID token asserts an
-     *         {@code at_hash} that does not bind the supplied access token
+     *         {@code at_hash} that does not bind the supplied access token or that cannot be checked
+     *         for the algorithm the ID token is signed with
      */
     public IdTokenContent validateIdToken(String idToken, String expectedNonce, String accessToken) {
         Objects.requireNonNull(accessToken, "accessToken must not be null");
         IdTokenContent content = validateIdToken(idToken, expectedNonce);
-        verifyAccessTokenHash(idToken, content, accessToken);
+        Optional<String> refusal = AccessTokenHash.refusal(content, accessToken);
+        if (refusal.isPresent()) {
+            throw new ClientProtocolException(refusal.get());
+        }
         return content;
-    }
-
-    private static void verifyAccessTokenHash(String idToken, IdTokenContent content, String accessToken) {
-        ClaimValue atHashClaim = content.getClaims().get(AT_HASH_CLAIM);
-        if (atHashClaim == null) {
-            // at_hash is OPTIONAL in the authorization_code flow (OIDC Core §3.1.3.6); when the OP does
-            // not assert it there is nothing to bind, so the binding check is skipped, not failed.
-            return;
-        }
-        String expected = atHashClaim.getOriginalString();
-        String computed = computeAccessTokenHash(idToken, accessToken);
-        if (expected == null || !MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
-                computed.getBytes(StandardCharsets.UTF_8))) {
-            LOGGER.warn(ClientLogMessages.WARN.ID_TOKEN_AT_HASH_MISMATCH);
-            throw new ClientProtocolException("ID token 'at_hash' does not bind the access token");
-        }
-    }
-
-    private static String computeAccessTokenHash(String idToken, String accessToken) {
-        MessageDigest digest = accessTokenHashDigest(idToken);
-        byte[] hash = digest.digest(accessToken.getBytes(StandardCharsets.US_ASCII));
-        byte[] leftHalf = Arrays.copyOf(hash, hash.length / 2);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(leftHalf);
-    }
-
-    private static MessageDigest accessTokenHashDigest(String idToken) {
-        String alg = jwsAlgorithm(idToken);
-        String shaAlgorithm;
-        if (alg.endsWith("384")) {
-            shaAlgorithm = "SHA-384";
-        } else if (alg.endsWith("512")) {
-            shaAlgorithm = "SHA-512";
-        } else {
-            shaAlgorithm = "SHA-256";
-        }
-        try {
-            return MessageDigest.getInstance(shaAlgorithm);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("unsupported at_hash digest " + shaAlgorithm, e);
-        }
-    }
-
-    private static String jwsAlgorithm(String idToken) {
-        int dot = idToken.indexOf('.');
-        if (dot <= 0) {
-            return "";
-        }
-        String header = new String(Base64.getUrlDecoder().decode(idToken.substring(0, dot)),
-                StandardCharsets.UTF_8);
-        Matcher matcher = JWS_ALG_PATTERN.matcher(header);
-        return matcher.find() ? matcher.group(1) : "";
     }
 
     /**
@@ -236,6 +189,11 @@ public class IdTokenValidationBridge {
      * SHOULD NOT carry a {@code nonce}, and no fresh flow {@code nonce} exists to compare against. The
      * caller instead enforces the §12.2 {@code iss}/{@code sub} consistency against the refreshed
      * access token.
+     * <p>
+     * {@code at_hash} is not checked here either, because this method does not see the access token:
+     * {@link de.cuioss.sheriff.token.client.flow.RefreshResultVerifier} checks it on the content this
+     * method returns, when the claim is present, against the refreshed access token. A caller that
+     * validates a refreshed ID token without that verifier owes the check itself.
      *
      * @param idToken the raw refreshed ID token string; must not be {@code null}
      * @return the validated ID token content

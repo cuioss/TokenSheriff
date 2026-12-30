@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
+import org.jspecify.annotations.Nullable;
 
 import java.io.Serial;
 import java.util.LinkedHashSet;
@@ -66,13 +67,54 @@ public final class IdTokenContent extends BaseTokenContent {
     private static final long serialVersionUID = 1L;
 
     /**
-     * Constructs a new IdTokenContent with the given claims and raw token.
+     * The fully specified name of the algorithm the signature was verified with, {@code null} when the
+     * content was built without a verification.
+     */
+    private final @Nullable String signatureAlgorithm;
+
+    /**
+     * Constructs a new IdTokenContent with the given claims and raw token, naming no signature algorithm:
+     * {@link #getSignatureAlgorithm()} is empty.
      *
      * @param claims   the token claims
      * @param rawToken the raw token string
      */
     public IdTokenContent(Map<String, ClaimValue> claims, String rawToken) {
+        this(claims, rawToken, null);
+    }
+
+    /**
+     * Constructs a new IdTokenContent with the given claims, raw token and verified signature algorithm.
+     *
+     * @param claims             the token claims
+     * @param rawToken           the raw token string
+     * @param signatureAlgorithm the fully specified name of the algorithm the signature was verified with,
+     *                           see {@link #getSignatureAlgorithm()}; {@code null} when the signature was
+     *                           not verified
+     */
+    public IdTokenContent(Map<String, ClaimValue> claims, String rawToken, @Nullable String signatureAlgorithm) {
         super(claims, rawToken, TokenType.ID_TOKEN);
+        this.signatureAlgorithm = signatureAlgorithm;
+    }
+
+    /**
+     * Returns the algorithm the signature of this ID token was verified with.
+     * <p>
+     * The name is fully specified: it is the {@code alg} of the header of the signed token — for an
+     * encrypted ID token the header of the inner, signed token, not the key-encryption algorithm of the
+     * outer one — for example {@code RS256} or {@code ES384}. {@code EdDSA} names two algorithms
+     * (RFC 8037), so it is reported as the curve of the key that verified the signature, {@code Ed25519}
+     * or {@code Ed448}, the names RFC 9864 registers. A caller needs the distinction to choose the hash
+     * of {@code at_hash} and {@code c_hash} (OpenID Connect Core 1.0, section 3.1.3.6).
+     * <p>
+     * The value is no token text: it is set by the validation pipeline after the signature check passed.
+     *
+     * @return the verified algorithm; empty for a content that was not built by
+     *         {@code TokenValidator#createIdToken}, for example one a test constructs
+     * @see <a href="https://www.rfc-editor.org/rfc/rfc9864">RFC 9864 - Fully-Specified Algorithms for JOSE and COSE</a>
+     */
+    public Optional<String> getSignatureAlgorithm() {
+        return Optional.ofNullable(signatureAlgorithm);
     }
 
     /**

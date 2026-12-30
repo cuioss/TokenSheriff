@@ -143,7 +143,7 @@ public class IdTokenValidationPipeline {
 
         // 6. Build token
         TokenBuilder tokenBuilder = ValidatorLookup.getOrThrow(tokenBuilders, issuerConfig.getIssuerIdentifier(), "token builder");
-        IdTokenContent token = tokenBuilder.createIdToken(decodedJwt)
+        IdTokenContent token = tokenBuilder.createIdToken(decodedJwt, verified.signatureAlgorithm())
                 .orElseThrow(() -> {
                     LOGGER.debug("ID token building failed");
                     return new TokenValidationException(
@@ -206,7 +206,7 @@ public class IdTokenValidationPipeline {
      *
      * @param tokenString the token string
      * @param headerCheck the header check to apply with the issuer's header validator
-     * @return the decoded token and the resolved issuer configuration
+     * @return the decoded token, the resolved issuer configuration and the verified signature algorithm
      * @throws TokenValidationException if any of the steps fails
      */
     private VerifiedJwt parseAndVerify(String tokenString, BiConsumer<TokenHeaderValidator, DecodedJwt> headerCheck) {
@@ -232,18 +232,20 @@ public class IdTokenValidationPipeline {
                 decodedJwt);
 
         // 5. Validate signature
-        ValidatorLookup.getOrThrow(signatureValidators, issuerConfig.getIssuerIdentifier(), "signature validator")
+        String signatureAlgorithm = ValidatorLookup
+                .getOrThrow(signatureValidators, issuerConfig.getIssuerIdentifier(), "signature validator")
                 .validateSignature(decodedJwt);
 
-        return new VerifiedJwt(decodedJwt, issuerConfig);
+        return new VerifiedJwt(decodedJwt, issuerConfig, signatureAlgorithm);
     }
 
     /**
      * A decoded token whose header and signature passed, with the issuer configuration it resolved to.
      *
-     * @param decodedJwt   the decoded token
-     * @param issuerConfig the resolved issuer configuration
+     * @param decodedJwt         the decoded token
+     * @param issuerConfig       the resolved issuer configuration
+     * @param signatureAlgorithm the fully specified name of the algorithm the signature was verified with
      */
-    private record VerifiedJwt(DecodedJwt decodedJwt, IssuerConfig issuerConfig) {
+    private record VerifiedJwt(DecodedJwt decodedJwt, IssuerConfig issuerConfig, String signatureAlgorithm) {
     }
 }

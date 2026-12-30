@@ -59,10 +59,21 @@ import java.util.UUID;
  * restricted to RSASSA-PSS fits the {@code PS} algorithms only), and for {@code ES256}, {@code ES384} and
  * {@code ES512} an EC key on P-256, P-384 and P-521 (section 3.4). A key whose material stays in its provider, as
  * one of a hardware module may, tells no size or curve and is judged by its algorithm name alone.
+ * <p>
+ * The audience of the assertion is the issuer identifier of the authorization server (RFC 8414) and no other
+ * value. RFC 10070, section 4, which updates RFC 7523, makes the issuer identifier the sole audience of a client
+ * authentication assertion and forbids the URL of the token endpoint as audience; an authorization server that
+ * follows it refuses every other value. The same assertion and audience serve the token, the pushed authorization
+ * request and the revocation endpoint. The class writes the {@code audience} it is given into the assertion and
+ * does not compare it with anything, so the caller passes the issuer identifier, as {@code ClientConfiguration}
+ * holds it. The header {@code typ} of the assertion is {@code JWT}; RFC 10070 recommends
+ * {@code client-authentication+jwt} and asks an authorization server not to refuse an assertion without it.
  *
  * @since 1.0
  * @author Oliver Wolff
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc7523">RFC 7523 - JWT Client Authentication</a>
+ * @see <a href="https://www.rfc-editor.org/rfc/rfc10070">RFC 10070 - Updates to OAuth 2.0 JSON Web Token (JWT)
+ *      Client Authentication and Assertion-Based Authorization Grants</a>
  */
 public class PrivateKeyJwtAuth implements ClientAuthentication {
 
@@ -106,8 +117,8 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
     /**
      * @param clientId   the OAuth 2.0 client id (used as the assertion {@code iss} and {@code sub});
      *                   must not be {@code null}
-     * @param audience   the assertion {@code aud} — the token endpoint (or issuer) URL; must not be
-     *                   {@code null}
+     * @param audience   the assertion {@code aud}: the issuer identifier of the authorization server
+     *                   (RFC 10070, section 4), never the URL of an endpoint; must not be {@code null}
      * @param privateKey the client's signing private key; must not be {@code null}
      * @param keyId      the {@code kid} identifying the public key at the AS; must not be {@code null}
      * @param algorithm  the JWT signing algorithm — one of {@code RS256}/{@code RS384}/{@code RS512},
@@ -143,7 +154,7 @@ public class PrivateKeyJwtAuth implements ClientAuthentication {
         long now = Instant.now().getEpochSecond();
         String header = "{\"alg\":\"" + algorithm.getJwaName() + "\",\"typ\":\"JWT\",\"kid\":\""
                 + JsonStringEscaper.escape(keyId) + "\"}";
-        // audience is sourced from the AS's own discovery metadata (token endpoint URL); escape
+        // audience is the issuer identifier the caller configured (RFC 10070, section 4); escape
         // every JSON control character per RFC 8259, not only quote/backslash.
         String payload = "{\"iss\":\"" + JsonStringEscaper.escape(clientId) + "\",\"sub\":\""
                 + JsonStringEscaper.escape(clientId) + "\",\"aud\":\"" + JsonStringEscaper.escape(audience)

@@ -77,6 +77,14 @@ A bounded store of security state never drops a live entry to make room for an e
   live session can lose its family. It then loses the client-side detection of a reused refresh token; the detection at
   the authorization server remains. The session itself is not affected. This is an accepted risk, stated at the class,
   with a bound far above the expected number of sessions. It is an exception, not a pattern to follow.
+* *The token store of the client engine.* `InMemoryTokenStore` has no bound and no expiry of its own. An entry is
+  written when a login completes and leaves the store only when the caller removes it. It never drops an entry, so
+  it cannot break the rule, but it does not bound itself either: the bound is the caller's. The caller must remove
+  the entry of every session that ends, through `TokenLifecycleManager.revokeAndClear`, whether the session ends
+  by logout, by a timeout or by a bound on the number of sessions. With `token-sheriff-session` the bounded
+  `InMemorySessionStore` of the table above decides how many sessions live, and every way a session ends clears
+  its tokens. An application that uses the client engine without that module and only stores tokens keeps the
+  access and refresh tokens of every login until the process ends.
 
 == Consequences
 
@@ -108,6 +116,7 @@ A bounded store of security state never drops a live entry to make room for an e
 * xref:../client/threat-model.adoc[Client Threat Model] -- T-PENDING-EXHAUSTION
 * xref:../session/architecture.adoc[Session Architecture] -- the bounds of the session store
 * `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/pending/InMemoryPendingAuthorizationStore.java`
+* `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/InMemoryTokenStore.java`
 * `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/internal/InMemorySessionStore.java`
 * `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/internal/StepUpTransactionStore.java`
 * `token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/logout/LogoutTokenReplayGuard.java`

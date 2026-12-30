@@ -45,8 +45,9 @@ import java.util.Optional;
  * configuration.
  * <p>
  * Only the fields needed to bootstrap discovery and client authentication are modelled here;
- * flow-specific parameters (PKCE, {@code state}/{@code nonce}, DPoP keys) are created per flow
- * and are not part of the shared configuration.
+ * the parameters of one login (PKCE, {@code state}, {@code nonce}) are created per login, and the DPoP
+ * proof key belongs to the {@code SenderConstraint} a flow is built with, which signs the proofs of all
+ * its logins; neither is part of the shared configuration.
  *
  * @since 1.0
  * @author Oliver Wolff

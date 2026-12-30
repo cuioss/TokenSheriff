@@ -17,13 +17,14 @@ package de.cuioss.sheriff.token.client.flow;
 
 import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.http.client.handler.HttpStatusFamily;
+import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.dpop.ConstraintBinding;
 import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.internal.AccessTokenConfirmation;
 import de.cuioss.sheriff.token.client.internal.BackChannelHttp;
+import de.cuioss.sheriff.token.client.internal.DpopNonceStore;
 import de.cuioss.sheriff.token.client.internal.FormEncoder;
-import de.cuioss.sheriff.token.client.internal.HeaderValues;
 import de.cuioss.sheriff.token.client.internal.JsonResponseMediaType;
 import de.cuioss.sheriff.token.client.internal.LogSanitizer;
 import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
@@ -38,12 +39,13 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -52,8 +54,15 @@ import java.util.function.Function;
  * The client composes the commons-blessed cui-http {@link HttpHandler} (design fork 1) to perform
  * the authenticated, form-encoded {@code POST} to the token endpoint over TLS, then normalizes the
  * JSON response into a {@link TokenResponse}. The request goes through {@code BackChannelHttp}, which
- * applies the egress policy, the timeouts and the size bound of the answer. Client authentication is decorated onto the request
- * by the caller (headers and/or form parameters); this class is auth-agnostic transport only.
+ * applies the egress policy, the timeouts and the size bound of the answer. The client authentication a
+ * caller hands in is applied to every request that is sent, so a request that is sent again after a
+ * DPoP nonce challenge authenticates again; a caller may also hand in a form and headers that already
+ * carry the credential and no client authentication.
+ * <p>
+ * The client keeps the last {@code DPoP-Nonce} each token endpoint supplied, from success and error
+ * answers alike, and sends it in the first proof of the next DPoP request to that endpoint (RFC 9449
+ * section 8.2). The nonces are kept in this instance, for at most
+ * {@value DpopNonceStore#MAX_ENDPOINTS} endpoints.
  * <p>
  * <strong>A transport failure is never classified as a rejected credential, by construction rather
  * than by a guard.</strong> A connection failure, a DNS failure, an SSRF-blocked target or an interrupt
@@ -98,6 +107,7 @@ public class TokenEndpointClient {
     private final BackChannelHttp backChannel;
     private final OAuthErrorReader errorReader;
     private final Function<HttpHandler, HttpClient> clientSource;
+    private final DpopNonceStore dpopNonces = new DpopNonceStore();
 
     /**
      * @param configuration the client configuration carrying the TLS policy; must not be {@code null}
@@ -141,7 +151,7 @@ public class TokenEndpointClient {
      *         it refused the requested scope, the {@link InvalidTargetException} subtype when it refused a
      *         requested resource indicator, and the {@link RedeemedResponseException} subtype when the
      *         response was successful but its body could not be parsed — see
-     *         {@link #requestToken(String, Map, Map, SenderConstraint)}
+     *         {@link #requestToken(String, Map, Map, ClientAuthentication, SenderConstraint)}
      * @throws IllegalArgumentException if the HTTP client refuses the request before sending it — a
      *         request header the JDK client does not permit, for example; nothing is sent, and the
      *         exception is the caller's programming fault, not a transport failure
@@ -149,17 +159,19 @@ public class TokenEndpointClient {
     public TokenResponse requestToken(String tokenEndpoint,
             Map<String, String> formParameters,
             Map<String, String> requestHeaders) {
-        return requestToken(tokenEndpoint, formParameters, requestHeaders, null);
+        return requestToken(tokenEndpoint, formParameters, requestHeaders, null, null);
     }
 
     /**
-     * Performs a form-encoded {@code POST} to the token endpoint, attaching a DPoP proof when a
-     * sender-constraint is supplied, and normalizes the response.
+     * Performs a form-encoded {@code POST} to the token endpoint, authenticating the client and
+     * attaching a DPoP proof when a sender-constraint is supplied, and normalizes the response.
      * <p>
      * When {@code senderConstraint} is a DPoP constraint, a proof is generated and added as the
      * {@code DPoP} header. The proof's {@code htu} names the target URI of the request (RFC 9449 §4.2):
      * the URL actually contacted, which is {@code tokenEndpoint} itself or, when
-     * {@link ClientConfiguration#backChannelOrigin} applied, its back-channel rewrite. If the
+     * {@link ClientConfiguration#backChannelOrigin} applied, its back-channel rewrite. The first proof
+     * carries the last {@code DPoP-Nonce} that target supplied to this instance, if any (RFC 9449
+     * section 8.2); the nonce of every answer to a DPoP request, success or error, replaces it. If the
      * authorization server rejects the first attempt with a {@code use_dpop_nonce} challenge — a
      * {@code 4xx} status whose error code is {@code use_dpop_nonce}, with the nonce in the
      * {@code DPoP-Nonce} response header (RFC 9449 §8) — the nonce is echoed into a fresh proof and the
@@ -167,11 +179,19 @@ public class TokenEndpointClient {
      * {@code 5xx}, and not an {@code invalid_grant}, {@code invalid_client}, {@code invalid_scope} or
      * {@code invalid_target} answer. After such an answer the server may have redeemed the grant already.
      * mTLS constraints add no header (the binding is transport-level) and never trigger a nonce retry.
+     * <p>
+     * {@code clientAuthentication} is applied to a copy of {@code formParameters} and
+     * {@code requestHeaders} for each request that is sent, so the request that answers a nonce
+     * challenge carries a credential of its own: with {@code private_key_jwt} a new assertion with a new
+     * {@code jti}, which a server that records each {@code jti} accepts. Neither map of the caller is
+     * changed. A credential the caller wrote into the maps itself is sent again unchanged.
      *
      * @param tokenEndpoint    the absolute token endpoint URL (from discovery); must be TLS unless
      *                         {@link ClientConfiguration#allowInsecureHttp} is set
      * @param formParameters   the form-encoded request body parameters (e.g. {@code grant_type})
      * @param requestHeaders   additional request headers (e.g. an {@code Authorization} header)
+     * @param clientAuthentication the client authentication to apply to every request sent, or
+     *                         {@code null} when the form and headers need none or carry it already
      * @param senderConstraint the DPoP/mTLS sender-constraint to apply, or {@code null} for a plain
      *                         bearer-token request
      * @return the normalized token response
@@ -211,7 +231,9 @@ public class TokenEndpointClient {
      *         issued token is not bound to the proof key: the {@code token_type} is not {@code DPoP}
      *         (a {@code Bearer} downgrade), or the access token is a JWT whose {@code cnf.jkt} is absent
      *         or differs from the proof-key thumbprint, or whose {@code cnf} claim is not an object
-     *         carrying a string {@code jkt}. A body the JSON library cannot read — including one
+     *         carrying a string {@code jkt}. A {@link RedeemedResponseException} raised for a body that
+     *         was read carries the refresh token of that body, where it names one, for
+     *         {@link RefreshFlow#classify(Throwable)}; no text of the exception shows it. A body the JSON library cannot read — including one
      *         truncated inside a string escape — never escapes as an unchecked exception: after a
      *         success status it is a {@link RedeemedResponseException}, and as a non-success error
      *         body it is an unknown error code, so the failure is a plain {@link TransportException}
@@ -229,8 +251,10 @@ public class TokenEndpointClient {
     public TokenResponse requestToken(String tokenEndpoint,
             Map<String, String> formParameters,
             Map<String, String> requestHeaders,
+            @Nullable ClientAuthentication clientAuthentication,
             @Nullable SenderConstraint senderConstraint) {
-        return requestToken(tokenEndpoint, formParameters, List.of(), requestHeaders, senderConstraint);
+        return requestToken(tokenEndpoint, formParameters, List.of(), requestHeaders, clientAuthentication,
+                senderConstraint);
     }
 
     /**
@@ -238,13 +262,14 @@ public class TokenEndpointClient {
      * attaching a DPoP proof when a sender-constraint is supplied, and normalizes the response.
      * <p>
      * The body carries the form parameters exactly as
-     * {@link #requestToken(String, Map, Map, SenderConstraint)} sends them, followed by one
-     * {@code resource} parameter per entry, in list order. The body is encoded once and reused unchanged
-     * for a DPoP {@code use_dpop_nonce} retry. Response handling, the nonce retry and every exception are
-     * exactly those of the four-argument form, which delegates here with an empty list.
+     * {@link #requestToken(String, Map, Map, ClientAuthentication, SenderConstraint)} sends them, followed
+     * by one {@code resource} parameter per entry, in list order. The body is built for each request that
+     * is sent: a DPoP {@code use_dpop_nonce} retry applies {@code clientAuthentication} again and encodes
+     * the form again. Response handling, the nonce retry and every exception are exactly those of the
+     * form without a resource list, which delegates here with an empty list.
      * <p>
      * The flows of this engine call this overload only when a resource list is present, so an override
-     * of the four-argument method is not reached by a resource-bearing request.
+     * of the form without a resource list is not reached by a resource-bearing request.
      *
      * @param tokenEndpoint    the absolute token endpoint URL (from discovery); must be TLS unless
      *                         {@link ClientConfiguration#allowInsecureHttp} is set
@@ -252,17 +277,22 @@ public class TokenEndpointClient {
      * @param resources        the already validated resource indicators, in request order; must not be
      *                         {@code null}, may be empty
      * @param requestHeaders   additional request headers (e.g. an {@code Authorization} header)
+     * @param clientAuthentication the client authentication to apply to every request sent, or
+     *                         {@code null} when the form and headers need none or carry it already
      * @param senderConstraint the DPoP/mTLS sender-constraint to apply, or {@code null} for a plain
      *                         bearer-token request
      * @return the normalized token response
-     * @throws TransportException       as {@link #requestToken(String, Map, Map, SenderConstraint)}
-     * @throws IllegalArgumentException as {@link #requestToken(String, Map, Map, SenderConstraint)}
+     * @throws TransportException       as
+     *         {@link #requestToken(String, Map, Map, ClientAuthentication, SenderConstraint)}
+     * @throws IllegalArgumentException as
+     *         {@link #requestToken(String, Map, Map, ClientAuthentication, SenderConstraint)}
      * @since 1.0
      */
     public TokenResponse requestToken(String tokenEndpoint,
             Map<String, String> formParameters,
             List<String> resources,
             Map<String, String> requestHeaders,
+            @Nullable ClientAuthentication clientAuthentication,
             @Nullable SenderConstraint senderConstraint) {
         Objects.requireNonNull(tokenEndpoint, "tokenEndpoint must not be null");
         Objects.requireNonNull(formParameters, "formParameters must not be null");
@@ -270,12 +300,10 @@ public class TokenEndpointClient {
         Objects.requireNonNull(requestHeaders, "requestHeaders must not be null");
 
         HttpHandler handler = backChannel.validatedHandler(tokenEndpoint, FAILURE_CONTEXT, "token endpoint");
-        HttpClient client = clientSource.apply(handler);
-        String body = FormEncoder.encode(formParameters, PARAM_RESOURCE, resources);
-        String targetUri = handler.getUri().toString();
+        var exchange = new TokenExchange(handler, clientSource.apply(handler), formParameters, resources,
+                requestHeaders, clientAuthentication, senderConstraint);
 
-        HttpResponse<String> response = send(handler, client, body,
-                proofHeaders(targetUri, requestHeaders, senderConstraint, null));
+        HttpResponse<String> response = send(exchange, dpopNonces.lastNonce(exchange.targetUri()).orElse(null));
         if (!HttpStatusFamily.isSuccess(response.statusCode())) {
             // An invalid_scope or invalid_target answer is terminal and is raised here, before the nonce
             // retry is looked at. The retry itself is for a 4xx use_dpop_nonce answer only.
@@ -287,8 +315,7 @@ public class TokenEndpointClient {
             }
             Optional<String> nonce = dpopNonceChallenge(response, senderConstraint);
             if (nonce.isPresent()) {
-                response = send(handler, client, body,
-                        proofHeaders(targetUri, requestHeaders, senderConstraint, nonce.get()));
+                response = send(exchange, nonce.get());
             }
         }
         if (!HttpStatusFamily.isSuccess(response.statusCode())) {
@@ -300,8 +327,36 @@ public class TokenEndpointClient {
                     "Token endpoint response Content-Type is not application/json");
         }
         TokenResponse tokenResponse = parse(response.body());
-        verifySenderConstraint(tokenResponse, senderConstraint);
+        try {
+            verifySenderConstraint(tokenResponse, senderConstraint);
+        } catch (RedeemedResponseException e) {
+            throw e.carrying(tokenResponse.refreshToken);
+        }
         return tokenResponse;
+    }
+
+    /**
+     * What one call of {@code requestToken} sends, kept for the request that answers a nonce challenge.
+     *
+     * @param handler              the validated handler of the token endpoint
+     * @param client               the HTTP client the requests are sent through
+     * @param formParameters       the caller's form parameters, never changed
+     * @param resources            the resource indicators, in request order
+     * @param requestHeaders       the caller's request headers, never changed
+     * @param clientAuthentication the client authentication applied to every request, or {@code null}
+     * @param senderConstraint     the sender-constraint applied to every request, or {@code null}
+     */
+    private record TokenExchange(HttpHandler handler, HttpClient client, Map<String, String> formParameters,
+    List<String> resources, Map<String, String> requestHeaders,
+    @Nullable ClientAuthentication clientAuthentication, @Nullable SenderConstraint senderConstraint) {
+
+        String targetUri() {
+            return handler.getUri().toString();
+        }
+
+        boolean usesDpop() {
+            return senderConstraint != null && senderConstraint.method() == ConstraintBinding.Method.DPOP;
+        }
     }
 
     /**
@@ -543,26 +598,66 @@ public class TokenEndpointClient {
     }
 
     /**
-     * Composes the request headers for one attempt: the caller-supplied headers plus, when a DPoP
-     * constraint is present, a fresh single-use {@code DPoP} proof whose {@code htu} is
-     * {@code targetUri}, the URL actually contacted (optionally echoing a challenged {@code nonce}). A
-     * fresh map is returned per attempt so the caller's header map is never mutated and each retry
-     * carries its own single-use proof.
+     * Builds and sends one request of {@code exchange}. The form and the headers are copies of the
+     * caller's, so neither is changed and each request is built from the same input. The client
+     * authentication is applied first, then the form is encoded, then a DPoP constraint adds a fresh
+     * single-use proof whose {@code htu} is the URL actually contacted and which echoes {@code nonce}
+     * when one is given. The {@code DPoP-Nonce} of the answer to a DPoP request is kept for the next
+     * request to that URL. A non-success answer to a request that carried a nonce, which names no new
+     * one, makes the client forget that nonce, so the next request starts without one. Both happen when
+     * the status and the headers of the answer arrive, also for an answer whose body cannot be read.
+     *
+     * @param exchange the request to send
+     * @param nonce    the DPoP nonce the proof echoes, or {@code null} when the server supplied none yet
+     * @return the response
      */
-    private static Map<String, String> proofHeaders(String targetUri, Map<String, String> requestHeaders,
-            @Nullable SenderConstraint senderConstraint, @Nullable String nonce) {
-        Map<String, String> headers = new HashMap<>(requestHeaders);
-        if (senderConstraint != null) {
-            senderConstraint.apply(HTTP_POST, targetUri, nonce, headers);
+    private HttpResponse<String> send(TokenExchange exchange, @Nullable String nonce) {
+        Map<String, String> form = new LinkedHashMap<>(exchange.formParameters());
+        Map<String, String> headers = new LinkedHashMap<>(exchange.requestHeaders());
+        ClientAuthentication clientAuthentication = exchange.clientAuthentication();
+        if (clientAuthentication != null) {
+            clientAuthentication.decorate(form, headers);
         }
-        return headers;
+        String body = FormEncoder.encode(form, PARAM_RESOURCE, exchange.resources());
+        SenderConstraint senderConstraint = exchange.senderConstraint();
+        if (senderConstraint != null) {
+            senderConstraint.apply(HTTP_POST, exchange.targetUri(), nonce, headers);
+        }
+        return send(exchange.handler(), exchange.client(), body, headers,
+                answer -> keepOrForgetNonce(exchange, nonce, answer));
+    }
+
+    /**
+     * Brings the kept DPoP nonce of the contacted URL up to date from the status and the headers of an
+     * answer. It runs when they arrive, before the body is read, so an answer whose body cannot be read
+     * counts as well.
+     *
+     * @param exchange the request that was sent
+     * @param nonce    the nonce its proof carried, or {@code null}
+     * @param answer   the status and the headers of the answer
+     */
+    private void keepOrForgetNonce(TokenExchange exchange, @Nullable String nonce,
+            HttpResponse.ResponseInfo answer) {
+        if (!exchange.usesDpop()) {
+            return;
+        }
+        Optional<String> supplied = answer.headers().firstValue(DPOP_NONCE_HEADER)
+                .filter(DpopNonceStore::isEchoable);
+        if (supplied.isPresent()) {
+            dpopNonces.remember(exchange.targetUri(), supplied.get());
+        } else if (nonce != null && !HttpStatusFamily.isSuccess(answer.statusCode())) {
+            // Refused with this nonce and no new one named: sending it again would fail every request.
+            dpopNonces.forget(exchange.targetUri(), nonce);
+        }
     }
 
     /**
      * @return the {@code DPoP-Nonce} value when the failed response is a recoverable
      *         {@code use_dpop_nonce} challenge against a DPoP constraint, otherwise empty. A nonce
-     *         carrying {@code CR}, {@code LF} or {@code NUL} is no challenge: it is never echoed, no
-     *         retry is made, and the refusal stays the original non-success status
+     *         that {@link DpopNonceStore#isEchoable(String)} refuses — blank, longer than
+     *         {@value DpopNonceStore#MAX_NONCE_LENGTH} characters, or carrying {@code CR}, {@code LF} or
+     *         {@code NUL} — is no challenge: it is never echoed, no retry is made, and the refusal stays
+     *         the original non-success status
      */
     private Optional<String> dpopNonceChallenge(HttpResponse<String> response,
             @Nullable SenderConstraint senderConstraint) {
@@ -576,9 +671,7 @@ public class TokenEndpointClient {
                 || !ERROR_USE_DPOP_NONCE.equals(errorReader.errorCode(response))) {
             return Optional.empty();
         }
-        return response.headers().firstValue(DPOP_NONCE_HEADER)
-                .filter(nonce -> !nonce.isBlank())
-                .filter(nonce -> !HeaderValues.containsLineBreakOrNul(nonce));
+        return response.headers().firstValue(DPOP_NONCE_HEADER).filter(DpopNonceStore::isEchoable);
     }
 
     /**
@@ -601,15 +694,22 @@ public class TokenEndpointClient {
      * that stalls after the response headers; on JDK 27 it was observed to, so such a call ends with the
      * request-timeout failure or with the JDK's own {@code IOException} for the body it cut short. Either
      * outcome follows a recorded status and is classified like any other {@link IOException} of the body
-     * read. An
+     * read. An interrupt of the calling thread is classified the same way: a
+     * {@link RedeemedResponseException} when it arrives after the body handler recorded a success status,
+     * otherwise a pre-redemption {@link TransportException}; the interrupt status of the thread is set
+     * again in both cases. The message of an {@link IOException} of the exchange can quote the peer, so it
+     * reaches the log and the raised exception through {@link BackChannelHttp#sanitised(IOException)}
+     * only: the replacement that method returns is logged and chained, never the {@link IOException}
+     * itself. An
      * {@link IllegalArgumentException} for a request the client refuses before sending is a request-side
      * fault: it is not caught here and reaches the caller of {@code requestToken} as thrown.
      * </p>
      *
+     * @param onAnswer called with the status and the headers of the answer before its body is read
      * @throws IllegalArgumentException if the HTTP client refuses the request before sending it
      */
     private HttpResponse<String> send(HttpHandler handler, HttpClient client, String body,
-            Map<String, String> requestHeaders) {
+            Map<String, String> requestHeaders, Consumer<HttpResponse.ResponseInfo> onAnswer) {
         HttpRequest.Builder requestBuilder = handler.requestBuilder()
                 .setHeader(CONTENT_TYPE, FORM_URLENCODED)
                 .POST(HttpRequest.BodyPublishers.ofString(body));
@@ -619,20 +719,29 @@ public class TokenEndpointClient {
         try {
             return BackChannelHttp.exchange(client, requestBuilder.build(), responseInfo -> {
                 observedStatus.set(responseInfo.statusCode());
+                onAnswer.accept(responseInfo);
                 return boundedBody.apply(responseInfo);
             }, () -> malformedResponse(observedStatus.get()));
         } catch (IOException e) {
-            LOGGER.debug(e, "Token endpoint request failed: %s", e.getMessage());
+            // The message of a failed exchange can quote the peer, a broken status line for example: the
+            // sanitised replacement is logged and chained, never the exception itself (CWE-117, ADR-0022).
+            IOException failure = BackChannelHttp.sanitised(e);
+            LOGGER.debug(failure, "Token endpoint request failed: %s", failure.getMessage());
             if (HttpStatusFamily.isSuccess(observedStatus.get())) {
                 // The status line was a success before the body read failed (for example a body past
                 // the payload bound): the server has already redeemed the grant, so this is a
                 // post-redemption failure, never a pre-redemption one.
                 throw new RedeemedResponseException("Token endpoint response body could not be read after HTTP "
-                        + observedStatus.get() + ": " + e.getMessage(), e);
+                        + observedStatus.get() + ": " + failure.getMessage(), failure);
             }
-            throw new TransportException("Token endpoint request failed: " + e.getMessage(), e);
+            throw new TransportException("Token endpoint request failed: " + failure.getMessage(), failure);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            if (HttpStatusFamily.isSuccess(observedStatus.get())) {
+                // As for a failed body read: the success status was seen, so the grant is redeemed.
+                throw new RedeemedResponseException("Token endpoint response body could not be read after HTTP "
+                        + observedStatus.get() + ": the request was interrupted", e);
+            }
             throw new TransportException("Token endpoint request interrupted", e);
         }
     }
@@ -686,15 +795,19 @@ public class TokenEndpointClient {
                         + LogSanitizer.sanitize(duplicateMember.get()) + "'");
             }
             TokenResponse tokenResponse = errorReader.deserialize(TokenResponse.class, bytes);
-            if (tokenResponse == null || tokenResponse.accessToken == null) {
+            if (tokenResponse == null) {
                 throw new RedeemedResponseException("Token endpoint response is missing the access_token");
+            }
+            if (tokenResponse.accessToken == null) {
+                throw new RedeemedResponseException("Token endpoint response is missing the access_token")
+                        .carrying(tokenResponse.refreshToken);
             }
             if (!tokenResponse.hasRecognizedTokenType()) {
                 // RFC 6749 §5.1 makes token_type REQUIRED; a missing or unrecognized type must not be
                 // silently consumed as Bearer. tokenType is AS-controlled, so sanitize it (CWE-117)
                 // before it reaches the exception message on a plain-text appender path.
                 throw new RedeemedResponseException("Token endpoint response has an unsupported token_type: "
-                        + LogSanitizer.sanitize(tokenResponse.tokenType));
+                        + LogSanitizer.sanitize(tokenResponse.tokenType)).carrying(tokenResponse.refreshToken);
             }
             return tokenResponse;
         } catch (IOException _) {

@@ -45,7 +45,7 @@ package de.cuioss.sheriff.token.client.flow;
  * situations — {@link RefreshFailureClassification.Kind#PRE_REDEMPTION},
  * {@link RefreshFailureClassification.Kind#CREDENTIAL_REJECTED} and
  * {@link RefreshFailureClassification.Kind#REDEEMED}, the last of which folds in the
- * unparseable-success case ({@link RedeemedResponseException}) — are decided in one place.
+ * success response the token endpoint client did not accept ({@link RedeemedResponseException}) — are decided in one place.
  *
  * @since 1.0
  * @author Oliver Wolff

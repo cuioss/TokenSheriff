@@ -91,7 +91,7 @@ class PrivateKeyJwtAuthKeyFitTest {
     }
 
     private static PrivateKeyJwtAuth auth(PrivateKey key, String algorithm) {
-        return new PrivateKeyJwtAuth("client", "https://as.example.com/token", key, "kid", algorithm);
+        return new PrivateKeyJwtAuth("client", "https://as.example.com", key, "kid", algorithm);
     }
 
     @ParameterizedTest(name = "{0} with {1}")

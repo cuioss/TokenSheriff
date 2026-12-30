@@ -161,6 +161,10 @@ class PemKeyPairLoaderContentTest {
             String ecPrivate = pem(PRIVATE_KEY, ecP256.getPrivate().getEncoded(), LF);
             String ecPublic = pem(PUBLIC_KEY, ecP256.getPublic().getEncoded(), LF);
             String notAKey = pem(PUBLIC_KEY, new byte[]{0x30, 0x03, 0x02, 0x01, 0x00}, LF);
+            String publicBody = Base64.getEncoder().encodeToString(ecP256.getPublic().getEncoded());
+            // The body of the right key, cut in two by a blank line: only the blank line is wrong
+            String blankLineInBody = "-----BEGIN PUBLIC KEY-----" + LF + publicBody.substring(0, 64) + LF + LF
+                    + publicBody.substring(64) + LF + "-----END PUBLIC KEY-----" + LF;
             return Stream.of(
                     Arguments.of(Reason.NOT_ASCII, ecFile.replaceFirst(LF, "\t" + LF), defaults),
                     Arguments.of(Reason.TEXT_OUTSIDE_BLOCK, "comment" + LF + ecFile, defaults),
@@ -179,6 +183,9 @@ class PemKeyPairLoaderContentTest {
                     Arguments.of(Reason.INVALID_BASE64,
                             "-----BEGIN PUBLIC KEY-----" + LF + "!!!!" + LF + "-----END PUBLIC KEY-----" + LF,
                             defaults),
+                    Arguments.of(Reason.INVALID_BASE64, ecPrivate + blankLineInBody, defaults),
+                    Arguments.of(Reason.INVALID_BASE64,
+                            ecPrivate + "-----BEGIN PUBLIC KEY-----" + LF + "-----END PUBLIC KEY-----" + LF, defaults),
                     Arguments.of(Reason.MISSING_BLOCK, ecPublic, defaults),
                     Arguments.of(Reason.PUBLIC_KEY_NOT_DECODABLE, ecPrivate + notAKey, defaults),
                     Arguments.of(Reason.KEY_TYPE_NOT_ALLOWED,

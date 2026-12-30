@@ -328,7 +328,7 @@ class TokenEndpointClientDpopBindingTest {
     private TokenResponse redeem(URIBuilder uriBuilder, SenderConstraint constraint) {
         var client = new TokenEndpointClient(config());
         String endpoint = uriBuilder.addPathSegment("token").buildAsString();
-        return client.requestToken(endpoint, Map.of("grant_type", "authorization_code"), Map.of(), constraint);
+        return client.requestToken(endpoint, Map.of("grant_type", "authorization_code"), Map.of(), null, constraint);
     }
 
     private RedeemedResponseException redeemExpectingRedeemedRejection(URIBuilder uriBuilder,
@@ -339,7 +339,7 @@ class TokenEndpointClientDpopBindingTest {
         Map<String, String> requestHeaders = Map.of();
 
         RedeemedResponseException thrown = assertThrows(RedeemedResponseException.class,
-                () -> client.requestToken(endpoint, requestParams, requestHeaders, constraint),
+                () -> client.requestToken(endpoint, requestParams, requestHeaders, null, constraint),
                 "an unbound token issued under a DPoP constraint must be rejected after redemption");
         assertEquals(1, moduleDispatcher.getCallCounter(), "the rejection follows a single, successful redemption");
         return thrown;

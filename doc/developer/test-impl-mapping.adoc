@@ -242,7 +242,8 @@ fit the algorithm refused at construction, and an EC key its provider names `ECD
 `DiscoveryResolverTest.java`), `DiscoveryResolverTest`, `ProviderMetadataTest`
 
 |`dpop`
-|`DpopProofGeneratorJktGoldenTest`, `DpopProofGeneratorTest`, `JwkPublicMembersTest`,
+|`DpopProofGeneratorJktGoldenTest`, `DpopProofGeneratorKeyCheckTest` (a weak RSA proof key and a key pair
+of two halves refused at construction, `CLIENT-11`), `DpopProofGeneratorTest`, `JwkPublicMembersTest`,
 `PublishableJwkTest` (publishable JWK and the public P-256 check, `CLIENT-33`),
 `SenderConstraintTest`
 

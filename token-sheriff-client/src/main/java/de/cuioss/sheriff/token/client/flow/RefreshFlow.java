@@ -361,8 +361,8 @@ public class RefreshFlow {
      * Performs the refresh exchange for the given requested scopes, which are both the {@code scope}
      * request parameter and the reconciliation baseline, naming the given resource indicators. An empty
      * scope list sends no {@code scope} parameter and reconciles to {@link ScopeDelta#UNDECLARED}; an
-     * empty resource list sends no {@code resource} parameter and takes the four-argument
-     * {@link TokenEndpointClient#requestToken(String, Map, Map, SenderConstraint)} call.
+     * empty resource list sends no {@code resource} parameter and takes the
+     * {@link TokenEndpointClient#requestToken(String, Map, Map, ClientAuthentication, SenderConstraint)} call.
      */
     private RotationResult redeem(ProviderMetadata metadata, String refreshToken, List<String> requestedScopes,
             List<String> requestedResources) {
@@ -384,8 +384,9 @@ public class RefreshFlow {
             form.put(PARAM_SCOPE, String.join(SCOPE_DELIMITER, requestedScopes));
         }
 
-        Map<String, String> headers = new HashMap<>();
-        clientAuthentication.decorate(form, headers);
+        // The token endpoint client applies the client authentication to each request it sends, so a
+        // request sent again after a DPoP nonce challenge carries a credential of its own.
+        Map<String, String> headers = Map.of();
 
         // A failure raised here that is NOT a RedeemedResponseException happened BEFORE the server
         // processed the request (connection failure, DNS failure, SSRF-blocked target, non-2xx), so it
@@ -393,9 +394,10 @@ public class RefreshFlow {
         // non-2xx shape the server attributed to the credential itself, raised as
         // CredentialRejectedException. It is deliberately not caught: classify sorts both by type alone.
         TokenResponse tokenResponse = requestedResources.isEmpty()
-                ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, senderConstraint)
+                ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, clientAuthentication,
+                senderConstraint)
                 : tokenEndpointClient.requestToken(tokenEndpoint, form, requestedResources, headers,
-                senderConstraint);
+                clientAuthentication, senderConstraint);
 
         // Rotation is resolved BEFORE the client-side checks below, because each of them can refuse the
         // exchange after the server has already burned the presented token — and each therefore throws
@@ -446,10 +448,15 @@ public class RefreshFlow {
      * <p>
      * This is the single place the distinction is decided, and callers must use it rather than
      * enumerate exception types. It folds in the four cases that carry no redemption of their own:
-     * {@link RedeemedResponseException}, a success status whose body could not be parsed, where no
-     * {@link de.cuioss.sheriff.token.client.token.TokenResponse} is ever constructed and rotation is
-     * therefore not computable even in principle — mapped to {@link RefreshRedemption#rotationUnknown()}
-     * so the presented token is presumed burned with no successor to revoke; and
+     * {@link RedeemedResponseException}, a success status whose response was not accepted — where the
+     * body could not be read, no {@link de.cuioss.sheriff.token.client.token.TokenResponse} is ever
+     * constructed and rotation is therefore not computable even in principle, so it is mapped to
+     * {@link RefreshRedemption#rotationUnknown()} and the presented token is presumed burned with no
+     * successor to revoke; where the body was parsed and then refused (an unsupported or missing
+     * {@code token_type}, a missing access token, a token not bound to the DPoP proof key) and names a
+     * refresh token, it is mapped to {@link RefreshRedemption#rotated(String)} with that token, which
+     * the server issued and the caller revokes, also when the server returned the presented token
+     * again; and
      * {@link CredentialRejectedException}, a {@code 4xx} the authorization server attributed to the
      * presented credential itself, which redeemed nothing but leaves the credential dead;
      * {@link InvalidScopeException}, a {@code 4xx} refusal of the requested scope raised before any grant
@@ -497,8 +504,12 @@ public class RefreshFlow {
         if (failure instanceof RedeemedRefreshFailure redeemed) {
             return RefreshFailureClassification.redeemed(redeemed.redemption());
         }
-        if (failure instanceof RedeemedResponseException) {
-            return RefreshFailureClassification.redeemed(RefreshRedemption.rotationUnknown());
+        if (failure instanceof RedeemedResponseException refusedResponse) {
+            // A response that was parsed and then refused names its refresh token: the server issued it,
+            // so it is the one to revoke. A body that could not be read names none.
+            return RefreshFailureClassification.redeemed(refusedResponse.issuedRefreshToken()
+                    .map(RefreshRedemption::rotated)
+                    .orElseGet(RefreshRedemption::rotationUnknown));
         }
         if (failure instanceof CredentialRejectedException) {
             return RefreshFailureClassification.credentialRejected();

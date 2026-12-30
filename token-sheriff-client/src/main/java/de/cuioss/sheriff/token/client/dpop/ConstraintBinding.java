@@ -29,8 +29,10 @@ import java.util.Objects;
  * This value object only <em>records</em> the binding. At issuance the client verifies a DPoP-bound
  * token against it: the token endpoint must answer a DPoP-constrained request with
  * {@code token_type=DPoP}, and a JWT access token's {@code cnf.jkt} must equal this binding's proof-key
- * thumbprint. Verifying a presented token's confirmation on the resource side remains the validation
- * pipeline's job ({@code VALIDATION-8.7}).
+ * thumbprint. An mTLS binding is not verified at issuance: no code compares the {@code cnf."x5t#S256"} of an
+ * issued token with this binding's thumbprint, so the value is what the caller of
+ * {@link SenderConstraint#mtls(String)} named. Verifying a presented token's confirmation on the resource side
+ * remains the validation pipeline's job ({@code VALIDATION-8.7}).
  *
  * @param method       the sender-constraining method; never {@code null}
  * @param confirmation the confirmation value — the base64url JWK thumbprint ({@code jkt}) for DPoP,

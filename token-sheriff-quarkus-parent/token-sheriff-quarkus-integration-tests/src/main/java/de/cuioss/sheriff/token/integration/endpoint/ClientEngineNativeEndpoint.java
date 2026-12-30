@@ -221,7 +221,7 @@ public class ClientEngineNativeEndpoint {
         form.put(PROBE_JKT_PARAMETER, boundJkt);
         TokenEndpointClient client = new TokenEndpointClient(clientConfiguration());
         try {
-            client.requestToken(STUB_TOKEN_ENDPOINT, form, new HashMap<>(), SenderConstraint.dpop(generator));
+            client.requestToken(STUB_TOKEN_ENDPOINT, form, new HashMap<>(), null, SenderConstraint.dpop(generator));
             return outcome(OUTCOME_ACCEPTED);
         } catch (RedeemedResponseException e) {
             LOGGER.debug("DPoP-binding probe (%s): redeemed-response refusal: %s", mode, e.getMessage());

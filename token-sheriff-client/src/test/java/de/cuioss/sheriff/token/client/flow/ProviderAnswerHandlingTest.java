@@ -238,7 +238,7 @@ class ProviderAnswerHandlingTest {
         Map<String, String> headers = Map.of();
         SenderConstraint constraint = SenderConstraint.dpop(new DpopProofGenerator(RSA_KEY_PAIR, "RS256"));
 
-        assertThrows(TransportException.class, () -> client.requestToken(endpoint, form, headers, constraint));
+        assertThrows(TransportException.class, () -> client.requestToken(endpoint, form, headers, null, constraint));
     }
 
     /**

@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
 import de.cuioss.sheriff.token.client.auth.ClientSecretBasicAuth;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
@@ -247,7 +248,7 @@ class ResourceIndicatorWireFormatTest {
     // --- existing overridable entry points ---
 
     @Test
-    @DisplayName("Without resources, every token request calls the four-argument requestToken")
+    @DisplayName("Without resources, every token request calls the requestToken without a resource list")
     void tokenRequestsWithoutResourcesKeepExistingEntryPoint(URIBuilder uriBuilder) {
         moduleDispatcher.respondWith(accessTokenResponse());
         var configuration = config(List.of());
@@ -255,9 +256,10 @@ class ResourceIndicatorWireFormatTest {
         var transport = new TokenEndpointClient(configuration) {
             @Override
             public TokenResponse requestToken(String tokenEndpoint, Map<String, String> form,
-                    Map<String, String> headers, SenderConstraint senderConstraint) {
+                    Map<String, String> headers, ClientAuthentication clientAuthentication,
+                    SenderConstraint senderConstraint) {
                 calls.incrementAndGet();
-                return super.requestToken(tokenEndpoint, form, headers, senderConstraint);
+                return super.requestToken(tokenEndpoint, form, headers, clientAuthentication, senderConstraint);
             }
         };
 

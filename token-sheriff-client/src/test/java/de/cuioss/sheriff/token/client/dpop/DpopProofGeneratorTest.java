@@ -21,6 +21,8 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import jakarta.json.Json;
+import jakarta.json.JsonObject;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,6 +32,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.Serial;
+import java.io.StringReader;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -46,6 +49,7 @@ import java.security.spec.ECPoint;
 import java.security.spec.EllipticCurve;
 import java.security.spec.MGF1ParameterSpec;
 import java.security.spec.PSSParameterSpec;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
@@ -103,14 +107,17 @@ class DpopProofGeneratorTest {
     @DisplayName("Should build a signed dpop+jwt proof carrying the htm/htu/jti/iat claims and embedded JWK")
     void shouldBuildSignedProof(String algorithm) {
         KeyPair proofKey = proofKeyFor(algorithm);
-        var proofGenerator = new DpopProofGenerator(proofKey, algorithm);
+        var proofGenerator = new DpopProofGenerator(proofKey, algorithm, () -> "proof-id");
+        long before = Instant.now().getEpochSecond();
 
         String proof = proofGenerator.generateProof(HTM, HTU);
 
+        long after = Instant.now().getEpochSecond();
         String[] segments = proof.split("\\.");
         assertEquals(3, segments.length, "a DPoP proof is a three-segment compact JWT");
         String header = decode(segments[0]);
-        String payload = decode(segments[1]);
+        JsonObject payload = claims(proof);
+        long iat = payload.getJsonNumber("iat").longValueExact();
         String expectedJwk = JwkThumbprintUtil.canonicalJson(expectedJwkMembers(proofKey.getPublic()));
         assertAll("proof structure",
                 () -> assertTrue(header.contains("\"typ\":\"dpop+jwt\""), "header carries the dpop+jwt typ"),
@@ -118,10 +125,11 @@ class DpopProofGeneratorTest {
                         "header carries the signing algorithm"),
                 () -> assertTrue(header.contains("\"jwk\":" + expectedJwk),
                         "header embeds the canonical proof public JWK"),
-                () -> assertTrue(payload.contains("\"htm\":\"" + HTM + "\""), "payload binds the HTTP method"),
-                () -> assertTrue(payload.contains("\"htu\":\"" + HTU + "\""), "payload binds the target URI"),
-                () -> assertTrue(payload.contains("\"jti\":"), "payload carries a proof identifier"),
-                () -> assertTrue(payload.contains("\"iat\":"), "payload carries the issue time"),
+                () -> assertEquals(HTM, payload.getString("htm"), "payload binds the HTTP method"),
+                () -> assertEquals(HTU, payload.getString("htu"), "payload binds the target URI"),
+                () -> assertEquals("proof-id", payload.getString("jti"), "payload carries the proof identifier"),
+                () -> assertTrue(before <= iat && iat <= after,
+                        "iat %s is the time of issue, between %s and %s".formatted(iat, before, after)),
                 () -> assertTrue(signatureVerifies(segments, proofKey.getPublic(), algorithm),
                         "the proof is signed by the proof key"));
     }
@@ -174,8 +182,8 @@ class DpopProofGeneratorTest {
         Set<String> seenJtis = new HashSet<>();
 
         for (int i = 0; i < 25; i++) {
-            String payload = decode(proofGenerator.generateProof(HTM, HTU).split("\\.")[1]);
-            assertTrue(seenJtis.add(extractJti(payload)), "each proof must carry a fresh, previously-unseen jti");
+            String jti = claims(proofGenerator.generateProof(HTM, HTU)).getString("jti");
+            assertTrue(seenJtis.add(jti), "each proof must carry a fresh, previously-unseen jti");
         }
     }
 
@@ -226,7 +234,7 @@ class DpopProofGeneratorTest {
         state[0] = "j2";
         String reissued = proofGenerator.generateProof(HTM, HTU);
 
-        assertEquals("j2", extractJti(decode(reissued.split("\\.")[1])),
+        assertEquals("j2", claims(reissued).getString("jti"),
                 "j2 was the least recently used entry when j3 was issued, so it fell out of the two-entry "
                         + "window and a proof carrying it is emitted again; under insertion order j1 would "
                         + "have been evicted instead and j2 would still be refused");
@@ -431,10 +439,10 @@ class DpopProofGeneratorTest {
         return bytes.length > 1 && bytes[0] == 0 ? Arrays.copyOfRange(bytes, 1, bytes.length) : bytes;
     }
 
-    private static String extractJti(String payload) {
-        int start = payload.indexOf("\"jti\":\"") + "\"jti\":\"".length();
-        int end = payload.indexOf('"', start);
-        return payload.substring(start, end);
+    private static JsonObject claims(String proof) {
+        try (var reader = Json.createReader(new StringReader(decode(proof.split("\\.")[1])))) {
+            return reader.readObject();
+        }
     }
 
     private static String decode(String segment) {

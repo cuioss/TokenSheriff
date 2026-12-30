@@ -191,8 +191,11 @@ public class DiscoveryResolver {
             }
             return response.body();
         } catch (IOException e) {
-            LOGGER.error(e, ClientLogMessages.ERROR.DISCOVERY_FAILED, issuer, e.getMessage());
-            throw new TransportException(ClientLogMessages.ERROR.DISCOVERY_FAILED.format(issuer, e.getMessage()), e);
+            // Remote content: the sanitised replacement is logged and chained, never e itself (ADR-0022).
+            IOException failure = BackChannelHttp.sanitised(e);
+            LOGGER.error(failure, ClientLogMessages.ERROR.DISCOVERY_FAILED, issuer, failure.getMessage());
+            throw new TransportException(
+                    ClientLogMessages.ERROR.DISCOVERY_FAILED.format(issuer, failure.getMessage()), failure);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new TransportException(ClientLogMessages.ERROR.DISCOVERY_FAILED.format(issuer, "request interrupted"), e);

@@ -40,6 +40,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.Optional;
@@ -196,6 +198,29 @@ class TokenLifecycleManagerApplyRefreshTest {
             Optional<StoredToken> applied = manager.applyRefresh(session, null, accessToken, null, null, null, null);
 
             assertEquals(Optional.of(accessToken), applied.map(StoredToken::accessToken));
+        }
+
+        @ParameterizedTest(name = "refreshed refresh token [{0}]")
+        @ValueSource(strings = {"", "   "})
+        @DisplayName("Should keep the stored refresh token when the refreshed one is blank, so the session can still refresh")
+        void shouldKeepStoredRefreshTokenOnBlankSuccessor(String blank) {
+            String grantA = token();
+            manager.store(session, bundle(grantA, null));
+            String accessToken = token();
+            String laterAccessToken = token();
+
+            Optional<StoredToken> applied = manager.applyRefresh(session, grantA, accessToken, blank, null, null,
+                    null);
+
+            assertAll("a blank refresh token is no rotation",
+                    () -> assertEquals(Optional.of(accessToken), applied.map(StoredToken::accessToken),
+                            "the refreshed access token is written"),
+                    () -> assertEquals(Optional.of(grantA), manager.get(session).map(StoredToken::refreshToken),
+                            "the stored refresh token is the earlier one"),
+                    () -> assertEquals(Optional.of(laterAccessToken),
+                            manager.applyRefresh(session, grantA, laterAccessToken, null, null, null, null)
+                                    .map(StoredToken::accessToken),
+                            "a later refresh derived from the kept token is still applied"));
         }
 
         @Test
