@@ -287,7 +287,7 @@ class IssuerConfigTokenKindTest {
         }
 
         @Test
-        @DisplayName("A blank value in expectedAudience is refused once a list per kind is set, and stays as it was without one")
+        @DisplayName("A blank value in expectedAudience is refused, with a list per kind and without one")
         void shouldRefuseBlankGeneralAudienceBesideListPerKind() {
             var withBlank = builder().expectedAudience(" ").expectedAccessTokenAudience(apiAudience);
 
@@ -295,8 +295,9 @@ class IssuerConfigTokenKindTest {
 
             assertEquals("expectedAudience of issuer '%s' holds a blank value. Name each audience a token may carry, or leave the list out."
                     .formatted(issuer), refused.getMessage());
-            assertEquals(Set.of(" "), builder().expectedAudience(" ").build().getExpectedAudience(),
-                    "expectedAudience alone is not judged");
+            var alone = builder().expectedAudience(" ");
+            assertThrows(IllegalArgumentException.class, alone::build,
+                    "a blank expectedAudience alone matches no token either");
         }
 
         @ParameterizedTest

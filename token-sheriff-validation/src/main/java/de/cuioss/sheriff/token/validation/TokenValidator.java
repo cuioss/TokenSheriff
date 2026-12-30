@@ -289,9 +289,6 @@ public class TokenValidator implements Closeable {
                 .jweDecryptionConfig(jweDecryptionConfig)
                 .build();
 
-        // Let the IssuerConfigCache handle all issuer config processing
-        IssuerConfigCache issuerConfigCache = new IssuerConfigCache(issuerConfigs, this.securityEventCounter);
-
         // Initialize immutable map of TokenSignatureValidator instances for each issuer
         // This eliminates the performance bottleneck of creating new instances on every validation
         Map<String, TokenSignatureValidator> signatureValidatorsMap = new HashMap<>();
@@ -360,31 +357,40 @@ public class TokenValidator implements Closeable {
         this.refreshTokenPipeline = new RefreshTokenValidationPipeline(jwtParser);
         LOGGER.debug("RefreshTokenValidationPipeline initialized");
 
-        // Construct IdTokenValidationPipeline (full validation, no cache, no metrics)
-        this.idTokenPipeline = new IdTokenValidationPipeline(
-                jwtParser,
-                issuerConfigCache,
-                signatureValidators,
-                tokenBuilders,
-                claimValidators,
-                headerValidators,
-                this.securityEventCounter);
-        LOGGER.debug("IdTokenValidationPipeline initialized");
+        // Everything above can refuse a configuration (an unknown algorithm name, for instance) and
+        // starts nothing. Key loading starts here, as late as possible: the cache refuses a duplicate
+        // issuer identifier first and then triggers the loaders. What follows it is guarded, so that a
+        // validator that cannot be built leaves no refresh thread behind.
+        try {
+            IssuerConfigCache issuerConfigCache = new IssuerConfigCache(issuerConfigs, this.securityEventCounter);
+            this.idTokenPipeline = new IdTokenValidationPipeline(
+                    jwtParser,
+                    issuerConfigCache,
+                    signatureValidators,
+                    tokenBuilders,
+                    claimValidators,
+                    headerValidators,
+                    this.securityEventCounter);
+            LOGGER.debug("IdTokenValidationPipeline initialized");
 
-        // Construct AccessTokenValidationPipeline (full validation, with cache and metrics)
-        // Pipeline creates its own AccessTokenCache from config
-        this.accessTokenPipeline = new AccessTokenValidationPipeline(
-                jwtParser,
-                issuerConfigCache,
-                signatureValidators,
-                tokenBuilders,
-                claimValidators,
-                headerValidators,
-                dpopValidators,
-                tokenValidationRules,
-                cacheConfig,
-                this.securityEventCounter,
-                this.performanceMonitor);
+            // Construct AccessTokenValidationPipeline (full validation, with cache and metrics)
+            // Pipeline creates its own AccessTokenCache from config
+            this.accessTokenPipeline = new AccessTokenValidationPipeline(
+                    jwtParser,
+                    issuerConfigCache,
+                    signatureValidators,
+                    tokenBuilders,
+                    claimValidators,
+                    headerValidators,
+                    dpopValidators,
+                    tokenValidationRules,
+                    cacheConfig,
+                    this.securityEventCounter,
+                    this.performanceMonitor);
+        } catch (RuntimeException e) {
+            releaseInOrder(this::closeDpopReplayProtection, this::closeJwksLoaders);
+            throw e;
+        }
         LOGGER.debug("AccessTokenValidationPipeline initialized with cache maxSize=%s, evictionInterval=%ss",
                 cacheConfig.getMaxSize(), cacheConfig.getEvictionIntervalSeconds());
 

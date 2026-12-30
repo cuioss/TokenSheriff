@@ -600,6 +600,17 @@ public final class JWTValidationLogMessages {
                 .template("Authorization scheme does not fit the access token: %s")
                 .build();
 
+        /**
+         * Logged once by {@code IssuerConfig.IssuerConfigBuilder#build()} for an enabled issuer whose
+         * clock skew is above the threshold. The arguments are the issuer identifier, the configured
+         * skew and the threshold, in seconds.
+         */
+        public static final LogRecord CLOCK_SKEW_LARGE = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(179)
+                .template("IssuerConfig for issuer '%s' has a clock skew of %s seconds, above %s: an expired token stays accepted for that long, and a token is accepted that long before its nbf")
+                .build();
+
     }
 
 }

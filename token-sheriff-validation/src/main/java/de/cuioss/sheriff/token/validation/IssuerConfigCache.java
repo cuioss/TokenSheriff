@@ -23,6 +23,7 @@ import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.*;
@@ -59,6 +60,19 @@ public class IssuerConfigCache {
      * issuer as unavailable for the current validation attempt.
      */
     private static final long LOADING_WAIT_SECONDS = 5;
+
+    /**
+     * How many callers may wait for the initial load of one issuer at the same time. The token of a
+     * waiting caller is not verified yet, so whoever can send a token naming a loading issuer can make a
+     * thread wait; above this number a caller is refused at once, as a caller is whose wait ran out.
+     */
+    static final int MAX_LOADING_WAITERS = 32;
+
+    /**
+     * The permits of the waiting callers per enabled issuer, {@value #MAX_LOADING_WAITERS} each.
+     * Immutable after construction.
+     */
+    private final Map<String, Semaphore> loadingWaiters;
 
     /**
      * Mutable cache used during initialization phase.
@@ -109,6 +123,19 @@ public class IssuerConfigCache {
         this.loadingFutures = new ConcurrentHashMap<>();
         this.immutableCache = null; // Will be set after all loading completes
 
+        // Before any loading starts: two enabled configurations with one identifier would leave one
+        // of them unreachable, with its loader running, and which of them counts would depend on the order
+        Map<String, Semaphore> waiters = new HashMap<>();
+        for (IssuerConfig config : issuerConfigs) {
+            if (config.isEnabled()
+                    && waiters.put(config.getIssuerIdentifier(), new Semaphore(MAX_LOADING_WAITERS)) != null) {
+                throw new IllegalArgumentException(
+                        "Two enabled issuer configurations carry the issuer identifier '%s'. Each enabled issuer needs an identifier of its own; remove or disable one of them."
+                                .formatted(config.getIssuerIdentifier()));
+            }
+        }
+        this.loadingWaiters = Map.copyOf(waiters);
+
         Map<String, IssuerConfig> enabledConfigs = new ConcurrentHashMap<>();
         // Trigger ALL async loading in constructor
         int totalCount = issuerConfigs.size();
@@ -158,7 +185,9 @@ public class IssuerConfigCache {
      * This method implements a four-tier resolution strategy:
      * <ol>
      *   <li><strong>Fast path:</strong> Direct cache lookup (lock-free, constant time)</li>
-     *   <li><strong>Loading wait:</strong> Wait for ongoing async loading if in progress</li>
+     *   <li><strong>Loading wait:</strong> Wait for ongoing async loading if in progress, for at most
+     *       {@value #LOADING_WAIT_SECONDS} seconds and with at most {@value #MAX_LOADING_WAITERS} callers per
+     *       issuer at a time; a further caller does not wait</li>
      *   <li><strong>Recovery:</strong> Re-check the configured issuer's loader status — an
      *       issuer whose initial load failed may have recovered via background refresh</li>
      *   <li><strong>Failure:</strong> Throw exception if no healthy config is available</li>
@@ -214,6 +243,10 @@ public class IssuerConfigCache {
     /**
      * Waits for the in-progress initial load of the given issuer, if any, and returns its
      * configuration when the load succeeded and the loader is still healthy.
+     * <p>
+     * At most {@value #MAX_LOADING_WAITERS} callers wait for one issuer at a time. A caller above that
+     * number does not wait: it gets {@code null} at once and is refused like a caller whose wait ran out.
+     * A load that has ended needs no wait and no permit.
      *
      * @param issuer the issuer identifier to wait for
      * @return the loaded configuration, or {@code null} if no load is in progress, the wait
@@ -222,6 +255,13 @@ public class IssuerConfigCache {
     private @Nullable IssuerConfig awaitLoadingConfig(String issuer) {
         CompletableFuture<LoaderStatus> future = loadingFutures.get(issuer);
         if (future == null) {
+            return null;
+        }
+        Semaphore waiters = loadingWaiters.get(issuer);
+        boolean waits = !future.isDone();
+        if (waits && (waiters == null || !waiters.tryAcquire())) {
+            // DEBUG only: the caller is unverified, and a record per refused caller would be a log flood
+            LOGGER.debug("Too many callers wait for the initial load of an issuer, refusing without waiting");
             return null;
         }
         try {
@@ -247,6 +287,10 @@ public class IssuerConfigCache {
             // appender would print raw (CWE-117, ADR-0022).
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             LOGGER.error(ERROR.JWKS_LOAD_EXECUTION_FAILED, ErrorTextSanitizer.renderCauseChain(cause), issuer);
+        } finally {
+            if (waits) {
+                waiters.release();
+            }
         }
         return null;
     }
@@ -324,5 +368,16 @@ public class IssuerConfigCache {
                 SecurityEventCounter.EventType.NO_ISSUER_CONFIG,
                 "No healthy issuer configuration found for issuer: " + sanitizedIssuer
         );
+    }
+
+    /**
+     * Package-private for tests.
+     *
+     * @param issuer an enabled issuer
+     * @return how many callers wait for the initial load of the issuer right now
+     */
+    int waitingCallers(String issuer) {
+        Semaphore waiters = loadingWaiters.get(issuer);
+        return waiters == null ? 0 : MAX_LOADING_WAITERS - waiters.availablePermits();
     }
 }

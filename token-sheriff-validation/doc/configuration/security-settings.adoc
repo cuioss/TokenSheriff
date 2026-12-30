@@ -54,7 +54,7 @@ TokenValidator validator = TokenValidator.builder()
 
 Base64 encoding increases size by ~33%: an 8KB token yields ~6KB decoded content. The 8KB per-part limit accommodates header + payload; the 4KB string limit prevents individual field attacks.
 
-`maxPayloadSize` bounds each decoded JWT part and also bounds JWKS content supplied as a string (in-memory or file-based key loading). JWKS and well-known discovery documents loaded over HTTP are bounded by `maxHttpResponseSize` instead. That ceiling bounds the size of the response body; it does not guarantee that a smaller document is accepted, because each JSON string value in it is still limited by `maxStringLength`.
+`maxPayloadSize` bounds each decoded JWT part. It does not bound a key set: JWKS and well-known discovery documents loaded over HTTP are bounded by `maxHttpResponseSize`, and a key set read from a file or given as a string (`jwksFilePath`, `jwksContent`) is bounded by 256 KB, the default of `maxHttpResponseSize`. The `ParserConfig` of the validator does not reach the file and string loaders, so their bound is fixed. That ceiling bounds the size of the response body; it does not guarantee that a smaller document is accepted, because each JSON string value in it is still limited by `maxStringLength`.
 
 == Recommended Settings
 

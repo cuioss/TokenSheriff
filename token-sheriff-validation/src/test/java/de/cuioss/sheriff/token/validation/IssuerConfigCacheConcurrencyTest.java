@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.validation;
 
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
@@ -57,7 +58,9 @@ class IssuerConfigCacheConcurrencyTest {
         List<String> issuerIds = new ArrayList<>();
 
         for (int i = 0; i < 3; i++) {
-            TestTokenHolder tokenHolder = TestTokenGenerators.accessTokens().next();
+            // An identifier of its own for each issuer: one name for all is one issuer, refused at start
+            TestTokenHolder tokenHolder = TestTokenGenerators.accessTokens().next()
+                    .withClaim("iss", ClaimValue.forPlainString("https://issuer-" + i + ".example.com"));
             IssuerConfig config = tokenHolder.getIssuerConfig();
             String issuerId = config.getIssuerIdentifier();
 
@@ -178,7 +181,8 @@ class IssuerConfigCacheConcurrencyTest {
 
         // Create healthy issuers (real configs are always healthy in tests)
         for (int i = 0; i < 5; i++) {
-            TestTokenHolder healthyHolder = TestTokenGenerators.accessTokens().next();
+            TestTokenHolder healthyHolder = TestTokenGenerators.accessTokens().next()
+                    .withClaim("iss", ClaimValue.forPlainString("https://issuer-" + i + ".example.com"));
             IssuerConfig healthyConfig = healthyHolder.getIssuerConfig();
             String healthyId = healthyConfig.getIssuerIdentifier();
             issuerConfigs.add(healthyConfig);
