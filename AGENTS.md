@@ -45,6 +45,13 @@ run on Java 21. Use only Java 21 language and API there (`token-sheriff-validati
   MAVEN_OPTS=-Xmx1g` in the environment, and no other Maven build beside it. Through plan-marshall, give them to
   `maven run` with `--env "QUARKUS_NATIVE_NATIVE_IMAGE_XMX=4g MAVEN_OPTS=-Xmx1g"` and `--no-parallel`: a build
   routed to the build server does not take the caller's environment.
+- An integration run that fails at the start of the stack leaves its containers up, and they block the next run
+  of every checkout. Stop them with `scripts/stop-integration-container.sh` of the integration-test module of
+  that checkout before you go on.
+- "Keycloak failed to start within 120 seconds" beside a healthy Keycloak container means that the host port does
+  not answer, not that Keycloak is slow. With the stack up, check it before a second run:
+  `curl -k -m 6 https://localhost:1090/health/ready`. No answer there is a fault of the machine's port forwarding,
+  which no further run repairs.
 
 Details, including how the container user writes its logs (test script changes under `umask 077`):
 `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/README.adoc`.
@@ -140,7 +147,9 @@ All changes reach `main` through a pull request; `main` is protected.
 2. `gh pr create --repo cuioss/TokenSheriff --head <branch-name> --base main --title "<title>" --body "<body>"`
 3. `gh pr checks --watch` until CI is green.
 4. Answer every comment of the AI reviewers: fix it, or reply why it needs no change, then resolve it. Ask
-   the user when uncertain.
+   the user when uncertain. After the first comment on the wording of a document, have the whole changed
+   document read against the code it describes and correct every such place in one push: a reviewer that
+   reviews every push names one sentence per round, and each round costs a full build.
 5. Merging goes through the merge queue. Never bypass branch protection or a required check, and never merge
    with a failing check or an unresolved reviewer comment. If a merge is blocked, report why instead of
    working around it.
