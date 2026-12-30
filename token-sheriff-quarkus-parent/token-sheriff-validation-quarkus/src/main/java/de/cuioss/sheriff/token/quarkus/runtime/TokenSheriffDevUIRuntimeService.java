@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.quarkus.runtime;
 
+import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.quarkus.observability.ObservedValidatorResolver;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
@@ -51,6 +52,7 @@ public class TokenSheriffDevUIRuntimeService {
     private static final String ISSUER = "issuer";
     private static final String HEALTH_STATUS = "healthStatus";
     private static final String STATUS = "status";
+    private static final String NO_VALIDATOR_CONFIGURED = "No TokenValidator is configured";
     private static final String DETAILS = "details";
     private static final String NOT_CONFIGURED = "NOT_CONFIGURED";
     private static final String UNAVAILABLE_EXTERNAL_VALIDATOR = "unavailable (external validator)";
@@ -83,7 +85,7 @@ public class TokenSheriffDevUIRuntimeService {
         status.put(STATUS, validatorPresent ? "ACTIVE" : NOT_CONFIGURED);
         status.put("statusMessage", validatorPresent
                 ? "JWT validation is active and ready"
-                : "No TokenValidator is configured");
+                : NO_VALIDATOR_CONFIGURED);
         return status;
     }
 
@@ -108,7 +110,6 @@ public class TokenSheriffDevUIRuntimeService {
             issuer.put("issuerUri", identifier);
             issuer.put("jwksUri", ic.getJwksLoader() != null ? "configured" : "not configured");
             issuer.put("loaderStatus", ic.getLoaderStatus().toString());
-            issuer.put("lastRefresh", "N/A");
             issuers.add(issuer);
         }
         jwksInfo.put("issuers", issuers);
@@ -126,7 +127,6 @@ public class TokenSheriffDevUIRuntimeService {
         Map<String, Object> configMap = new HashMap<>();
 
         configMap.put("enabled", true);
-        configMap.put("logLevel", "INFO");
 
         List<IssuerConfig> issuerConfigs = resolver.observedIssuerConfigs();
         ParserConfig parserConfig = resolver.observedParserConfig().orElse(null);
@@ -151,11 +151,10 @@ public class TokenSheriffDevUIRuntimeService {
         }
         configMap.put("parser", parser);
 
-        // HTTP JWKS loader configuration section — approximate defaults from HttpHandler (external library)
+        // HTTP JWKS loader configuration section: only the size limit has a source the service can read
         Map<String, Object> httpJwksLoader = new HashMap<>();
-        httpJwksLoader.put("connectTimeoutSeconds", "per-issuer (default: ~10s, from HttpHandler)");
-        httpJwksLoader.put("readTimeoutSeconds", "per-issuer (default: ~10s, from HttpHandler)");
-        httpJwksLoader.put("sizeLimit", parserConfig == null ? unavailableMarker : parserConfig.getMaxTokenSize());
+        // The limit of a JWKS or discovery answer is the HTTP response size, not the token size
+        httpJwksLoader.put("sizeLimit", parserConfig == null ? unavailableMarker : parserConfig.getMaxHttpResponseSize());
         configMap.put("httpJwksLoader", httpJwksLoader);
 
         // Issuers configuration section
@@ -214,7 +213,7 @@ public class TokenSheriffDevUIRuntimeService {
         TokenValidator tokenValidator = resolver.observedValidator().orElse(null);
         if (tokenValidator == null) {
             result.put(ERROR, "No validator configured");
-            result.put(DETAILS, "No TokenValidator is configured");
+            result.put(DETAILS, NO_VALIDATOR_CONFIGURED);
             return result;
         }
 
@@ -252,20 +251,46 @@ public class TokenSheriffDevUIRuntimeService {
 
     /**
      * Get runtime health information.
+     * <p>
+     * The answer is derived from the key loaders of the enabled issuers: {@code healthStatus} is
+     * {@code UP} only when a validator is observable and every enabled issuer the service can see
+     * reports {@link LoaderStatus#OK}. Each issuer that does not is named in {@code issues}. An
+     * external validator exposes no issuer, so its answer is {@code UP} with no issue.
+     * </p>
      *
-     * @return A map containing runtime health information
+     * @return A map with {@code configurationValid}, {@code healthStatus} ({@code UP} or
+     *         {@code DOWN}), {@code message} and the list {@code issues}
      */
-   
     public Map<String, Object> getHealthInfo() {
         ObservedValidatorResolver.Outcome outcome = resolver.outcome();
         boolean configurationValid = outcome != ObservedValidatorResolver.Outcome.NOT_CONFIGURED;
+        List<String> issues = new ArrayList<>();
+        if (!configurationValid) {
+            issues.add(NO_VALIDATOR_CONFIGURED);
+        }
+        for (IssuerConfig ic : resolver.observedIssuerConfigs()) {
+            LoaderStatus loaderStatus = ic.getLoaderStatus();
+            if (ic.isEnabled() && loaderStatus != LoaderStatus.OK) {
+                issues.add("Issuer %s: key loader status is %s".formatted(ic.getIssuerIdentifier(), loaderStatus));
+            }
+        }
+        boolean healthy = issues.isEmpty();
         Map<String, Object> health = new HashMap<>();
         health.put("configurationValid", configurationValid);
-        health.put(MESSAGE, configurationValid
-                ? "All JWT components are healthy and operational (%s)".formatted(outcome.name())
-                : "No TokenValidator is configured (%s)".formatted(outcome.name()));
-        health.put(HEALTH_STATUS, configurationValid ? "UP" : "DOWN");
+        health.put(MESSAGE, healthMessage(configurationValid, healthy, outcome));
+        health.put(HEALTH_STATUS, healthy ? "UP" : "DOWN");
+        health.put("issues", issues);
         return health;
+    }
+
+    private static String healthMessage(boolean configurationValid, boolean healthy,
+            ObservedValidatorResolver.Outcome outcome) {
+        if (!configurationValid) {
+            return "No TokenValidator is configured (%s)".formatted(outcome.name());
+        }
+        return healthy
+                ? "All JWT components are healthy and operational (%s)".formatted(outcome.name())
+                : "At least one issuer has no usable keys (%s)".formatted(outcome.name());
     }
 
 }

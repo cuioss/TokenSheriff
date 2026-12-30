@@ -18,12 +18,16 @@ package de.cuioss.sheriff.token.integration.client;
 import de.cuioss.sheriff.token.client.flow.InsufficientScopeChallengeParser;
 import de.cuioss.sheriff.token.client.flow.InsufficientScopeChallengeParser.InsufficientScopeChallenge;
 import de.cuioss.sheriff.token.integration.BaseIntegrationTest;
+import de.cuioss.sheriff.token.integration.TestRealm;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Optional;
 
+import static de.cuioss.sheriff.token.integration.TestConstants.AUTHORIZATION;
+import static de.cuioss.sheriff.token.integration.TestConstants.BEARER_PREFIX;
+import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -32,10 +36,11 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>
  * This spec consumes the public {@link InsufficientScopeChallengeParser} from outside
  * {@code token-sheriff-client}, through the packaged artifact, exactly as an application module would:
- * it uses only the public parser and the accessors of its public record. It drives no Keycloak flow,
- * because no authorization-server flow emits an {@code insufficient_scope} challenge — the challenge
- * comes from a resource server, and the parser is a stateless string function. The full contract and
- * the attack matrix are pinned by the unit tests in {@code token-sheriff-client}.
+ * it uses only the public parser and the accessors of its public record. No authorization-server flow
+ * emits an {@code insufficient_scope} challenge: the challenge comes from a resource server. One test
+ * therefore reads the challenge the running application answers a token without the required scope
+ * with, the others parse literal headers. The full contract and the attack matrix are pinned by the
+ * unit tests in {@code token-sheriff-client}.
  */
 @DisplayName("RFC 6750 insufficient_scope challenge parsing through the public API")
 class InsufficientScopeChallengeSpecIT extends BaseIntegrationTest {
@@ -56,6 +61,32 @@ class InsufficientScopeChallengeSpecIT extends BaseIntegrationTest {
                         "scopes in the order the resource server named them"),
                 () -> assertEquals(Optional.of("example"), challenge.get().getRealm()),
                 () -> assertEquals(Optional.of("The request requires higher privileges"),
+                        challenge.get().getErrorDescription()));
+    }
+
+    @Test
+    @DisplayName("Should parse the challenge the running application answers a token without the scope with")
+    void shouldParseChallengeOfRunningApplication() {
+        String tokenWithoutScope = TestRealm.createNoRightsRealm().obtainValidToken().accessToken();
+
+        String wwwAuthenticate = given()
+                .header(AUTHORIZATION, BEARER_PREFIX + tokenWithoutScope)
+                .when()
+                .get("/jwt/bearer-token/with-scopes")
+                .then()
+                .statusCode(401)
+                .extract()
+                .header("WWW-Authenticate");
+        Optional<InsufficientScopeChallenge> challenge = parser.parse(wwwAuthenticate);
+
+        assertTrue(challenge.isPresent(),
+                "the parser must recognise the challenge of the resource server: " + wwwAuthenticate);
+        assertAll("challenge of the running application",
+                () -> assertEquals(List.of("read"), List.copyOf(challenge.get().scopes()),
+                        "the scope the endpoint requires"),
+                () -> assertEquals(Optional.of("protected-resource"), challenge.get().getRealm()),
+                () -> assertEquals(
+                        Optional.of("The request requires higher privileges than provided by the access token"),
                         challenge.get().getErrorDescription()));
     }
 

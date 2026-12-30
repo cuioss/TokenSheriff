@@ -35,24 +35,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
-import java.math.BigInteger;
 import java.net.URI;
 import java.net.URL;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
-import java.security.KeyFactory;
 import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.Signature;
-import java.security.interfaces.RSAPublicKey;
-import java.security.spec.PKCS8EncodedKeySpec;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Arrays;
-import java.util.Base64;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -73,7 +64,6 @@ class BearerTokenResultInjectionBootTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
     private static final String ISSUER = "https://test-auth.example.com";
-    private static final String KEY_ID = "boot-test-key";
     private static final String SIGNING_KEY = "test.signing-key";
 
     @RegisterExtension
@@ -87,18 +77,14 @@ class BearerTokenResultInjectionBootTest {
     String signingKey;
 
     private static QuarkusExtensionTest application() {
-        KeyPair keys = generateKeys();
-        RSAPublicKey publicKey = (RSAPublicKey) keys.getPublic();
-        String jwks = """
-                {"keys":[{"kty":"RSA","use":"sig","alg":"RS256","kid":"%s","n":"%s","e":"%s"}]}""".formatted(KEY_ID,
-                encode(unsigned(publicKey.getModulus())), encode(unsigned(publicKey.getPublicExponent())));
+        KeyPair keys = BootTestTokens.generateKeys();
         return new QuarkusExtensionTest()
-                .withApplicationRoot(jar -> jar.addClasses(ProviderResource.class, InstanceResource.class,
+                .withApplicationRoot(jar -> jar.addClasses(BootTestTokens.class, ProviderResource.class, InstanceResource.class,
                         RequestScopedResource.class))
                 .withConfigurationResource("application-integration.properties")
                 .overrideConfigKey("quarkus.http.test-port", "0")
-                .overrideConfigKey("sheriff.token.issuers.default.jwks.content", jwks)
-                .overrideConfigKey(SIGNING_KEY, encode(keys.getPrivate().getEncoded()));
+                .overrideConfigKey("sheriff.token.issuers.default.jwks.content", BootTestTokens.jwks(keys))
+                .overrideConfigKey(SIGNING_KEY, BootTestTokens.signingKey(keys));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -135,38 +121,10 @@ class BearerTokenResultInjectionBootTest {
 
     private String token(String subject) throws GeneralSecurityException {
         long now = Instant.now().getEpochSecond();
-        String signed = encode("""
-                {"alg":"RS256","typ":"at+jwt","kid":"%s"}""".formatted(KEY_ID)) + "." + encode("""
+        return BootTestTokens.sign(signingKey, """
+                {"alg":"RS256","typ":"at+jwt","kid":"%s"}""".formatted(BootTestTokens.KEY_ID), """
                 {"iss":"%s","sub":"%s","aud":"boot-test","azp":"boot-test","iat":%d,"exp":%d,"jti":"%s","scope":"read"}"""
                 .formatted(ISSUER, subject, now, now + 600, UUID.randomUUID()));
-        Signature signature = Signature.getInstance("SHA256withRSA");
-        signature.initSign(KeyFactory.getInstance("RSA")
-                .generatePrivate(new PKCS8EncodedKeySpec(Base64.getUrlDecoder().decode(signingKey))));
-        signature.update(signed.getBytes(StandardCharsets.US_ASCII));
-        return signed + "." + encode(signature.sign());
-    }
-
-    private static KeyPair generateKeys() {
-        try {
-            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-            generator.initialize(2048);
-            return generator.generateKeyPair();
-        } catch (GeneralSecurityException e) {
-            throw new AssertionError("every JDK has an RSA key pair generator", e);
-        }
-    }
-
-    private static byte[] unsigned(BigInteger value) {
-        byte[] bytes = value.toByteArray();
-        return bytes[0] == 0 ? Arrays.copyOfRange(bytes, 1, bytes.length) : bytes;
-    }
-
-    private static String encode(String json) {
-        return encode(json.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static String encode(byte[] bytes) {
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     /** Answers with the subject of the caller, or with the status of the refusal. */

@@ -80,6 +80,29 @@ class BearerTokenResponseFactoryTest {
     }
 
     @Nested
+    @DisplayName("createResponse() with INVALID_REQUEST status")
+    class CreateResponseWithInvalidRequestStatus {
+
+        @Test
+        @DisplayName("should return 400 Bad Request with the invalid_request challenge, uncacheable, as a problem document")
+        void shouldReturn400WithInvalidRequestError() {
+            var result = BearerTokenResult.invalidRequest("Bearer token is empty", Set.of(), Set.of(), Set.of());
+
+            Response response = BearerTokenResponseFactory.createResponse(result);
+
+            assertEquals(400, response.getStatus());
+            assertEquals("Bearer realm=\"protected-resource\", error=\"invalid_request\","
+                    + " error_description=\"Bearer token is empty\"", response.getHeaderString("WWW-Authenticate"));
+            assertEquals("no-store, no-cache, must-revalidate", response.getHeaderString("Cache-Control"));
+            assertEquals("no-cache", response.getHeaderString("Pragma"));
+            assertEquals("application/problem+json", response.getMediaType().toString());
+            assertEquals("{\"type\":\"https://cuioss.github.io/TokenSheriff/problems/invalid-request\","
+                    + "\"title\":\"Malformed request\",\"status\":400,\"detail\":\"Bearer token is empty\"}",
+                    String.valueOf(response.getEntity()));
+        }
+    }
+
+    @Nested
     @DisplayName("createResponse() with PARSING_ERROR status")
     class CreateResponseWithParsingErrorStatus {
 

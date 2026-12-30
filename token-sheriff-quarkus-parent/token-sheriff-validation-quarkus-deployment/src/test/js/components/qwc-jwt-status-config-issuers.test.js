@@ -1,7 +1,6 @@
 /**
  * Tests of the Issuers section of the real status component: the settings of an issuer that decide
- * on the kind of a token. Unlike qwc-jwt-status-config.test.js, which runs a simplified copy, this
- * file loads the component the Dev UI serves.
+ * on the kind of a token.
  */
 
 import { QwcJwtStatusConfig } from '../../../main/resources/dev-ui/qwc-jwt-status-config.js';
@@ -24,7 +23,6 @@ const renderIssuers = configIssuer => {
         issuerUri: ISSUER,
         jwksUri: 'configured',
         loaderStatus: 'OK',
-        lastRefresh: 'now',
       },
     ],
   };

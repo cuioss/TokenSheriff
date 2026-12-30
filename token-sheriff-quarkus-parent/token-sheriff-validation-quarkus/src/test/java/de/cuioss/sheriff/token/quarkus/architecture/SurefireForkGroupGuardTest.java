@@ -38,7 +38,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Surefire runs the unit tests of a module in two reused JVMs: the default execution excludes the
  * JUnit tag {@value #GROUP_TAG}, the execution {@code quarkus-boot-test} selects only that tag. A
  * test class boots Quarkus when it is annotated {@code @QuarkusTest} or declares a
- * {@code QuarkusExtensionTest} field. Such a class must carry the tag, and no other class may, so
+ * {@code QuarkusExtensionTest} or {@code QuarkusDevModeTest} field. Such a class must carry the tag, and no other class may, so
  * that a plain class never shares a JVM with a Quarkus application.
  * <p>
  * The guard reads the Java test sources of every module directory next to this module that has a
@@ -58,7 +58,8 @@ class SurefireForkGroupGuardTest {
     private static final Pattern QUARKUS_TEST_ANNOTATION = Pattern
             .compile("@(?:io\\.quarkus\\.test\\.junit\\.)?QuarkusTest\\b");
 
-    private static final Pattern EXTENSION_TEST_FIELD = Pattern.compile("\\bQuarkusExtensionTest\\s+\\w+\\s*[=;]");
+    private static final Pattern EXTENSION_TEST_FIELD = Pattern
+            .compile("\\bQuarkus(?:Extension|DevMode)Test\\s+\\w+\\s*[=;]");
 
     private static final Pattern TAG_ANNOTATION = Pattern
             .compile("@Tag\\s*\\(\\s*(?:value\\s*=\\s*)?\"([^\"]*)\"\\s*\\)");
@@ -194,6 +195,22 @@ class SurefireForkGroupGuardTest {
                     """);
 
             assertAll(() -> assertTrue(forkGroup.bootsQuarkus(), "A QuarkusExtensionTest field boots Quarkus"),
+                    () -> assertTrue(forkGroup.inWrongFork(), "An untagged booting class is in the wrong fork"));
+        }
+
+        @Test
+        @DisplayName("Should reject a QuarkusDevModeTest class without the tag")
+        void shouldRejectUntaggedDevModeTest() {
+            ForkGroup forkGroup = classify("""
+                    import io.quarkus.test.QuarkusDevModeTest;
+
+                    class SampleTest {
+                        @RegisterExtension
+                        static final QuarkusDevModeTest devMode = new QuarkusDevModeTest();
+                    }
+                    """);
+
+            assertAll(() -> assertTrue(forkGroup.bootsQuarkus(), "A QuarkusDevModeTest field boots Quarkus"),
                     () -> assertTrue(forkGroup.inWrongFork(), "An untagged booting class is in the wrong fork"));
         }
 

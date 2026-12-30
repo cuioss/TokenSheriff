@@ -16,134 +16,86 @@
 package de.cuioss.sheriff.token.integration.health;
 
 import de.cuioss.sheriff.token.integration.BaseIntegrationTest;
-import de.cuioss.tools.logging.CuiLogger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.*;
 
 import static io.restassured.RestAssured.given;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Integration test that validates health checks are responsive and do not exhibit blocking behavior.
+ * Integration test of the health endpoints of the running application: each answers {@code UP}, and
+ * each answers within the response-time limit, also when several requests arrive at once.
+ * <p>
+ * A request that times out, fails or answers anything but {@code UP} fails the test: none of them is
+ * recorded as a result.
  */
 class HealthCheckResponsivenessIT extends BaseIntegrationTest {
 
-    private static final CuiLogger LOGGER = new CuiLogger(HealthCheckResponsivenessIT.class);
-    private static final int MAX_ACCEPTABLE_RESPONSE_TIME_MS = 5000;
+    private static final String STATUS_UP = "UP";
+    private static final Duration MAX_ACCEPTABLE_RESPONSE_TIME = Duration.ofSeconds(5);
     private static final int CONCURRENT_HEALTH_CHECKS = 10;
 
     @Test
-    void shouldHandleConcurrentHealthChecksWithoutBlocking() {
-        LOGGER.debug("Testing concurrent health check responsiveness");
-
-        List<HealthCheckTimingResult> results = new ArrayList<>();
+    void shouldAnswerConcurrentReadinessChecksUpAndInTime() throws Exception {
+        List<HealthAnswer> answers = new ArrayList<>();
         ExecutorService executor = Executors.newFixedThreadPool(CONCURRENT_HEALTH_CHECKS);
-
         try {
-            List<Future<HealthCheckTimingResult>> futures = new ArrayList<>();
-
-            for (int i = 1; i <= CONCURRENT_HEALTH_CHECKS; i++) {
-                final int checkId = i;
-                Future<HealthCheckTimingResult> future = executor.submit(() ->
-                        performTimedHealthCheck("readiness", "/q/health/ready", checkId));
-                futures.add(future);
+            List<Future<HealthAnswer>> futures = new ArrayList<>();
+            for (int i = 0; i < CONCURRENT_HEALTH_CHECKS; i++) {
+                futures.add(executor.submit(() -> timedHealthCheck("/q/health/ready")));
             }
-
             for (int i = 0; i < futures.size(); i++) {
-                try {
-                    HealthCheckTimingResult result = futures.get(i).get(5, TimeUnit.SECONDS);
-                    results.add(result);
-                } catch (TimeoutException e) {
-                    results.add(new HealthCheckTimingResult(i + 1, "readiness",
-                            Duration.ofSeconds(5), false, "TIMEOUT"));
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    results.add(new HealthCheckTimingResult(i + 1, "readiness",
-                            Duration.ZERO, false, "INTERRUPTED"));
-                } catch (ExecutionException e) {
-                    results.add(new HealthCheckTimingResult(i + 1, "readiness",
-                            Duration.ZERO, false, "ERROR"));
-                }
+                answers.add(awaitAnswer(futures.get(i), i + 1));
             }
         } finally {
-            executor.shutdown();
+            executor.shutdownNow();
         }
 
-        validateHealthCheckResponsiveness(results);
+        assertEquals(CONCURRENT_HEALTH_CHECKS, answers.size(), "every readiness check must have answered");
+        assertAll(answers.stream().map(answer -> () -> assertUpAndInTime("/q/health/ready", answer)));
     }
 
-    @Test
-    void shouldRespondQuicklyForAllHealthCheckTypes() {
-        List<HealthCheckType> healthCheckTypes = List.of(
-                new HealthCheckType("liveness", "/q/health/live"),
-                new HealthCheckType("readiness", "/q/health/ready"),
-                new HealthCheckType("startup", "/q/health/started"),
-                new HealthCheckType("overall", "/q/health")
-        );
+    @ParameterizedTest
+    @ValueSource(strings = {"/q/health/live", "/q/health/ready", "/q/health/started", "/q/health"})
+    void shouldAnswerUpAndInTime(String path) {
+        HealthAnswer answer = timedHealthCheck(path);
 
-        for (HealthCheckType checkType : healthCheckTypes) {
-            Instant start = Instant.now();
+        assertUpAndInTime(path, answer);
+    }
 
-            String status = given()
-                    .when()
-                    .get(checkType.url)
-                    .then()
-                    .extract().path("status");
-
-            Duration responseTime = Duration.between(start, Instant.now());
-
-            assertTrue("UP".equals(status) || "DOWN".equals(status),
-                    "Health check %s should return a valid status but was %s".formatted(
-                            checkType.name, status));
-
-            assertTrue(responseTime.toMillis() < MAX_ACCEPTABLE_RESPONSE_TIME_MS,
-                    "Health check %s took %dms, exceeding max of %dms".formatted(
-                            checkType.name, responseTime.toMillis(), MAX_ACCEPTABLE_RESPONSE_TIME_MS));
+    private static HealthAnswer awaitAnswer(Future<HealthAnswer> future, int checkId) throws InterruptedException {
+        try {
+            return future.get(MAX_ACCEPTABLE_RESPONSE_TIME.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException _) {
+            return fail("readiness check %d did not answer within %s".formatted(checkId, MAX_ACCEPTABLE_RESPONSE_TIME));
+        } catch (ExecutionException e) {
+            return fail("readiness check %d failed".formatted(checkId), e.getCause());
         }
     }
 
-    private HealthCheckTimingResult performTimedHealthCheck(String type, String url, int checkId) {
-        Instant startTime = Instant.now();
-
-        String responseStatus = given()
+    private static HealthAnswer timedHealthCheck(String path) {
+        long start = System.nanoTime();
+        String status = given()
                 .when()
-                .get(url)
+                .get(path)
                 .then()
                 .extract().path("status");
-
-        Duration responseTime = Duration.between(startTime, Instant.now());
-        return new HealthCheckTimingResult(checkId, type, responseTime,
-                "UP".equals(responseStatus), responseStatus);
+        return new HealthAnswer(status, Duration.ofNanos(System.nanoTime() - start));
     }
 
-    private void validateHealthCheckResponsiveness(List<HealthCheckTimingResult> results) {
-        long slowResponses = results.stream()
-                .filter(r -> r.responseTime.toMillis() > MAX_ACCEPTABLE_RESPONSE_TIME_MS)
-                .count();
-
-        Duration maxResponseTime = results.stream()
-                .map(r -> r.responseTime)
-                .max(Duration::compareTo)
-                .orElse(Duration.ZERO);
-
-        assertEquals(0, slowResponses, "%d health checks exceeded %dms response time limit".formatted(
-                slowResponses, MAX_ACCEPTABLE_RESPONSE_TIME_MS));
-
-        assertTrue(maxResponseTime.toMillis() <= MAX_ACCEPTABLE_RESPONSE_TIME_MS,
-                "Maximum response time %dms exceeded limit of %dms".formatted(
-                        maxResponseTime.toMillis(), MAX_ACCEPTABLE_RESPONSE_TIME_MS));
+    private static void assertUpAndInTime(String path, HealthAnswer answer) {
+        assertEquals(STATUS_UP, answer.status(), "%s must answer UP".formatted(path));
+        assertTrue(answer.responseTime().compareTo(MAX_ACCEPTABLE_RESPONSE_TIME) < 0,
+                "%s answered after %s, the limit is %s".formatted(path, answer.responseTime(),
+                        MAX_ACCEPTABLE_RESPONSE_TIME));
     }
 
-    private record HealthCheckTimingResult(int checkId, String type, Duration responseTime,
-    boolean success, String status) {
-    }
-
-    private record HealthCheckType(String name, String url) {
+    private record HealthAnswer(String status, Duration responseTime) {
     }
 }

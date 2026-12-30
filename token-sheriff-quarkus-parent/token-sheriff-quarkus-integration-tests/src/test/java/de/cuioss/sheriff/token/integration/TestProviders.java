@@ -125,15 +125,16 @@ public final class TestProviders {
 
     /**
      * Providers that support role claims in bearer tokens.
-     * Includes Keycloak and Zitadel but not Dex (no roles support).
+     * Only Keycloak: Dex has no roles, and the Zitadel tokens of the tests carry none.
      */
     public static Stream<TestRealm> rolesProviders() {
         return withCapabilities(Capability.ROLES, Capability.JWT_ACCESS_TOKENS);
     }
 
     /**
-     * Providers that support group claims in bearer tokens.
-     * Includes Keycloak, Dex, and Zitadel.
+     * Providers that support group claims in bearer tokens and roles as well, which the groups
+     * endpoints also need. Only Keycloak: Dex has groups but no roles, and the Zitadel tokens of the
+     * tests carry neither.
      */
     public static Stream<TestRealm> groupsProviders() {
         return withCapabilities(Capability.GROUPS, Capability.ROLES, Capability.JWT_ACCESS_TOKENS);

@@ -57,7 +57,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@link RefreshEngineSupport#productionFrame}), so a red run names the engine class at fault instead
  * of collapsing into an opaque transport error.
  * <p>
- * This is the one class of the module that runs concurrently with the others: it waits for a real
+ * This class runs concurrently with the others, as {@code ExpiredTokenSpecIT} does: it waits for a real
  * 35-second access token to expire, and that wait would otherwise hold the whole run. It can do so
  * because it talks to Keycloak only and never to the application under test, and because every test
  * acquires its own tokens and therefore its own Keycloak session — nothing it reads or changes is

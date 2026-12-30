@@ -29,8 +29,7 @@ src/main/docker/certificates/
 ├── localhost-truststore.p12         # Client truststore (PKCS12)
 ├── jwe-test-decryption-key.pem      # JWE test decryption private key
 ├── jwe-test-encryption-key-pub.pem  # JWE test encryption public key
-├── generate-certificates.sh         # Certificate generation script
-└── generate-truststore.sh           # Truststore generation script
+└── generate-certificates.sh         # Generates certificate, key and truststore together
 ----
 
 == Configuration
@@ -72,10 +71,12 @@ RestAssured.useRelaxedHTTPSValidation();
 
 == Maintenance
 
-Regenerate truststore when certificates change:
+Certificate, key and truststore are generated together, so the truststore always holds the certificate. The script
+replaces the three tracked files; commit the result. `scripts/verify-environment.sh` of the integration-test module
+checks them without changing anything.
 
 [source,bash]
 ----
 cd src/main/docker/certificates
-./generate-truststore.sh
+./generate-certificates.sh
 ----

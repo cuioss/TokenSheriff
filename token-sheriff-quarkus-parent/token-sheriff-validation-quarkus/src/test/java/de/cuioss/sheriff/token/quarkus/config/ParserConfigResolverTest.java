@@ -72,17 +72,18 @@ class ParserConfigResolverTest {
     }
 
     @Test
-    @DisplayName("Should handle invalid property values gracefully")
-    void shouldHandleInvalidValues() {
+    @DisplayName("Should refuse a value that is no number, as the configuration of the application does")
+    void shouldRefuseInvalidValue() {
         TestConfig config = new TestConfig(Map.of(
                 JwtPropertyKeys.PARSER.MAX_TOKEN_SIZE, "invalid-number"
         ));
         ParserConfigResolver resolver = new ParserConfigResolver(config);
 
-        ParserConfig result = assertDoesNotThrow(resolver::resolveParserConfig,
-                "Should handle invalid values gracefully");
+        var refusal = assertThrows(IllegalArgumentException.class, resolver::resolveParserConfig,
+                "A value that is no number has no fallback: the configuration refuses it");
 
-        assertNotNull(result, "Should create parser config with defaults");
+        assertTrue(refusal.getMessage().contains(JwtPropertyKeys.PARSER.MAX_TOKEN_SIZE),
+                "The refusal names the property, was: " + refusal.getMessage());
     }
 
     @Test

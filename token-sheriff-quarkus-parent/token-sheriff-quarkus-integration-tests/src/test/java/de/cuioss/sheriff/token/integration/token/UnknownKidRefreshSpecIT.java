@@ -17,28 +17,38 @@ package de.cuioss.sheriff.token.integration.token;
 
 import de.cuioss.sheriff.token.integration.BaseIntegrationTest;
 import de.cuioss.sheriff.token.integration.TestRealm;
+import io.restassured.RestAssured;
+import io.restassured.config.HttpClientConfig;
+import io.restassured.config.RestAssuredConfig;
 import org.junit.jupiter.api.*;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static de.cuioss.sheriff.token.integration.TestConstants.*;
 import static io.restassured.RestAssured.given;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Unknown-{@code kid} refresh spec for the opted-in {@code integration} issuer (ADR-0030).
+ * Burst of tokens with invented {@code kid} values against the opted-in {@code integration} issuer
+ * (ADR-0030).
  * <p>
  * The running native application configures the issuer with
  * {@code jwks.http.unknown-kid-refresh-window-seconds=5} and {@code jwks.http.initial-load-retry=true}.
  * A burst of Keycloak tokens of the integration realm whose header {@code kid} is replaced by invented
- * values must be refused on every request, and must neither block the request path nor degrade the
- * issuer: a genuine token of the same realm is accepted before and after the burst, and the readiness
- * check keeps reporting the JWKS endpoints {@code UP}.
+ * values must be refused on every request for the missing key, within a time limit for the whole
+ * burst, and must not degrade the issuer: a genuine token of the same realm is accepted before and
+ * after the burst, and the readiness check keeps reporting the JWKS endpoints {@code UP}.
+ * <p>
+ * What the spec does not show is how many key fetches the burst causes: the stack shows them to no
+ * test, and a refusal looks the same with and without the setting. That the window bounds the
+ * fetches is asserted by the unit tests of the loader ({@code HttpJwksLoaderUnknownKidRefreshTest}).
  * <p>
  * Each genuine token is freshly acquired, so its acceptance is a real key lookup and not a hit of the
  * access-token cache.
@@ -48,6 +58,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class UnknownKidRefreshSpecIT extends BaseIntegrationTest {
 
     private static final int BURST_SIZE = 50;
+    private static final Duration BURST_TIME_LIMIT = Duration.ofSeconds(30);
+    /** Shorter than the limit of the burst: a request that gets no answer fails the test instead of holding it. */
+    private static final Duration BURST_REQUEST_TIMEOUT = Duration.ofSeconds(10);
+    private static final String KEY_NOT_FOUND = "KEY_NOT_FOUND";
     private static final Pattern KID_PATTERN = Pattern.compile("\"kid\"\\s*:\\s*\"[^\"]*\"");
     private static final Base64.Decoder URL_DECODER = Base64.getUrlDecoder();
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
@@ -63,14 +77,22 @@ class UnknownKidRefreshSpecIT extends BaseIntegrationTest {
 
     @Test
     @Order(2)
-    @DisplayName("should refuse every token of a burst carrying invented kid values")
+    @DisplayName("should refuse every token of a burst carrying invented kid values, in time, for the missing key")
     void shouldRefuseEveryTokenWithInventedKid() {
         String genuineToken = realm.obtainValidToken().accessToken();
+        ValidationMetrics before = ValidationMetrics.read();
 
+        int timeoutMillis = (int) BURST_REQUEST_TIMEOUT.toMillis();
+        RestAssuredConfig bounded = RestAssured.config().httpClient(HttpClientConfig.httpClientConfig()
+                .setParam("http.connection.timeout", timeoutMillis)
+                .setParam("http.socket.timeout", timeoutMillis));
+
+        long start = System.nanoTime();
         for (int i = 0; i < BURST_SIZE; i++) {
             String forgedToken = withKid(genuineToken, "invented-kid-" + i);
 
             given()
+                    .config(bounded)
                     .contentType(CONTENT_TYPE_JSON)
                     .header(AUTHORIZATION, BEARER_PREFIX + forgedToken)
                     .when()
@@ -79,6 +101,16 @@ class UnknownKidRefreshSpecIT extends BaseIntegrationTest {
                     .statusCode(401)
                     .body(VALID, equalTo(false));
         }
+        Duration burstDuration = Duration.ofNanos(System.nanoTime() - start);
+
+        assertTrue(burstDuration.compareTo(BURST_TIME_LIMIT) < 0,
+                "the burst of %d requests took %s, the limit is %s: the application must stay responsive under it"
+                        .formatted(BURST_SIZE, burstDuration, BURST_TIME_LIMIT));
+        // Other classes may run beside this one and count the event too, so the difference is a lower bound
+        await("the error counter to show the burst")
+                .atMost(Duration.ofSeconds(20))
+                .pollInterval(Duration.ofMillis(500))
+                .until(() -> ValidationMetrics.read().errorsSince(before, KEY_NOT_FOUND) >= BURST_SIZE);
     }
 
     @Test

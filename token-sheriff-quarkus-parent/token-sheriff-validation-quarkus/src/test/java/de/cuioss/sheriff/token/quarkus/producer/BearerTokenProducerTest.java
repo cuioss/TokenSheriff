@@ -30,6 +30,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.lang.reflect.Field;
 import java.util.List;
@@ -259,39 +261,28 @@ class BearerTokenProducerTest {
             setField(producer, "tokenCookieName", "Bearer");
         }
 
-        @Test
-        @DisplayName("Should extract token from the cookie of the configured name")
-        void extractTokenFromCookieDefaultName() {
+        @ParameterizedTest(name = "{0}")
+        @CsvSource(delimiter = '|', textBlock = """
+                plain value                        | Bearer    | Bearer=%s
+                quoted value (RFC 6265 section 4.1.1) | Bearer | Bearer="%s"
+                custom name between other cookies  | jwt_token | other=abc; jwt_token=%s; session=xyz
+                names that only contain the name   | Bearer    | XBearer=foreign.before.cookie; Bearer=%s; Bearer2=foreign.after.cookie
+                name that differs in case          | Bearer    | bearer=foreign.lower.cookie; Bearer=%s
+                """)
+        @DisplayName("Should hand the value of the configured cookie, and of no other, to the validator")
+        void extractTokenFromCookie(String description, String cookieName, String cookieHeader) throws Exception {
+            setField(producer, "tokenCookieName", cookieName);
             String token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test.signature";
-            servletResolverMock.setHeader("Cookie", "Bearer=" + token);
-
-            AccessTokenContent tokenContent = createAccessToken(Map.of());
-            expect(tokenValidator.createAccessToken(anyObject(AccessTokenRequest.class))).andReturn(tokenContent);
+            servletResolverMock.setHeader("Cookie", cookieHeader.formatted(token));
+            Capture<AccessTokenRequest> validated = Capture.newInstance();
+            expect(tokenValidator.createAccessToken(capture(validated))).andReturn(createAccessToken(Map.of()));
             replay(tokenValidator);
 
             BearerTokenResult result = producer.getBearerTokenResult(Set.of(), Set.of(), Set.of());
 
-            assertEquals(BearerTokenStatus.FULLY_VERIFIED, result.getStatus());
-            assertTrue(result.getAccessTokenContent().isPresent());
-            verify(tokenValidator);
-        }
-
-        @Test
-        @DisplayName("Should extract token from cookie with custom cookie name")
-        void extractTokenFromCookieCustomName() throws Exception {
-            setField(producer, "tokenCookieName", "jwt_token");
-
-            String token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test.signature";
-            servletResolverMock.setHeader("Cookie", "other=abc; jwt_token=" + token + "; session=xyz");
-
-            AccessTokenContent tokenContent = createAccessToken(Map.of());
-            expect(tokenValidator.createAccessToken(anyObject(AccessTokenRequest.class))).andReturn(tokenContent);
-            replay(tokenValidator);
-
-            BearerTokenResult result = producer.getBearerTokenResult(Set.of(), Set.of(), Set.of());
-
-            assertEquals(BearerTokenStatus.FULLY_VERIFIED, result.getStatus());
-            assertTrue(result.getAccessTokenContent().isPresent());
+            assertEquals(BearerTokenStatus.FULLY_VERIFIED, result.getStatus(), description);
+            assertEquals(token, validated.getValue().tokenString(),
+                    "The validator must get the value of the cookie '%s' (%s)".formatted(cookieName, description));
             verify(tokenValidator);
         }
 
@@ -334,23 +325,6 @@ class BearerTokenProducerTest {
 
             assertEquals(BearerTokenStatus.FULLY_VERIFIED, result.getStatus());
             assertEquals(authToken, capture.getValue().tokenString());
-            verify(tokenValidator);
-        }
-
-        @Test
-        @DisplayName("Should handle quoted cookie values per RFC 6265")
-        void quotedCookieValue() {
-            String token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test.signature";
-            servletResolverMock.setHeader("Cookie", "Bearer=\"" + token + "\"");
-
-            AccessTokenContent tokenContent = createAccessToken(Map.of());
-            expect(tokenValidator.createAccessToken(anyObject(AccessTokenRequest.class))).andReturn(tokenContent);
-            replay(tokenValidator);
-
-            BearerTokenResult result = producer.getBearerTokenResult(Set.of(), Set.of(), Set.of());
-
-            assertEquals(BearerTokenStatus.FULLY_VERIFIED, result.getStatus());
-            assertTrue(result.getAccessTokenContent().isPresent());
             verify(tokenValidator);
         }
 

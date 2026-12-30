@@ -40,9 +40,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
-import static org.awaitility.Awaitility.await;
 import static org.easymock.EasyMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -51,8 +49,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * application, and checks built over property-configured issuer configurations.
  * <p>
  * The outcomes without configured issuers (an external validator, nothing configured) are tested in
- * {@code JwksEndpointHealthCheckExternalValidatorTest}, and the loader-check failures in
- * {@code JwksEndpointHealthCheckIssuerStatusFailureTest}.
+ * {@code JwksEndpointHealthCheckExternalValidatorTest}, the loader-check failures in
+ * {@code JwksEndpointHealthCheckIssuerStatusFailureTest}, and the response cache in
+ * {@code JwksEndpointHealthCheckCacheTest}.
  */
 @QuarkusTest
 @Tag("quarkus-boot")
@@ -144,25 +143,6 @@ class JwksEndpointHealthCheckTest {
                     assertTrue("UP".equals(statusValue) || "DOWN".equals(statusValue),
                             "Issuer status should be UP or DOWN");
                 });
-    }
-
-    @Test
-    @DisplayName("Health check should handle concurrent calls properly")
-    void concurrentHealthCheckCalls() {
-        // Make multiple concurrent calls to test thread safety and caching
-        HealthCheckResponse response1 = healthCheck.call();
-        HealthCheckResponse response2 = healthCheck.call();
-        HealthCheckResponse response3 = healthCheck.call();
-
-        assertNotNull(response1, "First response should not be null");
-        assertNotNull(response2, "Second response should not be null");
-        assertNotNull(response3, "Third response should not be null");
-
-        // All responses should have the same status (due to caching)
-        assertEquals(response1.getStatus(), response2.getStatus(),
-                "Concurrent calls should return same status");
-        assertEquals(response1.getStatus(), response3.getStatus(),
-                "Concurrent calls should return same status");
     }
 
     @Test
@@ -281,36 +261,6 @@ class JwksEndpointHealthCheckTest {
                 "Should contain status for issuer.1");
         assertEquals("DOWN", data.get("issuer.1.status"),
                 "Status should be DOWN");
-    }
-
-    @Test
-    @DisplayName("Health check should handle cache expiration")
-    void healthCheckCacheExpiration() {
-        // Create a health check with a very short cache timeout (1 millisecond)
-        JwksEndpointHealthCheck shortCacheHealthCheck = new JwksEndpointHealthCheck(
-                observing(IssuerConfig.builder()
-                        .issuerIdentifier("cache-test-issuer")
-                        .jwksLoader(new FixedStatusJwksLoader(LoaderStatus.OK))
-                        .audienceValidationDisabled(true)
-                        .build()),
-                1);
-
-        // First call should create a new response
-        HealthCheckResponse response1 = shortCacheHealthCheck.call();
-        assertNotNull(response1, "First response should not be null");
-
-        // Wait for cache to expire using Awaitility
-        await().atLeast(10, TimeUnit.MILLISECONDS);
-
-        // Second call should create a new response after cache expiration
-        HealthCheckResponse response2 = shortCacheHealthCheck.call();
-        assertNotNull(response2, "Second response should not be null");
-
-        // Both responses should have the same status and data structure
-        assertEquals(response1.getStatus(), response2.getStatus(),
-                "Both responses should have the same status");
-        assertEquals(response1.getName(), response2.getName(),
-                "Both responses should have the same name");
     }
 
     @Test

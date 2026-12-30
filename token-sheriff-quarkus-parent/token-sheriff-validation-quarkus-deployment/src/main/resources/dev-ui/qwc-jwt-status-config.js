@@ -21,14 +21,14 @@ export class QwcJwtStatusConfig extends LitElement {
       padding: 0.5rem 1rem;
       border: none;
       border-radius: 4px;
-      background-color: var(--lumo-primary-color);
-      color: var(--lumo-primary-contrast-color);
+      background-color: var(--lumo-contrast);
+      color: var(--lumo-base-color);
       font-size: 0.875rem;
       cursor: pointer;
     }
 
     .refresh-button:hover {
-      background-color: var(--lumo-primary-color-50pct);
+      opacity: 0.85;
     }
 
     .health-indicator {
@@ -82,7 +82,7 @@ export class QwcJwtStatusConfig extends LitElement {
     .section-title {
       margin-bottom: 1rem;
       padding-bottom: 0.5rem;
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-header-text-color);
       font-size: 1.1rem;
       font-weight: 600;
       border-bottom: 1px solid var(--lumo-contrast-10pct);
@@ -93,7 +93,7 @@ export class QwcJwtStatusConfig extends LitElement {
       align-items: center;
       gap: 0.5rem;
       margin-bottom: 1rem;
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
     }
 
     .status-indicator {
@@ -137,12 +137,12 @@ export class QwcJwtStatusConfig extends LitElement {
 
     .metric-label {
       margin-bottom: 0.25rem;
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       font-size: 0.875rem;
     }
 
     .metric-value {
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-body-text-color);
       font-size: 1.25rem;
       font-weight: 600;
     }
@@ -161,7 +161,7 @@ export class QwcJwtStatusConfig extends LitElement {
 
     .issuer-name {
       margin-bottom: 0.75rem;
-      color: var(--lumo-primary-color);
+      color: var(--lumo-header-text-color);
       font-size: 1rem;
       font-weight: 600;
     }
@@ -180,12 +180,12 @@ export class QwcJwtStatusConfig extends LitElement {
 
     .detail-label {
       margin-bottom: 0.25rem;
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       font-size: 0.875rem;
     }
 
     .detail-value {
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-body-text-color);
       font-family: Monaco, Menlo, 'Ubuntu Mono', monospace;
       font-size: 0.875rem;
       word-break: break-all;
@@ -197,7 +197,7 @@ export class QwcJwtStatusConfig extends LitElement {
     }
 
     .detail-value.null {
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       font-style: italic;
     }
 
@@ -227,13 +227,13 @@ export class QwcJwtStatusConfig extends LitElement {
 
     .config-label {
       margin-bottom: 0.25rem;
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       font-size: 0.875rem;
       font-weight: 500;
     }
 
     .config-value {
-      color: var(--lumo-primary-text-color);
+      color: var(--lumo-body-text-color);
       font-family: Monaco, Menlo, 'Ubuntu Mono', monospace;
       font-size: 0.875rem;
       word-break: break-all;
@@ -252,7 +252,7 @@ export class QwcJwtStatusConfig extends LitElement {
     }
 
     .config-value.null {
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       font-style: italic;
     }
 
@@ -261,13 +261,13 @@ export class QwcJwtStatusConfig extends LitElement {
       border: 1px solid var(--lumo-contrast-10pct);
       border-radius: 6px;
       background-color: var(--lumo-contrast-5pct);
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       text-align: center;
     }
 
     .loading {
       padding: 2rem;
-      color: var(--lumo-secondary-text-color);
+      color: var(--lumo-body-text-color);
       text-align: center;
     }
 
@@ -402,27 +402,6 @@ export class QwcJwtStatusConfig extends LitElement {
             <div class="metric-label">Overall Status</div>
             <div class="metric-value">${status.status}</div>
           </div>
-
-          ${
-            status.securityEvents
-              ? html`
-                  <div class="metric-card">
-                    <div class="metric-label">Total Security Events</div>
-                    <div class="metric-value">${status.securityEvents.totalEvents}</div>
-                  </div>
-
-                  <div class="metric-card">
-                    <div class="metric-label">Error Events</div>
-                    <div class="metric-value">${status.securityEvents.errorEvents}</div>
-                  </div>
-
-                  <div class="metric-card">
-                    <div class="metric-label">Warning Events</div>
-                    <div class="metric-value">${status.securityEvents.warningEvents}</div>
-                  </div>
-                `
-              : ''
-          }
         </div>
       </div>
     `;
@@ -479,11 +458,6 @@ export class QwcJwtStatusConfig extends LitElement {
                           </div>
 
                           <div class="detail-item">
-                            <div class="detail-label">Last Refresh</div>
-                            <div class="detail-value">${issuer.lastRefresh}</div>
-                          </div>
-
-                          <div class="detail-item">
                             <div class="detail-label">Audience</div>
                             <div class="detail-value ${this._formatValue(configIssuer.audience).className}">
                               ${this._formatValue(configIssuer.audience).text}
@@ -531,24 +505,6 @@ export class QwcJwtStatusConfig extends LitElement {
                               data-testid="issuer-audience-required"
                             >
                               ${audienceRequired.text}
-                            </div>
-                          </div>
-
-                          <div class="detail-item">
-                            <div class="detail-label">Public Key Location</div>
-                            <div class="detail-value ${this._formatValue(configIssuer.publicKeyLocation).className}">
-                              ${this._formatValue(configIssuer.publicKeyLocation).text}
-                            </div>
-                          </div>
-
-                          <div class="detail-item">
-                            <div class="detail-label">Algorithm Preference</div>
-                            <div class="detail-value">
-                              ${
-                                configIssuer.algorithmPreference
-                                  ? configIssuer.algorithmPreference.join(', ')
-                                  : 'default'
-                              }
                             </div>
                           </div>
                         </div>
@@ -612,24 +568,6 @@ export class QwcJwtStatusConfig extends LitElement {
             <div class="config-label">Clock Skew</div>
             <div class="config-value">${config.parser.clockSkewSeconds} seconds</div>
           </div>
-          <div class="config-item">
-            <div class="config-label">Require Expiration Time</div>
-            <div class="config-value ${this._formatValue(config.parser.requireExpirationTime).className}">
-              ${this._formatValue(config.parser.requireExpirationTime).text}
-            </div>
-          </div>
-          <div class="config-item">
-            <div class="config-label">Require Not Before Time</div>
-            <div class="config-value ${this._formatValue(config.parser.requireNotBeforeTime).className}">
-              ${this._formatValue(config.parser.requireNotBeforeTime).text}
-            </div>
-          </div>
-          <div class="config-item">
-            <div class="config-label">Require Issued At Time</div>
-            <div class="config-value ${this._formatValue(config.parser.requireIssuedAtTime).className}">
-              ${this._formatValue(config.parser.requireIssuedAtTime).text}
-            </div>
-          </div>
         </div>
       </div>
     `;
@@ -643,47 +581,10 @@ export class QwcJwtStatusConfig extends LitElement {
         <h4 class="section-title">HTTP JWKS Loader</h4>
         <div class="config-grid">
           <div class="config-item">
-            <div class="config-label">Connect Timeout</div>
-            <div class="config-value">${config.httpJwksLoader.connectTimeoutSeconds} seconds</div>
-          </div>
-          <div class="config-item">
-            <div class="config-label">Read Timeout</div>
-            <div class="config-value">${config.httpJwksLoader.readTimeoutSeconds} seconds</div>
-          </div>
-          <div class="config-item">
             <div class="config-label">Size Limit</div>
             <div class="config-value ${notice ? 'null' : ''}" data-testid="status-config-http-size-limit">
               ${notice ? notice : html`${config.httpJwksLoader.sizeLimit} bytes`}
             </div>
-          </div>
-          <div class="config-item">
-            <div class="config-label">Cache TTL</div>
-            <div class="config-value">${config.httpJwksLoader.cacheTtlSeconds} seconds</div>
-          </div>
-          <div class="config-item">
-            <div class="config-label">Cache Size</div>
-            <div class="config-value">${config.httpJwksLoader.cacheSize}</div>
-          </div>
-          <div class="config-item">
-            <div class="config-label">Background Refresh</div>
-            <div class="config-value ${this._formatValue(config.httpJwksLoader.backgroundRefreshEnabled).className}">
-              ${this._formatValue(config.httpJwksLoader.backgroundRefreshEnabled).text}
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  _renderGeneralSettings() {
-    const config = this._configuration;
-    return html`
-      <div class="section" data-testid="status-config-general-section">
-        <h4 class="section-title">General Settings</h4>
-        <div class="config-grid">
-          <div class="config-item">
-            <div class="config-label">Log Level</div>
-            <div class="config-value">${config.logLevel}</div>
           </div>
         </div>
       </div>
@@ -709,6 +610,7 @@ export class QwcJwtStatusConfig extends LitElement {
     }
 
     const health = this._healthInfo;
+    const healthy = health?.healthStatus === 'UP';
 
     return html`
       <div class="container" data-testid="status-config-container">
@@ -717,11 +619,11 @@ export class QwcJwtStatusConfig extends LitElement {
             health
               ? html`
                   <div
-                    class="health-indicator ${health.overallStatus === 'HEALTHY' ? 'health-healthy' : 'health-issues'}"
+                    class="health-indicator ${healthy ? 'health-healthy' : 'health-issues'}"
                     data-testid="status-config-health-indicator"
                   >
-                    <div class="health-dot ${health.overallStatus === 'HEALTHY' ? 'healthy' : 'issues'}"></div>
-                    ${health.overallStatus === 'HEALTHY' ? 'Healthy' : 'Issues Detected'}
+                    <div class="health-dot ${healthy ? 'healthy' : 'issues'}"></div>
+                    ${healthy ? 'Healthy' : 'Issues Detected'}
                   </div>
                 `
               : ''
@@ -733,12 +635,12 @@ export class QwcJwtStatusConfig extends LitElement {
 
         <div class="sections">
           ${this._renderStatusOverview()} ${this._renderIssuers()} ${this._renderParserConfiguration()}
-          ${this._renderHttpConfiguration()} ${this._renderGeneralSettings()}
+          ${this._renderHttpConfiguration()}
           ${
             health && health.issues && health.issues.length > 0
               ? html`
-                  <div class="section">
-                    <h4 class="section-title">Configuration Issues</h4>
+                  <div class="section" data-testid="status-config-issues-section">
+                    <h4 class="section-title">Issues</h4>
                     <div style="color: var(--lumo-error-text-color);">
                       ${health.issues.map((issue) => html`<div style="margin-bottom: 0.5rem;">&bull; ${issue}</div>`)}
                     </div>

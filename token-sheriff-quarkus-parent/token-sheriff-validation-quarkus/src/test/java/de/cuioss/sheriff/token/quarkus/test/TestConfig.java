@@ -15,30 +15,33 @@
  */
 package de.cuioss.sheriff.token.quarkus.test;
 
+import io.smallrye.config.PropertiesConfigSource;
+import io.smallrye.config.SmallRyeConfig;
+import io.smallrye.config.SmallRyeConfigBuilder;
 import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.ConfigValue;
 import org.eclipse.microprofile.config.spi.ConfigSource;
 import org.eclipse.microprofile.config.spi.Converter;
 
-import java.util.*;
+import java.util.Map;
+import java.util.Optional;
 
 /**
- * Simple test implementation of {@link Config} for unit testing purposes.
- * This class provides a minimal implementation of the MicroProfile Config interface
- * that can be used in unit tests without requiring a full CDI container.
- * 
+ * A {@link Config} for unit tests that holds the given properties and nothing else.
+ * <p>
+ * It is the configuration library of the running application, SmallRye Config, with one source: the map
+ * of the test. So a value is converted, and a value that cannot be converted is refused, as in the
+ * application. No environment variable, system property or file of the machine is read, and a value is
+ * taken as written: no profile prefix and no {@code ${...}} expression is resolved.
+ * </p>
  * <p>Usage example:</p>
  * <pre>
- * Map&lt;String, String&gt; props = Map.of(
- *     "app.name", "test-app",
- *     "app.version", "1.0.0"
- * );
- * Config config = new TestConfig(props);
+ * Config config = new TestConfig(Map.of("app.name", "test-app"));
  * </pre>
  */
 public class TestConfig implements Config {
 
-    private final Map<String, String> properties;
+    private final SmallRyeConfig delegate;
 
     /**
      * Creates a new TestConfig with the given properties.
@@ -46,69 +49,43 @@ public class TestConfig implements Config {
      * @param properties the configuration properties
      */
     public TestConfig(Map<String, String> properties) {
-        this.properties = new HashMap<>(properties);
+        delegate = new SmallRyeConfigBuilder()
+                .withSources(new PropertiesConfigSource(Map.copyOf(properties), "test properties", 100))
+                .build();
     }
 
     @Override
     public <T> T getValue(String propertyName, Class<T> propertyType) {
-        String value = properties.get(propertyName);
-        if (value == null) {
-            throw new NoSuchElementException("Property " + propertyName + " not found");
-        }
-        return convertValue(value, propertyType);
+        return delegate.getValue(propertyName, propertyType);
     }
 
     @Override
     public <T> Optional<T> getOptionalValue(String propertyName, Class<T> propertyType) {
-        String value = properties.get(propertyName);
-        if (value == null) {
-            return Optional.empty();
-        }
-        try {
-            return Optional.of(convertValue(value, propertyType));
-        } catch (IllegalArgumentException e) {
-            return Optional.empty();
-        }
+        return delegate.getOptionalValue(propertyName, propertyType);
     }
 
     @Override
     public Iterable<String> getPropertyNames() {
-        return properties.keySet();
+        return delegate.getPropertyNames();
     }
 
     @Override
     public Iterable<ConfigSource> getConfigSources() {
-        return List.of();
+        return delegate.getConfigSources();
     }
 
     @Override
     public <T> T unwrap(Class<T> type) {
-        throw new IllegalArgumentException("Unwrapping not supported in test config");
+        return delegate.unwrap(type);
     }
 
     @Override
     public <T> Optional<Converter<T>> getConverter(Class<T> forType) {
-        return Optional.empty();
+        return delegate.getConverter(forType);
     }
 
     @Override
     public ConfigValue getConfigValue(String propertyName) {
-        throw new IllegalArgumentException("ConfigValue not supported in test config");
-    }
-
-    @SuppressWarnings("unchecked")
-    private <T> T convertValue(String value, Class<T> targetType) {
-        if (targetType == String.class) {
-            return (T) value;
-        } else if (targetType == Integer.class || targetType == int.class) {
-            return (T) Integer.valueOf(value);
-        } else if (targetType == Boolean.class || targetType == boolean.class) {
-            return (T) Boolean.valueOf(value);
-        } else if (targetType == Long.class || targetType == long.class) {
-            return (T) Long.valueOf(value);
-        } else if (targetType == Double.class || targetType == double.class) {
-            return (T) Double.valueOf(value);
-        }
-        throw new IllegalArgumentException("Unsupported type: " + targetType);
+        return delegate.getConfigValue(propertyName);
     }
 }
