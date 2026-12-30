@@ -166,8 +166,10 @@ The client engine:
   longer than 8192 characters, carries `CR`, `LF`, `NUL`, any other control character or `DEL`
   (horizontal tab tolerated), is followed by another scheme — after a comma, or after a quoted value
   without one — or carries a valueless segment, names an `auth-param` twice or leaves its name empty, or
-  carries an unterminated quoted value, a trailing backslash, or a quote or a backslash in an unquoted
-  value. Both parsers read strictly, and a `DPoP` challenge is read with the rules of a `Bearer` one.
+  carries an unterminated quoted value, a trailing backslash, or an unquoted value that is not an RFC 9110
+  `token` (a quote, a backslash, `=`, a following scheme as in `acr_values=gold Basic realm=x`, or whitespace other
+  than the space and the horizontal tab). Both parsers read strictly, and a `DPoP` challenge is read with the rules
+  of a `Bearer` one.
   The `insufficient_scope` parser additionally refuses an unquoted `scope` value (RFC 6750 §3
   defines `scope` as a `quoted-string`), a `scope` token outside the RFC 6749 §3.3 grammar and
   more than 64 `scope` tokens, and escapes the `realm` and the `error_description` before storing

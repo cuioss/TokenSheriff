@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.Map;
@@ -72,6 +73,10 @@ class ParsedChallengeParserMethodsTest {
                     Arguments.of("Bearer " + STEP_UP + ", acr_values=\"mfa\"", new StepUpChallenge("mfa", null)),
                     Arguments.of("Bearer " + STEP_UP + ", max_age=\"300\"", new StepUpChallenge(null, 300)),
                     Arguments.of("Bearer " + STEP_UP + ", max_age=300", new StepUpChallenge(null, 300)),
+                    Arguments.of("Bearer error=insufficient_user_authentication, max_age=5",
+                            new StepUpChallenge(null, 5)),
+                    Arguments.of("Bearer error=insufficient_user_authentication, acr_values=gold",
+                            new StepUpChallenge("gold", null)),
                     Arguments.of("Bearer " + STEP_UP + ", acr_values=\"urn:a urn:b\", max_age=\"0\"",
                             new StepUpChallenge("urn:a urn:b", 0)),
                     Arguments.of("DPoP " + STEP_UP + ", acr_values=\"mfa\", max_age=60",
@@ -94,6 +99,28 @@ class ParsedChallengeParserMethodsTest {
             assertAll(fieldValue,
                     () -> assertEquals(outcome, parser.parse(fieldValue), "parse(String)"),
                     () -> assertEquals(outcome, parser.parseChallenge(single(fieldValue)), "parseChallenge"));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {
+                "acr_values=gold Basic realm=x",
+                "acr_values=a=b",
+                "acr_values=http://x/y",
+                "acr_values=gold\u2003",
+                "acr_values=\u2003gold",
+                "acr_values=gold\u2003, max_age=5",
+                "acr_values=\"gold\", max_age=5 0"})
+        @DisplayName("Should refuse an unquoted value that is no RFC 9110 token on both paths")
+        void shouldRefuseUnquotedValueThatIsNoTokenOnBothPaths(String params) {
+            String fieldValue = "Bearer error=insufficient_user_authentication, " + params;
+
+            assertAll(params,
+                    () -> assertEquals(Optional.empty(), parser.parse(fieldValue), "parse(String)"),
+                    () -> assertEquals(Optional.empty(), listParser.parse(List.of(fieldValue)),
+                            "WwwAuthenticateParser"),
+                    () -> assertEquals(Optional.of(new StepUpChallenge("gold", null)),
+                            parser.parse("Bearer error=insufficient_user_authentication, acr_values=gold"),
+                            "positive control: an unquoted token is read"));
         }
 
         @Test
@@ -159,6 +186,26 @@ class ParsedChallengeParserMethodsTest {
             assertAll(fieldValue,
                     () -> assertEquals(outcome, parser.parse(fieldValue), "parse(String)"),
                     () -> assertEquals(outcome, parser.parseChallenge(single(fieldValue)), "parseChallenge"));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {
+                "realm=x Basic a=b",
+                "realm=a=b",
+                "realm=",
+                "realm=x\u2003",
+                "error_description=needs more"})
+        @DisplayName("Should refuse an unquoted value that is no RFC 9110 token on both paths")
+        void shouldRefuseUnquotedValueThatIsNoTokenOnBothPaths(String params) {
+            String fieldValue = "Bearer error=insufficient_scope, " + params;
+
+            assertAll(params,
+                    () -> assertEquals(Optional.empty(), parser.parse(fieldValue), "parse(String)"),
+                    () -> assertEquals(Optional.empty(), listParser.parse(List.of(fieldValue)),
+                            "WwwAuthenticateParser"),
+                    () -> assertEquals(Optional.of(new InsufficientScopeChallenge(Set.of(), "x", null)),
+                            parser.parse("Bearer error=insufficient_scope, realm=x"),
+                            "positive control: an unquoted token is read"));
         }
 
         @Test

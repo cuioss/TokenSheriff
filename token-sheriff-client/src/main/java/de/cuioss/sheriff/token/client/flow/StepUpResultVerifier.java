@@ -54,7 +54,10 @@ import java.util.stream.Collectors;
  * one. Every entry point below therefore refuses it with a {@link ClientProtocolException}. The one
  * exception is internal: for a challenge that names {@code max_age=0} alone, the entry points that take the
  * start of the step-up pass on a challenge without a constraint of their own making, so that an override of
- * the forms without a start is still called; that instance, and no other, passes those forms.
+ * the forms without a start is still called; that instance, and no other, passes those forms. It is
+ * handed to overrides of the forms without a start and to nothing else, and an override passes it on
+ * unchanged: an override that rebuilds the challenge before it calls {@code super} hands on another
+ * instance, which is refused, so a step-up for {@code max_age=0} alone then fails closed.
  * <p>
  * The verifier has these entry points:
  * <ul>
@@ -110,7 +113,9 @@ public class StepUpResultVerifier {
     /**
      * What is left of a challenge that named {@code max_age=0} alone once the {@code max_age} is measured
      * against the start of the step-up. The forms without a start accept this instance, compared by
-     * identity, and refuse every other challenge without a constraint: a caller cannot reach it.
+     * identity, and refuse every other challenge without a constraint. The instance is handed only to
+     * overrides of those forms, which pass it on unchanged; an override that rebuilds the challenge before
+     * it calls {@code super} hands on an equal copy, and that copy is refused (fail closed).
      */
     private static final StepUpChallenge NEW_AUTHENTICATION_ONLY = new StepUpChallenge(null, null);
 
@@ -233,8 +238,8 @@ public class StepUpResultVerifier {
      * {@code max_age}, so that method's {@code acr} rule, and any override of it, still applies. Such an
      * override does not see the {@code max_age} of {@code 0}: a subclass that adds a rule of its own for a
      * new authentication overrides this method. For a challenge that names {@code max_age=0} alone, what is
-     * passed on names no constraint; the two-argument form accepts it from here, and from a caller it does
-     * not.
+     * passed on names no constraint; the two-argument form accepts that one instance, which an override of
+     * it receives and passes on unchanged, and no other challenge without a constraint.
      * <p>
      * Every other challenge — a {@code max_age} above {@code 0}, a negative one, none — is passed to
      * {@link #verify(StepUpChallenge, IdTokenContent)} unchanged, and {@code stepUpStartedAt} is not read.
@@ -338,10 +343,15 @@ public class StepUpResultVerifier {
     /**
      * Refuses a challenge without a constraint that a caller handed in. Returning normally for it would
      * report "verified" although nothing was checked. The one challenge of this kind the verifier builds
-     * itself, {@link #NEW_AUTHENTICATION_ONLY}, is told apart by identity and passes.
+     * itself, {@link #NEW_AUTHENTICATION_ONLY}, is told apart by identity and passes; an equal copy that
+     * an override built does not.
      */
     private static void requireConstraint(StepUpChallenge challenge) {
-        if (challenge != NEW_AUTHENTICATION_ONLY && namesNoConstraint(challenge)) {
+        // Identity is the point: only the instance this class made is accepted, and equals() would also
+        // accept every challenge without a constraint that a caller or an override built.
+        @SuppressWarnings("java:S1698")
+        boolean ownInstance = challenge == NEW_AUTHENTICATION_ONLY;
+        if (!ownInstance && namesNoConstraint(challenge)) {
             throw new ClientProtocolException(NO_CONSTRAINT_MESSAGE);
         }
     }

@@ -47,8 +47,10 @@ import java.util.Optional;
  * Fetches the OpenID Connect userinfo document over the authenticated back channel and normalizes it
  * ({@code CLIENT-21}).
  * <p>
- * The client presents the validated access token as an RFC 6750 {@code Bearer} credential to the
- * userinfo endpoint over TLS and normalizes the JSON response into a {@link UserInfoResponse}. The
+ * The client presents the validated access token to the userinfo endpoint over TLS — as an RFC 6750
+ * {@code Bearer} credential, or, when the token is bound to a DPoP key, as an RFC 9449 {@code DPoP}
+ * credential with a new proof for each request — and normalizes the JSON response into a
+ * {@link UserInfoResponse}. The
  * response is transport-authenticated only; its identity is never trusted until
  * {@link SubBindingValidator} binds the {@code sub} back to the validated ID token. The request goes
  * through {@code BackChannelHttp}, which applies the egress policy, the timeouts and the size bound of the
@@ -88,12 +90,6 @@ public class UserInfoClient {
     private static final int HTTP_UNAUTHORIZED = 401;
     private static final String TOKEN_WITH_LINE_BREAK = "accessToken must not carry CR, LF or NUL";
     private static final String TOKEN_NO_HEADER_VALUE = "accessToken is not a valid HTTP header value";
-
-    /** The most {@code WWW-Authenticate} field values of one answer that are read for a nonce challenge. */
-    private static final int MAX_CHALLENGE_FIELD_VALUES = 16;
-
-    /** The most challenges, of any scheme, in all field values of one answer. */
-    private static final int MAX_CHALLENGES = 32;
 
     /**
      * Validation seam for a signed userinfo response (OIDC Core §5.3.2,
@@ -197,7 +193,9 @@ public class UserInfoClient {
      * <p>
      * A plain JSON document is read strictly where identity is concerned and loosely where it is not: a
      * document that repeats a top-level member is refused, because which of the two values counts would
-     * be the parser's choice, and so is a {@code sub} that is no JSON string. {@code email_verified} is
+     * be the parser's choice — a member whose name has the hash of an earlier one counts as repeated, see
+     * {@link ProviderAnswerLimits#duplicateTopLevelMember(byte[])} — and so is a {@code sub} that is no
+     * JSON string. {@code email_verified} is
      * read as {@link UserInfoResponse#isEmailVerified()} describes, whatever its JSON type.
      * <p>
      * For a DPoP constraint, a {@code 401} answer that asks for a nonce is answered with one second
@@ -308,16 +306,9 @@ public class UserInfoClient {
      */
     private void keepOrForgetNonce(@Nullable String nonceKey, @Nullable String nonce,
             HttpResponse.ResponseInfo answer) {
-        if (nonceKey == null) {
-            return;
-        }
-        Optional<String> supplied = answer.headers().firstValue(DPOP_NONCE_HEADER)
-                .filter(DpopNonceStore::isEchoable);
-        if (supplied.isPresent()) {
-            dpopNonces.remember(nonceKey, supplied.get());
-        } else if (nonce != null && !HttpStatusFamily.isSuccess(answer.statusCode())) {
-            // Refused with this nonce and no new one named: sending it again would fail every request.
-            dpopNonces.forget(nonceKey, nonce);
+        if (nonceKey != null) {
+            dpopNonces.keepOrForget(nonceKey, nonce, HttpStatusFamily.isSuccess(answer.statusCode()),
+                    answer.headers().firstValue(DPOP_NONCE_HEADER).orElse(null));
         }
     }
 
@@ -337,19 +328,21 @@ public class UserInfoClient {
     }
 
     /**
-     * Reads the field values with {@link ChallengeLexer}, under the limits the challenge parsers of the
-     * {@code flow} package use. A field value the lexer refuses, too many field values or too many
+     * Reads the field values with {@link ChallengeLexer}, under its limits
+     * ({@link ChallengeLexer#MAX_FIELD_VALUES}, {@link ChallengeLexer#MAX_CHALLENGES}), which the challenge
+     * parsers of the {@code flow} package use as well. A field value the lexer refuses, too many field
+     * values or too many
      * challenges mean that the header is not acted on at all.
      */
     private static boolean asksForNonce(List<String> fieldValues) {
-        if (fieldValues.size() > MAX_CHALLENGE_FIELD_VALUES) {
+        if (fieldValues.size() > ChallengeLexer.MAX_FIELD_VALUES) {
             return false;
         }
         boolean asks = false;
         int challengeCount = 0;
         for (String fieldValue : fieldValues) {
             Optional<ChallengeLexer.ChallengeList> lexed =
-                    ChallengeLexer.parseChallenges(fieldValue, MAX_CHALLENGES - challengeCount);
+                    ChallengeLexer.parseChallenges(fieldValue, ChallengeLexer.MAX_CHALLENGES - challengeCount);
             if (lexed.isEmpty()) {
                 return false;
             }

@@ -49,6 +49,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -313,14 +314,15 @@ class UserInfoClientDpopTest {
 
         private final Queue<MockResponse> answers = new ConcurrentLinkedQueue<>();
         private final List<RecordedRequest> recorded = new CopyOnWriteArrayList<>();
-        private volatile Supplier<MockResponse> fallback = UserInfoClientDpopTest::document;
+        private final AtomicReference<Supplier<MockResponse>> fallback =
+                new AtomicReference<>(UserInfoClientDpopTest::document);
 
         void enqueue(MockResponse answer) {
             answers.add(answer);
         }
 
         void otherwise(Supplier<MockResponse> answer) {
-            fallback = answer;
+            fallback.set(answer);
         }
 
         List<RecordedRequest> requests() {
@@ -341,7 +343,7 @@ class UserInfoClientDpopTest {
         public Optional<MockResponse> handleGet(RecordedRequest request) {
             recorded.add(request);
             MockResponse next = answers.poll();
-            return Optional.of(next != null ? next : fallback.get());
+            return Optional.of(next != null ? next : fallback.get().get());
         }
     }
 }

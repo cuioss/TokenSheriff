@@ -399,6 +399,26 @@ class StepUpResultVerifierStepUpStartTest {
                             () -> overriding.verify(REAUTHENTICATE, stale, issuer, subject, startedAt)),
                     () -> assertRefusedFor(NO_CONSTRAINT, () -> overriding.verify(EMPTY, fresh)));
         }
+
+        @Test
+        @DisplayName("Should refuse max_age=0 alone when an override passes on a challenge it rebuilt")
+        void shouldRefuseMaxAgeZeroAloneThroughAnOverrideThatRebuildsTheChallenge() {
+            var rebuilding = new StepUpResultVerifier(InstantSource.fixed(completedAt), Duration.ZERO) {
+                @Override
+                public void verify(StepUpChallenge challenge, IdTokenContent idToken) {
+                    super.verify(new StepUpChallenge(challenge.acrValues(), challenge.maxAge()), idToken);
+                }
+            };
+            var fresh = authenticatedAt(startSecond + 1);
+
+            assertAll("the copy is equal to the verifier's own instance, but it is not that instance",
+                    () -> assertRefusedFor(NO_CONSTRAINT, () -> rebuilding.verify(REAUTHENTICATE, fresh, startedAt)),
+                    () -> assertRefusedFor(NO_CONSTRAINT,
+                            () -> rebuilding.verify(REAUTHENTICATE, fresh, issuer, subject, startedAt)),
+                    () -> assertDoesNotThrow(
+                            () -> rebuilding.verify(new StepUpChallenge(ACR, 0), fresh, startedAt),
+                            "control: with acr_values the rebuilt challenge names a constraint and is verified"));
+        }
     }
 
     @Nested

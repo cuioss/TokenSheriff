@@ -19,6 +19,8 @@ import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.internal.ProviderAnswerLimits;
 import de.cuioss.sheriff.token.commons.error.TransportException;
+import de.cuioss.test.generator.Generators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.mockwebserver.EnableMockWebServer;
 import de.cuioss.test.mockwebserver.URIBuilder;
 import de.cuioss.test.mockwebserver.dispatcher.HttpMethodMapper;
@@ -26,6 +28,7 @@ import de.cuioss.test.mockwebserver.dispatcher.ModuleDispatcherElement;
 import lombok.Getter;
 import mockwebserver3.MockResponse;
 import mockwebserver3.RecordedRequest;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -47,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * repeated top-level member, the refusal of a status that is no success whatever the body holds, and
  * the refusal of an access token that is no header value.
  */
+@EnableGeneratorController
 @EnableMockWebServer
 @DisplayName("UserInfoClient document, status and access token")
 class UserInfoClientDocumentTest {
@@ -55,20 +59,24 @@ class UserInfoClientDocumentTest {
     private static final String EMAIL = "user@example.com";
     private static final String COMPLETE_DOCUMENT =
             "{\"sub\":\"" + SUBJECT + "\",\"name\":\"A User\",\"email\":\"" + EMAIL + "\",\"email_verified\":true}";
-    private static final String ACCESS_TOKEN = "access-token-value";
 
     @Getter
     private final DocumentDispatcher moduleDispatcher = new DocumentDispatcher();
 
-    private static UserInfoClient client() {
-        return new UserInfoClient(ClientConfiguration.builder()
+    private UserInfoClient client;
+    private String accessToken;
+
+    @BeforeEach
+    void setUp() {
+        client = new UserInfoClient(ClientConfiguration.builder()
                 .issuer("https://idp.example.com/realms/demo")
-                .clientId("test-client")
-                .clientSecret("test-secret")
+                .clientId(Generators.letterStrings(8, 16).next())
+                .clientSecret(Generators.letterStrings(16, 32).next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
                 .allowInsecureHttp(true)
                 .allowLoopbackEgress(true)
                 .build());
+        accessToken = Generators.letterStrings(20, 40).next();
     }
 
     private static String endpoint(URIBuilder uriBuilder) {
@@ -94,7 +102,7 @@ class UserInfoClientDocumentTest {
         moduleDispatcher.answer(200, "{\"email_verified\":" + emailVerified + ",\"sub\":\"" + SUBJECT
                 + "\",\"email\":\"" + EMAIL + "\"}");
 
-        UserInfoResponse userInfo = client().fetchUserInfo(endpoint(uriBuilder), ACCESS_TOKEN);
+        UserInfoResponse userInfo = client.fetchUserInfo(endpoint(uriBuilder), accessToken);
 
         assertAll("document with email_verified " + emailVerified,
                 () -> assertEquals(Optional.of(SUBJECT), userInfo.getSub()),
@@ -107,7 +115,7 @@ class UserInfoClientDocumentTest {
     void shouldReadAbsentEmailVerifiedAsFalse(URIBuilder uriBuilder) {
         moduleDispatcher.answer(200, "{\"sub\":\"" + SUBJECT + "\"}");
 
-        UserInfoResponse userInfo = client().fetchUserInfo(endpoint(uriBuilder), ACCESS_TOKEN);
+        UserInfoResponse userInfo = client.fetchUserInfo(endpoint(uriBuilder), accessToken);
 
         assertAll("document without the claim",
                 () -> assertEquals(Optional.of(SUBJECT), userInfo.getSub()),
@@ -139,11 +147,10 @@ class UserInfoClientDocumentTest {
     @DisplayName("Should refuse a document that repeats a top-level member")
     void shouldRefuseRepeatedTopLevelMember(String body, URIBuilder uriBuilder) {
         moduleDispatcher.answer(200, body);
-        var client = client();
         String endpoint = endpoint(uriBuilder);
 
         TransportException thrown = assertThrows(TransportException.class,
-                () -> client.fetchUserInfo(endpoint, ACCESS_TOKEN),
+                () -> client.fetchUserInfo(endpoint, accessToken),
                 "which of two members counts is the parser's choice, so the document is refused");
 
         assertAll("refusal of " + body,
@@ -152,12 +159,38 @@ class UserInfoClientDocumentTest {
                 () -> assertNull(thrown.getCause()));
     }
 
+    /**
+     * The generated converter binds a member on its slow path by the 32-bit hash of its name alone, and
+     * the last one wins: without the refusal, the first document is read with the subject
+     * {@code mallory} and the second as a verified address.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+            "{\"sub\":\"alice\",\"x_gh2wezx\":\"mallory\"} | x_gh2wezx",
+            "{\"x_gh2wezx\":\"mallory\",\"sub\":\"alice\"} | sub",
+            "{\"sub\":\"alice\",\"email_verified\":false,\"x_gwm2lf7\":true} | x_gwm2lf7",
+            "{\"email\":\"a@example.com\",\"sub\":\"alice\",\"name\":\"A\",\"x_gh2wezx\":\"mallory\"} | x_gh2wezx"})
+    @DisplayName("Should refuse a document with a member whose name has the hash of an earlier member")
+    void shouldRefuseMemberNameWithTheHashOfAnEarlierOne(String body, String reported, URIBuilder uriBuilder) {
+        moduleDispatcher.answer(200, body);
+        String endpoint = endpoint(uriBuilder);
+
+        TransportException thrown = assertThrows(TransportException.class,
+                () -> client.fetchUserInfo(endpoint, accessToken),
+                "the converter would bind the later member to the field of the earlier one");
+
+        assertAll("refusal of " + body,
+                () -> assertEquals("userinfo endpoint response repeats the top-level member '" + reported + "'",
+                        thrown.getMessage()),
+                () -> assertNull(thrown.getCause()));
+    }
+
     @Test
     @DisplayName("Should accept a member name that is repeated below the top level only")
     void shouldAcceptRepeatedNestedMember(URIBuilder uriBuilder) {
         moduleDispatcher.answer(200, "{\"sub\":\"" + SUBJECT + "\",\"address\":{\"sub\":\"x\",\"sub\":\"y\"}}");
 
-        UserInfoResponse userInfo = client().fetchUserInfo(endpoint(uriBuilder), ACCESS_TOKEN);
+        UserInfoResponse userInfo = client.fetchUserInfo(endpoint(uriBuilder), accessToken);
 
         assertEquals(Optional.of(SUBJECT), userInfo.getSub(), "only the members the client reads from are checked");
     }
@@ -167,11 +200,10 @@ class UserInfoClientDocumentTest {
     @DisplayName("Should refuse a status that is no success even when the body is a complete userinfo document")
     void shouldRefuseNonSuccessStatusWithCompleteDocument(int status, URIBuilder uriBuilder) {
         moduleDispatcher.answer(status, COMPLETE_DOCUMENT);
-        var client = client();
         String endpoint = endpoint(uriBuilder);
 
         TransportException thrown = assertThrows(TransportException.class,
-                () -> client.fetchUserInfo(endpoint, ACCESS_TOKEN),
+                () -> client.fetchUserInfo(endpoint, accessToken),
                 "the body of an error answer must not be read as userinfo");
 
         assertEquals("userinfo endpoint returned unexpected HTTP status " + status, thrown.getMessage());
@@ -182,13 +214,14 @@ class UserInfoClientDocumentTest {
             "000A, 'accessToken must not carry CR, LF or NUL'",
             "0000, 'accessToken must not carry CR, LF or NUL'",
             "0001, accessToken is not a valid HTTP header value",
-            "007F, accessToken is not a valid HTTP header value"})
+            "007F, accessToken is not a valid HTTP header value",
+            "0100, accessToken is not a valid HTTP header value",
+            "20AC, accessToken is not a valid HTTP header value"})
     @DisplayName("Should refuse an access token that is no header value with a fixed text and send nothing")
     void shouldRefuseAccessTokenThatIsNoHeaderValue(String codePoint, String expectedMessage,
             URIBuilder uriBuilder) {
         String secretPart = "secret-token-part";
         String token = secretPart + (char) Integer.parseInt(codePoint, 16) + "injected: value";
-        var client = client();
         String endpoint = endpoint(uriBuilder);
 
         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,

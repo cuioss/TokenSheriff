@@ -15,6 +15,8 @@
  */
 package de.cuioss.sheriff.token.client.internal;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -97,6 +99,30 @@ public final class DpopNonceStore {
         Objects.requireNonNull(nonce, "nonce must not be null");
         synchronized (this) {
             nonces.remove(endpoint, nonce);
+        }
+    }
+
+    /**
+     * Brings the kept nonce of {@code endpoint} up to date from one answer to a request with a DPoP proof.
+     * A {@code DPoP-Nonce} the answer names is kept for the next request, whatever the status is, when
+     * {@link #isEchoable(String)} accepts it. Otherwise a non-success answer to a request that carried a
+     * nonce makes the store forget that nonce: refused with it and given no new one, the next request
+     * starts without one. A success answer without a new nonce, and a non-success answer to a request
+     * without one, change nothing.
+     *
+     * @param endpoint      the URL the request was sent to; must not be {@code null}
+     * @param sentNonce     the nonce the proof of the request carried, or {@code null} when it carried none
+     * @param success       whether the status of the answer is a success
+     * @param suppliedNonce the value of the {@code DPoP-Nonce} header of the answer, or {@code null} when
+     *                      the answer has none
+     */
+    public void keepOrForget(String endpoint, @Nullable String sentNonce, boolean success,
+            @Nullable String suppliedNonce) {
+        Objects.requireNonNull(endpoint, ENDPOINT_REQUIRED);
+        if (suppliedNonce != null && isEchoable(suppliedNonce)) {
+            remember(endpoint, suppliedNonce);
+        } else if (sentNonce != null && !success) {
+            forget(endpoint, sentNonce);
         }
     }
 

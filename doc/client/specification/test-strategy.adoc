@@ -677,7 +677,8 @@ an isolated-component or server-capability test alone does not qualify the row a
   `InsufficientScopeChallengeParser.parseChallenge` give the outcome of `parse(String)` for the same
   single-challenge value of either scheme, and each row states that outcome, a challenge or none; an unquoted
   `scope` and 65 scope tokens refused, a blank `acr_values`
-  without `max_age` refused. `MultiChallengeStepUpAcceptanceTest`: `Basic realm="x"` and the step-up
+  without `max_age` refused, and an unquoted value that is no `token` refused by `parse(String)` and by
+  `WwwAuthenticateParser` alike. `MultiChallengeStepUpAcceptanceTest`: `Basic realm="x"` and the step-up
   `Bearer` challenge, on two field lines or joined into one, yield the one `Bearer` challenge and
   `acr_values = mfa`, while `parse(String)` still refuses the joined value; a `Bearer` and a `DPoP` step-up
   challenge are both read, the first in field order first.
@@ -725,7 +726,8 @@ an isolated-component or server-capability test alone does not qualify the row a
   `max_age`, an absent `acr` or `auth_time` against a constraint, the `max_age` plus clock-skew
   boundary — and refuses a challenge without a constraint. `StepUpResultVerifierStepUpStartTest`: every
   `verify` form and `verifyStoredSession` refuse a challenge without a constraint, while `max_age=0` alone with a
-  start is still verified, through overrides of the forms without a start. `StepUpHandlerPushedTest`: `initiatePushed`
+  start is still verified, through overrides of the forms without a start, and refused through an override that
+  rebuilds the challenge. `StepUpHandlerPushedTest`: `initiatePushed`
   pushes the step-up parameters through the PAR endpoint and returns a URL carrying only `client_id`
   and `request_uri`; no PAR endpoint is refused with `PushedAuthorizationEndpointMissingException`
   before any request

@@ -44,10 +44,13 @@ import java.util.Set;
  * characters, carrying {@code CR}, {@code LF}, {@code NUL}, any other control character or {@code DEL}
  * (horizontal tab is tolerated as optional whitespace), followed by another scheme, carrying a valueless
  * segment or an empty {@code auth-param} name, naming an {@code auth-param} twice, or carrying an
- * unterminated quoted value, text after a closing quote, or a stray quote or backslash. An unquoted {@code scope} value ({@code scope=read} as well as
- * {@code scope=read write}) also yields {@link Optional#empty()}: RFC 6750 §3 defines the {@code scope}
- * attribute as a {@code quoted-string}. The {@code scope} value is split on single spaces; empty tokens
- * are dropped and duplicates collapsed in first-seen order. Every token must match the RFC 6749 §3.3
+ * unterminated quoted value, text after a closing quote, or an unquoted value that is not an RFC 9110
+ * {@code token} ({@code realm=x Basic a=b}, a value holding {@code =}, a quote or a backslash, or one
+ * beside whitespace other than the space and the horizontal tab). An unquoted {@code scope} value
+ * ({@code scope=read} as well as {@code scope=read write}) also yields {@link Optional#empty()}: RFC 6750
+ * §3 defines the {@code scope} attribute as a {@code quoted-string}. The {@code scope} value is split on
+ * single spaces; empty tokens are dropped and duplicates collapsed in first-seen order. Every token must
+ * match the RFC 6749 §3.3
  * {@code scope-token} grammar ({@code %x21 / %x23-5B / %x5D-7E}) and at most {@value #MAX_SCOPE_TOKENS}
  * tokens are read; beyond either the whole challenge yields {@link Optional#empty()}. An absent
  * {@code scope}, or one made of ASCII spaces alone, yields a challenge with an empty scope set; a

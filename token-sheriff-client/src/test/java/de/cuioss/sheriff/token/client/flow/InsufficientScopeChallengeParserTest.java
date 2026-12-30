@@ -376,7 +376,12 @@ class InsufficientScopeChallengeParserTest {
             assertAll("following scheme",
                     () -> assertRefused(CHALLENGE_PREFIX + ", scope=\"read\", Basic realm=\"x\"", "Basic realm"),
                     () -> assertRefused(CHALLENGE_PREFIX + ", scope=\"read\", realm", "valueless segment"),
-                    () -> assertRefused(CHALLENGE_PREFIX + ", =orphan, scope=\"read\"", "empty auth-param name"));
+                    () -> assertRefused(CHALLENGE_PREFIX + ", =orphan, scope=\"read\"", "empty auth-param name"),
+                    () -> assertRefused("Bearer error=insufficient_scope, realm=x Basic a=b",
+                            "an unquoted value followed by another scheme is no RFC 9110 token"),
+                    () -> assertEquals(Optional.of("x"),
+                            parseRequired("Bearer error=insufficient_scope, realm=x").getRealm(),
+                            "control: the unquoted token alone is read"));
         }
 
         @Test

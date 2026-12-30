@@ -50,13 +50,19 @@ import java.util.Set;
  *       ({@code , realm}), so a parameter of a following challenge can never be read as a parameter of
  *       this one;</li>
  *   <li>names an {@code auth-param} twice, or carries one with an empty name ({@code =orphan});</li>
- *   <li>carries a quoted value that is not closed or ends in a backslash, or a quote or a backslash in an
- *       unquoted value.</li>
+ *   <li>carries a quoted value that is not closed or ends in a backslash;</li>
+ *   <li>carries an unquoted value that is not an RFC 9110 {@code token}: one followed by another scheme
+ *       without a comma ({@code acr_values=gold Basic realm=x}), one holding {@code =}, {@code :},
+ *       {@code /}, a quote or a backslash ({@code acr_values=a=b}, {@code acr_values=http://x/y}), or one
+ *       beside whitespace other than the space and the horizontal tab. An unquoted {@code acr_values=gold}
+ *       and {@code max_age=5} are read; several {@code acr_values} or a URI are written quoted.</li>
  * </ul>
  * <p>
  * A constraint is never dropped: a challenge whose {@code acr_values} is blank, or whose {@code max_age}
- * is blank, no integer or outside the range of an {@code int}, yields {@link Optional#empty()} as a whole,
- * also when the other constraint is readable. Read without it, the challenge would ask for less than the
+ * is blank, not written in ASCII digits alone (with an optional leading minus sign) or outside the range
+ * of an {@code int}, yields {@link Optional#empty()} as a whole, also when the other constraint is
+ * readable. A plus sign, whitespace and the digits of another script make a {@code max_age} unreadable.
+ * Read without the constraint it cannot read, the challenge would ask for less than the
  * resource server did, and an old or weak authentication would satisfy it. A negative {@code max_age} is
  * readable; {@link StepUpResultVerifier} refuses it.
  * <p>
@@ -89,8 +95,8 @@ public class StepUpChallengeParser {
      *         is refused, never repaired), carries any other control character or {@code DEL} (horizontal
      *         tab excepted), is longer than 8192 characters, is followed by another scheme or carries a
      *         valueless segment, names an {@code auth-param} twice or leaves its name empty, carries a
-     *         quoted value that is not one whole {@code quoted-string} or a quote or a backslash in an
-     *         unquoted value, is not an {@code insufficient_user_authentication} challenge of the
+     *         quoted value that is not one whole {@code quoted-string} or an unquoted value that is not an
+     *         RFC 9110 {@code token}, is not an {@code insufficient_user_authentication} challenge of the
      *         {@code Bearer} or the {@code DPoP} scheme, or carries a constraint that cannot be read
      */
     public Optional<StepUpChallenge> parse(@Nullable String wwwAuthenticate) {
@@ -142,11 +148,34 @@ public class StepUpChallengeParser {
         if (rawMaxAge == null) {
             return Optional.of(new StepUpChallenge(acrValues, null));
         }
-        try {
-            return Optional.of(new StepUpChallenge(acrValues, Integer.valueOf(rawMaxAge.strip())));
-        } catch (NumberFormatException _) {
+        Optional<Integer> maxAge = readMaxAge(rawMaxAge);
+        if (maxAge.isEmpty()) {
             LOGGER.debug("Ignoring step-up challenge with an unreadable max_age '%s'",
                     LogSanitizer.sanitize(rawMaxAge));
+            return Optional.empty();
+        }
+        return Optional.of(new StepUpChallenge(acrValues, maxAge.get()));
+    }
+
+    /**
+     * @return the {@code max_age} when {@code raw} is ASCII digits alone, with an optional leading minus
+     *         sign, and within the range of an {@code int}; otherwise empty. {@link Integer#valueOf(String)}
+     *         alone would also read a plus sign and the digits of every other script
+     */
+    private static Optional<Integer> readMaxAge(String raw) {
+        int digitsFrom = raw.startsWith("-") ? 1 : 0;
+        if (digitsFrom == raw.length()) {
+            return Optional.empty();
+        }
+        for (int i = digitsFrom; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c < '0' || c > '9') {
+                return Optional.empty();
+            }
+        }
+        try {
+            return Optional.of(Integer.valueOf(raw));
+        } catch (NumberFormatException _) {
             return Optional.empty();
         }
     }

@@ -185,7 +185,9 @@ point of the verifier a caller can hand it to — the four `verify` forms, `veri
 (xref:../requirements.adoc#CLIENT-34[CLIENT-34]). One such challenge exists inside the verifier: for a challenge
 that names `max_age=0` alone, the forms that take the start of the step-up measure the `max_age` themselves and pass
 the rest, which is empty, to the forms without the start, so that an override of those is still called. The forms
-without the start accept that one instance and no challenge of a caller.
+without the start accept that one instance, told apart by identity, and no other challenge without a constraint. The
+instance is handed only to overrides of those forms, and an override passes it on unchanged: one that rebuilds the
+challenge before it calls the overridden method is refused for a challenge of `max_age=0` alone, which fails closed.
 
 *Pushed initiation.* `StepUpHandler.initiatePushed(ClientConfiguration, ProviderMetadata,
 StepUpChallenge, ParClient, ClientAuthentication, AuthorizationRequestOptions)` mints the same fresh step-up
@@ -236,8 +238,11 @@ the same rules. Its header guard refuses the whole value, never repairing it, wh
   parameter of the first;
 * names an `auth-param` twice, or carries one with an empty name;
 * carries a quoted value that is not one whole quoted-string — not closed, ending in a backslash, or followed by
-  more text, as the other scheme in `acr_values="gold" Basic realm="x"` is — or a quote or a backslash in an
-  unquoted value.
+  more text, as the other scheme in `acr_values="gold" Basic realm="x"` is;
+* carries an unquoted value that is not an RFC 9110 `token`: one followed by another scheme
+  (`acr_values=gold Basic realm=x`), one holding `=`, `:`, `/`, a quote or a backslash (`acr_values=a=b`,
+  `acr_values=http://x/y`), or one beside whitespace other than the space and the horizontal tab, the only
+  whitespace that is trimmed.
 
 Both parsers read strictly: there is no mode that skips a broken segment or keeps a broken value. The
 `insufficient_scope` parser additionally refuses an unquoted `scope`
@@ -246,8 +251,10 @@ value (RFC 6750 §3 defines `scope` as a `quoted-string`, so `scope=read` is ref
 `scope-token` grammar and accepts at most 64 tokens; only a `scope` of ASCII spaces alone counts
 as empty, so a `scope` made of other whitespace (such as U+2003) is read as a token and refused.
 
-The step-up parser accepts an unquoted `acr_values` or `max_age` (RFC 9470 writes `max_age=5`), and then refuses a
-constraint it cannot read (xref:../requirements.adoc#CLIENT-12[CLIENT-12]).
+The step-up parser accepts an unquoted `acr_values` or `max_age` that is a `token` (RFC 9470 writes `max_age=5`), and
+then refuses a constraint it cannot read (xref:../requirements.adoc#CLIENT-12[CLIENT-12]). A `max_age` is readable
+when it is written in ASCII digits alone, with an optional leading minus sign: `+300`, a value with whitespace and
+the digits of another script are refused.
 
 `ChallengeLexer` is the client's one challenge lexer. The multi-challenge
 `WwwAuthenticateParser` (xref:#_the_multi_challenge_path[The multi-challenge path]) reads each field

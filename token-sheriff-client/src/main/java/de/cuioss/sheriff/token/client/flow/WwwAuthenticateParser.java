@@ -95,10 +95,10 @@ import java.util.Optional;
 public final class WwwAuthenticateParser {
 
     /** Largest number of {@code WWW-Authenticate} field values one parse reads. */
-    public static final int MAX_FIELD_VALUES = 16;
+    public static final int MAX_FIELD_VALUES = ChallengeLexer.MAX_FIELD_VALUES;
 
     /** Largest number of challenges, of any scheme, one parse reads across all field values. */
-    public static final int MAX_CHALLENGES = 32;
+    public static final int MAX_CHALLENGES = ChallengeLexer.MAX_CHALLENGES;
 
     private static final CuiLogger LOGGER = new CuiLogger(WwwAuthenticateParser.class);
 

@@ -380,12 +380,18 @@ not read. Neither scheme is preferred where a response carries one challenge of 
 The challenge MUST be read strictly: a value with a defect is refused as a whole and never read around the defect.
 Besides the refusals of the shared header guard (xref:#CLIENT-17[]), these are a value that follows a quoted value
 without a comma, as the other scheme in `acr_values="gold" Basic realm="x"` does, a quoted value that is not closed
-or ends in a backslash, a quote or a backslash in an unquoted value, and an `auth-param` with an empty name.
+or ends in a backslash, an unquoted value that is not an RFC 9110 `token` — one followed by another scheme
+(`acr_values=gold Basic realm=x`), one holding `=`, `:` or `/` (`acr_values=a=b`, `acr_values=http://x/y`), a quote, a
+backslash or whitespace other than the space and the horizontal tab around it — and an `auth-param` with an empty
+name. An unquoted `acr_values` or `max_age` that is a `token` (`acr_values=gold`, `max_age=5`) is read; an
+`acr_values` that holds several values or a URI is written as a quoted string.
 
 A constraint of a challenge MUST NOT be dropped. A challenge whose `acr_values` is blank, or whose `max_age` is
-blank, no integer or outside the range of a 32-bit integer, MUST be refused as a whole, also when its other
-constraint is readable: read without it, the challenge would ask for less than the resource server did, and an old or
-weak authentication would satisfy it. A challenge that names neither `acr_values` nor `max_age` is no step-up
+blank, not written in ASCII digits alone (with an optional leading minus sign, which the verifier refuses) or outside
+the range of a 32-bit integer, MUST be refused as a whole, also when its other constraint is readable: read without
+it, the challenge would ask for less than the resource server did, and an old or weak authentication would satisfy
+it. A plus sign, whitespace and the digits of another script make a `max_age` unreadable. A challenge that names
+neither `acr_values` nor `max_age` is no step-up
 challenge for the parser, and the verifier MUST refuse one that a caller hands to it (xref:#CLIENT-34[]).
 
 `max_age` is measured as the age of the authentication at the time of the check: the time the result is
@@ -563,7 +569,9 @@ challenge:
   segment, an empty `auth-param` name or a name that is not an RFC 9110 `token`, so a parameter of
   a second challenge can never be read as a parameter of the first;
 * a duplicate `auth-param`, an unterminated quoted value, a trailing backslash, text after the closing quote of a
-  quoted value, or a quote or a backslash in an unquoted value;
+  quoted value, or an unquoted value that is not an RFC 9110 `token`: one followed by another scheme
+  (`realm=x Basic a=b`), one holding a quote, a backslash or `=`, and one beside whitespace other than the space and
+  the horizontal tab;
 * an unquoted `scope` value of any shape (`scope=read` as well as `scope=read write`), because
   RFC 6750 §3 defines the `scope` attribute as a `quoted-string`;
 * a `scope` token outside the RFC 6749 §3.3 `scope-token` grammar, or more than 64 `scope` tokens.
@@ -710,7 +718,10 @@ does not match MUST be rejected. Identity MUST NOT be taken from an unvalidated 
 response. A `sub` that is not a JSON string is refused when an access or ID token is validated
 and in a plain-JSON userinfo response, so every `sub` binding the engine checks compares JSON
 strings only. A plain-JSON userinfo response that repeats a top-level member MUST be refused, as a token
-response is: which of the two values counts would be the parser's choice. `email_verified` names no
+response is: which of the two values counts would be the parser's choice. A member counts as repeated when its
+name equals an earlier one, and also when its name has the 32-bit hash of an earlier one: the JSON binding selects
+the field of a member by that hash, so a second name with the hash of `sub` would be read as the subject.
+`email_verified` names no
 identity and MUST NOT refuse the response, whatever its JSON type: the boolean `true` and the string
 `"true"` read as verified, and every other value — `false`, `"false"`, `null`, a number, another string, an
 object, an array — reads as an absent claim does, as not verified. A userinfo answer whose status is no
@@ -1064,7 +1075,8 @@ A `ParsedBearerChallenge` MUST be read with the rules of the single-value parser
 `InsufficientScopeChallengeParser.parseChallenge` the `insufficient_scope` rules of xref:#CLIENT-17[],
 the quoted-only `scope` included, whichever of the two schemes the challenge has. The single-value
 `parse(String)` methods read one challenge of either scheme: a challenge followed by another scheme in one value is
-refused there.
+refused there. Both paths require an RFC 9110 `token` for every unquoted value and trim the space and the horizontal
+tab only, so a value one path refuses for its grammar is refused by the other.
 
 The validation module's `BearerChallenge.insufficientUserAuthentication()` MUST build the server-side
 RFC 9470 challenge: `realm`, `error_description` and `acr_values` are written as quoted strings and
@@ -1154,8 +1166,11 @@ The subject-bound form that takes the start of the step-up MUST go through the s
 so the same binding, and any subclass override of that method or of the two-argument one, still apply. It
 passes the whole challenge on, or for a `max_age` of 0 the challenge's `acr_values` alone, and then
 measures the `auth_time` against the start as xref:#CLIENT-12[] defines it. For a challenge that names `max_age=0`
-alone, what is passed on names no constraint; the forms without the start MUST accept it from the verifier itself,
-so that their overrides are still called, and from no caller. An override of a form without
+alone, what is passed on names no constraint; the forms without the start MUST accept that one instance of the
+verifier, told apart by identity, so that their overrides are still called, and MUST refuse every other challenge
+without a constraint. The instance is handed to overrides of the forms without the start and to nothing else. An
+override MUST pass it on unchanged: one that rebuilds the challenge before it calls the overridden method hands on
+another instance, which is refused for a challenge of `max_age=0` alone (fail closed). An override of a form without
 the start therefore does not see a `max_age` of 0; a subclass with a rule of its own for a new
 authentication overrides the form that takes the start.
 

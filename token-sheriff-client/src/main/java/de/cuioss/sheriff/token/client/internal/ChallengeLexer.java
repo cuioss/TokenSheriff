@@ -45,7 +45,7 @@ import java.util.Set;
  * <ul>
  *   <li>is longer than {@value #MAX_HEADER_LENGTH} characters, checked before any other work;</li>
  *   <li>carries {@code CR}, {@code LF} or {@code NUL} ({@link HeaderValues#containsLineBreakOrNul}),
- *       checked before any {@code strip()};</li>
+ *       checked before anything is trimmed;</li>
  *   <li>carries any other C0 control character or {@code DEL}; horizontal tab is tolerated as RFC 9110
  *       optional whitespace and as {@code qdtext}.</li>
  * </ul>
@@ -57,13 +57,20 @@ import java.util.Set;
  *       example {@code basic realm});</li>
  *   <li>names an {@code auth-param} twice (RFC 9110 §11.2), or carries one with an empty name;</li>
  *   <li>carries a quoted value that is not one whole {@code quoted-string} (unterminated, a trailing
- *       backslash, or text after the closing quote such as a following scheme), or a quote or a backslash
- *       in an unquoted value;</li>
+ *       backslash, or text after the closing quote such as a following scheme);</li>
+ *   <li>carries an unquoted value that is not an RFC 9110 {@code token}: an empty one, one followed by
+ *       another scheme ({@code acr_values=gold Basic realm=x}), or one that holds a character outside
+ *       {@code tchar}, such as {@code =}, {@code :}, {@code /}, a quote or a backslash;</li>
  *   <li>carries an unquoted value for an {@code auth-param} the caller names as quoted-only.</li>
  * </ul>
  * An empty segment from {@code ,,} is dropped, as RFC 9110 list syntax allows. The list is split on
  * commas outside a quoted-string; a quoted value is unescaped per RFC 9110 §5.6.4. Nothing read off a
  * header is logged unsanitised.
+ * <p>
+ * <strong>Whitespace.</strong> Both paths trim RFC 9110 optional whitespace, the space and the horizontal
+ * tab, and nothing else, around the field value, a list element, a name and a value. Any other Unicode
+ * whitespace stays in place: before the scheme it makes the value one of no read scheme, and beside a
+ * name or an unquoted value it makes that no {@code token}.
  * <p>
  * The class is stateless and safe for concurrent use. It is an implementation detail of the client engine
  * and no public API: the published parsers are those of the {@code flow} package.
@@ -81,6 +88,12 @@ public final class ChallengeLexer {
 
     /** The scheme of RFC 9449, in its registered spelling. */
     public static final String DPOP = "DPoP";
+
+    /** Largest number of {@code WWW-Authenticate} field values of one answer a caller reads. */
+    public static final int MAX_FIELD_VALUES = 16;
+
+    /** Largest number of challenges, of any scheme, a caller reads across all field values of one answer. */
+    public static final int MAX_CHALLENGES = 32;
 
     private static final CuiLogger LOGGER = new CuiLogger(ChallengeLexer.class);
     private static final List<String> READ_SCHEMES = List.of(BEARER, DPOP);
@@ -108,7 +121,7 @@ public final class ChallengeLexer {
         if (!passesHeaderGuard(wwwAuthenticate)) {
             return Optional.empty();
         }
-        String trimmed = wwwAuthenticate.strip();
+        String trimmed = trimOws(wwwAuthenticate);
         int schemeEnd = tokenEnd(trimmed);
         if (readScheme(trimmed.substring(0, schemeEnd)) == null || schemeEnd == trimmed.length()
                 || trimmed.charAt(schemeEnd) != ' ') {
@@ -212,8 +225,8 @@ public final class ChallengeLexer {
             return false;
         }
         if (HeaderValues.containsLineBreakOrNul(value)) {
-            // Checked before any strip(): stripping would remove the separator from between two
-            // auth-params and turn a split or folded header into an actionable challenge (fail closed).
+            // Checked before anything is trimmed or split: a value read around the separator would turn
+            // a split or folded header into an actionable challenge (fail closed).
             LOGGER.debug("Ignoring WWW-Authenticate challenge carrying CR, LF or NUL");
             return false;
         }
@@ -253,14 +266,6 @@ public final class ChallengeLexer {
             end--;
         }
         return value.substring(start, end);
-    }
-
-    /**
-     * @param listPath {@code true} on the challenge-list path, which trims RFC 9110 optional whitespace
-     *                 only; {@code false} on the single-challenge path, which keeps {@link String#strip()}
-     */
-    private static String trim(String value, boolean listPath) {
-        return listPath ? trimOws(value) : value.strip();
     }
 
     /**
@@ -428,7 +433,10 @@ public final class ChallengeLexer {
         /** The registered spelling of a read scheme, or {@code null} for a challenge of another scheme. */
         private final @Nullable String scheme;
         private final boolean token68;
-        /** Whether the scheme is followed by the {@code 1*SP} that lets auth-params follow it in later list elements. */
+        /**
+         * Whether the scheme is followed by the {@code 1*SP} that lets auth-params follow it in later list
+         * elements.
+         */
         private final boolean separated;
         private final Map<String, String> params = new LinkedHashMap<>();
         private final Set<String> quotedNames = new HashSet<>();
@@ -445,8 +453,9 @@ public final class ChallengeLexer {
          *
          * @param scheme       the registered spelling of a read scheme, or {@code null} for another scheme
          * @param item         the list element with its optional whitespace trimmed; starts with a token
-         * @param spaceFollows whether the raw list element ended in optional whitespace, which is what
-         *                     separates a bare scheme from the list comma
+         * @param spaceFollows whether a space directly follows the scheme in the raw list element; for a
+         *                     bare scheme it is what separates the scheme from the list comma. A
+         *                     horizontal tab there does not count
          * @return the challenge, or {@code null} if the element has a defect
          */
         static @Nullable PendingChallenge open(@Nullable String scheme, String item, boolean spaceFollows) {
@@ -492,7 +501,8 @@ public final class ChallengeLexer {
                 return false;
             }
             if (!separated) {
-                LOGGER.debug("Ignoring WWW-Authenticate field value with an auth-param after a bare scheme and a comma");
+                LOGGER.debug(
+                        "Ignoring WWW-Authenticate field value with an auth-param after a bare scheme and a comma");
                 return false;
             }
             return readSegment(item, Set.of(), params, quotedNames);
@@ -541,17 +551,17 @@ public final class ChallengeLexer {
 
     /**
      * Reads one comma-separated segment of the {@code auth-param} list into {@code params}.
-     * An empty segment is skipped.
+     * An empty segment is skipped. On both paths only RFC 9110 optional whitespace is trimmed, and an
+     * unquoted value must be an RFC 9110 {@code token}.
      *
      * @param quotedNames {@code null} on the single-challenge path; on the challenge-list path the set that
      *                    receives the lower-case name of every {@code auth-param} whose value was a
-     *                    {@code quoted-string}, and an unquoted value must then be an RFC 9110 {@code token}
+     *                    {@code quoted-string}
      * @return {@code false} if the segment refuses the whole value, {@code true} otherwise
      */
     private static boolean readSegment(String segment, Set<String> quotedOnly, Map<String, String> params,
             @Nullable Set<String> quotedNames) {
-        boolean listPath = quotedNames != null;
-        String pair = trim(segment, listPath);
+        String pair = trimOws(segment);
         if (pair.isEmpty()) {
             return true;
         }
@@ -560,21 +570,22 @@ public final class ChallengeLexer {
             LOGGER.debug("Ignoring WWW-Authenticate challenge with a valueless segment or a second scheme");
             return false;
         }
-        String name = trim(pair.substring(0, eq), listPath);
+        String name = trimOws(pair.substring(0, eq));
         if (!isToken(name)) {
             LOGGER.debug("Ignoring WWW-Authenticate challenge with auth-param name '%s', not a token",
                     LogSanitizer.sanitize(name));
             return false;
         }
         String key = name.toLowerCase(Locale.ROOT);
-        String rawValue = trim(pair.substring(eq + 1), listPath);
+        String rawValue = trimOws(pair.substring(eq + 1));
         boolean quoted = rawValue.startsWith("\"");
-        if (!quoted && (quotedOnly.contains(key) || (listPath && !isToken(rawValue)))) {
+        if (!quoted && (quotedOnly.contains(key) || !isToken(rawValue))) {
             LOGGER.debug("Ignoring WWW-Authenticate challenge with an unquoted value for '%s'",
                     LogSanitizer.sanitize(key));
             return false;
         }
-        Optional<String> value = readValue(rawValue);
+        // An unquoted value is a token here, so it is read as it stands.
+        Optional<String> value = quoted ? unquoteStrict(rawValue) : Optional.of(rawValue);
         if (value.isEmpty()) {
             LOGGER.debug("Ignoring WWW-Authenticate challenge with a malformed value for '%s'",
                     LogSanitizer.sanitize(key));
@@ -621,18 +632,6 @@ public final class ChallengeLexer {
         }
         parts.add(current.toString());
         return parts;
-    }
-
-    /**
-     * @return the value of an {@code auth-param}: an unquoted value as it stands unless it carries a quote or
-     *         a backslash, a quoted value unescaped; empty for a value that is neither
-     */
-    private static Optional<String> readValue(String rawValue) {
-        if (rawValue.isEmpty() || rawValue.charAt(0) != '"') {
-            boolean clean = rawValue.indexOf('"') < 0 && rawValue.indexOf('\\') < 0;
-            return clean ? Optional.of(rawValue) : Optional.empty();
-        }
-        return unquoteStrict(rawValue);
     }
 
     /**

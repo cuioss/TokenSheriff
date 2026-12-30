@@ -39,6 +39,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Map;
@@ -165,23 +166,20 @@ class TokenResponseAdversarialTest {
         assertEquals(300L, response.getExpiresIn(), "a JSON number is read as its value");
     }
 
-    @Test
-    @DisplayName("Should refuse a response that repeats access_token with different values")
-    void shouldRefuseDuplicateAccessToken(URIBuilder uriBuilder) {
-        RedeemedResponseException thrown = assertRedeemedFailure(
-                "{\"access_token\":\"first\",\"token_type\":\"Bearer\",\"access_token\":\"second\"}", uriBuilder);
+    /**
+     * The last row repeats no name: {@code x_a4pl3de} has the 32-bit FNV-1a hash of {@code access_token},
+     * by which the generated converter binds a member, so it would be read as the access token.
+     */
+    @ParameterizedTest(name = "{1}")
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+            "{\"access_token\":\"first\",\"token_type\":\"Bearer\",\"access_token\":\"second\"} | access_token",
+            "{\"access_token\":\"token\",\"token_type\":\"Bearer\",\"token_type\":\"DPoP\"} | token_type",
+            "{\"access_token\":\"first\",\"token_type\":\"Bearer\",\"x_a4pl3de\":\"second\"} | x_a4pl3de"})
+    @DisplayName("Should refuse a response that repeats a member, by its name or by the hash of its name")
+    void shouldRefuseRepeatedMember(String body, String reported, URIBuilder uriBuilder) {
+        RedeemedResponseException thrown = assertRedeemedFailure(body, uriBuilder);
 
-        assertEquals(DUPLICATE_MEMBER_REFUSAL + "'access_token'", thrown.getMessage(),
-                "the refusal must name the repeated member");
-    }
-
-    @Test
-    @DisplayName("Should refuse a response that repeats token_type as Bearer and DPoP")
-    void shouldRefuseDuplicateTokenType(URIBuilder uriBuilder) {
-        RedeemedResponseException thrown = assertRedeemedFailure(
-                "{\"access_token\":\"token\",\"token_type\":\"Bearer\",\"token_type\":\"DPoP\"}", uriBuilder);
-
-        assertEquals(DUPLICATE_MEMBER_REFUSAL + "'token_type'", thrown.getMessage(),
+        assertEquals(DUPLICATE_MEMBER_REFUSAL + "'" + reported + "'", thrown.getMessage(),
                 "the refusal must name the repeated member");
     }
 

@@ -146,7 +146,8 @@ class StepUpChallengeParserTest {
         @Test
         @DisplayName("Should accept unquoted token values for both acr_values and max_age")
         void shouldAcceptUnquotedTokenValues() {
-            var acr = acrToken();
+            // A URN holds colons, which no RFC 9110 token does: unquoted, it is refused (see below).
+            var acr = Generators.letterStrings(3, 10).next();
             String header = CHALLENGE_PREFIX + ", acr_values=" + acr + ", max_age=5";
 
             var challenge = parseRequired(header);
@@ -175,6 +176,11 @@ class StepUpChallengeParserTest {
                 "acr_values=\"gold\\\"",
                 "acr_values=gold\\, max_age=60",
                 "acr_values=go\"ld",
+                "acr_values=gold Basic realm=x",
+                "acr_values=a=b",
+                "acr_values=http://x/y",
+                "acr_values=gold\u2003",
+                "acr_values=\u2003gold",
                 "=orphan, acr_values=\"gold\"",
                 "acr_values=\"gold\", max_age=\"60\" Basic realm=\"x\""})
         @DisplayName("Should refuse broken grammar instead of reading around it")
@@ -182,7 +188,8 @@ class StepUpChallengeParserTest {
             assertAll(params,
                     () -> assertTrue(parser.parse(CHALLENGE_PREFIX + ", " + params).isEmpty(),
                             "a value followed by another scheme, an unterminated quoted value, a quote or a "
-                                    + "backslash outside a quoted value and an empty name refuse the whole challenge"),
+                                    + "backslash outside a quoted value, an unquoted value that is no token "
+                                    + "and an empty name refuse the whole challenge"),
                     () -> assertEquals(Optional.of("gold"),
                             parseRequired(CHALLENGE_PREFIX + ", acr_values=\"gold\"").getAcrValues(),
                             "positive control: the well-formed challenge parses"));
@@ -233,6 +240,14 @@ class StepUpChallengeParserTest {
                 "acr_values=\"mfa\", max_age=\"3e2\"",
                 "acr_values=\"mfa\", max_age=\"99999999999\"",
                 "acr_values=\"mfa\", max_age=\"300",
+                "acr_values=\"mfa\", max_age=+300",
+                "acr_values=\"mfa\", max_age=\"+300\"",
+                "acr_values=\"mfa\", max_age=\"\u0663\u0660\u0660\"",
+                "acr_values=\"mfa\", max_age=\"\uFF13\uFF10\uFF10\"",
+                "acr_values=\"mfa\", max_age=\" 300\"",
+                "acr_values=\"mfa\", max_age=\"300\u2003\"",
+                "acr_values=\"mfa\", max_age=\"-\"",
+                "acr_values=\"mfa\", max_age=\"--1\"",
                 "acr_values=\"  \", max_age=300",
                 "acr_values=\"\", max_age=300",
                 "max_age=\"  \"",
