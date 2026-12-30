@@ -13,4 +13,5 @@ Claude Code specifics only; everything else is in `AGENTS.md`.
   Glob and Grep tools where the session has them, otherwise with `find`, `grep` and `ls` through Bash.
 - Through plan-marshall, start every integration, JFR or benchmark build with `maven run --no-parallel`: the
   build server then runs no other build beside it, and `build_server queue` shows who builds and until when. A
-  build started directly with `./mvnw` takes no part in that order.
+  build started directly with `./mvnw` takes no part in that order. Give the integration-test command its memory
+  limits with `--env` (`AGENTS.md`, _One Integration Stack per Machine_).
