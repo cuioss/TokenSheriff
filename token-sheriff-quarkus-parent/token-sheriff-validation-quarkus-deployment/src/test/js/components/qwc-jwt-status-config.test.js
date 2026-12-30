@@ -52,6 +52,22 @@ const strict = payload => {
   });
 };
 
+/**
+ * Fails for a key the service contract does not list. Every payload a test loads passes through
+ * it, so an override cannot name a key the service does not send either.
+ *
+ * @param {object | null | undefined} payload a payload or one of its parts
+ * @param {...string} entries the entries of the contract that list its keys
+ */
+const held = (payload, ...entries) => {
+  const allowed = new Set(entries.flatMap(entry => SERVICE_CONTRACT[entry]));
+  for (const key of Object.keys(payload ?? {})) {
+    if (!allowed.has(key)) {
+      throw new Error(`The payload names '${key}', which the service does not send`);
+    }
+  }
+};
+
 /** What getValidationStatus sends. */
 const validationStatus = (overrides = {}) => ({
   enabled: true,
@@ -127,6 +143,19 @@ const loaded = ({
   config = configuration(),
   health = healthInfo(),
 } = {}) => {
+  held(validation, 'getValidationStatus');
+  held(jwks, 'getJwksStatus');
+  for (const issuer of jwks?.issuers ?? []) {
+    held(issuer, 'getJwksStatus.issuer');
+  }
+  held(config, 'getConfiguration');
+  held(config?.parser, 'getConfiguration.parser', 'getConfiguration.parserUnavailable');
+  held(config?.httpJwksLoader, 'getConfiguration.httpJwksLoader');
+  for (const issuer of Object.values(config?.issuers ?? {})) {
+    held(issuer, 'getConfiguration.issuer');
+  }
+  held(health, 'getHealthInfo');
+
   const component = new QwcJwtStatusConfig();
   component._validationStatus = strict(validation);
   component._jwksStatus = strict(jwks);
@@ -180,6 +209,14 @@ describe('the payloads of these tests', () => {
   ])('hold exactly the keys the service sends for %s', (_entry, payload, keys) => {
     expect(Object.keys(payload).sort((a, b) => a.localeCompare(b))).toEqual(
       [...keys].sort((a, b) => a.localeCompare(b))
+    );
+  });
+});
+
+describe('a payload a test loads', () => {
+  it('is refused when an override names a key the service does not send', () => {
+    expect(() => loaded({ config: configuration({ algorithmPreference: ['RS256'] }) })).toThrow(
+      "The payload names 'algorithmPreference', which the service does not send"
     );
   });
 });

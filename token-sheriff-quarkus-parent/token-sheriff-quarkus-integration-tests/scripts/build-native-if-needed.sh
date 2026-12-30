@@ -15,8 +15,10 @@ set -e
 # Otherwise the tests would run against code that is no longer the checked-out one. When the inputs
 # cannot be listed, the executable counts as stale.
 #
-# Not seen: a file put back with its old time (cp -p, rsync -a), a clock that was set back, and build
-# settings given on the command line or in .mvn/. Run with "clean" after any of these.
+# Not seen: a file put back with its old time (cp -p, rsync -a), a clock that was set back, build
+# settings given on the command line or in .mvn/, and the removal of the whole src directory of a
+# module (the module directory is no input, because the build itself writes into it). Run with
+# "clean" after any of these.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
