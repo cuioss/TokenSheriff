@@ -199,8 +199,10 @@ Rules of the epic, set by the operator on 2026-12-25:
 - Sonar: 38 code smells are open on `main` (read 2026-12-30; 49 on 2026-12-27, 103 on 2026-12-29). Every spec tells its run to
   fix the ones in the files it changes. After the last plan of a module has landed, read what is left and stage a small plan for
   it, or record why it stays — re-check at every landing.
-- Host port 1090 of the build machine answers nothing (read again 2026-12-30). No integration or browser test can start there until
-  Rancher Desktop or WSL is restarted. Tell the operator at every emit until it answers.
+- Host port 1090 of the build machine: the session of PLAN-07 found it dead on 2026-12-30 beside a healthy Keycloak container. The
+  orchestrator's own read the same evening proves nothing, because no stack was running. Check it with the stack up (`AGENTS.md`,
+  One Integration Stack per Machine); if it is dead, Rancher Desktop or WSL needs a restart. Closes with the first local
+  integration run that starts.
 - Not work of a plan, decided by the operator on 2026-12-29: issues #358 (done by #375, no Java file on `main` names the
   adapter or `HttpServletRequest`) and #182 (a limit of the IDE, names the old prefix `sheriff.oauth.*`) stay open on GitHub.
   Do not ask again.
