@@ -39,7 +39,6 @@ export default [
         clearTimeout: 'readonly',
         Headers: 'readonly',
         fetch: 'readonly',
-        waitForComponentUpdate: 'readonly',
         navigator: 'readonly',
       },
     },

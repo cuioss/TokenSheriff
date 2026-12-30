@@ -68,3 +68,62 @@ print_foreign_stack() {
         fi
     done <<< "$1"
 }
+
+# Prints what Docker knows of the container `$1`: the status of its health check (`healthy`, `unhealthy`,
+# `starting`), or for a container without one the state of the container (`running`, `exited`, …), or
+# `missing` for an empty id or a container that is gone.
+#
+# A container without a health check that is running tells nothing about the service in it. For such a
+# container `$2` is a pattern for the line its log holds once the service has started: a running container
+# with that line is reported as `started`.
+container_state() {
+    local id="$1" started_pattern="${2:-}" state
+    if [[ -z "$id" ]]; then
+        echo "missing"
+        return 0
+    fi
+    state="$(docker inspect \
+        --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null)"
+    if [[ -z "$state" ]]; then
+        echo "missing"
+        return 0
+    fi
+    if [[ "$state" == "running" && -n "$started_pattern" ]] \
+        && docker logs "$id" 2>&1 | grep -Eq -- "$started_pattern"; then
+        state="started"
+    fi
+    echo "$state"
+}
+
+# Says why a wait for a service on a host port ended without an answer, as the last lines of a failed start.
+# The wait alone cannot tell a service that did not start from a host port that is not forwarded: both give
+# no answer. Docker can, so it is asked for the container, and the port is asked once more for any answer.
+#
+#   $1  name of the service for the reader ("Keycloak")
+#   $2  id of its container, empty when there is none
+#   $3  host port the wait polled
+#   $4  URL the wait polled
+#   $5  seconds the wait took
+#   $6  command that shows the log of the service
+#   $7  pattern of the log line of a started service, for a container without a health check, or empty
+#   $8… further arguments for curl, as a Host header
+#
+# The host port is named as the cause only when the container is healthy (or started) and the port gave no
+# HTTP answer at all. A port that answers, with whatever status, is forwarded, and the service is the cause.
+explain_unanswered_wait() {
+    local name="$1" container="$2" port="$3" url="$4" seconds="$5" logs_hint="$6" started_pattern="$7"
+    shift 7
+    local state http_code
+    state="$(container_state "$container" "$started_pattern")"
+    http_code="$(curl -k -s -o /dev/null -m 6 -w '%{http_code}' "$@" "$url" 2>/dev/null || true)"
+    http_code="${http_code:-000}"
+    if [[ "$http_code" == "000" && ( "$state" == "healthy" || "$state" == "started" ) ]]; then
+        echo "Error: host port ${port} did not answer within ${seconds} seconds, while the container of ${name} is ${state}"
+        echo "The cause is the port forwarding of this machine, not ${name}: another run does not help."
+        echo "Check the port with: curl -k -m 6 ${url}"
+        echo "See AGENTS.md, 'One Integration Stack per Machine'."
+    else
+        echo "Error: ${name} failed to start within ${seconds} seconds (container: ${state}, HTTP status of ${url}: ${http_code})"
+        echo "Check logs with: ${logs_hint}"
+    fi
+}

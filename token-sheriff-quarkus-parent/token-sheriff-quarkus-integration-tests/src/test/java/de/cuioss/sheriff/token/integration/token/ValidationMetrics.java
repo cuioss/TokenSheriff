@@ -82,17 +82,6 @@ record ValidationMetrics(Map<String, Double> errors, Map<String, Double> success
         return errors.getOrDefault(eventType, 0.0) - earlier.errors.getOrDefault(eventType, 0.0);
     }
 
-    /**
-     * @return how much the count of all error events together grew since {@code earlier}
-     */
-    double errorsSince(ValidationMetrics earlier) {
-        return total(errors) - total(earlier.errors);
-    }
-
-    private static double total(Map<String, Double> counts) {
-        return counts.values().stream().mapToDouble(Double::doubleValue).sum();
-    }
-
     private static void put(Map<String, Double> counts, String line) {
         int labelStart = line.indexOf(EVENT_TYPE_LABEL);
         int valueStart = line.lastIndexOf(' ');

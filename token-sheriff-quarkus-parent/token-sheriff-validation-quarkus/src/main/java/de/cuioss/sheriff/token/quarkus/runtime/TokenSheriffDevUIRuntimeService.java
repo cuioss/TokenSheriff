@@ -24,6 +24,7 @@ import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.token.TokenContent;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
+import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.json.JsonException;
@@ -257,6 +258,12 @@ public class TokenSheriffDevUIRuntimeService {
      * reports {@link LoaderStatus#OK}. Each issuer that does not is named in {@code issues}. An
      * external validator exposes no issuer, so its answer is {@code UP} with no issue.
      * </p>
+     * <p>
+     * A status other than {@code OK} does not say that an issuer has no keys: a loader whose keys are
+     * older than its {@code max-staleness} reports {@link LoaderStatus#UNDEFINED} and keeps them in
+     * place. The message therefore speaks of a key set that is not confirmed, and the issue of such an
+     * issuer names the time of its last successful load.
+     * </p>
      *
      * @return A map with {@code configurationValid}, {@code healthStatus} ({@code UP} or
      *         {@code DOWN}), {@code message} and the list {@code issues}
@@ -271,7 +278,7 @@ public class TokenSheriffDevUIRuntimeService {
         for (IssuerConfig ic : resolver.observedIssuerConfigs()) {
             LoaderStatus loaderStatus = ic.getLoaderStatus();
             if (ic.isEnabled() && loaderStatus != LoaderStatus.OK) {
-                issues.add("Issuer %s: key loader status is %s".formatted(ic.getIssuerIdentifier(), loaderStatus));
+                issues.add(loaderIssue(ic, loaderStatus));
             }
         }
         boolean healthy = issues.isEmpty();
@@ -283,6 +290,18 @@ public class TokenSheriffDevUIRuntimeService {
         return health;
     }
 
+    private static String loaderIssue(IssuerConfig issuerConfig, LoaderStatus loaderStatus) {
+        String issue = "Issuer %s: key loader status is %s".formatted(issuerConfig.getIssuerIdentifier(), loaderStatus);
+        JwksLoader loader = issuerConfig.getJwksLoader();
+        if (loaderStatus != LoaderStatus.UNDEFINED || loader == null) {
+            return issue;
+        }
+        // Keys that were loaded once and are not confirmed any more: stale beyond max-staleness
+        return loader.getLastSuccessfulLoad()
+                .map(loadedAt -> "%s; the keys loaded at %s stay in place".formatted(issue, loadedAt))
+                .orElse(issue);
+    }
+
     private static String healthMessage(boolean configurationValid, boolean healthy,
             ObservedValidatorResolver.Outcome outcome) {
         if (!configurationValid) {
@@ -290,7 +309,7 @@ public class TokenSheriffDevUIRuntimeService {
         }
         return healthy
                 ? "All JWT components are healthy and operational (%s)".formatted(outcome.name())
-                : "At least one issuer has no usable keys (%s)".formatted(outcome.name());
+                : "At least one issuer has no confirmed key set (%s)".formatted(outcome.name());
     }
 
 }

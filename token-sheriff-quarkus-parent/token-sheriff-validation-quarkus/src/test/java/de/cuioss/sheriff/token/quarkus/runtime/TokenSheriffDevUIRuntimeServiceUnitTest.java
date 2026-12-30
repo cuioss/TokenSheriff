@@ -322,7 +322,7 @@ class TokenSheriffDevUIRuntimeServiceUnitTest {
         assertAll(
                 () -> assertEquals(true, health.get("configurationValid")),
                 () -> assertEquals("DOWN", health.get("healthStatus")),
-                () -> assertEquals("At least one issuer has no usable keys (PROPERTY_CONFIGURED)",
+                () -> assertEquals("At least one issuer has no confirmed key set (PROPERTY_CONFIGURED)",
                         health.get("message")),
                 () -> assertEquals(List.of("Issuer https://no-keys.example.com: key loader status is undefined"),
                         health.get("issues")));

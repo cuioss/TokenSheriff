@@ -22,7 +22,7 @@ Integration tests for the Token-Sheriff Quarkus extensions with native container
 * Native container testing with production-like behavior
 * HTTPS with self-signed certificates
 * Keycloak (pinned by tag and digest in `docker-compose.yml`, bumped by Dependabot) with a static public hostname and four test realms
-* Multi-IDP testing with Dex (via Docker Compose profile)
+* Multi-IDP testing with Dex and Zitadel (via Docker Compose profile)
 * Health check and metrics validation
 * Automated build and test scripts
 
@@ -67,7 +67,8 @@ code 1 beside 0, and the script exits 0 without stopping anything when Docker Co
 daemon is unavailable, so a failing compose command or a missing Docker does not fail the build and
 the stack can survive while `clean` deletes `target/`. The two profile commands start their own
 stack and stop it after the integration tests (`stop-integration-app` at `post-integration-test`),
-whether or not `clean` is present. To keep a running stack with the third, profile-free command, run
+whether or not `clean` is present. Maven does not reach that phase when the start itself fails, so the
+start script then removes what it started (xref:#_a_start_that_fails[A Start That Fails]). To keep a running stack with the third, profile-free command, run
 it without `clean` (`./mvnw verify -pl … -am -DskipITs=true`), so that neither the stop nor the
 deletion of `target/` happens.
 `-Dexec.skip=true` is not enough: it skips only the stop script, while `clean` still deletes this
@@ -202,6 +203,27 @@ curl -k https://localhost:2556/dex/.well-known/openid-configuration
 
 Tests are parameterized via `TestProviders` — Dex is automatically included in the provider list when `-Ddex.enabled=true` is set by the multi-idp-tests Maven profile. Providers missing required capabilities are skipped with an INFO log.
 
+=== Zitadel
+
+https://zitadel.com/[Zitadel] is the second provider of the `multi-idp` compose profile, with its own
+PostgreSQL container (`zitadel-db`).
+
+* **Port**: `3080` (external HTTP; requests carry the header `Host: zitadel:8080`)
+* **Setup**: `start-integration-container.sh` runs `src/main/docker/zitadel/setup.sh`, which creates the
+  project and a service account with a client secret and writes their ids to
+  `target/zitadel-credentials.properties`
+* **Start order**: the application starts after Zitadel has published a signing key, see
+  xref:#_retry_probe[Retry Probe]
+
+[source,bash]
+----
+# Verify Zitadel
+curl -H "Host: zitadel:8080" http://localhost:3080/debug/ready
+----
+
+Zitadel is included in the provider list when `-Dzitadel.enabled=true` is set by the multi-idp-tests
+Maven profile.
+
 See link:../../doc/validation/specification/multi-idp-testing.adoc[Multi-IDP Testing Specification] for the full architecture and provider roadmap.
 
 == Native Compilation
@@ -276,8 +298,8 @@ Tests use `@ParameterizedTest` with `@MethodSource` to run against multiple OIDC
 * **token/WellKnownRetryConfigSpecIT**: Configured retry settings reach well-known discovery (reads the retry probe, see xref:#_retry_probe[])
 * **bearer/BearerAuthSpecIT**: Bearer token producers and interceptors (Keycloak-only — requires ROLES, GROUPS, CUSTOM_SCOPES)
 * **bearer/BearerTokenMissingRightSpecIT**: A valid token of a user without the scope, role or group an endpoint asks for: `401` with the `insufficient_scope` challenge, `403` for a missing role or group
-* **security/DpopSpecIT**: DPoP RFC 9449 validation (parameterized over DPoP-capable providers)
-* **security/JweDecryptionSpecIT**: JWE RFC 7516 decryption (parameterized over JWE-capable providers)
+* **security/DpopSpecIT**: DPoP RFC 9449 validation (Keycloak only: the client `dpop-client` of the integration realm)
+* **security/JweDecryptionSpecIT**: JWE RFC 7516 decryption (Keycloak only: the client `jwe-client` of the integration realm)
 * `client/**`: Client-engine specs against a real Keycloak — discovery (`DiscoverySpecIT`), client authentication with the `client_credentials` grant (`ClientAuthSpecIT`), authorization-code + PKCE (`AuthCodePkceSpecIT`), mix-up defence (`MixUpSpecIT`), PAR (`PushedAuthorizationFlowSpecIT`), userinfo (`UserInfoSpecIT`), DPoP-bound tokens (`DpopBoundSpecIT`), a DPoP-constrained code exchange and refresh through a mapped back-channel origin (`DpopBackChannelOriginSpecIT`, see xref:#_back_channel_origin_spec[]), RP-initiated logout (`LogoutSpecIT`), the production logout step — refresh then access token revoked best effort through RFC 7009, the refresh token's revocation proven by Keycloak's refusal of a later refresh, the end-session redirect answered with a `302` carrying the reported state, and a logout that completes when the revocation endpoint fails (`LogoutStepSpecIT`), back-channel logout tokens that Keycloak signs and delivers, mapped to session selectors (`BackChannelLogoutSpecIT`, CLIENT-35, see xref:#_back_channel_logout_receiver[]), step-up (`StepUpSpecIT`), step-up initiated through a pushed authorization request (`PushedStepUpSpecIT`, CLIENT-34), the RFC 6750 `insufficient_scope` challenge parser consumed from outside the client module, on fixed headers and on the challenge the running application answers with (`InsufficientScopeChallengeSpecIT`, CLIENT-17), the native executable's classification of an `invalid_grant` refusal and of a `cnf.jkt` mismatch (`ClientNativeImageSpecIT`, CLIENT-30), the full-flow E2E (`FullFlowE2EIT`), and the refresh specs (`Refresh*SpecIT`) — among them refresh with rotation through the production `RefreshFlow` (`RefreshProductionPathSpecIT`) and the refusal of an unknown and of a revoked refresh token (`RefreshErrorPathSpecIT`)
 * **health/HealthCheckIntegrationIT**: Health endpoint validation
 * **health/HealthCheckResponsivenessIT**: Health endpoint responsiveness testing
@@ -592,8 +614,8 @@ quarkus.http.insecure-requests=redirect
 ./scripts/stop-integration-container.sh
 
 # Native build helper: builds when the executable is missing, was built by another build (as
-# the one of the jfr profile) or is older than a main source, resource, source directory or
-# pom.xml it is built from; --check only reports whether a build is needed.
+# the one of the jfr profile) or when a main source, resource, source directory or pom.xml it is
+# built from is newer than the start of its build; --check only reports whether a build is needed.
 # Not seen: a file restored with its old time and build settings given on the command line;
 # run with "clean" after these.
 ./scripts/build-native-if-needed.sh
@@ -638,7 +660,39 @@ as in a log directory that has changed.
 |`COMPOSE_PROFILES`
 |The compose profiles to start, see xref:#_retry_probe[Retry Probe] and
 xref:#_multi_idp_testing[Multi-IDP Testing].
+
+|`KEEP_STACK_ON_FAILURE`
+|`true` keeps the containers of a start that failed, see
+xref:#_a_start_that_fails[A Start That Fails]. Without it they are removed.
+
+|`KEYCLOAK_WAIT_SECONDS`
+|How many times the script asks Keycloak's readiness endpoint, with a pause of a second after each
+question. The default is 120.
 |===
+
+[#_a_start_that_fails]
+=== A Start That Fails
+
+The script waits for Keycloak, with the multi-IDP profile for Dex and Zitadel, then for the application and
+the retry probe, each on its host port. A wait that ends without an answer cannot tell a service that did
+not start from a host port that is not forwarded, so the script asks Docker for the container and the port
+for any HTTP answer:
+
+* When the container is healthy and the port gives no answer at all, the last lines name the host port and
+  the command that checks it, and say that another run does not help: the cause is the port forwarding of
+  the machine. The application image has no health check; for it the line `started in` of its log
+  counts.
+* In every other case they name the service, the state of its container and the HTTP status of the port.
+
+After a failure that follows the first `docker compose up`, the script writes the log of every service
+to `app-logs-start-failure-<service>-<time>.txt` in the log directory and then stops and removes the
+containers it created. Containers that ran before the call are kept: when all of them did, nothing is
+stopped. The same happens when the script is interrupted or ended by a signal. With
+`KEEP_STACK_ON_FAILURE=true` the containers stay as they are, for a look at them, and hold the ports of
+every checkout until `./scripts/stop-integration-container.sh` has run.
+
+`e-2-e-playwright/scripts/start-dev-environment.sh` names the cause of an unanswered wait for Keycloak in
+the same way. It removes nothing; `stop-dev-environment.sh` does.
 
 The application containers run as a user other than the one that runs the script (`nonroot` in the
 distroless image, uid 1001 in the JFR image) and cannot create a file in a directory of that user.
@@ -664,9 +718,12 @@ multi-IDP providers do not outlive the run that started them.
 
 [source,bash]
 ----
-# JWT validation
-TOKEN=$(curl -k -s https://localhost:10443/validate/test-token | jq -r '.token')
-curl -k -H "Authorization: Bearer $TOKEN" https://localhost:10443/validate
+# JWT validation: a token of the integration realm from Keycloak, then POST /jwt/validate
+TOKEN=$(curl -k -s https://localhost:1443/realms/integration/protocol/openid-connect/token \
+    -d grant_type=password -d client_id=integration-client -d client_secret=integration-secret \
+    -d username=integration-user -d password=integration-password -d "scope=openid read" \
+    | jq -r '.access_token')
+curl -k -X POST -H "Authorization: Bearer $TOKEN" https://localhost:10443/jwt/validate
 
 # Health checks
 curl -k https://localhost:10443/q/health/live
