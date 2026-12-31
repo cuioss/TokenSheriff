@@ -79,6 +79,7 @@ count the attacks it stops. This plan closes the three and two smaller gaps besi
    both extensions has one series per event; `MetricsGuideEventListTest` passes with the new list and fails when an event is
    missing.
    - Skills: pm-dev-java:java-quarkus, pm-dev-java:java-cdi, pm-dev-java:junit-core, pm-documents:ref-asciidoc
+   - Persona: implementer
 7. **`ParsedBearerChallenge` becomes `ParsedChallenge`** (decision of the operator of 2026-12-31). The public record also holds
    `DPoP` challenges since #1107, so its name is wrong. Rename the type, its file and every use in code, tests and documents. No
    alias and no deprecated copy stays. Name the rename in the pull request and in the inbox message as a change for consumers.
