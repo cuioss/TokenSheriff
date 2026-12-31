@@ -433,9 +433,10 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
     /**
      * {@inheritDoc}
      * <p>
-     * Idempotent and race-free: the caller first reserves an uncompleted future by winning the
-     * {@code initFuture} compare-and-set, and only the winner starts the asynchronous initialization,
-     * whose outcome completes the reserved future. An unexpected failure of the initialization does not
+     * Idempotent and race-free: under the lifecycle lock the caller stores a new, uncompleted future in
+     * the plain field {@code initFuture} if the field is still {@code null}. Only the caller that
+     * stored it starts the asynchronous initialization, whose outcome completes the reserved future.
+     * An unexpected failure of the initialization does not
      * complete the future exceptionally: it is logged as {@code JWKS_INITIALIZATION_FAILED}, a status is
      * published (see the class-level status contract, never {@link LoaderStatus#LOADING}) and the future
      * completes normally with the status in effect. Every concurrent or
@@ -753,7 +754,8 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
      * An egress block is logged as {@code JWKS_INITIALIZATION_FAILED}. In well-known mode the blocked URI
      * is the advertised {@code jwks_uri}, so the record carries the fixed
      * {@value #ADVERTISED_URI_EGRESS_BLOCKED} detail and no exception; in direct mode the URI is the
-     * operator-configured one and the rejection is logged with its message and cause.
+     * operator-configured one and the record carries the exception type and the sanitized message of the
+     * rejection, again without the exception object, so neither a cause nor a stack trace is logged.
      *
      * @param trustAnchor the issuer the advertised issuer must match, {@code null} to adopt the
      *                    advertised issuer as-is (standalone loader without a configured or resolved
@@ -1615,7 +1617,8 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
      * A block is logged as {@code BACKGROUND_REFRESH_FAILED}. In well-known mode the fetch URI is the
      * advertised {@code jwks_uri}, so the record carries the fixed {@value #ADVERTISED_URI_EGRESS_BLOCKED}
      * detail and no exception, because the rejection message embeds the URI; in direct mode the URI is
-     * the operator-configured one and the rejection is logged with its message and cause.
+     * the operator-configured one and the record carries the exception type and the sanitized message of
+     * the rejection, again without the exception object, so neither a cause nor a stack trace is logged.
      *
      * @param fetchUri the resolved JWKS fetch URI to re-check
      * @return {@code true} if the egress check passed and the caller should proceed with the fetch;

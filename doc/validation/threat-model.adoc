@@ -93,7 +93,7 @@ _See Requirement xref:requirements.adoc#VALIDATION-8.2[VALIDATION-8.2: Safe Pars
 
 |T3
 |Parser manipulation
-|Configurable size limits (defaults: token 8 KB, decoded part 8 KB, string 4 KB, nesting depth 10, array size 1000) in link:../../token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/NonValidatingJwtParser.java[NonValidatingJwtParser]; immutable token objects
+|Configurable size limits (defaults: token 8 KB, decoded header and payload 8 KB each, string 4 KB, nesting depth 10, array size 1000) in link:../../token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/pipeline/NonValidatingJwtParser.java[NonValidatingJwtParser]; immutable token objects
 |link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/pipeline/NonValidatingJwtParserTest.java[NonValidatingJwtParserTest]
 
 |T4

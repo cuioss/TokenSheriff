@@ -39,15 +39,17 @@ import java.util.Optional;
  * }
  * </pre>
  * <p>
- * This mapper processes the groups array and optionally removes leading path separators
- * if configured with full path set to false in Keycloak's group membership mapper.
+ * This mapper takes the group names as the token carries them. It does not change a name and
+ * removes no leading path separator: {@code "/test-group"} stays {@code "/test-group"}. Whether a
+ * name carries its path is decided in Keycloak, by the full path setting of the group membership
+ * mapper.
  * <p>
  * The mapper handles:
  * <ul>
  *   <li>Missing {@code groups} claim - returns {@code null} (claim treated as absent)</li>
  *   <li>Non-array {@code groups} value - returns {@code null} (claim treated as absent)</li>
  *   <li>Empty groups array - returns claim value with empty list</li>
- *   <li>Group names with or without path prefixes</li>
+ *   <li>An array element that is not a JSON string - dropped; the other elements are returned</li>
  * </ul>
  *
  * @since 1.0
@@ -57,6 +59,17 @@ public class KeycloakDefaultGroupsMapper implements ClaimMapper {
 
     private static final CuiLogger LOGGER = new CuiLogger(KeycloakDefaultGroupsMapper.class);
     private static final String GROUPS_CLAIM = "groups";
+
+    /**
+     * Names {@code groups}: the mapper reads that claim, whatever claim it is registered for.
+     *
+     * @param claimName the name the mapper is registered for
+     * @return {@code "groups"}
+     */
+    @Override
+    public String sourceClaim(String claimName) {
+        return GROUPS_CLAIM;
+    }
 
     @Override
     public ClaimValue map(MapRepresentation mapRepresentation, String claimName) {

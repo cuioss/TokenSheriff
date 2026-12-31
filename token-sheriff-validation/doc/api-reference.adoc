@@ -12,23 +12,13 @@
 
 The main entry point for token validation.
 
-[source,java]
-----
-public class TokenValidator implements Closeable {
-    public static TokenValidatorBuilder builder() { ... }
+Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/validation/TokenValidator.java[`TokenValidator`].
 
-    public AccessTokenContent createAccessToken(AccessTokenRequest request);
-    public IdTokenContent createIdToken(IdTokenRequest request);
-    public UnvalidatedRefreshToken createRefreshToken(RefreshTokenRequest request);
-
-    // Public seams (no claim verdict for verifySignature)
-    public SignatureVerifiedToken verifySignature(String rawToken);
-    public Map<String, Object> getRawClaims(TokenContent token);
-    public List<IssuerStatusView> getIssuerStatuses();
-
-    public void close();
-}
-----
+* `TokenValidator.builder()` takes the issuers (`issuerConfig`, `issuerConfigs`), the parser limits (`parserConfig`), the access token cache (`cacheConfig`), custom rules (`tokenValidationRule`, `tokenValidationRules`), the monitor (`monitorConfig`) and the decryption of encrypted tokens (`jweDecryptionConfig`).
+* `createAccessToken`, `createIdToken` and `createRefreshToken` each take a request object and return the token, or throw a `TokenValidationException`.
+* `verifySignature`, `getRawClaims` and `getIssuerStatuses` are the public seams described below.
+* `getSecurityEventCounter` and `getPerformanceMonitor` give the counters and the measurements.
+* `close()` stops the key loaders, the access token cache and the DPoP replay store.
 
 `verifySignature` checks the token string limits, the issuer, the header and the signature and maps the claims, but reaches *no claim verdict*: its result is not an authentication decision. See xref:../../doc/validation/security-reference.adoc#signature-only-verification[Signature-Only Verification] before using it.
 
@@ -36,31 +26,24 @@ public class TokenValidator implements Closeable {
 
 A token whose signature was verified and whose claims were not. It implements neither `TokenContent` nor `MinimalTokenContent`.
 
-[source,java]
-----
-public final class SignatureVerifiedToken {
-    public Map<String, ClaimValue> getClaims();     // mapped, not validated
-    public Map<String, Object> getRawClaims();      // native JSON, not validated
-    public Set<String> getNullClaimNames();         // top-level null members, omitted from getRawClaims
-    public Optional<String> getTypHeader();         // verbatim, not compared
-    public String getRawToken();
-}
-----
+Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/validation/domain/token/SignatureVerifiedToken.java[`SignatureVerifiedToken`].
+
+* `getClaims()`: the mapped claims, not validated.
+* `getRawClaims()`: the claims as native JSON values, not validated.
+* `getNullClaimNames()`: the top-level members that are `null`, which `getRawClaims()` omits.
+* `getTypHeader()`: the `typ` header as it was sent, not compared.
+* `getRawToken()`: the token string.
 
 === IssuerStatusView
 
 A read-only, non-fetching view of one enabled issuer, returned by `TokenValidator.getIssuerStatuses()`.
 
-[source,java]
-----
-public final class IssuerStatusView implements JwksLoadState {
-    public String issuerIdentifier();
-    public JwksType jwksType();
-    public LoaderStatus loaderStatus();                 // reads the current status, fetches no keys
-    public boolean isEverLoaded();                      // a usable key set was ever installed
-    public Optional<Instant> getLastSuccessfulLoad();   // empty when never loaded
-}
-----
+Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/validation/IssuerStatusView.java[`IssuerStatusView`].
+
+* `issuerIdentifier()` and `jwksType()`: the issuer and the kind of its key source.
+* `loaderStatus()`: the current status; it fetches no keys.
+* `isEverLoaded()`: whether a usable key set was ever installed.
+* `getLastSuccessfulLoad()`: the instant of the last successful load, empty when there was none.
 
 The load-state reads tell an issuer that is still loading from one that loaded and is now degraded. Like `loaderStatus()`, they read the loader's own state on every call, fetch nothing, never block and expose no URL, host, key id or key material.
 
@@ -68,15 +51,7 @@ The load-state reads tell an issuer that is still loading from one that loaded a
 
 The non-fetching load-state reading of a JWKS source, in `de.cuioss.sheriff.token.validation.jwks` (xref:../../doc/adr/0032-An_unknown-kid_refresh_installs_a_key_set_that_adds_a_key_id_and_loaders_report_their_load_state.adoc[ADR-0032]).
 
-[source,java]
-----
-public interface JwksLoadState {
-    boolean isEverLoaded();                      // a usable key set was installed in the current generation
-    Optional<Instant> getLastSuccessfulLoad();   // instant of the last successful load, empty when never loaded
-}
-
-public interface JwksLoader extends JwksLoadState { ... }  // defaults: never loaded
-----
+Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/validation/jwks/JwksLoadState.java[`JwksLoadState`]. It has the two methods `isEverLoaded()` and `getLastSuccessfulLoad()`; `JwksLoader` extends it.
 
 `JwksLoader` extends it with defaults that report a loader that has never loaded, so an existing loader implementation keeps compiling. `HttpJwksLoader` answers from the instant of its last successful load, which `close()` clears; `JWKSKeyLoader` answers from whether its initialization installed a usable key set. `IssuerStatusView` delegates to the issuer's loader.
 
@@ -84,106 +59,150 @@ public interface JwksLoader extends JwksLoadState { ... }  // defaults: never lo
 
 Represents a validated access token with its claims.
 
+Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/validation/domain/token/AccessTokenContent.java[`AccessTokenContent`] and the interface link:../src/main/java/de/cuioss/sheriff/token/validation/domain/token/TokenContent.java[`TokenContent`], which holds the accessors every token has.
+
+The sample shows the accessors with their types. Roles and scopes are lists, groups and the audience are sets:
+
+// Compiled sample: token-accessors
 [source,java]
 ----
-public class AccessTokenContent extends BaseTokenContent {
-    // Standard claims
-    public Optional<String> getSubject();
-    public String getIssuer();
-    public Optional<List<String>> getAudience();
-    public OffsetDateTime getExpirationTime();
-    public OffsetDateTime getIssuedAtTime();
+String issuer = token.getIssuer();
+Optional<String> subject = token.getSubject();
+Set<String> audience = token.getAudience();
+OffsetDateTime expiresAt = token.getExpirationDateTime();
+OffsetDateTime issuedAt = token.getIssuedAtDateTime();
+Optional<OffsetDateTime> notBefore = token.getNotBeforeDateTime();
 
-    // Access token specific
-    public List<String> getRoles();
-    public List<String> getGroups();
-    public List<String> getScopes();
-    public Optional<String> getEmail();
-    public Optional<String> getPreferredUsername();
+List<String> scopes = token.getScopes();
+List<String> roles = token.getRoles();
+Set<String> groups = token.getGroups();
+Optional<String> email = token.getEmail();
+Optional<String> preferredUsername = token.getPreferredUsername();
 
-    // Authorization checks
-    public boolean providesRoles(Collection<String> requiredRoles);
-    public boolean providesGroups(Collection<String> requiredGroups);
-    public boolean providesScopes(Collection<String> requiredScopes);
-    public Set<String> determineMissingRoles(Collection<String> required);
-    public Set<String> determineMissingGroups(Collection<String> required);
-    public Set<String> determineMissingScopes(Collection<String> required);
-}
+boolean mayRead = token.providesScopes(List.of("read"));
+Set<String> missingScopes = token.determineMissingScopes(List.of("read", "write"));
+Set<String> missingGroups = token.determineMissingGroups(List.of("group1"));
 ----
+
+`providesRoles`, `providesGroups`, `determineMissingRoles` exist in the same form as the methods for scopes and groups shown here. Every listing marked this way in the documents of this module is compiled and compared with the document by a test, so it cannot name a method that does not exist.
 
 === IssuerConfig
 
-[source,java]
-----
-public class IssuerConfig implements LoadingStatusProvider {
-    public static IssuerConfigBuilder builder() { ... }
+Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/validation/IssuerConfig.java[`IssuerConfig`].
 
-    public static class IssuerConfigBuilder {
-        public IssuerConfigBuilder enabled(boolean enabled);
-        public IssuerConfigBuilder issuerIdentifier(String issuer);
-        public IssuerConfigBuilder jwksContent(String jwks);
-        public IssuerConfigBuilder jwksFilePath(String path);
-        public IssuerConfigBuilder httpJwksLoaderConfig(HttpJwksLoaderConfig config);
-        public IssuerConfigBuilder jwksLoader(JwksLoader loader);
-        public IssuerConfigBuilder expectedAudience(String audience);
-        public IssuerConfigBuilder expectedAudience(Set<String> audience);
-        public IssuerConfigBuilder expectedAccessTokenAudience(String audience);
-        public IssuerConfigBuilder expectedAccessTokenAudience(Set<String> audience);
-        public IssuerConfigBuilder expectedIdTokenAudience(String audience);
-        public IssuerConfigBuilder expectedIdTokenAudience(Set<String> audience);
-        public IssuerConfigBuilder sharedTokenAudienceAllowed(boolean allowed);
-        public IssuerConfigBuilder accessTokenRequiredClaim(String claimName);
-        public IssuerConfigBuilder accessTokenRequiredClaims(Set<String> claimNames);
-        public IssuerConfigBuilder expectedClientId(String clientId);
-        public IssuerConfigBuilder expectedClientId(Set<String> clientId);
-        public IssuerConfigBuilder claimSubOptional(boolean optional);
-        public IssuerConfigBuilder expectedTokenType(String type);
-        public IssuerConfigBuilder dpopConfig(DpopConfig config);
-        public IssuerConfigBuilder algorithmPreferences(SignatureAlgorithmPreferences prefs);
-        public IssuerConfigBuilder claimMapper(String claim, ClaimMapper mapper);
-        public IssuerConfig build();
-    }
-}
-----
+The table lists every setter of `IssuerConfig.builder()`. A setting marked _Weakens_ removes or relaxes a check; set it only for the reason its Javadoc names.
+
+[cols="2,2,4"]
+|===
+|Setter |Default |Effect and risk
+
+|`enabled()`
+|`true`
+|Switches the issuer on or off; a disabled issuer is ignored during validation and its key loader is not used. For a disabled issuer `build()` runs one check only (no `null` element in a list or claim mapper), so a faulty configuration shows only when the issuer is enabled.
+
+|`issuerIdentifier()`
+|none (required for an enabled issuer)
+|The value the `iss` claim of a token must match; with well-known discovery it is also compared with the issuer the discovery document advertises, and a mismatch loads no keys. `build()` refuses an enabled issuer with a missing or blank value, an `HttpJwksLoaderConfig` that carries a different identifier, and a custom `WELL_KNOWN` loader that reports a missing or different one.
+
+|`expectedAudience()`
+|none (empty set)
+|The `aud` values accepted for every kind of token that has no list of its own; the `String` form adds a value, the `Set` form replaces the list. `build()` refuses a blank or `null` value, and an enabled issuer without any expected audience unless `audienceValidationDisabled(true)` is set.
+
+|`expectedAccessTokenAudience()`
+|none (empty set; access tokens fall back to `expectedAudience`)
+|Tightens: once set, the `aud` of an access token is matched against this list only, which tells access tokens from ID tokens when the lists differ. `build()` refuses a blank or `null` value, a value that ID tokens also expect unless `sharedTokenAudienceAllowed(true)` is set, and this list alone when ID tokens have neither a list nor `expectedAudience` and `audienceValidationDisabled` is not set.
+
+|`expectedIdTokenAudience()`
+|none (empty set; ID tokens fall back to `expectedAudience`)
+|Tightens: once set, the `aud` of an ID token is matched against this list only. `build()` refuses a blank or `null` value, a value that access tokens also expect unless `sharedTokenAudienceAllowed(true)` is set, and this list alone when access tokens have neither a list nor `expectedAudience` and `audienceValidationDisabled` is not set.
+
+|`sharedTokenAudienceAllowed()`
+|`false`
+|Lets one audience value be expected of access tokens and of ID tokens alike once a list per kind is set. Weakens: for a shared value a token of one kind passes the audience check of the other. `build()` logs WARN `TokenSheriff-174` with the shared values on every build of an enabled issuer that sets it, also when no value is shared.
+
+|`accessTokenRequiredClaim()`
+|none (no claim required)
+|Adds the name of a claim an access token must carry; ID tokens are not checked. Tightens: with a claim only access tokens carry, such as `scope`, an ID token is refused as an access token. `build()` refuses a blank or `null` name.
+
+|`accessTokenRequiredClaims()`
+|none (empty set, no claim required)
+|Replaces the whole list of claims an access token must carry; an empty set requires none. Tightens: as `accessTokenRequiredClaim()`. `build()` refuses a blank or `null` name.
+
+|`audienceValidationDisabled()`
+|`false`
+|Accepts an issuer without an expected audience: a kind of token without one is not checked, while a list that is set still applies. Weakens: a token issued for any other recipient passes for the unchecked kind. `build()` does not refuse it beside an audience list; it logs WARN `TokenSheriff-180`, and WARN `TokenSheriff-176` when only one kind has a list and `expectedAudience` is empty.
+
+|`expectedClientId()`
+|none (empty set; `azp` is not checked)
+|Tightens: the `azp` claim of a token must match one of these values; `client_id` stands in for a missing `azp` only with `clientIdFallbackEnabled(true)`. The `String` form adds a value, the `Set` form replaces the list. `build()` refuses a blank or `null` value.
+
+|`claimSubOptional()`
+|`false`
+|Stops requiring the `sub` claim. Weakens: a token without a subject is accepted, although the library requires the claim for access and ID tokens by default (OpenID Connect Core 1.0, section 2; RFC 9068, section 2.2), so the application may act on a token that names no principal. `build()` logs WARN `TokenSheriff-131`, also for a disabled issuer.
+
+|`accessTokenAudienceOptional()`
+|`false`
+|Lets an access token without `aud` pass the audience check although an audience is expected; an ID token must still carry `aud`. Weakens: an access token that omits `aud` skips the audience check entirely, so a token issued for another recipient is accepted (confused deputy). `build()` logs no WARN; each such token is logged as WARN `TokenSheriff-166` when it is validated.
+
+|`azpAudienceFallbackEnabled()`
+|`false`
+|Accepts an access token without `aud` when its `azp` matches an audience expected of access tokens; it does not apply to ID tokens. Weakens: the client that requested the token is taken for its intended recipient. `build()` logs no WARN.
+
+|`clientIdFallbackEnabled()`
+|`false`
+|Accepts a token without `azp` when its `client_id` claim matches an expected client id. Weakens: a `client_id` match replaces the `azp` claim the check otherwise demands. `build()` logs no WARN.
+
+|`expectedTokenType()`
+|none (`null`; no `typ` is demanded of an access token)
+|Tightens: the `typ` header of an access token must equal this value, ignoring case and the prefix `application/`, so an ID token typed otherwise is refused as an access token; ID tokens are not compared. `build()` refuses, for an enabled issuer, a value that names another kind of token (`logout+jwt`, `dpop+jwt`, `secevent+jwt`, `token-introspection+jwt`), a value with a media type parameter (`;`), and a value with whitespace or a character that is not printed within it. A blank value counts as not set.
+
+|`dpopConfig()`
+|none (`null`; tokens are bearer tokens)
+|Tightens: switches on DPoP validation (RFC 9449), so a token with a `cnf.jkt` claim needs a valid DPoP proof in the `DPoP` header. `build()` checks nothing for it.
+
+|`clockSkewSeconds()`
+|`60`
+|The tolerance for time-based claims: a token counts as expired once `now >= exp + clockSkewSeconds`. Weakens when raised: an expired token stays accepted for that long. The setter refuses a negative value; `build()` accepts a value above 300 and logs WARN `TokenSheriff-179`.
+
+|`maxTokenAgeSeconds()`
+|none (`null`, disabled)
+|Tightens: a token is refused when `now - iat > maxTokenAgeSeconds + clockSkewSeconds`, also when it has not expired. The setter refuses a negative value; `null` switches the check off.
+
+|`algorithmPreferences()`
+|`new SignatureAlgorithmPreferences()` (every algorithm of the `JwsAlgorithm` catalog)
+|The signature algorithms accepted for this issuer, by membership and not by order. Tightens when the list is narrowed. `build()` does not check the list; a list that names an algorithm outside the catalog fails later, when the `TokenValidator` is constructed, with an `IllegalArgumentException`.
+
+|`claimMapper()`
+|none (empty map)
+|Adds a custom mapper for one claim name; it takes precedence over the default mapping of that claim. `build()` refuses a `null` claim name or a `null` mapper, also for a disabled issuer. For a claim the checks of the library read, `build()` of an enabled issuer logs WARN `TokenSheriff-181`; not for `roles` and `groups` (xref:configuration/roles-groups-mapping.adoc[Roles and Groups Mapping], "Replacing a Standard Mapper").
+
+|`jwksLoader()`
+|none
+|Key source: a loader the caller built. `build()` refuses an enabled issuer with more than one key source or with none, and a loader of type `WELL_KNOWN` whose issuer identifier is missing or differs from `issuerIdentifier`. The relaxed egress settings of such a loader are not logged by `build()`, and one loader instance on two builders is not refused.
+
+|`httpJwksLoaderConfig()`
+|none
+|Key source: keys loaded over HTTP, from a JWKS endpoint or through well-known discovery. `build()` refuses more than one key source or none, and a configuration whose issuer identifier differs from `issuerIdentifier`; an absent one is filled in. `build()` logs WARN `TokenSheriff-180` when the configuration sets `allowLoopbackEgress(true)` and when it holds an `allowedEgressHost`.
+
+|`jwksFilePath()`
+|none
+|Key source: a JWKS file of the file system; a `classpath:` prefix is not supported. `build()` of an enabled issuer reads the file and throws an `IllegalArgumentException` if it cannot be read; the content is parsed once, when the key loader is initialized, and the keys are kept in memory, so a later change of the file has no effect. A disabled issuer does not read the file. `build()` refuses more than one key source or none.
+
+|`jwksContent()`
+|none
+|Key source: the JWKS as a JSON string, parsed once, when the key loader is initialized, and kept in memory. `build()` refuses more than one key source or none; it does not parse the content.
+|===
 
 == Back-Channel Logout
 
 The `de.cuioss.sheriff.token.validation.logout` package validates logout tokens of OpenID Connect Back-Channel Logout 1.0. The checks and their order are described in xref:../../doc/validation/security-reference.adoc#logout-token-validation[Logout Token Validation].
 
-[source,java]
-----
-public final class LogoutTokenValidator {
-    public static final String BACKCHANNEL_LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout";
+Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/validation/logout/LogoutTokenValidator.java[`LogoutTokenValidator`], link:../src/main/java/de/cuioss/sheriff/token/validation/logout/LogoutTokenValidationResult.java[`LogoutTokenValidationResult`] and link:../src/main/java/de/cuioss/sheriff/token/validation/logout/LogoutTokenCheck.java[`LogoutTokenCheck`].
 
-    public static LogoutTokenValidatorBuilder builder() { ... }
-
-    public static class LogoutTokenValidatorBuilder {
-        public LogoutTokenValidatorBuilder tokenValidator(TokenValidator tokenValidator);
-        public LogoutTokenValidatorBuilder expectedIssuer(String issuer);
-        public LogoutTokenValidatorBuilder expectedAudience(String audience);
-        public LogoutTokenValidatorBuilder freshnessWindow(Duration window);  // positive
-        public LogoutTokenValidatorBuilder replayGuardCapacity(int capacity);  // > 0, live jti entries
-        public LogoutTokenValidatorBuilder clock(Clock clock);  // read once per token
-        public LogoutTokenValidator build();
-    }
-
-    public LogoutTokenValidationResult validate(String rawToken);
-}
-
-public final class LogoutTokenValidationResult {
-    public boolean isAccepted();
-    public Optional<LogoutTokenCheck> getFailedCheck();
-    public Optional<String> getIssuer();
-    public Optional<String> getSubject();
-    public Optional<String> getSessionId();
-    public Optional<String> getJwtId();
-}
-
-public enum LogoutTokenCheck {
-    SIGNATURE, TYPE, ISSUER, AUDIENCE, ISSUED_AT, EXPIRATION, EVENTS, NONCE,
-    SUBJECT_OR_SESSION, JWT_ID, REPLAYED, REPLAY_GUARD_FULL
-}
-----
+* `LogoutTokenValidator.builder()` takes the `tokenValidator`, the `expectedIssuer`, the `expectedAudience`, the `freshnessWindow` (positive), the `replayGuardCapacity` (above 0, the number of live `jti` entries) and a `clock`, which is read once per token.
+* `validate(String)` returns a `LogoutTokenValidationResult` and throws nothing for a refused token.
+* The result answers `isAccepted()` and, for a refused token, `getFailedCheck()`; `getIssuer()`, `getSubject()`, `getSessionId()` and `getJwtId()` give the values of an accepted token.
+* `LogoutTokenCheck` names the check that failed: `SIGNATURE`, `TYPE`, `ISSUER`, `AUDIENCE`, `ISSUED_AT`, `EXPIRATION`, `EVENTS`, `NONCE`, `SUBJECT_OR_SESSION`, `JWT_ID`, `REPLAYED` or `REPLAY_GUARD_FULL`.
 
 The replay guard, `LogoutTokenReplayGuard`, is internal to the package. Each `LogoutTokenValidator` builds its own guard from `replayGuardCapacity`; no caller constructs a guard. The guard reads no clock: the validator reads its `clock` once per token and passes that one instant to the guard, so the guard purges expired entries on exactly the instant `iat` freshness was judged on. See xref:../../doc/validation/security-reference.adoc#logout-replay-guard[Logout Replay Guard].
 
@@ -191,66 +210,139 @@ The replay guard, `LogoutTokenReplayGuard`, is internal to the package. Each `Lo
 
 === ParserConfig
 
-[source,java]
-----
-public class ParserConfig {
-    public static class ParserConfigBuilder {
-        public ParserConfigBuilder maxTokenSize(int bytes);      // Default: 8192 (8KB)
-        public ParserConfigBuilder maxPayloadSize(int bytes);    // Default: 8192 (8KB)
-        public ParserConfigBuilder maxStringLength(int bytes);   // Default: 4096 (4KB)
-        public ParserConfigBuilder maxHttpResponseSize(int bytes); // Default: 262144 (256KB), JWKS and well-known HTTP responses only
-    }
-}
-----
+Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/commons/transport/ParserConfig.java[`ParserConfig`]. The setters of `ParserConfig.builder()`:
+
+[cols="2,2,4"]
+|===
+|Setter |Default |Limits
+
+|`maxTokenSize()`
+|8192 (8 KB)
+|The whole token string, before any processing. Of an encrypted token (a JWE, with decryption configured) it limits the inner JWS; the encrypted token has a limit of its own, `maxEncryptedTokenSize` of `JweDecryptionConfig` (32 KB by default)
+
+|`maxPayloadSize()`
+|8192 (8 KB)
+|The decoded header and the decoded payload of a token; the signature is not checked against it
+
+|`maxStringLength()`
+|4096 (4 KB)
+|The string buffer of the JSON parser
+
+|`maxNestingDepth()`
+|10
+|The depth of nested JSON objects and arrays
+
+|`maxArraySize()`
+|1000
+|The number of elements of a JSON array
+
+|`maxHttpResponseSize()`
+|262144 (256 KB)
+|The bodies of JWKS and discovery responses only
+|===
 
 === AccessTokenCacheConfig
 
-[source,java]
-----
-public class AccessTokenCacheConfig {
-    public static class AccessTokenCacheConfigBuilder {
-        public AccessTokenCacheConfigBuilder maxSize(int entries);                  // Default: 1000
-        public AccessTokenCacheConfigBuilder evictionIntervalSeconds(long seconds); // Default: 10
-    }
-}
-----
+Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/validation/cache/AccessTokenCacheConfig.java[`AccessTokenCacheConfig`]. `AccessTokenCacheConfig.builder()` takes `maxSize` (default 1000 entries; 0 switches the cache off), `evictionIntervalSeconds` (default 10) and, optionally, a `scheduledExecutorService` for the eviction.
 
 === HttpJwksLoaderConfig
 
-[source,java]
-----
-public class HttpJwksLoaderConfig {
-    public static class HttpJwksLoaderConfigBuilder {
-        public HttpJwksLoaderConfigBuilder jwksUri(URI uri);
-        public HttpJwksLoaderConfigBuilder jwksUrl(String url);
-        public HttpJwksLoaderConfigBuilder wellKnownUrl(String url);
-        public HttpJwksLoaderConfigBuilder wellKnownUri(URI uri);
-        public HttpJwksLoaderConfigBuilder connectTimeoutSeconds(int seconds);
-        public HttpJwksLoaderConfigBuilder readTimeoutSeconds(int seconds);
-        public HttpJwksLoaderConfigBuilder refreshIntervalSeconds(int seconds);
-        public HttpJwksLoaderConfigBuilder sslContext(SSLContext context);
-        public HttpJwksLoaderConfigBuilder verifyHostname(boolean verify);  // Default: true; mutually exclusive with sslContext
-        public HttpJwksLoaderConfigBuilder retryConfig(RetryConfig config);
-        public HttpJwksLoaderConfigBuilder issuerIdentifier(String issuer);
-        public HttpJwksLoaderConfigBuilder keyRotationGracePeriod(Duration period);
-        public HttpJwksLoaderConfigBuilder maxStaleness(Duration maxStaleness);  // Default: off
-        public HttpJwksLoaderConfigBuilder unknownKidRefreshWindow(Duration window);  // Default: off; 5 s to 3600 s
-        public HttpJwksLoaderConfigBuilder initialLoadRetry(boolean enabled);  // Default: false
-        public HttpJwksLoaderConfigBuilder maxRetiredKeySets(int maxRetiredKeySets);
-        public HttpJwksLoaderConfigBuilder parserConfig(ParserConfig config);
-    }
+Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/commons/transport/HttpJwksLoaderConfig.java[`HttpJwksLoaderConfig`].
 
-    public Optional<Duration> getMaxStaleness();
-    public Optional<Duration> getUnknownKidRefreshWindow();  // empty when not configured
-    public boolean isInitialLoadRetry();
+The table lists every setter of `HttpJwksLoaderConfig.builder()`. Exactly one of the four endpoint setters is required.
 
-    public static final Duration MIN_UNKNOWN_KID_REFRESH_WINDOW;     // 5 s
-    public static final Duration MAX_UNKNOWN_KID_REFRESH_WINDOW;     // 3600 s
-    public static final Duration INITIAL_LOAD_RETRY_INITIAL_DELAY;   // 1 s
-    public static final int INITIAL_LOAD_RETRY_BACKOFF_FACTOR;       // 2
-    public static final Duration INITIAL_LOAD_RETRY_MAX_DELAY;       // 30 s, never above the refresh interval
-}
-----
+[cols="2,2,4"]
+|===
+|Setter |Default |Effect and risk
+
+|`allowInsecureHttp()`
+|`false`
+|Permits an `http://` JWKS or discovery endpoint; with `false`, `build()` refuses such an endpoint. Weakens: an attacker on the network path can replace the keys, and so sign tokens the validator accepts. With `true`, WARN `TokenSheriff-139` is logged for a cleartext JWKS endpoint and WARN `TokenSheriff-129` for a cleartext discovery endpoint.
+
+|`verifyHostname()`
+|`true`
+|Controls TLS hostname verification for the JWKS and the discovery fetch; it has no effect on a cleartext endpoint. Weakens with `false`: any certificate the trust store trusts is accepted for any host, which allows a man in the middle; chain trust, expiry and algorithm constraints stay enforced. `build()` refuses `verifyHostname(false)` together with `sslContext()`; no WARN is logged.
+
+|`allowLoopbackEgress()`
+|`false`
+|Lets the egress guard fetch a JWKS or discovery URL that resolves to a loopback address; link-local, site-local, ULA and cloud-metadata addresses stay blocked. Weakens: an advertised `jwks_uri` can point at a service on the host itself. This builder logs no WARN; `IssuerConfig.build()` logs WARN `TokenSheriff-180` for an issuer that uses the configuration.
+
+|`allowedEgressHost()`
+|none (empty list)
+|Adds a host to the allow-list of the egress guard, for the JWKS fetch and the discovery fetch; matching ignores case. Weakens: the addresses of a listed host are not checked at all, so it may resolve to an internal address. The setter refuses a `null`, blank or non-bare host; this builder logs no WARN, `IssuerConfig.build()` logs WARN `TokenSheriff-180` with the hosts.
+
+|`issuerIdentifier()`
+|none
+|The issuer identifier of the key source; with well-known discovery the advertised issuer is compared with it, and a mismatch or an absent advertised issuer loads no keys. `build()` refuses a direct JWKS endpoint (`jwksUri`, `jwksUrl`) without it. With discovery it may be omitted: `IssuerConfig` fills it in, and standalone the loader then uses the discovered issuer and compares nothing. A value that differs from the one of the `IssuerConfig` is refused by `IssuerConfig.build()`.
+
+|`keyRotationGracePeriod()`
+|5 minutes
+|How long a retired key set stays usable after a rotation. It can end earlier: when more sets are retired than `maxRetiredKeySets()` allows, the oldest is dropped at once. Weakens when raised: a key the issuer has withdrawn verifies tokens for that long. The setter refuses a negative duration.
+
+|`maxRetiredKeySets()`
+|`3`
+|The largest number of retired key sets that are kept. The setter refuses a value below 1.
+
+|`parserConfig()`
+|none (`build()` creates `ParserConfig.builder().build()`)
+|The parser limits for the JWKS content and the discovery document. `build()` checks nothing for it.
+
+|`jwksUri()`
+|none
+|Endpoint: the JWKS endpoint as a `URI`. One of the four endpoint setters is required: `build()` refuses a builder without one, and each setter refuses a call after a different endpoint setter. The setter refuses `null`; `build()` also refuses a direct endpoint without `issuerIdentifier`, and an invalid URL with WARN `TokenSheriff-116`.
+
+|`jwksUrl()`
+|none
+|Endpoint: the JWKS endpoint as a string. The rules of `jwksUri()` apply, except that the setter itself has no `null` check.
+
+|`wellKnownUrl()`
+|none
+|Endpoint: the discovery document as a string; the JWKS URI is read from it at runtime. Mutually exclusive with the other three endpoint setters, refused at the setter. `issuerIdentifier` may be omitted on this builder.
+
+|`wellKnownUri()`
+|none
+|Endpoint: the discovery document as a `URI`. The rules of `wellKnownUrl()` apply; the setter refuses `null`.
+
+|`tlsVersions()`
+|none (the code of this class names no default)
+|The TLS versions configuration, a `SecureSSLContextProvider`, for the JWKS and the discovery fetch. `build()` checks nothing for it.
+
+|`refreshIntervalSeconds()`
+|`600`
+|The interval of the background refresh of the keys. Weakens with `0`: the keys of the first load are never fetched again, so a rotated key is not found and a withdrawn key stays trusted, and a failed first load is not repeated. The setter refuses a negative value; `build()` refuses `0` together with `maxStaleness()`, `unknownKidRefreshWindow()` or `initialLoadRetry(true)`, and logs WARN `TokenSheriff-178` for `0`.
+
+|`sslContext()`
+|none (the code says a default secure context is created)
+|The `SSLContext` for the HTTPS connections, applied to the JWKS and the discovery fetch. Weakens when the context trusts more than the default trust store: every certificate it trusts can serve the keys. `build()` refuses it together with `verifyHostname(false)`; no WARN is logged.
+
+|`connectTimeoutSeconds()`
+|`2`
+|The connection timeout of the JWKS fetch and, with discovery, of the discovery fetch. The setter refuses a value below 1.
+
+|`readTimeoutSeconds()`
+|`3`
+|The read timeout of the JWKS fetch and, with discovery, of the discovery fetch. The setter refuses a value below 1.
+
+|`retryConfig()`
+|none (`build()` uses `RetryConfig.defaults()`, also for `null`)
+|The retry configuration of the JWKS requests and of the discovery request. `build()` checks nothing for it.
+
+|`scheduledExecutorService()`
+|none (each loader creates and shuts down one daemon thread of its own)
+|The executor of the background refresh, shared by every loader of the configuration and never shut down by a loader. An executor that accepts a task and then discards it leaves the in-flight guard held, so every later periodic fetch is skipped. `build()` checks nothing for it.
+
+|`maxStaleness()`
+|none (installed keys are served without limit while refreshes fail)
+|Tightens: a background refresh that fails when the keys have gone longer than this without a successful one makes the loader leave `OK`, and tokens of the issuer are refused until a refresh succeeds. The bound is checked only after a failed refresh, so it is no deadline to the second; WARN `TokenSheriff-170` is logged once. No key is dropped. The setter refuses `null`, zero and a negative duration; `build()` refuses it together with `refreshIntervalSeconds(0)`.
+
+|`unknownKidRefreshWindow()`
+|none (an unknown `kid` causes no fetch)
+|Lets a lookup of an unknown `kid` schedule at most one background JWKS fetch per window and loader; the lookup itself still misses. The lookup runs before any signature check, so anyone can use up the window with invented `kid` values, bounded to one fetch per window. The setter refuses `null` and a value outside 5 to 3600 seconds; `build()` refuses it together with `refreshIntervalSeconds(0)`.
+
+|`initialLoadRetry()`
+|`false`
+|Retries a failed first load after 1 second, doubling up to 30 seconds and never above the refresh interval, until keys are installed; with `false` the periodic refresh retries it one interval later. `build()` refuses `true` together with `refreshIntervalSeconds(0)`.
+|===
 
 Both opt-ins run on the loader's background refresh executor, so `build()` rejects an unknown-`kid` refresh window, and `initialLoadRetry(true)`, combined with `refreshIntervalSeconds(0)`; `initialLoadRetry(false)` is accepted with it:
 
@@ -271,29 +363,16 @@ Splits delimited strings: `"admin,user"` with `','` separator, `"admin:user"` wi
 
 === Custom ClaimMapper
 
-[source,java]
-----
-public interface ClaimMapper {
-    ClaimValue map(MapRepresentation mapRepresentation, String claimName);
-}
-----
+Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/validation/domain/claim/mapper/ClaimMapper.java[`ClaimMapper`]. A mapper has one method, `map(MapRepresentation, String)`, which receives the claims of the token and the name of the claim and returns a `ClaimValue`. The compiled samples of xref:configuration/roles-groups-mapping.adoc[Roles and groups mapping] show a mapper as a lambda and as a class.
 
 == Error Handling
 
 === TokenValidationException
 
-[source,java]
-----
-public class TokenValidationException extends RuntimeException {
-    public EventType getEventType();
-    public EventCategory getCategory();
-}
+Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/validation/exception/TokenValidationException.java[`TokenValidationException`] and link:../src/main/java/de/cuioss/sheriff/token/validation/exception/ClaimMappingException.java[`ClaimMappingException`].
 
-// A claim mapper failed on a malformed value, e.g. a non-numeric exp; event type MISSING_CLAIM
-public class ClaimMappingException extends TokenValidationException {
-    public String getClaimName();
-}
-----
+* `TokenValidationException` is unchecked and extends `TokenSheriffException`. `getEventType()` names the reason and `getCategory()` its category.
+* `ClaimMappingException` extends it for a claim mapper that failed on a malformed value, such as an `exp` that is no number; its event type is `MISSING_CLAIM`, and `getClaimName()` names the claim.
 
 == Security Configuration
 
@@ -302,12 +381,12 @@ public class ClaimMappingException extends TokenValidationException {
 |Setting |Purpose |Default |Applied When
 
 |`maxTokenSize`
-|Limits entire JWT token string
+|Limits entire JWT token string; of an encrypted token the inner JWS, the outer one being limited by `maxEncryptedTokenSize`
 |8KB
 |Before any processing
 
 |`maxPayloadSize`
-|Limits each decoded JWT part
+|Limits the decoded header and payload
 |8KB
 |After Base64 decoding
 

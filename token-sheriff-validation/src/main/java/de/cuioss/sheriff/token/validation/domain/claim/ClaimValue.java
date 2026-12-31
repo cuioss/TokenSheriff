@@ -17,11 +17,12 @@ package de.cuioss.sheriff.token.validation.domain.claim;
 
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
-import lombok.ToString;
 
 import java.io.Serial;
 import java.io.Serializable;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -53,7 +54,6 @@ import java.util.List;
  * @see ClaimName
  * @see ClaimValueType
  */
-@ToString
 @EqualsAndHashCode
 public class ClaimValue implements Serializable {
 
@@ -104,9 +104,21 @@ public class ClaimValue implements Serializable {
     }
 
     /**
+     * Names the type of the value without printing it: a claim value is token content, often
+     * personal data, and text an issuer chose.
+     *
+     * @return the class name with the type and, for a list, the number of its elements
+     */
+    @Override
+    public String toString() {
+        return "ClaimValue(type=" + type + (type == ClaimValueType.STRING_LIST ? ", size=" + asList.size() : "") + ')';
+    }
+
+    /**
      * Creates a ClaimValue for a plain string. With {@link ClaimValueType#STRING}
      *
      * @param originalString the original string representation of the claim value
+     * @return the claim value
      */
     public static ClaimValue forPlainString(String originalString) {
         return new ClaimValue(originalString, ClaimValueType.STRING, List.of(), null);
@@ -119,7 +131,10 @@ public class ClaimValue implements Serializable {
      * @param list           the list of string values
      */
     public static ClaimValue forList(String originalString, List<String> list) {
-        return new ClaimValue(originalString, ClaimValueType.STRING_LIST, list, null);
+        // A copy, so that a later change of the caller's list does not change a validated claim. Not
+        // List.copyOf: a mapper of an application may pass a list that holds null
+        return new ClaimValue(originalString, ClaimValueType.STRING_LIST,
+                Collections.unmodifiableList(new ArrayList<>(list)), null);
     }
 
     /**

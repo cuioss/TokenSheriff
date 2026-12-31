@@ -85,4 +85,14 @@ public class KeycloakDefaultRolesMapper implements ClaimMapper {
         LOGGER.debug("Successfully mapped %s roles", rolesList.size());
         return KeycloakMapperSupport.toListClaimValue(rolesList);
     }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @return {@code realm_access}, for every claim the mapper is registered for
+     */
+    @Override
+    public String sourceClaim(String claimName) {
+        return REALM_ACCESS_CLAIM;
+    }
 }

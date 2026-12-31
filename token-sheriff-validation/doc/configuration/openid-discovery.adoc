@@ -334,21 +334,21 @@ public class MultiProviderDiscovery {
 
     private static void addProviderFromDiscovery(
             TokenValidator.TokenValidatorBuilder builder, String issuerUrl, String clientId) {
-        try {
-            IssuerConfig issuerConfig = IssuerConfig.builder()
-                .issuerIdentifier(issuerUrl)
-                .expectedAudience(clientId)
-                .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-                    .wellKnownUrl(issuerUrl + "/.well-known/openid-configuration")
-                    .build())
-                .build();
-            builder.issuerConfig(issuerConfig);
-        } catch (Exception e) {
-            LOGGER.warn("Failed to configure provider %s: %s", issuerUrl, e.getMessage());
-        }
+        builder.issuerConfig(IssuerConfig.builder()
+            .issuerIdentifier(issuerUrl)
+            .expectedAudience(clientId)
+            .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
+                .wellKnownUrl(issuerUrl + "/.well-known/openid-configuration")
+                .build())
+            .build());
     }
 }
 ----
+
+`build()` reads no network: it refuses a configuration that is wrong in itself, with an
+`IllegalArgumentException` or an `IllegalStateException`, and that is a fault to correct, not a provider to
+skip. The sample therefore catches nothing. A provider that cannot be reached shows later, in the status of its
+key loader and in the refusal of its tokens.
 
 NOTE: Use the tenant-specific Microsoft endpoint. The multi-tenant `common` endpoint advertises a templated issuer (`+https://login.microsoftonline.com/{tenantid}/v2.0+`), which never equals a fixed `issuerIdentifier`, so the discovery issuer check rejects it.
 

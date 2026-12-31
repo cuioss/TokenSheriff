@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig;
 import de.cuioss.sheriff.token.commons.transport.JwksType;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.commons.transport.LoadingStatusProvider;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper;
 import de.cuioss.sheriff.token.validation.dpop.DpopConfig;
 import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
@@ -261,12 +262,14 @@ public class IssuerConfig implements LoadingStatusProvider {
      * to be present in tokens from this issuer.
      * </p>
      * <p>
-     * <strong>Warning:</strong> Setting this to {@code true} relaxes RFC 7519 compliance.
-     * According to RFC 7519 Section 4.1.2, the "sub" claim is required for ACCESS_TOKEN and ID_TOKEN types.
+     * <strong>Warning:</strong> Setting this to {@code true} relaxes a requirement of this library.
+     * RFC 7519, section 4.1.2, makes the "sub" claim optional. This library requires it for
+     * ACCESS_TOKEN and ID_TOKEN types, as OpenID Connect Core 1.0, section 2, does for an ID token
+     * and RFC 9068, section 2.2, for a JWT access token.
      * Use this option only when necessary and ensure appropriate alternative validation mechanisms.
      * </p>
      * <p>
-     * Default value is {@code false} (subject claim is mandatory, RFC compliant).
+     * Default value is {@code false} (subject claim is mandatory).
      * </p>
      *
      * @see de.cuioss.sheriff.token.validation.domain.claim.ClaimName#SUBJECT
@@ -574,6 +577,23 @@ public class IssuerConfig implements LoadingStatusProvider {
         private static final String EXPECTED_ACCESS_TOKEN_AUDIENCE = "expectedAccessTokenAudience";
         private static final String EXPECTED_ID_TOKEN_AUDIENCE = "expectedIdTokenAudience";
         private static final String EXPECTED_CLIENT_ID = "expectedClientId";
+
+        /**
+         * The claims an application maps itself: no specification defines their form, and the
+         * library ships mappers of its own for them, as the ones for Keycloak. A custom mapper for
+         * one of them is not announced.
+         */
+        private static final Set<ClaimName> MAPPED_BY_THE_APPLICATION = Set.of(ClaimName.ROLES, ClaimName.GROUPS);
+
+        /**
+         * Claims that no {@link ClaimName} lists and that checks of the client and the session
+         * layer read from the mapped claims: the nonce, the step-up claims, the access token hash
+         * and the session id. A custom mapper for one of them is announced like one for a
+         * standard claim. {@code AnnouncedClaimNamesTest} holds this set against the claim
+         * constants of those two modules.
+         */
+        private static final Set<String> READ_BY_CHECKS_OUTSIDE_CLAIM_NAME =
+                Set.of("nonce", "acr", "amr", "auth_time", "at_hash", "sid");
 
         /** A clock skew above this many seconds is logged when the configuration is built. */
         private static final int CLOCK_SKEW_WARN_THRESHOLD_SECONDS = 300;
@@ -925,15 +945,17 @@ public class IssuerConfig implements LoadingStatusProvider {
          * that don't include the subject claim in access tokens by default.
          * </p>
          * <p>
-         * <strong>Warning:</strong> Setting this to {@code true} relaxes RFC 7519 compliance.
-         * According to RFC 7519 Section 4.1.2, the "sub" claim is required for ACCESS_TOKEN and ID_TOKEN types.
+         * <strong>Warning:</strong> Setting this to {@code true} relaxes a requirement of this library.
+         * RFC 7519, section 4.1.2, makes the "sub" claim optional. This library requires it for
+         * ACCESS_TOKEN and ID_TOKEN types, as OpenID Connect Core 1.0, section 2, does for an ID token
+         * and RFC 9068, section 2.2, for a JWT access token.
          * Use this option only when necessary and ensure appropriate alternative validation mechanisms.
          * </p>
          * <p>
-         * Default value is {@code false} (subject claim is mandatory, RFC compliant).
+         * Default value is {@code false} (subject claim is mandatory).
          * </p>
          *
-         * @param claimSubOptional {@code true} to make the subject claim optional, {@code false} to require it (RFC compliant)
+         * @param claimSubOptional {@code true} to make the subject claim optional, {@code false} to require it
          * @return this builder instance for method chaining
          * @see de.cuioss.sheriff.token.validation.domain.claim.ClaimName#SUBJECT
          * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.2">RFC 7519 - 4.1.2. "sub" (Subject) Claim</a>
@@ -1252,7 +1274,11 @@ public class IssuerConfig implements LoadingStatusProvider {
          * </p>
          * <p>
          * The file should contain a valid JWKS JSON structure with public keys only.
-         * The file will be read during the first key access and cached in memory.
+         * {@link #build()} of an enabled issuer reads the file and throws an
+         * {@link IllegalArgumentException} if it cannot be read. The content is parsed once, when the
+         * loader is initialized ({@link JwksLoader#initJWKSLoader(SecurityEventCounter)}), and the keys
+         * are kept in memory: a later change of the file has no effect. A disabled issuer does not read
+         * the file.
          * </p>
          * <p>
          * Example usage:
@@ -1293,7 +1319,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * </p>
          * <p>
          * The content should be a valid JWKS JSON structure containing public keys only.
-         * The content will be parsed during the first key access and cached in memory.
+         * The content is parsed once, when the loader is initialized
+         * ({@link JwksLoader#initJWKSLoader(SecurityEventCounter)}), and the keys are kept in memory.
          * </p>
          * <p>
          * Example usage:
@@ -1405,13 +1432,14 @@ public class IssuerConfig implements LoadingStatusProvider {
                             CLOCK_SKEW_WARN_THRESHOLD_SECONDS);
                 }
                 warnOfRelaxedChecks(configuredIssuer);
+                warnOfReplacedStandardMappers(configuredIssuer);
             } else {
                 // The one check of a disabled issuer: its lists are copied below, and a copy fails on a
                 // null element without naming the setting
                 requireNoNullElement(issuerIdentifier != null ? issuerIdentifier : "unknown");
             }
 
-            // Warn about RFC compliance when subject claim is made optional
+            // Warn when the subject claim is made optional, for a disabled issuer as well
             if (claimSubOptional) {
                 LOGGER.warn(JWTValidationLogMessages.WARN.CLAIM_SUB_OPTIONAL_WARNING, issuerIdentifier != null ? issuerIdentifier : "unknown");
             }
@@ -1485,6 +1513,30 @@ public class IssuerConfig implements LoadingStatusProvider {
                 throw new IllegalArgumentException(
                         "The audience %s of issuer '%s' is expected of access tokens (%s) and of ID tokens (%s) alike, so a token of one kind passes the audience check of the other. Give each kind an audience of its own, or set sharedTokenAudienceAllowed(true) if the audience of the API is the client id."
                                 .formatted(shared, configuredIssuer, settingOfAccessTokens, settingOfIdTokens));
+            }
+        }
+
+        /**
+         * One WARN per standard claim whose mapper this issuer replaces (VALIDATION-8.10): a custom
+         * mapper for {@code aud} or {@code exp} decides what the checks read of that claim, and
+         * nothing else says so above DEBUG.
+         */
+        private void warnOfReplacedStandardMappers(String configuredIssuer) {
+            if (claimMappers == null) {
+                return;
+            }
+            Set<String> read = new TreeSet<>(READ_BY_CHECKS_OUTSIDE_CLAIM_NAME);
+            for (ClaimName standard : ClaimName.values()) {
+                if (!MAPPED_BY_THE_APPLICATION.contains(standard)) {
+                    read.add(standard.getName());
+                }
+            }
+            for (String claim : read) {
+                // Only a name the library defines is logged, and escaped all the same, as every logged text is
+                if (claimMappers.containsKey(claim)) {
+                    LOGGER.warn(JWTValidationLogMessages.WARN.STANDARD_CLAIM_MAPPER_REPLACED,
+                            ErrorTextSanitizer.sanitize(configuredIssuer), ErrorTextSanitizer.sanitize(claim));
+                }
             }
         }
 

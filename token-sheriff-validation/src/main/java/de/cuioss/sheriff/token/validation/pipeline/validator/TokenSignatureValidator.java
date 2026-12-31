@@ -211,7 +211,7 @@ public class TokenSignatureValidator {
             // The exception itself already names SIGNATURE_VALIDATION_FAILED and is rethrown as-is.
             // Its message can quote the token input, so it is sanitised and the exception object, whose
             // stack trace would print it raw, is not attached to the log record (CWE-117).
-            LOGGER.warn(JWTValidationLogMessages.ERROR.SIGNATURE_VALIDATION_FAILED, sanitize(e.getMessage()));
+            LOGGER.warn(JWTValidationLogMessages.WARN.SIGNATURE_VALIDATION_FAILED, sanitize(e.getMessage()));
             securityEventCounter.increment(SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED);
             throw e;
         }
@@ -226,7 +226,7 @@ public class TokenSignatureValidator {
             if (isValid) {
                 LOGGER.debug("Signature is valid");
             } else {
-                LOGGER.warn(JWTValidationLogMessages.ERROR.SIGNATURE_VALIDATION_FAILED, "Invalid signature");
+                LOGGER.warn(JWTValidationLogMessages.WARN.SIGNATURE_VALIDATION_FAILED, "Invalid signature");
                 securityEventCounter.increment(SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED);
                 throw new TokenValidationException(
                         SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED,
@@ -236,7 +236,7 @@ public class TokenSignatureValidator {
         } catch (InvalidKeyException | SignatureException e) {
             // Sanitised message, no exception object: see the decode failure above. The exception stays
             // the cause of the thrown TokenValidationException.
-            LOGGER.warn(JWTValidationLogMessages.ERROR.SIGNATURE_VALIDATION_FAILED, sanitize(e.getMessage()));
+            LOGGER.warn(JWTValidationLogMessages.WARN.SIGNATURE_VALIDATION_FAILED, sanitize(e.getMessage()));
             securityEventCounter.increment(SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED);
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED,
@@ -245,7 +245,7 @@ public class TokenSignatureValidator {
             );
         } catch (SignatureTemplateManager.UnsupportedAlgorithmException e) {
             // The message names the token's alg: sanitised, no exception object (CWE-117)
-            LOGGER.warn(JWTValidationLogMessages.ERROR.SIGNATURE_VALIDATION_FAILED, sanitize(e.getMessage()));
+            LOGGER.warn(JWTValidationLogMessages.WARN.SIGNATURE_VALIDATION_FAILED, sanitize(e.getMessage()));
             securityEventCounter.increment(SecurityEventCounter.EventType.UNSUPPORTED_ALGORITHM);
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.UNSUPPORTED_ALGORITHM,

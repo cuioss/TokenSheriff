@@ -138,7 +138,7 @@ class TokenBuilderTest {
         void createIdTokenShouldCreateIdTokenContent(TestTokenHolder tokenHolder) {
             DecodedJwt decodedJwt = tokenHolder.asDecodedJwt();
 
-            Optional<IdTokenContent> result = tokenBuilder.createIdToken(decodedJwt);
+            Optional<IdTokenContent> result = tokenBuilder.createIdToken(decodedJwt, null);
             assertTrue(result.isPresent(), "Should return IdTokenContent");
             IdTokenContent idTokenContent = result.get();
 
@@ -159,7 +159,7 @@ class TokenBuilderTest {
             var emptyHeader = new JwtHeader(null, null, null, null, null, null, null, null, null, null);
             DecodedJwt decodedJwt = new DecodedJwt(emptyHeader, new MapRepresentation(Map.of()), null, new String[]{"", "", ""}, "test-validation");
 
-            Optional<IdTokenContent> result = tokenBuilder.createIdToken(decodedJwt);
+            Optional<IdTokenContent> result = tokenBuilder.createIdToken(decodedJwt, null);
             assertTrue(result.isEmpty(), "Should return empty Optional when body is empty");
         }
     }
@@ -303,7 +303,7 @@ class TokenBuilderTest {
                     .build());
             String plainStringForm = body.getValue(AMR).orElseThrow().toString();
 
-            ClaimValue amr = tokenBuilder.createIdToken(decodedJwtWithBody(body.data())).orElseThrow()
+            ClaimValue amr = tokenBuilder.createIdToken(decodedJwtWithBody(body.data()), null).orElseThrow()
                     .getClaims().get(AMR);
 
             assertAll("every authentication method is kept as its own element",
@@ -323,7 +323,7 @@ class TokenBuilderTest {
                     .build());
             String plainStringForm = body.getValue(AMR).orElseThrow().toString();
 
-            ClaimValue amr = tokenBuilder.createIdToken(decodedJwtWithBody(body.data())).orElseThrow()
+            ClaimValue amr = tokenBuilder.createIdToken(decodedJwtWithBody(body.data()), null).orElseThrow()
                     .getClaims().get(AMR);
 
             assertAll("a mixed array is not read as a list of methods",
@@ -340,7 +340,7 @@ class TokenBuilderTest {
                             .add(Generators.letterStrings(2, 10).next()))
                     .build());
 
-            ClaimValue custom = tokenBuilder.createIdToken(decodedJwtWithBody(body.data())).orElseThrow()
+            ClaimValue custom = tokenBuilder.createIdToken(decodedJwtWithBody(body.data()), null).orElseThrow()
                     .getClaims().get(CUSTOM_CLAIM);
 
             assertEquals(ClaimValueType.STRING, custom.getType(),
@@ -361,7 +361,7 @@ class TokenBuilderTest {
                     .add(AMR, Json.createArrayBuilder().add(Generators.letterStrings(2, 10).next()))
                     .build());
 
-            ClaimValue amr = builder.createIdToken(decodedJwtWithBody(body.data())).orElseThrow()
+            ClaimValue amr = builder.createIdToken(decodedJwtWithBody(body.data()), null).orElseThrow()
                     .getClaims().get(AMR);
 
             assertSame(mapped, amr, "The configured mapper's value must be used unchanged");

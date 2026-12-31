@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -59,6 +60,28 @@ class ClaimValueTest implements ShouldHandleObjectContracts<ClaimValue> {
         assertEquals(ClaimValueType.STRING_LIST, value.getType());
         assertEquals(list, value.getAsList());
         assertNull(value.getDateTime());
+    }
+
+    @Test
+    @DisplayName("A list claim keeps a copy: a later change of the caller's list does not show, and the list cannot be changed")
+    void shouldCopyTheList() {
+        List<String> callers = new ArrayList<>(List.of("reader"));
+
+        ClaimValue value = ClaimValue.forList("[reader]", callers);
+        callers.add("admin");
+
+        assertEquals(List.of("reader"), value.getAsList());
+        List<String> held = value.getAsList();
+        assertThrows(UnsupportedOperationException.class, () -> held.add("admin"));
+    }
+
+    @Test
+    @DisplayName("The text form names the type and prints no value")
+    void shouldPrintNoValue() {
+        assertEquals("ClaimValue(type=STRING)", ClaimValue.forPlainString("alice@example.org").toString());
+        assertEquals("ClaimValue(type=STRING_LIST, size=2)",
+                ClaimValue.forList("[admin, auditor]", List.of("admin", "auditor")).toString());
+        assertEquals("ClaimValue(type=DATETIME)", ClaimValue.forDateTime(TEST_STRING, TEST_DATE).toString());
     }
 
     @Test

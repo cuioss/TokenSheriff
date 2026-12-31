@@ -133,6 +133,7 @@ class UncheckedThrowBoundaryTest {
             Map.entry("de.cuioss.sheriff.token.validation.JWTValidationLogMessages$ERROR#<init>", UTILITY_CLASS_GUARD),
             Map.entry("de.cuioss.sheriff.token.validation.JWTValidationLogMessages$INFO#<init>", UTILITY_CLASS_GUARD),
             Map.entry("de.cuioss.sheriff.token.validation.JWTValidationLogMessages$WARN#<init>", UTILITY_CLASS_GUARD),
+            Map.entry("de.cuioss.sheriff.token.validation.domain.context.RequestHeaders#<init>", UTILITY_CLASS_GUARD),
             Map.entry("de.cuioss.sheriff.token.validation.jwe.ConcatKdf#<init>", UTILITY_CLASS_GUARD),
             Map.entry("de.cuioss.sheriff.token.validation.jwks.JwksLoaderFactory#<init>", UTILITY_CLASS_GUARD),
             Map.entry("de.cuioss.sheriff.token.validation.metrics.MetricsTickerFactory#<init>", UTILITY_CLASS_GUARD),
@@ -242,8 +243,13 @@ class UncheckedThrowBoundaryTest {
             Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.OffsetDateTimeMapper#map",
                     ALREADY_TRANSLATED + " — TokenBuilder.mapClaim, the module's single sanctioned"
                             + " broad catch for claim mappers (doc/developer/openrewrite-markers.adoc)"),
+            Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.OffsetDateTimeMapper#toEpochSeconds",
+                    ALREADY_TRANSLATED + " — TokenBuilder.mapClaim; the number that fits no long is refused as"
+                            + " malformed"),
             Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.ScopeMapper#map",
                     ALREADY_TRANSLATED + " — TokenBuilder.mapClaim"),
+            Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.ScopeMapper#scopeText",
+                    ALREADY_TRANSLATED + " — TokenBuilder.mapClaim; an object or an array as a scope entry"),
             Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.StringSplitterMapper#map",
                     ALREADY_TRANSLATED + " — TokenBuilder.mapClaim"),
             Map.entry("de.cuioss.sheriff.token.validation.jwe.JweDecryptor#decryptCek",

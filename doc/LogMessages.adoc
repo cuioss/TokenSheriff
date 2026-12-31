@@ -50,7 +50,7 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-10 |JWKS |Key id '%s' is unknown for issuer %s, scheduled one background JWKS refresh |Logged when the opt-in `unknownKidRefreshWindow` is configured and a key lookup for a key id that is in neither the installed nor a retired key set claims the window: one background JWKS fetch is scheduled and the lookup itself still misses. At most one such fetch runs per window and per loader; lookups that find the window or the fetch already claimed log at DEBUG only. The key id comes from the token header and is sanitised before it is logged
 |===
 
-== WARN Level (100-180; identifiers 112 and 156 are retired)
+== WARN Level (100-182; identifiers 112 and 156 are retired)
 
 [cols="1,1,2,2", options="header"]
 |===
@@ -70,7 +70,7 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-113 |TOKEN |Token audience %s does not match any of the expected audiences %s |Logged when the audience in the token does not match any of the expected audiences
 |TokenSheriff-114 |TOKEN |No configuration found for issuer: %s |Logged when no configuration is found for the issuer
 |TokenSheriff-115 |TOKEN |Algorithm %s is explicitly rejected for security reasons |Logged when an algorithm is explicitly rejected for security reasons
-|TokenSheriff-116 |JWKS |Creating HttpJwksLoaderConfig with invalid JWKS URI. The loader will return empty results. |Logged when an invalid JWKS URI is provided to HttpJwksLoaderConfig
+|TokenSheriff-116 |JWKS |Creating HttpJwksLoaderConfig with invalid JWKS URI. build() throws an IllegalArgumentException and creates no configuration. |Logged when the HTTP handler of a direct JWKS endpoint cannot be built, for example for an invalid JWKS URI, right before `build()` of `HttpJwksLoaderConfig` throws
 |TokenSheriff-117 |JWKS |JWK is missing required field 'kty' |Logged when a JWK key is missing the required 'kty' parameter
 |TokenSheriff-118 |JWKS |Unsupported key type: %s |Logged when an unsupported JWK key type is encountered
 |TokenSheriff-119 |JWKS |Key ID exceeds maximum length: %s |Logged when a JWK key ID exceeds the maximum allowed length
@@ -84,7 +84,7 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-128 |JWKS |Failed to parse EC key with ID %s: %s |Logged when EC key parsing fails for a specific key ID
 |TokenSheriff-129 |JWKS |Using insecure HTTP protocol for well-known discovery endpoint: %s - HTTPS should be used in production |Logged when an insecure HTTP protocol is used for the OIDC well-known discovery endpoint instead of HTTPS
 |TokenSheriff-130 |JSON |Failed to parse JWKS JSON: %s |Logged when JSON parsing fails for JWKS content and an empty result is returned as fallback
-|TokenSheriff-131 |ISSUER |IssuerConfig for issuer '%s' has claimSubOptional=true. This is not conform to RFC 7519 which requires the 'sub' claim for ACCESS_TOKEN and ID_TOKEN types. Use this setting only when necessary and ensure appropriate alternative validation mechanisms. |Logged when an issuer configuration has the subject claim marked as optional, which violates RFC 7519 requirements
+|TokenSheriff-131 |ISSUER |IssuerConfig for issuer '%s' has claimSubOptional=true. A token without the 'sub' claim is accepted, although this library requires the claim for ACCESS_TOKEN and ID_TOKEN types by default, following OpenID Connect Core 1.0 section 2 (ID token) and RFC 9068 section 2.2 (JWT access token). Use this setting only when necessary and ensure appropriate alternative validation mechanisms. |Logged when an issuer configuration has the subject claim marked as optional. RFC 7519 makes `sub` optional; the library requires it by default
 |TokenSheriff-132 |JWKS |Invalid Base64 URL encoding detected for JWK field: %s |Logged when Base64 URL encoding validation fails for a JWK field
 |TokenSheriff-133 |JWKS |Background refresh skipped - no HTTP handler available |Logged when background JWKS refresh is skipped because no HTTP handler is available
 |TokenSheriff-134 |JWKS |Background refresh parse error: %s for issuer: %s |Logged when a JSON parsing error occurs during background JWKS refresh for a specific issuer
@@ -111,7 +111,7 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-155 |JWE |No decryption key found for key ID: %s |Logged when the JWE header references a kid that has no matching decryption key and no default key is configured
 |TokenSheriff-157 |JWE |Nested JWE tokens are not allowed |Logged when decrypting a JWE token reveals another JWE (5-part) token instead of the expected inner JWS
 |TokenSheriff-158 |Token Age |Token age exceeds maximum allowed age |Logged when a token's `iat` claim indicates it was issued longer ago than the configured `maxTokenAgeSeconds`
-|TokenSheriff-159 |Custom Rule |Custom validation rule rejected token: %s |Logged when a custom `TokenValidationRule` rejects a token by throwing `TokenValidationException`
+|TokenSheriff-159 |Custom Rule |Custom validation rule rejected token: %s |Logged when a custom `TokenValidationRule` rejects a token by throwing `TokenValidationException`, at the first validation of the token and at a later one answered from the cache. The argument is the sanitised message of the exception; the event type the exception names is counted
 |TokenSheriff-160 |JWKS |JWK entry without 'kid' field skipped — kid is required for key identification |Logged when a JWK entry is skipped because it lacks a key ID
 |TokenSheriff-161 |JWKS |RSA JWK without 'alg' field — defaulting to RS256 for key ID: %s |Logged when an RSA JWK lacks an algorithm field and defaults to RS256
 |TokenSheriff-162 |Audience |Access token is missing required audience claim. Expected audience: %s |Logged when an access token is missing the required audience claim
@@ -132,15 +132,16 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-178 |JWKS |JWKS refresh is switched off for the key source on host '%s' (refreshIntervalSeconds is 0): the keys of the first load are never fetched again, so a rotated key is not found and a withdrawn key stays trusted |Logged once when an `HttpJwksLoaderConfig` is built with a refresh interval of 0, naming the host of the configured JWKS or discovery endpoint. The background refresh is then off for as long as the loader lives, and a first load that fails is not repeated
 |TokenSheriff-179 |ISSUER |IssuerConfig for issuer '%s' has a clock skew of %s seconds, above %s: an expired token stays accepted for that long, and a token is accepted that long before its nbf |Logged once when an enabled `IssuerConfig` is built with `clockSkewSeconds` above 300. The value is accepted; the record names the issuer, the configured skew and the threshold
 |TokenSheriff-180 |ISSUER |IssuerConfig for issuer '%s' relaxes a security check with %s: %s |Logged when an enabled `IssuerConfig` is built, once for each of these settings: `audienceValidationDisabled=true`, `allowLoopbackEgress=true` of its HTTP key source, and the allow-list of egress hosts of that key source when it names a host. The record names the issuer, the setting with its value and what is left unchecked
+|TokenSheriff-181 |ISSUER |IssuerConfig for issuer '%s' replaces the standard mapper of the claim '%s' by a custom mapper: what the checks of the library read of this claim is what that mapper returns |Logged when an enabled `IssuerConfig` is built, once for each claim with a standard mapper for which a custom `ClaimMapper` is registered, and for `nonce`, `acr`, `amr`, `auth_time`, `at_hash` and `sid`, with the issuer and the claim. `roles` and `groups` are not announced (`VALIDATION-8.10`)
+|TokenSheriff-182 |TOKEN |Failed to validate the token signature: %s |Logged when the signature of a token is refused: it does not verify, its bytes cannot be decoded, or the verifier failed. The token is refused and `SIGNATURE_VALIDATION_FAILED` is counted, or `UNSUPPORTED_ALGORITHM` when no verifier exists for the algorithm. The record replaces `TokenSheriff-200`, which was listed under ERROR and logged at WARN
 |TokenSheriff-176 |Audience |IssuerConfig for issuer '%s' has audienceValidationDisabled=true and expects no audience of %s: their audience is not checked, although %s is set for the other kind |Logged each time an `IssuerConfig` is built with `audienceValidationDisabled(true)`, the audience list of one kind of token and neither a list of the other kind nor `expectedAudience`. The second parameter names the kind whose audience is not checked, `access tokens` or `ID tokens`, the third the list that is set (xref:validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8])
 |===
 
-== ERROR Level (200-206)
+== ERROR Level (201-206; identifier 200 is retired)
 
 [cols="1,1,2,2", options="header"]
 |===
 |ID |Component |Message |Description
-|TokenSheriff-200 |TOKEN |Failed to validate validation signature: %s |Logged when a token signature validation fails
 |TokenSheriff-201 |JWKS |JWKS content size exceeds maximum allowed size (upperLimit=%s, actual=%s) |Logged when the JWKS content size exceeds the maximum allowed size, showing both the configured upper limit and the actual content size
 |TokenSheriff-202 |JWKS |Failed to parse JWKS JSON: %s |Logged when there is an error parsing the JWKS JSON
 |TokenSheriff-203 |JWKS |Failed to load JWKS for issuer %s: %s |Logged when a JWKS load operation fails, naming the issuer and the error detail of the failed load. An exchange that ran into its deadline is such a failure, and so is a successful answer without a key set (such as a 204), which is logged with the fixed text "the key server answered without a key set"

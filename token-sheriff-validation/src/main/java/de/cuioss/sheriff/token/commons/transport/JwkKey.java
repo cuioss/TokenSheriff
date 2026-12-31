@@ -29,10 +29,13 @@ import java.util.regex.Pattern;
  * Represents a JSON Web Key (JWK) for DSL-JSON mapping.
  * <p>
  * This class uses DSL-JSON's compile-time code generation for high-performance
- * JSON parsing without reflection. It supports both RSA and EC key types.
+ * JSON parsing without reflection. The record holds the members of RSA, EC and OKP keys; it does
+ * not check {@code kty}, so a key of any other type is mapped as well.
  * <p>
  * RSA keys have: kty, kid, alg, n (modulus), e (exponent)
  * EC keys have: kty, kid, alg, crv (curve), x, y (coordinates)
+ * OKP keys have: kty, kid, alg, crv (curve), x (the public key bytes, read with
+ * {@link #getXCoordinateAsBytes()})
  * <p>
  * The kty field is nullable to support permissive JSON parsing - business rule
  * validation should happen later in the validation chain.
@@ -42,13 +45,13 @@ import java.util.regex.Pattern;
  */
 @CompiledJson
 public record JwkKey(
-String kty,    // Key type: "RSA", "EC"
+String kty,    // Key type: "RSA", "EC", "OKP"
 String kid,   // Key ID (optional)
 String alg,   // Algorithm: "RS256", "ES256", etc. (optional)
 String n,     // RSA modulus (Base64url-encoded, RSA only)
 String e,     // RSA exponent (Base64url-encoded, RSA only)
-String crv,   // EC curve: "P-256", "P-384", "P-521" (EC only)
-String x,     // EC x coordinate (Base64url-encoded, EC only)
+String crv,   // Curve: "P-256", "P-384", "P-521" for EC, "Ed25519", "Ed448" for OKP
+String x,     // EC x coordinate or OKP public key (Base64url-encoded)
 String y      // EC y coordinate (Base64url-encoded, EC only)
 ) {
 
@@ -80,9 +83,9 @@ String y      // EC y coordinate (Base64url-encoded, EC only)
 
 
     /**
-     * Gets the EC curve as Optional.
-     * 
-     * @return Optional containing the EC curve, empty if null
+     * Gets the curve of an EC or OKP key as Optional.
+     *
+     * @return Optional containing the curve, empty if null
      */
     public Optional<String> getCrv() {
         return Optional.ofNullable(crv);

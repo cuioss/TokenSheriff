@@ -17,7 +17,9 @@ package de.cuioss.sheriff.token.validation.domain.context;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * Request object for access token validation, carrying the token string, HTTP headers,
@@ -63,13 +65,24 @@ String requestUri, @Nullable
      */
     public AccessTokenRequest {
         Objects.requireNonNull(tokenString, "tokenString must not be null");
-        Objects.requireNonNull(httpHeaders, "httpHeaders must not be null");
-        // Normalize into a case-insensitive, immutable header map so lookups by canonical header
-        // name resolve regardless of the incoming casing (RFC 9110). A case-sensitive map would
-        // silently drop a canonically-cased DPoP header and downgrade the request to bearer mode (M4).
-        Map<String, List<String>> normalizedHeaders = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        httpHeaders.forEach((headerName, values) -> normalizedHeaders.put(headerName, List.copyOf(values)));
-        httpHeaders = Collections.unmodifiableMap(normalizedHeaders);
+        // A map read without regard to case, so a lookup by the canonical name finds the header in
+        // any casing (RFC 9110). A case-sensitive map would drop a canonically-cased DPoP header and
+        // downgrade the request to bearer mode (M4)
+        httpHeaders = RequestHeaders.normalise(httpHeaders);
+    }
+
+    /**
+     * Names what the request carries without printing it: the token, the header values and the request URI
+     * are credentials or can hold one.
+     *
+     * @return the record name with the token length, the header names, whether a request URI is set, and the request method
+     */
+    @Override
+    public String toString() {
+        return RequestHeaders.textForm("AccessTokenRequest", tokenString, httpHeaders)
+                .append(", requestUriSet=").append(requestUri != null)
+                .append(", requestMethod=").append(requestMethod)
+                .append(']').toString();
     }
 
     /**

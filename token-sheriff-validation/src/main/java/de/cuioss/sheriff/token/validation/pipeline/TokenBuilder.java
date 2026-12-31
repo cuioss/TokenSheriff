@@ -28,10 +28,7 @@ import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.json.MapRepresentation;
 import org.jspecify.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 
 /**
  * Builder for creating token content objects from decoded JWT tokens.
@@ -71,6 +68,14 @@ public class TokenBuilder {
     // Combined mapper lookup to avoid runtime checks
     private final Map<String, ClaimMapper> allMappers;
 
+    // The mappers that read another top-level claim than the one they are registered for
+    // (ClaimMapper#sourceClaim), each asked once for that claim, when the builder is created
+    private final List<MapperOfAnotherClaim> mappersOfAnotherClaim;
+
+    /** A mapper registered for {@code target} that reads the top-level claim {@code source}. */
+    private record MapperOfAnotherClaim(String target, String source, ClaimMapper mapper) {
+    }
+
     // Counts a claim mapper's failure: MISSING_CLAIM for an arbitrary runtime exception, and the
     // carried event type for a TokenValidationException the mapper throws itself
     private final SecurityEventCounter securityEventCounter;
@@ -101,6 +106,15 @@ public class TokenBuilder {
         tempMappers.putAll(customMappers);
 
         this.allMappers = Map.copyOf(tempMappers);
+        this.mappersOfAnotherClaim = allMappers.entrySet().stream()
+                .map(entry -> new MapperOfAnotherClaim(entry.getKey(),
+                        Objects.requireNonNullElse(entry.getValue().sourceClaim(entry.getKey()), entry.getKey()),
+                        entry.getValue()))
+                .filter(sourced -> !sourced.target().equals(sourced.source()))
+                // The subject is never filled from another claim: the strict check of its raw JSON
+                // type reads the claim sub itself and would not reach a value taken from elsewhere
+                .filter(sourced -> !ClaimName.SUBJECT.getName().equals(sourced.target()))
+                .toList();
     }
 
     /**
@@ -121,17 +135,6 @@ public class TokenBuilder {
         Map<String, ClaimValue> claims = extractClaims(body);
 
         return Optional.of(new AccessTokenContent(claims, decodedJwt.rawToken()));
-    }
-
-    /**
-     * Creates an IdTokenContent from a decoded JWT that names no verified signature algorithm.
-     *
-     * @param decodedJwt the decoded JWT
-     * @return an Optional containing the IdTokenContent if it could be created, empty otherwise
-     * @throws TokenValidationException if a claim value is malformed and cannot be mapped
-     */
-    public Optional<IdTokenContent> createIdToken(DecodedJwt decodedJwt) {
-        return createIdToken(decodedJwt, null);
     }
 
     /**
@@ -158,7 +161,7 @@ public class TokenBuilder {
     /**
      * Maps the claims of a decoded JWT without building a token content object.
      * <p>
-     * Maps every claim exactly as {@link #createIdToken(DecodedJwt)} and
+     * Maps every claim exactly as {@link #createIdToken(DecodedJwt, String)} and
      * {@link #createAccessToken(DecodedJwt)} do: with the same claim mappers, including the strict
      * string guard on {@code sub}, and the same fallback for a claim no mapper is configured for. That
      * fallback keeps such a claim as a plain string, except an {@code amr} claim whose value is a JSON
@@ -204,7 +207,27 @@ public class TokenBuilder {
             }
         }
 
+        addClaimsReadFromAnotherClaim(mapRepresentation, claims);
+
         return claims;
+    }
+
+    /**
+     * Asks each mapper that reads another claim although its own claim is absent, when the claim it
+     * reads is there. A mapper is never asked while both are absent.
+     *
+     * @param mapRepresentation the claims of the token
+     * @param claims            the mapped claims, to which the result is added
+     */
+    private void addClaimsReadFromAnotherClaim(MapRepresentation mapRepresentation, Map<String, ClaimValue> claims) {
+        for (MapperOfAnotherClaim sourced : mappersOfAnotherClaim) {
+            if (!mapRepresentation.containsKey(sourced.target()) && mapRepresentation.containsKey(sourced.source())) {
+                ClaimValue claimValue = mapClaim(sourced.mapper(), mapRepresentation, sourced.target());
+                if (claimValue != null) {
+                    claims.put(sourced.target(), claimValue);
+                }
+            }
+        }
     }
 
     /**

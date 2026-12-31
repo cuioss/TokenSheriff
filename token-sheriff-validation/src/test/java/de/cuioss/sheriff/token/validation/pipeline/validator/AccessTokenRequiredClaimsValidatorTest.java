@@ -89,7 +89,7 @@ class AccessTokenRequiredClaimsValidatorTest {
     }
 
     private IdTokenContent idToken(String furtherMembers) {
-        return tokenBuilder.createIdToken(decoded(furtherMembers)).orElseThrow();
+        return tokenBuilder.createIdToken(decoded(furtherMembers), null).orElseThrow();
     }
 
     private AccessTokenRequiredClaimsValidator requiring(String... claimNames) {

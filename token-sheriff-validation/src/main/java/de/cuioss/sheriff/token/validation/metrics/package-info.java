@@ -23,7 +23,7 @@
  * Key features:
  * <ul>
  *   <li><strong>Lock-free operations:</strong> All measurements use atomic operations only</li>
- *   <li><strong>Microsecond precision:</strong> High-resolution timing for accurate analysis</li>
+ *   <li><strong>Nanosecond values:</strong> Durations are passed and stored in nanoseconds</li>
  *   <li><strong>Rolling window sampling:</strong> Configurable sample size for recent measurements</li>
  *   <li><strong>Pipeline-aware:</strong> Separate measurements for each validation step</li>
  *   <li><strong>Thread-safe:</strong> Optimized for high-concurrency environments</li>

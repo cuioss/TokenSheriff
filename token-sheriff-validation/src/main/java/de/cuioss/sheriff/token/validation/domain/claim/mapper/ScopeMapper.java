@@ -19,15 +19,15 @@ import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.json.MapRepresentation;
 import de.cuioss.tools.string.Splitter;
 
-import java.util.List;
-import java.util.Optional;
-import java.util.TreeSet;
+import java.util.*;
 
 /**
  * A {@link ClaimMapper} implementation for mapping scope claims.
  * This class is responsible for converting a scope claim from a JSON object
  * into a {@link ClaimValue} containing a list of strings.
- * It handles both space-separated string scopes and JSON arrays of scopes.
+ * It handles both space-separated string scopes and JSON arrays of scopes. Of an array, a
+ * {@code null} entry is dropped and an entry that holds spaces is split like the string form, so
+ * {@code ["read write", null]} gives the scopes {@code read} and {@code write}.
  * <em>Note:</em> Although technically the result is a list, it is treated as a SortedSet
  *
  * @since 1.0
@@ -55,8 +55,11 @@ public class ScopeMapper implements ClaimMapper {
             case List<?> listValue -> {
                 // Handle List of scopes (non-standard but common)
                 // Convert to space-delimited format per OAuth 2.0 RFC 6749
+                // A null entry names no scope and is dropped; an entry with spaces holds several
                 scopes = listValue.stream()
-                        .map(Object::toString)
+                        .filter(Objects::nonNull)
+                        .map(ScopeMapper::scopeText)
+                        .flatMap(entry -> Splitter.on(' ').trimResults().omitEmptyStrings().splitToList(entry).stream())
                         .toList();
                 originalValue = String.join(" ", scopes);
             }
@@ -66,5 +69,18 @@ public class ScopeMapper implements ClaimMapper {
         }
 
         return ClaimValue.forList(originalValue, new TreeSet<>(scopes).stream().toList());
+    }
+
+    /**
+     * An entry of a scope array is a string; a number or a boolean is taken as its text. The text
+     * of an object or of an array would be split at its spaces into scopes nobody wrote, so such
+     * an entry is refused.
+     */
+    private static String scopeText(Object entry) {
+        if (entry instanceof Map<?, ?> || entry instanceof Collection<?>) {
+            throw new IllegalArgumentException("Unsupported value type for an entry of scope: "
+                    + (entry instanceof Map<?, ?> ? "object" : "array"));
+        }
+        return entry.toString();
     }
 }

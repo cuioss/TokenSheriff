@@ -222,7 +222,7 @@ class IdTokenContentTest implements ShouldHandleObjectContracts<IdTokenContent> 
                     .build();
             var tokenBuilder = new TokenBuilder(issuerConfig, new SecurityEventCounter());
 
-            Optional<IdTokenContent> idToken = tokenBuilder.createIdToken(decodedJwt);
+            Optional<IdTokenContent> idToken = tokenBuilder.createIdToken(decodedJwt, null);
 
             assertTrue(idToken.isPresent(), "TokenBuilder should build the ID token");
             assertEquals(List.of("Domain Admins", "sales,emea", "dev"), new ArrayList<>(idToken.get().getGroups()),

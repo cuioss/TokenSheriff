@@ -347,13 +347,15 @@ _See specifications: xref:architecture.adoc#securityeventcounter[SecurityEventCo
 [#VALIDATION-7.1]
 ==== VALIDATION-7.1: Log Levels
 
-Support different log levels for different types of events:
+Each event is logged at the level that says who has to act:
 
-* ERROR: Authentication failures, token validation errors
-* WARN: Suspicious activities, token format issues
-* INFO: Successful token validations, key rotations
-* DEBUG: Detailed token processing information
-* TRACE: Highly detailed debugging information
+* ERROR: the library cannot do its work, and an operator has to act: a JWKS or a discovery document that cannot be loaded or parsed
+* WARN: a refused token (a failed signature, a failed claim check, a malformed token), a suspicious request, and a configuration that relaxes a check. A refused token is the expected answer to a wrong token and no fault of the service, so it is not an ERROR
+* INFO: events in the life of the library, such as loaded keys and a key rotation
+* DEBUG: a successful token validation and the steps of the processing
+* TRACE: highly detailed debugging information
+
+A log record is logged at the level of the class that holds it, and its identifier lies in the range of that class (xref:../LogMessages.adoc[Log Messages]): `LogRecordLevelAgreementTest` reads the main sources for the level and `LogMessageIdentifierUniquenessTest` checks the range.
 
 _See specification: xref:architecture.adoc[Architecture]_
 
@@ -423,7 +425,9 @@ Validate token claims according to RFC 7519 and OpenID Connect Core 1.0, includi
 * Issuer (iss)
 * Audience (aud), against the audience values the issuer expects of that kind of token: `expected-audience` for every kind, or a list per kind (xref:#VALIDATION-8.8[VALIDATION-8.8])
 
-An issuer can also name claims an access token must carry (xref:#VALIDATION-8.9[VALIDATION-8.9]).
+An issuer can also name claims an access token must carry (xref:#VALIDATION-8.9[VALIDATION-8.9]). What a claim
+value must be to be read at all, and what a custom claim mapper may replace, is
+xref:#VALIDATION-8.10[VALIDATION-8.10].
 
 _See specification: xref:security-reference.adoc#claims-validation[Claims Validation]_
 
@@ -522,6 +526,23 @@ The library must let an issuer name claims that an access token must carry, so t
 The public API is `IssuerConfig.getAccessTokenRequiredClaims()` with the builder methods `accessTokenRequiredClaim` and `accessTokenRequiredClaims`, and the event type `SecurityEventCounter.EventType.ACCESS_TOKEN_REQUIRED_CLAIM_MISSING`.
 
 _See specification: xref:security-reference.adoc#claims-validation[Claims Validation]; decision: xref:../adr/0035-An_issuer_tells_access_tokens_from_ID_tokens_by_an_audience_per_kind_and_by_required_claims.adoc[ADR-0035]_
+
+[#VALIDATION-8.10]
+==== VALIDATION-8.10: Claim Values Are Read Strictly, and a Mapper Names the Claim It Reads
+
+A claim mapper turns a member of the payload into the value the checks and the application read. The library must
+not read a value as something its JSON form is not, and it must say when a custom mapper takes the place of a
+standard one.
+
+* `aud` is a string or an array of strings (https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.3[RFC 7519 Section 4.1.3]). A number, a boolean, an object and an array with another element, `null` included, are refused as malformed (`MISSING_CLAIM`), so the number `12345` does not pass for the audience `"12345"`
+* A NumericDate (`exp`, `nbf`, `iat`) is a number that fits a 64-bit integer; a fraction of a second is cut off. A number outside that range, such as `1e64`, is refused as malformed (`MISSING_CLAIM`) and not read as another time. The magnitude is judged before the number is scaled, so a value such as `1e99999999` costs no more than its digits
+* Of a `scope` array, a `null` entry is dropped and an entry that holds spaces is split, as the string form of https://datatracker.ietf.org/doc/html/rfc6749#section-3.3[RFC 6749 Section 3.3] is. An entry that is a JSON object or an array refuses the token as malformed (`MISSING_CLAIM`): its text would be split into scopes nobody wrote
+* A mapper is asked only for a claim the token carries. A mapper that fills its claim from another member of the payload names that member with `ClaimMapper.sourceClaim(String)`, and is then also asked when the token carries that member and not the claim itself. `KeycloakDefaultRolesMapper` names `realm_access`, so a Keycloak token without a `roles` claim gives the realm roles. A mapper is never asked while both are absent
+* A custom mapper registered for a claim that has a standard mapper replaces it for that issuer; in Quarkus a `DiscoverableClaimMapper` replaces it for every issuer. Each build of an enabled issuer logs one WARN (`TokenSheriff-181`) per replaced claim, with the issuer and the claim. `roles` and `groups`, the claims an application maps itself, are not announced; `nonce`, `acr`, `amr`, `auth_time`, `at_hash` and `sid`, which checks of the client and the session layer read, are. A mapper of `sub` is asked for the claim `sub` only
+
+The public API is the default method `ClaimMapper.sourceClaim(String)` and the mapper `StrictStringListMapper`.
+
+_See specification: xref:security-reference.adoc#claims-validation[Claims Validation] and xref:../../token-sheriff-validation/doc/configuration/roles-groups-mapping.adoc[Roles and groups mapping]_
 
 [#VALIDATION-9]
 === VALIDATION-9: Testing and Quality Assurance

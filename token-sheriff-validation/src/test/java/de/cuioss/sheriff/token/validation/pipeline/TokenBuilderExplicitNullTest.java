@@ -87,7 +87,7 @@ class TokenBuilderExplicitNullTest {
         var builder = new TokenBuilder(issuerConfig().build(), counter);
 
         assertTrue(builder.createAccessToken(decoded("{\"jti\":null}")).isEmpty());
-        assertTrue(builder.createIdToken(decoded("{\"jti\":null}")).isEmpty());
+        assertTrue(builder.createIdToken(decoded("{\"jti\":null}"), null).isEmpty());
         assertEquals(0, counter.getCount(EventType.MISSING_CLAIM));
     }
 
@@ -97,7 +97,7 @@ class TokenBuilderExplicitNullTest {
         var builder = new TokenBuilder(issuerConfig().build(), counter);
 
         assertTrue(builder.createAccessToken(decoded("{}")).isEmpty());
-        assertTrue(builder.createIdToken(decoded("{}")).isEmpty());
+        assertTrue(builder.createIdToken(decoded("{}"), null).isEmpty());
         assertEquals(0, counter.getCount(EventType.MISSING_CLAIM));
     }
 

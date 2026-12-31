@@ -26,15 +26,17 @@ import java.util.concurrent.TimeUnit;
 /**
  * Provides high-metrics, thread-safe monitoring of JWT validation pipeline metrics.
  * <p>
- * This class measures execution times for different stages of JWT validation with microsecond
- * precision. It maintains a configurable rolling window of recent measurements for each
- * pipeline step and provides average calculation capabilities.
+ * This class records the execution times of the stages of JWT validation. A caller passes each
+ * duration in nanoseconds and it is stored in nanoseconds. The class keeps a configurable rolling
+ * window of recent measurements for each pipeline step and returns, per step, the sample count and
+ * the 50th, 95th and 99th percentile as a {@link java.time.Duration}. It computes no average.
  * <p>
  * <strong>Design Principles:</strong>
  * <ul>
  *   <li><strong>Thread-Safe:</strong> All operations are lock-free using atomic operations</li>
  *   <li><strong>Zero Runtime Impact:</strong> Optimized for minimal overhead during measurement</li>
- *   <li><strong>Microsecond Precision:</strong> All measurements recorded in microseconds</li>
+ *   <li><strong>Nanosecond Values:</strong> All measurements are recorded in nanoseconds; a negative
+ *       duration is recorded as 0</li>
  *   <li><strong>Rolling Window:</strong> Maintains configurable number of recent samples</li>
  *   <li><strong>Pipeline Aware:</strong> Measures each validation step separately</li>
  * </ul>
@@ -59,7 +61,7 @@ import java.util.concurrent.TimeUnit;
  * Optional&lt;StripedRingBufferStatistics&gt; metricsOpt = monitor.getValidationMetrics(MeasurementType.SIGNATURE_VALIDATION);
  * if (metricsOpt.isPresent()) {
  *     StripedRingBufferStatistics metrics = metricsOpt.get();
- *     Duration avgSignatureTime = metrics.p50();
+ *     Duration medianSignatureTime = metrics.p50();
  *     Duration p99SignatureTime = metrics.p99();
  * }
  * </pre>
@@ -149,8 +151,8 @@ public class TokenValidatorMonitor {
      *   <li>99th percentile (P99) - 99% of requests are faster than this</li>
      * </ul>
      * <p>
-     * If no measurements have been recorded or the measurement type is disabled,
-     * returns an empty Optional.
+     * If the measurement type is disabled, returns an empty Optional. For an enabled type without a
+     * recorded measurement the Optional holds the statistics of the empty buffer.
      *
      * @param measurementType the type of measurement to analyze
      * @return optional containing striped ring buffer statistics, empty if measurement type is not enabled

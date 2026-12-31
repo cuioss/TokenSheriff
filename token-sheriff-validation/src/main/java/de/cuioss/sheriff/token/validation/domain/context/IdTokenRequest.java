@@ -49,8 +49,18 @@ public record IdTokenRequest(String tokenString, Map<String, List<String>> httpH
      */
     public IdTokenRequest {
         Objects.requireNonNull(tokenString, "tokenString must not be null");
-        Objects.requireNonNull(httpHeaders, "httpHeaders must not be null");
-        httpHeaders = Map.copyOf(httpHeaders);
+        httpHeaders = RequestHeaders.normalise(httpHeaders);
+    }
+
+    /**
+     * Names what the request carries without printing it: the token and the header values are
+     * credentials or can hold one.
+     *
+     * @return the record name with the token length and the header names
+     */
+    @Override
+    public String toString() {
+        return RequestHeaders.textForm("IdTokenRequest", tokenString, httpHeaders).append(']').toString();
     }
 
     /**

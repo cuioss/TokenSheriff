@@ -24,10 +24,31 @@
  * Key components:
  * <ul>
  *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper} - Base interface for claim mappers</li>
- *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.IdentityMapper} - Maps string values directly</li>
- *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.JsonCollectionMapper} - Maps JSON arrays to collections</li>
- *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.OffsetDateTimeMapper} - Maps numeric timestamps to OffsetDateTime</li>
- *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.ScopeMapper} - Special mapper for the 'scope' claim</li>
+ *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.IdentityMapper} - Maps a string as it is
+ *       and every other value by its {@code toString()}</li>
+ *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.StrictStringMapper} - Accepts a JSON string
+ *       only and throws a {@code TokenValidationException} for every other type; the mapper of {@code sub}</li>
+ *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.JsonCollectionMapper} - Maps an array to the
+ *       list of its elements as text, without its {@code null} elements, and every other value to a list of
+ *       that one value as text</li>
+ *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.StrictStringListMapper} - Accepts a string or an
+ *       array of strings only and throws a {@code TokenValidationException} for everything else; the mapper of
+ *       {@code aud}</li>
+ *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.OffsetDateTimeMapper} - Maps a NumericDate
+ *       (seconds since the epoch) to an OffsetDateTime and throws an {@code IllegalArgumentException} for a
+ *       value that is not a number or does not fit a {@code long}</li>
+ *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.ScopeMapper} - Maps a space-delimited
+ *       string or an array to the sorted list of the distinct scopes and throws an
+ *       {@code IllegalArgumentException} for every other type</li>
+ *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.StringSplitterMapper} - Splits a string by
+ *       the configured character and throws an {@code IllegalArgumentException} for a value that is not a
+ *       string</li>
+ *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.KeycloakDefaultRolesMapper} - Reads the
+ *       string elements of the array {@code realm_access.roles}, whatever claim it is registered for; returns
+ *       {@code null} when {@code realm_access} is no object or {@code roles} is no array</li>
+ *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.KeycloakDefaultGroupsMapper} - Reads the
+ *       string elements of the array {@code groups}, whatever claim it is registered for; returns {@code null}
+ *       when {@code groups} is no array</li>
  * </ul>
  * <p>
  * The mappers handle various claim formats including:
@@ -38,8 +59,13 @@
  *   <li>Space-delimited string claims (scopes)</li>
  * </ul>
  * <p>
- * All mappers handle null values gracefully by returning appropriate empty or default values,
- * ensuring that token validation is robust against missing or malformed claims.
+ * Every mapper of this package returns {@code null} for a claim it finds no value for, and the claim is
+ * then treated as absent; none returns an empty or a default value in that case. A value of a type the
+ * mapper does not accept is not treated alike by all of them: the two strict mappers throw a
+ * {@code TokenValidationException}, {@code OffsetDateTimeMapper}, {@code ScopeMapper} and
+ * {@code StringSplitterMapper} throw an {@code IllegalArgumentException}, the two Keycloak mappers return
+ * {@code null}, and {@code IdentityMapper} and {@code JsonCollectionMapper} accept every type and turn it
+ * into text.
  * <p>
  * This package implements parts of the following requirements:
  * <ul>

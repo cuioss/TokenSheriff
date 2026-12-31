@@ -48,24 +48,26 @@ What follows from it:
 
 === Basic Usage
 
+// Compiled sample: basic
 [source,java]
 ----
-// Create TokenValidator
 TokenValidator tokenValidator = TokenValidator.builder()
-    .issuerConfig(IssuerConfig.builder()
-        .issuerIdentifier("https://example.com")
-        .jwksContent(jwksJson)
-        .build())
-    .build();
+        .issuerConfig(IssuerConfig.builder()
+                .issuerIdentifier("https://example.com")
+                .expectedAudience("my-api")
+                .jwksContent(jwksJson)
+                .build())
+        .build();
 
-// Validate and create token (throws TokenValidationException if invalid)
+// Validate and create the token (throws TokenValidationException if it is refused)
 try {
     AccessTokenContent token = tokenValidator.createAccessToken(AccessTokenRequest.of(jwtString));
     Optional<String> subject = token.getSubject();
     List<String> roles = token.getRoles();
+    grantAccess(subject, roles);
 } catch (TokenValidationException e) {
-    // Handle validation failure
-    LOGGER.error(e, "Token validation failed: %s", e.getMessage());
+    // e.getEventType() names the reason
+    denyAccess(e);
 }
 ----
 

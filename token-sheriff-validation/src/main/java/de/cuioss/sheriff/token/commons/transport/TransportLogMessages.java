@@ -46,7 +46,7 @@ public final class TransportLogMessages {
         public static final LogRecord INVALID_JWKS_URI = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(116)
-                .template("Creating HttpJwksLoaderConfig with invalid JWKS URI. The loader will return empty results.")
+                .template("Creating HttpJwksLoaderConfig with invalid JWKS URI. build() throws an IllegalArgumentException and creates no configuration.")
                 .build();
 
         public static final LogRecord JWKS_JSON_PARSE_FAILED = LogRecordModel.builder()

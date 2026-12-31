@@ -438,6 +438,19 @@ class DpopProofValidatorTest extends DpopProofValidatorSupport {
     }
 
     @Test
+    void shouldRejectTwoSpellingsOfTheDpopHeader() {
+        DecodedJwt accessToken = createAccessTokenJwt("some-thumbprint");
+        // The request merges the values of names that differ only in case, so neither proof is dropped
+        AccessTokenRequest request = AccessTokenRequest.of("dummy-token",
+                Map.of("DPoP", List.of("proof1"), "dpop", List.of("proof2")));
+
+        var ex = assertThrows(TokenValidationException.class,
+                () -> validator.validate(request, accessToken, "dummy-token"));
+        assertEquals(EventType.DPOP_PROOF_INVALID, ex.getEventType());
+        assertTrue(ex.getMessage().contains("Multiple DPoP headers"));
+    }
+
+    @Test
     void shouldRejectOversizedDpopProof() {
         DecodedJwt accessToken = createAccessTokenJwt("some-thumbprint");
         // Create a proof string larger than 8192 bytes

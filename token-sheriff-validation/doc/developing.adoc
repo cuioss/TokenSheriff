@@ -71,14 +71,16 @@ Event categories: `INVALID_STRUCTURE` (malformed tokens, size violations), `INVA
 
 == Custom Claim Mapping
 
+// Compiled sample: claim-mapper
 [source,java]
 ----
 ClaimMapper roleMapper = new JsonCollectionMapper();
 IssuerConfig issuerConfig = IssuerConfig.builder()
-    .issuerIdentifier("https://issuer.com")
-    .jwksContent(jwksContent)
-    .claimMapper("role", roleMapper)
-    .build();
+        .issuerIdentifier("https://issuer.com")
+        .expectedAudience("my-api")
+        .jwksContent(jwksContent)
+        .claimMapper("role", roleMapper)
+        .build();
 ----
 
 Built-in mappers: `JsonCollectionMapper` (JSON arrays/strings), `StringSplitterMapper` (delimited strings), `IdentityMapper` (unchanged values).
@@ -108,21 +110,22 @@ Each validator throws `TokenValidationException` with specific `EventType` on fa
 
 Custom rules run after all built-in validation and before cache storage. They receive the fully validated `AccessTokenContent` and `ValidationContext`:
 
+// Compiled sample: validation-rule
 [source,java]
 ----
 TokenValidationRule tenantRule = (token, context) -> {
     if (token.getClaims().get("tenant_id") == null) {
         throw new TokenValidationException(
-            SecurityEventCounter.EventType.CUSTOM_RULE_REJECTED,
-            "Missing required tenant_id claim"
+                SecurityEventCounter.EventType.CUSTOM_RULE_REJECTED,
+                "Missing required tenant_id claim"
         );
     }
 };
 
 TokenValidator validator = TokenValidator.builder()
-    .issuerConfig(issuerConfig)
-    .tokenValidationRule(tenantRule)
-    .build();
+        .issuerConfig(issuerConfig)
+        .tokenValidationRule(tenantRule)
+        .build();
 ----
 
 `ClaimName.fromString(String)` returns an `Optional` and resolves registered claims only, so `getClaimOption(ClaimName)` serves registered claims and `getClaims()` serves custom claims such as `tenant_id`.
@@ -134,6 +137,16 @@ In Quarkus, implement `DiscoverableTokenValidationRule` as an `@ApplicationScope
 == Testing Support
 
 See xref:UnitTesting.adoc[Unit Testing Guide] for test utilities via the `generators` artifact.
+
+=== Samples in the Documents
+
+A Java listing of the user documents of this module that is preceded by the comment line
+`// Compiled sample: <name>` is compiled code. Its text is the region of that name in a class of the test package
+`de.cuioss.sheriff.token.validation.samples`, without the common indentation. A region lies between two comment
+lines, the AsciiDoc tag directives `tag` and `end` with the name, as `DocumentedSamples` shows.
+`DocumentedSampleTest` fails when listing and region differ in one character. To change such a sample, change the region and copy it into every listing of that name. `DocumentedSamplesTest` runs the samples
+that need no network, so a sample that `build()` refuses fails there. `ApiReferenceSettingsTest` holds the
+settings tables of xref:api-reference.adoc[the API reference] against the setters of the two builders.
 
 == Thread Safety
 

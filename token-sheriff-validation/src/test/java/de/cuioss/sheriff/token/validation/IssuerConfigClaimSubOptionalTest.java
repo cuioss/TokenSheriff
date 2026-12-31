@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Test suite for {@link IssuerConfig} claimSubOptional functionality.
  * <p>
- * This test class specifically focuses on testing the RFC compliance warning
+ * This test class specifically focuses on testing the claimSubOptional warning
  * and the claimSubOptional flag behavior in IssuerConfig.
  * </p>
  *
@@ -76,7 +76,7 @@ class IssuerConfigClaimSubOptionalTest {
     }
 
     @Test
-    @DisplayName("Should log RFC compliance warning when claimSubOptional is true")
+    @DisplayName("Should log claimSubOptional warning when claimSubOptional is true")
     void shouldLogRfcComplianceWarningWhenClaimSubOptionalIsTrue() {
         IssuerConfig.builder()
                 .issuerIdentifier("https://test-issuer.example.com")
@@ -86,11 +86,12 @@ class IssuerConfigClaimSubOptionalTest {
                 .build();
 
         LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "claimSubOptional=true");
-        LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "not conform to RFC 7519");
+        LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                "this library requires the claim for ACCESS_TOKEN and ID_TOKEN types by default, following OpenID Connect Core 1.0 section 2 (ID token) and RFC 9068 section 2.2 (JWT access token)");
     }
 
     @Test
-    @DisplayName("Should include issuer identifier in RFC compliance warning")
+    @DisplayName("Should include issuer identifier in claimSubOptional warning")
     void shouldIncludeIssuerIdentifierInRfcComplianceWarning() {
         String issuerIdentifier = "https://keycloak.example.com/realms/test";
 

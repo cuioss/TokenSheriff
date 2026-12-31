@@ -51,6 +51,9 @@ public interface TokenValidationRule {
      * {@link TokenValidationException} with a clear message and appropriate
      * {@link de.cuioss.sheriff.token.commons.events.SecurityEventCounter.EventType}.
      * Returning normally indicates the token passed this rule.
+     * <p>
+     * The message of the exception is written to the log at WARN level ({@code TokenSheriff-159}),
+     * escaped and shortened but not redacted: put no token and no claim value into it.
      *
      * @param token   the fully validated access token content, never {@code null}
      * @param context the validation context with current time and clock skew, never {@code null}

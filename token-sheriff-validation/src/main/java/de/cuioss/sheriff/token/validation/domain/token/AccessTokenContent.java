@@ -65,6 +65,8 @@ public final class AccessTokenContent extends BaseTokenContent {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    private static final ClaimValue ABSENT_LIST_CLAIM = ClaimValue.forList("", List.of());
+
     /**
      * Constructs a new AccessTokenContent with the given claims and raw token.
      *
@@ -261,22 +263,23 @@ public final class AccessTokenContent extends BaseTokenContent {
     }
 
     private boolean providesClaimValues(ClaimName claimName, Collection<String> expectedValues) {
-        return getClaimOption(claimName)
-                .map(claimValue -> new CollectionClaimHandler(claimValue).providesValues(expectedValues))
-                .orElse(false);
+        return handlerOf(claimName).providesValues(expectedValues);
     }
 
     private boolean providesClaimValuesWithDebug(ClaimName claimName, Collection<String> expectedValues,
             String logContext, CuiLogger logger) {
-        return getClaimOption(claimName)
-                .map(claimValue -> new CollectionClaimHandler(claimValue)
-                        .providesValuesAndDebugIfValuesMissing(expectedValues, logContext, logger))
-                .orElse(false);
+        return handlerOf(claimName).providesValuesAndDebugIfValuesMissing(expectedValues, logContext, logger);
     }
 
     private Set<String> determineMissingClaimValues(ClaimName claimName, Collection<String> expectedValues) {
-        return getClaimOption(claimName)
-                .map(claimValue -> new CollectionClaimHandler(claimValue).determineMissingValues(expectedValues))
-                .orElse(new TreeSet<>(expectedValues));
+        return handlerOf(claimName).determineMissingValues(expectedValues);
+    }
+
+    /**
+     * A claim the token does not carry is an empty list, for the three helpers alike: nothing
+     * expected is then provided, and every expected value is missing.
+     */
+    private CollectionClaimHandler handlerOf(ClaimName claimName) {
+        return new CollectionClaimHandler(getClaimOption(claimName).orElse(ABSENT_LIST_CLAIM));
     }
 }
