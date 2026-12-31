@@ -55,6 +55,14 @@ foreign_stack_owners() {
     done <<< "$running" | sort -u
 }
 
+# Fails, with a message, unless the value `$2` of the variable `$1` is a positive decimal number.
+require_positive_number() {
+    if [[ ! "$2" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Error: $1=$2 is not a positive number"
+        return 1
+    fi
+}
+
 # Says whose stack is running and how to end it. `$1` is the output of foreign_stack_owners, `$2` the
 # directory of the caller. The caller has set COMPOSE_BASE to the Compose command of this machine.
 print_foreign_stack() {

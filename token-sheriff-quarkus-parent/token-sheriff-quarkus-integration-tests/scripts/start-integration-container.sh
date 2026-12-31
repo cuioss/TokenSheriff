@@ -162,6 +162,11 @@ else
 fi
 
 
+# How often the script asks for Keycloak. Checked before anything starts: with a limit below 1 the wait
+# would be skipped, and a Keycloak that never answered would count as ready.
+KEYCLOAK_WAIT_SECONDS="${KEYCLOAK_WAIT_SECONDS:-120}"
+require_positive_number KEYCLOAK_WAIT_SECONDS "$KEYCLOAK_WAIT_SECONDS" || exit 1
+
 # The directory Quarkus writes quarkus.log to, mounted as /logs. A LOG_TARGET_DIR the caller passes is
 # kept; the project's target directory is the default. A relative one names a directory below the
 # caller's working directory, not below this module. It is created here and passed on as an absolute
@@ -276,15 +281,29 @@ project_containers() {
 }
 
 # Prints the id of the container of a compose service, or nothing: that of this module, running or not,
-# else a running one of another checkout, which `up` has started again (see below).
+# else one of another checkout that this start has started again (see below).
 service_container() {
-    { project_containers -a | grep " own "; project_containers; } 2>/dev/null \
-        | awk -v service="$1" '$3 == service && !found { print $1; found = 1 }'
+    local id owner service other=""
+    while read -r id owner service; do
+        [[ "$service" == "$1" ]] || continue
+        if [[ "$owner" == "own" ]]; then
+            echo "$id"
+            return 0
+        elif started_again "$id"; then
+            other="$id"
+        fi
+    done <<< "$(project_containers -a 2>/dev/null)"
+    echo "$other"
 }
 
 # Tells whether the list `$1` of project_containers holds the container `$2`.
 lists_container() {
     grep -q -- "^$2 " <<< "$1"
+}
+
+# Prints "<id> <time>" with the time the container `$1` was last started.
+start_of() {
+    docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$1" 2>/dev/null
 }
 
 # The containers before this start: those that ran, and all of them. A start that fails stops what it
@@ -296,7 +315,22 @@ lists_container() {
 BEFORE_KNOWN="true"
 RUNNING_BEFORE="$(project_containers)" || BEFORE_KNOWN="false"
 EXISTING_BEFORE="$(project_containers -a)" || BEFORE_KNOWN="false"
+# When the containers of other checkouts were last started, as "<id> <time>" lines: a changed time tells
+# that this start has started one, also when it has ended since.
+OTHER_STARTS_BEFORE="$(awk '$2 == "other" { print $1 }' <<< "$EXISTING_BEFORE" | while read -r id; do
+    start_of "$id" || true
+done)"
 STACK_TOUCHED="false"
+
+# Tells whether this start has started the container `$1` of another checkout, one that was there and did
+# not run before.
+started_again() {
+    local before now
+    lists_container "$RUNNING_BEFORE" "$1" && return 1
+    before="$(grep -- "^$1 " <<< "$OTHER_STARTS_BEFORE")" || return 1
+    now="$(start_of "$1")" || return 1
+    [[ -n "$now" && "$now" != "$before" ]]
+}
 
 # Runs when the script ends. After a failure that follows the first `up`, it writes the log of every
 # service to a file and then stops the containers this start started: it removes those it created and
@@ -314,12 +348,12 @@ cleanup_failed_start() {
     # Neither a second signal nor an output that nobody reads any more must end the cleanup half way
     trap '' INT TERM HUP PIPE
     set +e
-    local stamp now running id owner service log_file
+    local stamp now id owner service log_file
     local created=() restarted=() started_services=() replaced=()
     stamp="$(date +"%Y-%m-%d_%H-%M-%S")"
     echo ""
     echo "The start failed (exit code ${status})."
-    if ! now="$(project_containers -a)" || ! running="$(project_containers)"; then
+    if ! now="$(project_containers -a)"; then
         echo "docker does not say which containers there are: no log is written and nothing is stopped."
         echo "Look at them with 'docker ps -a' and stop the stack of this checkout with: ${SCRIPT_DIR}/stop-integration-container.sh"
         return
@@ -328,8 +362,7 @@ cleanup_failed_start() {
     while read -r id owner service; do
         [[ -z "$id" ]] && continue
         # Of another checkout only a container that this start brought back to life counts
-        if [[ "$owner" == "other" ]] && { ! lists_container "$running" "$id" \
-            || lists_container "$RUNNING_BEFORE" "$id" || ! lists_container "$EXISTING_BEFORE" "$id"; }; then
+        if [[ "$owner" == "other" ]] && ! started_again "$id"; then
             continue
         fi
         # Starts with "app-logs-", so the CI upload glob target/app-logs-*.txt picks it up
@@ -412,7 +445,6 @@ compose_up "${HELD_BACK[@]}"
 
 # Wait for Keycloak to be ready first. When the application start is deferred, nothing in the
 # `up` call above waits for Keycloak's health check, so this loop covers the whole Keycloak start.
-KEYCLOAK_WAIT_SECONDS="${KEYCLOAK_WAIT_SECONDS:-120}"
 echo "Waiting for Keycloak to be ready..."
 for ((i = 1; i <= KEYCLOAK_WAIT_SECONDS; i++)); do
     if curl --max-time 2 -k -s --fail https://localhost:1090/health/ready > /dev/null 2>&1; then

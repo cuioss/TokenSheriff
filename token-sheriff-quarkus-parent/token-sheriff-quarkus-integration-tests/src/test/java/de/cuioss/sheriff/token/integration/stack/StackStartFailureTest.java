@@ -23,9 +23,10 @@ import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.File;
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -77,7 +78,8 @@ class StackStartFailureTest {
      * module from the files {@code running-before} and {@code existing-before} (with {@code -a}) and, once
      * {@code up} was called, {@code services-after}, each a list of services; the lines of
      * {@code foreign-containers} are added as they are, those of {@code revived-containers} as containers that
-     * were stopped and run since {@code up}. The question fails while the file {@code listing-fails} is there,
+     * were stopped and that {@code up} has started, and that have ended since while the file
+     * {@code revived-exited} is there. The question fails while the file {@code listing-fails} is there,
      * and before {@code up} while {@code listing-before-fails} is. The question for the owners of the running stack is answered from
      * {@code owners}, {@code inspect} from {@code state-<id>} and {@code logs} from {@code log-<id>}. The id
      * of the container of a service is {@code id-<service>}.
@@ -102,7 +104,7 @@ class StackStartFailureTest {
                             [[ -n "$service" ]] && echo "id-$service $service $(cat "$here/own-dir")"
                         done < "$containers"
                         cat "$here/foreign-containers"
-                        if [[ "$*" == *" -a "* ]] || grep -q " up " "$here/calls-before"; then
+                        if [[ "$*" == *" -a "* ]] || { grep -q " up " "$here/calls-before" && [[ ! -e "$here/revived-exited" ]]; }; then
                             cat "$here/revived-containers"
                         fi
                     elif [[ "$*" == *"com.docker.compose.project="* ]]; then
@@ -110,6 +112,14 @@ class StackStartFailureTest {
                     fi
                     ;;
                 inspect)
+                    if [[ "$*" == *"StartedAt"* ]]; then
+                        for id in "${@:4}"; do
+                            started="before"
+                            grep -q "^$id " "$here/revived-containers" && grep -q " up " "$here/calls-before" && started="since"
+                            echo "$id $started"
+                        done
+                        exit 0
+                    fi
                     cat "$here/state-${!#}" 2>/dev/null
                     ;;
                 logs)
@@ -363,13 +373,19 @@ class StackStartFailureTest {
         assertAll("a failed start beside the stopped stack of another checkout",
                 () -> assertEquals(1, run.exitCode(), run.output()),
                 () -> assertTrue(calls().contains(REMOVE + ID + KEYCLOAK + " " + ID + APPLICATION + "\n"), calls()),
-                () -> assertFalse(calls().contains("id-foreign"), calls()),
+                () -> assertTrue(calls().lines().filter(call -> call.contains("id-foreign"))
+                        .allMatch(call -> call.startsWith("inspect ")), calls()),
                 () -> assertFalse(calls().contains(COMPOSE_DOWN), calls()));
     }
 
-    @Test
-    @DisplayName("Should stop again a container of another checkout that the start brought back to life")
-    void shouldStopARevivedContainerOfAnotherCheckout() throws Exception {
+    @ParameterizedTest(name = "ended since: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("Should log and stop again a container of another checkout that the start brought back to life")
+    void shouldStopARevivedContainerOfAnotherCheckout(boolean ended) throws Exception {
+        if (ended) {
+            write("revived-exited", "yes");
+        }
+        write("log-id-revived", "Zitadel log line");
         write("revived-containers", "id-revived zitadel /work/other-worktree/token-sheriff-quarkus-integration-tests");
         write(STATE + KEYCLOAK, STARTING);
 
@@ -378,6 +394,7 @@ class StackStartFailureTest {
         assertAll("a failed start that started a stopped container of another checkout",
                 () -> assertEquals(1, run.exitCode(), run.output()),
                 () -> assertTrue(calls().contains(STOP + "id-revived\n"), calls()),
+                () -> assertEquals("Zitadel log line", logOf("zitadel")),
                 () -> assertTrue(calls().contains(REMOVE + ID + KEYCLOAK + " " + ID + APPLICATION + "\n"), calls()));
     }
 
@@ -463,6 +480,19 @@ class StackStartFailureTest {
                         run.output()),
                 () -> assertNothingStopped(),
                 () -> assertFalse(logFiles().isEmpty(), "the logs are written with the switch too"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "oops"})
+    @DisplayName("Should refuse a wait limit that is no positive number before it starts a container")
+    void shouldRefuseAnInvalidWaitLimit(String limit) throws Exception {
+        Run run = start(Map.of("KEYCLOAK_WAIT_SECONDS", limit));
+
+        assertAll("a start with an invalid wait limit",
+                () -> assertEquals(1, run.exitCode(), run.output()),
+                () -> assertTrue(run.output().contains("KEYCLOAK_WAIT_SECONDS=" + limit + " is not a positive number"),
+                        run.output()),
+                () -> assertFalse(calls().contains(" up "), calls()));
     }
 
     @Test

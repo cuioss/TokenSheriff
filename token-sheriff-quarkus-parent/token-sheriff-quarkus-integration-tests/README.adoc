@@ -213,7 +213,9 @@ PostgreSQL container (`zitadel-db`).
 * **Setup**: `start-integration-container.sh` runs `src/main/docker/zitadel/setup.sh`, which creates the
   project and a service account with a client secret and writes the client id and the secret to
   `target/zitadel-credentials.properties`
-* **Start order**: the application starts after Zitadel has published a signing key, see
+* **Start order**: the script holds the application back until Zitadel has published a signing key, but
+  for a bounded time only. When the key set stays empty, it starts the application all the same, and the
+  application accepts tokens of Zitadel only after its next key refresh. See
   xref:#_retry_probe[Retry Probe]
 
 [source,bash]
