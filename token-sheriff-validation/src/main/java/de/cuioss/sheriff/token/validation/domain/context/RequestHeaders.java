@@ -55,11 +55,24 @@ class RequestHeaders {
         // TreeMap in natural order: the order of the names is that of the names, not of the caller's map
         for (Map.Entry<String, List<String>> header : new TreeMap<>(httpHeaders).entrySet()) {
             List<String> values = Objects.requireNonNull(header.getValue(), "header values must not be null");
-            merged.computeIfAbsent(header.getKey().toLowerCase(Locale.ROOT), name -> new ArrayList<>())
+            merged.computeIfAbsent(foldCase(header.getKey()), name -> new ArrayList<>())
                     .addAll(List.copyOf(values));
         }
         merged.replaceAll((name, values) -> List.copyOf(values));
         return Collections.unmodifiableMap(merged);
+    }
+
+    /**
+     * Gives the lower-case form of a name as {@link String#CASE_INSENSITIVE_ORDER} reads it: each
+     * code point to upper case and then to lower case. Two names the map takes for one header become
+     * the same key, which {@link String#toLowerCase(Locale)} alone does not achieve for every
+     * character.
+     */
+    private static String foldCase(String name) {
+        return name.codePoints()
+                .map(point -> Character.toLowerCase(Character.toUpperCase(point)))
+                .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
+                .toString();
     }
 
     private static String printableNames(Map<String, List<String>> httpHeaders) {

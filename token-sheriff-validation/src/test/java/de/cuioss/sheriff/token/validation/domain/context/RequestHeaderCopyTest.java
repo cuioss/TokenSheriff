@@ -118,6 +118,12 @@ class RequestHeaderCopyTest {
 
         assertEquals(canonical, lower);
         assertEquals(canonical.hashCode(), lower.hashCode());
+
+        // The map equates more than lower-casing does: the long s (U+017F) is an s to it
+        TokenValidationRequest longS = factory.apply(Map.of("x-te\u017Ft", List.of("v")));
+
+        assertEquals(lower, longS);
+        assertEquals(lower.hashCode(), longS.hashCode());
     }
 
     @ParameterizedTest(name = "{0}")
