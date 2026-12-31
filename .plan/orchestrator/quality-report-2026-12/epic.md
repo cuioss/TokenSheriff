@@ -176,6 +176,11 @@ Rules of the epic, set by the operator on 2026-12-25:
   PLAN-06, three Javadoc sentences and CLIENT-12 into PLAN-09.
 - 2026-12-30 — `handle-open`, answer of the operator on the Dependabot pull requests: merge them now. #1103, #1104, #1108 and #1109 are
   merged (`2ac4e7a3`). PLAN-12, already running, changes the same `package.json` and lock file and takes them over with `main`.
+- 2026-12-31 — PLAN-12 landed as #1113 (`faa2117f`), PLAN-04 as #1114 (`656295c9`) and #1115 (`8696934d`). `landings/` has both
+  records. `findings-disposition.md`: 169 open, 9 partly, 229 fixed.
+- 2026-12-31 — `handle-open`, decided by the orchestrator above the threshold of 90: the watches on Sonar (95; 103 issues read
+  on `main`), on host port 1090 (95; dead for both runs that landed today) and on `jjwt` (97; Dependabot alert 146 names no
+  fixed version) stay as they are. None of them needs a plan now.
 
 ## Open Defects
 
@@ -186,9 +191,7 @@ Rules of the epic, set by the operator on 2026-12-25:
   the file. [decided 2026-12-29: accepted as it is; closes when PLAN-03 lands]
 > ↪ Archived to history.md § "Defects closed by PLAN-11 on 2026-12-29" — L3-1 to L3-3 are fixed by #1098
 
-- Closed: two landing messages carry no token figure; the lane does not observe it
-  (`history.md:181-182`). The same holds for the two messages of 2026-12-31 (`rb-12-test-stack-and-guides-001.md`,
-  `rb-04-validation-key-loading-and-configuration-001.md`): a recurrence, nothing else is missing.
+> ↪ Archived to history.md § "Landing messages without a token figure, PLAN-04 and PLAN-12 among them" — the lane does not observe the figure; nothing else is missing
 - L3-1 of PLAN-12 (major, `landings/PLAN-12.md`): `jakarta.ws.rs-api` came with the removed `quarkus-hibernate-validator`.
   `token-sheriff-validation-quarkus` registers two JAX-RS classes unconditionally and has RESTEasy only as optional. Whether an
   application without a REST stack fails is not shown; it needs a build. No plan owns it; a fix plan on the operator's word.
@@ -208,13 +211,14 @@ Rules of the epic, set by the operator on 2026-12-25:
 - Sonar: 103 issues are open on `main` (read 2026-12-31; 38 on 2026-12-30). Many are `java:S7467`; in the Java 21 module
   `token-sheriff-validation` it cannot be met with `_`. Every spec tells its run to fix the ones in the files it changes. After the
   last plan of a module has landed, read what is left and stage a small plan for it, or record why it stays — re-check at every
-  landing.
+  landing. [decided 2026-12-31: keep watching; see Decisions]
 - Host port 1090 of the build machine: the session of PLAN-07 found it dead on 2026-12-30 beside a healthy Keycloak container. The
   orchestrator's own read the same evening proves nothing, because no stack was running. Check it with the stack up (`AGENTS.md`,
   One Integration Stack per Machine); if it is dead, Rancher Desktop or WSL needs a restart. Closes with the first local
   integration run that starts. Still dead for the runs of PLAN-12 and PLAN-04 (2026-12-31, ports 1090 and 1443); neither had a
   local integration run.
   [keep: open_item — the port fault of the build machine is still there]
+  [decided 2026-12-31: keep watching; see Decisions]
 - `glob` below 15.0.14 in the deployment module of the validation extension (Dependabot alert 151, low): its update run is red on
   `main`, because Dependabot's path would downgrade `babel-jest`. It needs a newer `babel-jest` or an override — re-check at every
   `next`.
@@ -222,7 +226,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   adapter or `HttpServletRequest`) and #182 (a limit of the IDE, names the old prefix `sheriff.oauth.*`) stay open on GitHub.
   Do not ask again.
 - Dependabot alert 146 (`jjwt-impl` up to 0.13.0, high): no fixed version existed on 2026-12-27. PLAN-03 raises it if
-  one exists when it starts — re-check at every `next`. Last read 2026-12-30: 0.13.0 is still the newest release.
+  one exists when it starts — re-check at every `next`. Last read 2026-12-31: the alert names no fixed version.
+  [decided 2026-12-31: keep watching; see Decisions]
 - The name `ParsedBearerChallenge` no longer fits, since the type also holds `DPoP` challenges (#1107). A rename is free before 1.0.
   Put to the operator; PLAN-13 or PLAN-09 could take it.
 > ↪ Archived to history.md § "Memory limits of the native build, settled on 2026-12-30" — `maven run --env` exists; runbook and specs name it

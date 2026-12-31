@@ -4,7 +4,7 @@
 
 ## START HERE
 
-**Resume anchor**: PLAN-01, 02, 04, 05, 07, 11 and 12 have shipped and are archived; no plan is in flight. Running now: the operator's chain cleanup, condense, handle-open, land, emit. PLAN-06 is free to start, PLAN-08 follows it; PLAN-09 and PLAN-13 never together; PLAN-03 only beside another plan on the operator's word; PLAN-10 is held until the operator decides on SC-2. Open for the operator: the name ParsedBearerChallenge; a fix plan for PLAN-12 L3-1. Next action: finish cleanup.
+**Resume anchor**: PLAN-01, 02, 04, 05, 07, 11 and 12 have shipped and are archived; no plan is in flight. PLAN-06 is free to start, PLAN-08 follows it; PLAN-09 and PLAN-13 never together; PLAN-03 only beside another plan on the operator's word; PLAN-10 is held until the operator decides on SC-2. OPERATOR DECISIONS open, asked one per turn: a fix plan for PLAN-12 L3-1 (jakarta.ws.rs-api); what to do on the unstable BffLoginSpecIT; the glob alert 151; the name ParsedBearerChallenge. Next action: land the ledger, then next (PLAN-06 and PLAN-09).
 **Phase**: orchestrating
 **Archived**: 7 rows in queue/archive/, 7 files in plans/archive/ and 1 charters in workstreams/archive/
 **Queue** (staged, in order):
