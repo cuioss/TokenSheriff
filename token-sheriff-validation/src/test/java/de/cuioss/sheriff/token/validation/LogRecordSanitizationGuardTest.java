@@ -361,100 +361,100 @@ class LogRecordSanitizationGuardTest {
     }
 
     private static final String SYNTHETIC_SOURCE = """
-                class Sample {
-                    void m(JwkKey jwk, Exception e, String kid) {
-                        LOGGER.warn(WARN.A, kid);
-                        LOGGER.warn(WARN.B, ErrorTextSanitizer.sanitize(kid, '?', 64, "..."));
-                        LOGGER.debug("Parsed %s with %s", jwk.alg(), keys.size());
-                        LOGGER.warn(WARN.D, "kid in a literal is not an argument", keyIds.length, kid.length());
-                        // LOGGER.warn(WARN.E, kid); in a comment is not a call
-                        LOGGER.warn(WARN.F, EXPECTED, issuer, azp, clientId, audienceList);
-                        LOGGER.error(ERROR.G, result.getErrorMessage().orElse("none"));
-                        String sanitizedKid = ErrorTextSanitizer.sanitize(kid);
-                        LOGGER.warn(JWTValidationLogMessages.WARN.H, sanitizedKid, 5, Kind.ACCESS, e.getClass().getName());
-                        LOGGER.warn(WARN.I, kid == null ? ABSENT : ErrorTextSanitizer.sanitize(kid));
-                        LOGGER.warn(WARN.J, kid == null ? ABSENT : kid);
-                        LOGGER.warn(WARN.K, "%s of %s".formatted(sanitize(kid), keys.size()));
-                        LOGGER.warn(WARN.M, loggableIssuer(), rawIssuer(), ClaimName.AUDIENCE.getName(),
-                                ErrorTextSanitizer.renderCauseChain(e));
+            class Sample {
+                void m(JwkKey jwk, Exception e, String kid) {
+                    LOGGER.warn(WARN.A, kid);
+                    LOGGER.warn(WARN.B, ErrorTextSanitizer.sanitize(kid, '?', 64, "..."));
+                    LOGGER.debug("Parsed %s with %s", jwk.alg(), keys.size());
+                    LOGGER.warn(WARN.D, "kid in a literal is not an argument", keyIds.length, kid.length());
+                    // LOGGER.warn(WARN.E, kid); in a comment is not a call
+                    LOGGER.warn(WARN.F, EXPECTED, issuer, azp, clientId, audienceList);
+                    LOGGER.error(ERROR.G, result.getErrorMessage().orElse("none"));
+                    String sanitizedKid = ErrorTextSanitizer.sanitize(kid);
+                    LOGGER.warn(JWTValidationLogMessages.WARN.H, sanitizedKid, 5, Kind.ACCESS, e.getClass().getName());
+                    LOGGER.warn(WARN.I, kid == null ? ABSENT : ErrorTextSanitizer.sanitize(kid));
+                    LOGGER.warn(WARN.J, kid == null ? ABSENT : kid);
+                    LOGGER.warn(WARN.K, "%s of %s".formatted(sanitize(kid), keys.size()));
+                    LOGGER.warn(WARN.M, loggableIssuer(), rawIssuer(), ClaimName.AUDIENCE.getName(),
+                            ErrorTextSanitizer.renderCauseChain(e));
+                }
+                private String loggableIssuer() {
+                    return ErrorTextSanitizer.sanitize(issuer);
+                }
+                private String rawIssuer() {
+                    return issuer;
+                }
+                void other(String kid) {
+                    String mixed = ErrorTextSanitizer.sanitize(kid);
+                    mixed = kid;
+                    LOGGER.warn(WARN.L, mixed);
+                }
+                void joined(String kid, Exception e) {
+                    LOGGER.warn(WARN.N, kid + keyIds.length, kid + e.getClass().getName());
+                    String grown = ErrorTextSanitizer.sanitize(kid);
+                    grown += kid;
+                    LOGGER.warn(WARN.O, grown);
+                }
+                void elsewhere(String sanitizedKid) {
+                    LOGGER.warn(WARN.P, sanitizedKid);
+                }
+                void shadowed(String raw) {
+                    {
+                        String field = ErrorTextSanitizer.sanitize(raw);
                     }
-                    private String loggableIssuer() {
-                        return ErrorTextSanitizer.sanitize(issuer);
+                    LOGGER.warn(WARN.Q, field);
+                    String late = raw;
+                    if (raw != null) {
+                        late = ErrorTextSanitizer.sanitize(raw);
+                        LOGGER.warn(WARN.R, late);
                     }
-                    private String rawIssuer() {
+                    String after;
+                    LOGGER.warn(WARN.S, after);
+                    after = ErrorTextSanitizer.sanitize(raw);
+                }
+                void qualified(String name) {
+                    this.name = ErrorTextSanitizer.sanitize(name);
+                    LOGGER.warn(WARN.T, name);
+                }
+                void conditional(String maybe, String braced, boolean flag) {
+                    if (flag) maybe = ErrorTextSanitizer.sanitize(maybe);
+                    if (flag) {
+                        braced = ErrorTextSanitizer.sanitize(braced);
+                    }
+                    LOGGER.warn(WARN.U, maybe, braced, twice());
+                }
+                private String twice() {
+                    return ErrorTextSanitizer.sanitize(issuer);
+                }
+                static class Inner {
+                    private String twice() {
                         return issuer;
                     }
-                    void other(String kid) {
-                        String mixed = ErrorTextSanitizer.sanitize(kid);
-                        mixed = kid;
-                        LOGGER.warn(WARN.L, mixed);
-                    }
-                    void joined(String kid, Exception e) {
-                        LOGGER.warn(WARN.N, kid + keyIds.length, kid + e.getClass().getName());
-                        String grown = ErrorTextSanitizer.sanitize(kid);
-                        grown += kid;
-                        LOGGER.warn(WARN.O, grown);
-                    }
-                    void elsewhere(String sanitizedKid) {
-                        LOGGER.warn(WARN.P, sanitizedKid);
-                    }
-                    void shadowed(String raw) {
-                        {
-                            String field = ErrorTextSanitizer.sanitize(raw);
-                        }
-                        LOGGER.warn(WARN.Q, field);
-                        String late = raw;
-                        if (raw != null) {
-                            late = ErrorTextSanitizer.sanitize(raw);
-                            LOGGER.warn(WARN.R, late);
-                        }
-                        String after;
-                        LOGGER.warn(WARN.S, after);
-                        after = ErrorTextSanitizer.sanitize(raw);
-                    }
-                    void qualified(String name) {
-                        this.name = ErrorTextSanitizer.sanitize(name);
-                        LOGGER.warn(WARN.T, name);
-                    }
-                    void conditional(String maybe, String braced, boolean flag) {
-                        if (flag) maybe = ErrorTextSanitizer.sanitize(maybe);
-                        if (flag) {
-                            braced = ErrorTextSanitizer.sanitize(braced);
-                        }
-                        LOGGER.warn(WARN.U, maybe, braced, twice());
-                    }
-                    private String twice() {
-                        return ErrorTextSanitizer.sanitize(issuer);
-                    }
-                    static class Inner {
-                        private String twice() {
-                            return issuer;
-                        }
-                    }
-                    void loop(String first, List<String> rest) {
-                        String current = ErrorTextSanitizer.sanitize(first);
-                        for (String next : rest) {
-                            LOGGER.warn(WARN.V, current);
-                            current = next;
-                        }
-                    }
-                    void shapes(String kid, String raw, boolean flag) {
-                        if (flag) skip(); else kid = ErrorTextSanitizer.sanitize(kid);
-                        List<String> ids = sanitizeAll(keys);
-                        ids.add(raw);
-                        for (String header = ErrorTextSanitizer.sanitize(raw); more(); ) { work(); }
-                        String KID = raw;
-                        LOGGER.warn(WARN.W, kid, ids, header, KID);
-                    }
-                    void annotated(@Named("a") String s) {
-                        LOGGER.warn(WARN.X, s);
-                        keys.forEach(key -> {
-                            String inLambda = ErrorTextSanitizer.sanitize(key);
-                            LOGGER.warn(WARN.Y, inLambda);
-                        });
+                }
+                void loop(String first, List<String> rest) {
+                    String current = ErrorTextSanitizer.sanitize(first);
+                    for (String next : rest) {
+                        LOGGER.warn(WARN.V, current);
+                        current = next;
                     }
                 }
-                """;
+                void shapes(String kid, String raw, boolean flag) {
+                    if (flag) skip(); else kid = ErrorTextSanitizer.sanitize(kid);
+                    List<String> ids = sanitizeAll(keys);
+                    ids.add(raw);
+                    for (String header = ErrorTextSanitizer.sanitize(raw); more(); ) { work(); }
+                    String KID = raw;
+                    LOGGER.warn(WARN.W, kid, ids, header, KID);
+                }
+                void annotated(@Named("a") String s) {
+                    LOGGER.warn(WARN.X, s);
+                    keys.forEach(key -> {
+                        String inLambda = ErrorTextSanitizer.sanitize(key);
+                        LOGGER.warn(WARN.Y, inLambda);
+                    });
+                }
+            }
+            """;
 
     private static List<ScannedCall> syntheticCalls() {
         return LogRecordSanitizationGuardSupport.calls("Sample.java", SYNTHETIC_SOURCE, LOGGER_CALL);
