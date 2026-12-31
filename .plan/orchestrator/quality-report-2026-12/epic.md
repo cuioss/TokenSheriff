@@ -182,7 +182,7 @@ Rules of the epic, set by the operator on 2026-12-25:
   on `main`), on host port 1090 (95; dead for both runs that landed today) and on `jjwt` (97; Dependabot alert 146 names no
   fixed version) stay as they are. None of them needs a plan now.
 - 2026-12-31 — `handle-open`, answer of the operator on the name `ParsedBearerChallenge`: rename it to `ParsedChallenge` in PLAN-13
-  (deliverable 7). With this every item of the run is put to the operator.
+  (deliverable 7).
 
 ## Open Defects
 
