@@ -114,6 +114,7 @@ public class DocumentedSamples {
                         .build())
                 .build();
         // end::multi-issuer[]
+        use(tokenValidator);
         return tokenValidator;
     }
 
@@ -128,6 +129,7 @@ public class DocumentedSamples {
                 .expectedAudience("your-google-client-id")
                 .build();
         // end::discovery[]
+        use(issuerConfig);
         return issuerConfig;
     }
 
@@ -142,6 +144,7 @@ public class DocumentedSamples {
                         .build())
                 .build();
         // end::parser-limits[]
+        use(tokenValidator);
         return tokenValidator;
     }
 
@@ -180,6 +183,7 @@ public class DocumentedSamples {
                 .claimMapper("role", roleMapper)
                 .build();
         // end::claim-mapper[]
+        use(issuerConfig);
         return issuerConfig;
     }
 
@@ -200,6 +204,7 @@ public class DocumentedSamples {
                 .tokenValidationRule(tenantRule)
                 .build();
         // end::validation-rule[]
+        use(validator);
         return validator;
     }
 
@@ -227,6 +232,7 @@ public class DocumentedSamples {
                         .build())
                 .build();
         // end::mixed-key-sources[]
+        use(tokenValidator);
         return tokenValidator;
     }
 
@@ -263,6 +269,7 @@ public class DocumentedSamples {
                         .build())
                 .build();
         // end::mappers-per-issuer[]
+        use(tokenValidator);
         return tokenValidator;
     }
 
@@ -316,6 +323,7 @@ public class DocumentedSamples {
                 .claimMapper("groups", colonMapper)
                 .build();
         // end::splitter-mappers[]
+        use(issuerConfig);
         return issuerConfig;
     }
 
@@ -326,13 +334,14 @@ public class DocumentedSamples {
                 .issuerIdentifier("https://example.com")
                 .expectedAudience("my-api")
                 .jwksContent(jwksJsonString)
-                // "roles": {"assigned": ["admin", "user"]}
+                // The token carries its roles as the array "assigned" of the object "roles"
                 .claimMapper("roles", (mapRepresentation, claimName) -> mapRepresentation.getNestedMap(claimName)
                         .flatMap(nested -> nested.getStringList("assigned"))
                         .map(roles -> ClaimValue.forList(roles.toString(), roles))
                         .orElse(null))
                 .build();
         // end::lambda-mapper[]
+        use(issuerConfig);
         return issuerConfig;
     }
 
@@ -346,6 +355,7 @@ public class DocumentedSamples {
                 .claimMapper("roles", new CustomRoleMapper())
                 .build();
         // end::class-mapper[]
+        use(issuerConfig);
         return issuerConfig;
     }
 

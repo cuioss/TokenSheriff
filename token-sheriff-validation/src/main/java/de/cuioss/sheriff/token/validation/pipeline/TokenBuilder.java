@@ -207,8 +207,19 @@ public class TokenBuilder {
             }
         }
 
-        // A mapper that reads another claim is asked although its own claim is absent, when the
-        // claim it reads is there. A mapper is never asked while both are absent.
+        addClaimsReadFromAnotherClaim(mapRepresentation, claims);
+
+        return claims;
+    }
+
+    /**
+     * Asks each mapper that reads another claim although its own claim is absent, when the claim it
+     * reads is there. A mapper is never asked while both are absent.
+     *
+     * @param mapRepresentation the claims of the token
+     * @param claims            the mapped claims, to which the result is added
+     */
+    private void addClaimsReadFromAnotherClaim(MapRepresentation mapRepresentation, Map<String, ClaimValue> claims) {
         for (MapperOfAnotherClaim sourced : mappersOfAnotherClaim) {
             if (!mapRepresentation.containsKey(sourced.target()) && mapRepresentation.containsKey(sourced.source())) {
                 ClaimValue claimValue = mapClaim(sourced.mapper(), mapRepresentation, sourced.target());
@@ -217,8 +228,6 @@ public class TokenBuilder {
                 }
             }
         }
-
-        return claims;
     }
 
     /**

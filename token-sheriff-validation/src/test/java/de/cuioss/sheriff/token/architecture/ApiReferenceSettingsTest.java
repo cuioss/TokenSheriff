@@ -78,8 +78,28 @@ class ApiReferenceSettingsTest {
     @Test
     @DisplayName("A section ends at the next heading, and a row is read by its first cell")
     void shouldReadASection() {
-        String text = "=== Other\n\n|`other()`\n|x\n\n=== IssuerConfig\n\n|===\n|Setter |Default\n\n|`first()`\n|none\n\n"
-                + "|`second()`\n|`true`, see `third()`\n|===\n\n== Next\n\n|`fourth()`\n";
+        String text = """
+                === Other
+
+                |`other()`
+                |x
+
+                === IssuerConfig
+
+                |===
+                |Setter |Default
+
+                |`first()`
+                |none
+
+                |`second()`
+                |`true`, see `third()`
+                |===
+
+                == Next
+
+                |`fourth()`
+                """;
 
         assertEquals(Set.of("first", "second"), settersListed(sectionOf(text, "IssuerConfig")));
         assertThrows(AssertionError.class, () -> sectionOf(text, "Missing"));

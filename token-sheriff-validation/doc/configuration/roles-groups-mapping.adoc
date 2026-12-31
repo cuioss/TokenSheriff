@@ -90,7 +90,7 @@ IssuerConfig issuerConfig = IssuerConfig.builder()
         .issuerIdentifier("https://example.com")
         .expectedAudience("my-api")
         .jwksContent(jwksJsonString)
-        // "roles": {"assigned": ["admin", "user"]}
+        // The token carries its roles as the array "assigned" of the object "roles"
         .claimMapper("roles", (mapRepresentation, claimName) -> mapRepresentation.getNestedMap(claimName)
                 .flatMap(nested -> nested.getStringList("assigned"))
                 .map(roles -> ClaimValue.forList(roles.toString(), roles))
@@ -111,7 +111,7 @@ override it is never asked for such a token, and the token has no roles. For the
 public class CustomRoleMapper implements ClaimMapper {
     @Override
     public ClaimValue map(MapRepresentation mapRepresentation, String claimName) {
-        // "resource_access": {"my-api": {"roles": ["admin", "user"]}}
+        // Reads the client roles: the array "roles" of "my-api" inside "resource_access"
         return mapRepresentation.getNestedMap("resource_access")
                 .flatMap(access -> access.getNestedMap("my-api"))
                 .flatMap(client -> client.getStringList("roles"))

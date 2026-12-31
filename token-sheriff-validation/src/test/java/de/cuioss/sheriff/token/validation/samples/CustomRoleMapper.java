@@ -23,7 +23,7 @@ import de.cuioss.sheriff.token.validation.json.MapRepresentation;
 public class CustomRoleMapper implements ClaimMapper {
     @Override
     public ClaimValue map(MapRepresentation mapRepresentation, String claimName) {
-        // "resource_access": {"my-api": {"roles": ["admin", "user"]}}
+        // Reads the client roles: the array "roles" of "my-api" inside "resource_access"
         return mapRepresentation.getNestedMap("resource_access")
                 .flatMap(access -> access.getNestedMap("my-api"))
                 .flatMap(client -> client.getStringList("roles"))
