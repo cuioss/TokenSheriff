@@ -12,12 +12,12 @@
 [source,java]
 ----
 TokenValidator tokenValidator = TokenValidator.builder()
-    .issuerConfig(IssuerConfig.builder()
-        .issuerIdentifier("https://example.com")
-        .expectedAudience("my-api")
-        .jwksContent(jwksJson)
-        .build())
-    .build();
+        .issuerConfig(IssuerConfig.builder()
+                .issuerIdentifier("https://example.com")
+                .expectedAudience("my-api")
+                .jwksContent(jwksJson)
+                .build())
+        .build();
 
 // Validate and create the token (throws TokenValidationException if it is refused)
 try {
@@ -37,14 +37,14 @@ try {
 [source,java]
 ----
 AccessTokenCacheConfig cacheConfig = AccessTokenCacheConfig.builder()
-    .maxSize(1000)
-    .evictionIntervalSeconds(300L)
-    .build();
+        .maxSize(1000)
+        .evictionIntervalSeconds(300L)
+        .build();
 
 TokenValidator tokenValidator = TokenValidator.builder()
-    .cacheConfig(cacheConfig)
-    .issuerConfig(issuerConfig)
-    .build();
+        .cacheConfig(cacheConfig)
+        .issuerConfig(issuerConfig)
+        .build();
 
 // Subsequent validations of the same token are served from cache
 AccessTokenContent token1 = tokenValidator.createAccessToken(AccessTokenRequest.of(jwtString));
@@ -57,23 +57,23 @@ AccessTokenContent token2 = tokenValidator.createAccessToken(AccessTokenRequest.
 [source,java]
 ----
 TokenValidator tokenValidator = TokenValidator.builder()
-    .issuerConfig(IssuerConfig.builder()
-        .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
-        .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-            .jwksUrl("https://keycloak.example.com/auth/realms/main/protocol/openid-connect/certs")
-            .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
-            .build())
-        .expectedAudience("my-app")
-        .build())
-    .issuerConfig(IssuerConfig.builder()
-        .issuerIdentifier("https://auth0.example.com/")
-        .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-            .jwksUrl("https://auth0.example.com/.well-known/jwks.json")
-            .issuerIdentifier("https://auth0.example.com/")
-            .build())
-        .expectedAudience("my-app-auth0")
-        .build())
-    .build();
+        .issuerConfig(IssuerConfig.builder()
+                .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
+                .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
+                        .jwksUrl("https://keycloak.example.com/auth/realms/main/protocol/openid-connect/certs")
+                        .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
+                        .build())
+                .expectedAudience("my-app")
+                .build())
+        .issuerConfig(IssuerConfig.builder()
+                .issuerIdentifier("https://auth0.example.com/")
+                .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
+                        .jwksUrl("https://auth0.example.com/.well-known/jwks.json")
+                        .issuerIdentifier("https://auth0.example.com/")
+                        .build())
+                .expectedAudience("my-app-auth0")
+                .build())
+        .build();
 ----
 
 == OpenID Connect Discovery
@@ -82,12 +82,12 @@ TokenValidator tokenValidator = TokenValidator.builder()
 [source,java]
 ----
 IssuerConfig issuerConfig = IssuerConfig.builder()
-    .issuerIdentifier("https://accounts.google.com") // compared with the issuer advertised by discovery
-    .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-        .wellKnownUrl("https://accounts.google.com/.well-known/openid-configuration")
-        .build())
-    .expectedAudience("your-google-client-id")
-    .build();
+        .issuerIdentifier("https://accounts.google.com") // compared with the issuer advertised by discovery
+        .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
+                .wellKnownUrl("https://accounts.google.com/.well-known/openid-configuration")
+                .build())
+        .expectedAudience("your-google-client-id")
+        .build();
 ----
 
 See xref:configuration/openid-discovery.adoc#discovery-issuer-check[Discovery issuer check] for how the advertised issuer is checked.
@@ -98,12 +98,12 @@ See xref:configuration/openid-discovery.adoc#discovery-issuer-check[Discovery is
 [source,java]
 ----
 TokenValidator tokenValidator = TokenValidator.builder()
-    .issuerConfig(issuerConfig)
-    .parserConfig(ParserConfig.builder()
-        .maxTokenSize(16384)
-        .maxPayloadSize(8192)
-        .build())
-    .build();
+        .issuerConfig(issuerConfig)
+        .parserConfig(ParserConfig.builder()
+                .maxTokenSize(16384)
+                .maxPayloadSize(8192)
+                .build())
+        .build();
 ----
 
 == Custom Claim Mapping
@@ -112,16 +112,16 @@ TokenValidator tokenValidator = TokenValidator.builder()
 [source,java]
 ----
 IssuerConfig issuerConfig = IssuerConfig.builder()
-    .issuerIdentifier("https://example.com")
-    .expectedAudience("my-api")
-    .jwksContent(jwksJsonString)
-    .claimMapper("roles", customRolesMapper)   // Custom mapper for roles
-    .claimMapper("groups", customGroupsMapper) // Custom mapper for groups
-    .build();
+        .issuerIdentifier("https://example.com")
+        .expectedAudience("my-api")
+        .jwksContent(jwksJsonString)
+        .claimMapper("roles", customRolesMapper)   // Custom mapper for roles
+        .claimMapper("groups", customGroupsMapper) // Custom mapper for groups
+        .build();
 
 TokenValidator validator = TokenValidator.builder()
-    .issuerConfig(issuerConfig)
-    .build();
+        .issuerConfig(issuerConfig)
+        .build();
 
 AccessTokenContent token = validator.createAccessToken(AccessTokenRequest.of(jwtString));
 List<String> roles = token.getRoles();  // From custom roles mapper

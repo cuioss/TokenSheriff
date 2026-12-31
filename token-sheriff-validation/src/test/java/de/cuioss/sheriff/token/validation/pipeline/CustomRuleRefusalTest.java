@@ -30,6 +30,7 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.LogRecord;
 
@@ -145,7 +146,7 @@ class CustomRuleRefusalTest {
         };
     }
 
-    private static java.util.List<LogRecord> records() {
+    private static List<LogRecord> records() {
         return TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(TestLogLevel.WARN, RECORD_ID);
     }
 }

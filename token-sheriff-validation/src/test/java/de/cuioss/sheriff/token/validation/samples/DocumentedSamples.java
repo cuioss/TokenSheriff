@@ -32,10 +32,7 @@ import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.pipeline.validator.TokenValidationRule;
 
 import java.time.OffsetDateTime;
-import java.util.Collection;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
 /**
  * The Java samples of the user documents of this module, as code that is compiled. A region
@@ -47,18 +44,18 @@ import java.util.Set;
  */
 public class DocumentedSamples {
 
-    private final List<Object> used = new java.util.ArrayList<>();
+    private final List<Object> used = new ArrayList<>();
 
     /** {@code README.adoc} and {@code doc/usage-guide.adoc}: the basic sample. */
     public void basic(String jwksJson, String jwtString) {
         // tag::basic[]
         TokenValidator tokenValidator = TokenValidator.builder()
-            .issuerConfig(IssuerConfig.builder()
-                .issuerIdentifier("https://example.com")
-                .expectedAudience("my-api")
-                .jwksContent(jwksJson)
-                .build())
-            .build();
+                .issuerConfig(IssuerConfig.builder()
+                        .issuerIdentifier("https://example.com")
+                        .expectedAudience("my-api")
+                        .jwksContent(jwksJson)
+                        .build())
+                .build();
 
         // Validate and create the token (throws TokenValidationException if it is refused)
         try {
@@ -78,14 +75,14 @@ public class DocumentedSamples {
     public void cache(IssuerConfig issuerConfig, String jwtString) {
         // tag::cache[]
         AccessTokenCacheConfig cacheConfig = AccessTokenCacheConfig.builder()
-            .maxSize(1000)
-            .evictionIntervalSeconds(300L)
-            .build();
+                .maxSize(1000)
+                .evictionIntervalSeconds(300L)
+                .build();
 
         TokenValidator tokenValidator = TokenValidator.builder()
-            .cacheConfig(cacheConfig)
-            .issuerConfig(issuerConfig)
-            .build();
+                .cacheConfig(cacheConfig)
+                .issuerConfig(issuerConfig)
+                .build();
 
         // Subsequent validations of the same token are served from cache
         AccessTokenContent token1 = tokenValidator.createAccessToken(AccessTokenRequest.of(jwtString));
@@ -99,23 +96,23 @@ public class DocumentedSamples {
     public TokenValidator multiIssuer() {
         // tag::multi-issuer[]
         TokenValidator tokenValidator = TokenValidator.builder()
-            .issuerConfig(IssuerConfig.builder()
-                .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
-                .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-                    .jwksUrl("https://keycloak.example.com/auth/realms/main/protocol/openid-connect/certs")
-                    .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
-                    .build())
-                .expectedAudience("my-app")
-                .build())
-            .issuerConfig(IssuerConfig.builder()
-                .issuerIdentifier("https://auth0.example.com/")
-                .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-                    .jwksUrl("https://auth0.example.com/.well-known/jwks.json")
-                    .issuerIdentifier("https://auth0.example.com/")
-                    .build())
-                .expectedAudience("my-app-auth0")
-                .build())
-            .build();
+                .issuerConfig(IssuerConfig.builder()
+                        .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
+                        .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
+                                .jwksUrl("https://keycloak.example.com/auth/realms/main/protocol/openid-connect/certs")
+                                .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
+                                .build())
+                        .expectedAudience("my-app")
+                        .build())
+                .issuerConfig(IssuerConfig.builder()
+                        .issuerIdentifier("https://auth0.example.com/")
+                        .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
+                                .jwksUrl("https://auth0.example.com/.well-known/jwks.json")
+                                .issuerIdentifier("https://auth0.example.com/")
+                                .build())
+                        .expectedAudience("my-app-auth0")
+                        .build())
+                .build();
         // end::multi-issuer[]
         return tokenValidator;
     }
@@ -124,12 +121,12 @@ public class DocumentedSamples {
     public IssuerConfig discovery() {
         // tag::discovery[]
         IssuerConfig issuerConfig = IssuerConfig.builder()
-            .issuerIdentifier("https://accounts.google.com") // compared with the issuer advertised by discovery
-            .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-                .wellKnownUrl("https://accounts.google.com/.well-known/openid-configuration")
-                .build())
-            .expectedAudience("your-google-client-id")
-            .build();
+                .issuerIdentifier("https://accounts.google.com") // compared with the issuer advertised by discovery
+                .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
+                        .wellKnownUrl("https://accounts.google.com/.well-known/openid-configuration")
+                        .build())
+                .expectedAudience("your-google-client-id")
+                .build();
         // end::discovery[]
         return issuerConfig;
     }
@@ -138,12 +135,12 @@ public class DocumentedSamples {
     public TokenValidator parserLimits(IssuerConfig issuerConfig) {
         // tag::parser-limits[]
         TokenValidator tokenValidator = TokenValidator.builder()
-            .issuerConfig(issuerConfig)
-            .parserConfig(ParserConfig.builder()
-                .maxTokenSize(16384)
-                .maxPayloadSize(8192)
-                .build())
-            .build();
+                .issuerConfig(issuerConfig)
+                .parserConfig(ParserConfig.builder()
+                        .maxTokenSize(16384)
+                        .maxPayloadSize(8192)
+                        .build())
+                .build();
         // end::parser-limits[]
         return tokenValidator;
     }
@@ -153,16 +150,16 @@ public class DocumentedSamples {
             ClaimMapper customGroupsMapper) {
         // tag::custom-mappers[]
         IssuerConfig issuerConfig = IssuerConfig.builder()
-            .issuerIdentifier("https://example.com")
-            .expectedAudience("my-api")
-            .jwksContent(jwksJsonString)
-            .claimMapper("roles", customRolesMapper)   // Custom mapper for roles
-            .claimMapper("groups", customGroupsMapper) // Custom mapper for groups
-            .build();
+                .issuerIdentifier("https://example.com")
+                .expectedAudience("my-api")
+                .jwksContent(jwksJsonString)
+                .claimMapper("roles", customRolesMapper)   // Custom mapper for roles
+                .claimMapper("groups", customGroupsMapper) // Custom mapper for groups
+                .build();
 
         TokenValidator validator = TokenValidator.builder()
-            .issuerConfig(issuerConfig)
-            .build();
+                .issuerConfig(issuerConfig)
+                .build();
 
         AccessTokenContent token = validator.createAccessToken(AccessTokenRequest.of(jwtString));
         List<String> roles = token.getRoles();  // From custom roles mapper
@@ -177,11 +174,11 @@ public class DocumentedSamples {
         // tag::claim-mapper[]
         ClaimMapper roleMapper = new JsonCollectionMapper();
         IssuerConfig issuerConfig = IssuerConfig.builder()
-            .issuerIdentifier("https://issuer.com")
-            .expectedAudience("my-api")
-            .jwksContent(jwksContent)
-            .claimMapper("role", roleMapper)
-            .build();
+                .issuerIdentifier("https://issuer.com")
+                .expectedAudience("my-api")
+                .jwksContent(jwksContent)
+                .claimMapper("role", roleMapper)
+                .build();
         // end::claim-mapper[]
         return issuerConfig;
     }
@@ -192,16 +189,16 @@ public class DocumentedSamples {
         TokenValidationRule tenantRule = (token, context) -> {
             if (token.getClaims().get("tenant_id") == null) {
                 throw new TokenValidationException(
-                    SecurityEventCounter.EventType.CUSTOM_RULE_REJECTED,
-                    "Missing required tenant_id claim"
+                        SecurityEventCounter.EventType.CUSTOM_RULE_REJECTED,
+                        "Missing required tenant_id claim"
                 );
             }
         };
 
         TokenValidator validator = TokenValidator.builder()
-            .issuerConfig(issuerConfig)
-            .tokenValidationRule(tenantRule)
-            .build();
+                .issuerConfig(issuerConfig)
+                .tokenValidationRule(tenantRule)
+                .build();
         // end::validation-rule[]
         return validator;
     }
@@ -210,25 +207,25 @@ public class DocumentedSamples {
     public TokenValidator mixedKeySources(String internalJwksJsonString, String partnerJwksJsonString) {
         // tag::mixed-key-sources[]
         TokenValidator tokenValidator = TokenValidator.builder()
-            .issuerConfig(IssuerConfig.builder()
-                .issuerIdentifier("https://internal.example.com")
-                .expectedAudience("internal-api")
-                .jwksContent(internalJwksJsonString)
-                .build())
-            .issuerConfig(IssuerConfig.builder()
-                .issuerIdentifier("https://external.example.com")
-                .expectedAudience("external-api")
-                .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-                    .jwksUrl("https://external.example.com/.well-known/jwks.json")
-                    .issuerIdentifier("https://external.example.com")
-                    .build())
-                .build())
-            .issuerConfig(IssuerConfig.builder()
-                .issuerIdentifier("https://partner.example.com")
-                .expectedAudience("partner-api")
-                .jwksContent(partnerJwksJsonString)
-                .build())
-            .build();
+                .issuerConfig(IssuerConfig.builder()
+                        .issuerIdentifier("https://internal.example.com")
+                        .expectedAudience("internal-api")
+                        .jwksContent(internalJwksJsonString)
+                        .build())
+                .issuerConfig(IssuerConfig.builder()
+                        .issuerIdentifier("https://external.example.com")
+                        .expectedAudience("external-api")
+                        .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
+                                .jwksUrl("https://external.example.com/.well-known/jwks.json")
+                                .issuerIdentifier("https://external.example.com")
+                                .build())
+                        .build())
+                .issuerConfig(IssuerConfig.builder()
+                        .issuerIdentifier("https://partner.example.com")
+                        .expectedAudience("partner-api")
+                        .jwksContent(partnerJwksJsonString)
+                        .build())
+                .build();
         // end::mixed-key-sources[]
         return tokenValidator;
     }
@@ -241,30 +238,30 @@ public class DocumentedSamples {
         ClaimMapper keycloakRolesMapper = new KeycloakDefaultRolesMapper();
 
         TokenValidator tokenValidator = TokenValidator.builder()
-            .issuerConfig(IssuerConfig.builder()
-                .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
-                .expectedAudience("my-app")
-                .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-                    .wellKnownUrl("https://keycloak.example.com/auth/realms/main/.well-known/openid-configuration")
-                    .build())
-                .claimMapper("roles", keycloakRolesMapper)
-                .build())
-            .issuerConfig(IssuerConfig.builder()
-                .issuerIdentifier("https://auth0.example.com/")
-                .expectedAudience("my-app-auth0")
-                .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-                    .wellKnownUrl("https://auth0.example.com/.well-known/openid-configuration")
-                    .build())
-                .build())
-            .issuerConfig(IssuerConfig.builder()
-                .issuerIdentifier("https://login.microsoftonline.com/tenant-id/v2.0")
-                .expectedAudience("api://my-app")
-                .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-                    .wellKnownUrl("https://login.microsoftonline.com/tenant-id/v2.0/.well-known/openid-configuration")
-                    .build())
-                .claimMapper("wids", new JsonCollectionMapper()) // "wids" is a JSON array of strings
-                .build())
-            .build();
+                .issuerConfig(IssuerConfig.builder()
+                        .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
+                        .expectedAudience("my-app")
+                        .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
+                                .wellKnownUrl("https://keycloak.example.com/auth/realms/main/.well-known/openid-configuration")
+                                .build())
+                        .claimMapper("roles", keycloakRolesMapper)
+                        .build())
+                .issuerConfig(IssuerConfig.builder()
+                        .issuerIdentifier("https://auth0.example.com/")
+                        .expectedAudience("my-app-auth0")
+                        .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
+                                .wellKnownUrl("https://auth0.example.com/.well-known/openid-configuration")
+                                .build())
+                        .build())
+                .issuerConfig(IssuerConfig.builder()
+                        .issuerIdentifier("https://login.microsoftonline.com/tenant-id/v2.0")
+                        .expectedAudience("api://my-app")
+                        .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
+                                .wellKnownUrl("https://login.microsoftonline.com/tenant-id/v2.0/.well-known/openid-configuration")
+                                .build())
+                        .claimMapper("wids", new JsonCollectionMapper()) // "wids" is a JSON array of strings
+                        .build())
+                .build();
         // end::mappers-per-issuer[]
         return tokenValidator;
     }
@@ -312,12 +309,12 @@ public class DocumentedSamples {
         StringSplitterMapper colonMapper = new StringSplitterMapper(':');
 
         IssuerConfig issuerConfig = IssuerConfig.builder()
-            .issuerIdentifier("https://issuer.com")
-            .expectedAudience("my-api")
-            .jwksContent(jwksContent)
-            .claimMapper("roles", commaMapper)
-            .claimMapper("groups", colonMapper)
-            .build();
+                .issuerIdentifier("https://issuer.com")
+                .expectedAudience("my-api")
+                .jwksContent(jwksContent)
+                .claimMapper("roles", commaMapper)
+                .claimMapper("groups", colonMapper)
+                .build();
         // end::splitter-mappers[]
         return issuerConfig;
     }
@@ -326,15 +323,15 @@ public class DocumentedSamples {
     public IssuerConfig lambdaMapper(String jwksJsonString) {
         // tag::lambda-mapper[]
         IssuerConfig issuerConfig = IssuerConfig.builder()
-            .issuerIdentifier("https://example.com")
-            .expectedAudience("my-api")
-            .jwksContent(jwksJsonString)
-            // "roles": {"assigned": ["admin", "user"]}
-            .claimMapper("roles", (mapRepresentation, claimName) -> mapRepresentation.getNestedMap(claimName)
-                .flatMap(nested -> nested.getStringList("assigned"))
-                .map(roles -> ClaimValue.forList(roles.toString(), roles))
-                .orElse(null))
-            .build();
+                .issuerIdentifier("https://example.com")
+                .expectedAudience("my-api")
+                .jwksContent(jwksJsonString)
+                // "roles": {"assigned": ["admin", "user"]}
+                .claimMapper("roles", (mapRepresentation, claimName) -> mapRepresentation.getNestedMap(claimName)
+                        .flatMap(nested -> nested.getStringList("assigned"))
+                        .map(roles -> ClaimValue.forList(roles.toString(), roles))
+                        .orElse(null))
+                .build();
         // end::lambda-mapper[]
         return issuerConfig;
     }
@@ -343,11 +340,11 @@ public class DocumentedSamples {
     public IssuerConfig classMapper(String jwksJsonString) {
         // tag::class-mapper[]
         IssuerConfig issuerConfig = IssuerConfig.builder()
-            .issuerIdentifier("https://issuer.com")
-            .expectedAudience("my-api")
-            .jwksContent(jwksJsonString)
-            .claimMapper("roles", new CustomRoleMapper())
-            .build();
+                .issuerIdentifier("https://issuer.com")
+                .expectedAudience("my-api")
+                .jwksContent(jwksJsonString)
+                .claimMapper("roles", new CustomRoleMapper())
+                .build();
         // end::class-mapper[]
         return issuerConfig;
     }

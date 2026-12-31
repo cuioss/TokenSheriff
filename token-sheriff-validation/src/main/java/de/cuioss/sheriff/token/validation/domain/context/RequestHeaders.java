@@ -18,13 +18,7 @@ package de.cuioss.sheriff.token.validation.domain.context;
 import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import lombok.experimental.UtilityClass;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.TreeMap;
-import java.util.TreeSet;
+import java.util.*;
 
 /**
  * What the three request records share in the handling of their HTTP headers.

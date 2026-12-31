@@ -45,7 +45,7 @@ class StrictStringListMapperTest {
 
     @Test
     @DisplayName("A string is a list of one value")
-    void shouldMapAString() throws IOException {
+    void shouldMapAString() throws Exception {
         ClaimValue value = underTest.map(payload("{\"aud\":\"api\"}"), CLAIM);
 
         assertNotNull(value);
@@ -56,7 +56,7 @@ class StrictStringListMapperTest {
 
     @Test
     @DisplayName("An array of strings keeps its values and their order, an empty array is an empty list")
-    void shouldMapAnArrayOfStrings() throws IOException {
+    void shouldMapAnArrayOfStrings() throws Exception {
         ClaimValue value = underTest.map(payload("{\"aud\":[\"b\",\"a\",\"12345\"]}"), CLAIM);
         ClaimValue empty = underTest.map(payload("{\"aud\":[]}"), CLAIM);
 
@@ -68,7 +68,7 @@ class StrictStringListMapperTest {
 
     @Test
     @DisplayName("An absent claim is null, and so is one of another name")
-    void shouldReturnNullForAnAbsentClaim() throws IOException {
+    void shouldReturnNullForAnAbsentClaim() throws Exception {
         assertNull(underTest.map(payload("{\"other\":\"api\"}"), CLAIM));
     }
 
@@ -83,7 +83,7 @@ class StrictStringListMapperTest {
             "[\"a\", [\"b\"]] | an array with another element"
     })
     @DisplayName("Another value is refused as malformed, with its type and without its content")
-    void shouldRefuseAnotherValue(String json, String named) throws IOException {
+    void shouldRefuseAnotherValue(String json, String named) throws Exception {
         MapRepresentation payload = payload("{\"aud\":" + json + "}");
 
         TokenValidationException refusal = assertThrows(TokenValidationException.class,

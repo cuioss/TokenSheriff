@@ -68,12 +68,12 @@ StringSplitterMapper commaMapper = new StringSplitterMapper(',');
 StringSplitterMapper colonMapper = new StringSplitterMapper(':');
 
 IssuerConfig issuerConfig = IssuerConfig.builder()
-    .issuerIdentifier("https://issuer.com")
-    .expectedAudience("my-api")
-    .jwksContent(jwksContent)
-    .claimMapper("roles", commaMapper)
-    .claimMapper("groups", colonMapper)
-    .build();
+        .issuerIdentifier("https://issuer.com")
+        .expectedAudience("my-api")
+        .jwksContent(jwksContent)
+        .claimMapper("roles", commaMapper)
+        .claimMapper("groups", colonMapper)
+        .build();
 ----
 
 The mapper trims whitespace, omits empty values, and only works with string values.
@@ -87,15 +87,15 @@ another form, such as an object that holds the list:
 [source,java]
 ----
 IssuerConfig issuerConfig = IssuerConfig.builder()
-    .issuerIdentifier("https://example.com")
-    .expectedAudience("my-api")
-    .jwksContent(jwksJsonString)
-    // "roles": {"assigned": ["admin", "user"]}
-    .claimMapper("roles", (mapRepresentation, claimName) -> mapRepresentation.getNestedMap(claimName)
-        .flatMap(nested -> nested.getStringList("assigned"))
-        .map(roles -> ClaimValue.forList(roles.toString(), roles))
-        .orElse(null))
-    .build();
+        .issuerIdentifier("https://example.com")
+        .expectedAudience("my-api")
+        .jwksContent(jwksJsonString)
+        // "roles": {"assigned": ["admin", "user"]}
+        .claimMapper("roles", (mapRepresentation, claimName) -> mapRepresentation.getNestedMap(claimName)
+                .flatMap(nested -> nested.getStringList("assigned"))
+                .map(roles -> ClaimValue.forList(roles.toString(), roles))
+                .orElse(null))
+        .build();
 ----
 
 === Custom Claim Mapper Implementation
@@ -113,10 +113,10 @@ public class CustomRoleMapper implements ClaimMapper {
     public ClaimValue map(MapRepresentation mapRepresentation, String claimName) {
         // "resource_access": {"my-api": {"roles": ["admin", "user"]}}
         return mapRepresentation.getNestedMap("resource_access")
-            .flatMap(access -> access.getNestedMap("my-api"))
-            .flatMap(client -> client.getStringList("roles"))
-            .map(roles -> ClaimValue.forList(roles.toString(), roles))
-            .orElse(null);
+                .flatMap(access -> access.getNestedMap("my-api"))
+                .flatMap(client -> client.getStringList("roles"))
+                .map(roles -> ClaimValue.forList(roles.toString(), roles))
+                .orElse(null);
     }
 
     @Override
@@ -132,11 +132,11 @@ public class CustomRoleMapper implements ClaimMapper {
 [source,java]
 ----
 IssuerConfig issuerConfig = IssuerConfig.builder()
-    .issuerIdentifier("https://issuer.com")
-    .expectedAudience("my-api")
-    .jwksContent(jwksJsonString)
-    .claimMapper("roles", new CustomRoleMapper())
-    .build();
+        .issuerIdentifier("https://issuer.com")
+        .expectedAudience("my-api")
+        .jwksContent(jwksJsonString)
+        .claimMapper("roles", new CustomRoleMapper())
+        .build();
 ----
 
 == CDI-based Custom Mapper Registration (Quarkus Only)

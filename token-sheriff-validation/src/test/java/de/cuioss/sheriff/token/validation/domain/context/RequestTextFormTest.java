@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.validation.domain.context;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -80,7 +81,7 @@ class RequestTextFormTest {
     @Test
     @DisplayName("A header name is printed sanitised, and of many names only the number of the others")
     void shouldSanitiseAndBoundTheHeaderNames() {
-        java.util.Map<String, List<String>> headers = new java.util.HashMap<>();
+        Map<String, List<String>> headers = new HashMap<>();
         headers.put("A\r\nWARN forged line", List.of("x"));
         for (int i = 0; i < 20; i++) {
             headers.put("X-Header-%02d".formatted(i), List.of("x"));

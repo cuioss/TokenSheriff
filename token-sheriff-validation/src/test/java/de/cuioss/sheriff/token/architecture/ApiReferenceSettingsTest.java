@@ -22,7 +22,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import java.io.IOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
@@ -55,7 +54,7 @@ class ApiReferenceSettingsTest {
             "HttpJwksLoaderConfig, de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig$HttpJwksLoaderConfigBuilder"
     })
     @DisplayName("The table of a builder names its public setters, all of them and no other")
-    void shouldListEverySetter(String section, String builderClass) throws IOException, ClassNotFoundException {
+    void shouldListEverySetter(String section, String builderClass) throws Exception {
         Path root = RequirementIdSources.resolveRepositoryRoot(
                 Path.of(System.getProperty("basedir", System.getProperty("user.dir"))));
 

@@ -17,7 +17,9 @@ package de.cuioss.sheriff.token.validation.domain.context;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * Request object for access token validation, carrying the token string, HTTP headers,

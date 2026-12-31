@@ -25,10 +25,10 @@ public class CustomRoleMapper implements ClaimMapper {
     public ClaimValue map(MapRepresentation mapRepresentation, String claimName) {
         // "resource_access": {"my-api": {"roles": ["admin", "user"]}}
         return mapRepresentation.getNestedMap("resource_access")
-            .flatMap(access -> access.getNestedMap("my-api"))
-            .flatMap(client -> client.getStringList("roles"))
-            .map(roles -> ClaimValue.forList(roles.toString(), roles))
-            .orElse(null);
+                .flatMap(access -> access.getNestedMap("my-api"))
+                .flatMap(client -> client.getStringList("roles"))
+                .map(roles -> ClaimValue.forList(roles.toString(), roles))
+                .orElse(null);
     }
 
     @Override

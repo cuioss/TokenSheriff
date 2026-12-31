@@ -58,7 +58,7 @@ public enum ClaimName {
      *
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.2">RFC 7519 - 4.1.2. "sub" (Subject) Claim</a>
      */
-    SUBJECT("sub", ClaimValueType.STRING, "The \"sub\" (subject) claim identifies the principal that is the subject of the JWT. Required by this library for ACCESS_TOKEN and ID_TOKEN types unless the issuer configuration sets claimSubOptional (OpenID Connect Core 1.0, section 2, for an ID token; RFC 9068, section 2.2, for a JWT access token); RFC 7519 makes it optional.",new StrictStringMapper()),
+    SUBJECT("sub", ClaimValueType.STRING, "The \"sub\" (subject) claim identifies the principal that is the subject of the JWT. Required by this library for ACCESS_TOKEN and ID_TOKEN types unless the issuer configuration sets claimSubOptional (OpenID Connect Core 1.0, section 2, for an ID token; RFC 9068, section 2.2, for a JWT access token); RFC 7519 makes it optional.", new StrictStringMapper()),
 
     /**
      * The "aud" (audience) claim identifies the recipients that the JWT is intended for.

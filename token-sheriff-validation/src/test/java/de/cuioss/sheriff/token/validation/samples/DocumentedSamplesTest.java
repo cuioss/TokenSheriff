@@ -113,7 +113,7 @@ class DocumentedSamplesTest {
         DocumentedSamples samples = new DocumentedSamples();
 
         try (TokenValidator withRule = samples.validationRule(samples.claimMapper(JWKS));
-                TokenValidator withLimits = samples.parserLimits(samples.lambdaMapper(JWKS))) {
+             TokenValidator withLimits = samples.parserLimits(samples.lambdaMapper(JWKS))) {
             assertNotNull(withRule);
             assertNotNull(withLimits);
         }
@@ -126,10 +126,10 @@ class DocumentedSamplesTest {
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
         TestTokenHolder token = tokenFor("https://example.com", "my-api");
         try (DynamicTokenValidator dynamic = new DynamicTokenValidator(() -> {
-            builds.incrementAndGet();
-            return List.of(IssuerConfig.builder()
-                    .issuerIdentifier("https://example.com").expectedAudience("my-api").jwksContent(JWKS).build());
-        }, scheduler)) {
+                 builds.incrementAndGet();
+                 return List.of(IssuerConfig.builder()
+                         .issuerIdentifier("https://example.com").expectedAudience("my-api").jwksContent(JWKS).build());
+             }, scheduler)) {
             Optional<String> before = dynamic.validate(token.getRawToken()).getSubject();
 
             dynamic.reloadIssuers();

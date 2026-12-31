@@ -18,11 +18,15 @@ package de.cuioss.sheriff.token.validation.pipeline;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter.EventType;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.TokenValidator;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
+import de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper;
 import de.cuioss.sheriff.token.validation.domain.claim.mapper.JsonCollectionMapper;
+import de.cuioss.sheriff.token.validation.domain.claim.mapper.KeycloakDefaultGroupsMapper;
 import de.cuioss.sheriff.token.validation.domain.claim.mapper.KeycloakDefaultRolesMapper;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
+import de.cuioss.sheriff.token.validation.json.MapRepresentation;
 import de.cuioss.sheriff.token.validation.samples.CustomRoleMapper;
 import de.cuioss.sheriff.token.validation.samples.DocumentedSamples;
 import de.cuioss.sheriff.token.validation.test.InMemoryJWKSFactory;
@@ -41,7 +45,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
-import static de.cuioss.sheriff.token.validation.pipeline.IdentifierClaimNullEquivalenceTest.*;
+import static de.cuioss.sheriff.token.validation.pipeline.IdentifierClaimNullEquivalenceTest.signedToken;
+import static de.cuioss.sheriff.token.validation.pipeline.IdentifierClaimNullEquivalenceTest.validClaims;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -228,7 +233,7 @@ class ClaimMappingStrictnessTest {
     @DisplayName("The Keycloak groups mapper reads groups for whatever claim it is registered")
     void shouldReadGroupsForAnotherClaimName() {
         IssuerConfig config = issuer(TestTokenHolder.TEST_AUDIENCE)
-                .claimMapper("memberships", new de.cuioss.sheriff.token.validation.domain.claim.mapper.KeycloakDefaultGroupsMapper())
+                .claimMapper("memberships", new KeycloakDefaultGroupsMapper())
                 .build();
 
         AccessTokenContent token = validate(config, claimsWith("groups", "[\"/staff\"]"));
@@ -249,11 +254,11 @@ class ClaimMappingStrictnessTest {
     @DisplayName("The subject is never filled from another claim: its strict type check reads the claim sub itself")
     void shouldNotFillTheSubjectFromAnotherClaim() {
         IssuerConfig config = issuer(TestTokenHolder.TEST_AUDIENCE)
-                .claimMapper("sub", new de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper() {
+                .claimMapper("sub", new ClaimMapper() {
                     @Override
-                    public de.cuioss.sheriff.token.validation.domain.claim.ClaimValue map(
-                            de.cuioss.sheriff.token.validation.json.MapRepresentation claims, String claimName) {
-                        return de.cuioss.sheriff.token.validation.domain.claim.ClaimValue
+                    public ClaimValue map(
+                            MapRepresentation claims, String claimName) {
+                        return ClaimValue
                                 .forPlainString(String.valueOf(claims.getValue("user_id").orElse(null)));
                     }
 

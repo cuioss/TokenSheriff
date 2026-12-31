@@ -52,12 +52,12 @@ What follows from it:
 [source,java]
 ----
 TokenValidator tokenValidator = TokenValidator.builder()
-    .issuerConfig(IssuerConfig.builder()
-        .issuerIdentifier("https://example.com")
-        .expectedAudience("my-api")
-        .jwksContent(jwksJson)
-        .build())
-    .build();
+        .issuerConfig(IssuerConfig.builder()
+                .issuerIdentifier("https://example.com")
+                .expectedAudience("my-api")
+                .jwksContent(jwksJson)
+                .build())
+        .build();
 
 // Validate and create the token (throws TokenValidationException if it is refused)
 try {
