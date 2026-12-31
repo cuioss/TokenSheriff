@@ -30,6 +30,7 @@ import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -38,6 +39,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +61,8 @@ class AudienceValidatorTest {
     private static final String EXPECTED_AUDIENCE_1 = "client1";
     private static final String EXPECTED_AUDIENCE_2 = "client2";
     private static final String UNEXPECTED_AUDIENCE = "unknown-client";
+    /** A value with a line feed and an escape character, as an unverified token can carry it. */
+    private static final String FORGED = "evil\nFORGED \u001b[31m";
     private static final Set<String> EXPECTED_AUDIENCES = Set.of(EXPECTED_AUDIENCE_1, EXPECTED_AUDIENCE_2);
 
     private SecurityEventCounter securityEventCounter;
@@ -341,5 +345,58 @@ class AudienceValidatorTest {
         assertEquals(0, securityEventCounter.getCount(SecurityEventCounter.EventType.ACCESS_TOKEN_AUDIENCE_MISSING));
         LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                 JWTValidationLogMessages.WARN.AUDIENCE_MISMATCH.resolveIdentifierString());
+    }
+
+    static Stream<Arguments> forgedAudiences() {
+        return Stream.of(
+                Arguments.of("a single audience", ClaimValue.forPlainString(FORGED)),
+                Arguments.of("an audience array", ClaimValue.forList(FORGED, List.of(FORGED, "other"))),
+                Arguments.of("an audience of another type",
+                        ClaimValue.forDateTime(FORGED, OffsetDateTime.now())));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("forgedAudiences")
+    @DisplayName("Should escape a forged audience in the record and in the message (CWE-117)")
+    void shouldEscapeForgedAudience(String description, ClaimValue audience) {
+        // The claims are set on the content directly: the token holder cannot serialise every claim type
+        Map<String, ClaimValue> claims = new HashMap<>(TestTokenGenerators.accessTokens().next().getClaims());
+        claims.put(ClaimName.AUDIENCE.getName(), audience);
+        AccessTokenContent token = new AccessTokenContent(claims, "raw.token.value");
+
+        TokenValidationException exception = assertThrows(TokenValidationException.class,
+                () -> validator.validateAudience(token), description);
+
+        assertEquals(SecurityEventCounter.EventType.AUDIENCE_MISMATCH, exception.getEventType());
+        assertNoRawControlCharacter(exception.getMessage());
+        assertTrue(exception.getMessage().contains("FORGED"), "the value stays readable: " + exception.getMessage());
+        var records = TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(TestLogLevel.WARN,
+                JWTValidationLogMessages.WARN.AUDIENCE_MISMATCH.resolveIdentifierString());
+        assertEquals(1, records.size());
+        assertNoRawControlCharacter(records.getFirst().getMessage());
+        assertTrue(records.getFirst().getMessage().contains("FORGED"));
+    }
+
+    @Test
+    @DisplayName("Should escape forged claim names in the message for an ID token without audience (CWE-117)")
+    void shouldEscapeForgedClaimNamesOfIdTokenWithoutAudience() {
+        TestTokenHolder tokenHolder = TestTokenGenerators.idTokens().next();
+        Map<String, ClaimValue> claims = new HashMap<>(tokenHolder.getClaims());
+        claims.remove(ClaimName.AUDIENCE.getName());
+        claims.remove(ClaimName.AUTHORIZED_PARTY.getName());
+        claims.put(FORGED, ClaimValue.forPlainString("value"));
+        IdTokenContent token = new IdTokenContent(claims, tokenHolder.getRawToken());
+
+        TokenValidationException exception = assertThrows(TokenValidationException.class,
+                () -> validator.validateAudience(token));
+
+        assertEquals(SecurityEventCounter.EventType.MISSING_CLAIM, exception.getEventType());
+        assertNoRawControlCharacter(exception.getMessage());
+        assertTrue(exception.getMessage().contains("FORGED"), "the name stays readable: " + exception.getMessage());
+    }
+
+    private static void assertNoRawControlCharacter(String text) {
+        assertFalse(text.contains("\n") || text.contains("\r") || text.contains("\u001b"),
+                () -> "raw control character in: " + text);
     }
 }

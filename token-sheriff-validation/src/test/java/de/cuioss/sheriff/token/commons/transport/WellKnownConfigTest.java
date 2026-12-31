@@ -299,13 +299,13 @@ class WellKnownConfigTest {
                 .wellKnownUrl(TEST_WELL_KNOWN_URL)
                 .tlsVersions(tlsProvider);
 
-        // Verify the method returns the builder instance for chaining
-        assertNotNull(builder);
-        assertInstanceOf(WellKnownConfig.WellKnownConfigBuilder.class, builder);
-
-        // Verify the builder can still build successfully
         WellKnownConfig config = builder.build();
-        assertNotNull(config);
+        WellKnownConfig defaults = WellKnownConfig.builder().wellKnownUrl(TEST_WELL_KNOWN_URL).build();
+
+        assertEquals(SecureSSLContextProvider.TLS_V1_3, config.getHttpHandler().getSslContext().getProtocol(),
+                "the configured TLS version reaches the context of the handler");
+        assertEquals(SecureSSLContextProvider.DEFAULT_TLS_VERSION, defaults.getHttpHandler().getSslContext().getProtocol(),
+                "without the setting the handler has the default of cui-http");
     }
 
     @Test
@@ -324,8 +324,9 @@ class WellKnownConfigTest {
                 .readTimeoutSeconds(20)
                 .build();
 
-        assertNotNull(config);
-        assertNotNull(config.getHttpHandler());
+        assertSame(sslContext, config.getHttpHandler().getSslContext(), "the supplied context is the one used");
+        assertEquals(10, config.getHttpHandler().getConnectionTimeoutSeconds());
+        assertEquals(20, config.getHttpHandler().getReadTimeoutSeconds());
     }
 
     @Test

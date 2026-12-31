@@ -21,6 +21,8 @@ import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValueType;
 import de.cuioss.sheriff.token.validation.json.MapRepresentation;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import jakarta.json.Json;
 import jakarta.json.JsonArrayBuilder;
@@ -37,7 +39,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@EnableTestLogger
+@EnableTestLogger(rootLevel = TestLogLevel.TRACE)
 @EnableGeneratorController
 @DisplayName("Tests KeycloakDefaultGroupsMapper functionality")
 class KeycloakDefaultGroupsMapperTest {
@@ -57,6 +59,20 @@ class KeycloakDefaultGroupsMapperTest {
         } catch (IOException e) {
             throw new AssertionError("Failed to convert JsonObject to MapRepresentation", e);
         }
+    }
+
+    @Test
+    @DisplayName("Write no group name and no payload into the log at the lowest level")
+    void shouldLogNoClaimValue() {
+        JsonObject jsonObject = createKeycloakTokenWithGroups(List.of("value-that-must-not-be-logged-4711"));
+
+        ClaimValue result = underTest.map(convertJsonObjectToMapRepresentation(jsonObject), "groups");
+
+        assertEquals(List.of("value-that-must-not-be-logged-4711"), result.getAsList(), "positive control");
+        var records = List.copyOf(TestLoggerFactory.getTestHandler().getRecords());
+        assertFalse(records.isEmpty(), "positive control: the mapper logs at DEBUG");
+        assertTrue(records.stream().noneMatch(logged -> logged.getMessage().contains("4711")),
+                "a record holds a claim value");
     }
 
     @Test

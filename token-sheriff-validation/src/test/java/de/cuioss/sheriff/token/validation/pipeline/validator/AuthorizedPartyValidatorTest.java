@@ -29,6 +29,7 @@ import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -308,5 +310,33 @@ class AuthorizedPartyValidatorTest {
             assertEquals(0, securityEventCounter.getCount(SecurityEventCounter.EventType.MISSING_CLAIM));
             assertEquals(0, securityEventCounter.getCount(SecurityEventCounter.EventType.AZP_MISMATCH));
         }
+    }
+
+    @ParameterizedTest(name = "forged {0}")
+    @ValueSource(strings = {"azp", "client_id"})
+    @DisplayName("Should escape a forged azp or client_id in the record and in the message (CWE-117)")
+    void shouldEscapeForgedAuthorizedParty(String claimName) {
+        String forged = "evil\nFORGED \u001b[31m";
+        TestTokenHolder tokenHolder = TestTokenGenerators.accessTokens().next();
+        tokenHolder.withoutClaim(ClaimName.AUTHORIZED_PARTY.getName());
+        tokenHolder.withClaim(claimName, ClaimValue.forPlainString(forged));
+        AccessTokenContent token = new AccessTokenContent(tokenHolder.getClaims(), tokenHolder.getRawToken());
+
+        TokenValidationException exception = assertThrows(TokenValidationException.class,
+                () -> validator.validateAuthorizedParty(token));
+
+        assertEquals(SecurityEventCounter.EventType.AZP_MISMATCH, exception.getEventType());
+        assertNoRawControlCharacter(exception.getMessage());
+        assertTrue(exception.getMessage().contains("FORGED"), "the value stays readable: " + exception.getMessage());
+        var records = TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(TestLogLevel.WARN,
+                JWTValidationLogMessages.WARN.AZP_MISMATCH.resolveIdentifierString());
+        assertEquals(1, records.size());
+        assertNoRawControlCharacter(records.getFirst().getMessage());
+        assertTrue(records.getFirst().getMessage().contains("FORGED"));
+    }
+
+    private static void assertNoRawControlCharacter(String text) {
+        assertFalse(text.contains("\n") || text.contains("\r") || text.contains("\u001b"),
+                () -> "raw control character in: " + text);
     }
 }

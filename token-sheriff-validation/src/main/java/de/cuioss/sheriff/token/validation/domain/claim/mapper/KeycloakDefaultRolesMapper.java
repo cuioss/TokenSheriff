@@ -63,8 +63,8 @@ public class KeycloakDefaultRolesMapper implements ClaimMapper {
 
     @Override
     public ClaimValue map(MapRepresentation mapRepresentation, String claimName) {
+        // No claim value is logged, at no level: the payload is token content (ADR-0022)
         LOGGER.debug("KeycloakDefaultRolesMapper.map called for claim: %s", claimName);
-        LOGGER.debug("Input MapRepresentation: %s", mapRepresentation);
 
         Optional<MapRepresentation> realmAccessValue = mapRepresentation.getNestedMap(REALM_ACCESS_CLAIM);
         if (realmAccessValue.isEmpty()) {
@@ -73,7 +73,6 @@ public class KeycloakDefaultRolesMapper implements ClaimMapper {
         }
 
         MapRepresentation realmAccessObject = realmAccessValue.get();
-        LOGGER.debug("realm_access object: %s", realmAccessObject);
 
         Optional<List<String>> rolesValue = realmAccessObject.getStringList(ROLES_CLAIM);
         if (rolesValue.isEmpty()) {
@@ -83,7 +82,7 @@ public class KeycloakDefaultRolesMapper implements ClaimMapper {
 
         List<String> rolesList = rolesValue.get();
 
-        LOGGER.debug("Successfully mapped roles: %s", rolesList);
+        LOGGER.debug("Successfully mapped %s roles", rolesList.size());
         return KeycloakMapperSupport.toListClaimValue(rolesList);
     }
 }

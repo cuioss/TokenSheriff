@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.validation;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.commons.transport.JwksType;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
 import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
@@ -62,7 +63,9 @@ class IssuerConfigCacheTest {
 
         // Create multiple test token holders for testing
         tokenHolder1 = TestTokenGenerators.accessTokens().next();
-        tokenHolder2 = TestTokenGenerators.accessTokens().next();
+        // A second issuer needs an identifier of its own: two enabled issuers with one name are refused
+        tokenHolder2 = TestTokenGenerators.accessTokens().next()
+                .withClaim("iss", ClaimValue.forPlainString("https://second-issuer.example.com"));
     }
 
     @Nested
@@ -306,7 +309,8 @@ class IssuerConfigCacheTest {
             List<String> issuerIds = new ArrayList<>();
 
             for (int i = 0; i < 3; i++) {
-                TestTokenHolder holder = TestTokenGenerators.accessTokens().next();
+                TestTokenHolder holder = TestTokenGenerators.accessTokens().next()
+                        .withClaim("iss", ClaimValue.forPlainString("https://issuer-" + i + ".example.com"));
                 IssuerConfig config = holder.getIssuerConfig();
                 configs.add(config);
                 issuerIds.add(config.getIssuerIdentifier());

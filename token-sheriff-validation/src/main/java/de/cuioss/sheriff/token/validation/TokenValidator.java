@@ -254,6 +254,9 @@ public class TokenValidator implements Closeable {
         if (enabledIssuerConfigs.isEmpty()) {
             throw new IllegalArgumentException("At least one enabled issuer configuration must be provided");
         }
+        // Before anything is started, so that the refusal leaves the loaders untouched and no thread
+        // behind: the configurations can be used for another validator
+        IssuerConfigCache.requireDistinctIdentifiers(issuerConfigs);
         this.jwksLoaders = enabledIssuerConfigs.stream()
                 .map(IssuerConfig::getJwksLoader)
                 .toList();
@@ -288,9 +291,6 @@ public class TokenValidator implements Closeable {
                 .securityEventCounter(this.securityEventCounter)
                 .jweDecryptionConfig(jweDecryptionConfig)
                 .build();
-
-        // Let the IssuerConfigCache handle all issuer config processing
-        IssuerConfigCache issuerConfigCache = new IssuerConfigCache(issuerConfigs, this.securityEventCounter);
 
         // Initialize immutable map of TokenSignatureValidator instances for each issuer
         // This eliminates the performance bottleneck of creating new instances on every validation
@@ -360,31 +360,45 @@ public class TokenValidator implements Closeable {
         this.refreshTokenPipeline = new RefreshTokenValidationPipeline(jwtParser);
         LOGGER.debug("RefreshTokenValidationPipeline initialized");
 
-        // Construct IdTokenValidationPipeline (full validation, no cache, no metrics)
-        this.idTokenPipeline = new IdTokenValidationPipeline(
-                jwtParser,
-                issuerConfigCache,
-                signatureValidators,
-                tokenBuilders,
-                claimValidators,
-                headerValidators,
-                this.securityEventCounter);
-        LOGGER.debug("IdTokenValidationPipeline initialized");
+        // Everything above can refuse a configuration (an unknown algorithm name, for instance) and
+        // starts no key loading.
+        // Key loading starts here, as late as possible. What follows is guarded, so that a validator
+        // that cannot be built leaves no refresh thread behind: its loaders are closed, as close()
+        // does it. The failure of the construction stays the one the caller gets.
+        try {
+            IssuerConfigCache issuerConfigCache = new IssuerConfigCache(issuerConfigs, this.securityEventCounter);
+            this.idTokenPipeline = new IdTokenValidationPipeline(
+                    jwtParser,
+                    issuerConfigCache,
+                    signatureValidators,
+                    tokenBuilders,
+                    claimValidators,
+                    headerValidators,
+                    this.securityEventCounter);
+            LOGGER.debug("IdTokenValidationPipeline initialized");
 
-        // Construct AccessTokenValidationPipeline (full validation, with cache and metrics)
-        // Pipeline creates its own AccessTokenCache from config
-        this.accessTokenPipeline = new AccessTokenValidationPipeline(
-                jwtParser,
-                issuerConfigCache,
-                signatureValidators,
-                tokenBuilders,
-                claimValidators,
-                headerValidators,
-                dpopValidators,
-                tokenValidationRules,
-                cacheConfig,
-                this.securityEventCounter,
-                this.performanceMonitor);
+            // Construct AccessTokenValidationPipeline (full validation, with cache and metrics)
+            // Pipeline creates its own AccessTokenCache from config
+            this.accessTokenPipeline = new AccessTokenValidationPipeline(
+                    jwtParser,
+                    issuerConfigCache,
+                    signatureValidators,
+                    tokenBuilders,
+                    claimValidators,
+                    headerValidators,
+                    dpopValidators,
+                    tokenValidationRules,
+                    cacheConfig,
+                    this.securityEventCounter,
+                    this.performanceMonitor);
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        // Intentional catch-all: whatever ends the construction, an Error included, what was started
+        // is released, and the failure is rethrown as it is.
+        catch (Throwable e) { // NOSONAR java:S1181 - the release must run after any Throwable, an Error included
+            releaseAfter(e, this::closeDpopReplayProtection, this::closeJwksLoaders);
+            throw e;
+        }
         LOGGER.debug("AccessTokenValidationPipeline initialized with cache maxSize=%s, evictionInterval=%ss",
                 cacheConfig.getMaxSize(), cacheConfig.getEvictionIntervalSeconds());
 
@@ -674,6 +688,28 @@ public class TokenValidator implements Closeable {
                 }
             }
             throwUnchecked(propagated);
+        }
+    }
+
+    /**
+     * Runs the release steps after a failure, as {@link #releaseInOrder(Runnable...)} does, and keeps
+     * that failure the primary one: what the release throws is attached to it as suppressed and
+     * not thrown.
+     *
+     * @param failure the failure that made the release necessary
+     * @param steps   the release steps, in the order they run
+     */
+    static void releaseAfter(Throwable failure, Runnable... steps) {
+        try {
+            releaseInOrder(steps);
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        // Intentional catch-all: a failure of the release, an Error included, must not replace the
+        // failure it follows.
+        catch (Throwable releaseFailure) { // NOSONAR java:S1181 - the first failure stays the one that is thrown
+            if (releaseFailure != failure) {
+                failure.addSuppressed(releaseFailure);
+            }
         }
     }
 

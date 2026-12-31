@@ -66,7 +66,7 @@ public class ExpirationValidator {
      * @throws TokenValidationException if the token is expired
      */
     public void validateNotExpired(TokenContent token, ValidationContext context) {
-        LOGGER.debug("validate expiration. Can be done directly, because %s", token);
+        LOGGER.debug("Validating expiration of a token of type %s", token.getTokenType());
         if (token.isExpired(context)) {
             LOGGER.warn(JWTValidationLogMessages.WARN.TOKEN_EXPIRED);
             securityEventCounter.increment(SecurityEventCounter.EventType.TOKEN_EXPIRED);
@@ -112,7 +112,8 @@ public class ExpirationValidator {
                     "Token not valid yet: not before time is more than " + context.getClockSkewSeconds() + " seconds in the future. Not before time: " + notBefore.get() + ", Current time: " + context.getCurrentTime() + " (with " + context.getClockSkewSeconds() + "s clock skew tolerance)"
             );
         }
-        LOGGER.debug("Not before claim is present, and not more than " + context.getClockSkewSeconds() + " seconds in the future");
+        LOGGER.debug("Not before claim is present, and not more than %s seconds in the future",
+                context.getClockSkewSeconds());
     }
 
     /**

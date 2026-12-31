@@ -194,20 +194,24 @@ class WellKnownResultConverterTest {
     }
 
     @Test
-    @DisplayName("Should log JSON_PARSING_FAILED for oversized content")
-    void shouldLogJsonParsingFailedForOversizedContent() {
-        // Create a large JSON that exceeds the max allowed size
-        ParserConfig restrictedConfig = ParserConfig.builder()
-                .maxPayloadSize(50) // Very small size to trigger the error
-                .build();
-        WellKnownConfigurationConverter restrictedConverter = new WellKnownConfigurationConverter(restrictedConfig.getDslJson(), new SecurityEventCounter(), 8 * 1024);
+    @DisplayName("Should refuse a complete document above the size limit, and count it")
+    void shouldRefuseOversizedContent() {
+        // A complete document, so that its size is the one reason to refuse it
+        SecurityEventCounter counter = new SecurityEventCounter();
+        WellKnownConfigurationConverter restrictedConverter = new WellKnownConfigurationConverter(
+                ParserConfig.builder().build().getDslJson(), counter, 150);
+        String largeJson = "{\"issuer\": \"https://example.com/" + "x".repeat(100)
+                + "\", \"jwks_uri\": \"https://example.com/.well-known/jwks.json\"}";
+        String fittingJson = "{\"issuer\": \"https://example.com\", \"jwks_uri\": \"https://example.com/.well-known/jwks.json\"}";
 
-        String largeJson = "{\"issuer\": \"" + "x".repeat(100) + "\"}";
-        Optional<WellKnownResult> result = restrictedConverter.convert(largeJson);
+        assertTrue(restrictedConverter.convert(fittingJson).isPresent(), "a document below the limit is converted");
+        TransportException refused = assertThrows(TransportException.class, () -> restrictedConverter.convert(largeJson));
 
-        assertFalse(result.isPresent());
-        LogAsserts.assertLogMessagePresentContaining(TestLogLevel.ERROR,
-                TransportLogMessages.ERROR.JSON_PARSE_FAILED.resolveIdentifierString());
+        assertTrue(refused.getMessage().contains("Well-known response size exceeds maximum allowed size of 150 bytes"),
+                refused.getMessage());
+        assertEquals(1, counter.getCount(SecurityEventCounter.EventType.JWKS_JSON_PARSE_FAILED));
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                TransportLogMessages.WARN.JWKS_JSON_PARSE_FAILED.resolveIdentifierString());
     }
 
     @Test

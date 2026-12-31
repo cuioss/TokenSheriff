@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.validation;
 
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import org.junit.jupiter.api.RepeatedTest;
@@ -51,7 +52,9 @@ class TokenValidatorConcurrencyTest {
     void shouldReproduceRaceConditionWithReadOnlyOptimization() throws Exception {
         // Generate test tokens using existing infrastructure
         var testToken1 = TestTokenGenerators.accessTokens().next();
-        var testToken2 = TestTokenGenerators.accessTokens().next();
+        // The second issuer has an identifier of its own: one name for both is one issuer, refused at start
+        var testToken2 = TestTokenGenerators.accessTokens().next()
+                .withClaim("iss", ClaimValue.forPlainString("https://second-issuer.example.com"));
 
         // Create multiple issuer configs to trigger the race condition
         var issuerConfig1 = testToken1.getIssuerConfig();

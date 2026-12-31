@@ -228,12 +228,6 @@ public final class JWTValidationLogMessages {
                 .template("Token authorized party '%s' does not match expected client ID '%s'")
                 .build();
 
-        public static final LogRecord MISSING_RECOMMENDED_ELEMENT = LogRecordModel.builder()
-                .prefix(PREFIX)
-                .identifier(112)
-                .template("Missing recommended element: %s")
-                .build();
-
         public static final LogRecord AUDIENCE_MISMATCH = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(113)
@@ -598,6 +592,28 @@ public final class JWTValidationLogMessages {
                 .prefix(PREFIX)
                 .identifier(177)
                 .template("Authorization scheme does not fit the access token: %s")
+                .build();
+
+        /**
+         * Logged once by {@code IssuerConfig.IssuerConfigBuilder#build()} for an enabled issuer whose
+         * clock skew is above the threshold. The arguments are the issuer identifier, the configured
+         * skew and the threshold, in seconds.
+         */
+        public static final LogRecord CLOCK_SKEW_LARGE = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(179)
+                .template("IssuerConfig for issuer '%s' has a clock skew of %s seconds, above %s: an expired token stays accepted for that long, and a token is accepted that long before its nbf")
+                .build();
+
+        /**
+         * Logged by {@code IssuerConfig.IssuerConfigBuilder#build()} once for each setting of an
+         * enabled issuer that switches a security check off or narrows it. The arguments are the
+         * issuer identifier, the setting with its value and what it leaves unchecked.
+         */
+        public static final LogRecord SECURITY_CHECK_RELAXED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(180)
+                .template("IssuerConfig for issuer '%s' relaxes a security check with %s: %s")
                 .build();
 
     }

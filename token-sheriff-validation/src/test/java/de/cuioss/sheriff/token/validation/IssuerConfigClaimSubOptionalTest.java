@@ -115,7 +115,8 @@ class IssuerConfigClaimSubOptionalTest {
                 .audienceValidationDisabled(true)
                 .build();
 
-        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, IssuerConfig.class);
+        // The audience check is off as well and has a record of its own (TokenSheriff-180)
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "claimSubOptional");
     }
 
     @Test
@@ -127,7 +128,8 @@ class IssuerConfigClaimSubOptionalTest {
                 .audienceValidationDisabled(true)
                 .build();
 
-        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, IssuerConfig.class);
+        // The audience check is off as well and has a record of its own (TokenSheriff-180)
+        LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "claimSubOptional");
     }
 
     @Test

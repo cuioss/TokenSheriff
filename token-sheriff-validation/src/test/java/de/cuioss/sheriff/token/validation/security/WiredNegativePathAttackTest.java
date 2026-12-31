@@ -59,14 +59,15 @@ import static org.junit.jupiter.api.Assertions.*;
  * and asserts the <em>specific</em> rejection {@link EventType} the corresponding defense emits — never
  * a trivially-true {@code >= 0} counter check. Each attack is constructed so that the assertion cannot
  * be satisfied by an incidental failure earlier in the pipeline (for example the embedded-JWK token is
- * re-signed so a naive verifier would accept it, and the cross-issuer substitution uses a real signature
+ * re-signed so a naive verifier would accept it, and the key substitution uses a real signature
  * from the wrong key rather than a corrupted one).
  * <p>
  * The defenses proven on the wired path:
  * <ul>
  *   <li>VTEST-2 — HMAC/RSA algorithm confusion (HS256 signed over the RSA public key)</li>
  *   <li>VTEST-3 — JWE decompression bomb ({@code zip:"DEF"} inflating past the 256&nbsp;KB ceiling)</li>
- *   <li>VTEST-6 — cross-issuer key substitution (same {@code kid}, different key material)</li>
+ *   <li>VTEST-6 — key substitution within one issuer (same {@code kid}, different key material); the
+ *       isolation between two issuers is the subject of {@link CrossIssuerKeyIsolationTest}</li>
  *   <li>VTEST-7 — JWE key-management algorithm allow-list ({@code RSA1_5})</li>
  *   <li>VTEST-8 — DPoP sender-binding (cnf.jkt mismatch, stale iat, and HS256 proof)</li>
  *   <li>VTEST-9 — embedded-JWK header injection with a re-signed token</li>
@@ -143,8 +144,8 @@ class WiredNegativePathAttackTest {
     }
 
     @Test
-    @DisplayName("VTEST-6: cross-issuer key substitution is rejected as SIGNATURE_VALIDATION_FAILED")
-    void shouldRejectCrossIssuerKeySubstitution() {
+    @DisplayName("VTEST-6: a key substituted under the issuer's kid is rejected as SIGNATURE_VALIDATION_FAILED")
+    void shouldRejectKeySubstitutedUnderTheSameKid() {
         // Sign with an attacker RSA key but present the issuer's kid; the issuer is configured with a
         // different key under the same kid, so the real signature verifies against the wrong material.
         KeyPair attackerKeyPair = generateRsaKeyPair();

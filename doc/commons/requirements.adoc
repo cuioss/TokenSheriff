@@ -92,6 +92,12 @@ scheme restricted to HTTPS unless the cleartext opt-in of
 xref:#COMMONS-2[COMMONS-2] is set, and the host subject to a host-address egress policy
 (`EgressPolicy`) that blocks loopback, link-local (including cloud metadata), site-local,
 unique-local, carrier-grade NAT, wildcard, broadcast and multicast addresses by default.
+The reserved and protocol ranges `192.0.0.0/24`, `198.18.0.0/15` and `240.0.0.0/4` and the Azure platform address `168.63.129.16` are refused as well, and an IPv6 address that carries an IPv4 address (NAT64 `64:ff9b::/96`, 6to4 `2002::/16`, IPv4-compatible `::/96`) is judged by the address it carries, without the loopback opt-in. The local-use NAT64 prefix `64:ff9b:1::/48` is refused as a whole.
+
+The policy judges the addresses the process itself resolves. Behind an outbound HTTP proxy the proxy
+resolves the name and opens the connection: the address the policy saw is not the one that is reached,
+and a name the process cannot resolve passes the policy and is fetched by the proxy. With a proxy, the
+proxy MUST filter the targets; the library has no setting for it.
 
 Two independent `EgressPolicy` instances enforce this:
 
@@ -147,11 +153,11 @@ host that does not answer MUST NOT block a caller indefinitely before the respon
 
 The read timeout bounds the wait until the response headers arrive; whether it also bounds the body
 read depends on the JDK. A call of the client's back channel MUST therefore end at a deadline for the whole
-exchange, twice the read timeout, on every JDK. For the JWKS and discovery fetches of the validation side the
-bound of the body read is its
-size, the response-size limit of the fetch. On a JDK whose request
-timeout does not bound the body read, a host that sends the headers of such a fetch and then stalls the body keeps
-the calling thread waiting; this is an accepted limit. The timeouts, the per-fetch size settings and
+exchange, twice the read timeout, on every JDK. A JWKS or discovery fetch of the validation side MUST end at a
+deadline for the whole exchange as well, derived from the configured connect and read timeouts and the retry
+configuration, without a setting of its own: a host that sends the headers and then stalls the body does not
+keep the calling thread, and the cancelled fetch counts as a failed load. The body read of such a fetch is
+bounded in size too, by the response-size limit of the fetch. The timeouts, the per-fetch size settings and
 the observed JDK behaviour are specified in
 xref:specification/transport.adoc#resilience_bounds[Transport specification].
 

@@ -15,7 +15,9 @@
  */
 package de.cuioss.sheriff.token.validation;
 
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
+import de.cuioss.sheriff.token.commons.transport.EgressPolicy;
 import de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig;
 import de.cuioss.sheriff.token.commons.transport.JwksType;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
@@ -571,6 +573,10 @@ public class IssuerConfig implements LoadingStatusProvider {
         private static final String EXPECTED_AUDIENCE = "expectedAudience";
         private static final String EXPECTED_ACCESS_TOKEN_AUDIENCE = "expectedAccessTokenAudience";
         private static final String EXPECTED_ID_TOKEN_AUDIENCE = "expectedIdTokenAudience";
+        private static final String EXPECTED_CLIENT_ID = "expectedClientId";
+
+        /** A clock skew above this many seconds is logged when the configuration is built. */
+        private static final int CLOCK_SKEW_WARN_THRESHOLD_SECONDS = 300;
         private static final String ACCESS_TOKENS = "access tokens";
         private static final String ID_TOKENS = "ID tokens";
 
@@ -598,6 +604,9 @@ public class IssuerConfig implements LoadingStatusProvider {
         private @Nullable HttpJwksLoaderConfig httpJwksLoaderConfig;
         private @Nullable String jwksFilePath;
         private @Nullable String jwksContent;
+
+        /** Set by the one successful {@link #build()} of this builder. */
+        private boolean built;
 
         /**
          * Sets whether this issuer configuration is enabled.
@@ -1034,7 +1043,9 @@ public class IssuerConfig implements LoadingStatusProvider {
          * A token is considered expired once {@code now >= exp + clockSkewSeconds}.
          * </p>
          * <p>
-         * Default value is {@code 60} seconds.
+         * Default value is {@code 60} seconds. A value above 300
+         * seconds is accepted, because some deployments need it, and {@link #build()} logs it once as
+         * {@code TokenSheriff-179}: the skew is the time a token stays accepted after its expiry.
          * </p>
          *
          * @param clockSkewSeconds the clock skew tolerance in seconds (must be non-negative)
@@ -1160,8 +1171,14 @@ public class IssuerConfig implements LoadingStatusProvider {
          * can only verify the identifier it reports.
          * </p>
          * <p>
-         * Note: If a custom JwksLoader is provided, the other JWKS configuration methods
-         * ({@link #httpJwksLoaderConfig}, {@link #jwksFilePath}, {@link #jwksContent}) will be ignored.
+         * A builder takes exactly one key source: {@link #build()} refuses an enabled issuer that has a
+         * custom JwksLoader beside {@link #httpJwksLoaderConfig}, {@link #jwksFilePath} or
+         * {@link #jwksContent}.
+         * </p>
+         * <p>
+         * That rule holds for one builder. One loader instance set on two builders gives two issuers
+         * one key set, and the validator that is closed first closes the loader of the other: give
+         * each issuer a loader of its own.
          * </p>
          *
          * @param jwksLoader the custom JwksLoader implementation to use
@@ -1333,39 +1350,61 @@ public class IssuerConfig implements LoadingStatusProvider {
          *       {@link #audienceValidationDisabled(boolean)} is set</li>
          *   <li><strong>Shared Audience:</strong> Once a list per kind is set, a value expected of both kinds is
          *       refused unless {@link #sharedTokenAudienceAllowed(boolean)} is set</li>
-         *   <li><strong>Blank Audience:</strong> A blank value in the list of a kind is refused, and so is one in
-         *       {@link #expectedAudience(String)} once a list per kind is set</li>
+         *   <li><strong>One Key Source:</strong> Exactly one of {@link #jwksLoader(JwksLoader)},
+         *       {@link #httpJwksLoaderConfig(HttpJwksLoaderConfig)}, {@link #jwksFilePath(String)} and
+         *       {@link #jwksContent(String)} is set</li>
+         *   <li><strong>Blank Audience and Client ID:</strong> A blank value in {@link #expectedAudience(String)},
+         *       in the list of a kind or in {@link #expectedClientId(String)} is refused: it matches no token</li>
          *   <li><strong>Required Claims:</strong> A name in {@link #accessTokenRequiredClaims(Set)} must not be blank</li>
          *   <li><strong>Null Element:</strong> None of the lists ({@link #expectedAudience(Set)}, the list of a
          *       kind, {@link #expectedClientId(Set)}, {@link #accessTokenRequiredClaims(Set)}) may hold
-         *       {@code null}. This is the one check that runs for a disabled issuer as well</li>
+         *       {@code null}, and neither may a claim mapper or its claim name be {@code null}. This is the
+         *       one check that runs for a disabled issuer as well</li>
+         *   <li><strong>Clock Skew:</strong> A {@link #clockSkewSeconds(int)} above
+         *       300 seconds is accepted and logged once as
+         *       {@code TokenSheriff-179}</li>
          *   <li><strong>Expected Token Type:</strong> {@link #expectedTokenType(String)} must not name the type
          *       of another kind of token, nor hold a media type parameter, whitespace within the type or a character that is not printed</li>
          *   <li><strong>Algorithm Preferences:</strong> Initialized with secure defaults if not explicitly set</li>
          *   <li><strong>Claim Mappers:</strong> Initialized as empty map if not explicitly set</li>
          * </ul>
          * <p>
-         * The method automatically creates the appropriate {@link JwksLoader} based on the configuration:
-         * <ol>
-         *   <li>Custom {@link JwksLoader} (if provided via {@link #jwksLoader(JwksLoader)})</li>
-         *   <li>HTTP-based loader (if {@link #httpJwksLoaderConfig(HttpJwksLoaderConfig)} is configured)</li>
-         *   <li>File-based loader (if {@link #jwksFilePath(String)} is configured)</li>
-         *   <li>In-memory loader (if {@link #jwksContent(String)} is configured)</li>
-         * </ol>
+         * The method creates the {@link JwksLoader} of the one configured key source: the custom
+         * {@link JwksLoader}, or an HTTP-based, a file-based or an in-memory loader.
+         * <p>
+         * A builder builds one {@code IssuerConfig}. The loader belongs to that configuration, so a second
+         * call is refused instead of handing the key source of the first issuer to a second one: use a
+         * new builder, and for an HTTP source a new {@link HttpJwksLoaderConfig}, for each issuer. A call
+         * that failed with an {@link IllegalArgumentException} does not count, the builder can be
+         * corrected and built.
          *
          * @return a fully configured and validated {@link IssuerConfig} instance
          * @throws IllegalArgumentException if the configuration is invalid or incomplete
+         * @throws IllegalStateException    if this builder has built an {@code IssuerConfig} before
          */
         public IssuerConfig build() {
+            if (built) {
+                throw new IllegalStateException(
+                        "This IssuerConfigBuilder has built an IssuerConfig already. A builder builds one issuer with one key source: a second build() would hand the key loader of the first issuer to the second. Use a new builder for each IssuerConfig.");
+            }
+            // The loader stays a local value: the builder keeps what the caller set and nothing it created
+            JwksLoader builtLoader = jwksLoader;
             // If enabled, validate and create JwksLoader if needed
             if (enabled) {
                 String configuredIssuer = validateConfiguration();
-                createJwksLoaderIfNeeded(configuredIssuer);
-
                 requireNoNullElement(configuredIssuer);
                 validateAudienceConfiguration(configuredIssuer);
                 validateAccessTokenRequiredClaims(configuredIssuer);
                 validateExpectedTokenType(configuredIssuer);
+                // Last, so that a refused configuration leaves no loader behind
+                builtLoader = createJwksLoaderIfNeeded(configuredIssuer);
+                if (clockSkewSeconds > CLOCK_SKEW_WARN_THRESHOLD_SECONDS) {
+                    // Configured, and escaped all the same, as every logged text is
+                    LOGGER.warn(JWTValidationLogMessages.WARN.CLOCK_SKEW_LARGE,
+                            ErrorTextSanitizer.sanitize(configuredIssuer), clockSkewSeconds,
+                            CLOCK_SKEW_WARN_THRESHOLD_SECONDS);
+                }
+                warnOfRelaxedChecks(configuredIssuer);
             } else {
                 // The one check of a disabled issuer: its lists are copied below, and a copy fails on a
                 // null element without naming the setting
@@ -1377,6 +1416,12 @@ public class IssuerConfig implements LoadingStatusProvider {
                 LOGGER.warn(JWTValidationLogMessages.WARN.CLAIM_SUB_OPTIONAL_WARNING, issuerIdentifier != null ? issuerIdentifier : "unknown");
             }
 
+            IssuerConfig config = buildConfig(builtLoader);
+            built = true;
+            return config;
+        }
+
+        private IssuerConfig buildConfig(@Nullable JwksLoader builtLoader) {
             return new IssuerConfig(enabled, issuerIdentifier,
                     expectedAudience != null ? expectedAudience : Set.of(),
                     new TokenKindSettings(orEmpty(expectedAccessTokenAudience), orEmpty(expectedIdTokenAudience),
@@ -1386,7 +1431,7 @@ public class IssuerConfig implements LoadingStatusProvider {
                     claimSubOptional, accessTokenAudienceOptional,
                     azpAudienceFallbackEnabled, clientIdFallbackEnabled, expectedTokenType,
                     dpopConfig, clockSkewSeconds, maxTokenAgeSeconds, algorithmPreferences,
-                    claimMappers != null ? claimMappers : Map.of(), jwksLoader);
+                    claimMappers != null ? claimMappers : Map.of(), builtLoader);
         }
 
         private static Set<String> orEmpty(@Nullable Set<String> values) {
@@ -1412,10 +1457,13 @@ public class IssuerConfig implements LoadingStatusProvider {
             boolean listPerKind = !accessTokensFallBack || !idTokensFallBack;
             requireNoBlankValue(configuredIssuer, EXPECTED_ACCESS_TOKEN_AUDIENCE, ofAccessTokens);
             requireNoBlankValue(configuredIssuer, EXPECTED_ID_TOKEN_AUDIENCE, ofIdTokens);
-            if (listPerKind) {
-                // expectedAudience alone stays as it was; beside a list per kind a blank value would count as
-                // the audience of the kind that falls back to it
-                requireNoBlankValue(configuredIssuer, EXPECTED_AUDIENCE, general);
+            // A blank value matches no token, with or without a list per kind: an issuer whose only
+            // audience is blank would pass the "audience is set" rule and refuse every token
+            requireNoBlankValue(configuredIssuer, EXPECTED_AUDIENCE, general);
+            if (orEmpty(expectedClientId).stream().anyMatch(String::isBlank)) {
+                throw new IllegalArgumentException(
+                        "%s of issuer '%s' holds a blank value. Name each client id a token may carry in azp, or leave the list out."
+                                .formatted(EXPECTED_CLIENT_ID, configuredIssuer));
             }
 
             if (general.isEmpty() && audienceValidationDisabled) {
@@ -1437,6 +1485,34 @@ public class IssuerConfig implements LoadingStatusProvider {
                 throw new IllegalArgumentException(
                         "The audience %s of issuer '%s' is expected of access tokens (%s) and of ID tokens (%s) alike, so a token of one kind passes the audience check of the other. Give each kind an audience of its own, or set sharedTokenAudienceAllowed(true) if the audience of the API is the client id."
                                 .formatted(shared, configuredIssuer, settingOfAccessTokens, settingOfIdTokens));
+            }
+        }
+
+        /**
+         * One WARN per relaxed setting of this issuer, so that a check that is switched off shows at
+         * start and not only in the configuration. The egress settings are read from the HTTP key
+         * source; a loader the caller built carries its own.
+         */
+        private void warnOfRelaxedChecks(String configuredIssuer) {
+            // Configured, and escaped all the same, as every logged text is
+            String issuer = ErrorTextSanitizer.sanitize(configuredIssuer);
+            if (audienceValidationDisabled) {
+                LOGGER.warn(JWTValidationLogMessages.WARN.SECURITY_CHECK_RELAXED, issuer,
+                        "audienceValidationDisabled=true", "the audience of a token is not checked without an expected audience");
+            }
+            if (httpJwksLoaderConfig == null) {
+                return;
+            }
+            EgressPolicy egressPolicy = httpJwksLoaderConfig.getEgressPolicy();
+            if (egressPolicy.isAllowLoopback()) {
+                LOGGER.warn(JWTValidationLogMessages.WARN.SECURITY_CHECK_RELAXED, issuer,
+                        "allowLoopbackEgress=true", "key and discovery endpoints on a loopback address are fetched");
+            }
+            if (!egressPolicy.getAllowedHosts().isEmpty()) {
+                // Entries of the allow-list are configured, and validated as bare hosts when they are added
+                String allowedHosts = "allowedEgressHost=" + new TreeSet<>(egressPolicy.getAllowedHosts());
+                LOGGER.warn(JWTValidationLogMessages.WARN.SECURITY_CHECK_RELAXED, issuer, allowedHosts,
+                        "the addresses of these hosts are not checked before a fetch");
             }
         }
 
@@ -1525,8 +1601,19 @@ public class IssuerConfig implements LoadingStatusProvider {
             requireNoNullElement(configuredIssuer, EXPECTED_AUDIENCE, expectedAudience);
             requireNoNullElement(configuredIssuer, EXPECTED_ACCESS_TOKEN_AUDIENCE, expectedAccessTokenAudience);
             requireNoNullElement(configuredIssuer, EXPECTED_ID_TOKEN_AUDIENCE, expectedIdTokenAudience);
-            requireNoNullElement(configuredIssuer, "expectedClientId", expectedClientId);
+            requireNoNullElement(configuredIssuer, EXPECTED_CLIENT_ID, expectedClientId);
             requireNoNullElement(configuredIssuer, "accessTokenRequiredClaims", accessTokenRequiredClaims);
+            if (claimMappers != null) {
+                // Map.copyOf refuses a null key or value without naming the setting
+                for (Map.Entry<String, ClaimMapper> entry : claimMappers.entrySet()) {
+                    if (entry.getKey() == null || entry.getValue() == null) {
+                        throw new IllegalArgumentException(
+                                "claimMapper of issuer '%s' holds a null entry: claim name '%s', mapper %s. Name the claim and give it a mapper, or leave the entry out."
+                                        .formatted(configuredIssuer, entry.getKey(),
+                                                entry.getValue() == null ? "null" : "set"));
+                    }
+                }
+            }
         }
 
         private static void requireNoNullElement(String configuredIssuer, String setting,
@@ -1586,11 +1673,22 @@ public class IssuerConfig implements LoadingStatusProvider {
          */
         private String validateConfiguration() {
             // Validate that at least one JWKS loading method is configured
-            if (httpJwksLoaderConfig == null && jwksFilePath == null &&
-                    jwksContent == null && jwksLoader == null) {
+            List<String> keySources = new ArrayList<>();
+            addIfSet(keySources, "jwksLoader", jwksLoader);
+            addIfSet(keySources, "httpJwksLoaderConfig", httpJwksLoaderConfig);
+            addIfSet(keySources, "jwksFilePath", jwksFilePath);
+            addIfSet(keySources, "jwksContent", jwksContent);
+            if (keySources.isEmpty()) {
                 throw new IllegalArgumentException("""
                         No JwksLoader configuration is present for enabled issuer. \
                         One of httpJwksLoaderConfig, jwksFilePath, jwksContent, or a custom jwksLoader must be provided.""");
+            }
+            if (keySources.size() > 1) {
+                // The first of them used to win in silence, so the keys in use were not the ones the
+                // configuration showed last
+                throw new IllegalArgumentException(
+                        "More than one key source is configured for one issuer: %s. Configure exactly one of httpJwksLoaderConfig, jwksFilePath, jwksContent and jwksLoader."
+                                .formatted(keySources));
             }
 
             // issuerIdentifier is required for every enabled configuration, regardless of
@@ -1605,21 +1703,30 @@ public class IssuerConfig implements LoadingStatusProvider {
             return issuerIdentifier;
         }
 
-        private void createJwksLoaderIfNeeded(String configuredIssuer) {
+        private static void addIfSet(List<String> names, String name, @Nullable Object value) {
+            if (value != null) {
+                names.add(name);
+            }
+        }
+
+        /**
+         * Returns the loader of the one configured key source. A loader created here is not stored in
+         * the builder.
+         */
+        private @Nullable JwksLoader createJwksLoaderIfNeeded(String configuredIssuer) {
             if (jwksLoader != null) {
                 validatePreBuiltLoader(jwksLoader, configuredIssuer);
-                return;
+                return jwksLoader;
             }
-            // Create JwksLoader based on the first available configuration
             // SecurityEventCounter will be set later via initJWKSLoader()
             if (httpJwksLoaderConfig != null) {
-                jwksLoader = JwksLoaderFactory.createHttpLoader(
+                return JwksLoaderFactory.createHttpLoader(
                         propagateIssuerIdentifier(httpJwksLoaderConfig, configuredIssuer));
-            } else if (jwksFilePath != null) {
-                jwksLoader = JwksLoaderFactory.createFileLoader(jwksFilePath);
-            } else if (jwksContent != null) {
-                jwksLoader = JwksLoaderFactory.createInMemoryLoader(jwksContent);
             }
+            if (jwksFilePath != null) {
+                return JwksLoaderFactory.createFileLoader(jwksFilePath);
+            }
+            return jwksContent != null ? JwksLoaderFactory.createInMemoryLoader(jwksContent) : null;
         }
 
         /**

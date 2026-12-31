@@ -257,6 +257,45 @@ class TokenHeaderValidatorTest {
             assertTrue(message.contains("evil??WARN forged"), "the diagnostic must stay, escaped: " + message);
             assertFalse(message.contains("k".repeat(70)), "the kid must be cut at the bound: " + message);
         }
+
+        @Test
+        @DisplayName("Should escape a forged unsupported alg in the exception message")
+        void shouldEscapeForgedAlgInMessage() {
+            DecodedJwt decodedJwt = headerOnly(FORGED + "\u001b[31m", "key-1");
+            var request = AccessTokenRequest.of("test");
+            var validator = defaultValidator();
+
+            var exception = assertThrows(TokenValidationException.class,
+                    () -> validator.validate(decodedJwt, request));
+
+            assertEquals(SecurityEventCounter.EventType.UNSUPPORTED_ALGORITHM, exception.getEventType());
+            assertNoRawControlCharacter(exception.getMessage());
+            assertTrue(exception.getMessage().contains("evil??WARN forged"), exception.getMessage());
+        }
+
+        @Test
+        @DisplayName("Should escape forged alg and typ in the message for a missing kid")
+        void shouldEscapeForgedHeaderValuesInMissingKidMessage() {
+            var header = new JwtHeader("RS256", FORGED + "\u001b[31m", null, null, null, null, null, null, null,
+                    null);
+            DecodedJwt decodedJwt = new DecodedJwt(header, new MapRepresentation(Map.of()), null,
+                    new String[]{"", "", ""}, "");
+            var request = AccessTokenRequest.of("test");
+            var validator = defaultValidator();
+
+            var exception = assertThrows(TokenValidationException.class,
+                    () -> validator.validate(decodedJwt, request));
+
+            assertEquals(SecurityEventCounter.EventType.MISSING_CLAIM, exception.getEventType());
+            assertTrue(exception.getMessage().contains("Missing required key ID"), exception.getMessage());
+            assertNoRawControlCharacter(exception.getMessage());
+            assertTrue(exception.getMessage().contains("typ=evil??WARN forged"), exception.getMessage());
+        }
+
+        private static void assertNoRawControlCharacter(String text) {
+            assertFalse(text.contains("\n") || text.contains("\r") || text.contains("\u001b"),
+                    () -> "raw control character in: " + text);
+        }
     }
 
     @Nested

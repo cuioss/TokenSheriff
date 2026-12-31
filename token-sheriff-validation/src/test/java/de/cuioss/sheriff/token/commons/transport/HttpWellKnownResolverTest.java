@@ -472,4 +472,10 @@ class HttpWellKnownResolverTest {
         assertEquals(1, moduleDispatcher.getCallCounter(),
                 "With the opt-in the discovery endpoint is fetched exactly once");
     }
+
+    @Test
+    @DisplayName("Should keep a successful discovery result for 15 minutes")
+    void shouldKeepASuccessfulDiscoveryResultForFifteenMinutes() {
+        assertEquals(HttpWellKnownResolver.DISCOVERY_SUCCESS_TTL, Duration.ofMinutes(15));
+    }
 }
