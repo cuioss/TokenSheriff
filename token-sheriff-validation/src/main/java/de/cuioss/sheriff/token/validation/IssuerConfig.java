@@ -589,7 +589,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * Claims that no {@link ClaimName} lists and that checks of the client and the session
          * layer read from the mapped claims: the nonce, the step-up claims, the access token hash
          * and the session id. A custom mapper for one of them is announced like one for a
-         * standard claim.
+         * standard claim. {@code AnnouncedClaimNamesTest} holds this set against the claim
+         * constants of those two modules.
          */
         private static final Set<String> READ_BY_CHECKS_OUTSIDE_CLAIM_NAME =
                 Set.of("nonce", "acr", "amr", "auth_time", "at_hash", "sid");

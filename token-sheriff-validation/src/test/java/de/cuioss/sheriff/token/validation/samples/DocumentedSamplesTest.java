@@ -16,7 +16,11 @@
 package de.cuioss.sheriff.token.validation.samples;
 
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
+import de.cuioss.sheriff.token.commons.transport.JwksType;
+import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
+import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
+import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
@@ -33,6 +37,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -184,6 +189,67 @@ class DocumentedSamplesTest {
             // The close of the validator the reload replaced, without the grace time
             retired.forEach(Runnable::run);
             scheduler.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("The reload sample keeps a validator whose close the scheduler refuses, and closes it with its own")
+    void shouldCloseTheValidatorTheSchedulerRefused() {
+        AtomicInteger closedLoaders = new AtomicInteger();
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+        scheduler.shutdown(); // refuses every task from now on
+        try (DynamicTokenValidator dynamic = new DynamicTokenValidator(() -> List.of(IssuerConfig.builder()
+                .issuerIdentifier("https://example.com").expectedAudience("my-api")
+                .jwksLoader(new CountingLoader(closedLoaders)).build()), scheduler)) {
+            dynamic.reloadIssuers();
+
+            assertEquals(0, closedLoaders.get(), "a call may still run on the previous validator");
+        }
+
+        assertEquals(2, closedLoaders.get(), "close() closes the previous validator and the current one");
+    }
+
+    /** A loader without keys that counts its closes. */
+    private static final class CountingLoader implements JwksLoader, AutoCloseable {
+        private final AtomicInteger closes;
+
+        private CountingLoader(AtomicInteger closes) {
+            this.closes = closes;
+        }
+
+        @Override
+        public Optional<KeyInfo> getKeyInfo(String kid) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Set<String> getKeyIds() {
+            return Set.of();
+        }
+
+        @Override
+        public JwksType getJwksType() {
+            return JwksType.MEMORY;
+        }
+
+        @Override
+        public Optional<String> getIssuerIdentifier() {
+            return Optional.of("https://example.com");
+        }
+
+        @Override
+        public LoaderStatus getLoaderStatus() {
+            return LoaderStatus.OK;
+        }
+
+        @Override
+        public CompletableFuture<LoaderStatus> initJWKSLoader(SecurityEventCounter securityEventCounter) {
+            return CompletableFuture.completedFuture(LoaderStatus.OK);
+        }
+
+        @Override
+        public void close() {
+            closes.incrementAndGet();
         }
     }
 

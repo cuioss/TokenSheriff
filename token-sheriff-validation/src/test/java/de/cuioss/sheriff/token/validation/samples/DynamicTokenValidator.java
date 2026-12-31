@@ -20,7 +20,9 @@ import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
@@ -34,6 +36,7 @@ public class DynamicTokenValidator implements AutoCloseable {
     private final ScheduledExecutorService scheduler;
     private volatile TokenValidator validator;
     private boolean closed; // guarded by this
+    private final List<TokenValidator> unscheduled = new ArrayList<>(); // guarded by this
 
     public DynamicTokenValidator(Supplier<List<IssuerConfig>> issuerSource, ScheduledExecutorService scheduler) {
         this.issuerSource = issuerSource;
@@ -56,7 +59,11 @@ public class DynamicTokenValidator implements AutoCloseable {
         if (previous != null) {
             // Not at once: a call that still runs on the previous validator is refused when its
             // keys are gone
-            scheduler.schedule(previous::close, GRACE_SECONDS, TimeUnit.SECONDS);
+            try {
+                scheduler.schedule(previous::close, GRACE_SECONDS, TimeUnit.SECONDS);
+            } catch (RejectedExecutionException e) {
+                unscheduled.add(previous); // closed by close()
+            }
         }
     }
 
@@ -68,6 +75,7 @@ public class DynamicTokenValidator implements AutoCloseable {
     public synchronized void close() {
         closed = true;
         validator.close();
+        unscheduled.forEach(TokenValidator::close);
     }
 }
 // end::dynamic-token-validator[]

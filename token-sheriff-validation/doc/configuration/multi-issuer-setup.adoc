@@ -118,8 +118,8 @@ previous one:
   not interrupted, but it is refused when it reaches for a key after the loader was closed. So close it when no
   call can still run on it: after a time longer than the longest validation, as the sample does, or, when the
   application counts its running calls, once that count is zero. The scheduler of the sample must therefore
-  outlive that time: a scheduler that is shut down earlier never closes the previous validator, and one that
-  refuses the task makes `reloadIssuers()` fail after the switch, with the previous validator still open.
+  outlive that time: a scheduler that is shut down earlier never runs the close it was given. A previous
+  validator whose close the scheduler refuses stays with the sample, which closes it in its own `close()`.
 
 * Let one reload finish before the next starts, as the `synchronized` method of the sample does: of two
   reloads that run at once, one would lose the validator the other built, and nothing would close it.
@@ -139,6 +139,7 @@ public class DynamicTokenValidator implements AutoCloseable {
     private final ScheduledExecutorService scheduler;
     private volatile TokenValidator validator;
     private boolean closed; // guarded by this
+    private final List<TokenValidator> unscheduled = new ArrayList<>(); // guarded by this
 
     public DynamicTokenValidator(Supplier<List<IssuerConfig>> issuerSource, ScheduledExecutorService scheduler) {
         this.issuerSource = issuerSource;
@@ -161,7 +162,11 @@ public class DynamicTokenValidator implements AutoCloseable {
         if (previous != null) {
             // Not at once: a call that still runs on the previous validator is refused when its
             // keys are gone
-            scheduler.schedule(previous::close, GRACE_SECONDS, TimeUnit.SECONDS);
+            try {
+                scheduler.schedule(previous::close, GRACE_SECONDS, TimeUnit.SECONDS);
+            } catch (RejectedExecutionException e) {
+                unscheduled.add(previous); // closed by close()
+            }
         }
     }
 
@@ -173,6 +178,7 @@ public class DynamicTokenValidator implements AutoCloseable {
     public synchronized void close() {
         closed = true;
         validator.close();
+        unscheduled.forEach(TokenValidator::close);
     }
 }
 ----

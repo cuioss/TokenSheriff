@@ -381,7 +381,7 @@ Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/validation/exc
 |Setting |Purpose |Default |Applied When
 
 |`maxTokenSize`
-|Limits entire JWT token string; of an encrypted token, the inner JWS
+|Limits entire JWT token string; of an encrypted token the inner JWS, the outer one being limited by `maxEncryptedTokenSize`
 |8KB
 |Before any processing
 

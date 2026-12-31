@@ -99,7 +99,8 @@ issuer with an audience per kind and for one with a required claim, `VALIDATION-
 `StrictStringListMapperTest`, `StrictStringMapperTest`, `StringSplitterMapperTest`; at the entry point of the
 validator `ClaimMappingStrictnessTest` (test package `validation.pipeline`; `VALIDATION-8.10`: a strict `aud`,
 a NumericDate that fits, a `scope` array, the realm roles of a token without a `roles` claim, and the WARN for a
-replaced standard mapper)
+replaced standard mapper), and `AnnouncedClaimNamesTest` (test package `architecture`: the claim names that warning
+covers beside `ClaimName` are those the client and the session layer read)
 
 |`validation.domain.context`
 |`AccessTokenRequestTest`, `IdTokenRequestTest`, `RefreshTokenRequestTest`, `RequestTextFormTest` (the text form
