@@ -68,7 +68,7 @@ class HttpJwksLoaderExchangeDeadlineTest {
     @DisplayName("Should leave LOADING and fetch again when the body of the first load stalls")
     void shouldEndAStalledInitialLoad() throws Exception {
         try (StallingKeyServer server = new StallingKeyServer(InMemoryJWKSFactory.createDefaultJwks());
-                HttpJwksLoader loader = new HttpJwksLoader(config(server).build())) {
+             HttpJwksLoader loader = new HttpJwksLoader(config(server).build())) {
             server.stall(true);
 
             LoaderStatus initial = loader.initJWKSLoader(new SecurityEventCounter()).get(WAIT.toSeconds(),
@@ -77,7 +77,7 @@ class HttpJwksLoaderExchangeDeadlineTest {
             assertEquals(LoaderStatus.UNDEFINED, initial, "a stalled first load is a failed load");
             assertNotEquals(LoaderStatus.LOADING, loader.getLoaderStatus());
             assertFalse(TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(TestLogLevel.ERROR,
-                    JWTValidationLogMessages.ERROR.JWKS_LOAD_FAILED.resolveIdentifierString()).isEmpty(),
+                            JWTValidationLogMessages.ERROR.JWKS_LOAD_FAILED.resolveIdentifierString()).isEmpty(),
                     "the expired exchange is logged as a failed load");
             await("the refresh cycle asks again").atMost(WAIT).until(() -> server.requests() >= 3);
 
@@ -91,8 +91,8 @@ class HttpJwksLoaderExchangeDeadlineTest {
     @DisplayName("Should keep refreshing and report the configured staleness when the body of a refresh stalls")
     void shouldEndAStalledRefreshAndReportStaleness() throws Exception {
         try (StallingKeyServer server = new StallingKeyServer(InMemoryJWKSFactory.createDefaultJwks());
-                HttpJwksLoader loader = new HttpJwksLoader(
-                        config(server).maxStaleness(Duration.ofSeconds(3)).build())) {
+             HttpJwksLoader loader = new HttpJwksLoader(
+                     config(server).maxStaleness(Duration.ofSeconds(3)).build())) {
             assertEquals(LoaderStatus.OK, loader.initJWKSLoader(new SecurityEventCounter()).get(WAIT.toSeconds(),
                     TimeUnit.SECONDS), "positive control: the first load succeeds");
 
@@ -112,7 +112,7 @@ class HttpJwksLoaderExchangeDeadlineTest {
     @DisplayName("A status line with control characters reaches TokenSheriff-203 without them (CWE-117)")
     void shouldKeepControlCharactersOfABrokenStatusLineOutOfJwksLoadFailed() throws Exception {
         try (StallingKeyServer server = new StallingKeyServer(InMemoryJWKSFactory.createDefaultJwks());
-                HttpJwksLoader loader = new HttpJwksLoader(config(server).build())) {
+             HttpJwksLoader loader = new HttpJwksLoader(config(server).build())) {
             server.answerWith("HTTP/1.1 2\u001b[31m00 forged\u0007 line\r\nContent-Length: 0\r\n\r\n"
                     .getBytes(StandardCharsets.ISO_8859_1));
 

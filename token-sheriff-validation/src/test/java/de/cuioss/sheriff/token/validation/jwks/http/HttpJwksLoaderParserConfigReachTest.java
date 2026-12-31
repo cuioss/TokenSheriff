@@ -121,7 +121,7 @@ class HttpJwksLoaderParserConfigReachTest {
     @DisplayName("Control: with the default limits the key sets are loaded, directly and behind discovery")
     void shouldLoadWithTheDefaultLimits() {
         try (HttpJwksLoader viaDiscovery = new HttpJwksLoader(discovery().build());
-                HttpJwksLoader directly = new HttpJwksLoader(direct().build())) {
+             HttpJwksLoader directly = new HttpJwksLoader(direct().build())) {
             assertEquals(LoaderStatus.OK, viaDiscovery.initJWKSLoader(counter).join());
             assertEquals(LoaderStatus.OK, directly.initJWKSLoader(counter).join());
             assertFalse(directly.getKeyIds().isEmpty());

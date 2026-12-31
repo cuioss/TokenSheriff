@@ -42,11 +42,7 @@ import org.jspecify.annotations.Nullable;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -2027,18 +2023,6 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
     }
 
     /**
-     * Stops the background refresh, releases a loader-owned executor and resets the loader to
-     * {@link LoaderStatus#UNDEFINED} with no installed keys.
-     * <p>
-     * The loader is marked closed and reset under the same lifecycle lock that guards every key
-     * installation and {@code OK} publication, so a refresh cycle still in flight cannot re-publish
-     * {@code OK} afterwards. Resetting the initialization reservation is part of the same critical
-     * section, so a concurrent {@link #initJWKSLoader(SecurityEventCounter)} is ordered strictly
-     * before or after the whole close and an initialization still in flight is invalidated by the
-     * epoch bump. A later {@code initJWKSLoader} starts a fresh initialization, unless the refresh
-     * executor released here prevents it (see {@link #initJWKSLoader(SecurityEventCounter)}).
-     */
-    /**
      * Installs the key set of a refresh cycle. A success without content, as a 204 is, is a failed
      * cycle, and not a silent one.
      *
@@ -2052,6 +2036,18 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
         return installKeysAndPublishOk(loaded.get(), false, cycleEpoch);
     }
 
+    /**
+     * Stops the background refresh, releases a loader-owned executor and resets the loader to
+     * {@link LoaderStatus#UNDEFINED} with no installed keys.
+     * <p>
+     * The loader is marked closed and reset under the same lifecycle lock that guards every key
+     * installation and {@code OK} publication, so a refresh cycle still in flight cannot re-publish
+     * {@code OK} afterwards. Resetting the initialization reservation is part of the same critical
+     * section, so a concurrent {@link #initJWKSLoader(SecurityEventCounter)} is ordered strictly
+     * before or after the whole close and an initialization still in flight is invalidated by the
+     * epoch bump. A later {@code initJWKSLoader} starts a fresh initialization, unless the refresh
+     * executor released here prevents it (see {@link #initJWKSLoader(SecurityEventCounter)}).
+     */
     @Override
     public void close() {
         lifecycleLock.lock();

@@ -329,7 +329,7 @@ class LogRecordSanitizationGuardTest {
         assertTrue(loggerCalls.stream().anyMatch(call -> "KeyProcessor.java".equals(call.fileName())),
                 "positive control: KeyProcessor logs remote key data and must be among the scanned calls");
         assertTrue(loggerCalls.stream().flatMap(call -> call.arguments().stream())
-                .anyMatch(argument -> argument.contains("sanitize")),
+                        .anyMatch(argument -> argument.contains("sanitize")),
                 "the scan found no sanitised argument at all, so its silence proves nothing");
         for (Forwarder forwarder : FORWARDERS) {
             assertTrue(Files.exists(sourceOf(forwarder.fileName())), "forwarder file is gone: " + forwarder);
@@ -356,7 +356,7 @@ class LogRecordSanitizationGuardTest {
 
     @Test
     @DisplayName("every forwarder pattern matches a call, so a renamed method cannot leave the guard")
-    void shouldFindACallOfEveryForwarder() throws IOException {
+    void shouldFindACallOfEveryForwarder() throws Exception {
         for (Forwarder forwarder : FORWARDERS) {
             String source = Files.readString(sourceOf(forwarder.fileName()));
             assertFalse(LogRecordSanitizationGuardSupport.calls(forwarder.fileName(), source, forwarder.call())

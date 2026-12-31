@@ -34,7 +34,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.LogRecord;
 import java.util.stream.Collectors;
 
 import static org.awaitility.Awaitility.await;
@@ -73,7 +75,7 @@ class HttpJwksLoaderContractTest {
 
     private static List<String> messages(TestLogLevel level, String identifier) {
         return TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(level, identifier).stream()
-                .map(java.util.logging.LogRecord::getMessage)
+                .map(LogRecord::getMessage)
                 .toList();
     }
 
@@ -111,7 +113,7 @@ class HttpJwksLoaderContractTest {
     @Test
     @DisplayName("A caller's executor is used by the loader and never shut down by it")
     void shouldNotShutDownTheExecutorOfTheCaller() throws Exception {
-        var executor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+        var executor = Executors.newSingleThreadScheduledExecutor();
         try (StallingKeyServer server = new StallingKeyServer(InMemoryJWKSFactory.createDefaultJwks())) {
             HttpJwksLoader loader = new HttpJwksLoader(config(server).scheduledExecutorService(executor).build());
             assertEquals(LoaderStatus.OK,
@@ -130,7 +132,7 @@ class HttpJwksLoaderContractTest {
     @DisplayName("A 204 at the first load is a failed load with a record")
     void shouldReportAnInitialAnswerWithoutContent() throws Exception {
         try (StallingKeyServer server = new StallingKeyServer(InMemoryJWKSFactory.createDefaultJwks());
-                HttpJwksLoader loader = new HttpJwksLoader(config(server).build())) {
+             HttpJwksLoader loader = new HttpJwksLoader(config(server).build())) {
             server.answerNoContent();
 
             LoaderStatus status = loader.initJWKSLoader(new SecurityEventCounter()).get(WAIT.toSeconds(),
@@ -148,7 +150,7 @@ class HttpJwksLoaderContractTest {
     @DisplayName("A 204 in the refresh cycle is a failed refresh with a record")
     void shouldReportARefreshAnswerWithoutContent() throws Exception {
         try (StallingKeyServer server = new StallingKeyServer(InMemoryJWKSFactory.createDefaultJwks());
-                HttpJwksLoader loader = new HttpJwksLoader(config(server).build())) {
+             HttpJwksLoader loader = new HttpJwksLoader(config(server).build())) {
             assertEquals(LoaderStatus.OK,
                     loader.initJWKSLoader(new SecurityEventCounter()).get(WAIT.toSeconds(), TimeUnit.SECONDS));
             server.answerNoContent();
@@ -194,13 +196,13 @@ class HttpJwksLoaderContractTest {
             SecurityEventCounter first = new SecurityEventCounter();
             SecurityEventCounter second = new SecurityEventCounter();
             try (HttpJwksLoader loader = new HttpJwksLoader(HttpJwksLoaderConfig.builder()
-                    .allowLoopbackEgress(true)
-                    .allowInsecureHttp(true)
-                    .wellKnownUrl(server.url("/.well-known/openid-configuration"))
-                    .issuerIdentifier("https://expected.example")
-                    .retryConfig(RetryConfig.builder().maxAttempts(1).build())
-                    .refreshIntervalSeconds(1)
-                    .build())) {
+                         .allowLoopbackEgress(true)
+                         .allowInsecureHttp(true)
+                         .wellKnownUrl(server.url("/.well-known/openid-configuration"))
+                         .issuerIdentifier("https://expected.example")
+                         .retryConfig(RetryConfig.builder().maxAttempts(1).build())
+                         .refreshIntervalSeconds(1)
+                         .build())) {
                 var winning = loader.initJWKSLoader(first);
                 assertEquals(LoaderStatus.UNDEFINED, winning.get(WAIT.toSeconds(), TimeUnit.SECONDS));
 
@@ -220,7 +222,7 @@ class HttpJwksLoaderContractTest {
     @DisplayName("initJWKSLoader refuses null")
     void shouldRefuseANullCounter() {
         try (StallingKeyServer server = new StallingKeyServer(InMemoryJWKSFactory.createDefaultJwks());
-                HttpJwksLoader loader = new HttpJwksLoader(config(server).build())) {
+             HttpJwksLoader loader = new HttpJwksLoader(config(server).build())) {
             assertThrows(NullPointerException.class, () -> loader.initJWKSLoader(null));
             assertEquals(0, server.requests(), "nothing was started");
             assertEquals(LoaderStatus.UNDEFINED, loader.getLoaderStatus());
@@ -231,8 +233,8 @@ class HttpJwksLoaderContractTest {
     @DisplayName("A redirect of the JWKS endpoint to another origin is not followed")
     void shouldNotFollowAJwksRedirectToAnotherOrigin() throws Exception {
         try (StallingKeyServer configured = new StallingKeyServer(InMemoryJWKSFactory.createDefaultJwks());
-                StallingKeyServer other = new StallingKeyServer(InMemoryJWKSFactory.createDefaultJwks());
-                HttpJwksLoader loader = new HttpJwksLoader(config(configured).build())) {
+             StallingKeyServer other = new StallingKeyServer(InMemoryJWKSFactory.createDefaultJwks());
+             HttpJwksLoader loader = new HttpJwksLoader(config(configured).build())) {
             configured.answerRedirectTo(other.url("/jwks"));
 
             LoaderStatus status = loader.initJWKSLoader(new SecurityEventCounter()).get(WAIT.toSeconds(),
@@ -250,7 +252,7 @@ class HttpJwksLoaderContractTest {
     void shouldNotFollowADiscoveryRedirectToAnotherOrigin() {
         String discovery = "{\"issuer\":\"https://other.example\",\"jwks_uri\":\"https://other.example/jwks\"}";
         try (StallingKeyServer configured = new StallingKeyServer(discovery);
-                StallingKeyServer other = new StallingKeyServer(discovery)) {
+             StallingKeyServer other = new StallingKeyServer(discovery)) {
             configured.answerRedirectTo(other.url("/.well-known/openid-configuration"));
             HttpWellKnownResolver resolver = WellKnownConfig.builder()
                     .allowLoopbackEgress(true)

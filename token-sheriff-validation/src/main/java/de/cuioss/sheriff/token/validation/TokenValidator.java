@@ -254,6 +254,9 @@ public class TokenValidator implements Closeable {
         if (enabledIssuerConfigs.isEmpty()) {
             throw new IllegalArgumentException("At least one enabled issuer configuration must be provided");
         }
+        // Before anything is started, so that the refusal leaves the loaders untouched and no thread
+        // behind: the configurations can be used for another validator
+        IssuerConfigCache.requireDistinctIdentifiers(issuerConfigs);
         this.jwksLoaders = enabledIssuerConfigs.stream()
                 .map(IssuerConfig::getJwksLoader)
                 .toList();
@@ -358,9 +361,7 @@ public class TokenValidator implements Closeable {
         LOGGER.debug("RefreshTokenValidationPipeline initialized");
 
         // Everything above can refuse a configuration (an unknown algorithm name, for instance) and
-        // starts no key loading; so does the check for a duplicate issuer identifier, which therefore
-        // leaves the loaders untouched, and the configurations can be used for another validator.
-        IssuerConfigCache.requireDistinctIdentifiers(issuerConfigs);
+        // starts no key loading.
         // Key loading starts here, as late as possible. What follows is guarded, so that a validator
         // that cannot be built leaves no refresh thread behind: its loaders are closed, as close()
         // does it. A flag and not a catch, so that the failure passes unchanged.

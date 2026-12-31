@@ -476,6 +476,6 @@ class HttpWellKnownResolverTest {
     @Test
     @DisplayName("Should keep a successful discovery result for 15 minutes")
     void shouldKeepASuccessfulDiscoveryResultForFifteenMinutes() {
-        assertEquals(Duration.ofMinutes(15), HttpWellKnownResolver.DISCOVERY_SUCCESS_TTL);
+        assertEquals(HttpWellKnownResolver.DISCOVERY_SUCCESS_TTL, Duration.ofMinutes(15));
     }
 }

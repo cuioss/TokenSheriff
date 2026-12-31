@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig;
 import de.cuioss.sheriff.token.commons.transport.JwksType;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
+import de.cuioss.sheriff.token.validation.dpop.DpopConfig;
 import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
 import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 import de.cuioss.sheriff.token.validation.security.SignatureAlgorithmPreferences;
@@ -38,7 +39,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import static org.awaitility.Awaitility.await;
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * A {@link TokenValidator} that cannot be built starts no key loading and leaves no refresh thread,
@@ -51,8 +53,12 @@ class TokenValidatorConstructionTest {
     private static final String REFRESH_THREAD_PREFIX = "jwks-refresh-";
 
     private static Set<Thread> refreshThreads() {
+        return threadsNamed(REFRESH_THREAD_PREFIX);
+    }
+
+    private static Set<Thread> threadsNamed(String prefix) {
         return Thread.getAllStackTraces().keySet().stream()
-                .filter(thread -> thread.getName().startsWith(REFRESH_THREAD_PREFIX))
+                .filter(thread -> thread.getName().startsWith(prefix))
                 .filter(Thread::isAlive)
                 .collect(Collectors.toSet());
     }
@@ -167,6 +173,20 @@ class TokenValidatorConstructionTest {
     }
 
     @Test
+    @DisplayName("A duplicate identifier of issuers with DPoP is refused without leaving the replay store's thread")
+    void shouldLeaveNoEvictionThreadWhenADuplicateIsRefused() {
+        Set<Thread> before = threadsNamed("dpop-replay-eviction");
+        DpopConfig dpop = DpopConfig.builder().build();
+        var builder = TokenValidator.builder()
+                .issuerConfig(dpopConfig("https://twice.example.com", dpop))
+                .issuerConfig(dpopConfig("https://twice.example.com", dpop));
+
+        assertThrows(IllegalArgumentException.class, builder::build);
+
+        assertEquals(before, threadsNamed("dpop-replay-eviction"), "the check runs before the replay store is created");
+    }
+
+    @Test
     @DisplayName("When key loading fails to start, the loaders that were started are closed and the failure passes unchanged")
     void shouldCloseTheLoadersWhenKeyLoadingFailsToStart() {
         CountingLoader started = new CountingLoader();
@@ -193,12 +213,21 @@ class TokenValidatorConstructionTest {
                 .build();
 
         try (TokenValidator validator = TokenValidator.builder()
-                .issuerConfig(config("https://twice.example.com", enabled))
-                .issuerConfig(disabled)
-                .build()) {
+                     .issuerConfig(config("https://twice.example.com", enabled))
+                     .issuerConfig(disabled)
+                     .build()) {
             assertEquals(1, validator.getIssuerStatuses().size());
             assertEquals(1, enabled.initialisations.get(), "positive control: the enabled loader was started");
         }
+    }
+
+    private static IssuerConfig dpopConfig(String issuer, DpopConfig dpop) {
+        return IssuerConfig.builder()
+                .issuerIdentifier(issuer)
+                .expectedAudience("api")
+                .jwksLoader(new CountingLoader())
+                .dpopConfig(dpop)
+                .build();
     }
 
     private static IssuerConfig config(String issuer, JwksLoader loader) {

@@ -205,7 +205,7 @@ class TokenSignatureValidatorTest {
         var header = "kid".equals(forgedHeader)
                 ? new JwtHeader("RS256", null, forged, null, null, null, null, null, null, null)
                 : new JwtHeader(forged, null, InMemoryJWKSFactory.DEFAULT_KEY_ID, null, null, null, null, null,
-                        null, null);
+                null, null);
         DecodedJwt decodedJwt = new DecodedJwt(header, new MapRepresentation(Map.of()), null,
                 new String[]{"", "", ""}, "");
         JwksLoader jwksLoader = JwksLoaderFactory.createInMemoryLoader(InMemoryJWKSFactory.createDefaultJwks());
