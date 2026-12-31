@@ -195,12 +195,12 @@ class StackStartFailureTest {
 
         assertAll("a port that ends the TLS handshake",
                 () -> assertTrue(run.output().contains(
-                        "curl says: curl: (35) error:0A000126:SSL routines::unexpected eof while reading"),
+                                "curl says: curl: (35) error:0A000126:SSL routines::unexpected eof while reading"),
                         run.output()),
                 () -> assertTrue(run.output().contains(PORT_FORWARDING), run.output()),
                 () -> assertTrue(run.output().contains(
-                        "A Keycloak that takes the connection and sends no HTTP answer reads the same. Its log: "
-                                + "the files app-logs-start-failure-<service>-<time>.txt"),
+                                "A Keycloak that takes the connection and sends no HTTP answer reads the same. Its log: "
+                                        + "the files app-logs-start-failure-<service>-<time>.txt"),
                         run.output()));
     }
 
