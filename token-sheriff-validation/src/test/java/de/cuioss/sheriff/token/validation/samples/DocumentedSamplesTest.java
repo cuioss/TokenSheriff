@@ -19,12 +19,12 @@ import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.commons.transport.JwksType;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
-import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
-import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
+import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
+import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 import de.cuioss.sheriff.token.validation.test.InMemoryJWKSFactory;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.ClaimControlParameter;
@@ -199,8 +199,8 @@ class DocumentedSamplesTest {
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
         scheduler.shutdown(); // refuses every task from now on
         try (DynamicTokenValidator dynamic = new DynamicTokenValidator(() -> List.of(IssuerConfig.builder()
-                .issuerIdentifier("https://example.com").expectedAudience("my-api")
-                .jwksLoader(new CountingLoader(closedLoaders)).build()), scheduler)) {
+                     .issuerIdentifier("https://example.com").expectedAudience("my-api")
+                     .jwksLoader(new CountingLoader(closedLoaders)).build()), scheduler)) {
             dynamic.reloadIssuers();
 
             assertEquals(0, closedLoaders.get(), "a call may still run on the previous validator");
