@@ -70,7 +70,7 @@ final class LogRecordSanitizationGuardSupport {
      *                  local assignments; empty when none was found
      */
     record ScannedCall(String fileName, String method, int line, List<String> arguments, String code,
-            String scope) {
+    String scope) {
 
         String location() {
             return fileName + ":" + line;
