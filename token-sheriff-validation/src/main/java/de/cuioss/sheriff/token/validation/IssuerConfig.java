@@ -16,6 +16,7 @@
 package de.cuioss.sheriff.token.validation;
 
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.transport.EgressPolicy;
 import de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig;
 import de.cuioss.sheriff.token.commons.transport.JwksType;
@@ -1398,7 +1399,9 @@ public class IssuerConfig implements LoadingStatusProvider {
                 // Last, so that a refused configuration leaves no loader behind
                 builtLoader = createJwksLoaderIfNeeded(configuredIssuer);
                 if (clockSkewSeconds > CLOCK_SKEW_WARN_THRESHOLD_SECONDS) {
-                    LOGGER.warn(JWTValidationLogMessages.WARN.CLOCK_SKEW_LARGE, configuredIssuer, clockSkewSeconds,
+                    // Configured, and escaped all the same, as every logged text is
+                    LOGGER.warn(JWTValidationLogMessages.WARN.CLOCK_SKEW_LARGE,
+                            ErrorTextSanitizer.sanitize(configuredIssuer), clockSkewSeconds,
                             CLOCK_SKEW_WARN_THRESHOLD_SECONDS);
                 }
                 warnOfRelaxedChecks(configuredIssuer);
@@ -1491,8 +1494,10 @@ public class IssuerConfig implements LoadingStatusProvider {
          * source; a loader the caller built carries its own.
          */
         private void warnOfRelaxedChecks(String configuredIssuer) {
+            // Configured, and escaped all the same, as every logged text is
+            String issuer = ErrorTextSanitizer.sanitize(configuredIssuer);
             if (audienceValidationDisabled) {
-                LOGGER.warn(JWTValidationLogMessages.WARN.SECURITY_CHECK_RELAXED, configuredIssuer,
+                LOGGER.warn(JWTValidationLogMessages.WARN.SECURITY_CHECK_RELAXED, issuer,
                         "audienceValidationDisabled=true", "the audience of a token is not checked without an expected audience");
             }
             if (httpJwksLoaderConfig == null) {
@@ -1500,13 +1505,13 @@ public class IssuerConfig implements LoadingStatusProvider {
             }
             EgressPolicy egressPolicy = httpJwksLoaderConfig.getEgressPolicy();
             if (egressPolicy.isAllowLoopback()) {
-                LOGGER.warn(JWTValidationLogMessages.WARN.SECURITY_CHECK_RELAXED, configuredIssuer,
+                LOGGER.warn(JWTValidationLogMessages.WARN.SECURITY_CHECK_RELAXED, issuer,
                         "allowLoopbackEgress=true", "key and discovery endpoints on a loopback address are fetched");
             }
             if (!egressPolicy.getAllowedHosts().isEmpty()) {
                 // Entries of the allow-list are configured, and validated as bare hosts when they are added
                 String allowedHosts = "allowedEgressHost=" + new TreeSet<>(egressPolicy.getAllowedHosts());
-                LOGGER.warn(JWTValidationLogMessages.WARN.SECURITY_CHECK_RELAXED, configuredIssuer, allowedHosts,
+                LOGGER.warn(JWTValidationLogMessages.WARN.SECURITY_CHECK_RELAXED, issuer, allowedHosts,
                         "the addresses of these hosts are not checked before a fetch");
             }
         }

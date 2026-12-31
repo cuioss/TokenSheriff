@@ -19,6 +19,7 @@ import de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig;
 import de.cuioss.sheriff.token.validation.test.InMemoryJWKSFactory;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -78,6 +79,24 @@ class IssuerConfigRelaxedCheckWarnTest {
 
         LogAsserts.assertSingleLogMessagePresent(TestLogLevel.WARN, PREFIX
                 + "allowLoopbackEgress=true: key and discovery endpoints on a loopback address are fetched");
+    }
+
+    @Test
+    @DisplayName("An issuer identifier with a line break is escaped in the record")
+    void shouldEscapeTheIssuerIdentifier() {
+        IssuerConfig.builder()
+                .issuerIdentifier("https://issuer.example.com\nFORGED line")
+                .audienceValidationDisabled(true)
+                .clockSkewSeconds(301)
+                .jwksContent(InMemoryJWKSFactory.createDefaultJwks())
+                .build();
+
+        assertTrue(TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(TestLogLevel.WARN, "\nFORGED")
+                .isEmpty(), "no WARN carries the line break");
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                RECORD + ": IssuerConfig for issuer 'https://issuer.example.com\\nFORGED line' relaxes");
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                "has a clock skew of 301 seconds");
     }
 
     @Test
