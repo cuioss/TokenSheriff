@@ -46,10 +46,11 @@ NOTE: Character-separated strings can be handled using the `StringSplitterMapper
 
 == Using Roles and Groups
 
+// Compiled sample: roles-and-groups
 [source,java]
 ----
 List<String> roles = accessToken.getRoles();
-List<String> groups = accessToken.getGroups();
+Set<String> groups = accessToken.getGroups();
 boolean hasRoles = accessToken.providesRoles(List.of("admin", "user"));
 boolean hasGroups = accessToken.providesGroups(List.of("group1", "group2"));
 Set<String> missingRoles = accessToken.determineMissingRoles(requiredRoles);
@@ -60,17 +61,19 @@ Set<String> missingRoles = accessToken.determineMissingRoles(requiredRoles);
 [#string-splitter-mapper]
 === Using StringSplitterMapper for Delimited Strings
 
+// Compiled sample: splitter-mappers
 [source,java]
 ----
 StringSplitterMapper commaMapper = new StringSplitterMapper(',');
 StringSplitterMapper colonMapper = new StringSplitterMapper(':');
 
 IssuerConfig issuerConfig = IssuerConfig.builder()
-        .issuerIdentifier("https://issuer.com")
-        .jwksContent(jwksContent)
-        .claimMapper("roles", commaMapper)
-        .claimMapper("groups", colonMapper)
-        .build();
+    .issuerIdentifier("https://issuer.com")
+    .expectedAudience("my-api")
+    .jwksContent(jwksContent)
+    .claimMapper("roles", commaMapper)
+    .claimMapper("groups", colonMapper)
+    .build();
 ----
 
 The mapper trims whitespace, omits empty values, and only works with string values.
@@ -79,10 +82,12 @@ The mapper trims whitespace, omits empty values, and only works with string valu
 
 For nested claim structures (e.g., Keycloak's `realm_access.roles`), implement a custom `ClaimMapper`:
 
+// Compiled sample: lambda-mapper
 [source,java]
 ----
 IssuerConfig issuerConfig = IssuerConfig.builder()
     .issuerIdentifier("https://example.com")
+    .expectedAudience("my-api")
     .jwksContent(jwksJsonString)
     .claimMapper("roles", (mapRepresentation, claimName) -> {
         // Custom logic to extract nested roles from realm_access/roles
@@ -94,6 +99,7 @@ IssuerConfig issuerConfig = IssuerConfig.builder()
 
 === Custom Claim Mapper Implementation
 
+// Compiled sample: custom-role-mapper
 [source,java]
 ----
 public class CustomRoleMapper implements ClaimMapper {
@@ -104,9 +110,14 @@ public class CustomRoleMapper implements ClaimMapper {
         return new JsonCollectionMapper().map(mapRepresentation, claimName);
     }
 }
+----
 
+// Compiled sample: class-mapper
+[source,java]
+----
 IssuerConfig issuerConfig = IssuerConfig.builder()
     .issuerIdentifier("https://issuer.com")
+    .expectedAudience("my-api")
     .jwksContent(jwksJsonString)
     .claimMapper("roles", new CustomRoleMapper())
     .build();

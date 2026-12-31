@@ -178,7 +178,7 @@ A token passes the audience check when one of its `aud` values is in the list of
 |One kind has a list, the other kind has neither a list nor `expectedAudience`, and `audienceValidationDisabled` is not set
 |`No audience is expected of the ID tokens of issuer '...': expectedAccessTokenAudience is set, so set expectedIdTokenAudience as well. An issuer that validates one kind of token only names its audience in expectedAudience alone.`
 
-|The list of a kind holds a blank value, or `expectedAudience` holds one beside a list per kind
+|The list of a kind or `expectedAudience` holds a blank value
 |`expectedAccessTokenAudience of issuer '...' holds a blank value. Name each audience a token may carry, or leave the list out.`
 
 |No audience is expected at all and `audienceValidationDisabled` is not set (unchanged)
@@ -187,7 +187,7 @@ A token passes the audience check when one of its `aud` values is in the list of
 
 `expectedAudience` alone is not refused: it applies to both kinds by definition.
 
-`audienceValidationDisabled(true)` lets a kind have no expected audience, and the value of `aud` is then not compared for that kind; an ID token must still carry the claim. It is not a way to complete a list per kind: with the list of one kind alone, a token of the other kind passes with any audience. Each build of such a configuration is logged at WARN (`TokenSheriff-176`) with the kind that is left unchecked.
+`audienceValidationDisabled(true)` lets a kind have no expected audience, and the value of `aud` is then not compared for that kind; an ID token must still carry the claim. It is not a way to complete a list per kind: with the list of one kind alone, a token of the other kind passes with any audience. Each build of such a configuration is logged at WARN (`TokenSheriff-176`) with the kind that is left unchecked, and each build of an enabled issuer with the flag at WARN (`TokenSheriff-180`).
 
 `sharedTokenAudienceAllowed(true)` accepts a value that both kinds expect, for a deployment whose API audience is the client id. The audience then does not tell the two kinds apart for that value. Each build of such a configuration is logged at WARN (`TokenSheriff-174`) with the shared values. The switch covers every value, also one that is added later, so remove it when no value is shared: the record then shows an empty list.
 
@@ -306,8 +306,9 @@ If your IdP issues RFC 9068-compliant access tokens, demand the type per issuer:
 ----
 IssuerConfig.builder()
     .issuerIdentifier("https://rfc9068-compliant.example.com")
+    .expectedAudience("my-api")
     .expectedTokenType("at+jwt")  // Reject access tokens without typ: at+jwt
-    // ...
+    .jwksContent(jwksJsonString)
     .build();
 ----
 

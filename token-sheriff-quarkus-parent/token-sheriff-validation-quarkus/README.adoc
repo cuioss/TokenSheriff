@@ -124,13 +124,16 @@ sheriff:
       my-issuer:
         enabled: true
         issuer-identifier: "https://auth.example.com"
+        expected-audience: "my-api"
         jwks:
           http:
             url: "https://auth.example.com/.well-known/jwks.json"
             refresh-interval-seconds: 300
 ----
 
-NOTE: An issuer is only considered when it carries `enabled: true`. An issuer without it is ignored.
+NOTE: An issuer is only considered when it carries `enabled: true`. An issuer without it is ignored. An enabled
+issuer needs `expected-audience`, or `audience-validation-disabled: true` in its place: without one of them
+the application does not start.
 
 === Multiple Issuers
 
@@ -142,12 +145,14 @@ sheriff:
       issuer-one:
         enabled: true
         issuer-identifier: "https://auth1.example.com"
+        expected-audience: "my-api"
         jwks:
           http:
             well-known-url: "https://auth1.example.com/.well-known/openid-configuration"
       issuer-two:
         enabled: true
         issuer-identifier: "https://auth2.example.com"
+        expected-audience: "my-api"
         jwks:
           file-path: "/etc/token-sheriff/jwks.json" # a JWKS file on the file system
 ----

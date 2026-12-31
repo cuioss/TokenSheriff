@@ -8,26 +8,32 @@
 
 == Basic Token Validation
 
+// Compiled sample: basic
 [source,java]
 ----
 TokenValidator tokenValidator = TokenValidator.builder()
     .issuerConfig(IssuerConfig.builder()
         .issuerIdentifier("https://example.com")
-        .jwksContent(jwksJsonString)
+        .expectedAudience("my-api")
+        .jwksContent(jwksJson)
         .build())
     .build();
 
+// Validate and create the token (throws TokenValidationException if it is refused)
 try {
     AccessTokenContent token = tokenValidator.createAccessToken(AccessTokenRequest.of(jwtString));
     Optional<String> subject = token.getSubject();
     List<String> roles = token.getRoles();
+    grantAccess(subject, roles);
 } catch (TokenValidationException e) {
-    LOGGER.error(e, "Token validation failed: %s", e.getMessage());
+    // e.getEventType() names the reason
+    denyAccess(e);
 }
 ----
 
 == Access Token Caching
 
+// Compiled sample: cache
 [source,java]
 ----
 AccessTokenCacheConfig cacheConfig = AccessTokenCacheConfig.builder()
@@ -47,31 +53,32 @@ AccessTokenContent token2 = tokenValidator.createAccessToken(AccessTokenRequest.
 
 == Multi-Issuer Configuration
 
+// Compiled sample: multi-issuer
 [source,java]
 ----
 TokenValidator tokenValidator = TokenValidator.builder()
     .issuerConfig(IssuerConfig.builder()
         .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
         .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-            .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
             .jwksUrl("https://keycloak.example.com/auth/realms/main/protocol/openid-connect/certs")
+            .issuerIdentifier("https://keycloak.example.com/auth/realms/main")
             .build())
+        .expectedAudience("my-app")
         .build())
     .issuerConfig(IssuerConfig.builder()
         .issuerIdentifier("https://auth0.example.com/")
         .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
-            .issuerIdentifier("https://auth0.example.com/")
             .jwksUrl("https://auth0.example.com/.well-known/jwks.json")
+            .issuerIdentifier("https://auth0.example.com/")
             .build())
+        .expectedAudience("my-app-auth0")
         .build())
     .build();
-
-// Validator automatically selects correct issuer based on token
-AccessTokenContent token = tokenValidator.createAccessToken(AccessTokenRequest.of(jwtString));
 ----
 
 == OpenID Connect Discovery
 
+// Compiled sample: discovery
 [source,java]
 ----
 IssuerConfig issuerConfig = IssuerConfig.builder()
@@ -87,6 +94,7 @@ See xref:configuration/openid-discovery.adoc#discovery-issuer-check[Discovery is
 
 === Configuring TokenValidator
 
+// Compiled sample: parser-limits
 [source,java]
 ----
 TokenValidator tokenValidator = TokenValidator.builder()
@@ -100,10 +108,12 @@ TokenValidator tokenValidator = TokenValidator.builder()
 
 == Custom Claim Mapping
 
+// Compiled sample: custom-mappers
 [source,java]
 ----
 IssuerConfig issuerConfig = IssuerConfig.builder()
     .issuerIdentifier("https://example.com")
+    .expectedAudience("my-api")
     .jwksContent(jwksJsonString)
     .claimMapper("roles", customRolesMapper)   // Custom mapper for nested roles
     .claimMapper("groups", customGroupsMapper) // Custom mapper for groups
@@ -114,8 +124,8 @@ TokenValidator validator = TokenValidator.builder()
     .build();
 
 AccessTokenContent token = validator.createAccessToken(AccessTokenRequest.of(jwtString));
-List<String> roles = token.getRoles();   // From custom roles mapper
-List<String> groups = token.getGroups(); // From custom groups mapper
+List<String> roles = token.getRoles();  // From custom roles mapper
+Set<String> groups = token.getGroups(); // From custom groups mapper
 ----
 
 For more examples, see the xref:api-reference.adoc[API Reference].

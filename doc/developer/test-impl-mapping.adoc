@@ -891,8 +891,12 @@ These tests check the code base as a whole rather than one package.
 
 |Architecture and source-scan rules
 |token-sheriff-validation
-|`CommonsLayeringTest`, `CoverageIncludeTest` (every class a JaCoCo rule names exists, in every module),
-`DocumentedPackagePatternTest`, `DslJsonTruncatedEscapeGuardTest`, `QuotedRegionTest` (the BFF integrator's guide
+|`ApiReferenceSettingsTest` (the API reference lists every setter of `IssuerConfig.builder()` and
+`HttpJwksLoaderConfig.builder()`), `CommonsLayeringTest`, `CoverageIncludeTest` (every class a JaCoCo rule names
+exists, in every module), `DocumentedPackagePatternTest`, `DocumentedSampleTest` (a listing of the user documents
+that is marked `// Compiled sample: name` equals the region of that name in the test package `validation.samples`,
+whose `DocumentedSamples`, `CustomRoleMapper` and `DynamicTokenValidator` are compiled and run by
+`DocumentedSamplesTest`), `DslJsonTruncatedEscapeGuardTest`, `QuotedRegionTest` (the BFF integrator's guide
 quotes the test application), `RequirementIdIntegrityTest`, `RequirementIdNotationTest` and
 `RequirementIdSourcesTest` (requirement ids are sequential, and every reference and link to one resolves),
 `SessionDependencyDirectionTest` (validation and commons never depend on the session module or the BFF

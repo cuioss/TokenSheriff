@@ -43,6 +43,8 @@ Uses MicroProfile Config API with the `sheriff.token` prefix:
 [source,properties]
 ----
 sheriff.token.parser.max-token-size=8192
+sheriff.token.issuers.keycloak.enabled=true
+sheriff.token.issuers.keycloak.expected-audience=my-api
 sheriff.token.issuers.keycloak.issuer-identifier=https://keycloak.example.com/auth/realms/master
 sheriff.token.issuers.keycloak.jwks.http.url=https://keycloak.example.com/auth/realms/master/protocol/openid-connect/certs
 ----
