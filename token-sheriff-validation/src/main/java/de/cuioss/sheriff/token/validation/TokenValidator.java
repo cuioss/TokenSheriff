@@ -364,8 +364,7 @@ public class TokenValidator implements Closeable {
         // starts no key loading.
         // Key loading starts here, as late as possible. What follows is guarded, so that a validator
         // that cannot be built leaves no refresh thread behind: its loaders are closed, as close()
-        // does it. A flag and not a catch, so that the failure passes unchanged.
-        boolean constructed = false;
+        // does it. The failure of the construction stays the one the caller gets.
         try {
             IssuerConfigCache issuerConfigCache = new IssuerConfigCache(issuerConfigs, this.securityEventCounter);
             this.idTokenPipeline = new IdTokenValidationPipeline(
@@ -392,11 +391,13 @@ public class TokenValidator implements Closeable {
                     cacheConfig,
                     this.securityEventCounter,
                     this.performanceMonitor);
-            constructed = true;
-        } finally {
-            if (!constructed) {
-                releaseInOrder(this::closeDpopReplayProtection, this::closeJwksLoaders);
-            }
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        // Intentional catch-all: whatever ends the construction, an Error included, what was started
+        // is released, and the failure is rethrown as it is.
+        catch (Throwable e) { // NOSONAR java:S1181 - the release must run after any Throwable, an Error included
+            releaseAfter(e, this::closeDpopReplayProtection, this::closeJwksLoaders);
+            throw e;
         }
         LOGGER.debug("AccessTokenValidationPipeline initialized with cache maxSize=%s, evictionInterval=%ss",
                 cacheConfig.getMaxSize(), cacheConfig.getEvictionIntervalSeconds());
@@ -687,6 +688,28 @@ public class TokenValidator implements Closeable {
                 }
             }
             throwUnchecked(propagated);
+        }
+    }
+
+    /**
+     * Runs the release steps after a failure, as {@link #releaseInOrder(Runnable...)} does, and keeps
+     * that failure the primary one: what the release throws is attached to it as suppressed and
+     * not thrown.
+     *
+     * @param failure the failure that made the release necessary
+     * @param steps   the release steps, in the order they run
+     */
+    static void releaseAfter(Throwable failure, Runnable... steps) {
+        try {
+            releaseInOrder(steps);
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        // Intentional catch-all: a failure of the release, an Error included, must not replace the
+        // failure it follows.
+        catch (Throwable releaseFailure) { // NOSONAR java:S1181 - the first failure stays the one that is thrown
+            if (releaseFailure != failure) {
+                failure.addSuppressed(releaseFailure);
+            }
         }
     }
 

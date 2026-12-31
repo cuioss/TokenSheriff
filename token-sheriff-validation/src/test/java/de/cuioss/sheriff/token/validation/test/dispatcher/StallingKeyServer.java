@@ -58,7 +58,8 @@ public final class StallingKeyServer implements AutoCloseable {
     public StallingKeyServer(String document) {
         this.document = document.getBytes(StandardCharsets.UTF_8);
         try {
-            server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+            // The address url() names, whatever address family the JVM prefers
+            server = new ServerSocket(0, 50, InetAddress.getByAddress(new byte[]{127, 0, 0, 1}));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

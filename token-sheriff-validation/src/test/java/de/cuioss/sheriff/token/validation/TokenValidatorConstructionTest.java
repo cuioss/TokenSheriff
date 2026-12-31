@@ -39,8 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import static org.awaitility.Awaitility.await;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * A {@link TokenValidator} that cannot be built starts no key loading and leaves no refresh thread,
@@ -69,18 +68,27 @@ class TokenValidatorConstructionTest {
         private final AtomicInteger initialisations = new AtomicInteger();
         private final AtomicInteger closes = new AtomicInteger();
         private final boolean failsToStart;
+        private final boolean failsToClose;
 
         CountingLoader() {
             this(false);
         }
 
         CountingLoader(boolean failsToStart) {
+            this(failsToStart, false);
+        }
+
+        CountingLoader(boolean failsToStart, boolean failsToClose) {
             this.failsToStart = failsToStart;
+            this.failsToClose = failsToClose;
         }
 
         @Override
         public void close() {
             closes.incrementAndGet();
+            if (failsToClose) {
+                throw new AssertionError("this loader cannot be closed");
+            }
         }
 
         @Override
@@ -201,6 +209,23 @@ class TokenValidatorConstructionTest {
         assertEquals(1, failing.initialisations.get(), "key loading had begun");
         assertEquals(1, started.closes.get(), "the loader of the other issuer is closed");
         assertEquals(1, failing.closes.get());
+    }
+
+    @Test
+    @DisplayName("A release that fails too does not replace the failure of the construction")
+    void shouldKeepTheConstructionFailureWhenTheReleaseFails() {
+        CountingLoader unclosable = new CountingLoader(false, true);
+        var builder = TokenValidator.builder()
+                .issuerConfig(config("https://unclosable.example.com", unclosable))
+                .issuerConfig(config("https://failing.example.com", new CountingLoader(true)));
+
+        var failure = assertThrows(IllegalStateException.class, builder::build);
+
+        assertEquals("this loader cannot be started", failure.getMessage());
+        assertEquals(1, unclosable.closes.get(), "the release ran");
+        assertEquals(1, failure.getSuppressed().length);
+        assertInstanceOf(AssertionError.class, failure.getSuppressed()[0]);
+        assertEquals("this loader cannot be closed", failure.getSuppressed()[0].getMessage());
     }
 
     @Test

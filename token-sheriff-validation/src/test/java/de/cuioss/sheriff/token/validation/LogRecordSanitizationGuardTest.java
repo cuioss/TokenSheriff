@@ -392,11 +392,26 @@ class LogRecordSanitizationGuardTest {
                         mixed = kid;
                         LOGGER.warn(WARN.L, mixed);
                     }
+                    void joined(String kid, Exception e) {
+                        LOGGER.warn(WARN.N, kid + keyIds.length, kid + e.getClass().getName());
+                        String grown = ErrorTextSanitizer.sanitize(kid);
+                        grown += kid;
+                        LOGGER.warn(WARN.O, grown);
+                    }
+                    void elsewhere(String sanitizedKid) {
+                        LOGGER.warn(WARN.P, sanitizedKid);
+                    }
                 }
                 """;
         List<ScannedCall> synthetic = LogRecordSanitizationGuardSupport.calls("Sample.java", source, LOGGER_CALL);
 
-        assertEquals(12, synthetic.size(), "the commented call must not be scanned: " + synthetic);
+        assertEquals(15, synthetic.size(), "the commented call must not be scanned: " + synthetic);
+        assertEquals(List.of("kid + keyIds.length", "kid + e.getClass().getName()"),
+                loggerCallFindings(synthetic.get(12)), "a raw value joined with a length or a class name");
+        assertEquals(List.of("grown"), loggerCallFindings(synthetic.get(13)),
+                "a local that a compound assignment adds a raw value to");
+        assertEquals(List.of("sanitizedKid"), loggerCallFindings(synthetic.get(14)),
+                "a parameter is not safe because another method assigns a local of its name");
         assertEquals(List.of("kid"), loggerCallFindings(synthetic.getFirst()));
         assertEquals("Sample.java#m:kid", synthetic.getFirst().key("kid"));
         assertEquals(List.of(), loggerCallFindings(synthetic.get(1)));
@@ -492,7 +507,7 @@ class LogRecordSanitizationGuardTest {
             return call.arguments();
         }
         return call.arguments().stream().skip(from).limit(count < 0 ? Long.MAX_VALUE : count)
-                .filter(argument -> !LogRecordSanitizationGuardSupport.isSafeByShape(argument, call.code()))
+                .filter(argument -> !LogRecordSanitizationGuardSupport.isSafeByShape(argument, call.code(), call.scope()))
                 .toList();
     }
 }

@@ -40,8 +40,8 @@ final class LogRecordSanitizationGuardSupport {
     private static final Pattern RECORD_CONSTANT =
             Pattern.compile("([A-Za-z_$][\\w$]*\\.)*(INFO|WARN|ERROR)\\.[A-Z][A-Z0-9_]*");
     private static final Pattern CONSTANT = Pattern.compile("([A-Za-z_$][\\w$]*\\.)*[A-Z][A-Z0-9_]*");
-    private static final Pattern NUMERIC_VIEW = Pattern.compile(".*\\.(length|length\\(\\)|size\\(\\)|bitLength\\(\\))");
-    private static final Pattern CLASS_NAME = Pattern.compile(".*\\.getClass\\(\\)\\.get(Simple)?Name\\(\\)");
+    private static final Pattern NUMERIC_VIEW = Pattern.compile("[^+?:]*\\.(length|length\\(\\)|size\\(\\)|bitLength\\(\\))");
+    private static final Pattern CLASS_NAME = Pattern.compile("[^+?:]*\\.getClass\\(\\)\\.get(Simple)?Name\\(\\)");
     private static final Pattern SANITIZE_CALL_START = Pattern.compile("([A-Za-z_$][\\w$]*\\.)*"
             + "(sanitize\\w*|renderCauseChain|escapeNonPrintableAscii|escapePreservingUnicode)\\(");
     private static final Pattern CONSTANT_NAME =
@@ -49,7 +49,7 @@ final class LogRecordSanitizationGuardSupport {
     private static final Pattern ACCESSOR_CALL = Pattern.compile("([A-Za-z_$][\\w$]*)\\(\\)");
     private static final Pattern FORMATTED_LITERAL = Pattern.compile("\"\\s*\"\\.formatted\\(");
     private static final Pattern METHOD_HEAD =
-            Pattern.compile("\\b([A-Za-z_$][\\w$]*)\\s*\\([^(){};]*\\)\\s*(?:throws\\s+[\\w.,\\s]+)?\\{");
+            Pattern.compile("\\b([A-Za-z_$][\\w$]*)\\s*\\([^(){};]*\\)\\s*(?:throws\\s[\\w.,\\s]+)?\\{");
     private static final Set<String> NO_METHOD_NAMES =
             Set.of("if", "for", "while", "switch", "catch", "try", "synchronized", "do", "else");
 
@@ -65,9 +65,12 @@ final class LogRecordSanitizationGuardSupport {
      * @param line      the line of the call
      * @param arguments the top-level argument expressions, comments and literals blanked; the single
      *                  entry {@link #UNPARSABLE} when the call has no closing parenthesis
-     * @param code      the blanked source of the whole file, for the look-up of local assignments
+     * @param code      the blanked source of the whole file, for the look-up of the methods it declares
+     * @param scope     the blanked source of the enclosing method or constructor, for the look-up of
+     *                  local assignments; empty when none was found
      */
-    record ScannedCall(String fileName, String method, int line, List<String> arguments, String code) {
+    record ScannedCall(String fileName, String method, int line, List<String> arguments, String code,
+            String scope) {
 
         String location() {
             return fileName + ":" + line;
@@ -93,7 +96,7 @@ final class LogRecordSanitizationGuardSupport {
                     ? List.of(UNPARSABLE)
                     : splitTopLevel(code.substring(open + 1, close), ',');
             result.add(new ScannedCall(fileName, enclosingMethod(code, matcher.start()),
-                    lineOf(code, matcher.start()), arguments, code));
+                    lineOf(code, matcher.start()), arguments, code, enclosingScope(code, matcher.start())));
         }
         return result;
     }
@@ -108,16 +111,20 @@ final class LogRecordSanitizationGuardSupport {
      * Whether the expression is safe by its shape: a literal, a number, a constant (which covers an
      * enum constant) or its name, a length or size, a class name, one whole call of a sanitiser
      * ({@code sanitize...(...)} or one of the other {@code ErrorTextSanitizer} methods), a local
-     * variable that is only ever assigned such a call, a call of a method of the same file without
+     * variable that is only ever assigned such a call within the enclosing method and never with a
+     * compound assignment, a call of a method of the same file without
      * parameters whose body only returns such a call, a conditional of two safe branches, or a
      * formatted literal of safe arguments.
      * <p>
-     * {@code sanitize(a) + b} is not safe: the call does not span the whole expression.
+     * {@code sanitize(a) + b} is not safe: the call does not span the whole expression. Neither is
+     * {@code a + b.length}: a length or a class name counts only as the whole expression, with no
+     * operator before it.
      *
      * @param argument the argument expression, blanked and normalised
      * @param code     the blanked source of the file
+     * @param scope    the blanked source of the enclosing method
      */
-    static boolean isSafeByShape(String argument, String code) {
+    static boolean isSafeByShape(String argument, String code, String scope) {
         if (BLANKED_LITERAL.matcher(argument).matches() || NUMBER.matcher(argument).matches()
                 || CONSTANT.matcher(argument).matches() || NUMERIC_VIEW.matcher(argument).matches()
                 || CLASS_NAME.matcher(argument).matches() || CONSTANT_NAME.matcher(argument).matches()
@@ -129,18 +136,18 @@ final class LogRecordSanitizationGuardSupport {
             return returnsOnlyASanitizeCall(accessor.group(1), code);
         }
         if (IDENTIFIER.matcher(argument).matches()) {
-            return isAssignedOnlyFromSanitizeCalls(argument, code);
+            return isAssignedOnlyFromSanitizeCalls(argument, scope);
         }
         List<String> conditional = splitTopLevel(argument, '?');
         if (conditional.size() == 2) {
             List<String> branches = splitTopLevel(conditional.get(1), ':');
-            return branches.size() == 2 && isSafeByShape(branches.get(0), code)
-                    && isSafeByShape(branches.get(1), code);
+            return branches.size() == 2 && isSafeByShape(branches.get(0), code, scope)
+                    && isSafeByShape(branches.get(1), code, scope);
         }
         Matcher formatted = FORMATTED_LITERAL.matcher(argument);
         if (formatted.lookingAt() && matchingParen(argument, formatted.end() - 1) == argument.length() - 1) {
             return splitTopLevel(argument.substring(formatted.end(), argument.length() - 1), ',').stream()
-                    .allMatch(inner -> isSafeByShape(inner, code));
+                    .allMatch(inner -> isSafeByShape(inner, code, scope));
         }
         return false;
     }
@@ -151,7 +158,12 @@ final class LogRecordSanitizationGuardSupport {
     }
 
     private static boolean isAssignedOnlyFromSanitizeCalls(String name, String code) {
-        Matcher assignment = Pattern.compile("\\b" + Pattern.quote(name) + "\\s*=(?!=)").matcher(code);
+        String quoted = Pattern.quote(name);
+        // A compound assignment adds to the value whatever stands right of it
+        if (Pattern.compile("\\b" + quoted + "\\s*[-+*/%&|^]=").matcher(code).find()) {
+            return false;
+        }
+        Matcher assignment = Pattern.compile("\\b" + quoted + "\\s*=(?!=)").matcher(code);
         boolean assigned = false;
         while (assignment.find()) {
             int end = code.indexOf(';', assignment.end());
@@ -178,6 +190,32 @@ final class LogRecordSanitizationGuardSupport {
             }
         }
         return name;
+    }
+
+    /** The source of the method or constructor around the offset, from its head to its closing brace. */
+    private static String enclosingScope(String code, int offset) {
+        int start = -1;
+        int bodyOpen = -1;
+        Matcher head = METHOD_HEAD.matcher(code);
+        while (head.find() && head.start() < offset) {
+            if (!NO_METHOD_NAMES.contains(head.group(1))) {
+                start = head.start();
+                bodyOpen = head.end() - 1;
+            }
+        }
+        if (start < 0) {
+            return "";
+        }
+        int depth = 0;
+        for (int i = bodyOpen; i < code.length(); i++) {
+            char c = code.charAt(i);
+            if (c == '{') {
+                depth++;
+            } else if (c == '}' && --depth == 0) {
+                return i > offset ? code.substring(start, i + 1) : "";
+            }
+        }
+        return "";
     }
 
     static List<String> splitTopLevel(String expression, char separator) {

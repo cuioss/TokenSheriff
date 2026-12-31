@@ -61,8 +61,8 @@ public final class ExchangeDeadline {
         int attempts = Math.max(1, retryConfig.maxAttempts());
         Duration attempt = Duration.ofSeconds(
                 (long) httpHandler.getConnectionTimeoutSeconds() + httpHandler.getReadTimeoutSeconds());
-        double maxDelayMillis = retryConfig.maxDelay().toMillis();
-        double pauseMillis = retryConfig.initialDelay().toMillis();
+        double maxDelayMillis = (double) retryConfig.maxDelay().toMillis();
+        double pauseMillis = (double) retryConfig.initialDelay().toMillis();
         double pausesMillis = 0;
         for (int pause = 1; pause < attempts; pause++) {
             pausesMillis += Math.min(pauseMillis, maxDelayMillis);
