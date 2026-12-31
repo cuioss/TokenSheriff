@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig;
 import de.cuioss.sheriff.token.commons.transport.JwksType;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.commons.transport.LoadingStatusProvider;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper;
 import de.cuioss.sheriff.token.validation.dpop.DpopConfig;
 import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
@@ -574,6 +575,13 @@ public class IssuerConfig implements LoadingStatusProvider {
         private static final String EXPECTED_ACCESS_TOKEN_AUDIENCE = "expectedAccessTokenAudience";
         private static final String EXPECTED_ID_TOKEN_AUDIENCE = "expectedIdTokenAudience";
         private static final String EXPECTED_CLIENT_ID = "expectedClientId";
+
+        /**
+         * The claims an application maps itself: no specification defines their form, and the
+         * library ships mappers of its own for them, as the ones for Keycloak. A custom mapper for
+         * one of them is not announced.
+         */
+        private static final Set<ClaimName> MAPPED_BY_THE_APPLICATION = Set.of(ClaimName.ROLES, ClaimName.GROUPS);
 
         /** A clock skew above this many seconds is logged when the configuration is built. */
         private static final int CLOCK_SKEW_WARN_THRESHOLD_SECONDS = 300;
@@ -1405,6 +1413,7 @@ public class IssuerConfig implements LoadingStatusProvider {
                             CLOCK_SKEW_WARN_THRESHOLD_SECONDS);
                 }
                 warnOfRelaxedChecks(configuredIssuer);
+                warnOfReplacedStandardMappers(configuredIssuer);
             } else {
                 // The one check of a disabled issuer: its lists are copied below, and a copy fails on a
                 // null element without naming the setting
@@ -1485,6 +1494,24 @@ public class IssuerConfig implements LoadingStatusProvider {
                 throw new IllegalArgumentException(
                         "The audience %s of issuer '%s' is expected of access tokens (%s) and of ID tokens (%s) alike, so a token of one kind passes the audience check of the other. Give each kind an audience of its own, or set sharedTokenAudienceAllowed(true) if the audience of the API is the client id."
                                 .formatted(shared, configuredIssuer, settingOfAccessTokens, settingOfIdTokens));
+            }
+        }
+
+        /**
+         * One WARN per standard claim whose mapper this issuer replaces (VALIDATION-8.10): a custom
+         * mapper for {@code aud} or {@code exp} decides what the checks read of that claim, and
+         * nothing else says so above DEBUG.
+         */
+        private void warnOfReplacedStandardMappers(String configuredIssuer) {
+            if (claimMappers == null) {
+                return;
+            }
+            for (ClaimName standard : ClaimName.values()) {
+                // Only a name of ClaimName is logged, and escaped all the same, as every logged text is
+                if (claimMappers.containsKey(standard.getName()) && !MAPPED_BY_THE_APPLICATION.contains(standard)) {
+                    LOGGER.warn(JWTValidationLogMessages.WARN.STANDARD_CLAIM_MAPPER_REPLACED,
+                            ErrorTextSanitizer.sanitize(configuredIssuer), ErrorTextSanitizer.sanitize(standard.getName()));
+                }
             }
         }
 

@@ -26,6 +26,8 @@
  *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper} - Base interface for claim mappers</li>
  *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.IdentityMapper} - Maps string values directly</li>
  *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.JsonCollectionMapper} - Maps JSON arrays to collections</li>
+ *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.StrictStringListMapper} - Accepts a string or an
+ *       array of strings only; the mapper of {@code aud}</li>
  *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.OffsetDateTimeMapper} - Maps numeric timestamps to OffsetDateTime</li>
  *   <li>{@link de.cuioss.sheriff.token.validation.domain.claim.mapper.ScopeMapper} - Special mapper for the 'scope' claim</li>
  * </ul>

@@ -80,7 +80,8 @@ The mapper trims whitespace, omits empty values, and only works with string valu
 
 === Nested Claims Mapping
 
-For nested claim structures (e.g., Keycloak's `realm_access.roles`), implement a custom `ClaimMapper`:
+A mapper is asked only for a claim the token carries. A lambda therefore suits a claim that is there and has
+another form, such as an object that holds the list:
 
 // Compiled sample: lambda-mapper
 [source,java]
@@ -89,15 +90,20 @@ IssuerConfig issuerConfig = IssuerConfig.builder()
     .issuerIdentifier("https://example.com")
     .expectedAudience("my-api")
     .jwksContent(jwksJsonString)
-    .claimMapper("roles", (mapRepresentation, claimName) -> {
-        // Custom logic to extract nested roles from realm_access/roles
-        // Use getNestedMap() for nested structures, getValue() for direct access
-        return new JsonCollectionMapper().map(mapRepresentation, claimName);
-    })
+    // "roles": {"assigned": ["admin", "user"]}
+    .claimMapper("roles", (mapRepresentation, claimName) -> mapRepresentation.getNestedMap(claimName)
+        .flatMap(nested -> nested.getStringList("assigned"))
+        .map(roles -> ClaimValue.forList(roles.toString(), roles))
+        .orElse(null))
     .build();
 ----
 
 === Custom Claim Mapper Implementation
+
+A mapper that fills its claim from another member of the payload overrides `sourceClaim` and names that member.
+It is then asked when the token carries that member, also without the claim it is registered for. Without the
+override it is never asked for such a token, and the token has no roles. For the realm roles of Keycloak
+(`realm_access.roles`) the library has `KeycloakDefaultRolesMapper`, which names `realm_access`.
 
 // Compiled sample: custom-role-mapper
 [source,java]
@@ -105,9 +111,19 @@ IssuerConfig issuerConfig = IssuerConfig.builder()
 public class CustomRoleMapper implements ClaimMapper {
     @Override
     public ClaimValue map(MapRepresentation mapRepresentation, String claimName) {
-        // Handle complex nested structures
-        // Use getNestedMap() for nested objects, getValue()/getString() for direct access
-        return new JsonCollectionMapper().map(mapRepresentation, claimName);
+        // "resource_access": {"my-api": {"roles": ["admin", "user"]}}
+        return mapRepresentation.getNestedMap("resource_access")
+            .flatMap(access -> access.getNestedMap("my-api"))
+            .flatMap(client -> client.getStringList("roles"))
+            .map(roles -> ClaimValue.forList(roles.toString(), roles))
+            .orElse(null);
+    }
+
+    @Override
+    public String sourceClaim(String claimName) {
+        // The token has no "roles" claim. Without this, the mapper is never asked:
+        // a mapper is asked only for a claim the token carries
+        return "resource_access";
     }
 }
 ----
@@ -165,6 +181,15 @@ sheriff.token.keycloak.default-groups-mapper.enabled=true
 ----
 
 Both default to `false`. When enabled, the mapper is applied to all configured issuers.
+
+=== Replacing a Standard Mapper
+
+A custom mapper registered for a claim that has a standard mapper replaces that mapper: for the issuer it is
+registered for with `claimMapper(...)`, and for every issuer when it is a `DiscoverableClaimMapper`. For `aud`,
+`exp`, `nbf`, `iss` and the other claims the checks of the library read, the custom mapper then decides what
+those checks see. Each build of an enabled issuer logs one WARN (`TokenSheriff-181`) per replaced claim, with the
+issuer and the claim. `roles` and `groups` are not announced: no specification defines their form, and mapping
+them is what this page describes.
 
 === Constraints
 

@@ -115,7 +115,7 @@ IssuerConfig issuerConfig = IssuerConfig.builder()
     .issuerIdentifier("https://example.com")
     .expectedAudience("my-api")
     .jwksContent(jwksJsonString)
-    .claimMapper("roles", customRolesMapper)   // Custom mapper for nested roles
+    .claimMapper("roles", customRolesMapper)   // Custom mapper for roles
     .claimMapper("groups", customGroupsMapper) // Custom mapper for groups
     .build();
 

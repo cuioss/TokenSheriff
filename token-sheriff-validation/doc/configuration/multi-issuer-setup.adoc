@@ -71,12 +71,9 @@ TokenValidator tokenValidator = TokenValidator.builder()
 // Compiled sample: mappers-per-issuer
 [source,java]
 ----
-// Keycloak uses nested roles - use custom ClaimMapper
-ClaimMapper keycloakRolesMapper = (mapRepresentation, claimName) -> {
-    // Custom logic to extract from realm_access/roles
-    // Use getNestedMap() for nested structures, getValue() for direct access
-    return new JsonCollectionMapper().map(mapRepresentation, claimName);
-};
+// Keycloak puts the realm roles into "realm_access": {"roles": [...]}; this mapper reads them
+// also from a token that has no "roles" claim
+ClaimMapper keycloakRolesMapper = new KeycloakDefaultRolesMapper();
 
 TokenValidator tokenValidator = TokenValidator.builder()
     .issuerConfig(IssuerConfig.builder()
@@ -100,7 +97,7 @@ TokenValidator tokenValidator = TokenValidator.builder()
         .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
             .wellKnownUrl("https://login.microsoftonline.com/tenant-id/v2.0/.well-known/openid-configuration")
             .build())
-        .claimMapper("wids", new StringSplitterMapper(','))
+        .claimMapper("wids", new JsonCollectionMapper()) // "wids" is a JSON array of strings
         .build())
     .build();
 ----

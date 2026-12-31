@@ -21,8 +21,10 @@ import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.cache.AccessTokenCacheConfig;
+import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper;
 import de.cuioss.sheriff.token.validation.domain.claim.mapper.JsonCollectionMapper;
+import de.cuioss.sheriff.token.validation.domain.claim.mapper.KeycloakDefaultRolesMapper;
 import de.cuioss.sheriff.token.validation.domain.claim.mapper.StringSplitterMapper;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
@@ -154,7 +156,7 @@ public class DocumentedSamples {
             .issuerIdentifier("https://example.com")
             .expectedAudience("my-api")
             .jwksContent(jwksJsonString)
-            .claimMapper("roles", customRolesMapper)   // Custom mapper for nested roles
+            .claimMapper("roles", customRolesMapper)   // Custom mapper for roles
             .claimMapper("groups", customGroupsMapper) // Custom mapper for groups
             .build();
 
@@ -234,12 +236,9 @@ public class DocumentedSamples {
     /** {@code doc/configuration/multi-issuer-setup.adoc}: mappers per issuer. */
     public TokenValidator mappersPerIssuer() {
         // tag::mappers-per-issuer[]
-        // Keycloak uses nested roles - use custom ClaimMapper
-        ClaimMapper keycloakRolesMapper = (mapRepresentation, claimName) -> {
-            // Custom logic to extract from realm_access/roles
-            // Use getNestedMap() for nested structures, getValue() for direct access
-            return new JsonCollectionMapper().map(mapRepresentation, claimName);
-        };
+        // Keycloak puts the realm roles into "realm_access": {"roles": [...]}; this mapper reads them
+        // also from a token that has no "roles" claim
+        ClaimMapper keycloakRolesMapper = new KeycloakDefaultRolesMapper();
 
         TokenValidator tokenValidator = TokenValidator.builder()
             .issuerConfig(IssuerConfig.builder()
@@ -263,7 +262,7 @@ public class DocumentedSamples {
                 .httpJwksLoaderConfig(HttpJwksLoaderConfig.builder()
                     .wellKnownUrl("https://login.microsoftonline.com/tenant-id/v2.0/.well-known/openid-configuration")
                     .build())
-                .claimMapper("wids", new StringSplitterMapper(','))
+                .claimMapper("wids", new JsonCollectionMapper()) // "wids" is a JSON array of strings
                 .build())
             .build();
         // end::mappers-per-issuer[]
@@ -323,18 +322,18 @@ public class DocumentedSamples {
         return issuerConfig;
     }
 
-    /** {@code doc/configuration/roles-groups-mapping.adoc}: a mapper as a lambda. */
+    /** {@code doc/configuration/roles-groups-mapping.adoc}: a mapper as a lambda, for a claim the token carries. */
     public IssuerConfig lambdaMapper(String jwksJsonString) {
         // tag::lambda-mapper[]
         IssuerConfig issuerConfig = IssuerConfig.builder()
             .issuerIdentifier("https://example.com")
             .expectedAudience("my-api")
             .jwksContent(jwksJsonString)
-            .claimMapper("roles", (mapRepresentation, claimName) -> {
-                // Custom logic to extract nested roles from realm_access/roles
-                // Use getNestedMap() for nested structures, getValue() for direct access
-                return new JsonCollectionMapper().map(mapRepresentation, claimName);
-            })
+            // "roles": {"assigned": ["admin", "user"]}
+            .claimMapper("roles", (mapRepresentation, claimName) -> mapRepresentation.getNestedMap(claimName)
+                .flatMap(nested -> nested.getStringList("assigned"))
+                .map(roles -> ClaimValue.forList(roles.toString(), roles))
+                .orElse(null))
             .build();
         // end::lambda-mapper[]
         return issuerConfig;

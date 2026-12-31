@@ -66,7 +66,7 @@ public enum ClaimName {
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.3">RFC 7519 - 4.1.3. "aud" (Audience) Claim</a>
      * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#IDToken">OpenID Connect Core 1.0 - ID Token</a>
      */
-    AUDIENCE("aud", ClaimValueType.STRING_LIST, "The \"aud\" (audience) claim identifies the recipients that the JWT is intended for. Required by RFC 7519 for ID_TOKEN type.", new JsonCollectionMapper()),
+    AUDIENCE("aud", ClaimValueType.STRING_LIST, "The \"aud\" (audience) claim identifies the recipients that the JWT is intended for. Required by RFC 7519 for ID_TOKEN type.", new StrictStringListMapper()),
 
     /**
      * The "exp" (expiration time) claim identifies the expiration time on or after which

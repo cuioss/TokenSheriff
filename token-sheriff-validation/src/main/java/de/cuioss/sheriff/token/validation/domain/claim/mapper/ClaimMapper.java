@@ -61,4 +61,23 @@ public interface ClaimMapper {
      */
     @Nullable
     ClaimValue map(MapRepresentation mapRepresentation, String claimName);
+
+    /**
+     * Names the top-level claim of the token this mapper reads when it is registered for
+     * {@code claimName} (VALIDATION-8.10).
+     * <p>
+     * A mapper is asked only for a claim the token carries. By default that is the claim it is
+     * registered for. A mapper that fills its claim from another member of the payload, as
+     * {@link KeycloakDefaultRolesMapper} fills {@code roles} from {@code realm_access}, names that
+     * member here: it is then also asked, with {@code claimName}, when the token carries the named
+     * member and no claim {@code claimName}. A mapper is never asked while both are absent, so
+     * {@link #map(MapRepresentation, String)} need not handle that case.
+     *
+     * @param claimName the name the mapper is registered for
+     * @return the name of the top-level claim the mapper reads; never {@code null}
+     * @since 1.0
+     */
+    default String sourceClaim(String claimName) {
+        return claimName;
+    }
 }

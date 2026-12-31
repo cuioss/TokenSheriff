@@ -96,7 +96,9 @@ issuer with an audience per kind and for one with a required claim, `VALIDATION-
 |`validation.domain.claim.mapper`
 |`IdentityMapperTest`, `JsonCollectionMapperTest`, `KeycloakDefaultGroupsMapperTest`,
 `KeycloakDefaultRolesMapperTest`, `OffsetDateTimeMapperTest`, `ScopeMapperTest`,
-`StrictStringMapperTest`, `StringSplitterMapperTest`
+`StrictStringListMapperTest`, `StrictStringMapperTest`, `StringSplitterMapperTest`; at the entry point of the
+validator `ClaimMappingStrictnessTest` (`VALIDATION-8.10`: a strict `aud`, a NumericDate that fits, a `scope`
+array, the realm roles of a token without a `roles` claim, and the WARN for a replaced standard mapper)
 
 |`validation.domain.context`
 |`AccessTokenRequestTest`, `IdTokenRequestTest`, `RefreshTokenRequestTest`,

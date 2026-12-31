@@ -17,16 +17,25 @@ package de.cuioss.sheriff.token.validation.samples;
 
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper;
-import de.cuioss.sheriff.token.validation.domain.claim.mapper.JsonCollectionMapper;
 import de.cuioss.sheriff.token.validation.json.MapRepresentation;
 
 // tag::custom-role-mapper[]
 public class CustomRoleMapper implements ClaimMapper {
     @Override
     public ClaimValue map(MapRepresentation mapRepresentation, String claimName) {
-        // Handle complex nested structures
-        // Use getNestedMap() for nested objects, getValue()/getString() for direct access
-        return new JsonCollectionMapper().map(mapRepresentation, claimName);
+        // "resource_access": {"my-api": {"roles": ["admin", "user"]}}
+        return mapRepresentation.getNestedMap("resource_access")
+            .flatMap(access -> access.getNestedMap("my-api"))
+            .flatMap(client -> client.getStringList("roles"))
+            .map(roles -> ClaimValue.forList(roles.toString(), roles))
+            .orElse(null);
+    }
+
+    @Override
+    public String sourceClaim(String claimName) {
+        // The token has no "roles" claim. Without this, the mapper is never asked:
+        // a mapper is asked only for a claim the token carries
+        return "resource_access";
     }
 }
 // end::custom-role-mapper[]

@@ -92,19 +92,33 @@ class LogoutTokenValidatorNumericDateTest {
     class ExtremeExponents {
 
         @ParameterizedTest(name = "iat {0} is refused as ISSUED_AT promptly")
-        @ValueSource(strings = {"1e99999999", "1e-99999999", "-1e99999999", "123456e99999999", "1e2147483647",
-                "1e-2147483647"})
-        @DisplayName("An iat with an extreme exponent is refused as ISSUED_AT without stalling another validation")
+        @ValueSource(strings = {"1e-99999999", "1e-2147483647"})
+        @DisplayName("An iat with an extreme negative exponent is refused as ISSUED_AT without stalling another validation")
         void shouldRefuseExtremeIssuedAtPromptly(String issuedAt) throws Exception {
             assertRefusedPromptlyBesideValidToken(LogoutTokenCheck.ISSUED_AT, withMember("iat", issuedAt, "jti-iat"));
         }
 
         @ParameterizedTest(name = "exp {0} is refused as EXPIRATION promptly")
-        @ValueSource(strings = {"1e99999999", "1e-99999999", "-1e99999999", "123456e99999999", "1e2147483647",
-                "1e-2147483647"})
-        @DisplayName("An exp with an extreme exponent is refused as EXPIRATION without stalling another validation")
+        @ValueSource(strings = {"1e-99999999", "1e-2147483647"})
+        @DisplayName("An exp with an extreme negative exponent is refused as EXPIRATION without stalling another validation")
         void shouldRefuseExtremeExpirationPromptly(String expiration) throws Exception {
             assertRefusedPromptlyBesideValidToken(LogoutTokenCheck.EXPIRATION, withMember("exp", expiration, "jti-exp"));
+        }
+
+        // A NumericDate that fits no 64-bit integer is refused when the claims are mapped
+        // (VALIDATION-8.10), so it keeps its check and never enters the decision lock
+        @ParameterizedTest(name = "iat {0} is refused as ISSUED_AT before the decision lock")
+        @ValueSource(strings = {"1e99999999", "-1e99999999", "123456e99999999", "1e2147483647", "1e19", "1e64"})
+        @DisplayName("An iat beyond a 64-bit integer is refused as ISSUED_AT promptly, when the claims are mapped")
+        void shouldRefuseIssuedAtBeyondALongPromptly(String issuedAt) throws Exception {
+            assertRefusedBeforeDecisionLock(LogoutTokenCheck.ISSUED_AT, withMember("iat", issuedAt, "jti-iat"));
+        }
+
+        @ParameterizedTest(name = "exp {0} is refused as EXPIRATION before the decision lock")
+        @ValueSource(strings = {"1e99999999", "-1e99999999", "123456e99999999", "1e2147483647", "1e19", "1e64"})
+        @DisplayName("An exp beyond a 64-bit integer is refused as EXPIRATION promptly, when the claims are mapped")
+        void shouldRefuseExpirationBeyondALongPromptly(String expiration) throws Exception {
+            assertRefusedBeforeDecisionLock(LogoutTokenCheck.EXPIRATION, withMember("exp", expiration, "jti-exp"));
         }
 
         @ParameterizedTest(name = "{0} carrying a 16-digit mantissa with a large exponent is refused promptly")

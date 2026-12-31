@@ -242,6 +242,9 @@ class UncheckedThrowBoundaryTest {
             Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.OffsetDateTimeMapper#map",
                     ALREADY_TRANSLATED + " — TokenBuilder.mapClaim, the module's single sanctioned"
                             + " broad catch for claim mappers (doc/developer/openrewrite-markers.adoc)"),
+            Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.OffsetDateTimeMapper#toEpochSeconds",
+                    ALREADY_TRANSLATED + " — TokenBuilder.mapClaim; the number that fits no long is refused as"
+                            + " malformed"),
             Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.ScopeMapper#map",
                     ALREADY_TRANSLATED + " — TokenBuilder.mapClaim"),
             Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.StringSplitterMapper#map",

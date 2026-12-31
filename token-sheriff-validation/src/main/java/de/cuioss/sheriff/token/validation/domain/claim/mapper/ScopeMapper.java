@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.validation.json.MapRepresentation;
 import de.cuioss.tools.string.Splitter;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
 
@@ -27,7 +28,9 @@ import java.util.TreeSet;
  * A {@link ClaimMapper} implementation for mapping scope claims.
  * This class is responsible for converting a scope claim from a JSON object
  * into a {@link ClaimValue} containing a list of strings.
- * It handles both space-separated string scopes and JSON arrays of scopes.
+ * It handles both space-separated string scopes and JSON arrays of scopes. Of an array, a
+ * {@code null} entry is dropped and an entry that holds spaces is split like the string form, so
+ * {@code ["read write", null]} gives the scopes {@code read} and {@code write}.
  * <em>Note:</em> Although technically the result is a list, it is treated as a SortedSet
  *
  * @since 1.0
@@ -55,8 +58,11 @@ public class ScopeMapper implements ClaimMapper {
             case List<?> listValue -> {
                 // Handle List of scopes (non-standard but common)
                 // Convert to space-delimited format per OAuth 2.0 RFC 6749
+                // A null entry names no scope and is dropped; an entry with spaces holds several
                 scopes = listValue.stream()
+                        .filter(Objects::nonNull)
                         .map(Object::toString)
+                        .flatMap(entry -> Splitter.on(' ').trimResults().omitEmptyStrings().splitToList(entry).stream())
                         .toList();
                 originalValue = String.join(" ", scopes);
             }

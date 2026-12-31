@@ -616,6 +616,18 @@ public final class JWTValidationLogMessages {
                 .template("IssuerConfig for issuer '%s' relaxes a security check with %s: %s")
                 .build();
 
+        /**
+         * A custom claim mapper stands in the place of the standard mapper of a claim. Logged once
+         * per build of an enabled issuer and replaced claim; {@code roles} and {@code groups}, the
+         * claims an application maps itself, are not announced. The arguments are the issuer
+         * identifier and the name of the claim.
+         */
+        public static final LogRecord STANDARD_CLAIM_MAPPER_REPLACED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(181)
+                .template("IssuerConfig for issuer '%s' replaces the standard mapper of the claim '%s' by a custom mapper: what the checks of the library read of this claim is what that mapper returns")
+                .build();
+
     }
 
 }

@@ -155,7 +155,7 @@ final class JsonTypedIdentifierClaimFixture {
         var header = new JwtHeader(null, null, null, null, null, null, null, null, null, null);
         var decodedJwt = new DecodedJwt(header, body, null, new String[]{"", "", ""}, RAW_TOKEN);
         if (TokenType.ID_TOKEN.equals(tokenType)) {
-            return tokenBuilder.createIdToken(decodedJwt).orElseThrow();
+            return tokenBuilder.createIdToken(decodedJwt, null).orElseThrow();
         }
         return tokenBuilder.createAccessToken(decodedJwt).orElseThrow();
     }
