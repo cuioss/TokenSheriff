@@ -49,7 +49,7 @@ class AnnouncedClaimNamesTest {
             "token-sheriff-client/src/main/java", "token-sheriff-session/src/main/java");
     /** A constant that names a claim: {@code CLAIM_X} or {@code X_CLAIM}. */
     private static final Pattern CLAIM_CONSTANT =
-            Pattern.compile("String (?:CLAIM_[A-Z_]+|[A-Z_]+_CLAIM) = \"([a-z_]+)\";");
+            Pattern.compile("String (?:CLAIM_[A-Z0-9_]+|[A-Z0-9_]+_CLAIM) = \"([a-z0-9_]+)\";");
 
     @Test
     void shouldListTheClaimsOfTheClientAndTheSessionLayer() throws Exception {

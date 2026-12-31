@@ -177,8 +177,19 @@ public class DynamicTokenValidator implements AutoCloseable {
     @Override
     public synchronized void close() {
         closed = true;
-        validator.close();
-        unscheduled.forEach(TokenValidator::close);
+        unscheduled.add(validator);
+        closeAll(0);
+    }
+
+    // Every close is attempted, also when an earlier one throws
+    private void closeAll(int from) {
+        if (from < unscheduled.size()) {
+            try {
+                unscheduled.get(from).close();
+            } finally {
+                closeAll(from + 1);
+            }
+        }
     }
 }
 ----

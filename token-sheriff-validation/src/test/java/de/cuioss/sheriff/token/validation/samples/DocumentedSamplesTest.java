@@ -195,18 +195,23 @@ class DocumentedSamplesTest {
     @Test
     @DisplayName("The reload sample keeps a validator whose close the scheduler refuses, and closes it with its own")
     void shouldCloseTheValidatorTheSchedulerRefused() {
-        AtomicInteger closedLoaders = new AtomicInteger();
+        List<AtomicInteger> closes = new ArrayList<>();
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
         scheduler.shutdown(); // refuses every task from now on
-        try (DynamicTokenValidator dynamic = new DynamicTokenValidator(() -> List.of(IssuerConfig.builder()
-                     .issuerIdentifier("https://example.com").expectedAudience("my-api")
-                     .jwksLoader(new CountingLoader(closedLoaders)).build()), scheduler)) {
+        try (DynamicTokenValidator dynamic = new DynamicTokenValidator(() -> {
+            closes.add(new AtomicInteger());
+            return List.of(IssuerConfig.builder()
+                    .issuerIdentifier("https://example.com").expectedAudience("my-api")
+                    .jwksLoader(new CountingLoader(closes.getLast())).build());
+        }, scheduler)) {
             dynamic.reloadIssuers();
 
-            assertEquals(0, closedLoaders.get(), "a call may still run on the previous validator");
+            assertEquals(List.of(0, 0), closes.stream().map(AtomicInteger::get).toList(),
+                    "a call may still run on the previous validator");
         }
 
-        assertEquals(2, closedLoaders.get(), "close() closes the previous validator and the current one");
+        assertEquals(List.of(1, 1), closes.stream().map(AtomicInteger::get).toList(),
+                "close() closes the previous validator and the current one, each once");
     }
 
     /** A loader without keys that counts its closes. */
