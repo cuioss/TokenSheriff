@@ -181,6 +181,8 @@ Rules of the epic, set by the operator on 2026-12-25:
 - 2026-12-31 — `handle-open`, decided by the orchestrator above the threshold of 90: the watches on Sonar (95; 103 issues read
   on `main`), on host port 1090 (95; dead for both runs that landed today) and on `jjwt` (97; Dependabot alert 146 names no
   fixed version) stay as they are. None of them needs a plan now.
+- 2026-12-31 — `handle-open`, answer of the operator on the name `ParsedBearerChallenge`: rename it to `ParsedChallenge` in PLAN-13
+  (deliverable 7). With this every item of the run is put to the operator.
 
 ## Open Defects
 
@@ -228,8 +230,6 @@ Rules of the epic, set by the operator on 2026-12-25:
 - Dependabot alert 146 (`jjwt-impl` up to 0.13.0, high): no fixed version existed on 2026-12-27. PLAN-03 raises it if
   one exists when it starts — re-check at every `next`. Last read 2026-12-31: the alert names no fixed version.
   [decided 2026-12-31: keep watching; see Decisions]
-- The name `ParsedBearerChallenge` no longer fits, since the type also holds `DPoP` challenges (#1107). A rename is free before 1.0.
-  Put to the operator; PLAN-13 or PLAN-09 could take it.
 > ↪ Archived to history.md § "Memory limits of the native build, settled on 2026-12-30" — `maven run --env` exists; runbook and specs name it
 
 <!-- condensed: history.md -->

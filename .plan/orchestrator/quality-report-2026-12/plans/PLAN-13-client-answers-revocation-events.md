@@ -5,10 +5,10 @@ workstream: WS-02
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
 >
-> **Scope.** Six deliverables: the residue of PLAN-05 (#1100, #1107) and SD-7 as decided by the operator. `landings/PLAN-05.md`
+> **Scope.** Seven deliverables: the residue of PLAN-05 (#1100, #1107) and SD-7 and a rename as decided by the operator. `landings/PLAN-05.md`
 > is in this epic.
 >
-> **Size.** One pull request, about 45 files. If it grows past the limit, deliverables 5 and 6 are the second one.
+> **Size.** One pull request, about 50 files. If it grows past the limit, deliverables 5 and 6 are the second one.
 >
 > **Grounding.** Every OBSERVED claim was read at `239e656c` (2026-12-30). No defect was reproduced by a run.
 
@@ -79,6 +79,12 @@ count the attacks it stops. This plan closes the three and two smaller gaps besi
    both extensions has one series per event; `MetricsGuideEventListTest` passes with the new list and fails when an event is
    missing.
    - Skills: pm-dev-java:java-quarkus, pm-dev-java:java-cdi, pm-dev-java:junit-core, pm-documents:ref-asciidoc
+7. **`ParsedBearerChallenge` becomes `ParsedChallenge`** (decision of the operator of 2026-12-31). The public record also holds
+   `DPoP` challenges since #1107, so its name is wrong. Rename the type, its file and every use in code, tests and documents. No
+   alias and no deprecated copy stays. Name the rename in the pull request and in the inbox message as a change for consumers.
+   Done-when: a search for `ParsedBearerChallenge` outside `.plan/` finds nothing, and
+   the tests of the challenge parsers pass with no assertion changed.
+   - Skills: pm-dev-java:java-core, pm-dev-java:javadoc
    - Persona: implementer
 
 Done-when for the plan: every deliverable above meets its Done-when or is named as left out; the build of the changed modules
@@ -163,6 +169,16 @@ and resolved; the pull request names every id.
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/test/java/de/cuioss/sheriff/token/client/quarkus/` (tests of deliverable 6)
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus-deployment/` (registration of the collector)
 - HYPOTHESIS: `doc/developer/test-impl-mapping.adoc` (new test classes)
+- OBSERVED: `doc/client/specification/step-up-and-logout.adoc`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/InsufficientScopeChallengeParser.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParsedBearerChallenge.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeParser.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/WwwAuthenticateParser.java`
+- OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/MultiChallengeStepUpAcceptanceTest.java`
+- OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/ParsedChallengeParserMethodsTest.java`
+- OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeRoundTripTest.java`
+- OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/WwwAuthenticateParserTest.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParsedChallenge.java`
 
 ## Dependencies and Sequencing
 
