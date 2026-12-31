@@ -45,13 +45,16 @@ run on Java 21. Use only Java 21 language and API there (`token-sheriff-validati
   MAVEN_OPTS=-Xmx1g` in the environment, and no other Maven build beside it. Through plan-marshall, give them to
   `maven run` with `--env "QUARKUS_NATIVE_NATIVE_IMAGE_XMX=4g MAVEN_OPTS=-Xmx1g"` and `--no-parallel`: a build
   routed to the build server does not take the caller's environment.
-- An integration run that fails at the start of the stack leaves its containers up, and they block the next run
-  of every checkout. Stop them with `scripts/stop-integration-container.sh` of the integration-test module of
-  that checkout before you go on.
-- "Keycloak failed to start within 120 seconds" beside a healthy Keycloak container means that the host port does
-  not answer, not that Keycloak is slow. With the stack up, check it before a second run:
-  `curl -k -m 6 https://localhost:1090/health/ready`. No answer there is a fault of the machine's port forwarding,
-  which no further run repairs.
+- An integration run that fails at the start of the stack writes a log per service to the log directory and
+  stops the containers it started. It does not stop one that ran before; the last lines name one the start itself
+  replaced. `KEEP_STACK_ON_FAILURE=true` keeps
+  them for a look, and they then block the next run of every checkout: stop them with
+  `scripts/stop-integration-container.sh` of the integration-test module of that checkout before you go on.
+- A start that ends with "host port 1090 did not answer" and "the container of Keycloak is healthy" most likely
+  names a fault of the machine's port forwarding, which no further run repairs; the log of Keycloak the lines
+  name rules out a Keycloak that takes the connection and does not answer. The same holds for the
+  other ports the message can name. Check the port with a container of the stack up
+  (`KEEP_STACK_ON_FAILURE=true`): `curl -k -m 6 https://localhost:1090/health/ready`.
 
 Details, including how the container user writes its logs (test script changes under `umask 077`):
 `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/README.adoc`.

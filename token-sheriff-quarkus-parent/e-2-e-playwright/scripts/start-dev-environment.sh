@@ -23,6 +23,10 @@ SHARED_REPO="$HOME/.m2/repository"
 
 mkdir -p "$TARGET_DIR" "$PRIVATE_REPO"
 
+# explain_unanswered_wait: tells a Keycloak that did not start from a host port that is not forwarded
+# shellcheck source=../../token-sheriff-quarkus-integration-tests/scripts/lib-docker-compose.sh
+source "$INTEGRATION_TESTS_DIR/scripts/lib-docker-compose.sh"
+
 REPO_ARGS=("-Dmaven.repo.local=$PRIVATE_REPO")
 if [ -d "$SHARED_REPO" ]; then
     REPO_ARGS+=("-Dmaven.repo.local.tail=$SHARED_REPO")
@@ -34,6 +38,10 @@ if [ -d "$SHARED_REPO" ]; then
     echo "Read-only fallback repository: $SHARED_REPO (never written)"
 fi
 
+# With a limit that is no number the wait would be skipped and Keycloak would count as ready
+MAX_WAIT="${KEYCLOAK_WAIT_SECONDS:-90}"
+require_positive_number KEYCLOAK_WAIT_SECONDS "$MAX_WAIT" || exit 1
+
 # --- Step 1: Start Keycloak ---
 echo "[1/4] Starting Keycloak..."
 cd "$MODULE_DIR"
@@ -41,10 +49,9 @@ docker compose up -d
 
 echo "[1/4] Waiting for Keycloak health..."
 KEYCLOAK_HEALTH_URL="https://localhost:1090/health/ready"
-MAX_WAIT=90
 WAITED=0
 while [ $WAITED -lt $MAX_WAIT ]; do
-    if curl -sk "$KEYCLOAK_HEALTH_URL" 2>/dev/null | grep -q '"status".*"UP"'; then
+    if curl --max-time 2 -sk "$KEYCLOAK_HEALTH_URL" 2>/dev/null | grep -q '"status".*"UP"'; then
         echo "[1/4] Keycloak is ready (${WAITED}s)"
         break
     fi
@@ -56,8 +63,10 @@ while [ $WAITED -lt $MAX_WAIT ]; do
 done
 
 if [ $WAITED -ge $MAX_WAIT ]; then
-    echo "[1/4] ERROR: Keycloak did not become ready within ${MAX_WAIT}s"
     docker compose logs keycloak
+    # Last, below the log, so that the cause is what the reader sees at the end
+    explain_unanswered_wait "Keycloak" "$(docker compose ps -aq keycloak 2>/dev/null | head -n 1)" 1090 \
+        "$KEYCLOAK_HEALTH_URL" "$(((MAX_WAIT + 1) / 2))" "docker compose logs keycloak (in $MODULE_DIR)" ""
     exit 1
 fi
 

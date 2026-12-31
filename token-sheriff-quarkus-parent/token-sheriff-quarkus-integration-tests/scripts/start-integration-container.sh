@@ -162,6 +162,11 @@ else
 fi
 
 
+# How often the script asks for Keycloak. Checked before anything starts: with a limit below 1 the wait
+# would be skipped, and a Keycloak that never answered would count as ready.
+KEYCLOAK_WAIT_SECONDS="${KEYCLOAK_WAIT_SECONDS:-120}"
+require_positive_number KEYCLOAK_WAIT_SECONDS "$KEYCLOAK_WAIT_SECONDS" || exit 1
+
 # The directory Quarkus writes quarkus.log to, mounted as /logs. A LOG_TARGET_DIR the caller passes is
 # kept; the project's target directory is the default. A relative one names a directory below the
 # caller's working directory, not below this module. It is created here and passed on as an absolute
@@ -190,6 +195,9 @@ fi
 
 # Compose service of the application under test
 APP_SERVICE="token-sheriff-integration-tests"
+# The line Quarkus logs once it listens. The application images have no health check (distroless holds
+# no shell), so this line is what tells a started application from one that did not start.
+STARTED_PATTERN='started in [0-9.]+s'
 
 # Runs `up -d` over the compose file and, when COMPOSE_OVERRIDE is set, its overlay.
 # Arguments are passed on to `up`.
@@ -249,6 +257,174 @@ if [[ "$PROBE_ENABLED" == "true" ]]; then
     HELD_BACK+=(--scale "${PROBE_SERVICE}=0")
 fi
 
+# Prints "<id> <own|other> <service>" for every container of the Compose project, one per line: the running
+# ones, with `-a` as `$1` the stopped ones too. "own" are those of this module, "other" those of another
+# checkout. Fails when docker does not answer, so that a caller does not take "no answer" for "no
+# container". The owner is compared as foreign_stack_owners compares it, by its physical directory: the
+# label holds the directory `docker compose up` was called from.
+project_containers() {
+    local listing id service directory own_dir owner
+    own_dir="$(physical_dir "$PROJECT_DIR")"
+    # shellcheck disable=SC2086 # $1 is empty or the one flag -a
+    listing="$(docker ps ${1:-} --no-trunc \
+        --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-$(basename "$PROJECT_DIR")}" \
+        --format '{{.ID}} {{.Label "com.docker.compose.service"}} {{.Label "com.docker.compose.project.working_dir"}}' \
+        2>/dev/null)" || return 1
+    while read -r id service directory; do
+        [[ -z "$id" ]] && continue
+        owner="other"
+        if [[ "$(physical_dir "$directory")" == "$own_dir" ]]; then
+            owner="own"
+        fi
+        echo "$id $owner $service"
+    done <<< "$listing"
+}
+
+# Prints the id of the container of a compose service, or nothing: that of this module, running or not,
+# else one of another checkout that this start has started again (see below).
+service_container() {
+    local id owner service other=""
+    while read -r id owner service; do
+        [[ "$service" == "$1" ]] || continue
+        if [[ "$owner" == "own" ]]; then
+            echo "$id"
+            return 0
+        elif started_again "$id"; then
+            other="$id"
+        fi
+    done <<< "$(project_containers -a 2>/dev/null)"
+    echo "$other"
+}
+
+# Tells whether the list `$1` of project_containers holds the container `$2`.
+lists_container() {
+    grep -q -- "^$2 " <<< "$1"
+}
+
+# Prints "<id> <time>" with the time the container `$1` was last started.
+start_of() {
+    docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$1" 2>/dev/null
+}
+
+# The containers before this start: those that ran, and all of them. A start that fails stops what it
+# started and nothing else. A container that ran before the call belongs to its caller and goes on
+# running; one that was there but stopped is stopped again. That holds for a stopped container of another
+# checkout too: Compose knows the project only, and starts such a container again when its configuration is
+# the same, as that of the identity providers is. When docker does not answer here, the cleanup stops
+# nothing.
+BEFORE_KNOWN="true"
+RUNNING_BEFORE="$(project_containers)" || BEFORE_KNOWN="false"
+EXISTING_BEFORE="$(project_containers -a)" || BEFORE_KNOWN="false"
+# When the containers of other checkouts were last started, as "<id> <time>" lines: a changed time tells
+# that this start has started one, also when it has ended since.
+OTHER_STARTS_BEFORE="$(awk '$2 == "other" { print $1 }' <<< "$EXISTING_BEFORE" | while read -r id; do
+    start_of "$id" || true
+done)"
+STACK_TOUCHED="false"
+
+# Tells whether this start has started the container `$1` of another checkout, one that was there and did
+# not run before.
+started_again() {
+    local before now
+    lists_container "$RUNNING_BEFORE" "$1" && return 1
+    before="$(grep -- "^$1 " <<< "$OTHER_STARTS_BEFORE")" || return 1
+    now="$(start_of "$1")" || return 1
+    [[ -n "$now" && "$now" != "$before" ]]
+}
+
+# Runs when the script ends. After a failure that follows the first `up`, it writes the log of every
+# service to a file and then stops the containers this start started: it removes those it created and
+# stops those that were there, stopped, before. Nothing else stops them: the stop execution of the
+# pom.xml is bound to post-integration-test, which Maven does not reach after a failed start, and the
+# containers would hold the ports of every later run of every checkout. It works on container ids and
+# never on the Compose project, which this checkout shares with every other one.
+# KEEP_STACK_ON_FAILURE=true leaves the containers as they are, for a look at them.
+cleanup_failed_start() {
+    local status=$?
+    if [[ $status -eq 0 || "$STACK_TOUCHED" != "true" ]]; then
+        return
+    fi
+    trap - EXIT
+    # Neither a second signal nor an output that nobody reads any more must end the cleanup half way
+    trap '' INT TERM HUP PIPE
+    set +e
+    local stamp now id owner service log_file
+    local created=() restarted=() started_services=() replaced=()
+    stamp="$(date +"%Y-%m-%d_%H-%M-%S")"
+    echo ""
+    echo "The start failed (exit code ${status})."
+    if ! now="$(project_containers -a)"; then
+        echo "docker does not say which containers there are: no log is written and nothing is stopped."
+        echo "Look at them with 'docker ps -a' and stop the stack of this checkout with: ${SCRIPT_DIR}/stop-integration-container.sh"
+        return
+    fi
+    echo "Logs of the services:"
+    while read -r id owner service; do
+        [[ -z "$id" ]] && continue
+        # Of another checkout only a container that this start brought back to life counts
+        if [[ "$owner" == "other" ]] && ! started_again "$id"; then
+            continue
+        fi
+        # Starts with "app-logs-", so the CI upload glob target/app-logs-*.txt picks it up
+        log_file="${LOG_TARGET_DIR}/app-logs-start-failure-${service}-${stamp}.txt"
+        docker logs "$id" >"$log_file" 2>&1
+        echo "  ${log_file}"
+        if lists_container "$RUNNING_BEFORE" "$id"; then
+            continue
+        fi
+        started_services+=("$service")
+        if lists_container "$EXISTING_BEFORE" "$id"; then
+            restarted+=("$id")
+        else
+            created+=("$id")
+        fi
+    done <<< "$now"
+    if [[ "$BEFORE_KNOWN" != "true" ]]; then
+        echo "docker did not say which containers ran before this start: nothing is stopped."
+        echo "Look at them with 'docker ps -a' and stop the stack of this checkout with: ${SCRIPT_DIR}/stop-integration-container.sh"
+        return
+    fi
+    while read -r id owner service; do
+        if [[ -n "$id" ]] && ! lists_container "$now" "$id"; then
+            replaced+=("$service")
+        fi
+    done <<< "$RUNNING_BEFORE"
+    if [[ ${#replaced[@]} -gt 0 ]]; then
+        echo "The start itself removed or replaced containers that ran before (${replaced[*]}): they do not run any more."
+    fi
+    if [[ "${KEEP_STACK_ON_FAILURE:-false}" == "true" ]]; then
+        echo "KEEP_STACK_ON_FAILURE=true: the containers are left as they are."
+        echo "Stop them before the next run with: ${SCRIPT_DIR}/stop-integration-container.sh"
+        return
+    fi
+    if [[ ${#started_services[@]} -eq 0 ]]; then
+        echo "This start started no container that is still there: nothing is stopped."
+        return
+    fi
+    echo "Stopping the containers this start started (${started_services[*]}); those that ran before are kept..."
+    local stopped="true"
+    if [[ ${#restarted[@]} -gt 0 ]]; then
+        docker stop "${restarted[@]}" >/dev/null || stopped="false"
+    fi
+    if [[ ${#created[@]} -gt 0 ]]; then
+        docker rm --force --volumes "${created[@]}" >/dev/null || stopped="false"
+    fi
+    if [[ "$stopped" != "true" ]]; then
+        echo "docker could not stop all of them. Stop the stack of this checkout with: ${SCRIPT_DIR}/stop-integration-container.sh"
+    fi
+    echo "Set KEEP_STACK_ON_FAILURE=true to keep the containers of a failed start."
+}
+trap cleanup_failed_start EXIT
+# A signal ends the script through `exit`, so that the cleanup above runs for an interrupted start too,
+# as one Maven ends at its timeout. So does the write to an output whose reader is gone.
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+trap 'exit 141' PIPE
+
+# Where the log of a service that did not start is found: the cleanup above removes the container
+LOGS_HINT="the files app-logs-start-failure-<service>-<time>.txt in ${LOG_TARGET_DIR}, written below"
+
 echo "Starting Docker containers (Quarkus $MODE + Keycloak${PROFILE_INFO})..."
 echo "Quarkus logs will be written to: ${LOG_TARGET_DIR}/quarkus.log"
 if [[ -n "$COMPOSE_OVERRIDE" ]]; then
@@ -257,25 +433,27 @@ fi
 if [[ "$DEFER_APP_START" == "true" ]]; then
     echo "Starting the identity providers first; ${APP_SERVICE} follows after the Zitadel setup"
 fi
+STACK_TOUCHED="true"
 compose_up "${HELD_BACK[@]}"
 
 # Every readiness wait below calls curl with --fail, so only an HTTP success status ends the wait:
 # without it curl exits 0 on a 503, and an endpoint that answers DOWN would count as ready. curl is
 # the condition of an `if`, so its non-zero exit does not trip `set -e`; the loop polls on until its
 # own timeout.
+# Each call is bounded with --max-time: a host port that is published but not forwarded neither answers
+# nor refuses, and an unbounded curl would turn a wait of 120 attempts into one of ten minutes.
 
 # Wait for Keycloak to be ready first. When the application start is deferred, nothing in the
 # `up` call above waits for Keycloak's health check, so this loop covers the whole Keycloak start.
-KEYCLOAK_WAIT_SECONDS=120
 echo "Waiting for Keycloak to be ready..."
 for ((i = 1; i <= KEYCLOAK_WAIT_SECONDS; i++)); do
-    if curl -k -s --fail https://localhost:1090/health/ready > /dev/null 2>&1; then
+    if curl --max-time 2 -k -s --fail https://localhost:1090/health/ready > /dev/null 2>&1; then
         echo "Keycloak is ready!"
         break
     fi
     if [ $i -eq $KEYCLOAK_WAIT_SECONDS ]; then
-        echo "Error: Keycloak failed to start within ${KEYCLOAK_WAIT_SECONDS} seconds"
-        echo "Check logs with: docker compose logs keycloak"
+        explain_unanswered_wait "Keycloak" "$(service_container keycloak)" 1090 \
+            "https://localhost:1090/health/ready" "$KEYCLOAK_WAIT_SECONDS" "$LOGS_HINT" ""
         exit 1
     fi
     echo "Waiting for Keycloak... (attempt $i/${KEYCLOAK_WAIT_SECONDS})"
@@ -286,13 +464,13 @@ done
 if [[ "$COMPOSE_PROFILES" == *"multi-idp"* ]]; then
     echo "Waiting for Dex to be ready..."
     for i in {1..30}; do
-        if curl -k -s --fail https://localhost:2556/dex/.well-known/openid-configuration > /dev/null 2>&1; then
+        if curl --max-time 2 -k -s --fail https://localhost:2556/dex/.well-known/openid-configuration > /dev/null 2>&1; then
             echo "Dex is ready!"
             break
         fi
         if [ $i -eq 30 ]; then
-            echo "Error: Dex failed to start within 30 seconds"
-            echo "Check logs with: docker compose logs dex"
+            explain_unanswered_wait "Dex" "$(service_container dex)" 2556 \
+                "https://localhost:2556/dex/.well-known/openid-configuration" 30 "$LOGS_HINT" ""
             exit 1
         fi
         echo "Waiting for Dex... (attempt $i/30)"
@@ -304,13 +482,13 @@ fi
 if [[ "$COMPOSE_PROFILES" == *"multi-idp"* ]]; then
     echo "Waiting for Zitadel to be ready..."
     for i in {1..60}; do
-        if curl -s --fail -H "Host: zitadel:8080" http://localhost:3080/debug/ready > /dev/null 2>&1; then
+        if curl --max-time 2 -s --fail -H "Host: zitadel:8080" http://localhost:3080/debug/ready > /dev/null 2>&1; then
             echo "Zitadel is ready!"
             break
         fi
         if [ $i -eq 60 ]; then
-            echo "Error: Zitadel failed to start within 60 seconds"
-            echo "Check logs with: docker compose logs zitadel"
+            explain_unanswered_wait "Zitadel" "$(service_container zitadel)" 3080 \
+                "http://localhost:3080/debug/ready" 60 "$LOGS_HINT" "" -H "Host: zitadel:8080"
             exit 1
         fi
         echo "Waiting for Zitadel... (attempt $i/60)"
@@ -381,7 +559,7 @@ fi
 echo "Waiting for Quarkus service to be ready..."
 START_TIME=$(date +%s)
 for i in {1..30}; do
-    if curl -k -s --fail https://localhost:10443/q/health/live > /dev/null 2>&1; then
+    if curl --max-time 2 -k -s --fail https://localhost:10443/q/health/live > /dev/null 2>&1; then
         END_TIME=$(date +%s)
         TOTAL_TIME=$((END_TIME - START_TIME))
         echo "Quarkus service is ready!"
@@ -389,8 +567,8 @@ for i in {1..30}; do
         break
     fi
     if [ $i -eq 30 ]; then
-        echo "Error: Quarkus service failed to start within 30 seconds"
-        echo "Check logs with: docker compose logs token-sheriff-integration-tests"
+        explain_unanswered_wait "The Quarkus service" "$(service_container "$APP_SERVICE")" 10443 \
+            "https://localhost:10443/q/health/live" 30 "$LOGS_HINT" "$STARTED_PATTERN"
         exit 1
     fi
     echo "Waiting for Quarkus... (attempt $i/30)"
@@ -402,13 +580,13 @@ done
 if [[ "$PROBE_ENABLED" == "true" ]]; then
     echo "Waiting for the retry probe to be ready..."
     for i in {1..30}; do
-        if curl -k -s --fail "https://localhost:${PROBE_PORT}/q/health/live" > /dev/null 2>&1; then
+        if curl --max-time 2 -k -s --fail "https://localhost:${PROBE_PORT}/q/health/live" > /dev/null 2>&1; then
             echo "Retry probe is ready! Its log is written to: ${RETRY_PROBE_LOG_DIR}/quarkus.log"
             break
         fi
         if [ $i -eq 30 ]; then
-            echo "Error: Retry probe failed to start within 30 seconds"
-            echo "Check logs with: docker compose logs ${PROBE_SERVICE}"
+            explain_unanswered_wait "The retry probe" "$(service_container "$PROBE_SERVICE")" "$PROBE_PORT" \
+                "https://localhost:${PROBE_PORT}/q/health/live" 30 "$LOGS_HINT" "$STARTED_PATTERN"
             exit 1
         fi
         echo "Waiting for the retry probe... (attempt $i/30)"

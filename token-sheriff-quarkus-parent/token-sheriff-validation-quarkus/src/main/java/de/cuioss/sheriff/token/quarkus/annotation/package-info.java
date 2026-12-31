@@ -24,7 +24,11 @@
  * <p>
  * Key annotations:
  * <ul>
- *   <li>{@link de.cuioss.sheriff.token.quarkus.annotation.BearerToken} - CDI qualifier for injecting validated AccessTokenContent</li>
+ *   <li>{@link de.cuioss.sheriff.token.quarkus.annotation.BearerToken} - CDI qualifier for injecting a
+ *       {@link de.cuioss.sheriff.token.quarkus.producer.BearerTokenResult}: the outcome of the validation,
+ *       with the validated {@code AccessTokenContent} when it succeeded</li>
+ *   <li>{@link de.cuioss.sheriff.token.quarkus.annotation.BearerAuth} - interceptor binding that refuses a
+ *       call whose token does not meet the declared scopes, roles and groups</li>
  * </ul>
  *
  * @author Oliver Wolff

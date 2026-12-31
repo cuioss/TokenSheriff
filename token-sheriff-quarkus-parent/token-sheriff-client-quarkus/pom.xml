@@ -33,6 +33,12 @@
             <artifactId>token-sheriff-validation-quarkus</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- The exception mappers of this extension and the challenge filter of the BFF extension are
+             JAX-RS providers; no other dependency brings the API -->
+        <dependency>
+            <groupId>jakarta.ws.rs</groupId>
+            <artifactId>jakarta.ws.rs-api</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

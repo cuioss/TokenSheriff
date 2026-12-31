@@ -135,13 +135,27 @@ class TestLogger {
 }
 
 /**
- * Take a screenshot at the start of a test (after preconditions, before test body)
+ * Take a screenshot at the start of a test (after preconditions, before test body).
+ *
+ * The picture is a diagnosis and no part of the test: a capture that fails is logged and the test
+ * goes on, as the fixtures do for the picture after a test.
  * @param {import('@playwright/test').Page} page - Playwright page object
  * @param {import('@playwright/test').TestInfo} testInfo - Playwright testInfo object
+ * @returns {Promise<void>} resolved once the picture is written or its failure is logged
  */
 export async function takeStartScreenshot(page, testInfo) {
-    mkdirSync(testInfo.outputDir, { recursive: true });
-    await page.screenshot({ path: join(testInfo.outputDir, "before.png"), fullPage: true });
+    try {
+        mkdirSync(testInfo.outputDir, { recursive: true });
+        await page.screenshot({
+            path: join(testInfo.outputDir, "before.png"),
+            fullPage: true,
+        });
+    } catch (error) {
+        testLogger.warn(
+            "Screenshot",
+            `Start screenshot failed, the test goes on: ${error?.message ?? error}`,
+        );
+    }
 }
 
 export const testLogger = new TestLogger();

@@ -24,6 +24,7 @@ import de.cuioss.sheriff.token.validation.jwe.JweDecryptionConfig;
 import de.cuioss.sheriff.token.validation.test.JweTestTokenFactory;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.AfterEach;
@@ -47,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@link BearerTokenResult} status.
  */
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
+@EnableGeneratorController
 @DisplayName("JWE size with a real validator")
 class BearerTokenProducerJweSizeTest {
 

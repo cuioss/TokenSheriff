@@ -46,6 +46,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("TokenSheriffDevUIRuntimeService in the container")
 class TokenSheriffDevUIRuntimeServiceTest {
 
+    private static final String SIZE_REFUSAL = "Token size 10000 exceeds maximum 8192";
+
     @Inject
     TokenSheriffDevUIRuntimeService service;
 
@@ -125,14 +127,34 @@ class TokenSheriffDevUIRuntimeServiceTest {
     }
 
     @Test
-    @DisplayName("Should refuse a token above the size limit")
+    @DisplayName("Should refuse a token above the size limit, and name the size as the reason")
     void shouldRefuseOversizedToken() {
-        Map<String, Object> result = service.validateToken("a".repeat(10000));
+        // Three parts, as a signed token has: without the limit of 8192 bytes of the profile, the token
+        // is refused for its content, with another reason
+        Map<String, Object> result = service.validateToken(threePartToken(10_000));
+
+        assertAll(
+                () -> assertEquals(false, result.get("valid")),
+                () -> assertEquals(SIZE_REFUSAL, result.get("error")),
+                () -> assertNull(result.get("claims")));
+    }
+
+    @Test
+    @DisplayName("Should refuse a token of the same form below the size limit for another reason")
+    void shouldRefuseTokenBelowSizeLimitForAnotherReason() {
+        Map<String, Object> result = service.validateToken(threePartToken(8_000));
 
         assertAll(
                 () -> assertEquals(false, result.get("valid")),
                 () -> assertNotNull(result.get("error")),
-                () -> assertNull(result.get("claims")));
+                () -> assertFalse(String.valueOf(result.get("error")).contains("exceeds maximum"),
+                        "below the limit the size is not the reason: " + result.get("error")));
+    }
+
+    /** A token of three parts, as a signed one has, whose length is {@code length} characters. */
+    private static String threePartToken(int length) {
+        String part = "a".repeat((length - 2) / 3);
+        return part + "." + part + "." + "a".repeat(length - 2 - 2 * part.length());
     }
 
     @ParameterizedTest

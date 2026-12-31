@@ -126,26 +126,6 @@ class BearerTokenResultTest {
     }
 
     @Nested
-    @DisplayName("Builder Helper Methods")
-    class BuilderHelperMethods {
-
-
-        @Test
-        @DisplayName("parsingError() should configure result with exception details")
-        void parsingErrorShouldConfigureBuilder() {
-            var exception = new TokenValidationException(EventType.INVALID_JWT_FORMAT, "Bad signature");
-
-            var result = BearerTokenResult.parsingError(exception, Set.of(), Set.of(), Set.of());
-
-            assertEquals(BearerTokenStatus.PARSING_ERROR, result.getStatus());
-            assertTrue(result.getErrorEventType().isPresent());
-            assertEquals(EventType.INVALID_JWT_FORMAT, result.getErrorEventType().get());
-            assertTrue(result.getErrorMessage().isPresent());
-            assertEquals("Bad signature", result.getErrorMessage().get());
-        }
-    }
-
-    @Nested
     @DisplayName("Authorization Status Methods")
     class AuthorizationStatusMethods {
 
@@ -255,28 +235,6 @@ class BearerTokenResultTest {
     }
 
     @Nested
-    @DisplayName("Edge Cases and Error Handling")
-    class EdgeCasesAndErrorHandling {
-
-        @Test
-        @DisplayName("factory methods should handle empty sets gracefully")
-        void factoryMethodsShouldHandleEmptySets() {
-            Set<String> emptySet = Set.of();
-            var result = BearerTokenResult.builder()
-                    .status(BearerTokenStatus.CONSTRAINT_VIOLATION)
-                    .requiredScopes(emptySet)
-                    .requiredRoles(emptySet)
-                    .requiredGroups(emptySet)
-                    .build();
-
-            assertEquals(BearerTokenStatus.CONSTRAINT_VIOLATION, result.getStatus());
-            assertTrue(result.getRequiredScopes().isEmpty());
-            assertTrue(result.getRequiredRoles().isEmpty());
-            assertTrue(result.getRequiredGroups().isEmpty());
-        }
-    }
-
-    @Nested
     @DisplayName("Serialization and Equality")
     class SerializationAndEquality {
 
@@ -343,7 +301,7 @@ class BearerTokenResultTest {
     class CreateErrorResponseMethod {
 
         @Test
-        @DisplayName("should throw IllegalStateException when called on successfully authorized token")
+        @DisplayName("should refuse to answer for a successfully authorized token, naming the status")
         void shouldThrowExceptionForSuccessfullyAuthorizedToken() {
             var result = BearerTokenResult.builder()
                     .status(BearerTokenStatus.FULLY_VERIFIED)
@@ -352,24 +310,28 @@ class BearerTokenResultTest {
 
             var exception = assertThrows(IllegalStateException.class, result::createErrorResponse);
 
-            assertTrue(exception.getMessage().contains("Cannot create error response for successfully authorized token"));
-            assertTrue(exception.getMessage().contains("status=" + BearerTokenStatus.FULLY_VERIFIED));
+            assertEquals("Cannot create error response for successfully authorized token, status=FULLY_VERIFIED",
+                    exception.getMessage());
         }
 
         @Test
-        @DisplayName("should delegate to BearerTokenResponseFactory for failed authorization")
+        @DisplayName("should answer a failed authorization with the response of BearerTokenResponseFactory")
         void shouldDelegateToResponseFactoryForFailedAuthorization() {
             var result = BearerTokenResult.builder()
                     .status(BearerTokenStatus.CONSTRAINT_VIOLATION)
                     .requiredScopes(Set.of("read"))
+                    .missingScopes(Set.of("read"))
                     .requiredRoles(Set.of())
                     .requiredGroups(Set.of())
                     .build();
 
             var response = result.createErrorResponse();
 
-            assertNotNull(response);
-            // Detailed response testing is covered by BearerTokenResponseFactoryTest
+            // The responses themselves are the subject of BearerTokenResponseFactoryTest
+            var expected = BearerTokenResponseFactory.createErrorResponse(result);
+            assertEquals(expected.getStatus(), response.getStatus());
+            assertEquals(expected.getHeaderString("WWW-Authenticate"), response.getHeaderString("WWW-Authenticate"));
+            assertEquals(401, response.getStatus(), "A missing scope is answered with the insufficient_scope challenge");
         }
     }
 

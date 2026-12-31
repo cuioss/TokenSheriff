@@ -10,8 +10,12 @@ set -e
 # A run without "clean" keeps the executable of the run before. It is reused only while
 #   - this script built it (another build, as the one of the "jfr" profile, writes an executable of
 #     the same name with other settings), and
-#   - no main source, resource, source directory or pom.xml of a module of the reactor is newer; a
-#     directory is newer when a file or directory was added to it or removed from it.
+#   - no main source, resource, source directory or pom.xml of a module of the reactor is newer than
+#     the start of that build; a directory is newer when a file or directory was added to it or
+#     removed from it.
+# The inputs are compared with a stamp written before the build and not with the executable, which is
+# written at its end: a source changed while the build ran is older than the executable, and may or may
+# not be in it.
 # Otherwise the tests would run against code that is no longer the checked-out one. When the inputs
 # cannot be listed, the executable counts as stale.
 #
@@ -26,6 +30,8 @@ ROOT_DIR=$(cd "${PROJECT_DIR}/../.." && pwd)
 
 # Written after each build of this script; the executable must not be newer than it.
 BUILD_MARKER="${PROJECT_DIR}/target/native-built-by-build-native-if-needed"
+# Written before each build of this script; no input may be newer than it.
+BUILD_STAMP="${PROJECT_DIR}/target/native-build-started-by-build-native-if-needed"
 
 find_runner() {
     find "${PROJECT_DIR}/target" -name "*-runner" -type f 2>/dev/null | head -n 1
@@ -39,7 +45,7 @@ reactor_modules() {
     done
 }
 
-# Prints the first input of the native build that is newer than the executable, if any: the
+# Prints the first input of the native build that is newer than the file `$1`, if any: the
 # pom.xml files, the main sources and resources and the directories src and src/main of every
 # module of the reactor, which is more than the "-am" build below packages: a module it does
 # not need costs a build too many, never a stale executable. Tests, build output, the benchmarks
@@ -80,10 +86,11 @@ RUNNER_FILE=$(find_runner)
 REASON=""
 if [[ -z "$RUNNER_FILE" ]]; then
     REASON="Native executable not found"
-elif [[ ! -f "$BUILD_MARKER" || "$RUNNER_FILE" -nt "$BUILD_MARKER" ]]; then
+elif [[ ! -f "$BUILD_MARKER" || "$RUNNER_FILE" -nt "$BUILD_MARKER" \
+    || ! -f "$BUILD_STAMP" || "$BUILD_STAMP" -nt "$RUNNER_FILE" ]]; then
     REASON="Native executable $(basename "$RUNNER_FILE") was not built by this script, so its build settings are unknown"
 else
-    NEWER_INPUT=$(find_newer_input "$RUNNER_FILE")
+    NEWER_INPUT=$(find_newer_input "$BUILD_STAMP")
     if [[ -n "$NEWER_INPUT" ]]; then
         REASON="Native executable $(basename "$RUNNER_FILE") is stale: $(describe_newer_input "$NEWER_INPUT")"
     fi
@@ -108,6 +115,11 @@ if [[ -n "$REASON" ]]; then
     # the check below and the image build would then read whichever comes first.
     find "${PROJECT_DIR}/target" -name "*-runner" -type f -delete 2>/dev/null || true
 
+    # The stamp of this build, written before Maven reads the first input
+    mkdir -p "${PROJECT_DIR}/target"
+    rm -f "$BUILD_MARKER"
+    touch "$BUILD_STAMP"
+
     # WHY -am: this script runs in a separate Maven process, which cannot see the artifacts
     # the calling build produced in its reactor. Built with "-pl <this module>" alone, the
     # upstream modules (token-sheriff-validation-quarkus, token-sheriff-client-quarkus, their
@@ -131,19 +143,20 @@ if [[ -n "$REASON" ]]; then
         -Dskip.installnodenpm \
         -Dmaven.javadoc.skip=true
 
-    # Verify that the build produced an executable that is newer than every input
+    # Verify that the build produced an executable
     RUNNER_FILE=$(find_runner)
     if [[ -z "$RUNNER_FILE" ]]; then
         echo "Error: Failed to build native executable"
         exit 1
     fi
-    NEWER_INPUT=$(find_newer_input "$RUNNER_FILE")
-    if [[ -n "$NEWER_INPUT" ]]; then
-        echo "Error: the build left the native executable stale: $(describe_newer_input "$NEWER_INPUT")"
-        exit 1
-    fi
     touch "$BUILD_MARKER"
     echo "Native executable built: $(basename "$RUNNER_FILE")"
+    # An input changed while the build ran. Whether the executable holds the change is not known, so
+    # the next run builds again; this run tests what was built.
+    NEWER_INPUT=$(find_newer_input "$BUILD_STAMP")
+    if [[ -n "$NEWER_INPUT" ]]; then
+        echo "Warning: an input changed during the build ($(describe_newer_input "$NEWER_INPUT")): the next run builds the executable again"
+    fi
 else
     echo "Native executable is up to date and reused: $(basename "$RUNNER_FILE")"
 fi
