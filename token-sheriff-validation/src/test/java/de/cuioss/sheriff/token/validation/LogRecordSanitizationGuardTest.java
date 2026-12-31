@@ -268,8 +268,8 @@ class LogRecordSanitizationGuardTest {
 
     private static final List<Forwarder> FORWARDERS = List.of(
             new Forwarder("JweDecryptor.java", Pattern.compile("\\breporter\\s*\\.\\s*report\\s*\\("), 2, -1),
-            new Forwarder("NonValidatingJwtParser.java", Pattern.compile("\\bthrow\\s+rejectAccounted\\s*\\("), 5, -1),
-            new Forwarder("NonValidatingJwtParser.java", Pattern.compile("\\bthrow\\s+rejectInvalidFormat\\s*\\("), 0, 1),
+            new Forwarder("NonValidatingJwtParser.java", Pattern.compile("(?<!TokenValidationException )\\brejectAccounted\\s*\\("), 5, -1),
+            new Forwarder("NonValidatingJwtParser.java", Pattern.compile("(?<!TokenValidationException )\\brejectInvalidFormat\\s*\\("), 0, 1),
             new Forwarder("DpopSchemeRule.java", Pattern.compile("(?<!void )\\brefuse\\s*\\("), 0, 1));
 
     private static final Pattern LOGGER_CALL =
@@ -357,6 +357,35 @@ class LogRecordSanitizationGuardTest {
             String source = Files.readString(sourceOf(forwarder.fileName()));
             assertFalse(LogRecordSanitizationGuardSupport.calls(forwarder.fileName(), source, forwarder.call())
                     .isEmpty(), "no call matches " + forwarder);
+        }
+    }
+
+    @Test
+    @DisplayName("a forwarder is found with and without a keyword before its call, and its declaration is no call")
+    void shouldFindAForwarderCallWithoutThrow() {
+        String source = """
+                class Sample {
+                    void m(String[] parts) {
+                        rejectInvalidFormat(parts[0], true, true);
+                        throw rejectInvalidFormat(parts[1], true, true);
+                        rejectAccounted(TYPE, MESSAGE, true, true, RECORD, parts[0]);
+                        throw rejectAccounted(TYPE, MESSAGE, true, true, RECORD, parts[1]);
+                    }
+                    private TokenValidationException rejectInvalidFormat(Object detail, boolean log, boolean track) {
+                    }
+                    private TokenValidationException rejectAccounted(EventType type, String message, boolean log,
+                            boolean track, LogRecord logRecord, Object... logArgs) {
+                    }
+                }
+                """;
+        for (Forwarder forwarder : FORWARDERS.subList(1, 3)) {
+            List<ScannedCall> found =
+                    LogRecordSanitizationGuardSupport.calls("Sample.java", source, forwarder.call());
+
+            assertEquals(List.of(List.of("parts[0]"), List.of("parts[1]")),
+                    found.stream().map(call -> argumentFindings(call, forwarder.firstLogArgument(),
+                            forwarder.logArguments())).toList(),
+                    "both calls and not the declaration, for " + forwarder);
         }
     }
 
