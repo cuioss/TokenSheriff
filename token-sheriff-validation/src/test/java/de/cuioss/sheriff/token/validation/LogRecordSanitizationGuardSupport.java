@@ -124,8 +124,8 @@ final class LogRecordSanitizationGuardSupport {
      * Whether the expression is safe by its shape: a literal, a number, a constant (which covers an
      * enum constant) or its name, a length or size, a class name, one whole call of a sanitiser
      * ({@code sanitize...(...)} or one of the other {@code ErrorTextSanitizer} methods), a local
-     * variable that is declared before the call from such a call, in a block that still encloses the
-     * call, is written nowhere else in the method and is not used with a member before the call, a call of a method of the same file without
+     * variable of the declared type {@code String} that is declared before the call from such a call,
+     * in a block that still encloses the call, and is written nowhere else in the method, a call of a method of the same file without
      * parameters, the only one of its name in the file, whose body only returns such a call, a conditional of two safe branches, or a
      * formatted literal of safe arguments.
      * <p>
@@ -174,9 +174,6 @@ final class LogRecordSanitizationGuardSupport {
         return start.lookingAt() && matchingParen(expression, start.end() - 1) == expression.length() - 1;
     }
 
-    private static final Set<String> NO_TYPE_NAMES =
-            Set.of("else", "return", "yield", "do", "throw", "case", "new", "assert");
-
     private static String unqualified(String name) {
         return "(?<![\\w$.])" + Pattern.quote(name) + "\\s*";
     }
@@ -187,37 +184,27 @@ final class LogRecordSanitizationGuardSupport {
     }
 
     /**
-     * Whether the name is a local that is declared before the call, from one whole sanitiser call,
-     * in a block that still encloses the call, and is written nowhere else in the method, after the
-     * call included: in a loop a later write reaches the call. A declaration always runs before
-     * what follows it in its block, which an assignment under a condition does not. A declaration
-     * in the head of a {@code for} belongs to the loop alone and does not count, and neither does a
-     * name that is used with a member before the call, as {@code ids.add(raw)} is.
+     * Whether the name is a local of the declared type {@code String} that is declared before the
+     * call, from one whole sanitiser call, in a block that still encloses the call, and is written
+     * nowhere else in the method, after the call included: in a loop a later write reaches the call.
+     * A declaration always runs before what follows it in its block, which an assignment under a
+     * condition does not. A declaration in the head of a {@code for} belongs to the loop alone and
+     * does not count. Only {@code String} counts as the type, written out: the content of a list or a
+     * builder can change after the declaration, through the name or through an alias, and that of
+     * a string cannot.
      */
     private static boolean isDeclaredOnceFromASanitizeCall(String name, Scope scope) {
         String before = scope.before();
-        if (writes(name, scope.whole()) != 1
-                || Pattern.compile(unqualified(name) + "\\.").matcher(before).find()) {
+        if (writes(name, scope.whole()) != 1) {
             return false;
         }
-        Matcher declaration = Pattern.compile("([\\w$]*)([>\\]]*)\\s+" + unqualified(name) + "=(?!=)").matcher(before);
-        if (!declaration.find() || isNoType(declaration, before) || isWithinParentheses(before, declaration.start())) {
+        Matcher declaration = Pattern.compile("(?<![\\w$.])String\\s+" + unqualified(name) + "=(?!=)").matcher(before);
+        if (!declaration.find() || isWithinParentheses(before, declaration.start())) {
             return false;
         }
         int end = before.indexOf(';', declaration.end());
         return end >= 0 && isWholeSanitizeCall(normalise(before.substring(declaration.end(), end)))
                 && blockIsOpenAtTheEnd(before, declaration.start());
-    }
-
-    /** Whether what stands before the name is a keyword or the arrow of a switch, and no type. */
-    private static boolean isNoType(Matcher declaration, String source) {
-        String word = declaration.group(1);
-        String closing = declaration.group(2);
-        if (closing.isEmpty()) {
-            return word.isEmpty() || NO_TYPE_NAMES.contains(word);
-        }
-        return word.isEmpty() && closing.startsWith(">") && declaration.start(2) > 0
-                && source.charAt(declaration.start(2) - 1) == '-';
     }
 
     /**

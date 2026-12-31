@@ -475,6 +475,18 @@ class LogRecordSanitizationGuardTest {
                     String KID = raw;
                     LOGGER.warn(WARN.W, kid, ids, header, KID);
                 }
+                void mutable(List<String> keys, String raw) {
+                    List<String> ids = sanitizeAll(keys);
+                    for (String key : keys) {
+                        LOGGER.warn(WARN.Z, ids);
+                        ids.add(raw);
+                    }
+                    List<String> aliased = sanitizeAll(keys);
+                    List<String> alias = aliased;
+                    alias.add(raw);
+                    var inferred = ErrorTextSanitizer.sanitize(raw);
+                    LOGGER.warn(WARN.AA, aliased, inferred);
+                }
                 void annotated(@Named("a") String s) {
                     LOGGER.warn(WARN.X, s);
                     keys.forEach(key -> {
@@ -494,7 +506,7 @@ class LogRecordSanitizationGuardTest {
     void shouldClassifySyntheticCalls() {
         List<ScannedCall> synthetic = syntheticCalls();
 
-        assertEquals(24, synthetic.size(), "the commented call must not be scanned: " + synthetic);
+        assertEquals(26, synthetic.size(), "the commented call must not be scanned: " + synthetic);
         assertEquals(List.of("kid"), loggerCallFindings(synthetic.getFirst()));
         assertEquals("Sample.java#m:kid", synthetic.getFirst().key("kid"));
         assertEquals(List.of(), loggerCallFindings(synthetic.get(1)));
@@ -544,10 +556,14 @@ class LogRecordSanitizationGuardTest {
         assertEquals(List.of("kid", "ids", "header", "KID"), loggerCallFindings(synthetic.get(21)),
                 "an assignment after else, a result that is added to, a local of a for head and a"
                         + " local in capitals");
-        assertEquals(List.of("s"), loggerCallFindings(synthetic.get(22)), "a parameter is a finding");
-        assertEquals("Sample.java#annotated:s", synthetic.get(22).key("s"),
+        assertEquals(List.of("ids"), loggerCallFindings(synthetic.get(22)),
+                "a list from a sanitiser that is added to after the call, in a loop");
+        assertEquals(List.of("aliased", "inferred"), loggerCallFindings(synthetic.get(23)),
+                "a list that an alias adds to, and a local whose type is not written out as String");
+        assertEquals(List.of("s"), loggerCallFindings(synthetic.get(24)), "a parameter is a finding");
+        assertEquals("Sample.java#annotated:s", synthetic.get(24).key("s"),
                 "a parameter annotation with an argument does not hide the head of its method");
-        assertEquals(List.of(), loggerCallFindings(synthetic.get(23)),
+        assertEquals(List.of(), loggerCallFindings(synthetic.get(25)),
                 "a local declared in the body of a lambda is safe as in any other block");
     }
 
