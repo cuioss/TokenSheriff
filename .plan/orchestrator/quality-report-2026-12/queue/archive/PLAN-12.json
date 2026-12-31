@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-12",
+  "slug": "test-stack-and-guides",
+  "workstream": "WS-05",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "test-stack-and-guides",
+  "pr": "1113",
+  "landing": "landings/PLAN-12.md",
+  "seq": 12
+}

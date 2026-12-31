@@ -38,15 +38,15 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 ## Queue annotations
 
-- 13 plans, all on the `runbook` lane. PLAN-01, 02, 05, 07 and 11 have shipped, the other eight are staged. A plan is one pull
-  request for one topic of one artifact, and numbers its deliverables through all parts.
+- 13 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 07, 11 and 12 have shipped, the other six are staged. A plan is one
+  pull request for one topic of one artifact, and numbers its deliverables through all parts.
 - PLAN-03, 04, 06, 08, 09 and 10 were read again on 2026-12-30 at `150d7497` where a cited file had changed; PLAN-12 and PLAN-13
   were written at `239e656c`. The section "Re-Grounding Notes" of a spec counts before its deliverables.
-- Order, on the operator's word of 2026-12-30: PLAN-12 and PLAN-04 next. PLAN-06 follows PLAN-04 (39 shared files), PLAN-08 follows
-  both. PLAN-09 and PLAN-13 share about 40 files and never run together; PLAN-13 and PLAN-10 share 16. PLAN-03 names whole source
-  trees and is emitted beside another plan only on the operator's word.
-- Size. Files per plan, estimated: PLAN-03 89, PLAN-04 76, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-12 40, PLAN-13 45.
-  Earlier plans needed more than their estimate. Every spec tells its run to stop at a deliverable boundary before 100 files.
+- Order, on the operator's word of 2026-12-30: PLAN-12 and PLAN-04 next; both have shipped. PLAN-06 is free to start, PLAN-08
+  follows it. PLAN-09 and PLAN-13 share about 40 files and never run together; PLAN-13 and PLAN-10 share 16. PLAN-03 names whole
+  source trees and is emitted beside another plan only on the operator's word.
+- Size. Files per plan, estimated: PLAN-03 89, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-13 45. PLAN-04 (estimated 76)
+  needed 143 in two pull requests. Every spec tells its run to stop at a deliverable boundary before 100 files.
 > ↪ Archived to history.md § "Queue annotations replaced on 2026-12-30" — the order and sizes before PLAN-05 and PLAN-07 landed
 - PLAN-10 is the only plan whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
   It is emitted on the operator's word only (Watches). Its part L (deliverables 36 to 38) finishes SC-4, SA-3 and CF-2
@@ -174,6 +174,13 @@ Rules of the epic, set by the operator on 2026-12-25:
   (client: the residue of PLAN-05 and SD-7), and emit PLAN-12 and PLAN-04 next. The epic has 13 plans on that word.
 - 2026-12-30 — Residue folded as notes: `dependabot.yml` into PLAN-03, the cache eviction and the order of the JWE keys into
   PLAN-06, three Javadoc sentences and CLIENT-12 into PLAN-09.
+- 2026-12-30 — `handle-open`, answer of the operator on the Dependabot pull requests: merge them now. #1103, #1104, #1108 and #1109 are
+  merged (`2ac4e7a3`). PLAN-12, already running, changes the same `package.json` and lock file and takes them over with `main`.
+- 2026-12-31 — PLAN-12 landed as #1113 (`faa2117f`), PLAN-04 as #1114 (`656295c9`) and #1115 (`8696934d`). `landings/` has both
+  records. `findings-disposition.md`: 169 open, 9 partly, 229 fixed.
+- 2026-12-31 — `handle-open`, decided by the orchestrator above the threshold of 90: the watches on Sonar (95; 103 issues read
+  on `main`), on host port 1090 (95; dead for both runs that landed today) and on `jjwt` (97; Dependabot alert 146 names no
+  fixed version) stay as they are. None of them needs a plan now.
 
 ## Open Defects
 
@@ -184,8 +191,13 @@ Rules of the epic, set by the operator on 2026-12-25:
   the file. [decided 2026-12-29: accepted as it is; closes when PLAN-03 lands]
 > ↪ Archived to history.md § "Defects closed by PLAN-11 on 2026-12-29" — L3-1 to L3-3 are fixed by #1098
 
-- Closed: two landing messages carry no token figure; the lane does not observe it
-  (`history.md:181-182`).
+> ↪ Archived to history.md § "Landing messages without a token figure, PLAN-04 and PLAN-12 among them" — the lane does not observe the figure; nothing else is missing
+- L3-1 of PLAN-12 (major, `landings/PLAN-12.md`): `jakarta.ws.rs-api` came with the removed `quarkus-hibernate-validator`.
+  `token-sheriff-validation-quarkus` registers two JAX-RS classes unconditionally and has RESTEasy only as optional. Whether an
+  application without a REST stack fails is not shown; it needs a build. No plan owns it; a fix plan on the operator's word.
+  [keep: open_item — not fixed, no plan owns it]
+- `BffLoginSpecIT.shouldStartLoginAtIdentityProvider` failed once on #1114 and once in the merge queue of #1115 (Keycloak
+  answered the credential submit with 200 instead of 302). The cause is not read. No plan owns it.
 
 ## Watches
 
@@ -196,18 +208,26 @@ Rules of the epic, set by the operator on 2026-12-25:
   emitted — re-check at every `next`.
   [decided 2026-12-29: keep waiting, PLAN-10 is held; see Decisions]
   [keep: open_item — SC-2 is still open, and the watch gates the emission of PLAN-10]
-- Sonar: 38 code smells are open on `main` (read 2026-12-30; 49 on 2026-12-27, 103 on 2026-12-29). Every spec tells its run to
-  fix the ones in the files it changes. After the last plan of a module has landed, read what is left and stage a small plan for
-  it, or record why it stays — re-check at every landing.
-- Host port 1090 of the build machine answers nothing (read again 2026-12-30). No integration or browser test can start there until
-  Rancher Desktop or WSL is restarted. Tell the operator at every emit until it answers.
+- Sonar: 103 issues are open on `main` (read 2026-12-31; 38 on 2026-12-30). Many are `java:S7467`; in the Java 21 module
+  `token-sheriff-validation` it cannot be met with `_`. Every spec tells its run to fix the ones in the files it changes. After the
+  last plan of a module has landed, read what is left and stage a small plan for it, or record why it stays — re-check at every
+  landing. [decided 2026-12-31: keep watching; see Decisions]
+- Host port 1090 of the build machine: the session of PLAN-07 found it dead on 2026-12-30 beside a healthy Keycloak container. The
+  orchestrator's own read the same evening proves nothing, because no stack was running. Check it with the stack up (`AGENTS.md`,
+  One Integration Stack per Machine); if it is dead, Rancher Desktop or WSL needs a restart. Closes with the first local
+  integration run that starts. Still dead for the runs of PLAN-12 and PLAN-04 (2026-12-31, ports 1090 and 1443); neither had a
+  local integration run.
+  [keep: open_item — the port fault of the build machine is still there]
+  [decided 2026-12-31: keep watching; see Decisions]
+- `glob` below 15.0.14 in the deployment module of the validation extension (Dependabot alert 151, low): its update run is red on
+  `main`, because Dependabot's path would downgrade `babel-jest`. It needs a newer `babel-jest` or an override — re-check at every
+  `next`.
 - Not work of a plan, decided by the operator on 2026-12-29: issues #358 (done by #375, no Java file on `main` names the
   adapter or `HttpServletRequest`) and #182 (a limit of the IDE, names the old prefix `sheriff.oauth.*`) stay open on GitHub.
   Do not ask again.
 - Dependabot alert 146 (`jjwt-impl` up to 0.13.0, high): no fixed version existed on 2026-12-27. PLAN-03 raises it if
-  one exists when it starts — re-check at every `next`. Last read 2026-12-30: 0.13.0 is still the newest release.
-- Dependabot pull requests #1103, #1104, #1108 and #1109 (npm, test and lint tools) are open and green on 2026-12-30. PLAN-12 changes
-  the same `package.json` and lock file. Put to the operator.
+  one exists when it starts — re-check at every `next`. Last read 2026-12-31: the alert names no fixed version.
+  [decided 2026-12-31: keep watching; see Decisions]
 - The name `ParsedBearerChallenge` no longer fits, since the type also holds `DPoP` challenges (#1107). A rename is free before 1.0.
   Put to the operator; PLAN-13 or PLAN-09 could take it.
 > ↪ Archived to history.md § "Memory limits of the native build, settled on 2026-12-30" — `maven run --env` exists; runbook and specs name it

@@ -237,3 +237,9 @@ Rules of the epic, set by the operator on 2026-12-25:
   itself (`land-spec/references/builds.md` since #1099) is a file of the repository and has copies in other repositories.
   [decided 2026-12-29: fixed at the cause, in plan-marshall; see Decisions. When `maven run --env` exists, change the notes of the
   staged specs and the runbook]
+
+## Landing messages without a token figure, PLAN-04 and PLAN-12 among them
+
+- Closed: two landing messages carry no token figure; the lane does not observe it
+  (`history.md:181-182`). The same holds for the two messages of 2026-12-31 (`rb-12-test-stack-and-guides-001.md`,
+  `rb-04-validation-key-loading-and-configuration-001.md`): a recurrence, nothing else is missing.

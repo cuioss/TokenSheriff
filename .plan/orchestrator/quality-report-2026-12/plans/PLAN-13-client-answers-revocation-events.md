@@ -110,19 +110,19 @@ and resolved; the pull request names every id.
 ## Claim Labels
 
 - OBSERVED: no mapped type of the repository reads its members by name — a search for `hashMatch` at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/` found nothing
-  - verdict: corroborated | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: No hashMatch in any Java file of main
+  - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No hashMatch in any Java file of main
 - HYPOTHESIS: DSL-JSON binds a single member of a colliding name — confirm/refute with the test of deliverable 1 at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/TokenResponse.java` (verify-at-outline)
-  - verdict: unverifiable | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: Reported by the session that built PLAN-05; not run here
+  - verdict: unverifiable | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Reported by the session that built PLAN-05; not run here
 - OBSERVED: the code flow reads no refresh token of a refused answer and calls no revocation — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java` (lines 500 to 560)
-  - verdict: corroborated | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: No catch and no revocation in the exchange; issuedRefreshToken() is read in RefreshFlow.java:510 only
+  - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No catch and no revocation in the exchange; issuedRefreshToken() is read in RefreshFlow.java:510 only
 - OBSERVED: the coordinator validates without `at_hash` — read at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionRefreshCoordinator.java` § `writeRecord` (line 336)
-  - verdict: corroborated | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: validateRefreshedIdToken(newIdToken); IdTokenValidationBridge says the caller owes the check
+  - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: validateRefreshedIdToken(newIdToken); IdTokenValidationBridge says the caller owes the check
 - OBSERVED: a malformed endpoint URL is chained with the message of the JDK — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java` § `applyEgressControl` (line 348)
-  - verdict: corroborated | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: BackChannelHttp.java:348 chains the cause; the handler creation adds e.getMessage() at 336
+  - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BackChannelHttp.java:348 chains the cause; the handler creation adds e.getMessage() at 336
 - OBSERVED: the client engine counts nothing — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java` (line 266) and `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackHandler.java`
-  - verdict: corroborated | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: The only counter is the one of cui-http, created and thrown away; the shared counter is imported for EventType only
+  - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The only counter is the one of cui-http, created and thrown away; the shared counter is imported for EventType only
 - OBSERVED: the collector of the validation extension registers every event type — read at `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/metrics/JwtMetricsCollector.java` (lines 133 and 231)
-  - verdict: corroborated | checked_at: 239e656c | by: quality-report-2026-12/analyze | rescoped: n/a | evidence: Loops over EventType.values()
+  - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Loops over EventType.values()
 
 ## Expected Surface
 
