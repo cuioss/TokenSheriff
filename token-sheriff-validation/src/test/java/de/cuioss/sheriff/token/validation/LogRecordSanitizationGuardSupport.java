@@ -66,8 +66,8 @@ final class LogRecordSanitizationGuardSupport {
      * @param arguments the top-level argument expressions, comments and literals blanked; the single
      *                  entry {@link #UNPARSABLE} when the call has no closing parenthesis
      * @param code      the blanked source of the whole file, for the look-up of the methods it declares
-     * @param scope     the blanked source of the enclosing method or constructor, for the look-up of
-     *                  local assignments; empty when none was found
+     * @param scope     the blanked source of the enclosing method or constructor up to the call, for
+     *                  the look-up of local assignments; empty when none was found
      */
     record ScannedCall(String fileName, String method, int line, List<String> arguments, String code,
     String scope) {
@@ -111,8 +111,8 @@ final class LogRecordSanitizationGuardSupport {
      * Whether the expression is safe by its shape: a literal, a number, a constant (which covers an
      * enum constant) or its name, a length or size, a class name, one whole call of a sanitiser
      * ({@code sanitize...(...)} or one of the other {@code ErrorTextSanitizer} methods), a local
-     * variable that is only ever assigned such a call within the enclosing method and never with a
-     * compound assignment, a call of a method of the same file without
+     * variable that, before the call in the enclosing method, is only ever assigned such a call, never
+     * with a compound assignment, and at least once in a block that still encloses the call, a call of a method of the same file without
      * parameters whose body only returns such a call, a conditional of two safe branches, or a
      * formatted literal of safe arguments.
      * <p>
@@ -122,7 +122,7 @@ final class LogRecordSanitizationGuardSupport {
      *
      * @param argument the argument expression, blanked and normalised
      * @param code     the blanked source of the file
-     * @param scope    the blanked source of the enclosing method
+     * @param scope    the blanked source of the enclosing method up to the call
      */
     static boolean isSafeByShape(String argument, String code, String scope) {
         if (BLANKED_LITERAL.matcher(argument).matches() || NUMBER.matcher(argument).matches()
@@ -164,15 +164,29 @@ final class LogRecordSanitizationGuardSupport {
             return false;
         }
         Matcher assignment = Pattern.compile("\\b" + quoted + "\\s*=(?!=)").matcher(code);
-        boolean assigned = false;
+        boolean visible = false;
         while (assignment.find()) {
             int end = code.indexOf(';', assignment.end());
             if (end < 0 || !isWholeSanitizeCall(normalise(code.substring(assignment.end(), end)))) {
                 return false;
             }
-            assigned = true;
+            // An assignment in a block that has ended names another variable, or none the call sees
+            visible |= blockIsOpenAtTheEnd(code, assignment.start());
         }
-        return assigned;
+        return visible;
+    }
+
+    private static boolean blockIsOpenAtTheEnd(String code, int from) {
+        int depth = 0;
+        for (int i = from; i < code.length(); i++) {
+            char c = code.charAt(i);
+            if (c == '{') {
+                depth++;
+            } else if (c == '}' && --depth < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean returnsOnlyASanitizeCall(String method, String code) {
@@ -192,7 +206,7 @@ final class LogRecordSanitizationGuardSupport {
         return name;
     }
 
-    /** The source of the method or constructor around the offset, from its head to its closing brace. */
+    /** The source of the method or constructor around the offset, from its head up to the offset. */
     private static String enclosingScope(String code, int offset) {
         int start = -1;
         int bodyOpen = -1;
@@ -212,7 +226,7 @@ final class LogRecordSanitizationGuardSupport {
             if (c == '{') {
                 depth++;
             } else if (c == '}' && --depth == 0) {
-                return i > offset ? code.substring(start, i + 1) : "";
+                return i > offset ? code.substring(start, offset) : "";
             }
         }
         return "";

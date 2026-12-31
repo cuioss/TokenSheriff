@@ -401,11 +401,31 @@ class LogRecordSanitizationGuardTest {
                     void elsewhere(String sanitizedKid) {
                         LOGGER.warn(WARN.P, sanitizedKid);
                     }
+                    void shadowed(String raw) {
+                        {
+                            String field = ErrorTextSanitizer.sanitize(raw);
+                        }
+                        LOGGER.warn(WARN.Q, field);
+                        String late = raw;
+                        if (raw != null) {
+                            late = ErrorTextSanitizer.sanitize(raw);
+                            LOGGER.warn(WARN.R, late);
+                        }
+                        String after;
+                        LOGGER.warn(WARN.S, after);
+                        after = ErrorTextSanitizer.sanitize(raw);
+                    }
                 }
                 """;
         List<ScannedCall> synthetic = LogRecordSanitizationGuardSupport.calls("Sample.java", source, LOGGER_CALL);
 
-        assertEquals(15, synthetic.size(), "the commented call must not be scanned: " + synthetic);
+        assertEquals(18, synthetic.size(), "the commented call must not be scanned: " + synthetic);
+        assertEquals(List.of("field"), loggerCallFindings(synthetic.get(15)),
+                "a local of a block that has ended says nothing about the name the call sees");
+        assertEquals(List.of("late"), loggerCallFindings(synthetic.get(16)),
+                "a local that was assigned a raw value before is not safe");
+        assertEquals(List.of("after"), loggerCallFindings(synthetic.get(17)),
+                "an assignment after the call does not count");
         assertEquals(List.of("kid + keyIds.length", "kid + e.getClass().getName()"),
                 loggerCallFindings(synthetic.get(12)), "a raw value joined with a length or a class name");
         assertEquals(List.of("grown"), loggerCallFindings(synthetic.get(13)),
