@@ -62,7 +62,7 @@ class RequestHeaderCopyTest {
         values.add("Bearer added");
         headers.put("DPoP", List.of("proof"));
 
-        assertEquals(Map.of("Authorization", List.of("Bearer first")), Map.copyOf(request.httpHeaders()));
+        assertEquals(Map.of("authorization", List.of("Bearer first")), Map.copyOf(request.httpHeaders()));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -106,6 +106,18 @@ class RequestHeaderCopyTest {
         // The names in their natural order: "DPOP", "DPoP", "dpop"
         assertEquals(List.of("proof-upper", "proof-canonical-1", "proof-canonical-2", "proof-lower"),
                 request.httpHeaders().get("DPoP"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("requests")
+    @DisplayName("Requests that differ only in the case of a header name are equal and have one hash code")
+    void shouldBeEqualWhateverTheCaseOfAName(String name,
+            Function<Map<String, List<String>>, TokenValidationRequest> factory) {
+        TokenValidationRequest canonical = factory.apply(Map.of("X-Test", List.of("v")));
+        TokenValidationRequest lower = factory.apply(Map.of("x-test", List.of("v")));
+
+        assertEquals(canonical, lower);
+        assertEquals(canonical.hashCode(), lower.hashCode());
     }
 
     @ParameterizedTest(name = "{0}")

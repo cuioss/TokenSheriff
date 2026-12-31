@@ -33,6 +33,7 @@ public class DynamicTokenValidator implements AutoCloseable {
     private final Supplier<List<IssuerConfig>> issuerSource;
     private final ScheduledExecutorService scheduler;
     private volatile TokenValidator validator;
+    private boolean closed; // guarded by this
 
     public DynamicTokenValidator(Supplier<List<IssuerConfig>> issuerSource, ScheduledExecutorService scheduler) {
         this.issuerSource = issuerSource;
@@ -41,6 +42,9 @@ public class DynamicTokenValidator implements AutoCloseable {
     }
 
     public final synchronized void reloadIssuers() {
+        if (closed) {
+            throw new IllegalStateException("closed: a validator built now would never be closed");
+        }
         TokenValidator.TokenValidatorBuilder builder = TokenValidator.builder();
         // The source builds every IssuerConfig anew on each call, with a new loader
         // configuration: a configuration and its key loader belong to one validator
@@ -61,7 +65,8 @@ public class DynamicTokenValidator implements AutoCloseable {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        closed = true;
         validator.close();
     }
 }

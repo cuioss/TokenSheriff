@@ -36,7 +36,9 @@ class RequestHeaders {
      * Copies the headers of a request so that nothing the caller holds reaches the copy: the map and
      * every value list are copied and cannot be changed.
      * <p>
-     * The copy is read without regard to the case of a header name (RFC 9110, section 5.1). Names
+     * The copy is read without regard to the case of a header name (RFC 9110, section 5.1), and it
+     * keeps every name in lower case, so that two requests that differ only in the spelling of a name
+     * are equal and have one hash code. Names
      * that differ only in case are one header: their values are merged into one list, the names taken
      * in their natural order ({@code "DPOP"} before {@code "DPoP"} before {@code "dpop"}) and the
      * values of each name in their own order, so the result does not depend on the iteration order of
@@ -53,7 +55,8 @@ class RequestHeaders {
         // TreeMap in natural order: the order of the names is that of the names, not of the caller's map
         for (Map.Entry<String, List<String>> header : new TreeMap<>(httpHeaders).entrySet()) {
             List<String> values = Objects.requireNonNull(header.getValue(), "header values must not be null");
-            merged.computeIfAbsent(header.getKey(), name -> new ArrayList<>()).addAll(List.copyOf(values));
+            merged.computeIfAbsent(header.getKey().toLowerCase(Locale.ROOT), name -> new ArrayList<>())
+                    .addAll(List.copyOf(values));
         }
         merged.replaceAll((name, values) -> List.copyOf(values));
         return Collections.unmodifiableMap(merged);

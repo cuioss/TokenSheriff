@@ -48,14 +48,6 @@ class DocumentedSampleTest {
 
     private static final String MODULE = "token-sheriff-validation/";
     private static final String SAMPLES = MODULE + "src/test/java/de/cuioss/sheriff/token/validation/samples";
-    private static final List<String> DOCUMENTS = List.of(
-            MODULE + "README.adoc",
-            MODULE + "doc/usage-guide.adoc",
-            MODULE + "doc/developing.adoc",
-            MODULE + "doc/api-reference.adoc",
-            MODULE + "doc/configuration/multi-issuer-setup.adoc",
-            MODULE + "doc/configuration/roles-groups-mapping.adoc");
-
     private static final Pattern MARKED_LISTING =
             Pattern.compile("(?m)^// Compiled sample: ([a-z0-9-]+)\\n\\[source,java]\\n----\\n");
     private static final String FENCE_END = "\n----\n";
@@ -85,8 +77,16 @@ class DocumentedSampleTest {
         for (Path source : sources) {
             REGIONS.putAll(regionsOf(RequirementIdSources.readLines(source)));
         }
-        for (String document : DOCUMENTS) {
-            LISTINGS.addAll(listingsOf(document, Files.readString(root.resolve(document))));
+        Path module = root.resolve(MODULE);
+        List<Path> documents;
+        try (Stream<Path> files = Files.walk(module)) {
+            documents = files.filter(file -> file.toString().endsWith(".adoc"))
+                    .filter(file -> !module.relativize(file).startsWith("target"))
+                    .sorted()
+                    .toList();
+        }
+        for (Path document : documents) {
+            LISTINGS.addAll(listingsOf(module.relativize(document).toString(), Files.readString(document)));
         }
     }
 
@@ -103,17 +103,14 @@ class DocumentedSampleTest {
     }
 
     @Test
-    @DisplayName("Every region is quoted, and every document quotes one")
+    @DisplayName("Every region is quoted by a document")
     void shouldQuoteEveryRegion() {
         Set<String> quoted = new TreeSet<>();
-        Set<String> quoting = new TreeSet<>();
         for (Listing listing : LISTINGS) {
             quoted.add(listing.region());
-            quoting.add(listing.document());
         }
 
         assertEquals(REGIONS.keySet(), quoted, "a region no document quotes is dead sample code");
-        assertEquals(new TreeSet<>(DOCUMENTS), quoting, "a document without a marked listing was not read");
     }
 
     @Test

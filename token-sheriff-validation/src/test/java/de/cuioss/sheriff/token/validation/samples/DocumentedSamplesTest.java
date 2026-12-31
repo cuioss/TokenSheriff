@@ -25,13 +25,15 @@ import de.cuioss.sheriff.token.validation.test.InMemoryJWKSFactory;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.ClaimControlParameter;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -123,20 +125,80 @@ class DocumentedSamplesTest {
     @DisplayName("The reload sample builds a validator from new configurations and closes the previous one later")
     void shouldReloadAndCloseThePreviousValidator() {
         AtomicInteger builds = new AtomicInteger();
-        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+        List<Runnable> scheduled = new ArrayList<>();
+        ScheduledExecutorService scheduler = recordingScheduler(scheduled);
         TestTokenHolder token = tokenFor("https://example.com", "my-api");
         try (DynamicTokenValidator dynamic = new DynamicTokenValidator(() -> {
                  builds.incrementAndGet();
-                 return List.of(IssuerConfig.builder()
-                         .issuerIdentifier("https://example.com").expectedAudience("my-api").jwksContent(JWKS).build());
+                 return exampleIssuers();
              }, scheduler)) {
             Optional<String> before = dynamic.validate(token.getRawToken()).getSubject();
 
             dynamic.reloadIssuers();
 
             assertEquals(2, builds.get(), "each validator gets configurations of its own");
-            assertEquals(before, dynamic.validate(token.getRawToken()).getSubject());
-            assertEquals(1, scheduler.shutdownNow().size(), "the close of the previous validator is scheduled");
+            assertEquals(1, scheduled.size(), "the close of the previous validator is scheduled");
+            scheduled.getFirst().run();
+            assertEquals(before, dynamic.validate(token.getRawToken()).getSubject(),
+                    "closing the previous validator leaves the current one in use");
+        } finally {
+            scheduler.shutdownNow();
         }
+    }
+
+    @Test
+    @DisplayName("close() of the reload sample waits for a running reload, and no reload follows it")
+    void shouldCloseAfterARunningReload() throws InterruptedException {
+        AtomicInteger builds = new AtomicInteger();
+        CountDownLatch reloading = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ScheduledExecutorService scheduler = recordingScheduler(new ArrayList<>());
+        DynamicTokenValidator dynamic = new DynamicTokenValidator(() -> {
+            if (builds.incrementAndGet() == 2) {
+                reloading.countDown();
+                awaitUninterruptibly(release);
+            }
+            return exampleIssuers();
+        }, scheduler);
+        Thread reload = new Thread(dynamic::reloadIssuers);
+        Thread close = new Thread(dynamic::close);
+        try {
+            reload.start();
+            assertTrue(reloading.await(10, TimeUnit.SECONDS), "the reload reached the source");
+
+            close.start();
+            Awaitility.await().atMost(Duration.ofSeconds(10))
+                    .until(() -> close.getState() == Thread.State.BLOCKED || close.getState() == Thread.State.TERMINATED);
+
+            assertEquals(Thread.State.BLOCKED, close.getState(), "close() waits for the reload");
+            release.countDown();
+            reload.join(10_000);
+            close.join(10_000);
+            assertThrows(IllegalStateException.class, dynamic::reloadIssuers);
+            assertEquals(2, builds.get(), "a closed sample asks its source no more");
+        } finally {
+            release.countDown();
+            scheduler.shutdownNow();
+        }
+    }
+
+    private static List<IssuerConfig> exampleIssuers() {
+        return List.of(IssuerConfig.builder()
+                .issuerIdentifier("https://example.com").expectedAudience("my-api").jwksContent(JWKS).build());
+    }
+
+    private static void awaitUninterruptibly(CountDownLatch latch) {
+        Awaitility.await().atMost(Duration.ofSeconds(20)).until(() -> latch.getCount() == 0);
+    }
+
+    /** A scheduler that also keeps what it was given, so a test can run it without the grace time. */
+    private static ScheduledExecutorService recordingScheduler(List<Runnable> scheduled) {
+        return new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
+                scheduled.add(command);
+                return super.schedule(command, delay, unit);
+            }
+        };
     }
 }

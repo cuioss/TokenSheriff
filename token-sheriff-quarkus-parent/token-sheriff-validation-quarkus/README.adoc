@@ -132,8 +132,10 @@ sheriff:
 ----
 
 NOTE: An issuer is only considered when it carries `enabled: true`. An issuer without it is ignored. An enabled
-issuer needs `expected-audience`, or `audience-validation-disabled: true` in its place: without one of them
-the application does not start.
+issuer needs an expected audience, or `audience-validation-disabled: true` in its place, otherwise the
+application does not start. `expected-audience` names it for both kinds of token. `expected-access-token-audience`
+and `expected-id-token-audience` name it per kind: set both then, with no value in common unless
+`shared-token-audience-allowed` is `true`.
 
 === Multiple Issuers
 

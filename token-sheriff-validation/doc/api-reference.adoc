@@ -333,7 +333,7 @@ The table lists every setter of `HttpJwksLoaderConfig.builder()`. Exactly one of
 
 |`maxStaleness()`
 |none (installed keys are served without limit while refreshes fail)
-|Tightens: once the keys have gone longer than this without a successful refresh, the loader leaves `OK` and tokens of the issuer are refused until a refresh succeeds; WARN `TokenSheriff-170` is logged once. No key is dropped. The setter refuses `null`, zero and a negative duration; `build()` refuses it together with `refreshIntervalSeconds(0)`.
+|Tightens: a background refresh that fails when the keys have gone longer than this without a successful one makes the loader leave `OK`, and tokens of the issuer are refused until a refresh succeeds. The bound is checked only after a failed refresh, so it is no deadline to the second; WARN `TokenSheriff-170` is logged once. No key is dropped. The setter refuses `null`, zero and a negative duration; `build()` refuses it together with `refreshIntervalSeconds(0)`.
 
 |`unknownKidRefreshWindow()`
 |none (an unknown `kid` causes no fetch)

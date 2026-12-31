@@ -49,7 +49,7 @@ class RequestTextFormTest {
                 () -> assertFreeOfCredentials(text),
                 () -> assertFalse(text.contains("in-the-query"), "the request URI can carry a credential"),
                 () -> assertTrue(text.contains("tokenLength=" + TOKEN.length()), text),
-                () -> assertTrue(text.contains("Authorization") && text.contains("DPoP"), text),
+                () -> assertTrue(text.contains("authorization") && text.contains("dpop"), text),
                 () -> assertTrue(text.contains("requestMethod=GET"), text),
                 () -> assertTrue(text.startsWith("AccessTokenRequest["), text));
     }
@@ -62,7 +62,7 @@ class RequestTextFormTest {
         assertAll(
                 () -> assertFreeOfCredentials(text),
                 () -> assertTrue(text.contains("tokenLength=" + TOKEN.length()), text),
-                () -> assertTrue(text.contains("Authorization") && text.contains("DPoP"), text),
+                () -> assertTrue(text.contains("authorization") && text.contains("dpop"), text),
                 () -> assertTrue(text.startsWith("IdTokenRequest["), text));
     }
 
@@ -74,7 +74,7 @@ class RequestTextFormTest {
         assertAll(
                 () -> assertFreeOfCredentials(text),
                 () -> assertTrue(text.contains("tokenLength=" + TOKEN.length()), text),
-                () -> assertTrue(text.contains("Authorization") && text.contains("DPoP"), text),
+                () -> assertTrue(text.contains("authorization") && text.contains("dpop"), text),
                 () -> assertTrue(text.startsWith("RefreshTokenRequest["), text));
     }
 
@@ -91,8 +91,8 @@ class RequestTextFormTest {
 
         assertAll(
                 () -> assertFalse(text.contains("\r") || text.contains("\n"), text),
-                () -> assertTrue(text.contains("X-Header-14"), text),
-                () -> assertFalse(text.contains("X-Header-15"), text),
+                () -> assertTrue(text.contains("x-header-14"), text),
+                () -> assertFalse(text.contains("x-header-15"), text),
                 () -> assertTrue(text.contains(" and 5 more"), text));
     }
 

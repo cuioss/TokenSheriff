@@ -54,7 +54,8 @@ public sealed interface TokenValidationRequest
      * <p>
      * The map is a deep copy that cannot be changed, and neither can its value lists: a later change
      * of what the caller passed does not reach it. It is read without regard to the case of a header
-     * name (RFC 9110, section 5.1), so {@code get("Authorization")} finds {@code authorization}.
+     * name (RFC 9110, section 5.1), so {@code get("Authorization")} finds {@code authorization}; the
+     * keys themselves are in lower case.
      * Names that differ only in case are one header: their values are merged into one list, the names
      * taken in their natural order, so that no value is dropped and the order does not depend on the
      * caller's map.

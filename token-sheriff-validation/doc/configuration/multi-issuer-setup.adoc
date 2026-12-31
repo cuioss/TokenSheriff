@@ -123,6 +123,10 @@ previous one:
 * Let one reload finish before the next starts, as the `synchronized` method of the sample does: of two
   reloads that run at once, one would lose the validator the other built, and nothing would close it.
 
+* Let `close()` wait for a running reload, and let no reload follow it: the `close()` of the sample is
+  `synchronized` too, and a reload after it is refused. Without this a reload can switch to a validator
+  that nothing closes.
+
 // Compiled sample: dynamic-token-validator
 [source,java]
 ----
@@ -133,6 +137,7 @@ public class DynamicTokenValidator implements AutoCloseable {
     private final Supplier<List<IssuerConfig>> issuerSource;
     private final ScheduledExecutorService scheduler;
     private volatile TokenValidator validator;
+    private boolean closed; // guarded by this
 
     public DynamicTokenValidator(Supplier<List<IssuerConfig>> issuerSource, ScheduledExecutorService scheduler) {
         this.issuerSource = issuerSource;
@@ -141,6 +146,9 @@ public class DynamicTokenValidator implements AutoCloseable {
     }
 
     public final synchronized void reloadIssuers() {
+        if (closed) {
+            throw new IllegalStateException("closed: a validator built now would never be closed");
+        }
         TokenValidator.TokenValidatorBuilder builder = TokenValidator.builder();
         // The source builds every IssuerConfig anew on each call, with a new loader
         // configuration: a configuration and its key loader belong to one validator
@@ -161,7 +169,8 @@ public class DynamicTokenValidator implements AutoCloseable {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        closed = true;
         validator.close();
     }
 }
