@@ -155,6 +155,10 @@ public final class StallingKeyServer implements AutoCloseable {
                 out.write(document, 0, document.length / 2);
                 out.flush();
                 stalled.add(connection);
+                // close() may have gone through the list before this connection was in it
+                if (server.isClosed()) {
+                    connection.close();
+                }
                 return;
             }
             out.write(document);

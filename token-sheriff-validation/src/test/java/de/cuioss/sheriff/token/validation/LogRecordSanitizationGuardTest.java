@@ -415,11 +415,66 @@ class LogRecordSanitizationGuardTest {
                         LOGGER.warn(WARN.S, after);
                         after = ErrorTextSanitizer.sanitize(raw);
                     }
+                    void qualified(String name) {
+                        this.name = ErrorTextSanitizer.sanitize(name);
+                        LOGGER.warn(WARN.T, name);
+                    }
+                    void conditional(String maybe, String braced, boolean flag) {
+                        if (flag) maybe = ErrorTextSanitizer.sanitize(maybe);
+                        if (flag) {
+                            braced = ErrorTextSanitizer.sanitize(braced);
+                        }
+                        LOGGER.warn(WARN.U, maybe, braced, twice());
+                    }
+                    private String twice() {
+                        return ErrorTextSanitizer.sanitize(issuer);
+                    }
+                    static class Inner {
+                        private String twice() {
+                            return issuer;
+                        }
+                    }
+                    void loop(String first, List<String> rest) {
+                        String current = ErrorTextSanitizer.sanitize(first);
+                        for (String next : rest) {
+                            LOGGER.warn(WARN.V, current);
+                            current = next;
+                        }
+                    }
+                    void shapes(String kid, String raw, boolean flag) {
+                        if (flag) skip(); else kid = ErrorTextSanitizer.sanitize(kid);
+                        List<String> ids = sanitizeAll(keys);
+                        ids.add(raw);
+                        for (String header = ErrorTextSanitizer.sanitize(raw); more(); ) { work(); }
+                        String KID = raw;
+                        LOGGER.warn(WARN.W, kid, ids, header, KID);
+                    }
+                    void annotated(@Named("a") String s) {
+                        LOGGER.warn(WARN.X, s);
+                        keys.forEach(key -> {
+                            String inLambda = ErrorTextSanitizer.sanitize(key);
+                            LOGGER.warn(WARN.Y, inLambda);
+                        });
+                    }
                 }
                 """;
         List<ScannedCall> synthetic = LogRecordSanitizationGuardSupport.calls("Sample.java", source, LOGGER_CALL);
 
-        assertEquals(18, synthetic.size(), "the commented call must not be scanned: " + synthetic);
+        assertEquals(List.of(), loggerCallFindings(synthetic.get(23)),
+                "a local declared in the body of a lambda is safe as in any other block");
+        assertEquals(24, synthetic.size(), "the commented call must not be scanned: " + synthetic);
+        assertEquals(List.of("current"), loggerCallFindings(synthetic.get(20)),
+                "a write after the call reaches it in the next round of a loop");
+        assertEquals(List.of("kid", "ids", "header", "KID"), loggerCallFindings(synthetic.get(21)),
+                "an assignment after else, a result that is added to, a local of a for head and a"
+                        + " local in capitals");
+        assertEquals("Sample.java#annotated:s", synthetic.get(22).key("s"),
+                "a parameter annotation with an argument does not hide the head of its method");
+        assertEquals(List.of("name"), loggerCallFindings(synthetic.get(18)),
+                "an assignment to a field of the same name says nothing about the parameter");
+        assertEquals(List.of("maybe", "braced", "twice()"), loggerCallFindings(synthetic.get(19)),
+                "an assignment under a condition, with or without braces, and an accessor that is"
+                        + " declared twice in the file");
         assertEquals(List.of("field"), loggerCallFindings(synthetic.get(15)),
                 "a local of a block that has ended says nothing about the name the call sees");
         assertEquals(List.of("late"), loggerCallFindings(synthetic.get(16)),

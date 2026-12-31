@@ -49,7 +49,7 @@ final class LogRecordSanitizationGuardSupport {
     private static final Pattern ACCESSOR_CALL = Pattern.compile("([A-Za-z_$][\\w$]*)\\(\\)");
     private static final Pattern FORMATTED_LITERAL = Pattern.compile("\"\\s*\"\\.formatted\\(");
     private static final Pattern METHOD_HEAD =
-            Pattern.compile("\\b([A-Za-z_$][\\w$]*)\\s*\\([^(){};]*\\)\\s*(?:throws\\s[\\w.,\\s]+)?\\{");
+            Pattern.compile("\\b([A-Za-z_$][\\w$]*)\\s*\\((?:[^(){};]|\\([^()]*\\))*\\)\\s*(?:throws\\s[\\w.,\\s]+)?\\{");
     private static final Set<String> NO_METHOD_NAMES =
             Set.of("if", "for", "while", "switch", "catch", "try", "synchronized", "do", "else");
 
@@ -66,11 +66,10 @@ final class LogRecordSanitizationGuardSupport {
      * @param arguments the top-level argument expressions, comments and literals blanked; the single
      *                  entry {@link #UNPARSABLE} when the call has no closing parenthesis
      * @param code      the blanked source of the whole file, for the look-up of the methods it declares
-     * @param scope     the blanked source of the enclosing method or constructor up to the call, for
-     *                  the look-up of local assignments; empty when none was found
+     * @param scope     the enclosing method or constructor, for the look-up of local assignments
      */
     record ScannedCall(String fileName, String method, int line, List<String> arguments, String code,
-    String scope) {
+    Scope scope) {
 
         String location() {
             return fileName + ":" + line;
@@ -82,6 +81,20 @@ final class LogRecordSanitizationGuardSupport {
 
         boolean unparsable() {
             return arguments.equals(List.of(UNPARSABLE));
+        }
+    }
+
+    /**
+     * The method or constructor around a call.
+     *
+     * @param whole  its blanked source, from its head to its closing brace; empty when none was found
+     * @param callAt the offset of the call in it
+     */
+    record Scope(String whole, int callAt) {
+
+        /** The source up to the call. */
+        String before() {
+            return whole.substring(0, callAt);
         }
     }
 
@@ -111,9 +124,9 @@ final class LogRecordSanitizationGuardSupport {
      * Whether the expression is safe by its shape: a literal, a number, a constant (which covers an
      * enum constant) or its name, a length or size, a class name, one whole call of a sanitiser
      * ({@code sanitize...(...)} or one of the other {@code ErrorTextSanitizer} methods), a local
-     * variable that, before the call in the enclosing method, is only ever assigned such a call, never
-     * with a compound assignment, and at least once in a block that still encloses the call, a call of a method of the same file without
-     * parameters whose body only returns such a call, a conditional of two safe branches, or a
+     * variable that is declared before the call from such a call, in a block that still encloses the
+     * call, is written nowhere else in the method and is not used with a member before the call, a call of a method of the same file without
+     * parameters, the only one of its name in the file, whose body only returns such a call, a conditional of two safe branches, or a
      * formatted literal of safe arguments.
      * <p>
      * {@code sanitize(a) + b} is not safe: the call does not span the whole expression. Neither is
@@ -122,9 +135,13 @@ final class LogRecordSanitizationGuardSupport {
      *
      * @param argument the argument expression, blanked and normalised
      * @param code     the blanked source of the file
-     * @param scope    the blanked source of the enclosing method up to the call
+     * @param scope    the enclosing method of the call
      */
-    static boolean isSafeByShape(String argument, String code, String scope) {
+    static boolean isSafeByShape(String argument, String code, Scope scope) {
+        // A name in capitals that the method writes is a local, whatever it looks like
+        if (IDENTIFIER.matcher(argument).matches() && writes(argument, scope.whole()) > 0) {
+            return isDeclaredOnceFromASanitizeCall(argument, scope);
+        }
         if (BLANKED_LITERAL.matcher(argument).matches() || NUMBER.matcher(argument).matches()
                 || CONSTANT.matcher(argument).matches() || NUMERIC_VIEW.matcher(argument).matches()
                 || CLASS_NAME.matcher(argument).matches() || CONSTANT_NAME.matcher(argument).matches()
@@ -136,7 +153,7 @@ final class LogRecordSanitizationGuardSupport {
             return returnsOnlyASanitizeCall(accessor.group(1), code);
         }
         if (IDENTIFIER.matcher(argument).matches()) {
-            return isAssignedOnlyFromSanitizeCalls(argument, scope);
+            return isDeclaredOnceFromASanitizeCall(argument, scope);
         }
         List<String> conditional = splitTopLevel(argument, '?');
         if (conditional.size() == 2) {
@@ -157,23 +174,67 @@ final class LogRecordSanitizationGuardSupport {
         return start.lookingAt() && matchingParen(expression, start.end() - 1) == expression.length() - 1;
     }
 
-    private static boolean isAssignedOnlyFromSanitizeCalls(String name, String code) {
-        String quoted = Pattern.quote(name);
-        // A compound assignment adds to the value whatever stands right of it
-        if (Pattern.compile("\\b" + quoted + "\\s*[-+*/%&|^]=").matcher(code).find()) {
+    private static final Set<String> NO_TYPE_NAMES =
+            Set.of("else", "return", "yield", "do", "throw", "case", "new", "assert");
+
+    private static String unqualified(String name) {
+        return "(?<![\\w$.])" + Pattern.quote(name) + "\\s*";
+    }
+
+    /** The writes to the unqualified name: {@code this.name = ...} writes another variable. */
+    private static long writes(String name, String source) {
+        return Pattern.compile(unqualified(name) + "(?:[-+*/%&|^]|<<|>>>?)?=(?!=)").matcher(source).results().count();
+    }
+
+    /**
+     * Whether the name is a local that is declared before the call, from one whole sanitiser call,
+     * in a block that still encloses the call, and is written nowhere else in the method, after the
+     * call included: in a loop a later write reaches the call. A declaration always runs before
+     * what follows it in its block, which an assignment under a condition does not. A declaration
+     * in the head of a {@code for} belongs to the loop alone and does not count, and neither does a
+     * name that is used with a member before the call, as {@code ids.add(raw)} is.
+     */
+    private static boolean isDeclaredOnceFromASanitizeCall(String name, Scope scope) {
+        String before = scope.before();
+        if (writes(name, scope.whole()) != 1
+                || Pattern.compile(unqualified(name) + "\\.").matcher(before).find()) {
             return false;
         }
-        Matcher assignment = Pattern.compile("\\b" + quoted + "\\s*=(?!=)").matcher(code);
-        boolean visible = false;
-        while (assignment.find()) {
-            int end = code.indexOf(';', assignment.end());
-            if (end < 0 || !isWholeSanitizeCall(normalise(code.substring(assignment.end(), end)))) {
-                return false;
-            }
-            // An assignment in a block that has ended names another variable, or none the call sees
-            visible |= blockIsOpenAtTheEnd(code, assignment.start());
+        Matcher declaration = Pattern.compile("([\\w$]*)([>\\]]*)\\s+" + unqualified(name) + "=(?!=)").matcher(before);
+        if (!declaration.find() || isNoType(declaration, before) || isWithinParentheses(before, declaration.start())) {
+            return false;
         }
-        return visible;
+        int end = before.indexOf(';', declaration.end());
+        return end >= 0 && isWholeSanitizeCall(normalise(before.substring(declaration.end(), end)))
+                && blockIsOpenAtTheEnd(before, declaration.start());
+    }
+
+    /** Whether what stands before the name is a keyword or the arrow of a switch, and no type. */
+    private static boolean isNoType(Matcher declaration, String source) {
+        String word = declaration.group(1);
+        String closing = declaration.group(2);
+        if (closing.isEmpty()) {
+            return word.isEmpty() || NO_TYPE_NAMES.contains(word);
+        }
+        return word.isEmpty() && closing.startsWith(">") && declaration.start(2) > 0
+                && source.charAt(declaration.start(2) - 1) == '-';
+    }
+
+    /**
+     * Whether the position stands directly within parentheses, as the head of a {@code for} is, and
+     * not in a block of its own within them, as the body of a lambda is.
+     */
+    private static boolean isWithinParentheses(String source, int until) {
+        StringBuilder open = new StringBuilder();
+        for (int i = 0; i < until; i++) {
+            char c = source.charAt(i);
+            if (c == '(' || c == '{') {
+                open.append(c);
+            } else if ((c == ')' || c == '}') && !open.isEmpty()) {
+                open.setLength(open.length() - 1);
+            }
+        }
+        return !open.isEmpty() && open.charAt(open.length() - 1) == '(';
     }
 
     private static boolean blockIsOpenAtTheEnd(String code, int from) {
@@ -190,8 +251,13 @@ final class LogRecordSanitizationGuardSupport {
     }
 
     private static boolean returnsOnlyASanitizeCall(String method, String code) {
-        Matcher declaration = Pattern.compile("\\b" + Pattern.quote(method) + "\\(\\)\\s*\\{\\s*return\\b([^;]*);\\s*\\}")
-                .matcher(code);
+        String head = "(?<![\\w$.])" + Pattern.quote(method) + "\\(\\)\\s*(?:throws\\s[\\w.,\\s]+)?\\{";
+        // Two declarations of the name, in a nested class for instance: which one the call means is
+        // not decided here, so neither makes it safe
+        if (Pattern.compile(head).matcher(code).results().count() != 1) {
+            return false;
+        }
+        Matcher declaration = Pattern.compile(head + "\\s*return\\b([^;]*);\\s*\\}").matcher(code);
         return declaration.find() && isWholeSanitizeCall(normalise(declaration.group(1)));
     }
 
@@ -206,8 +272,10 @@ final class LogRecordSanitizationGuardSupport {
         return name;
     }
 
-    /** The source of the method or constructor around the offset, from its head up to the offset. */
-    private static String enclosingScope(String code, int offset) {
+    private static final Scope NO_SCOPE = new Scope("", 0);
+
+    /** The method or constructor around the offset. */
+    private static Scope enclosingScope(String code, int offset) {
         int start = -1;
         int bodyOpen = -1;
         Matcher head = METHOD_HEAD.matcher(code);
@@ -218,7 +286,7 @@ final class LogRecordSanitizationGuardSupport {
             }
         }
         if (start < 0) {
-            return "";
+            return NO_SCOPE;
         }
         int depth = 0;
         for (int i = bodyOpen; i < code.length(); i++) {
@@ -226,10 +294,10 @@ final class LogRecordSanitizationGuardSupport {
             if (c == '{') {
                 depth++;
             } else if (c == '}' && --depth == 0) {
-                return i > offset ? code.substring(start, offset) : "";
+                return i > offset ? new Scope(code.substring(start, i + 1), offset - start) : NO_SCOPE;
             }
         }
-        return "";
+        return NO_SCOPE;
     }
 
     static List<String> splitTopLevel(String expression, char separator) {
