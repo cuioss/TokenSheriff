@@ -16,15 +16,14 @@
 package de.cuioss.sheriff.token.validation.domain.context;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,6 +47,17 @@ class RequestHeaderCopyTest {
                         (Function<Map<String, List<String>>, TokenValidationRequest>) headers -> new IdTokenRequest(TOKEN, headers)),
                 Arguments.of("RefreshTokenRequest",
                         (Function<Map<String, List<String>>, TokenValidationRequest>) headers -> new RefreshTokenRequest(TOKEN, headers)));
+    }
+
+    @Test
+    @DisplayName("The cases of this class cover every permitted request record")
+    void shouldCoverEveryPermittedRequest() {
+        Set<String> permitted = Arrays.stream(TokenValidationRequest.class.getPermittedSubclasses())
+                .map(Class::getSimpleName)
+                .collect(Collectors.toSet());
+
+        assertEquals(permitted,
+                requests().map(arguments -> (String) arguments.get()[0]).collect(Collectors.toSet()));
     }
 
     @ParameterizedTest(name = "{0}")

@@ -218,11 +218,11 @@ Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/commons/transp
 
 |`maxTokenSize()`
 |8192 (8 KB)
-|The whole token string, before any processing
+|The whole token string, before any processing. Of an encrypted token (a JWE, with decryption configured) it limits the inner JWS; the encrypted token has a limit of its own, `maxEncryptedTokenSize` of `JweDecryptionConfig` (32 KB by default)
 
 |`maxPayloadSize()`
 |8192 (8 KB)
-|Each decoded part of a token
+|The decoded header and the decoded payload of a token; the signature is not checked against it
 
 |`maxStringLength()`
 |4096 (4 KB)
@@ -277,7 +277,7 @@ The table lists every setter of `HttpJwksLoaderConfig.builder()`. Exactly one of
 
 |`keyRotationGracePeriod()`
 |5 minutes
-|How long a retired key set stays usable after a rotation. Weakens when raised: a key the issuer has withdrawn verifies tokens for that long. The setter refuses a negative duration.
+|How long a retired key set stays usable after a rotation. It can end earlier: when more sets are retired than `maxRetiredKeySets()` allows, the oldest is dropped at once. Weakens when raised: a key the issuer has withdrawn verifies tokens for that long. The setter refuses a negative duration.
 
 |`maxRetiredKeySets()`
 |`3`
@@ -381,12 +381,12 @@ Source and Javadoc: link:../src/main/java/de/cuioss/sheriff/token/validation/exc
 |Setting |Purpose |Default |Applied When
 
 |`maxTokenSize`
-|Limits entire JWT token string
+|Limits entire JWT token string; of an encrypted token, the inner JWS
 |8KB
 |Before any processing
 
 |`maxPayloadSize`
-|Limits each decoded JWT part
+|Limits the decoded header and payload
 |8KB
 |After Base64 decoding
 

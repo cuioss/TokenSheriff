@@ -152,7 +152,8 @@ class DocumentedSamplesTest {
         AtomicInteger builds = new AtomicInteger();
         CountDownLatch reloading = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        ScheduledExecutorService scheduler = recordingScheduler(new ArrayList<>());
+        List<Runnable> retired = new ArrayList<>();
+        ScheduledExecutorService scheduler = recordingScheduler(retired);
         DynamicTokenValidator dynamic = new DynamicTokenValidator(() -> {
             if (builds.incrementAndGet() == 2) {
                 reloading.countDown();
@@ -178,6 +179,10 @@ class DocumentedSamplesTest {
             assertEquals(2, builds.get(), "a closed sample asks its source no more");
         } finally {
             release.countDown();
+            reload.join(10_000);
+            close.join(10_000);
+            // The close of the validator the reload replaced, without the grace time
+            retired.forEach(Runnable::run);
             scheduler.shutdownNow();
         }
     }

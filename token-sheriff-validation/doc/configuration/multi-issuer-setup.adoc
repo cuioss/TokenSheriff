@@ -118,7 +118,8 @@ previous one:
   not interrupted, but it is refused when it reaches for a key after the loader was closed. So close it when no
   call can still run on it: after a time longer than the longest validation, as the sample does, or, when the
   application counts its running calls, once that count is zero. The scheduler of the sample must therefore
-  outlive that time: a scheduler that is shut down earlier never closes the previous validator.
+  outlive that time: a scheduler that is shut down earlier never closes the previous validator, and one that
+  refuses the task makes `reloadIssuers()` fail after the switch, with the previous validator still open.
 
 * Let one reload finish before the next starts, as the `synchronized` method of the sample does: of two
   reloads that run at once, one would lose the validator the other built, and nothing would close it.

@@ -50,6 +50,7 @@ class DocumentedSampleTest {
     private static final String SAMPLES = MODULE + "src/test/java/de/cuioss/sheriff/token/validation/samples";
     private static final Pattern MARKED_LISTING =
             Pattern.compile("(?m)^// Compiled sample: ([a-z0-9-]+)\\n\\[source,java]\\n----\\n");
+    private static final Pattern MARKER = Pattern.compile("(?m)^// Compiled sample: ");
     private static final String FENCE_END = "\n----\n";
     private static final String TAG = "// tag::";
     private static final String TAG_END = "[]";
@@ -132,8 +133,12 @@ class DocumentedSampleTest {
     }
 
     @Test
-    @DisplayName("A region that does not end, and a marked listing that does not end, are refused")
+    @DisplayName("A region that does not end, and a marked listing that does not end or is not read, are refused")
     void shouldRefuseWhatDoesNotEnd() {
+        String otherHeader = "// Compiled sample: one\n[source,java,linenums]\n----\nint a = 1;\n----\n";
+
+        assertThrows(AssertionError.class, () -> listingsOf("other.adoc", otherHeader),
+                "a marked listing with another header would pass unread");
         List<String> openRegion = List.of("// tag::one[]", "int a = 1;");
 
         assertThrows(AssertionError.class, () -> regionsOf(openRegion));
@@ -174,6 +179,8 @@ class DocumentedSampleTest {
             listings.add(new Listing(document, marked.group(1),
                     end < marked.end() ? "" : text.substring(marked.end(), end)));
         }
+        assertEquals(MARKER.matcher(text).results().count(), listings.size(),
+                "a marked listing of " + document + " is not read: its header is not [source,java]");
         return listings;
     }
 }

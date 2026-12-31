@@ -51,6 +51,7 @@ class ApiReferenceSettingsTest {
     @ParameterizedTest
     @CsvSource({
             "IssuerConfig, de.cuioss.sheriff.token.validation.IssuerConfig$IssuerConfigBuilder",
+            "ParserConfig, de.cuioss.sheriff.token.commons.transport.ParserConfig$ParserConfigBuilder",
             "HttpJwksLoaderConfig, de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig$HttpJwksLoaderConfigBuilder"
     })
     @DisplayName("The table of a builder names its public setters, all of them and no other")
