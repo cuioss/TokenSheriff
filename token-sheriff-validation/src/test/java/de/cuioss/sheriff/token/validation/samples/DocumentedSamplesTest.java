@@ -148,7 +148,7 @@ class DocumentedSamplesTest {
 
     @Test
     @DisplayName("close() of the reload sample waits for a running reload, and no reload follows it")
-    void shouldCloseAfterARunningReload() throws InterruptedException {
+    void shouldCloseAfterARunningReload() throws Exception {
         AtomicInteger builds = new AtomicInteger();
         CountDownLatch reloading = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
