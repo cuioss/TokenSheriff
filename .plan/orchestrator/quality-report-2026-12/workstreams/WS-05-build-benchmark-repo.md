@@ -22,6 +22,7 @@ Owns the benchmarking modules, the coverage and architecture guards of the build
 |------|--------|-------|
 | PLAN-03-build-benchmark-release | staged | Benchmarks, coverage guards and the release path |
 | PLAN-12-test-stack-and-guides | staged | Test stack that fails cleanly, and the guides left out of PLAN-07 |
+| PLAN-14-rest-api-dependency | staged | Validation extension: an application without a REST stack |
 
 ## Sequencing and Surface Notes
 

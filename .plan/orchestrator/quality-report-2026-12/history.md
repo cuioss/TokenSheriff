@@ -243,3 +243,10 @@ Rules of the epic, set by the operator on 2026-12-25:
 - Closed: two landing messages carry no token figure; the lane does not observe it
   (`history.md:181-182`). The same holds for the two messages of 2026-12-31 (`rb-12-test-stack-and-guides-001.md`,
   `rb-04-validation-key-loading-and-configuration-001.md`): a recurrence, nothing else is missing.
+
+## Defect staged as PLAN-14 on 2026-12-31
+
+- L3-1 of PLAN-12 (major, `landings/PLAN-12.md`): `jakarta.ws.rs-api` came with the removed `quarkus-hibernate-validator`.
+  `token-sheriff-validation-quarkus` registers two JAX-RS classes unconditionally and has RESTEasy only as optional. Whether an
+  application without a REST stack fails is not shown; it needs a build. No plan owns it; a fix plan on the operator's word.
+  [keep: open_item — not fixed, no plan owns it]
