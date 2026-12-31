@@ -360,10 +360,7 @@ class LogRecordSanitizationGuardTest {
         }
     }
 
-    @Test
-    @DisplayName("the classifier tells sanitised, raw and exempt-worthy arguments apart")
-    void shouldClassifySyntheticCalls() {
-        String source = """
+    private static final String SYNTHETIC_SOURCE = """
                 class Sample {
                     void m(JwkKey jwk, Exception e, String kid) {
                         LOGGER.warn(WARN.A, kid);
@@ -458,35 +455,17 @@ class LogRecordSanitizationGuardTest {
                     }
                 }
                 """;
-        List<ScannedCall> synthetic = LogRecordSanitizationGuardSupport.calls("Sample.java", source, LOGGER_CALL);
 
-        assertEquals(List.of(), loggerCallFindings(synthetic.get(23)),
-                "a local declared in the body of a lambda is safe as in any other block");
+    private static List<ScannedCall> syntheticCalls() {
+        return LogRecordSanitizationGuardSupport.calls("Sample.java", SYNTHETIC_SOURCE, LOGGER_CALL);
+    }
+
+    @Test
+    @DisplayName("the classifier tells sanitised, raw and exempt-worthy arguments apart")
+    void shouldClassifySyntheticCalls() {
+        List<ScannedCall> synthetic = syntheticCalls();
+
         assertEquals(24, synthetic.size(), "the commented call must not be scanned: " + synthetic);
-        assertEquals(List.of("current"), loggerCallFindings(synthetic.get(20)),
-                "a write after the call reaches it in the next round of a loop");
-        assertEquals(List.of("kid", "ids", "header", "KID"), loggerCallFindings(synthetic.get(21)),
-                "an assignment after else, a result that is added to, a local of a for head and a"
-                        + " local in capitals");
-        assertEquals("Sample.java#annotated:s", synthetic.get(22).key("s"),
-                "a parameter annotation with an argument does not hide the head of its method");
-        assertEquals(List.of("name"), loggerCallFindings(synthetic.get(18)),
-                "an assignment to a field of the same name says nothing about the parameter");
-        assertEquals(List.of("maybe", "braced", "twice()"), loggerCallFindings(synthetic.get(19)),
-                "an assignment under a condition, with or without braces, and an accessor that is"
-                        + " declared twice in the file");
-        assertEquals(List.of("field"), loggerCallFindings(synthetic.get(15)),
-                "a local of a block that has ended says nothing about the name the call sees");
-        assertEquals(List.of("late"), loggerCallFindings(synthetic.get(16)),
-                "a local that was assigned a raw value before is not safe");
-        assertEquals(List.of("after"), loggerCallFindings(synthetic.get(17)),
-                "an assignment after the call does not count");
-        assertEquals(List.of("kid + keyIds.length", "kid + e.getClass().getName()"),
-                loggerCallFindings(synthetic.get(12)), "a raw value joined with a length or a class name");
-        assertEquals(List.of("grown"), loggerCallFindings(synthetic.get(13)),
-                "a local that a compound assignment adds a raw value to");
-        assertEquals(List.of("sanitizedKid"), loggerCallFindings(synthetic.get(14)),
-                "a parameter is not safe because another method assigns a local of its name");
         assertEquals(List.of("kid"), loggerCallFindings(synthetic.getFirst()));
         assertEquals("Sample.java#m:kid", synthetic.getFirst().key("kid"));
         assertEquals(List.of(), loggerCallFindings(synthetic.get(1)));
@@ -504,9 +483,43 @@ class LogRecordSanitizationGuardTest {
         assertEquals(List.of("rawIssuer()"), loggerCallFindings(synthetic.get(10)),
                 "an accessor is safe only when it returns one sanitiser call; the name of a constant and"
                         + " a rendered cause chain are safe");
+        assertEquals(List.of("kid + keyIds.length", "kid + e.getClass().getName()"),
+                loggerCallFindings(synthetic.get(12)), "a raw value joined with a length or a class name");
+        assertEquals(List.of("maybe", "braced", "twice()"), loggerCallFindings(synthetic.get(19)),
+                "an assignment under a condition, with or without braces, and an accessor that is"
+                        + " declared twice in the file");
+    }
+
+    @Test
+    @DisplayName("a local is safe only as one declaration from the sanitiser that nothing else writes")
+    void shouldAcceptALocalOnlyAsOneDeclaration() {
+        List<ScannedCall> synthetic = syntheticCalls();
+
         assertEquals(List.of("mixed"), loggerCallFindings(synthetic.get(11)),
                 "a local that is also assigned a raw value is not safe");
         assertEquals("Sample.java#other:mixed", synthetic.get(11).key("mixed"));
+        assertEquals(List.of("grown"), loggerCallFindings(synthetic.get(13)),
+                "a local that a compound assignment adds a raw value to");
+        assertEquals(List.of("sanitizedKid"), loggerCallFindings(synthetic.get(14)),
+                "a parameter is not safe because another method assigns a local of its name");
+        assertEquals(List.of("field"), loggerCallFindings(synthetic.get(15)),
+                "a local of a block that has ended says nothing about the name the call sees");
+        assertEquals(List.of("late"), loggerCallFindings(synthetic.get(16)),
+                "a local that was assigned a raw value before is not safe");
+        assertEquals(List.of("after"), loggerCallFindings(synthetic.get(17)),
+                "an assignment after the call does not count");
+        assertEquals(List.of("name"), loggerCallFindings(synthetic.get(18)),
+                "an assignment to a field of the same name says nothing about the parameter");
+        assertEquals(List.of("current"), loggerCallFindings(synthetic.get(20)),
+                "a write after the call reaches it in the next round of a loop");
+        assertEquals(List.of("kid", "ids", "header", "KID"), loggerCallFindings(synthetic.get(21)),
+                "an assignment after else, a result that is added to, a local of a for head and a"
+                        + " local in capitals");
+        assertEquals(List.of("s"), loggerCallFindings(synthetic.get(22)), "a parameter is a finding");
+        assertEquals("Sample.java#annotated:s", synthetic.get(22).key("s"),
+                "a parameter annotation with an argument does not hide the head of its method");
+        assertEquals(List.of(), loggerCallFindings(synthetic.get(23)),
+                "a local declared in the body of a lambda is safe as in any other block");
     }
 
     @Test
