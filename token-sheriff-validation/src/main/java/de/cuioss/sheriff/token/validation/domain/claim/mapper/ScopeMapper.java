@@ -19,7 +19,9 @@ import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.json.MapRepresentation;
 import de.cuioss.tools.string.Splitter;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
@@ -61,7 +63,7 @@ public class ScopeMapper implements ClaimMapper {
                 // A null entry names no scope and is dropped; an entry with spaces holds several
                 scopes = listValue.stream()
                         .filter(Objects::nonNull)
-                        .map(Object::toString)
+                        .map(ScopeMapper::scopeText)
                         .flatMap(entry -> Splitter.on(' ').trimResults().omitEmptyStrings().splitToList(entry).stream())
                         .toList();
                 originalValue = String.join(" ", scopes);
@@ -72,5 +74,18 @@ public class ScopeMapper implements ClaimMapper {
         }
 
         return ClaimValue.forList(originalValue, new TreeSet<>(scopes).stream().toList());
+    }
+
+    /**
+     * An entry of a scope array is a string; a number or a boolean is taken as its text. The text
+     * of an object or of an array would be split at its spaces into scopes nobody wrote, so such
+     * an entry is refused.
+     */
+    private static String scopeText(Object entry) {
+        if (entry instanceof Map<?, ?> || entry instanceof Collection<?>) {
+            throw new IllegalArgumentException("Unsupported value type for an entry of scope: "
+                    + (entry instanceof Map<?, ?> ? "object" : "array"));
+        }
+        return entry.toString();
     }
 }

@@ -72,6 +72,9 @@ public interface ClaimMapper {
      * member here: it is then also asked, with {@code claimName}, when the token carries the named
      * member and no claim {@code claimName}. A mapper is never asked while both are absent, so
      * {@link #map(MapRepresentation, String)} need not handle that case.
+     * <p>
+     * The name is not honoured for a mapper of {@code sub}: the subject is read from the claim
+     * {@code sub} only, whose JSON type the library checks strictly.
      *
      * @param claimName the name the mapper is registered for
      * @return the name of the top-level claim the mapper reads; never {@code null}

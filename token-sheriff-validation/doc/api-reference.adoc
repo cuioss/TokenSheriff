@@ -174,7 +174,7 @@ The table lists every setter of `IssuerConfig.builder()`. A setting marked _Weak
 
 |`claimMapper()`
 |none (empty map)
-|Adds a custom mapper for one claim name; it takes precedence over the default mapping of that claim. `build()` refuses a `null` claim name or a `null` mapper, also for a disabled issuer.
+|Adds a custom mapper for one claim name; it takes precedence over the default mapping of that claim. `build()` refuses a `null` claim name or a `null` mapper, also for a disabled issuer. For a claim the checks of the library read, `build()` of an enabled issuer logs WARN `TokenSheriff-181`; not for `roles` and `groups` (xref:configuration/roles-groups-mapping.adoc[Roles and Groups Mapping], "Replacing a Standard Mapper").
 
 |`jwksLoader()`
 |none
@@ -186,11 +186,11 @@ The table lists every setter of `IssuerConfig.builder()`. A setting marked _Weak
 
 |`jwksFilePath()`
 |none
-|Key source: a JWKS file of the file system, read at the first key access and cached; a `classpath:` prefix is not supported. `build()` refuses more than one key source or none; it does not check that the file exists.
+|Key source: a JWKS file of the file system; a `classpath:` prefix is not supported. `build()` of an enabled issuer reads the file and throws an `IllegalArgumentException` if it cannot be read; the content is parsed once, when the key loader is initialized, and the keys are kept in memory, so a later change of the file has no effect. A disabled issuer does not read the file. `build()` refuses more than one key source or none.
 
 |`jwksContent()`
 |none
-|Key source: the JWKS as a JSON string, parsed at the first key access and cached. `build()` refuses more than one key source or none; it does not parse the content.
+|Key source: the JWKS as a JSON string, parsed once, when the key loader is initialized, and kept in memory. `build()` refuses more than one key source or none; it does not parse the content.
 |===
 
 == Back-Channel Logout

@@ -75,6 +75,15 @@ class ClaimValueTest implements ShouldHandleObjectContracts<ClaimValue> {
     }
 
     @Test
+    @DisplayName("The text form names the type and prints no value")
+    void shouldPrintNoValue() {
+        assertEquals("ClaimValue(type=STRING)", ClaimValue.forPlainString("alice@example.org").toString());
+        assertEquals("ClaimValue(type=STRING_LIST, size=2)",
+                ClaimValue.forList("[admin, auditor]", java.util.List.of("admin", "auditor")).toString());
+        assertEquals("ClaimValue(type=DATETIME)", ClaimValue.forDateTime(TEST_STRING, TEST_DATE).toString());
+    }
+
+    @Test
     @DisplayName("Create ClaimValue for date time")
     void shouldCreateForDateTime() {
         ClaimValue value = ClaimValue.forDateTime(TEST_STRING, TEST_DATE);

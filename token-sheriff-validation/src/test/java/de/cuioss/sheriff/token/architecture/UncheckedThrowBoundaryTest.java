@@ -248,6 +248,8 @@ class UncheckedThrowBoundaryTest {
                             + " malformed"),
             Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.ScopeMapper#map",
                     ALREADY_TRANSLATED + " — TokenBuilder.mapClaim"),
+            Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.ScopeMapper#scopeText",
+                    ALREADY_TRANSLATED + " — TokenBuilder.mapClaim; an object or an array as a scope entry"),
             Map.entry("de.cuioss.sheriff.token.validation.domain.claim.mapper.StringSplitterMapper#map",
                     ALREADY_TRANSLATED + " — TokenBuilder.mapClaim"),
             Map.entry("de.cuioss.sheriff.token.validation.jwe.JweDecryptor#decryptCek",

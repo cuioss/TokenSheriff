@@ -141,10 +141,10 @@ See xref:UnitTesting.adoc[Unit Testing Guide] for test utilities via the `genera
 === Samples in the Documents
 
 A Java listing of the user documents of this module that is preceded by the comment line
-`// Compiled sample: <name>` is compiled code. Its text is the region between `// tag::<name>[]` and
-`// end::<name>[]` in a class of the test package `de.cuioss.sheriff.token.validation.samples`, without the
-common indentation, and `DocumentedSampleTest` fails when the two differ in one character. To change such a
-sample, change the region and copy it into every listing of that name. `DocumentedSamplesTest` runs the samples
+`// Compiled sample: <name>` is compiled code. Its text is the region of that name in a class of the test package
+`de.cuioss.sheriff.token.validation.samples`, without the common indentation. A region lies between two comment
+lines, the AsciiDoc tag directives `tag` and `end` with the name, as `DocumentedSamples` shows.
+`DocumentedSampleTest` fails when listing and region differ in one character. To change such a sample, change the region and copy it into every listing of that name. `DocumentedSamplesTest` runs the samples
 that need no network, so a sample that `build()` refuses fails there. `ApiReferenceSettingsTest` holds the
 settings tables of xref:api-reference.adoc[the API reference] against the setters of the two builders.
 

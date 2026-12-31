@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.validation.domain.context;
 
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import lombok.experimental.UtilityClass;
 
 import java.util.ArrayList;
@@ -34,6 +35,8 @@ import java.util.TreeSet;
  */
 @UtilityClass
 class RequestHeaders {
+
+    private static final int MAX_PRINTED_NAMES = 16;
 
     /**
      * Copies the headers of a request so that nothing the caller holds reaches the copy: the map and
@@ -62,10 +65,20 @@ class RequestHeaders {
         return Collections.unmodifiableMap(merged);
     }
 
+    private static String printableNames(Map<String, List<String>> httpHeaders) {
+        List<String> names = new TreeSet<>(httpHeaders.keySet()).stream()
+                .limit(MAX_PRINTED_NAMES)
+                .map(ErrorTextSanitizer::sanitize)
+                .toList();
+        int others = httpHeaders.size() - names.size();
+        return others > 0 ? names + " and " + others + " more" : names.toString();
+    }
+
     /**
      * Gives the text form of a request: the length of the token and the names of the headers. The
      * token and the header values are credentials ({@code Authorization}, {@code DPoP}) and are not
-     * printed.
+     * printed. A header name is text of the caller: it is printed sanitised, and of more than
+     * {@value #MAX_PRINTED_NAMES} names only the number of the others.
      *
      * @param recordName  the simple name of the record
      * @param tokenString the token of the request
@@ -76,6 +89,6 @@ class RequestHeaders {
     static StringBuilder textForm(String recordName, String tokenString, Map<String, List<String>> httpHeaders) {
         return new StringBuilder(recordName)
                 .append("[tokenLength=").append(tokenString.length())
-                .append(", headerNames=").append(new TreeSet<>(httpHeaders.keySet()));
+                .append(", headerNames=").append(printableNames(httpHeaders));
     }
 }

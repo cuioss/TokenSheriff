@@ -355,7 +355,7 @@ Each event is logged at the level that says who has to act:
 * DEBUG: a successful token validation and the steps of the processing
 * TRACE: highly detailed debugging information
 
-A log record is logged at the level of the class that holds it, and its identifier lies in the range of that class (xref:../LogMessages.adoc[Log Messages]): `LogRecordLevelAgreementTest` reads the main sources for it.
+A log record is logged at the level of the class that holds it, and its identifier lies in the range of that class (xref:../LogMessages.adoc[Log Messages]): `LogRecordLevelAgreementTest` reads the main sources for the level and `LogMessageIdentifierUniquenessTest` checks the range.
 
 _See specification: xref:architecture.adoc[Architecture]_
 
@@ -536,9 +536,9 @@ standard one.
 
 * `aud` is a string or an array of strings (https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.3[RFC 7519 Section 4.1.3]). A number, a boolean, an object and an array with another element, `null` included, are refused as malformed (`MISSING_CLAIM`), so the number `12345` does not pass for the audience `"12345"`
 * A NumericDate (`exp`, `nbf`, `iat`) is a number that fits a 64-bit integer; a fraction of a second is cut off. A number outside that range, such as `1e64`, is refused as malformed (`MISSING_CLAIM`) and not read as another time. The magnitude is judged before the number is scaled, so a value such as `1e99999999` costs no more than its digits
-* Of a `scope` array, a `null` entry is dropped and an entry that holds spaces is split, as the string form of https://datatracker.ietf.org/doc/html/rfc6749#section-3.3[RFC 6749 Section 3.3] is
+* Of a `scope` array, a `null` entry is dropped and an entry that holds spaces is split, as the string form of https://datatracker.ietf.org/doc/html/rfc6749#section-3.3[RFC 6749 Section 3.3] is. An entry that is a JSON object or an array refuses the token as malformed (`MISSING_CLAIM`): its text would be split into scopes nobody wrote
 * A mapper is asked only for a claim the token carries. A mapper that fills its claim from another member of the payload names that member with `ClaimMapper.sourceClaim(String)`, and is then also asked when the token carries that member and not the claim itself. `KeycloakDefaultRolesMapper` names `realm_access`, so a Keycloak token without a `roles` claim gives the realm roles. A mapper is never asked while both are absent
-* A custom mapper registered for a claim that has a standard mapper replaces it for that issuer; in Quarkus a `DiscoverableClaimMapper` replaces it for every issuer. Each build of an enabled issuer logs one WARN (`TokenSheriff-181`) per replaced claim, with the issuer and the claim. `roles` and `groups`, the claims an application maps itself, are not announced
+* A custom mapper registered for a claim that has a standard mapper replaces it for that issuer; in Quarkus a `DiscoverableClaimMapper` replaces it for every issuer. Each build of an enabled issuer logs one WARN (`TokenSheriff-181`) per replaced claim, with the issuer and the claim. `roles` and `groups`, the claims an application maps itself, are not announced; `nonce`, `acr`, `amr`, `auth_time`, `at_hash` and `sid`, which checks of the client and the session layer read, are. A mapper of `sub` is asked for the claim `sub` only
 
 The public API is the default method `ClaimMapper.sourceClaim(String)` and the mapper `StrictStringListMapper`.
 

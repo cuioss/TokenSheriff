@@ -115,6 +115,9 @@ public class TokenBuilder {
                         Objects.requireNonNullElse(entry.getValue().sourceClaim(entry.getKey()), entry.getKey()),
                         entry.getValue()))
                 .filter(sourced -> !sourced.target().equals(sourced.source()))
+                // The subject is never filled from another claim: the strict check of its raw JSON
+                // type reads the claim sub itself and would not reach a value taken from elsewhere
+                .filter(sourced -> !ClaimName.SUBJECT.getName().equals(sourced.target()))
                 .toList();
     }
 

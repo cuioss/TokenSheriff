@@ -40,7 +40,7 @@ public class DynamicTokenValidator implements AutoCloseable {
         reloadIssuers();
     }
 
-    public final void reloadIssuers() {
+    public final synchronized void reloadIssuers() {
         TokenValidator.TokenValidatorBuilder builder = TokenValidator.builder();
         // The source builds every IssuerConfig anew on each call, with a new loader
         // configuration: a configuration and its key loader belong to one validator

@@ -43,6 +43,7 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import static de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer.sanitize;
@@ -305,7 +306,9 @@ public class AccessTokenValidationPipeline {
 
     /**
      * Runs the custom rules in their order. The first refusal is logged as {@code TokenSheriff-159},
-     * counted under the event type its exception names, and rethrown unchanged.
+     * counted under the event type its exception names ({@code CUSTOM_RULE_REJECTED} when it names
+     * none), and rethrown unchanged. Another exception of a rule is a fault of the rule: it leaves
+     * the pipeline as it is, and the token is not accepted.
      * <p>
      * The text of the exception is written by the rule and may quote the token, so it is sanitised,
      * and the exception object, whose stack trace would print it raw, is not attached (CWE-117).
@@ -318,7 +321,10 @@ public class AccessTokenValidationPipeline {
                 rule.validate(token, context);
             } catch (TokenValidationException e) {
                 LOGGER.warn(JWTValidationLogMessages.WARN.CUSTOM_RULE_REJECTED, sanitize(e.getMessage()));
-                securityEventCounter.increment(e.getEventType());
+                // A rule can build its exception without an event type; the refusal stands and is
+                // counted as what it is
+                securityEventCounter.increment(Objects.requireNonNullElse(e.getEventType(),
+                        SecurityEventCounter.EventType.CUSTOM_RULE_REJECTED));
                 throw e;
             }
         }

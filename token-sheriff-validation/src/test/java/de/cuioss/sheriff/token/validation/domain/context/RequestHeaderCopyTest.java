@@ -72,7 +72,9 @@ class RequestHeaderCopyTest {
         Map<String, List<String>> headers = request.httpHeaders();
         List<String> values = headers.get("Authorization");
 
-        assertThrows(UnsupportedOperationException.class, () -> headers.put("X", List.of("y")));
+        List<String> other = List.of("y");
+
+        assertThrows(UnsupportedOperationException.class, () -> headers.put("X", other));
         assertThrows(UnsupportedOperationException.class, () -> values.add("Bearer b"));
     }
 

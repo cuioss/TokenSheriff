@@ -77,6 +77,24 @@ class RequestTextFormTest {
                 () -> assertTrue(text.startsWith("RefreshTokenRequest["), text));
     }
 
+    @Test
+    @DisplayName("A header name is printed sanitised, and of many names only the number of the others")
+    void shouldSanitiseAndBoundTheHeaderNames() {
+        java.util.Map<String, List<String>> headers = new java.util.HashMap<>();
+        headers.put("A\r\nWARN forged line", List.of("x"));
+        for (int i = 0; i < 20; i++) {
+            headers.put("X-Header-%02d".formatted(i), List.of("x"));
+        }
+
+        String text = new IdTokenRequest(TOKEN, headers).toString();
+
+        assertAll(
+                () -> assertFalse(text.contains("\r") || text.contains("\n"), text),
+                () -> assertTrue(text.contains("X-Header-14"), text),
+                () -> assertFalse(text.contains("X-Header-15"), text),
+                () -> assertTrue(text.contains(" and 5 more"), text));
+    }
+
     private static void assertFreeOfCredentials(String text) {
         assertAll(
                 () -> assertFalse(text.contains(TOKEN), "the token"),

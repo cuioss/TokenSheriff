@@ -212,6 +212,64 @@ class ClaimMappingStrictnessTest {
                 "roles and groups are the claims an application maps itself, and tenant has no standard mapper");
     }
 
+    @ParameterizedTest(name = "scope {0}")
+    @ValueSource(strings = {"[\"read\", {\"a\":\"x admin y\"}]", "[[\"admin\"]]", "[\"read\", [\"x admin\"]]"})
+    @DisplayName("An object or an array as an entry of a scope array is refused, not turned into text and split")
+    void shouldRefuseAScopeEntryThatIsAnObjectOrAnArray(String scopeJson) {
+        IssuerConfig config = issuer(TestTokenHolder.TEST_AUDIENCE).build();
+        Map<String, String> claims = claimsWith("scope", scopeJson);
+
+        TokenValidationException refusal = assertThrows(TokenValidationException.class, () -> validate(config, claims));
+
+        assertEquals(EventType.MISSING_CLAIM, refusal.getEventType());
+    }
+
+    @Test
+    @DisplayName("The Keycloak groups mapper reads groups for whatever claim it is registered")
+    void shouldReadGroupsForAnotherClaimName() {
+        IssuerConfig config = issuer(TestTokenHolder.TEST_AUDIENCE)
+                .claimMapper("memberships", new de.cuioss.sheriff.token.validation.domain.claim.mapper.KeycloakDefaultGroupsMapper())
+                .build();
+
+        AccessTokenContent token = validate(config, claimsWith("groups", "[\"/staff\"]"));
+
+        assertEquals(List.of("/staff"), token.getClaims().get("memberships").getAsList());
+    }
+
+    @Test
+    @DisplayName("A custom mapper for a claim that checks of the client read, as the nonce, is announced too")
+    void shouldAnnounceAReplacedMapperOfAClaimOutsideClaimName() {
+        issuer(TestTokenHolder.TEST_AUDIENCE).claimMapper("nonce", new JsonCollectionMapper()).build();
+
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, REPLACED
+                + ": IssuerConfig for issuer '" + TestTokenHolder.TEST_ISSUER + "' replaces the standard mapper of the claim 'nonce'");
+    }
+
+    @Test
+    @DisplayName("The subject is never filled from another claim: its strict type check reads the claim sub itself")
+    void shouldNotFillTheSubjectFromAnotherClaim() {
+        IssuerConfig config = issuer(TestTokenHolder.TEST_AUDIENCE)
+                .claimMapper("sub", new de.cuioss.sheriff.token.validation.domain.claim.mapper.ClaimMapper() {
+                    @Override
+                    public de.cuioss.sheriff.token.validation.domain.claim.ClaimValue map(
+                            de.cuioss.sheriff.token.validation.json.MapRepresentation claims, String claimName) {
+                        return de.cuioss.sheriff.token.validation.domain.claim.ClaimValue
+                                .forPlainString(String.valueOf(claims.getValue("user_id").orElse(null)));
+                    }
+
+                    @Override
+                    public String sourceClaim(String claimName) {
+                        return "user_id";
+                    }
+                }).build();
+        Map<String, String> claims = claimsWith("user_id", "12345");
+        claims.remove("sub");
+
+        TokenValidationException refusal = assertThrows(TokenValidationException.class, () -> validate(config, claims));
+
+        assertEquals(EventType.MISSING_CLAIM, refusal.getEventType());
+    }
+
     @Test
     @DisplayName("A disabled issuer announces nothing")
     void shouldAnnounceNothingForADisabledIssuer() {

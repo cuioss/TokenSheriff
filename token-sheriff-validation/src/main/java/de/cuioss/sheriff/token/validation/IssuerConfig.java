@@ -585,6 +585,15 @@ public class IssuerConfig implements LoadingStatusProvider {
          */
         private static final Set<ClaimName> MAPPED_BY_THE_APPLICATION = Set.of(ClaimName.ROLES, ClaimName.GROUPS);
 
+        /**
+         * Claims that no {@link ClaimName} lists and that checks of the client and the session
+         * layer read from the mapped claims: the nonce, the step-up claims, the access token hash
+         * and the session id. A custom mapper for one of them is announced like one for a
+         * standard claim.
+         */
+        private static final Set<String> READ_BY_CHECKS_OUTSIDE_CLAIM_NAME =
+                Set.of("nonce", "acr", "amr", "auth_time", "at_hash", "sid");
+
         /** A clock skew above this many seconds is logged when the configuration is built. */
         private static final int CLOCK_SKEW_WARN_THRESHOLD_SECONDS = 300;
         private static final String ACCESS_TOKENS = "access tokens";
@@ -1515,11 +1524,17 @@ public class IssuerConfig implements LoadingStatusProvider {
             if (claimMappers == null) {
                 return;
             }
+            Set<String> read = new TreeSet<>(READ_BY_CHECKS_OUTSIDE_CLAIM_NAME);
             for (ClaimName standard : ClaimName.values()) {
-                // Only a name of ClaimName is logged, and escaped all the same, as every logged text is
-                if (claimMappers.containsKey(standard.getName()) && !MAPPED_BY_THE_APPLICATION.contains(standard)) {
+                if (!MAPPED_BY_THE_APPLICATION.contains(standard)) {
+                    read.add(standard.getName());
+                }
+            }
+            for (String claim : read) {
+                // Only a name the library defines is logged, and escaped all the same, as every logged text is
+                if (claimMappers.containsKey(claim)) {
                     LOGGER.warn(JWTValidationLogMessages.WARN.STANDARD_CLAIM_MAPPER_REPLACED,
-                            ErrorTextSanitizer.sanitize(configuredIssuer), ErrorTextSanitizer.sanitize(standard.getName()));
+                            ErrorTextSanitizer.sanitize(configuredIssuer), ErrorTextSanitizer.sanitize(claim));
                 }
             }
         }

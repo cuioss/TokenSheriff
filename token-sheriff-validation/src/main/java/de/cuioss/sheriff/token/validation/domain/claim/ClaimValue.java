@@ -55,7 +55,6 @@ import java.util.List;
  * @see ClaimName
  * @see ClaimValueType
  */
-@ToString
 @EqualsAndHashCode
 public class ClaimValue implements Serializable {
 
@@ -110,6 +109,17 @@ public class ClaimValue implements Serializable {
      *
      * @param originalString the original string representation of the claim value
      */
+    /**
+     * Names the type of the value without printing it: a claim value is token content, often
+     * personal data, and text an issuer chose.
+     *
+     * @return the class name with the type and, for a list, the number of its elements
+     */
+    @Override
+    public String toString() {
+        return "ClaimValue(type=" + type + (type == ClaimValueType.STRING_LIST ? ", size=" + asList.size() : "") + ')';
+    }
+
     public static ClaimValue forPlainString(String originalString) {
         return new ClaimValue(originalString, ClaimValueType.STRING, List.of(), null);
     }

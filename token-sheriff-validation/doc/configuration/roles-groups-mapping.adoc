@@ -188,7 +188,9 @@ A custom mapper registered for a claim that has a standard mapper replaces that 
 registered for with `claimMapper(...)`, and for every issuer when it is a `DiscoverableClaimMapper`. For `aud`,
 `exp`, `nbf`, `iss` and the other claims the checks of the library read, the custom mapper then decides what
 those checks see. Each build of an enabled issuer logs one WARN (`TokenSheriff-181`) per replaced claim, with the
-issuer and the claim. `roles` and `groups` are not announced: no specification defines their form, and mapping
+issuer and the claim; the claims `nonce`, `acr`, `amr`, `auth_time`, `at_hash` and `sid`, which checks of the client
+and the session layer read, are announced in the same way. A mapper of `sub` is asked for the claim `sub` only: what
+it names as its source claim is not honoured. `roles` and `groups` are not announced: no specification defines their form, and mapping
 them is what this page describes.
 
 === Constraints

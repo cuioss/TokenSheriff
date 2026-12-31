@@ -117,6 +117,26 @@ class CustomRuleRefusalTest {
         assertNull(records().getFirst().getThrown(), "the exception, whose text is unsanitised, is not attached");
     }
 
+    @Test
+    @DisplayName("A refusal without an event type stays the refusal of the rule")
+    void shouldKeepARefusalWithoutAnEventType() {
+        TestTokenHolder token = TestTokenGenerators.accessTokens().next();
+        String rawToken = token.getRawToken();
+
+        try (TokenValidator validator = TokenValidator.builder().issuerConfig(token.getIssuerConfig())
+                     .tokenValidationRule(refusing(new AtomicBoolean(true), null, "no type"))
+                     .build()) {
+            AccessTokenRequest request = AccessTokenRequest.of(rawToken);
+
+            TokenValidationException refusal =
+                    assertThrows(TokenValidationException.class, () -> validator.createAccessToken(request));
+
+            assertEquals("no type", refusal.getMessage());
+            assertEquals(1, validator.getSecurityEventCounter().getCount(EventType.CUSTOM_RULE_REJECTED));
+        }
+        assertEquals(1, records().size());
+    }
+
     private static TokenValidationRule refusing(AtomicBoolean refuse, EventType eventType, String message) {
         return (accessToken, context) -> {
             if (refuse.get()) {

@@ -117,7 +117,11 @@ previous one:
   loaders, the access token cache and the DPoP replay store of that validator. A call that still runs on it is
   not interrupted, but it is refused when it reaches for a key after the loader was closed. So close it when no
   call can still run on it: after a time longer than the longest validation, as the sample does, or, when the
-  application counts its running calls, once that count is zero.
+  application counts its running calls, once that count is zero. The scheduler of the sample must therefore
+  outlive that time: a scheduler that is shut down earlier never closes the previous validator.
+
+* Let one reload finish before the next starts, as the `synchronized` method of the sample does: of two
+  reloads that run at once, one would lose the validator the other built, and nothing would close it.
 
 // Compiled sample: dynamic-token-validator
 [source,java]
@@ -136,7 +140,7 @@ public class DynamicTokenValidator implements AutoCloseable {
         reloadIssuers();
     }
 
-    public final void reloadIssuers() {
+    public final synchronized void reloadIssuers() {
         TokenValidator.TokenValidatorBuilder builder = TokenValidator.builder();
         // The source builds every IssuerConfig anew on each call, with a new loader
         // configuration: a configuration and its key loader belong to one validator

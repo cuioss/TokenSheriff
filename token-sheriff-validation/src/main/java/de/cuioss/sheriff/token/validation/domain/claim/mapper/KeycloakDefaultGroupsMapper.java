@@ -60,6 +60,17 @@ public class KeycloakDefaultGroupsMapper implements ClaimMapper {
     private static final CuiLogger LOGGER = new CuiLogger(KeycloakDefaultGroupsMapper.class);
     private static final String GROUPS_CLAIM = "groups";
 
+    /**
+     * Names {@code groups}: the mapper reads that claim, whatever claim it is registered for.
+     *
+     * @param claimName the name the mapper is registered for
+     * @return {@code "groups"}
+     */
+    @Override
+    public String sourceClaim(String claimName) {
+        return GROUPS_CLAIM;
+    }
+
     @Override
     public ClaimValue map(MapRepresentation mapRepresentation, String claimName) {
         // No claim value is logged, at no level: the payload is token content (ADR-0022)

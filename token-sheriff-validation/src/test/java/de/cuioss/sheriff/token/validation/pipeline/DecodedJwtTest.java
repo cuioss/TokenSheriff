@@ -144,17 +144,12 @@ class DecodedJwtTest {
         MapRepresentation body = createTestBody();
         DecodedJwt jwt = new DecodedJwt(header, body, SIGNATURE, PARTS, RAW_TOKEN);
         String toString = jwt.toString();
-        assertNotNull(toString, "toString() result should not be null");
-        assertTrue(toString.contains(ISSUER));
-        assertTrue(toString.contains(KID));
-        assertTrue(toString.contains(ALG));
-        assertTrue(toString.contains(SIGNATURE));
-
-        // Verify array is properly represented in toString
-        assertTrue(toString.contains("[header, payload, signature]"),
-                "toString should include array content representation");
-        assertTrue(toString.contains("DecodedJwt["),
-                "toString should follow expected format");
+        // Header, claims, signature and segments are token content; the segments are the whole token
+        assertFalse(toString.contains(ISSUER), toString);
+        assertFalse(toString.contains(KID), toString);
+        assertFalse(toString.contains(SIGNATURE), toString);
+        assertFalse(toString.contains("payload"), toString);
+        assertEquals("DecodedJwt[claimCount=" + body.size() + ", tokenLength=" + RAW_TOKEN.length() + "]", toString);
     }
 
     @Test
