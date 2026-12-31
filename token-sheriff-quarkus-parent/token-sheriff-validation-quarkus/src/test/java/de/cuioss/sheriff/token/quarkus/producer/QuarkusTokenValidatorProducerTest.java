@@ -81,8 +81,11 @@ class QuarkusTokenValidatorProducerTest {
         String invalidToken = "invalid.token.format";
 
         var request = AccessTokenRequest.of(invalidToken);
-        assertThrows(TokenValidationException.class, () -> tokenValidator.createAccessToken(request),
+        var refusal = assertThrows(TokenValidationException.class, () -> tokenValidator.createAccessToken(request),
                 "Integrated TokenValidator should reject invalid tokens");
+
+        assertEquals(SecurityEventCounter.EventType.FAILED_TO_DECODE_JWT, refusal.getEventType(),
+                "The token is refused because its parts are no Base64 JSON, and for no other reason");
     }
 
 }

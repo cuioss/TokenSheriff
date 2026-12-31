@@ -16,6 +16,9 @@
 package de.cuioss.sheriff.token.integration.health;
 
 import de.cuioss.sheriff.token.integration.BaseIntegrationTest;
+import io.restassured.RestAssured;
+import io.restassured.config.HttpClientConfig;
+import io.restassured.config.RestAssuredConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -33,12 +36,13 @@ import static org.junit.jupiter.api.Assertions.*;
  * each answers within the response-time limit, also when several requests arrive at once.
  * <p>
  * A request that times out, fails or answers anything but {@code UP} fails the test: none of them is
- * recorded as a result.
+ * recorded as a result. Every request has a connection and a read timeout of the response-time limit,
+ * so an endpoint that never answers fails its test and does not hold the run.
  */
 class HealthCheckResponsivenessIT extends BaseIntegrationTest {
 
     private static final String STATUS_UP = "UP";
-    private static final Duration MAX_ACCEPTABLE_RESPONSE_TIME = Duration.ofSeconds(5);
+    static final Duration MAX_ACCEPTABLE_RESPONSE_TIME = Duration.ofSeconds(5);
     private static final int CONCURRENT_HEALTH_CHECKS = 10;
 
     @Test
@@ -79,9 +83,20 @@ class HealthCheckResponsivenessIT extends BaseIntegrationTest {
         }
     }
 
-    private static HealthAnswer timedHealthCheck(String path) {
+    /**
+     * Asks a health endpoint and measures the answer. The request gives up when no connection is made or
+     * no byte arrives within {@link #MAX_ACCEPTABLE_RESPONSE_TIME}.
+     */
+    static HealthAnswer timedHealthCheck(String path) {
+        int timeoutMillis = Math.toIntExact(MAX_ACCEPTABLE_RESPONSE_TIME.toMillis());
+        // Derived from the static configuration at the time of the call, which holds the relaxed HTTPS
+        // validation of BaseIntegrationTest
+        RestAssuredConfig bounded = RestAssured.config().httpClient(HttpClientConfig.httpClientConfig()
+                .setParam("http.connection.timeout", timeoutMillis)
+                .setParam("http.socket.timeout", timeoutMillis));
         long start = System.nanoTime();
         String status = given()
+                .config(bounded)
                 .when()
                 .get(path)
                 .then()
@@ -96,6 +111,6 @@ class HealthCheckResponsivenessIT extends BaseIntegrationTest {
                         MAX_ACCEPTABLE_RESPONSE_TIME));
     }
 
-    private record HealthAnswer(String status, Duration responseTime) {
+    record HealthAnswer(String status, Duration responseTime) {
     }
 }

@@ -116,26 +116,34 @@ void shouldRejectExpiredToken() {
 
 === Invalid Signature Testing
 
+A refusal sample asserts the event of the refusal, not only its class: every refusal is a
+`TokenValidationException`, so a sample that asserts the class alone passes for any other fault of the token
+as well.
+
 [source,java]
 ----
 @Test
 void shouldRejectInvalidSignature() {
-    // Create a valid token
     var claimControl = ClaimControlParameter.builder().build();
     var tokenHolder = new TestTokenHolder(TokenType.ACCESS_TOKEN, claimControl);
-
-    // Use a DIFFERENT key material for the issuer config (signature mismatch)
-    var differentTokenHolder = new TestTokenHolder(TokenType.ACCESS_TOKEN, claimControl);
-    IssuerConfig issuerConfig = differentTokenHolder.getIssuerConfig();
-
+    IssuerConfig issuerConfig = tokenHolder.getIssuerConfig();
     TokenValidator tokenValidator = TokenValidator.builder()
         .issuerConfig(issuerConfig)
         .build();
 
-    // Validation throws TokenValidationException for signature mismatch
-    assertThrows(TokenValidationException.class, () ->
-        tokenValidator.createAccessToken(
-            AccessTokenRequest.of(tokenHolder.getRawToken())));
+    // Every TestTokenHolder signs with the same key pair, so a second holder is no second key.
+    // Keep header and claims, and append the signature of a token with other claims.
+    var otherToken = new TestTokenHolder(TokenType.ACCESS_TOKEN, claimControl)
+        .withClaim("other", ClaimValue.forPlainString("content"));
+    String[] parts = tokenHolder.getRawToken().split("\\.");
+    String foreignSignature = otherToken.getRawToken().split("\\.")[2];
+    String forgedToken = parts[0] + "." + parts[1] + "." + foreignSignature;
+
+    var request = AccessTokenRequest.of(forgedToken);
+
+    var refusal = assertThrows(TokenValidationException.class, () ->
+        tokenValidator.createAccessToken(request));
+    assertEquals(SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED, refusal.getEventType());
 }
 ----
 
@@ -188,21 +196,23 @@ void shouldRejectTokenWithMissingAudience() {
 
 @Test
 void shouldRejectUnknownIssuer() {
-    // Create a token with a specific issuer
     var claimControl = ClaimControlParameter.builder().build();
     var tokenHolder = new TestTokenHolder(TokenType.ACCESS_TOKEN, claimControl);
 
-    // Override the issuer claim to one not matching the IssuerConfig
-    tokenHolder.withClaim("iss", ClaimValue.forPlainString("https://unknown-issuer.example.com"));
-
+    // Take the configuration first: getIssuerConfig() reads the issuer from the claims as they are
     IssuerConfig issuerConfig = tokenHolder.getIssuerConfig();
     TokenValidator tokenValidator = TokenValidator.builder()
         .issuerConfig(issuerConfig)
         .build();
 
-    assertThrows(TokenValidationException.class, () ->
-        tokenValidator.createAccessToken(
-            AccessTokenRequest.of(tokenHolder.getRawToken())));
+    // Only now give the token an issuer the validator does not know
+    tokenHolder.withClaim("iss", ClaimValue.forPlainString("https://unknown-issuer.example.com"));
+
+    var request = AccessTokenRequest.of(tokenHolder.getRawToken());
+
+    var refusal = assertThrows(TokenValidationException.class, () ->
+        tokenValidator.createAccessToken(request));
+    assertEquals(SecurityEventCounter.EventType.NO_ISSUER_CONFIG, refusal.getEventType());
 }
 ----
 

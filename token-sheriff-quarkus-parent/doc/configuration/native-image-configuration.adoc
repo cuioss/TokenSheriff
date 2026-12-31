@@ -18,7 +18,6 @@ Native image configuration for the Token-Sheriff Quarkus extension, including re
 # application.properties
 quarkus.native.container-build=true
 quarkus.native.additional-build-args=--enable-url-protocols=https,--enable-http,--enable-https,-O2
-quarkus.native.resources.includes=**/*.p12,**/*.crt,**/*.key,**/*.pem
 ----
 
 === Reflection Configuration
@@ -53,10 +52,16 @@ reflection contract.
 
 [source,properties]
 ----
-quarkus.native.resources.includes=**/*.p12,**/*.crt,**/*.key,**/*.pem,**/*.json,**/*.yaml,**/*.yml,**/jwks.json,**/openid-configuration
+quarkus.native.resources.includes=**/*.crt,**/*.json,**/*.yaml,**/*.yml,**/openid-configuration
 ----
 
 NOTE: In Quarkus properties files, only the last value for a given key takes effect. Combine all patterns in a single `resources.includes` line.
+
+WARNING: Name no pattern for key material, such as `**/*.key`, `**/*.p12` or `**/*.pem`. A resource that
+matches a pattern is copied into the executable, where everybody who holds the image can read it, and a new
+key then needs a new build. Private keys, key stores and trust stores stay outside the image: mount them into
+the container (a volume or a secret of the orchestrator) and name their paths in the configuration, as
+`quarkus.http.ssl.certificate.key-files` and `sheriff.token.jwe.decryption-key-path` do.
 
 == Build Configuration
 
@@ -75,26 +80,46 @@ NOTE: Multiple `additional-build-args` lines override each other — combine all
 [source,properties]
 ----
 quarkus.native.container-build=true
-quarkus.native.container-runtime-options=-m=4g
+# The memory of the build container: above the build heap (native-image-xmx, 8g above)
+quarkus.native.container-runtime-options=-m=10g
 quarkus.native.builder-image=quay.io/quarkus/ubi9-quarkus-mandrel-builder-image:jdk-25
 ----
 
+`quarkus.native.container-runtime-options` are the options of the container that runs the build, not of the
+container the application later runs in. Its memory limit must exceed `quarkus.native.native-image-xmx`,
+which is the heap of the build inside it; otherwise the kernel ends the build.
+
 === Security Configuration
+
+The protocols belong on the one `additional-build-args` line of the application, together with the
+arguments of xref:#_compilation_settings[Compilation Settings]:
 
 [source,properties]
 ----
-quarkus.native.additional-build-args=--enable-url-protocols=https,--enable-http,--enable-https
+quarkus.native.additional-build-args=-O2,--gc=serial,--enable-url-protocols=https,--enable-http,--enable-https
 ----
 
 == Runtime Configuration
 
 === Memory Management
 
+The garbage collector is chosen when the executable is built. This is the build line again, not a second
+one:
+
 [source,properties]
 ----
-quarkus.native.additional-build-args=-J-Xms64m,-J-Xmx512m
-quarkus.native.additional-build-args=--gc=serial
+quarkus.native.additional-build-args=-O2,--gc=serial,--enable-url-protocols=https,--enable-http,--enable-https
 ----
+
+The heap of the running application is set when it starts, not in `application.properties`:
+
+[source,bash]
+----
+./application -Xms64m -Xmx512m
+----
+
+The heap of the build is `quarkus.native.native-image-xmx`, see
+xref:#_compilation_settings[Compilation Settings].
 
 === TLS Performance Configuration
 
@@ -103,7 +128,6 @@ quarkus.native.additional-build-args=--gc=serial
 quarkus.tls.protocols=TLSv1.3,TLSv1.2
 quarkus.tls.cipher-suites=TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256,TLS_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
 quarkus.tls.alpn=true
-quarkus.native.resources.includes=**/*.p12,**/*.crt,**/*.key
 ----
 
 **TLS Performance Characteristics**:
@@ -142,8 +166,10 @@ JFR support is compiled into the native executable only when the build enables i
 quarkus.native.container-build=true
 quarkus.native.additional-build-args=-O2,--gc=serial,--enable-url-protocols=https,--enable-http,--enable-https
 quarkus.native.native-image-xmx=8g
-quarkus.native.container-runtime-options=-m=4g
-quarkus.native.resources.includes=**/*.p12,**/*.crt,**/*.key,**/*.json
+# Memory of the build container, above the build heap
+quarkus.native.container-runtime-options=-m=10g
+# No key material: keys and key stores are mounted at run time
+quarkus.native.resources.includes=**/*.crt,**/*.json
 quarkus.native.enable-reports=true
 quarkus.native.builder-image=quay.io/quarkus/ubi9-quarkus-mandrel-builder-image:jdk-25
 ----
@@ -154,9 +180,12 @@ quarkus.native.builder-image=quay.io/quarkus/ubi9-quarkus-mandrel-builder-image:
 ----
 quarkus.native.additional-build-args=-O2,--gc=serial,--enable-url-protocols=https
 quarkus.native.native-image-xmx=4g
-quarkus.native.resources.includes=**/certificates/**
-quarkus.native.container-runtime-options=-m=64m
+# Memory of the build container, above the build heap
+quarkus.native.container-runtime-options=-m=6g
 ----
+
+The limit of the container the service runs in is no build setting. It is given where the container is
+started, for example `docker run --memory=64m` or the `resources.limits.memory` of the deployment.
 
 == Build Commands
 
@@ -177,7 +206,7 @@ quarkus.native.container-runtime-options=-m=64m
 ./mvnw clean package -Pnative \
   -Dquarkus.native.container-build=true \
   -Dquarkus.native.native-image-xmx=8g \
-  -Dquarkus.native.container-runtime-options="-m=4g"
+  -Dquarkus.native.container-runtime-options="-m=10g"
 ----
 
 == Verification

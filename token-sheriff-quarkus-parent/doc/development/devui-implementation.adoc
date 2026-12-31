@@ -164,9 +164,8 @@ src/test/js/
                         # qwc-jwt-debugger.test.js
 ----
 
-The setup provides the custom matchers `toHaveRenderedContent()`, `toHaveShadowClass()` and
-`toBeDefinedAsCustomElement()` and the helpers `waitForComponentUpdate()`, `createTestComponent()`
-and `cleanupTestComponents()`.
+The setup provides the DOM matchers of `@testing-library/jest-dom` and removes, after each test, every
+custom element the test left in the document body.
 
 === End-to-end tests (Playwright)
 

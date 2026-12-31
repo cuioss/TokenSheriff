@@ -21,8 +21,7 @@ The extension follows standard Quarkus extension architecture with separate depl
 Handles build-time processing:
 
 * Registers the `token-sheriff` feature
-* Sets up reflection for `TokenValidator`, `IssuerConfig`, etc.
-* Registers `HttpJwksLoader` for runtime initialization (native image support)
+* Registers the types of the extension for reflection (xref:../configuration/native-image-configuration.adoc#_reflection_configuration[Native Image Configuration § Reflection Configuration])
 * Configures DevUI components for development mode
 
 === Health Checks
@@ -43,9 +42,11 @@ Uses MicroProfile Config API with the `sheriff.token` prefix:
 [source,properties]
 ----
 sheriff.token.parser.max-token-size=8192
+# Only an issuer with enabled=true is used
 sheriff.token.issuers.keycloak.enabled=true
-sheriff.token.issuers.keycloak.expected-audience=my-api
 sheriff.token.issuers.keycloak.issuer-identifier=https://keycloak.example.com/auth/realms/master
+# The audience this API is known by at the identity provider, not the client id of a login
+sheriff.token.issuers.keycloak.expected-audience=https://api.example.com
 sheriff.token.issuers.keycloak.jwks.http.url=https://keycloak.example.com/auth/realms/master/protocol/openid-connect/certs
 ----
 
@@ -166,11 +167,8 @@ Rules are collected by `TokenValidationRuleRegistry`, sorted by priority, and wi
 
 == Native Image Support
 
-* Reflection configuration for JWT validation classes
-* Runtime initialization for network-dependent components
-* Proper resource inclusion
-
-See xref:../configuration/native-image-configuration.adoc[Native Image Configuration] for details.
+Reflection, initialization at run time and the resources of the executable are described in
+xref:../configuration/native-image-configuration.adoc[Native Image Configuration].
 
 == Testing
 

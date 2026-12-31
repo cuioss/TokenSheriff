@@ -357,14 +357,13 @@ public final class JwtPropertyKeys {
          * that don't include the subject claim in access tokens by default.
          * </p>
          * <p>
-         * <strong>Warning:</strong> Setting this to {@code true} relaxes a requirement of the library.
-         * RFC 7519, section 4.1.2, makes the "sub" claim optional. The library requires it for ACCESS_TOKEN
-         * and ID_TOKEN types, as OpenID Connect Core 1.0, section 2, does for an ID token and RFC 9068,
-         * section 2.2, for a JWT access token.
+         * <strong>Warning:</strong> RFC 7519 Section 4.1.2 leaves the "sub" claim optional. RFC 9068 Section 2.2
+         * requires it of a JWT access token and OpenID Connect Core Section 2 of an ID token; {@code true}
+         * gives up that requirement for this issuer.
          * Use this option only when necessary and ensure appropriate alternative validation mechanisms.
          * </p>
          * <p>
-         * Default value is {@code false} (subject claim is mandatory, RFC compliant).
+         * Default value is {@code false} (subject claim is mandatory).
          * </p>
          *
          * @see de.cuioss.sheriff.token.validation.IssuerConfig#isClaimSubOptional()
@@ -1103,7 +1102,8 @@ public final class JwtPropertyKeys {
              * omitted from the probe as a whole: for the issuers of the extension's own
              * {@code sheriff.token.issuers.*} namespace and for the issuers of an external validator
              * reported through {@link #REPORT_EXTERNAL_VALIDATOR} alike. Only the per-issuer
-             * {@code jwksType} and {@code status}, the counts and the readiness verdict are reported.
+             * {@code jwksType}, {@code status} and {@code loadState}, the counts and the readiness verdict are
+             * reported.
              * </p>
              */
             public static final String DISCLOSE_ISSUER = BASE + ".disclose-issuer";
@@ -1130,11 +1130,11 @@ public final class JwtPropertyKeys {
      * <p>
      * These properties control the custom access log filter that provides
      * more granular logging control than Quarkus built-in access logging.
-     * The filter is controlled by DEBUG log level and can filter by status codes and paths.
+     * The filter is switched on by {@link #ENABLED} and can filter by status codes and paths.
      * </p>
      * <p>
-     * All properties are prefixed with "cui.http.access-log.filter".
-     * Control via log level: quarkus.log.category."cui.http.access-log.filter".level=DEBUG
+     * All properties are prefixed with "cui.http.access-log.filter". An entry is logged at INFO under the
+     * category of the filter class, {@code de.cuioss.sheriff.token.quarkus.logging.CustomAccessLogFilter}.
      * </p>
      */
     @UtilityClass

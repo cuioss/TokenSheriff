@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
+import java.util.stream.Stream;
 
 import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.INFO;
 import static de.cuioss.test.juli.LogAsserts.assertLogMessagePresent;
@@ -45,6 +46,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class IssuerConfigResolverDpopTransportAndLoggingTest {
 
     private static final String TEST_ISSUER = "test";
+    /** The start of the sentence with which the HTTP handler refuses a cleartext address. */
+    private static final String CLEARTEXT_RULE = "HTTPS is required";
     private static final String ANOTHER_ISSUER = "another";
 
     @Nested
@@ -186,6 +189,15 @@ class IssuerConfigResolverDpopTransportAndLoggingTest {
     @EnableTestLogger(debug = IssuerConfigResolver.class)
     class SecureTransportOptIns {
 
+        /** The outer message is general: the cleartext rule is named by a message further down the chain. */
+        private static void assertCleartextRefusal(Throwable refusal) {
+            List<String> messages = Stream.iterate(refusal, Objects::nonNull, Throwable::getCause)
+                    .map(Throwable::getMessage).toList();
+
+            assertTrue(messages.stream().anyMatch(message -> message != null && message.contains(CLEARTEXT_RULE)),
+                    "The address is refused for being cleartext HTTP, but the messages were: " + messages);
+        }
+
         @Test
         @DisplayName("should reject cleartext http JWKS URL by default (H1 secure default)")
         void shouldRejectInsecureHttpByDefault() {
@@ -197,8 +209,10 @@ class IssuerConfigResolverDpopTransportAndLoggingTest {
             ));
             IssuerConfigResolver resolver = new IssuerConfigResolver(config, RetryConfig.defaults(), null, null);
 
-            assertThrows(IllegalArgumentException.class, resolver::resolveIssuerConfigs,
+            var refusal = assertThrows(IllegalArgumentException.class, resolver::resolveIssuerConfigs,
                     "Cleartext http JWKS URL must be rejected when allow-insecure-http is unset (default false)");
+
+            assertCleartextRefusal(refusal);
         }
 
         @Test
@@ -237,8 +251,10 @@ class IssuerConfigResolverDpopTransportAndLoggingTest {
             ));
             IssuerConfigResolver resolver = new IssuerConfigResolver(config, RetryConfig.defaults(), null, null);
 
-            assertThrows(IllegalArgumentException.class, resolver::resolveIssuerConfigs,
+            var refusal = assertThrows(IllegalArgumentException.class, resolver::resolveIssuerConfigs,
                     "Cleartext http well-known URL must be rejected when allow-insecure-http is unset (default false)");
+
+            assertCleartextRefusal(refusal);
         }
 
         @Test
